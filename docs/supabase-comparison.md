@@ -79,7 +79,7 @@ This page compares Stopalava with Supabase's open-source stack, feature by featu
 | Security center in the dashboard (threat report, posture audit, IP blocks, firewall tester)                                                      | ➕                                                       |
 | Edge Functions (Deno, `Deno.serve`, `/functions/v1/<name>`)                                                                                      | ✅ [docs/functions.md](functions.md)                     |
 | Edge Function sandbox: no files/env/subprocess, egress gateway with SSRF protection and host allow-lists, egress audit trail, opt-in service key | ➕                                                       |
-| Edge Functions: warm instances, streaming responses, scheduled invocations                                                                       | ❌                                                       |
+| Edge Functions: warm instances, streaming responses, scheduled invocations (cron, exactly-once across servers, no `pg_cron` setup needed)        | ✅                                                       |
 | GraphQL (`pg_graphql`)                                                                                                                           | ❌ (the extension can be installed in your own Postgres) |
 | Vault (encrypted secrets in the database)                                                                                                        | ❌                                                       |
 | Cron and queues (`pg_cron`, `pgmq`)                                                                                                              | 🟡 install the extensions in your Postgres; no API       |

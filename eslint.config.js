@@ -23,10 +23,18 @@ export default tseslint.config(
     files: ['runtime/**/*.js'],
     languageOptions: {
       globals: Object.fromEntries(
-        ['Deno', 'Response', 'Request', 'Headers', 'URL', 'TextEncoder', 'btoa', 'atob', 'console'].map((g) => [
-          g,
-          'readonly',
-        ]),
+        [
+          'Deno',
+          'Response',
+          'Request',
+          'Headers',
+          'URL',
+          'TextEncoder',
+          'TextDecoderStream',
+          'btoa',
+          'atob',
+          'console',
+        ].map((g) => [g, 'readonly']),
       ),
     },
     rules: { 'no-console': 'off', 'no-global-assign': 'off' },
@@ -45,6 +53,7 @@ export default tseslint.config(
           'localStorage',
           'URL',
           'URLSearchParams',
+          'TextDecoder',
           'Blob',
           'Node',
           'HTMLElement',

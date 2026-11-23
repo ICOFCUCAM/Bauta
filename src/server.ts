@@ -16,6 +16,7 @@ import { adminRoutes } from './admin/routes.js';
 import { studioRoutes } from './studio/serve.js';
 import { FunctionRuntime } from './functions/runtime.js';
 import { functionRoutes } from './functions/routes.js';
+import type { FunctionScheduler } from './functions/scheduler.js';
 import { ImageService } from './images/service.js';
 import { imageRoutes } from './images/routes.js';
 import { SessionService } from './auth/session.js';
@@ -40,6 +41,8 @@ export interface Server {
   webhooks: WebhookWorker;
   images: ImageService;
   realtime: Realtime;
+  scheduler: FunctionScheduler;
+  functions: FunctionRuntime;
   close(): Promise<void>;
 }
 
@@ -249,7 +252,8 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     },
   });
   await functions.start();
-  functionRoutes(app, ctx, functions);
+  const scheduler = functionRoutes(app, ctx, functions);
+  if (cfg.functions.schedulerEnabled && functions.available) scheduler.start();
   const images = new ImageService({ storageDir: cfg.storageDir, ...cfg.images });
   if (cfg.images.enabled) imageRoutes(app, ctx, images);
   if (!functions.available) app.log.warn('Deno not found: Edge Functions are disabled');
@@ -270,9 +274,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     webhooks,
     images,
     realtime,
+    scheduler,
+    functions,
     async close() {
       auditor.stop();
       webhooks.stop();
+      await scheduler.stop();
       await functions.stop();
       images.stop();
       await realtime.stop();

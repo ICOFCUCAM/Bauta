@@ -121,7 +121,11 @@ export async function functionsPage() {
                       ? h('span', { class: 'badge good' }, 'key required')
                       : h('span', { class: 'badge warn' }, 'public'),
                   ),
-                  h('td', null, `${f.timeout_ms / 1000}s · ${f.memory_mb} MB`),
+                  h(
+                    'td',
+                    null,
+                    `${f.timeout_ms / 1000}s · ${f.memory_mb} MB${f.warm_instances ? ` · ${f.warm_now}/${f.warm_instances} warm` : ''}`,
+                  ),
                   h('td', null, f.allowed_hosts ? f.allowed_hosts.join(', ') : 'any public host'),
                   h('td', null, when(f.updated_at)),
                 ),
@@ -182,9 +186,10 @@ export async function functionsPage() {
 /** @param {string[]} params */
 export async function functionPage(params) {
   const name = params[0];
-  const [fn, logs] = await Promise.all([
+  const [fn, logs, schedules] = await Promise.all([
     api.get(`/admin/v1/functions/${encodeURIComponent(name)}`),
     api.get(`/admin/v1/functions/${encodeURIComponent(name)}/logs`, { limit: 30 }),
+    api.get(`/admin/v1/functions/${encodeURIComponent(name)}/schedules`),
   ]);
 
   const editor = /** @type {HTMLTextAreaElement} */ (
@@ -218,8 +223,19 @@ export async function functionPage(params) {
         type: 'checkbox',
         value: fn.verify_jwt,
       },
-      { name: 'timeout', label: 'Timeout (seconds, max 60)', type: 'number', value: fn.timeout_ms / 1000 },
+      {
+        name: 'timeout',
+        label: 'Timeout (seconds, max 150; includes streaming the response)',
+        type: 'number',
+        value: fn.timeout_ms / 1000,
+      },
       { name: 'memory', label: 'Memory (MB, 32–1024)', type: 'number', value: fn.memory_mb },
+      {
+        name: 'warm',
+        label: 'Warm instances (0–10): processes kept ready for faster starts while the function is in use',
+        type: 'number',
+        value: fn.warm_instances ?? 0,
+      },
       {
         name: 'hosts',
         label: 'Allowed outbound hosts (comma-separated; empty = any public host)',
@@ -244,6 +260,7 @@ export async function functionPage(params) {
         verify_jwt: v.verify_jwt,
         timeout_ms: Math.round(Number(v.timeout) * 1000),
         memory_mb: Number(v.memory),
+        warm_instances: Number(v.warm || 0),
         allowed_hosts: hosts.length ? hosts : null,
         service_key: v.service_key,
       });
@@ -293,16 +310,20 @@ export async function functionPage(params) {
         headers: { 'content-type': 'application/json' },
         as: 'response',
       });
-      const text = await res.text();
-      replace(
-        result,
-        h(
-          'div',
-          { class: ['callout', res.ok ? 'good' : 'bad'] },
-          h('strong', null, `${res.status} · ${Math.round(performance.now() - t0)} ms`),
-        ),
-        h('pre', null, text),
-      );
+      // Show the body as it streams in (e.g. text/event-stream or AI output).
+      const summary = h('strong', null, `${res.status} · streaming…`);
+      const out = h('pre', null, '');
+      replace(result, h('div', { class: ['callout', res.ok ? 'good' : 'bad'] }, summary), out);
+      if (res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          out.append(decoder.decode(value, { stream: true }));
+        }
+      }
+      replace(summary, `${res.status} · ${Math.round(performance.now() - t0)} ms`);
       void refreshLogs(known);
     } catch (e) {
       replace(result, h('div', { class: 'callout bad' }, /** @type {Error} */ (e).message));
@@ -379,6 +400,189 @@ export async function functionPage(params) {
       ),
       h('div', { class: 'card' }, h('h2', null, 'Recent invocations'), logPanel),
     ),
+    schedulesCard(name, schedules),
+  );
+}
+
+/** @param {string} fnName @param {any[]} schedules */
+function schedulesCard(fnName, schedules) {
+  /** @param {any} [s] */
+  const form = (s) =>
+    formDialog(
+      s ? `Schedule ${s.name}` : 'New schedule',
+      [
+        ...(s
+          ? []
+          : [
+              {
+                name: 'name',
+                label: 'Name',
+                required: true,
+                placeholder: 'nightly-report',
+                hint: 'Lowercase, - and _',
+              },
+            ]),
+        {
+          name: 'cron',
+          label: 'When (cron, UTC)',
+          required: true,
+          value: s?.cron ?? '0 2 * * *',
+          hint: 'minute hour day month weekday, e.g. "*/15 * * * *" or "0 2 * * *"; also @hourly, @daily, @weekly',
+        },
+        {
+          name: 'body',
+          label: 'JSON body sent with each run (optional)',
+          type: 'textarea',
+          value: s?.body ? JSON.stringify(s.body, null, 2) : '',
+        },
+      ],
+      s ? 'Save' : 'Create',
+    );
+  /** @param {Record<string, any>} v */
+  const toBody = (v) => {
+    const out = /** @type {Record<string, any>} */ ({ cron: v.cron.trim() });
+    if (v.name) out.name = v.name.trim();
+    out.body = v.body?.trim() ? JSON.parse(v.body) : null;
+    return out;
+  };
+  const create = async () => {
+    const v = await form();
+    if (!v) return;
+    try {
+      await api.post(`/admin/v1/functions/${encodeURIComponent(fnName)}/schedules`, toBody(v));
+      toast('Schedule created');
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  /** @param {any} s @param {() => Promise<unknown>} action @param {string} done */
+  const act = async (s, action, done) => {
+    try {
+      await action();
+      toast(done);
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+
+  return h(
+    'div',
+    { class: 'card' },
+    h(
+      'div',
+      { class: 'row-between' },
+      h('h2', null, 'Schedules'),
+      h('button', { class: 'secondary', onclick: create }, icon('plus'), 'New schedule'),
+    ),
+    schedules.length === 0
+      ? empty('Not scheduled. Add a schedule to run this function on a timer, like every night at 2:00 UTC.')
+      : h(
+          'div',
+          { class: 'grid-wrap' },
+          h(
+            'table',
+            { class: 'grid' },
+            h(
+              'thead',
+              null,
+              h(
+                'tr',
+                null,
+                ['Name', 'When (UTC)', 'Next run', 'Last run', ''].map((x) => h('th', null, x)),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              schedules.map((s) =>
+                h(
+                  'tr',
+                  null,
+                  h('td', null, s.name, s.enabled ? null : h('span', { class: 'badge warn' }, 'paused')),
+                  h('td', null, h('code', null, s.cron)),
+                  h('td', null, s.enabled ? when(s.next_run_at) : '—'),
+                  h(
+                    'td',
+                    null,
+                    s.last_run_at
+                      ? [
+                          h(
+                            'span',
+                            { class: ['badge', s.last_status >= 400 || s.last_error ? 'bad' : 'good'] },
+                            String(s.last_status ?? '…'),
+                          ),
+                          ' ',
+                          when(s.last_run_at),
+                          s.last_error ? h('div', { class: 'error' }, s.last_error) : null,
+                        ]
+                      : 'never',
+                  ),
+                  h(
+                    'td',
+                    { class: 'row-actions' },
+                    h(
+                      'button',
+                      {
+                        class: 'ghost',
+                        'aria-label': `Run ${s.name} now`,
+                        onclick: () =>
+                          act(s, () => api.post(`/admin/v1/function-schedules/${s.id}/run`, {}), `Ran ${s.name}`),
+                      },
+                      icon('play'),
+                      'Run now',
+                    ),
+                    h(
+                      'button',
+                      {
+                        class: 'ghost',
+                        onclick: () =>
+                          act(
+                            s,
+                            () => api.patch(`/admin/v1/function-schedules/${s.id}`, { enabled: !s.enabled }),
+                            s.enabled ? 'Schedule paused' : 'Schedule resumed',
+                          ),
+                      },
+                      s.enabled ? 'Pause' : 'Resume',
+                    ),
+                    h(
+                      'button',
+                      {
+                        class: 'ghost icon-only',
+                        title: 'Edit',
+                        'aria-label': `Edit ${s.name}`,
+                        onclick: async () => {
+                          const v = await form(s);
+                          if (v)
+                            await act(
+                              s,
+                              () => api.patch(`/admin/v1/function-schedules/${s.id}`, toBody(v)),
+                              'Schedule saved',
+                            );
+                        },
+                      },
+                      icon('edit'),
+                    ),
+                    h(
+                      'button',
+                      {
+                        class: 'ghost icon-only',
+                        title: 'Delete',
+                        'aria-label': `Delete ${s.name}`,
+                        onclick: async () => {
+                          if (await confirmDialog(`Delete schedule "${s.name}"?`))
+                            await act(s, () => api.del(`/admin/v1/function-schedules/${s.id}`), 'Schedule deleted');
+                        },
+                      },
+                      icon('trash'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
   );
 }
 
@@ -393,6 +597,7 @@ function logEntry(l) {
       null,
       h('span', { class: ['badge', l.status >= 500 ? 'bad' : l.status >= 400 ? 'warn' : 'good'] }, String(l.status)),
       ` ${l.method} ${l.path} · ${l.duration_ms} ms · ${when(l.at)}`,
+      l.trigger === 'schedule' ? [' ', h('span', { class: 'badge' }, 'scheduled')] : null,
       blocked.length ? h('span', { class: 'badge bad' }, `${blocked.length} blocked fetch`) : null,
     ),
     l.error ? h('p', { class: 'error' }, l.error) : null,

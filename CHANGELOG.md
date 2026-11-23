@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-23
+
+### Added
+
+- **Warm instances** for Edge Functions (`warm_instances`, 0–10): processes are pre-started with the code loaded, cutting start-up from about 34 ms to 9 ms in our benchmark. Each process still serves exactly one request. Controlled by `FUNCTIONS_MAX_WARM` and `FUNCTIONS_WARM_IDLE_SECONDS`.
+- **Streaming responses**: function output reaches the caller chunk by chunk (Server-Sent Events, progress, AI-style text). Response bodies can be up to 50 MB, and `timeout_ms` can be up to 150 s. The Studio test panel shows output as it streams.
+- **Scheduled runs**: cron schedules per function (`/admin/v1/functions/{name}/schedules`), with run now, pause and last status. Each run is claimed in the database so exactly one server runs it, and missed runs happen once. Studio has a Schedules section, and logs mark scheduled runs.
+
+### Security
+
+- Warm processes are single-use, so no state can pass between requests or users. Tests check that module state never carries over and that a warm process can't read the request meant for it ahead of time.
+- `x-stopalava-*` request headers from callers are dropped, so functions can trust `x-stopalava-schedule`.
+- Redeploys and secret changes discard warm processes holding old code or old secret values.
+
 ## [0.7.0] - 2026-11-23
 
 ### Added
@@ -135,7 +149,8 @@ Closes most of the feature gap with Supabase. See `docs/supabase-comparison.md`.
 
 - Auto-generated REST API, auth, realtime, storage and the Sentinel security layer.
 
-[Unreleased]: ../../compare/v0.7.0...HEAD
+[Unreleased]: ../../compare/v0.8.0...HEAD
+[0.8.0]: ../../compare/v0.7.0...v0.8.0
 [0.7.0]: ../../compare/v0.6.0...v0.7.0
 [0.6.0]: ../../compare/v0.5.0...v0.6.0
 [0.5.0]: ../../compare/v0.4.0...v0.5.0

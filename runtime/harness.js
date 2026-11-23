@@ -1,21 +1,54 @@
 // Stopalava Edge Functions harness. Runs inside a Deno process with no
 // permissions except a connection to the egress gateway (and the env vars it
-// was explicitly given). Handles exactly one request, then exits.
+// was explicitly given).
 //
-// Protocol: one JSON object on stdin; the result is written to stdout as a
-// line starting with a per-invocation nonce (user code can't know it, so it
-// can't forge a result by printing).
+// Lifecycle (one process = one request, always):
+//   1. stdin line 1: {nonce, token, gateway, entry}. Load the function, then
+//      report READY. A process can wait "warm" here before a request exists.
+//   2. stdin line 2: the request. Handle it, stream the response, exit.
+//
+// Every protocol line on stdout starts with the per-process nonce, which user
+// code never learns, so whatever the function prints can't forge a result:
+//   <nonce>R               ready
+//   <nonce>H{status,headers}  response head
+//   <nonce>C<base64>       response body chunk
+//   <nonce>E{logs,error?}  end of response
+//   <nonce>X{error,logs}   failed before a response started
 
-const input = JSON.parse(await new Response(Deno.stdin.readable).text());
-const { nonce, token, gateway, entry, request } = input;
-
-// Keep originals in this module's scope; user code never sees them.
+const encoder = new TextEncoder();
+// Captured before user code runs, so the function can't intercept or replace them.
+const stdoutWrite = Deno.stdout.writeSync.bind(Deno.stdout);
 const realFetch = globalThis.fetch.bind(globalThis);
-const write = (s) => Deno.stdout.writeSync(new TextEncoder().encode(s));
+const exit = Deno.exit.bind(Deno);
+
+const writeAll = (s) => {
+  const bytes = encoder.encode(s);
+  let off = 0;
+  while (off < bytes.length) off += stdoutWrite(bytes.subarray(off));
+};
+
+const reader = Deno.stdin.readable.pipeThrough(new TextDecoderStream()).getReader();
+let pending = '';
+const nextLine = async () => {
+  for (;;) {
+    const i = pending.indexOf('\n');
+    if (i >= 0) {
+      const line = pending.slice(0, i);
+      pending = pending.slice(i + 1);
+      return line;
+    }
+    const { value, done } = await reader.read();
+    if (done) return null;
+    pending += value;
+  }
+};
+
+const init = JSON.parse((await nextLine()) ?? '{}');
+const { nonce, token, gateway, entry } = init;
+const emit = (kind, payload) => writeAll(`\n${nonce}${kind}${payload === undefined ? '' : payload}\n`);
+
 const MAX_LOG_LINES = 200;
 const logs = [];
-const egress = [];
-
 const fmt = (v) => {
   if (typeof v === 'string') return v;
   if (v instanceof Error) return `${v.name}: ${v.message}`;
@@ -38,8 +71,8 @@ const b64 = (bytes) => {
 };
 const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
-// fetch goes through the gateway, which applies SSRF protection and the
-// function's host allow-list. Redirects are followed here, one validated hop at a time.
+// fetch goes through the gateway (SSRF protection, allowed_hosts, logging).
+// Redirects are followed here one validated hop at a time.
 globalThis.fetch = async (resource, init) => {
   let req = new Request(resource, init);
   let body = req.body ? new Uint8Array(await req.arrayBuffer()) : undefined;
@@ -54,17 +87,11 @@ globalThis.fetch = async (resource, init) => {
       },
       body,
     });
-    if (res.status === 599) {
-      const reason = await res.text();
-      egress.push({ url: req.url, error: reason });
-      throw new TypeError(`fetch to ${req.url} refused: ${reason}`);
-    }
+    if (res.status === 599) throw new TypeError(`fetch to ${req.url} refused: ${await res.text()}`);
     const status = Number(res.headers.get('x-egress-status'));
     const headers = new Headers(JSON.parse(res.headers.get('x-egress-headers') ?? '[]'));
-    egress.push({ url: req.url, status });
     const location = headers.get('location');
-    const redirect = init?.redirect ?? 'follow';
-    if ([301, 302, 303, 307, 308].includes(status) && location && redirect === 'follow') {
+    if ([301, 302, 303, 307, 308].includes(status) && location && (init?.redirect ?? 'follow') === 'follow') {
       const next = new URL(location, req.url);
       const keepBody = status === 307 || status === 308;
       const nextHeaders = new Headers(req.headers);
@@ -94,26 +121,48 @@ Deno.serve = (a, b) => {
   };
 };
 
-const done = (result) => {
-  write(`\n${nonce}${JSON.stringify({ ...result, logs, egress })}\n`);
-  Deno.exit(0);
+const fail = (error) => {
+  emit('X', JSON.stringify({ error, logs }));
+  exit(0);
 };
 
+// Phase 1: load the function.
 try {
   const mod = await import(entry);
   handler ??= mod.default?.fetch?.bind(mod.default) ?? (typeof mod.default === 'function' ? mod.default : undefined);
-  if (typeof handler !== 'function') {
-    done({ error: 'The function must call Deno.serve(handler) or export default { fetch }' });
-  }
+} catch (e) {
+  fail(e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+}
+if (typeof handler !== 'function') fail('The function must call Deno.serve(handler) or export default { fetch }');
+emit('R');
+
+// Phase 2: exactly one request.
+const line = await nextLine();
+if (line === null) exit(0); // released without a request (e.g. the pool was shrunk)
+const request = JSON.parse(line);
+let res;
+try {
   const req = new Request(request.url, {
     method: request.method,
     headers: request.headers,
     body: request.body && !['GET', 'HEAD'].includes(request.method) ? unb64(request.body) : undefined,
   });
-  const res = await handler(req);
-  if (!(res instanceof Response)) done({ error: 'The handler must return a Response' });
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  done({ status: res.status, headers: [...res.headers], body: b64(bytes) });
+  res = await handler(req);
+  if (!(res instanceof Response)) fail('The handler must return a Response');
 } catch (e) {
-  done({ error: e instanceof Error ? `${e.name}: ${e.message}` : String(e) });
+  fail(e instanceof Error ? `${e.name}: ${e.message}` : String(e));
 }
+
+emit('H', JSON.stringify({ status: res.status, headers: [...res.headers] }));
+let streamError;
+try {
+  if (res.body) {
+    for await (const chunk of res.body) {
+      for (let i = 0; i < chunk.length; i += 48 * 1024) emit('C', b64(chunk.subarray(i, i + 48 * 1024)));
+    }
+  }
+} catch (e) {
+  streamError = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+}
+emit('E', JSON.stringify({ logs, ...(streamError && { error: streamError }) }));
+exit(0);

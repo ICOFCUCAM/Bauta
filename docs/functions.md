@@ -21,13 +21,14 @@ curl -X PUT http://localhost:8000/admin/v1/functions/hello \
   -d '{"source": "Deno.serve(() => new Response(\"hi\"))"}'
 ```
 
-| Setting         | Default         |                                                                                                                                                                                                                     |
-| --------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `verify_jwt`    | `true`          | Require the anon key, the service key, or a user's access token. Set it to `false` for public endpoints such as incoming webhooks from Stripe or GitHub, and verify those requests' signatures inside the function. |
-| `timeout_ms`    | `10000`         | 100 ms – 60 s. The process is killed when the time runs out.                                                                                                                                                        |
-| `memory_mb`     | `128`           | 32 – 1024 MB heap                                                                                                                                                                                                   |
-| `allowed_hosts` | any public host | Restrict outbound `fetch` to specific hosts, e.g. `["api.stripe.com", "*.sendgrid.net"]`                                                                                                                            |
-| `service_key`   | `false`         | Inject `STOPALAVA_SERVICE_ROLE_KEY`. It bypasses RLS, so enable it only for functions that need admin access.                                                                                                       |
+| Setting          | Default         |                                                                                                                                                                                                                     |
+| ---------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verify_jwt`     | `true`          | Require the anon key, the service key, or a user's access token. Set it to `false` for public endpoints such as incoming webhooks from Stripe or GitHub, and verify those requests' signatures inside the function. |
+| `timeout_ms`     | `10000`         | 100 ms – 150 s, covering the whole request including a streamed response. The process is killed when the time runs out.                                                                                             |
+| `memory_mb`      | `128`           | 32 – 1024 MB heap                                                                                                                                                                                                   |
+| `allowed_hosts`  | any public host | Restrict outbound `fetch` to specific hosts, e.g. `["api.stripe.com", "*.sendgrid.net"]`                                                                                                                            |
+| `warm_instances` | `0`             | 0 – 10 processes kept started and loaded while the function is in use. See [Warm instances](#warm-instances).                                                                                                       |
+| `service_key`    | `false`         | Inject `STOPALAVA_SERVICE_ROLE_KEY`. It bypasses RLS, so enable it only for functions that need admin access.                                                                                                       |
 
 Dependencies come from `npm:` and `jsr:` specifiers or the allowed registries (`FUNCTIONS_IMPORT_HOSTS`: jsr.io, deno.land, esm.sh and cdn.jsdelivr.net by default). They're **downloaded at deploy time**, and a deploy fails if the code doesn't parse or a dependency can't be fetched.
 
@@ -48,9 +49,55 @@ Inside a function:
 | `STOPALAVA_SERVICE_ROLE_KEY` | Only when `service_key` is enabled                                                                                                |
 | Your secrets                 | Set them in Studio or with `PUT /admin/v1/function-secrets/NAME {"value": "…"}`. They're encrypted at rest and never shown again. |
 
+## Warm instances
+
+Starting a process takes a few tens of milliseconds. Set `warm_instances` to keep that many processes started, with your code already loaded, waiting for requests. In our benchmark a trivial function answered in about 9 ms warm against 34 ms cold.
+
+Warm processes are still **single-use**: each one serves exactly one request and then exits, and a fresh one takes its place. Nothing (module variables, caches, memory) is shared between requests, so one user's request can never see another's data. The trade-off is that you can't cache things in module scope across requests. Use the database or Storage for that.
+
+Processes are kept warm only while the function is being called. After `FUNCTIONS_WARM_IDLE_SECONDS` (default 10 minutes) without calls they're stopped. A redeploy or a secret change replaces them, and `FUNCTIONS_MAX_WARM` (default 16) caps the total per server.
+
+## Streaming responses
+
+Responses are streamed: each chunk reaches the caller as soon as the function produces it. That works for Server-Sent Events, progress updates and AI-style text output:
+
+```ts
+Deno.serve(() => {
+  const enc = new TextEncoder();
+  const body = new ReadableStream({
+    async start(c) {
+      for (const word of ['Hello', 'from', 'a', 'stream']) {
+        c.enqueue(enc.encode(`data: ${word}\n\n`));
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      c.close();
+    },
+  });
+  return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+});
+```
+
+The function's `timeout_ms` covers the whole stream. If the time runs out mid-stream, the response is cut off and the log records why. If the caller disconnects, the function is stopped.
+
+## Scheduled runs
+
+Run a function on a timer from **Studio → Edge Functions → (function) → Schedules**, or with the API:
+
+```bash
+curl -X POST http://localhost:8000/admin/v1/functions/report/schedules \
+  -H "apikey: $SERVICE_ROLE_KEY" -H 'content-type: application/json' \
+  -d '{"name": "nightly", "cron": "0 2 * * *", "body": {"kind": "daily"}}'
+```
+
+- `cron` uses the standard 5 fields (minute, hour, day of month, month, day of week) in **UTC**: `*/15 * * * *` means every 15 minutes, `0 2 * * *` every night at 02:00, and `30 9 * * mon-fri` weekdays at 09:30. `@hourly`, `@daily`, `@weekly`, `@monthly` and `@yearly` also work.
+- Each run is a `POST` (or the `method` you set) with `body` as JSON and an `x-stopalava-schedule: <name>` header. The platform sets that header and strips it from outside requests, so a function can trust it. Scheduled runs don't need an API key, even when `verify_jwt` is on.
+- **One server runs each job.** When you run several Stopalava servers, each due run is claimed in the database (`FOR UPDATE SKIP LOCKED`), so exactly one of them runs it. Runs missed while every server was down happen once at start-up, not once per missed slot.
+- Each run appears in the function's logs, marked as scheduled. The schedule shows its last status and next run time. **Run now** triggers it immediately, and schedules can be paused.
+- Set `FUNCTIONS_SCHEDULER_ENABLED=false` on servers that shouldn't run schedules.
+
 ## Security model
 
-Every invocation runs in a **fresh Deno process with no permissions**:
+Every invocation runs in **its own Deno process with no permissions**, which is never reused for another request:
 
 | A function cannot                                                            | Because                                                                                                                                                                                                                                                                                                        |
 | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -65,7 +112,7 @@ Every invocation runs in a **fresh Deno process with no permissions**:
 
 The test suite deploys a function that tries 15 of these escapes and requires every one to fail (`test/integration/functions.test.ts`).
 
-**Limits:** at most 50 outbound requests and 20 MB of responses per invocation, request bodies up to 2 MB, response bodies up to about 6 MB, and `FUNCTIONS_MAX_CONCURRENCY` (default 8) simultaneous invocations per server, with excess requests queued.
+**Limits:** at most 50 outbound requests and 20 MB of responses per invocation, request bodies up to 2 MB, response bodies up to 50 MB, and `FUNCTIONS_MAX_CONCURRENCY` (default 8) simultaneous invocations per server, with excess requests queued.
 
 ## Observability
 
@@ -73,7 +120,6 @@ Each invocation is logged with its status, duration, `console.*` output and ever
 
 ## Current limitations
 
-- Each request starts a new process (roughly 50–150 ms of overhead). There's no warm pool yet.
-- Responses are buffered, not streamed. WebSockets and Server-Sent Events from functions aren't supported.
+- WebSockets to functions aren't supported. Server-Sent Events and other streamed responses are.
 - One file per function. Use `npm:`/`jsr:` packages for shared code.
-- No scheduled (cron) invocation yet.
+- Schedules use UTC and have one-minute resolution.

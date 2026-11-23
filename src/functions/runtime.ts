@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -6,6 +6,8 @@ import http from 'node:http';
 import https from 'node:https';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { PassThrough, type Readable } from 'node:stream';
+import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
@@ -21,6 +23,8 @@ export interface FunctionRow {
   memory_mb: number;
   allowed_hosts: string[] | null;
   service_key: boolean;
+  /** Pre-started processes to keep ready (0 = start one per request). */
+  warm_instances?: number;
 }
 
 export interface InvokeRequest {
@@ -30,17 +34,35 @@ export interface InvokeRequest {
   body?: Buffer;
 }
 
-export interface InvokeResult {
-  status: number;
-  headers: [string, string][];
-  body: Buffer;
+export interface InvokeOutcome {
   logs: { level: string; msg: string; at: number }[];
   egress: { url: string; status?: number; error?: string }[];
   error?: string;
   durationMs: number;
+  /** Response body bytes streamed. */
+  bytes: number;
+  /** Served by a pre-started process. */
+  warm: boolean;
 }
 
-const MAX_OUTPUT = 8 * 1024 * 1024;
+export interface InvokeResponse {
+  status: number;
+  headers: [string, string][];
+  /** The response body, streamed as the function produces it. */
+  body: Readable;
+  /** Set when the function failed before producing a response (the body is then empty). */
+  error?: string;
+  warm: boolean;
+  /** Resolves when the process has exited, with its logs and outbound requests. */
+  done: Promise<InvokeOutcome>;
+}
+
+const MAX_OUTPUT = 8 * 1024 * 1024; // deploy-time tool output
+/** Largest response body a function may stream. */
+const MAX_RESPONSE_BYTES = 50 * 1024 * 1024;
+/** Raw stdout per process (frames are base64, so about 4/3 of the body, plus logs). */
+const MAX_STDOUT_BYTES = 72 * 1024 * 1024;
+const MAX_WARM_PER_FUNCTION = 10;
 const MAX_EGRESS_REQUESTS = 50;
 const MAX_EGRESS_BYTES = 20 * 1024 * 1024;
 const EGRESS_TIMEOUT_MS = 15_000;
@@ -97,7 +119,7 @@ interface Invocation {
 }
 
 /**
- * Runs Edge Functions. Each invocation is a fresh Deno process with no
+ * Runs Edge Functions. Each invocation gets its own Deno process with no
  * filesystem, environment, subprocess, FFI or network permissions; its only
  * capability is a connection to this runtime's egress gateway, which applies
  * the same SSRF protection as webhooks plus an optional per-function host
@@ -109,13 +131,27 @@ export class FunctionRuntime {
   private active = new Map<string, Invocation>();
   private running = 0;
   private queue: (() => void)[] = [];
+  private instances = new Set<Instance>();
+  private standby = new Map<string, Instance[]>();
+  private recent = new Map<string, { at: number; fn: FunctionRow; env: Record<string, string>; key: string }>();
+  private reaper?: NodeJS.Timeout;
+  private stopped = false;
   readonly deno: string | null;
   private codeDir: string;
   private denoDir: string;
 
   constructor(
     private ctx: Ctx,
-    private opts: { dir: string; maxConcurrency: number; importHosts: string[]; apiBase: () => string },
+    private opts: {
+      dir: string;
+      maxConcurrency: number;
+      importHosts: string[];
+      /** Pre-started processes across all functions. */
+      maxWarm: number;
+      /** Stop keeping a function warm after this long without calls. */
+      warmIdleMs: number;
+      apiBase: () => string;
+    },
   ) {
     this.deno = findDeno();
     this.codeDir = path.resolve(opts.dir, 'code');
@@ -138,9 +174,15 @@ export class FunctionRuntime {
     this.gateway = http.createServer((req, res) => void this.handleEgress(req, res));
     await new Promise<void>((resolve) => this.gateway!.listen(0, '127.0.0.1', () => resolve()));
     this.gatewayPort = (this.gateway.address() as { port: number }).port;
+    this.reaper = setInterval(() => this.reap(), Math.min(30_000, this.opts.warmIdleMs));
+    this.reaper.unref();
   }
 
   async stop() {
+    this.stopped = true;
+    clearInterval(this.reaper);
+    for (const i of this.instances) i.kill();
+    this.standby.clear();
     await new Promise<void>((resolve) => (this.gateway ? this.gateway.close(() => resolve()) : resolve()));
   }
 
@@ -183,71 +225,246 @@ export class FunctionRuntime {
     await writeFile(`${file}.ready`, '');
   }
 
-  /** Run one request through a function in a fresh sandboxed process. */
-  async invoke(fn: FunctionRow, request: InvokeRequest, env: Record<string, string>): Promise<InvokeResult> {
-    if (!this.deno) throw new ApiError(503, 'Edge Functions are unavailable on this server', 'functions_unavailable');
+  /**
+   * Run one request. Returns as soon as the function has produced its response
+   * head (or failed); the body streams through `body`, and `done` resolves with
+   * logs and egress once the process has exited.
+   *
+   * Every request gets its own process, so nothing (module state, memory,
+   * globals) carries over from one request to the next. A function with
+   * `warm_instances` keeps that many processes pre-started with its code
+   * already loaded, waiting for their one request; that is what removes the
+   * start-up delay without sharing a process between requests.
+   */
+  async invoke(fn: FunctionRow, request: InvokeRequest, env: Record<string, string>): Promise<InvokeResponse> {
+    if (!this.deno || this.stopped)
+      throw new ApiError(503, 'Edge Functions are unavailable on this server', 'functions_unavailable');
     if (!existsSync(`${this.fileFor(fn)}.ready`)) await this.prepare(fn); // deployed by another instance
     await this.acquire();
     const started = performance.now();
-    const token = randomBytes(24).toString('base64url');
-    const nonce = `@@stopalava-result-${randomBytes(12).toString('hex')}@@`;
-    const invocation: Invocation = { fn, egress: [], bytes: 0 };
-    this.active.set(token, invocation);
-    try {
-      const file = this.fileFor(fn);
-      const args = [
-        'run',
-        '--no-prompt',
-        '--no-config',
-        '--no-lock',
-        '--cached-only',
-        `--allow-net=127.0.0.1:${this.gatewayPort}`,
-        `--allow-read=${file}`,
-        `--v8-flags=--max-old-space-size=${fn.memory_mb}`,
-        // Declared names read as unset rather than throwing when absent (e.g. the opt-in service key).
-        `--allow-env=${[...new Set([...Object.keys(env), 'STOPALAVA_SERVICE_ROLE_KEY'])].join(',')}`,
-        harnessPath(),
-      ];
-      const input = JSON.stringify({
-        nonce,
-        token,
-        gateway: `http://127.0.0.1:${this.gatewayPort}/egress`,
-        entry: pathToFileURL(file).href,
-        request: { ...request, body: request.body?.length ? request.body.toString('base64') : undefined },
-      });
-      const childEnv = { DENO_DIR: this.denoDir, NO_COLOR: '1', DENO_NO_UPDATE_CHECK: '1', ...env };
-      const r = await run(this.deno, args, childEnv, fn.timeout_ms, input, this.sandboxCwd);
-      const durationMs = Math.round(performance.now() - started);
-      const base = { logs: [], egress: invocation.egress, durationMs };
-      if (r.timedOut)
-        return {
-          ...base,
-          status: 504,
-          headers: [],
-          body: Buffer.from(''),
-          error: `Timed out after ${fn.timeout_ms} ms`,
-        };
-      const line = r.stdout.split('\n').find((l) => l.startsWith(nonce));
-      if (!line) {
-        const reason = r.truncated
-          ? 'Output too large'
-          : stripAnsi(r.stderr).trim().split('\n').slice(-3).join(' ') || `Exited with code ${r.code}`;
-        return { ...base, status: 502, headers: [], body: Buffer.from(''), error: reason.slice(0, 2000) };
-      }
-      const out = JSON.parse(line.slice(nonce.length));
-      if (out.error)
-        return { ...base, logs: out.logs ?? [], status: 500, headers: [], body: Buffer.from(''), error: out.error };
-      return {
-        status: out.status,
-        headers: out.headers,
-        body: Buffer.from(out.body ?? '', 'base64'),
-        logs: out.logs ?? [],
-        egress: invocation.egress, // the gateway's record, not the function's
-        durationMs,
-      };
-    } finally {
-      this.active.delete(token);
+    const key = instanceKey(fn, env);
+    this.recent.set(fn.name, { at: Date.now(), fn, env, key });
+    const standby = this.takeStandby(fn.name, key);
+    const warm = standby !== undefined;
+    const inst = standby ?? this.spawn(fn, env, key);
+    inst.taken = true;
+    if ((fn.warm_instances ?? 0) > 0) setImmediate(() => this.replenish(fn.name));
+
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      inst.kill();
+    }, fn.timeout_ms);
+    const body = new PassThrough();
+    const outcome: InvokeOutcome = { logs: [], egress: inst.inv.egress, durationMs: 0, bytes: 0, warm };
+    let headSettled = false;
+    let ended = false;
+    let resolveHead!: (h: { status: number; headers: [string, string][] } | null) => void;
+    const head = new Promise<{ status: number; headers: [string, string][] } | null>((r) => (resolveHead = r));
+    let failStatus = 500;
+
+    const done = inst.exited.then(() => {
+      clearTimeout(timer);
       this.release();
+      outcome.durationMs = Math.round(performance.now() - started);
+      if (!headSettled) {
+        failStatus = timedOut ? 504 : 502;
+        outcome.error ??= timedOut ? `Timed out after ${fn.timeout_ms} ms` : inst.exitReason();
+        resolveHead(null);
+      } else if (!ended) {
+        outcome.error ??= timedOut
+          ? `Timed out after ${fn.timeout_ms} ms`
+          : `Response ended unexpectedly: ${inst.exitReason()}`;
+        body.end();
+      }
+      return outcome;
+    });
+
+    const ready = await inst.ready;
+    if (!ready.ok) {
+      // The module failed to load (or the process died before it was ready).
+      outcome.logs = ready.logs;
+      if (ready.error) outcome.error = ready.error;
+      if (ready.reported) {
+        headSettled = true;
+        failStatus = 500;
+        inst.kill();
+      }
+    } else {
+      inst.onFrame = (kind, payload) => {
+        if (kind === 'H' && !headSettled) {
+          const h = safeJson(payload) as { status?: number; headers?: [string, string][] } | undefined;
+          headSettled = true;
+          resolveHead({ status: Number(h?.status) || 200, headers: Array.isArray(h?.headers) ? h.headers : [] });
+        } else if (kind === 'C' && headSettled && !ended) {
+          const chunk = Buffer.from(payload, 'base64');
+          outcome.bytes += chunk.length;
+          if (outcome.bytes > MAX_RESPONSE_BYTES) {
+            outcome.error = `Response larger than ${MAX_RESPONSE_BYTES / 1048576} MB`;
+            inst.kill();
+            return;
+          }
+          if (!body.write(chunk)) {
+            inst.pause();
+            body.once('drain', () => inst.resume());
+          }
+        } else if (kind === 'E' && headSettled && !ended) {
+          const e = safeJson(payload) as { logs?: InvokeOutcome['logs']; error?: string } | undefined;
+          outcome.logs = Array.isArray(e?.logs) ? e.logs : [];
+          if (e?.error) outcome.error = e.error;
+          ended = true;
+          body.end();
+          inst.kill(); // it exits by itself; this just guarantees nothing lingers
+        } else if (kind === 'X' && !headSettled) {
+          const x = safeJson(payload) as { logs?: InvokeOutcome['logs']; error?: string } | undefined;
+          outcome.logs = Array.isArray(x?.logs) ? x.logs : [];
+          outcome.error = String(x?.error ?? 'Function failed');
+          headSettled = true;
+          failStatus = 500;
+          resolveHead(null);
+          inst.kill();
+        }
+      };
+      // If the caller stops reading (client went away), stop the function too.
+      body.on('close', () => {
+        if (!ended) inst.kill();
+      });
+      inst.send({ ...request, body: request.body?.length ? request.body.toString('base64') : undefined });
+    }
+
+    const h = ready.ok ? await head : null;
+    if (!h) {
+      if (!ready.ok && !ready.reported) await done; // fills in error / status from the exit
+      body.end();
+      return {
+        status: failStatus,
+        headers: [],
+        body,
+        error: outcome.error ?? 'Function failed',
+        warm,
+        done,
+      };
+    }
+    return { status: h.status, headers: h.headers, body, warm, done };
+  }
+
+  /** Invoke and collect the whole response (used by scheduled runs). */
+  async invokeBuffered(fn: FunctionRow, request: InvokeRequest, env: Record<string, string>) {
+    const r = await this.invoke(fn, request, env);
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const c of r.body) {
+      if (size < 64 * 1024) chunks.push(c as Buffer);
+      size += (c as Buffer).length;
+    }
+    const outcome = await r.done;
+    return { status: r.status, body: Buffer.concat(chunks).subarray(0, 64 * 1024), outcome };
+  }
+
+  /** Drop pre-started processes of a function (after a redeploy, delete or secret change). */
+  evict(name?: string) {
+    for (const [n, list] of this.standby) {
+      if (name !== undefined && n !== name) continue;
+      for (const i of list) i.kill();
+      this.standby.delete(n);
+      this.recent.delete(n);
+    }
+    if (name !== undefined) this.recent.delete(name);
+    else this.recent.clear();
+  }
+
+  /** Pre-started processes per function (for the admin API and tests). */
+  warmStats(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const [n, list] of this.standby) {
+      const live = list.filter((i) => !i.dead).length;
+      if (live) out[n] = live;
+    }
+    return out;
+  }
+
+  private spawn(fn: FunctionRow, env: Record<string, string>, key: string): Instance {
+    const file = this.fileFor(fn);
+    const args = [
+      'run',
+      '--no-prompt',
+      '--no-config',
+      '--no-lock',
+      '--cached-only',
+      `--allow-net=127.0.0.1:${this.gatewayPort}`,
+      `--allow-read=${file}`,
+      `--v8-flags=--max-old-space-size=${fn.memory_mb}`,
+      // Declared names read as unset rather than throwing when absent (e.g. the opt-in service key).
+      `--allow-env=${[...new Set([...Object.keys(env), 'STOPALAVA_SERVICE_ROLE_KEY'])].join(',')}`,
+      harnessPath(),
+    ];
+    const childEnv = { DENO_DIR: this.denoDir, NO_COLOR: '1', DENO_NO_UPDATE_CHECK: '1', ...env };
+    const inst = new Instance(this.deno!, args, childEnv, this.sandboxCwd, fn, key);
+    this.instances.add(inst);
+    this.active.set(inst.token, inst.inv);
+    void inst.exited.then(() => {
+      this.instances.delete(inst);
+      this.active.delete(inst.token);
+      const list = this.standby.get(fn.name);
+      if (list?.includes(inst))
+        this.standby.set(
+          fn.name,
+          list.filter((i) => i !== inst),
+        );
+    });
+    // A pre-started process that takes too long to load its code is not worth keeping.
+    const loadGuard = setTimeout(() => {
+      if (!inst.taken && !inst.isReady) inst.kill();
+    }, fn.timeout_ms);
+    void inst.ready.then(() => clearTimeout(loadGuard));
+    inst.start(`http://127.0.0.1:${this.gatewayPort}/egress`, pathToFileURL(file).href);
+    return inst;
+  }
+
+  private takeStandby(name: string, key: string): Instance | undefined {
+    const list = this.standby.get(name);
+    if (!list) return undefined;
+    // Prefer processes that have finished loading.
+    list.sort((a, b) => Number(b.isReady) - Number(a.isReady));
+    while (list.length) {
+      const inst = list.shift()!;
+      if (!inst.dead && inst.key === key) return inst;
+      inst.kill(); // stale (older deploy, changed secrets) or dead
+    }
+    return undefined;
+  }
+
+  private standbyTotal() {
+    let n = 0;
+    for (const list of this.standby.values()) n += list.filter((i) => !i.dead).length;
+    return n;
+  }
+
+  private replenish(name: string) {
+    const r = this.recent.get(name);
+    if (!r || this.stopped) return;
+    const list = (this.standby.get(name) ?? []).filter((i) => {
+      if (!i.dead && i.key === r.key) return true;
+      i.kill();
+      return false;
+    });
+    const want = Math.min(r.fn.warm_instances ?? 0, MAX_WARM_PER_FUNCTION);
+    while (list.length < want && this.standbyTotal() + 1 <= this.opts.maxWarm) {
+      const inst = this.spawn(r.fn, r.env, r.key);
+      list.push(inst);
+      this.standby.set(name, list);
+    }
+    this.standby.set(name, list);
+  }
+
+  /** Stop keeping functions warm once nobody has called them for a while. */
+  private reap() {
+    const cutoff = Date.now() - this.opts.warmIdleMs;
+    for (const [name, r] of this.recent) {
+      if (r.at >= cutoff) continue;
+      this.recent.delete(name);
+      for (const i of this.standby.get(name) ?? []) i.kill();
+      this.standby.delete(name);
     }
   }
 
@@ -378,6 +595,144 @@ export class FunctionRuntime {
       });
     }
     deny(reason);
+  }
+}
+
+type Log = { level: string; msg: string; at: number };
+
+function safeJson(s: string): unknown {
+  try {
+    return JSON.parse(s);
+  } catch {
+    return undefined;
+  }
+}
+
+function instanceKey(fn: FunctionRow, env: Record<string, string>) {
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        fn.hash,
+        fn.version,
+        fn.timeout_ms,
+        fn.memory_mb,
+        fn.allowed_hosts,
+        fn.service_key,
+        Object.entries(env).sort(([a], [b]) => (a < b ? -1 : 1)),
+      ]),
+    )
+    .digest('hex');
+}
+
+type Ready = { ok: true } | { ok: false; error?: string; logs: Log[]; reported: boolean };
+
+/**
+ * One sandboxed Deno process. It loads one function, then serves exactly one
+ * request and exits. Protocol frames on stdout carry a per-process nonce that
+ * the function never sees, so output it prints itself cannot forge them.
+ */
+class Instance {
+  readonly token = randomBytes(24).toString('base64url');
+  readonly nonce = `@@stopalava-${randomBytes(12).toString('hex')}@@`;
+  readonly inv: Invocation;
+  readonly child: ChildProcess;
+  readonly exited: Promise<void>;
+  readonly ready: Promise<Ready>;
+  onFrame: (kind: string, payload: string) => void = () => {};
+  taken = false;
+  isReady = false;
+  dead = false;
+  private stderr = '';
+  private pending = '';
+  private stdoutBytes = 0;
+  private decoder = new StringDecoder('utf8');
+
+  constructor(
+    deno: string,
+    args: string[],
+    env: NodeJS.ProcessEnv,
+    cwd: string,
+    fn: FunctionRow,
+    readonly key: string,
+  ) {
+    this.inv = { fn, egress: [], bytes: 0 };
+    this.child = spawn(deno, args, { env, cwd, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+    this.exited = new Promise((resolve) =>
+      this.child.on('close', () => {
+        this.dead = true;
+        resolve();
+      }),
+    );
+    this.child.on('error', (e) => {
+      this.stderr += e.message;
+    });
+    this.child.stdin!.on('error', () => {});
+    this.child.stderr!.on('data', (d: Buffer) => {
+      if (this.stderr.length < 64 * 1024) this.stderr += d.toString();
+    });
+    this.child.stdout!.on('data', (d: Buffer) => this.feed(d));
+    this.ready = new Promise<Ready>((resolve) => {
+      this.onFrame = (kind, payload) => {
+        if (kind === 'R') {
+          this.isReady = true;
+          resolve({ ok: true });
+        } else if (kind === 'X') {
+          const x = safeJson(payload) as { error?: string; logs?: Log[] } | undefined;
+          resolve({
+            ok: false,
+            error: String(x?.error ?? 'Function failed to load'),
+            logs: Array.isArray(x?.logs) ? x.logs : [],
+            reported: true,
+          });
+        }
+      };
+      void this.exited.then(() => resolve({ ok: false, logs: [], reported: false }));
+    });
+  }
+
+  start(gateway: string, entry: string) {
+    this.child.stdin!.write(`${JSON.stringify({ nonce: this.nonce, token: this.token, gateway, entry })}\n`);
+  }
+
+  send(request: unknown) {
+    this.child.stdin!.end(`${JSON.stringify(request)}\n`);
+  }
+
+  pause() {
+    this.child.stdout!.pause();
+  }
+
+  resume() {
+    this.child.stdout!.resume();
+  }
+
+  kill() {
+    if (this.dead) return;
+    try {
+      process.kill(-this.child.pid!, 'SIGKILL'); // the whole process group
+    } catch {
+      this.child.kill('SIGKILL');
+    }
+  }
+
+  exitReason() {
+    const tail = stripAnsi(this.stderr).trim().split('\n').slice(-3).join(' ');
+    if (this.stdoutBytes > MAX_STDOUT_BYTES) return 'Output too large';
+    return (tail || `Exited with code ${this.child.exitCode}`).slice(0, 2000);
+  }
+
+  private feed(d: Buffer) {
+    this.stdoutBytes += d.length;
+    if (this.stdoutBytes > MAX_STDOUT_BYTES) return this.kill();
+    this.pending += this.decoder.write(d);
+    let i: number;
+    while ((i = this.pending.indexOf('\n')) >= 0) {
+      const line = this.pending.slice(0, i);
+      this.pending = this.pending.slice(i + 1);
+      if (line.startsWith(this.nonce)) this.onFrame(line[this.nonce.length], line.slice(this.nonce.length + 1));
+    }
+    // Stray output the function printed without a newline: frames are never this long.
+    if (this.pending.length > 2 * 1024 * 1024) this.pending = '';
   }
 }
 

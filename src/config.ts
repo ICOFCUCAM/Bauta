@@ -40,6 +40,12 @@ export interface Config {
     maxConcurrency: number;
     /** Hosts functions may import modules from at deploy time (npm: is always allowed). */
     importHosts: string[];
+    /** Pre-started function processes kept ready across all functions. */
+    maxWarm: number;
+    /** Stop keeping a function warm after this long without calls. */
+    warmIdleMs: number;
+    /** Run scheduled functions on this server (one server runs each due job). */
+    schedulerEnabled: boolean;
   };
   sentinel: {
     enabled: boolean;
@@ -265,6 +271,9 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       dir: str('FUNCTIONS_DIR', './functions-data'),
       maxConcurrency: int('FUNCTIONS_MAX_CONCURRENCY', 8, 1, 256),
       importHosts: list('FUNCTIONS_IMPORT_HOSTS', ['jsr.io', 'deno.land', 'esm.sh', 'cdn.jsdelivr.net']),
+      maxWarm: int('FUNCTIONS_MAX_WARM', 16, 0, 512),
+      warmIdleMs: int('FUNCTIONS_WARM_IDLE_SECONDS', 600, 10, 86_400) * 1000,
+      schedulerEnabled: bool('FUNCTIONS_SCHEDULER_ENABLED', true),
     },
     sentinel: {
       enabled: bool('SENTINEL_ENABLED', true),

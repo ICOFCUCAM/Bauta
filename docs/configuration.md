@@ -61,12 +61,15 @@ All configuration is read from environment variables at startup and validated. I
 
 ## Edge Functions
 
-| Variable                    | Default                                    | Description                                                                                  |
-| --------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| `FUNCTIONS_DIR`             | `./functions-data`                         | Function code and the Deno module cache (`/data/functions` in Docker)                        |
-| `FUNCTIONS_MAX_CONCURRENCY` | `8`                                        | Simultaneous invocations per server. Excess requests queue, up to 4× this, and then get 503. |
-| `FUNCTIONS_IMPORT_HOSTS`    | `jsr.io,deno.land,esm.sh,cdn.jsdelivr.net` | Hosts functions may import modules from at deploy time (`npm:` is always allowed)            |
-| `DENO_PATH`                 | bundled                                    | Use a specific Deno binary instead of the one from the `deno` npm package                    |
+| Variable                      | Default                                    | Description                                                                                       |
+| ----------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| `FUNCTIONS_DIR`               | `./functions-data`                         | Function code and the Deno module cache (`/data/functions` in Docker)                             |
+| `FUNCTIONS_MAX_CONCURRENCY`   | `8`                                        | Simultaneous invocations per server. Excess requests queue, up to 4× this, and then get 503.      |
+| `FUNCTIONS_MAX_WARM`          | `16`                                       | Pre-started function processes kept ready per server, across all functions (see `warm_instances`) |
+| `FUNCTIONS_WARM_IDLE_SECONDS` | `600`                                      | Stop keeping a function warm after this long without calls                                        |
+| `FUNCTIONS_SCHEDULER_ENABLED` | `true`                                     | Run scheduled functions on this server. Safe on every server: each run is claimed by exactly one. |
+| `FUNCTIONS_IMPORT_HOSTS`      | `jsr.io,deno.land,esm.sh,cdn.jsdelivr.net` | Hosts functions may import modules from at deploy time (`npm:` is always allowed)                 |
+| `DENO_PATH`                   | bundled                                    | Use a specific Deno binary instead of the one from the `deno` npm package                         |
 
 `WEBHOOK_ALLOW_PRIVATE_NETWORKS` also applies to functions' outbound requests.
 

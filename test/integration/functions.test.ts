@@ -41,6 +41,23 @@ async function deploy(name: string, source: string, opts: Record<string, unknown
 const call = (name: string, init: RequestInit & { path?: string } = {}) =>
   fetch(`${base}/functions/v1/${name}${init.path ?? ''}`, { ...init, headers: { apikey: anon, ...init.headers } });
 
+/** Logs are written when the function's process exits, just after the response ends. */
+async function logsFor(name: string, min = 1): Promise<any[]> {
+  for (let i = 0; ; i++) {
+    const rows = await (
+      await fetch(`${base}/admin/v1/functions/${name}/logs`, { headers: { apikey: service } })
+    ).json();
+    if (rows.length >= min || i > 50) return rows;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+const admin = (method: string, path: string, body?: unknown) =>
+  fetch(`${base}${path}`, {
+    method,
+    headers: { apikey: service, ...(body !== undefined && { 'content-type': 'application/json' }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
 test('deploy and invoke a Supabase-style function: method, query, body, headers, logs', async () => {
   const d = await deploy(
     'hello',
@@ -64,7 +81,7 @@ test('deploy and invoke a Supabase-style function: method, query, body, headers,
   assert.equal(r.headers.get('x-custom'), 'yes');
   assert.deepEqual(await r.json(), { method: 'POST', path: '/functions/v1/hello/sub/path', q: '42', body: { a: 1 } });
 
-  const logs = await (await fetch(`${base}/admin/v1/functions/hello/logs`, { headers: { apikey: service } })).json();
+  const logs = await logsFor('hello');
   assert.equal(logs[0].status, 200);
   assert.match(logs[0].logs[0].msg, /hello called/);
 });
@@ -130,7 +147,7 @@ test('the sandbox blocks escape attempts', async () => {
   assert.equal(Object.keys(out).length, 15);
 
   // Blocked egress is recorded by the gateway and reported to Sentinel.
-  const logs = await (await fetch(`${base}/admin/v1/functions/escape/logs`, { headers: { apikey: service } })).json();
+  const logs = await logsFor('escape');
   assert.ok(logs[0].egress.some((e: { url: string; error?: string }) => e.url.includes('169.254.169.254') && e.error));
   await s.ctx.sentinel.flush();
   const events = await s.ctx.db.query(
@@ -287,4 +304,221 @@ test('egress to public hosts works through the gateway and honours allowed_hosts
     upstream?.close();
     delete process.env.WEBHOOK_ALLOW_PRIVATE_NETWORKS;
   }
+});
+
+test('warm instances: faster starts, but every request still gets a fresh process', async () => {
+  const src = `
+    // Module state: if a process were reused, the counter would keep growing.
+    let count = 0;
+    const loadedAt = Date.now();
+    Deno.serve(() => Response.json({ count: ++count, loadedAt }));`;
+  assert.equal((await deploy('warm', src, { verify_jwt: false, warm_instances: 2 })).status, 200);
+
+  const first = await (await call('warm')).json(); // cold; starts the standbys
+  assert.equal(first.count, 1);
+  const waitWarm = async () => {
+    for (let i = 0; i < 100 && (s.functions.warmStats().warm ?? 0) < 2; i++)
+      await new Promise((r) => setTimeout(r, 50));
+    assert.equal(s.functions.warmStats().warm, 2);
+  };
+  await waitWarm();
+  await new Promise((r) => setTimeout(r, 300)); // let them finish loading
+
+  const seen = new Set<number>();
+  for (let i = 0; i < 4; i++) {
+    const r = await call('warm');
+    const out = await r.json();
+    assert.equal(out.count, 1, 'no state may carry over between requests');
+    seen.add(out.loadedAt);
+  }
+  assert.equal(seen.size, 4, 'each request ran in a different process');
+
+  const logs = await logsFor('warm', 5);
+  assert.ok(logs.every((l) => l.status === 200 && l.trigger === 'http'));
+
+  const listed = await (await admin('GET', '/admin/v1/functions')).json();
+  assert.equal(listed.functions.find((f: any) => f.name === 'warm').warm_instances, 2);
+
+  // A redeploy discards processes that hold the old code.
+  await waitWarm();
+  assert.equal((await deploy('warm', src.replace('count: ++count', 'v: 2, count: ++count'))).status, 200);
+  assert.equal(s.functions.warmStats().warm ?? 0, 0);
+  assert.equal((await (await call('warm')).json()).v, 2);
+});
+
+test('warm processes cannot be used to read the next request', async () => {
+  // Top-level code runs before any request exists; it must not be able to see it.
+  const src = `
+    let leaked = 'nothing';
+    setTimeout(async () => {
+      try {
+        const buf = new Uint8Array(4096);
+        const n = await Deno.stdin.read(buf);
+        leaked = n ? 'stole stdin' : 'eof';
+      } catch (e) { leaked = 'blocked: ' + e.name; }
+    }, 0);
+    Deno.serve(async (req) => { await new Promise((r) => setTimeout(r, 20)); return Response.json({ leaked, secret: req.headers.get('x-secret') }); });`;
+  assert.equal((await deploy('nosy', src, { verify_jwt: false, warm_instances: 1 })).status, 200);
+  await call('nosy');
+  for (let i = 0; i < 50 && !s.functions.warmStats().nosy; i++) await new Promise((r) => setTimeout(r, 50));
+  await new Promise((r) => setTimeout(r, 300));
+  const r = await call('nosy', { headers: { 'x-secret': 'abc' } });
+  // Either the harness got the request (and the read raced harmlessly), or the function failed;
+  // it never serves a response built from a request it stole.
+  if (r.status === 200) {
+    const out = await r.json();
+    assert.equal(out.secret, 'abc');
+    assert.notEqual(out.leaked, 'stole stdin');
+  } else {
+    assert.ok([500, 502].includes(r.status));
+  }
+});
+
+test('responses stream: chunks reach the client while the function is still running', async () => {
+  const src = `
+    Deno.serve(() => {
+      const enc = new TextEncoder();
+      const body = new ReadableStream({
+        async start(c) {
+          for (let i = 1; i <= 3; i++) {
+            c.enqueue(enc.encode('data: tick ' + i + '\\n\\n'));
+            await new Promise((r) => setTimeout(r, 300));
+          }
+          c.close();
+        },
+      });
+      return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+    });`;
+  assert.equal((await deploy('sse', src, { verify_jwt: false })).status, 200);
+  const started = Date.now();
+  const r = await call('sse');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'text/event-stream');
+  const reader = r.body!.getReader();
+  const dec = new TextDecoder();
+  const arrivals: { at: number; text: string }[] = [];
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    arrivals.push({ at: Date.now() - started, text: dec.decode(value) });
+  }
+  const all = arrivals.map((a) => a.text).join('');
+  assert.equal(all, 'data: tick 1\n\ndata: tick 2\n\ndata: tick 3\n\n');
+  // The first event arrived well before the last one was produced.
+  const firstAt = arrivals.find((a) => a.text.includes('tick 1'))!.at;
+  const lastAt = arrivals.find((a) => a.text.includes('tick 3'))!.at;
+  assert.ok(lastAt - firstAt >= 400, `streamed, not buffered (${firstAt} ms vs ${lastAt} ms)`);
+
+  // Large binary bodies survive the trip intact.
+  const big = `Deno.serve(() => new Response(new Uint8Array(300000).map((_, i) => i % 251)));`;
+  assert.equal((await deploy('bigbody', big, { verify_jwt: false })).status, 200);
+  const bytes = new Uint8Array(await (await call('bigbody')).arrayBuffer());
+  assert.equal(bytes.length, 300000);
+  assert.ok(bytes.every((b, i) => b === i % 251));
+});
+
+test('a stream that outlives its timeout is cut off and logged', async () => {
+  const src = `
+    Deno.serve(() => new Response(new ReadableStream({
+      async start(c) { c.enqueue(new TextEncoder().encode('partial')); await new Promise((r) => setTimeout(r, 60000)); },
+    })));`;
+  assert.equal((await deploy('stall', src, { verify_jwt: false, timeout_ms: 800 })).status, 200);
+  const r = await call('stall');
+  assert.equal(r.status, 200);
+  assert.equal(await r.text(), 'partial');
+  const logs = await logsFor('stall');
+  assert.match(logs[0].error, /Timed out after 800 ms/);
+});
+
+test('scheduled runs: cron validation, run now, and exactly one run per occurrence across servers', async () => {
+  const src = `
+    Deno.serve(async (req) => {
+      const body = req.method === 'POST' ? await req.json() : null;
+      console.log('run', req.headers.get('x-stopalava-schedule'), JSON.stringify(body));
+      return new Response('ok');
+    });`;
+  assert.equal((await deploy('nightly', src)).status, 200); // verify_jwt on: schedules still run
+
+  const bad = await admin('POST', '/admin/v1/functions/nightly/schedules', { name: 'bad', cron: '61 * * * *' });
+  assert.equal(bad.status, 400);
+  assert.equal(
+    (await admin('POST', '/admin/v1/functions/missing/schedules', { name: 'x', cron: '@daily' })).status,
+    404,
+  );
+
+  const created = await admin('POST', '/admin/v1/functions/nightly/schedules', {
+    name: 'report',
+    cron: '0 2 * * *',
+    body: { kind: 'daily' },
+  });
+  assert.equal(created.status, 201);
+  const sched = await created.json();
+  assert.equal(new Date(sched.next_run_at).getUTCHours(), 2);
+  assert.equal(
+    (await admin('POST', '/admin/v1/functions/nightly/schedules', { name: 'report', cron: '@hourly' })).status,
+    409,
+  );
+
+  // Run now.
+  const now = await (await admin('POST', `/admin/v1/function-schedules/${sched.id}/run`)).json();
+  assert.equal(now.status, 200);
+  let logs = await logsFor('nightly');
+  assert.equal(logs[0].trigger, 'schedule');
+  assert.match(logs[0].logs[0].msg, /run report \{"kind":"daily"\}/);
+
+  // Callers can't pretend to be the scheduler.
+  const forged = await call('nightly', { method: 'POST', body: '{}', headers: { 'x-stopalava-schedule': 'report' } });
+  assert.equal(forged.status, 200);
+  logs = await logsFor('nightly', 2);
+  assert.match(logs[0].logs[0].msg, /^run null/);
+
+  // Make it due, then let two schedulers (as if two servers) race for it.
+  await s.ctx.db.query(
+    `UPDATE stopalava.function_schedules SET next_run_at = now() - interval '1 minute' WHERE id = $1`,
+    [sched.id],
+  );
+  const { FunctionScheduler } = await import('../../src/functions/scheduler.js');
+  let runs = 0;
+  const other = new FunctionScheduler(s.ctx, async () => {
+    runs++;
+    return { status: 200 };
+  });
+  const before = logs.length;
+  const started = await Promise.all([s.scheduler.tick(), other.tick(), s.scheduler.tick(), other.tick()]);
+  assert.equal(
+    started.reduce((a, b) => a + b, 0),
+    1,
+    'claimed exactly once',
+  );
+  await Promise.all([s.scheduler.stop(), other.stop()]);
+  const after = await logsFor('nightly', before + 1 - runs);
+  assert.equal(after.length + runs, before + 1);
+
+  const row = (await s.ctx.db.query(`SELECT * FROM stopalava.function_schedules WHERE id = $1`, [sched.id])).rows[0];
+  assert.ok(row.next_run_at > new Date(), 'moved to the next occurrence');
+  assert.equal(row.last_status, 200);
+
+  // Not due anymore: nothing runs.
+  assert.equal(await s.scheduler.tick(), 0);
+
+  // Update, disable, delete.
+  const patched = await (
+    await admin('PATCH', `/admin/v1/function-schedules/${sched.id}`, { cron: '*/5 * * * *', enabled: false })
+  ).json();
+  assert.equal(patched.enabled, false);
+  assert.equal(new Date(patched.next_run_at).getUTCMinutes() % 5, 0);
+  assert.equal((await admin('PATCH', `/admin/v1/function-schedules/${sched.id}`, { cron: 'nope' })).status, 400);
+  const list = await (await admin('GET', '/admin/v1/functions/nightly/schedules')).json();
+  assert.equal(list.length, 1);
+  assert.equal((await admin('DELETE', `/admin/v1/function-schedules/${sched.id}`)).status, 204);
+  assert.equal((await admin('DELETE', `/admin/v1/function-schedules/${sched.id}`)).status, 404);
+
+  const audit = await s.ctx.db.query(
+    `SELECT action FROM stopalava.audit_log WHERE action LIKE 'function.schedule.%' ORDER BY id`,
+  );
+  // The rejected update (invalid cron) changed nothing and isn't audited.
+  assert.deepEqual(
+    audit.rows.map((r) => r.action),
+    ['function.schedule.create', 'function.schedule.run', 'function.schedule.update', 'function.schedule.delete'],
+  );
 });

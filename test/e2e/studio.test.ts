@@ -261,6 +261,16 @@ test('edge functions: create, edit, deploy, invoke, see logs', async () => {
   await page.locator('details.log-entry summary').first().click();
   await shot('functions');
   await page.waitForSelector('pre:has-text("[log] greeting Ada")');
+
+  // Schedules: create, run now, pause.
+  await page.getByRole('button', { name: 'New schedule' }).click();
+  await fillDialog({ Name: 'nightly', 'JSON body sent with each run (optional)': '{"name": "Cron"}' }, 'Create');
+  await page.waitForSelector('td code:has-text("0 2 * * *")');
+  await page.getByRole('button', { name: 'Run nightly now' }).click();
+  await page.waitForSelector('td .badge.good:has-text("200")');
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.waitForSelector('.badge.warn:has-text("paused")');
+  await shot('function-schedules');
 });
 
 test('security center and firewall tester', async () => {

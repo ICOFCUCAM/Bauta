@@ -721,6 +721,8 @@ export function openApiSpec(): Record<string, unknown> {
           ['get', 'post', 'put', 'patch', 'delete'].map((m) => [
             m,
             op('Edge Functions', 'Invoke a function (key required unless verify_jwt is false)', KEY, {
+              description:
+                'The response is streamed as the function produces it (e.g. text/event-stream). Request headers starting with x-stopalava- are dropped: they are reserved for the platform.',
               responses: {
                 200: ok("The function's response"),
                 ...errors(401, 404),
@@ -757,10 +759,21 @@ export function openApiSpec(): Record<string, unknown> {
             properties: {
               source: { type: 'string', description: 'TypeScript/JavaScript calling Deno.serve(handler)' },
               verify_jwt: { type: 'boolean' },
-              timeout_ms: { type: 'integer', minimum: 100, maximum: 60000 },
+              timeout_ms: {
+                type: 'integer',
+                minimum: 100,
+                maximum: 150000,
+                description: 'Limit for the whole request, including a streamed body',
+              },
               memory_mb: { type: 'integer', minimum: 32, maximum: 1024 },
               allowed_hosts: { type: ['array', 'null'], items: { type: 'string' } },
               service_key: { type: 'boolean', description: 'Inject STOPALAVA_SERVICE_ROLE_KEY' },
+              warm_instances: {
+                type: 'integer',
+                minimum: 0,
+                maximum: 10,
+                description: 'Processes kept pre-started while the function is in use (each still serves one request)',
+              },
             },
           }),
           responses: { 200: ok('Deployed'), ...errors(400, 413, 422) },
@@ -773,6 +786,54 @@ export function openApiSpec(): Record<string, unknown> {
         get: op('Edge Functions', 'Recent invocations with console output and outbound requests', SERVICE, {
           parameters: [path('name', 'Function name'), query('limit', 'Max 500', { type: 'integer' })],
           responses: { 200: ok('Logs') },
+        }),
+      },
+      '/admin/v1/functions/{name}/schedules': {
+        parameters: [path('name', 'Function name')],
+        get: op('Edge Functions', "List a function's schedules", SERVICE, { responses: { 200: ok('Schedules') } }),
+        post: op('Edge Functions', 'Run a function on a schedule', SERVICE, {
+          requestBody: body({
+            ...{
+              type: 'object',
+              properties: {
+                name: { type: 'string' },
+                cron: {
+                  type: 'string',
+                  description: '5-field cron in UTC, or @hourly/@daily/@weekly/@monthly/@yearly',
+                },
+                method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] },
+                body: { description: 'Sent as the JSON request body' },
+                enabled: { type: 'boolean' },
+              },
+            },
+            required: ['name', 'cron'],
+          }),
+          responses: { 201: ok('Created'), ...errors(400, 404, 409) },
+        }),
+      },
+      '/admin/v1/function-schedules/{id}': {
+        parameters: [path('id', 'Schedule id')],
+        patch: op('Edge Functions', 'Update a schedule', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              cron: { type: 'string', description: '5-field cron in UTC, or @hourly/@daily/@weekly/@monthly/@yearly' },
+              method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] },
+              body: { description: 'Sent as the JSON request body' },
+              enabled: { type: 'boolean' },
+            },
+          }),
+          responses: { 200: ok('Updated'), ...errors(400, 404) },
+        }),
+        delete: op('Edge Functions', 'Delete a schedule', SERVICE, {
+          responses: { 204: ok('Deleted'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/function-schedules/{id}/run': {
+        post: op('Edge Functions', 'Run a schedule now (its next run is unchanged)', SERVICE, {
+          parameters: [path('id', 'Schedule id')],
+          responses: { 200: ok('status and error'), ...errors(404) },
         }),
       },
       '/admin/v1/function-secrets': {
