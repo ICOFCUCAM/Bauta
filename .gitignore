@@ -6,3 +6,4 @@ storage-data/
 *.log
 packages/*/dist/
 e2e-screenshots/
+functions-data/

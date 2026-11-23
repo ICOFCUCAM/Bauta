@@ -826,3 +826,12 @@ dialog footer {
     max-height: 220px;
   }
 }
+
+.log-entry {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+.log-entry summary {
+  cursor: pointer;
+}

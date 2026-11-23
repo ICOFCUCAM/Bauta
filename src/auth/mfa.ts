@@ -67,11 +67,12 @@ export function verifyTotp(secret: Buffer, code: string, now = Date.now()): numb
 
 // ---------------------------------------------------------------------------- secret encryption
 
-/** Encrypts TOTP secrets at rest (AES-256-GCM, key derived from the JWT secret). */
+/** Encrypts secrets at rest (AES-256-GCM, key derived from the JWT secret per purpose). */
 export class SecretBox {
   private key: Buffer;
-  constructor(masterSecret: string) {
-    this.key = Buffer.from(hkdfSync('sha256', masterSecret, 'stopalava', 'mfa-secret-encryption', 32));
+  /** `purpose` separates keys per use (MFA secrets, function secrets, ...). */
+  constructor(masterSecret: string, purpose = 'mfa-secret-encryption') {
+    this.key = Buffer.from(hkdfSync('sha256', masterSecret, 'stopalava', purpose, 32));
   }
   seal(plain: Buffer): string {
     const iv = randomBytes(12);

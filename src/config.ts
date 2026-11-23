@@ -26,6 +26,13 @@ export interface Config {
   };
   /** Serve the Studio admin dashboard at /studio. Off by default in production. */
   studioEnabled: boolean;
+  functions: {
+    /** Where function code and the Deno module cache live. */
+    dir: string;
+    maxConcurrency: number;
+    /** Hosts functions may import modules from at deploy time (npm: is always allowed). */
+    importHosts: string[];
+  };
   sentinel: {
     enabled: boolean;
     /** Anomaly score at which a single request is rejected. */
@@ -240,6 +247,11 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       allowPrivateNetworks: bool('WEBHOOK_ALLOW_PRIVATE_NETWORKS', false),
     },
     studioEnabled: bool('STUDIO_ENABLED', env !== 'production'),
+    functions: {
+      dir: str('FUNCTIONS_DIR', './functions-data'),
+      maxConcurrency: int('FUNCTIONS_MAX_CONCURRENCY', 8, 1, 256),
+      importHosts: list('FUNCTIONS_IMPORT_HOSTS', ['jsr.io', 'deno.land', 'esm.sh', 'cdn.jsdelivr.net']),
+    },
     sentinel: {
       enabled: bool('SENTINEL_ENABLED', true),
       blockScore: int('SENTINEL_BLOCK_SCORE', 5, 1, 100),

@@ -14,6 +14,8 @@ import { oauthRoutes } from './auth/oauth.js';
 import { WebhookWorker, webhookRoutes } from './webhooks/index.js';
 import { adminRoutes } from './admin/routes.js';
 import { studioRoutes } from './studio/serve.js';
+import { FunctionRuntime } from './functions/runtime.js';
+import { functionRoutes } from './functions/routes.js';
 import { SessionService } from './auth/session.js';
 import { OneTimeTokens } from './auth/otp.js';
 import { Mailer } from './auth/mailer.js';
@@ -234,6 +236,18 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   oauthRoutes(app, ctx);
   webhookRoutes(app, ctx, cfg.webhooks.allowPrivateNetworks);
   adminRoutes(app, ctx);
+  const functions = new FunctionRuntime(ctx, {
+    ...cfg.functions,
+    // Functions reach this API over loopback (the address this server is listening on).
+    apiBase: () => {
+      const addr = app.server.address();
+      const port = typeof addr === 'object' && addr ? addr.port : cfg.port;
+      return `http://127.0.0.1:${port}`;
+    },
+  });
+  await functions.start();
+  functionRoutes(app, ctx, functions);
+  if (!functions.available) app.log.warn('Deno not found: Edge Functions are disabled');
   if (cfg.studioEnabled) studioRoutes(app);
   const webhooks = new WebhookWorker(ctx, cfg.webhooks.allowPrivateNetworks);
   webhooks.start();
@@ -253,6 +267,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     async close() {
       auditor.stop();
       webhooks.stop();
+      await functions.stop();
       await realtime.stop();
       await app.close();
       await sentinel.stop();

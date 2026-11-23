@@ -10,6 +10,7 @@ import { webhooksPage, webhookPage } from './pages/webhooks.js';
 import { securityPage } from './pages/security.js';
 import { logsPage } from './pages/logs.js';
 import { apiPage } from './pages/api.js';
+import { functionsPage, functionPage } from './pages/functions.js';
 
 /** @typedef {(params: string[]) => Promise<HTMLElement>} Page */
 
@@ -24,6 +25,8 @@ const ROUTES = [
   { pattern: /^storage\/([^/]+)$/, nav: 'storage', render: bucketPage },
   { pattern: /^webhooks$/, nav: 'webhooks', render: webhooksPage },
   { pattern: /^webhooks\/([^/]+)$/, nav: 'webhooks', render: webhookPage },
+  { pattern: /^functions$/, nav: 'functions', render: functionsPage },
+  { pattern: /^functions\/([^/]+)$/, nav: 'functions', render: functionPage },
   { pattern: /^security$/, nav: 'security', render: securityPage },
   { pattern: /^logs$/, nav: 'logs', render: logsPage },
   { pattern: /^api$/, nav: 'api', render: apiPage },
@@ -36,6 +39,7 @@ const NAV = [
   ['sql', 'SQL editor', 'code'],
   ['auth', 'Authentication', 'users'],
   ['storage', 'Storage', 'folder'],
+  ['functions', 'Edge Functions', 'code'],
   ['webhooks', 'Webhooks', 'hook'],
   ['security', 'Security', 'shield'],
   ['logs', 'Audit log', 'list'],

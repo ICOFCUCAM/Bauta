@@ -19,6 +19,19 @@ export default tseslint.config(
     },
   },
   {
+    // Runs inside Deno, not Node.
+    files: ['runtime/**/*.js'],
+    languageOptions: {
+      globals: Object.fromEntries(
+        ['Deno', 'Response', 'Request', 'Headers', 'URL', 'TextEncoder', 'btoa', 'atob', 'console'].map((g) => [
+          g,
+          'readonly',
+        ]),
+      ),
+    },
+    rules: { 'no-console': 'off', 'no-global-assign': 'off' },
+  },
+  {
     files: ['studio/**/*.js'],
     languageOptions: {
       globals: Object.fromEntries(
