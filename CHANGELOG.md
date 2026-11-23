@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-11-23
+
+### Added
+
+- **npm packages ready to publish:**
+  - `@stopalava/client` now ships ES module and CommonJS builds, with type declarations for both, plus package metadata and provenance settings;
+  - `stopalava` (the server and the `stopalava` CLI) is publishable, so `npx stopalava init` works once published.
+- The release workflow publishes both to npm with provenance when the `NPM_TOKEN` secret is set (see [docs/releasing.md](docs/releasing.md)).
+- `scripts/check-packages.mjs` installs the packed packages into a fresh project and checks ESM, CommonJS and TypeScript (`node16` and `bundler`) and the CLI. It runs in CI with publint and Are the types wrong?.
+- `scripts/version.mjs` sets and checks the version everywhere; releases fail if the tag doesn't match.
+- [docs/roadmap/QUEUE.md](docs/roadmap/QUEUE.md): every remaining register item, numbered in build order, generated with the register.
+
 ## [0.16.0] - 2026-11-23
 
 ### Added

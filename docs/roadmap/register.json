@@ -4829,11 +4829,11 @@
       "what": "Make @stopalava/client installable from npm, with provenance and a release workflow.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "partial",
+      "verified": "Both packages are publish-ready and verified as installed (ESM, CommonJS, TypeScript node16/bundler, CLI) in CI; the release workflow publishes with provenance. The first publish needs the npm org \"stopalava\" and an NPM_TOKEN secret (docs/releasing.md), which only the owner can create.",
       "phase": 2,
       "rank": 5,
-      "done_in": [],
+      "done_in": ["v0.17.0", "scripts/check-packages.mjs"],
       "source": "Added: recommended in the review text or by the owner"
     },
     {

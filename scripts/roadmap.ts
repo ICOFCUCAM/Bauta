@@ -1,10 +1,10 @@
 /**
  * The roadmap register: docs/roadmap/register.json is the single source of
  * truth for every planned feature and its status. This script validates it and
- * renders docs/roadmap/REGISTER.md.
+ * renders docs/roadmap/REGISTER.md (everything) and docs/roadmap/QUEUE.md (what is left, in build order).
  *
- *   npm run roadmap          regenerate REGISTER.md
- *   npm run roadmap:check    fail if the register is invalid or REGISTER.md is stale (runs in CI)
+ *   npm run roadmap          regenerate REGISTER.md and QUEUE.md
+ *   npm run roadmap:check    fail if the register is invalid or either page is stale (runs in CI)
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const jsonPath = path.join(root, 'docs/roadmap/register.json');
 const mdPath = path.join(root, 'docs/roadmap/REGISTER.md');
+const queuePath = path.join(root, 'docs/roadmap/QUEUE.md');
 
 type Status = 'open' | 'in_progress' | 'partial' | 'done' | 'wont_do';
 interface Item {
@@ -179,6 +180,45 @@ export function render(reg: Register): string {
   return out.join('\n');
 }
 
+const IMPORTANCE_ORDER = (s: string) => (/must/i.test(s) ? 0 : /should|high/i.test(s) ? 1 : /nice/i.test(s) ? 3 : 2);
+
+/** What is left, in the order it gets built: build-order rank, then phase, then importance, then area. */
+export function queue(reg: Register): Item[] {
+  const areas = [...new Set(reg.items.map((i) => i.area))];
+  return reg.items
+    .filter((i) => i.status === 'open' || i.status === 'partial' || i.status === 'in_progress')
+    .sort(
+      (a, b) =>
+        (a.status === 'in_progress' ? 0 : 1) - (b.status === 'in_progress' ? 0 : 1) ||
+        (a.rank ?? 99) - (b.rank ?? 99) ||
+        a.phase - b.phase ||
+        IMPORTANCE_ORDER(a.importance) - IMPORTANCE_ORDER(b.importance) ||
+        areas.indexOf(a.area) - areas.indexOf(b.area) ||
+        a.id.localeCompare(b.id),
+    );
+}
+
+export function renderQueue(reg: Register): string {
+  const q = queue(reg);
+  const done = reg.items.filter((i) => i.status === 'done').length;
+  const out = [
+    '# Work queue',
+    '',
+    '<!-- Generated from register.json by `npm run roadmap`. Edit register.json, not this file. -->',
+    '',
+    `Everything still to build, in the order it gets built: build-order rank (the review’s top 15) first, then phase, then importance. Work is taken from the top. **${q.length} items left** (${q.filter((i) => i.status === 'partial').length} partly built, ${q.filter((i) => i.status === 'open').length} not started); ${done} of ${reg.items.length} done. The full register with notes is [REGISTER.md](REGISTER.md).`,
+    '',
+    '| # | ID | Status | Item | Area | Phase | Build order | Importance | Note |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+  ];
+  q.forEach((i, n) =>
+    out.push(
+      `| ${n + 1} | ${i.id} | ${ICON[i.status]} | ${esc(i.name)} | ${esc(i.area)} | ${i.phase}. ${PHASES[i.phase]} | ${i.rank ? `#${i.rank}` : ''} | ${esc(i.importance)} | ${esc(i.status === 'partial' ? i.verified : '')} |`,
+    ),
+  );
+  return out.join('\n') + '\n';
+}
+
 const reg = JSON.parse(readFileSync(jsonPath, 'utf8')) as Register;
 const problems = validate(reg);
 if (problems.length) {
@@ -187,13 +227,22 @@ if (problems.length) {
 }
 const { format, resolveConfig } = await import('prettier');
 const md = await format(render(reg), { ...(await resolveConfig(mdPath)), filepath: mdPath });
+const qmd = await format(renderQueue(reg), { ...(await resolveConfig(queuePath)), filepath: queuePath });
 if (process.argv.includes('--check')) {
-  if (readFileSync(mdPath, 'utf8') !== md) {
-    console.error('docs/roadmap/REGISTER.md is out of date: run `npm run roadmap`.');
-    process.exit(1);
+  for (const [file, text] of [
+    [mdPath, md],
+    [queuePath, qmd],
+  ] as const) {
+    if (readFileSync(file, 'utf8') !== text) {
+      console.error(`${path.relative(root, file)} is out of date: run \`npm run roadmap\`.`);
+      process.exit(1);
+    }
   }
-  console.log(`Roadmap register OK: ${reg.items.length} items.`);
+  console.log(`Roadmap register OK: ${reg.items.length} items, ${queue(reg).length} left.`);
 } else {
   writeFileSync(mdPath, md);
-  console.log(`Wrote ${path.relative(root, mdPath)} (${reg.items.length} items).`);
+  writeFileSync(queuePath, qmd);
+  console.log(
+    `Wrote ${path.relative(root, mdPath)} (${reg.items.length} items) and QUEUE.md (${queue(reg).length} left).`,
+  );
 }

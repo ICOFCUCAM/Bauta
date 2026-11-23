@@ -142,6 +142,7 @@ Typed and dependency-free, with automatic token refresh and realtime reconnectio
 | [Swift client](clients/swift/README.md)            | Swift package for iOS, macOS, tvOS, watchOS and Linux                                                      |
 | [Configuration](docs/configuration.md)             | All environment variables                                                                                  |
 | [CLI](docs/cli.md)                                 | `stopalava init/start`, migrations with dry runs and drift checks, functions, secrets, linking to a server |
+| [Releasing](docs/releasing.md)                     | Versioning, the npm and container release, one-time npm setup                                              |
 | [Deployment](docs/deployment.md)                   | Production checklist, database role, probes, metrics, scaling                                              |
 | [Backups](docs/backups.md)                         | Scheduled, encrypted, test-restored backups; restore; point-in-time recovery with drills                   |
 | [Team & access](docs/access.md)                    | Team members with 2FA and roles; scoped, expiring access tokens; permissions                               |

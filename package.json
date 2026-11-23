@@ -1,6 +1,6 @@
 {
   "name": "stopalava",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Open-source backend platform on PostgreSQL: auto REST API, auth, realtime, storage, plus the Sentinel self-defending security layer.",
   "main": "dist/index.js",
   "bin": {
@@ -23,12 +23,25 @@
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run roadmap:check && npm test",
     "roadmap": "tsx scripts/roadmap.ts",
     "roadmap:check": "tsx scripts/roadmap.ts --check",
-    "build:client": "tsc -p packages/client",
+    "build:client": "npm run build --prefix packages/client",
     "gen:types": "tsx scripts/gen-types.ts",
     "test:e2e": "tsx --test --test-concurrency=1 test/e2e/*.test.ts",
-    "cli": "tsx src/cli/bin.ts"
+    "cli": "tsx src/cli/bin.ts",
+    "prepack": "npm run build"
   },
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ICOFCUCAM/stopalava.git"
+  },
+  "homepage": "https://github.com/ICOFCUCAM/stopalava#readme",
+  "bugs": {
+    "url": "https://github.com/ICOFCUCAM/stopalava/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "dependencies": {
     "@fastify/websocket": "^11.3.7",
     "@simplewebauthn/server": "14.1.0",
@@ -76,7 +89,7 @@
     "rules",
     "scripts/bootstrap-roles.sql",
     "studio",
-    "runtime"
-  ],
-  "private": true
+    "runtime",
+    "!studio/tsconfig.json"
+  ]
 }

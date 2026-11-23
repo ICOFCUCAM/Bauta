@@ -28,6 +28,14 @@ export default tseslint.config(
     },
   },
   {
+    // Plain Node scripts (build and release tooling).
+    files: ['**/*.mjs'],
+    languageOptions: {
+      globals: Object.fromEntries(['process', 'console', 'URL'].map((g) => [g, 'readonly'])),
+    },
+    rules: { 'no-console': 'off' },
+  },
+  {
     // Runs inside Deno, not Node.
     files: ['runtime/**/*.js'],
     languageOptions: {

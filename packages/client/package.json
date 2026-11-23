@@ -1,27 +1,50 @@
 {
   "name": "@stopalava/client",
-  "version": "0.16.0",
-  "description": "Official JavaScript/TypeScript client for Stopalava.",
+  "version": "0.17.0",
+  "description": "Official JavaScript/TypeScript client for Stopalava: database, auth, storage, realtime and Edge Functions.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ICOFCUCAM/stopalava.git",
+    "directory": "packages/client"
+  },
+  "homepage": "https://github.com/ICOFCUCAM/stopalava/tree/main/packages/client#readme",
+  "bugs": {
+    "url": "https://github.com/ICOFCUCAM/stopalava/issues"
+  },
   "type": "module",
-  "main": "dist/index.js",
+  "main": "dist/cjs/index.js",
+  "module": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    }
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "sideEffects": false,
   "engines": {
     "node": ">=20"
   },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "scripts": {
-    "build": "tsc -p ."
+    "build": "node build.mjs",
+    "prepack": "node build.mjs && node -e \"require('node:fs').copyFileSync('../../LICENSE', 'LICENSE')\""
   },
   "keywords": [
     "stopalava",
@@ -30,6 +53,8 @@
     "rest",
     "realtime",
     "storage",
-    "auth"
+    "auth",
+    "supabase-compatible",
+    "postgrest"
   ]
 }

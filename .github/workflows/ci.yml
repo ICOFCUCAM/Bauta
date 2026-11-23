@@ -113,6 +113,26 @@ jobs:
           name: studio-screenshots
           path: e2e-screenshots
 
+  packages:
+    name: npm packages (install check)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: node scripts/version.mjs --check
+      - name: Lint the client package and its type exports
+        run: |
+          npm run build:client
+          cd packages/client
+          npx --yes publint@0.3.25
+          npm pack --pack-destination /tmp
+          npx --yes @arethetypeswrong/cli@0.18.5 /tmp/stopalava-client-*.tgz
+      - run: node scripts/check-packages.mjs
+
   python-client:
     name: Python client
     runs-on: ubuntu-latest

@@ -47,3 +47,30 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+
+  npm:
+    name: Publish to npm
+    runs-on: ubuntu-24.04
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+          cache: npm
+      - run: npm ci
+      - name: Check the tag matches every package version
+        run: node scripts/version.mjs --check "${GITHUB_REF_NAME#v}"
+      - name: Check the packages work as installed
+        run: node scripts/check-packages.mjs
+      - name: Publish @stopalava/client and stopalava (with provenance)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::warning::NPM_TOKEN is not set: skipping npm publishing (see docs/releasing.md)"
+            exit 0
+          fi
+          (cd packages/client && npm publish --provenance --access public)
+          npm publish --provenance --access public
