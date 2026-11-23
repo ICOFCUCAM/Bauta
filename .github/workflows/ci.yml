@@ -171,6 +171,41 @@ jobs:
         working-directory: .
       - run: gradle test
 
+  swift-client:
+    name: Swift client (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Linux checks everything except realtime (its libcurl lacks WebSockets); macOS runs it all.
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Start PostgreSQL (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          docker run -d --name pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 5432:5432 postgres:16
+          until docker exec pg pg_isready -U postgres; do sleep 1; done
+      - name: Start PostgreSQL (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install postgresql@16
+          brew services start postgresql@16
+          until /opt/homebrew/opt/postgresql@16/bin/pg_isready -h 127.0.0.1; do sleep 1; done
+          /opt/homebrew/opt/postgresql@16/bin/createuser -h 127.0.0.1 -s postgres
+      - name: Install Swift (Linux)
+        if: runner.os == 'Linux'
+        uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: '6.1'
+      - run: npm ci
+      - run: swift test
+        working-directory: clients/swift
+
   docker:
     name: Docker build
     runs-on: ubuntu-latest
