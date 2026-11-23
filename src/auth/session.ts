@@ -58,8 +58,9 @@ export class SessionService {
       ],
     );
 
-    const providers = (await client.query(`SELECT DISTINCT provider FROM auth.identities WHERE user_id = $1`, [user.id]))
-      .rows.map((r) => r.provider as string);
+    const providers = (
+      await client.query(`SELECT DISTINCT provider FROM auth.identities WHERE user_id = $1`, [user.id])
+    ).rows.map((r) => r.provider as string);
     if (user.password_hash || user.email) providers.unshift('email');
     let claims: Record<string, unknown> = {
       sub: user.id,

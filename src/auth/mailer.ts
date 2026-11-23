@@ -49,11 +49,27 @@ const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 const COPY: Record<string, { subject: string; intro: string; action: string }> = {
-  signup: { subject: 'Confirm your email', intro: 'Confirm your email address to finish signing up.', action: 'Confirm email' },
-  recovery: { subject: 'Reset your password', intro: 'Use this link to sign in and choose a new password.', action: 'Reset password' },
+  signup: {
+    subject: 'Confirm your email',
+    intro: 'Confirm your email address to finish signing up.',
+    action: 'Confirm email',
+  },
+  recovery: {
+    subject: 'Reset your password',
+    intro: 'Use this link to sign in and choose a new password.',
+    action: 'Reset password',
+  },
   magiclink: { subject: 'Your sign-in link', intro: 'Use this link to sign in.', action: 'Sign in' },
-  invite: { subject: "You've been invited", intro: 'You have been invited to create an account.', action: 'Accept invitation' },
-  email_change: { subject: 'Confirm your new email', intro: 'Confirm this address to make it your new sign-in email.', action: 'Confirm new email' },
+  invite: {
+    subject: "You've been invited",
+    intro: 'You have been invited to create an account.',
+    action: 'Accept invitation',
+  },
+  email_change: {
+    subject: 'Confirm your new email',
+    intro: 'Confirm this address to make it your new sign-in email.',
+    action: 'Confirm new email',
+  },
 };
 
 /** Build an auth email containing both a one-click link and a 6-digit code. */

@@ -40,10 +40,10 @@ export class OneTimeTokens {
         );
       }
     }
-    await db.query(`UPDATE auth.one_time_tokens SET used_at = now() WHERE user_id = $1 AND kind = $2 AND used_at IS NULL`, [
-      userId,
-      kind,
-    ]);
+    await db.query(
+      `UPDATE auth.one_time_tokens SET used_at = now() WHERE user_id = $1 AND kind = $2 AND used_at IS NULL`,
+      [userId, kind],
+    );
     const token = randomBytes(32).toString('base64url');
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     await db.query(

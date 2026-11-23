@@ -9,6 +9,7 @@ import { Sentinel } from './sentinel/index.js';
 import { Auditor } from './sentinel/auditor.js';
 import { ApiError } from './rest/query.js';
 import { authRoutes } from './auth/routes.js';
+import { mfaRoutes } from './auth/mfa.js';
 import { SessionService } from './auth/session.js';
 import { OneTimeTokens } from './auth/otp.js';
 import { Mailer } from './auth/mailer.js';
@@ -213,6 +214,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   app.get('/openapi.json', async (_req, reply) => reply.header('Cache-Control', 'public, max-age=300').send(spec));
 
   authRoutes(app, ctx);
+  mfaRoutes(app, ctx);
   restRoutes(app, ctx);
   storageRoutes(app, ctx);
   sentinelRoutes(app, ctx);

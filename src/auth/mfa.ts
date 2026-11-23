@@ -1,0 +1,258 @@
+import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import { audit, requireService, requireUser, type Ctx } from '../context.js';
+import { ApiError } from '../rest/query.js';
+import type { AmrEntry } from './session.js';
+import { findUserById } from './users.js';
+
+// ---------------------------------------------------------------------------- TOTP (RFC 6238)
+
+const STEP_SEC = 30;
+const DIGITS = 6;
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+export function base32Encode(buf: Buffer): string {
+  let bits = 0,
+    value = 0,
+    out = '';
+  for (const byte of buf) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += B32[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += B32[(value << (5 - bits)) & 31];
+  return out;
+}
+
+export function base32Decode(s: string): Buffer {
+  let bits = 0,
+    value = 0;
+  const out: number[] = [];
+  for (const ch of s.replace(/=+$/, '').toUpperCase()) {
+    const i = B32.indexOf(ch);
+    if (i < 0) throw new Error('invalid base32');
+    value = (value << 5) | i;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(out);
+}
+
+export function totp(secret: Buffer, step: number): string {
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const h = createHmac('sha1', secret).update(counter).digest();
+  const offset = h[h.length - 1] & 0xf;
+  const n = (h.readUInt32BE(offset) & 0x7fffffff) % 10 ** DIGITS;
+  return String(n).padStart(DIGITS, '0');
+}
+
+export const currentStep = (now = Date.now()) => Math.floor(now / 1000 / STEP_SEC);
+
+/** Returns the matching time step (allowing ±1 step of clock drift), or null. */
+export function verifyTotp(secret: Buffer, code: string, now = Date.now()): number | null {
+  if (!/^\d{6}$/.test(code)) return null;
+  const step = currentStep(now);
+  for (const s of [step - 1, step, step + 1]) {
+    if (timingSafeEqual(Buffer.from(totp(secret, s)), Buffer.from(code))) return s;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------- secret encryption
+
+/** Encrypts TOTP secrets at rest (AES-256-GCM, key derived from the JWT secret). */
+export class SecretBox {
+  private key: Buffer;
+  constructor(masterSecret: string) {
+    this.key = Buffer.from(hkdfSync('sha256', masterSecret, 'stopalava', 'mfa-secret-encryption', 32));
+  }
+  seal(plain: Buffer): string {
+    const iv = randomBytes(12);
+    const c = createCipheriv('aes-256-gcm', this.key, iv);
+    const ct = Buffer.concat([c.update(plain), c.final()]);
+    return Buffer.concat([iv, c.getAuthTag(), ct]).toString('base64');
+  }
+  open(sealed: string): Buffer {
+    const b = Buffer.from(sealed, 'base64');
+    const d = createDecipheriv('aes-256-gcm', this.key, b.subarray(0, 12));
+    d.setAuthTag(b.subarray(12, 28));
+    return Buffer.concat([d.update(b.subarray(28)), d.final()]);
+  }
+}
+
+// ---------------------------------------------------------------------------- routes
+
+const MAX_FACTORS = 10;
+const CHALLENGE_TTL_SEC = 300;
+const MAX_CHALLENGE_ATTEMPTS = 5;
+
+export function mfaRoutes(app: FastifyInstance, ctx: Ctx) {
+  const { db, sentinel, cfg } = ctx;
+  const box = new SecretBox(cfg.jwtSecret);
+
+  async function verifiedFactorCount(userId: string): Promise<number> {
+    const r = await db.query(
+      `SELECT count(*)::int AS n FROM auth.mfa_factors WHERE user_id = $1 AND status = 'verified'`,
+      [userId],
+    );
+    return r.rows[0].n;
+  }
+
+  /** Once a user has MFA, changing factors requires an MFA-verified (aal2) session. */
+  async function requireAal2IfEnrolled(claims: { sub: string; aal?: unknown }) {
+    if ((await verifiedFactorCount(claims.sub)) > 0 && claims.aal !== 'aal2') {
+      throw new ApiError(403, 'This action requires an MFA-verified session (aal2)', 'insufficient_aal');
+    }
+  }
+
+  app.post('/auth/v1/factors', async (req) => {
+    const c = await requireUser(ctx, req);
+    await requireAal2IfEnrolled(c);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if ((body.factor_type ?? 'totp') !== 'totp') throw new ApiError(400, 'Only factor_type "totp" is supported');
+    const friendly = body.friendly_name === undefined ? null : String(body.friendly_name).slice(0, 100);
+    const count = await db.query(`SELECT count(*)::int AS n FROM auth.mfa_factors WHERE user_id = $1`, [c.sub]);
+    if (count.rows[0].n >= MAX_FACTORS)
+      throw new ApiError(422, `At most ${MAX_FACTORS} factors per user`, 'too_many_factors');
+    // Unverified factors are abandoned enrolments; clear them so they don't pile up.
+    await db.query(`DELETE FROM auth.mfa_factors WHERE user_id = $1 AND status = 'unverified'`, [c.sub]);
+
+    const secret = randomBytes(20);
+    const { rows } = await db
+      .query(
+        `INSERT INTO auth.mfa_factors (user_id, friendly_name, secret_enc) VALUES ($1, $2, $3)
+         RETURNING id, factor_type, friendly_name, status, created_at`,
+        [c.sub, friendly, box.seal(secret)],
+      )
+      .catch((e) => {
+        if (e.code === '23505')
+          throw new ApiError(422, 'A factor with this friendly_name already exists', 'factor_exists');
+        throw e;
+      });
+    const issuer = String(body.issuer ?? new URL(cfg.auth.siteUrl).hostname).slice(0, 100);
+    const account = String(c.email ?? c.sub);
+    const b32 = base32Encode(secret);
+    const uri =
+      `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?` +
+      new URLSearchParams({ secret: b32, issuer, algorithm: 'SHA1', digits: String(DIGITS), period: String(STEP_SEC) });
+    return { ...rows[0], type: 'totp', totp: { secret: b32, uri } };
+  });
+
+  app.get('/auth/v1/factors', async (req) => {
+    const c = await requireUser(ctx, req);
+    const { rows } = await db.query(
+      `SELECT id, factor_type, friendly_name, status, created_at, updated_at FROM auth.mfa_factors WHERE user_id = $1 ORDER BY created_at`,
+      [c.sub],
+    );
+    return rows;
+  });
+
+  app.get('/auth/v1/factors/aal', async (req) => {
+    const c = await requireUser(ctx, req);
+    const verified = await verifiedFactorCount(c.sub);
+    return { current_level: c.aal ?? 'aal1', next_level: verified > 0 ? 'aal2' : 'aal1', current_amr: c.amr ?? [] };
+  });
+
+  app.post('/auth/v1/factors/:id/challenge', async (req) => {
+    const c = await requireUser(ctx, req);
+    const { id } = req.params as { id: string };
+    const f = await db.query(`SELECT id FROM auth.mfa_factors WHERE id::text = $1 AND user_id = $2`, [id, c.sub]);
+    if (!f.rowCount) throw new ApiError(404, 'Factor not found', 'factor_not_found');
+    const { rows } = await db.query(
+      `INSERT INTO auth.mfa_challenges (factor_id, expires_at, ip) VALUES ($1, now() + make_interval(secs => $2), $3)
+       RETURNING id, expires_at`,
+      [id, CHALLENGE_TTL_SEC, req.ip],
+    );
+    return rows[0];
+  });
+
+  app.post('/auth/v1/factors/:id/verify', async (req) => {
+    const c = await requireUser(ctx, req);
+    const { id } = req.params as { id: string };
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const code = String(body.code ?? '');
+    const lockKey = `mfa:${c.sub}`;
+    const wait = sentinel.loginLockedFor(req.ip, lockKey);
+    if (wait > 0) throw new ApiError(429, `Too many failed MFA attempts. Try again in ${wait}s.`, 'too_many_attempts');
+
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const ch = await client.query(
+        `SELECT ch.id, ch.expires_at, ch.verified_at, ch.attempts, f.secret_enc, f.last_used_step, f.status
+           FROM auth.mfa_challenges ch JOIN auth.mfa_factors f ON f.id = ch.factor_id
+          WHERE ch.id::text = $1 AND f.id::text = $2 AND f.user_id = $3
+          FOR UPDATE OF ch, f`,
+        [String(body.challenge_id ?? ''), id, c.sub],
+      );
+      const row = ch.rows[0];
+      if (!row) throw new ApiError(404, 'Challenge not found', 'mfa_challenge_not_found');
+      if (row.verified_at || row.expires_at < new Date() || row.attempts >= MAX_CHALLENGE_ATTEMPTS) {
+        throw new ApiError(422, 'Challenge has expired; create a new one', 'mfa_challenge_expired');
+      }
+      const step = verifyTotp(box.open(row.secret_enc), code);
+      // Reject codes from a time step that was already used (replay of an observed code).
+      if (step === null || (row.last_used_step !== null && step <= Number(row.last_used_step))) {
+        await client.query(`UPDATE auth.mfa_challenges SET attempts = attempts + 1 WHERE id = $1`, [row.id]);
+        await client.query('COMMIT');
+        sentinel.recordLoginFailure(req.ip, lockKey, { method: req.method, path: '/auth/v1/factors/verify' });
+        throw new ApiError(422, 'Invalid TOTP code', 'mfa_verification_failed');
+      }
+      await client.query(`UPDATE auth.mfa_challenges SET verified_at = now() WHERE id = $1`, [row.id]);
+      await client.query(
+        `UPDATE auth.mfa_factors SET status = 'verified', last_used_step = $2, updated_at = now() WHERE id = $1`,
+        [id, step],
+      );
+      // Upgrade this session to aal2: new refresh token in the same session, older ones revoked.
+      const prev = await client.query(
+        `SELECT amr FROM auth.refresh_tokens WHERE family = $1 ORDER BY id DESC LIMIT 1`,
+        [c.session_id ?? null],
+      );
+      await client.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE family = $1`, [c.session_id ?? null]);
+      const user = await findUserById(client, c.sub);
+      if (!user) throw new ApiError(404, 'User not found');
+      const session = await ctx.auth.sessions.issue(client, user, {
+        family: (c.session_id as string | undefined) ?? undefined,
+        aal: 'aal2',
+        amr: (prev.rows[0]?.amr as AmrEntry[] | undefined) ?? [],
+        method: 'totp',
+        req,
+      });
+      await client.query('COMMIT');
+      sentinel.recordLoginSuccess(lockKey);
+      return session;
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw e;
+    } finally {
+      client.release();
+    }
+  });
+
+  app.delete('/auth/v1/factors/:id', async (req, reply) => {
+    const c = await requireUser(ctx, req);
+    const { id } = req.params as { id: string };
+    const f = await db.query(`SELECT status FROM auth.mfa_factors WHERE id::text = $1 AND user_id = $2`, [id, c.sub]);
+    if (!f.rowCount) throw new ApiError(404, 'Factor not found', 'factor_not_found');
+    if (f.rows[0].status === 'verified') await requireAal2IfEnrolled(c);
+    await db.query(`DELETE FROM auth.mfa_factors WHERE id::text = $1`, [id]);
+    return reply.code(204).send();
+  });
+
+  // Support: remove a factor for a user who lost their device.
+  app.delete('/auth/v1/admin/users/:id/factors/:factorId', async (req, reply) => {
+    const admin = await requireService(ctx, req);
+    const { id, factorId } = req.params as { id: string; factorId: string };
+    const r = await db.query(`DELETE FROM auth.mfa_factors WHERE id::text = $1 AND user_id::text = $2`, [factorId, id]);
+    if (!r.rowCount) throw new ApiError(404, 'Factor not found', 'factor_not_found');
+    await audit(ctx, req, admin, 'user.mfa.delete', id, { factor_id: factorId });
+    return reply.code(204).send();
+  });
+}
