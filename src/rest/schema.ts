@@ -1,0 +1,137 @@
+import type { Database } from '../db/index.js';
+
+export interface Column {
+  name: string;
+  type: string;
+  nullable: boolean;
+  hasDefault: boolean;
+}
+
+export interface Table {
+  schema: string;
+  name: string;
+  kind: 'table' | 'view';
+  columns: Map<string, Column>;
+  primaryKey: string[];
+}
+
+export interface Fn {
+  schema: string;
+  name: string;
+  args: { name: string; type: string }[];
+  returnsSet: boolean;
+}
+
+/**
+ * Cached view of the exposed schema. Every identifier used to build SQL is
+ * checked against this cache, so user input never becomes raw SQL.
+ */
+export class SchemaCache {
+  tables = new Map<string, Table>();
+  functions = new Map<string, Fn>();
+  private loadedAt = 0;
+  private loading?: Promise<void>;
+
+  constructor(private db: Database, private exposed: string[] = ['public']) {}
+
+  async load(): Promise<void> {
+    if (this.loading) return this.loading;
+    this.loading = this.doLoad().finally(() => (this.loading = undefined));
+    return this.loading;
+  }
+
+  private async doLoad() {
+    const tables = new Map<string, Table>();
+    const rels = await this.db.query(
+      `SELECT n.nspname AS schema, c.relname AS name, c.relkind
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = ANY($1) AND c.relkind IN ('r','p','v','m')`,
+      [this.exposed],
+    );
+    for (const r of rels.rows) {
+      tables.set(r.name, {
+        schema: r.schema,
+        name: r.name,
+        kind: r.relkind === 'r' || r.relkind === 'p' ? 'table' : 'view',
+        columns: new Map(),
+        primaryKey: [],
+      });
+    }
+    const cols = await this.db.query(
+      `SELECT c.relname AS table, a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
+              NOT a.attnotnull AS nullable, a.atthasdef OR a.attidentity <> '' OR a.attgenerated <> '' AS has_default
+         FROM pg_attribute a
+         JOIN pg_class c ON c.oid = a.attrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = ANY($1) AND a.attnum > 0 AND NOT a.attisdropped
+        ORDER BY a.attnum`,
+      [this.exposed],
+    );
+    for (const c of cols.rows) {
+      tables.get(c.table)?.columns.set(c.name, {
+        name: c.name, type: c.type, nullable: c.nullable, hasDefault: c.has_default,
+      });
+    }
+    const pks = await this.db.query(
+      `SELECT c.relname AS table, array_agg(a.attname ORDER BY array_position(i.indkey::int2[], a.attnum)) AS cols
+         FROM pg_index i
+         JOIN pg_class c ON c.oid = i.indrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(i.indkey)
+        WHERE i.indisprimary AND n.nspname = ANY($1)
+        GROUP BY c.relname`,
+      [this.exposed],
+    );
+    for (const p of pks.rows) {
+      const t = tables.get(p.table);
+      if (t) t.primaryKey = p.cols;
+    }
+
+    const functions = new Map<string, Fn>();
+    const fns = await this.db.query(
+      `SELECT n.nspname AS schema, p.proname AS name, p.proretset AS returns_set,
+              coalesce(p.proargnames, ARRAY[]::text[]) AS arg_names,
+              coalesce(p.proargmodes::text[], ARRAY[]::text[]) AS arg_modes,
+              coalesce((SELECT array_agg(format_type(t, NULL) ORDER BY o)
+                          FROM unnest(p.proargtypes) WITH ORDINALITY AS u(t, o)), ARRAY[]::text[]) AS arg_types
+         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = ANY($1) AND p.prokind = 'f'`,
+      [this.exposed],
+    );
+    for (const f of fns.rows) {
+      // Input args are those with mode i/b/v (or all when modes is empty).
+      const names: string[] = f.arg_names;
+      const modes: string[] = f.arg_modes;
+      const inputNames = modes.length ? names.filter((_, i) => ['i', 'b', 'v'].includes(modes[i])) : names;
+      functions.set(f.name, {
+        schema: f.schema,
+        name: f.name,
+        returnsSet: f.returns_set,
+        args: (f.arg_types as string[]).map((type, i) => ({ name: inputNames[i] ?? `$${i + 1}`, type })),
+      });
+    }
+
+    this.tables = tables;
+    this.functions = functions;
+    this.loadedAt = Date.now();
+  }
+
+  /** Look up a table, reloading once (at most every 2s) if it is unknown — e.g. created after boot. */
+  async table(name: string): Promise<Table | undefined> {
+    let t = this.tables.get(name);
+    if (!t && Date.now() - this.loadedAt > 2000) {
+      await this.load();
+      t = this.tables.get(name);
+    }
+    return t;
+  }
+
+  async fn(name: string): Promise<Fn | undefined> {
+    let f = this.functions.get(name);
+    if (!f && Date.now() - this.loadedAt > 2000) {
+      await this.load();
+      f = this.functions.get(name);
+    }
+    return f;
+  }
+}

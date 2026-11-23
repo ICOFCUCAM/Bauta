@@ -1,0 +1,281 @@
+import type { Config } from '../config.js';
+import type { Database } from '../db/index.js';
+import type { Sentinel } from './index.js';
+
+export type Level = 'critical' | 'high' | 'medium' | 'low' | 'info';
+
+export interface Finding {
+  id: string;
+  level: Level;
+  title: string;
+  detail: string;
+  fix: string;
+}
+
+const LEVEL_ORDER: Record<Level, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+
+/**
+ * Audits the deployment's security posture (misconfigurations that attackers
+ * exploit) and turns observed attack traffic into concrete recommendations.
+ */
+export class Auditor {
+  lastFindings: Finding[] = [];
+  lastRunAt: Date | null = null;
+  private timer?: NodeJS.Timeout;
+
+  constructor(private db: Database, private cfg: Config, private sentinel: Sentinel, private log: (m: string) => void) {}
+
+  start() {
+    const run = () =>
+      this.audit()
+        .then((f) => {
+          const serious = f.filter((x) => x.level === 'critical' || x.level === 'high');
+          if (serious.length) this.log(`sentinel audit: ${serious.length} critical/high finding(s): ${serious.map((x) => x.id).join(', ')}`);
+        })
+        .catch((e) => this.log(`sentinel audit failed: ${e.message}`));
+    void run();
+    this.timer = setInterval(run, this.cfg.sentinel.auditIntervalSec * 1000);
+    this.timer.unref();
+  }
+
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  async audit(): Promise<Finding[]> {
+    const f: Finding[] = [];
+    const q = (sql: string, p?: unknown[]) => this.db.query(sql, p).then((r) => r.rows);
+
+    // 1. Exposed tables without RLS: anyone with the anon key can read/write them.
+    for (const t of await q(
+      `SELECT c.relname AS name,
+              has_table_privilege('anon', c.oid, 'SELECT') AS anon_select,
+              has_table_privilege('anon', c.oid, 'INSERT,UPDATE,DELETE') AS anon_write,
+              has_table_privilege('authenticated', c.oid, 'SELECT,INSERT,UPDATE,DELETE') AS auth_any
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind IN ('r','p') AND NOT c.relrowsecurity`,
+    )) {
+      const exposed = t.anon_select || t.anon_write || t.auth_any;
+      f.push({
+        id: `rls-disabled:${t.name}`,
+        level: t.anon_write ? 'critical' : exposed ? 'high' : 'medium',
+        title: `Row level security is disabled on public.${t.name}`,
+        detail: exposed
+          ? `API roles have privileges on this table and nothing restricts which rows they can touch.`
+          : `No API role has privileges yet, but any future GRANT would expose every row.`,
+        fix: `ALTER TABLE public.${quoteIdent(t.name)} ENABLE ROW LEVEL SECURITY; then add policies (e.g. USING (auth.uid() = user_id)).`,
+      });
+    }
+
+    // 2. Permissive write policies for anonymous users.
+    for (const p of await q(
+      `SELECT tablename, policyname, cmd, roles::text[] AS roles, qual, with_check
+         FROM pg_policies WHERE schemaname = 'public'`,
+    )) {
+      const anonymous = p.roles.includes('public') || p.roles.includes('anon');
+      const alwaysTrue = (e: string | null) => e === null || e.trim().toLowerCase() === 'true';
+      if (anonymous && p.cmd !== 'SELECT' && alwaysTrue(p.cmd === 'INSERT' ? p.with_check : p.qual)) {
+        f.push({
+          id: `permissive-policy:${p.tablename}.${p.policyname}`,
+          level: 'high',
+          title: `Policy "${p.policyname}" lets anonymous users ${p.cmd} any row of ${p.tablename}`,
+          detail: 'The policy expression is always true and applies to anon/public.',
+          fix: `Restrict the policy to the authenticated role and compare against auth.uid().`,
+        });
+      }
+    }
+
+    // 3. RLS on but no policies (fine, but usually a mistake — table is unusable).
+    for (const t of await q(
+      `SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity
+          AND NOT EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname)`,
+    )) {
+      f.push({
+        id: `rls-no-policies:${t.name}`, level: 'info',
+        title: `public.${t.name} has RLS enabled but no policies`,
+        detail: 'Only the service role can access it. This is safe but may not be intended.',
+        fix: 'Add policies for the roles that should access it.',
+      });
+    }
+
+    // 4. SECURITY DEFINER functions without a pinned search_path (privilege escalation).
+    for (const fn of await q(
+      `SELECT p.proname AS name FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND p.prosecdef
+          AND NOT EXISTS (SELECT 1 FROM unnest(coalesce(p.proconfig, '{}')) c WHERE c LIKE 'search_path=%')`,
+    )) {
+      f.push({
+        id: `secdef-search-path:${fn.name}`, level: 'high',
+        title: `SECURITY DEFINER function public.${fn.name} has a mutable search_path`,
+        detail: 'A caller can shadow tables/functions it references and run code with the owner\'s privileges.',
+        fix: `ALTER FUNCTION public.${quoteIdent(fn.name)} SET search_path = '';  (and schema-qualify references)`,
+      });
+    }
+
+    // 5. Realtime on tables without RLS broadcasts every change to every subscriber's role checks — make sure RLS exists.
+    for (const t of await q(
+      `SELECT c.relname AS name FROM pg_trigger tg JOIN pg_class c ON c.oid = tg.tgrelid
+        WHERE tg.tgname = 'stopalava_realtime' AND NOT c.relrowsecurity`,
+    )) {
+      f.push({
+        id: `realtime-no-rls:${t.name}`, level: 'high',
+        title: `Realtime is enabled on ${t.name}, which has no RLS`,
+        detail: 'Every subscriber with table privileges receives every change.',
+        fix: `Enable RLS on ${t.name} before streaming it.`,
+      });
+    }
+
+    // 6. Connection role privileges.
+    const [me] = await q(`SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`);
+    if (me?.rolsuper) {
+      f.push({
+        id: 'db-superuser', level: 'medium',
+        title: 'Stopalava connects to Postgres as a superuser',
+        detail: 'If any SQL injection exists in custom functions, a superuser connection allows reading files and running programs on the DB host.',
+        fix: 'Create a dedicated owner role (CREATE ROLE stopalava LOGIN CREATEROLE ...) and use it in DATABASE_URL.',
+      });
+    }
+
+    // 7. Dangerous extensions.
+    for (const e of await q(
+      `SELECT extname FROM pg_extension WHERE extname IN ('dblink','file_fdw','adminpack','plpython3u','plperlu','postgres_fdw','lo')`,
+    )) {
+      f.push({
+        id: `extension:${e.extname}`, level: 'medium',
+        title: `Risky extension "${e.extname}" is installed`,
+        detail: 'It is frequently abused for data exfiltration or code execution after an injection.',
+        fix: `DROP EXTENSION ${e.extname}; if it is not needed.`,
+      });
+    }
+
+    // 8. Postgres version.
+    const [{ server_version_num }] = await q(`SELECT current_setting('server_version_num')::int AS server_version_num`);
+    if (server_version_num < 140000) {
+      f.push({
+        id: 'pg-version', level: 'medium', title: `PostgreSQL ${server_version_num} is old`,
+        detail: 'Older major versions stop receiving security fixes.', fix: 'Upgrade to a supported PostgreSQL major version.',
+      });
+    }
+
+    // 9. Secrets.
+    if (this.cfg.jwtSecretIsEphemeral) {
+      f.push({
+        id: 'jwt-secret-ephemeral', level: 'high',
+        title: 'STOPALAVA_JWT_SECRET is not set; a random secret is used',
+        detail: 'Tokens and API keys change on every restart and differ between instances.',
+        fix: 'Set STOPALAVA_JWT_SECRET to a random value of at least 32 characters (openssl rand -base64 48).',
+      });
+    } else if (estimateEntropyBits(this.cfg.jwtSecret) < 128) {
+      f.push({
+        id: 'jwt-secret-weak', level: 'critical',
+        title: 'STOPALAVA_JWT_SECRET looks guessable',
+        detail: 'A weak HMAC secret can be brute-forced offline from any issued token, giving full service-role access.',
+        fix: 'Rotate to a random secret: openssl rand -base64 48',
+      });
+    }
+
+    // 10. Public buckets.
+    for (const b of await q(`SELECT id FROM storage.buckets WHERE public`)) {
+      f.push({
+        id: `public-bucket:${b.id}`, level: 'info',
+        title: `Storage bucket "${b.id}" is public`,
+        detail: 'Anyone can download every object in it without a key.',
+        fix: 'Make sure no private files are uploaded to it.',
+      });
+    }
+
+    // 11. Sentinel configuration.
+    if (!this.cfg.sentinel.enabled) {
+      f.push({ id: 'sentinel-disabled', level: 'high', title: 'Sentinel is disabled', detail: 'No WAF, rate limiting or brute-force protection.', fix: 'Unset SENTINEL_ENABLED=false.' });
+    }
+    if (!this.cfg.sentinel.ruleFeedUrl) {
+      f.push({
+        id: 'no-rule-feed', level: 'low', title: 'No attack-signature feed configured',
+        detail: 'Only the bundled and custom rules are used; new attack tricks arrive only when you upgrade.',
+        fix: 'Set SENTINEL_RULE_FEED_URL and SENTINEL_RULE_FEED_PUBLIC_KEY to a signed rule feed you trust.',
+      });
+    } else if (this.sentinel.feedError) {
+      f.push({ id: 'rule-feed-error', level: 'medium', title: 'Rule feed update is failing', detail: this.sentinel.feedError, fix: 'Check the feed URL and key.' });
+    }
+
+    f.sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
+    this.lastFindings = f;
+    this.lastRunAt = new Date();
+    return f;
+  }
+
+  /**
+   * Summarize recent attack traffic: what is being tried, by whom, what is
+   * new compared with the previous period, and what to do about it.
+   */
+  async threatReport(hours = 24) {
+    const rows = (sql: string) => this.db.query(sql, [hours]).then((r) => r.rows);
+    const [byCategory, topIps, topRules, newCategories, totals] = await Promise.all([
+      rows(`SELECT coalesce(category, kind) AS category, count(*)::int AS events, count(DISTINCT ip)::int AS ips
+              FROM sentinel.events WHERE at > now() - make_interval(hours => $1) AND severity >= 2
+             GROUP BY 1 ORDER BY 2 DESC`),
+      rows(`SELECT ip, count(*)::int AS events, max(severity) AS max_severity, array_agg(DISTINCT kind) AS kinds
+              FROM sentinel.events WHERE at > now() - make_interval(hours => $1) AND ip <> '-' AND severity >= 2
+             GROUP BY ip ORDER BY 2 DESC LIMIT 20`),
+      rows(`SELECT rule_id, count(*)::int AS hits FROM sentinel.events
+             WHERE at > now() - make_interval(hours => $1) AND rule_id IS NOT NULL
+             GROUP BY 1 ORDER BY 2 DESC LIMIT 20`),
+      // Techniques seen in this period that were never seen in the 30 days before it.
+      rows(`SELECT DISTINCT coalesce(category, kind) AS category FROM sentinel.events
+             WHERE at > now() - make_interval(hours => $1) AND severity >= 2
+            EXCEPT
+            SELECT DISTINCT coalesce(category, kind) FROM sentinel.events
+             WHERE at <= now() - make_interval(hours => $1) AND at > now() - interval '30 days' AND severity >= 2`),
+      rows(`SELECT count(*)::int AS events,
+                   count(*) FILTER (WHERE kind = 'waf_block')::int AS waf_blocks,
+                   count(*) FILTER (WHERE kind = 'ip_blocked')::int AS ip_blocks,
+                   count(*) FILTER (WHERE kind = 'login_failed')::int AS login_failures
+              FROM sentinel.events WHERE at > now() - make_interval(hours => $1)`),
+    ]);
+
+    const ruleById = new Map(this.sentinel.rules.map((r) => [r.id, r]));
+    const recommendations: string[] = [];
+    for (const r of topRules) {
+      const rule = ruleById.get(r.rule_id);
+      if (rule?.mitigation) recommendations.push(`[${rule.category}] ${rule.mitigation}`);
+    }
+    const kinds = new Set(byCategory.map((c) => c.category));
+    if (kinds.has('login_failed') || kinds.has('account_locked')) {
+      recommendations.push('[credentials] Password guessing observed: enforce long passwords and consider adding MFA / magic links for users.');
+    }
+    if (kinds.has('recon')) recommendations.push('[recon] Scanners are mapping your API: keep it behind a CDN/WAF and never leave debug endpoints exposed.');
+    if (kinds.has('token_reuse')) recommendations.push('[session] Refresh-token replay detected — a token was likely stolen. Ask affected users to sign out everywhere and review XSS exposure in your frontend.');
+    if (kinds.has('auth_bypass') || kinds.has('token_guessing')) recommendations.push('[tokens] Forged/guessed tokens observed: make sure STOPALAVA_JWT_SECRET is long and random; rotate it if it was ever committed.');
+
+    const posture = this.lastFindings.filter((x) => x.level !== 'info');
+    return {
+      window_hours: hours,
+      generated_at: new Date().toISOString(),
+      totals: totals[0],
+      new_techniques: newCategories.map((c) => c.category),
+      by_category: byCategory,
+      top_attackers: topIps,
+      top_rules: topRules,
+      active_blocks: this.sentinel.listBlocks(),
+      rules: { total: this.sentinel.rules.length, feed_version: this.sentinel.feedVersion, feed_checked_at: this.sentinel.feedCheckedAt },
+      recommendations: [...new Set(recommendations)],
+      posture: { checked_at: this.lastRunAt, findings: posture },
+    };
+  }
+}
+
+function quoteIdent(s: string) {
+  return /^[a-z_][a-z0-9_]*$/.test(s) ? s : '"' + s.replace(/"/g, '""') + '"';
+}
+
+/** Rough entropy estimate: length x log2(alphabet size actually used). */
+export function estimateEntropyBits(s: string): number {
+  let pool = 0;
+  if (/[a-z]/.test(s)) pool += 26;
+  if (/[A-Z]/.test(s)) pool += 26;
+  if (/[0-9]/.test(s)) pool += 10;
+  if (/[^a-zA-Z0-9]/.test(s)) pool += 32;
+  const unique = new Set(s).size;
+  return Math.min(s.length, unique * 2) * Math.log2(Math.max(pool, 2));
+}

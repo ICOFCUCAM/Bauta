@@ -1,0 +1,216 @@
+import { ident } from '../db/index.js';
+import type { Table } from './schema.js';
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string, public code = 'bad_request') {
+    super(message);
+  }
+}
+
+const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'or', 'and', 'on_conflict', 'columns']);
+const MAX_LIMIT = 1000;
+
+const OPS: Record<string, string> = {
+  eq: '=', neq: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=',
+};
+
+export class Params {
+  values: unknown[] = [];
+  add(v: unknown): string {
+    this.values.push(v);
+    return `$${this.values.length}`;
+  }
+}
+
+function col(table: Table, name: string): string {
+  if (!table.columns.has(name)) throw new ApiError(400, `Unknown column "${name}" on "${table.name}"`, 'unknown_column');
+  return ident(name);
+}
+
+export function qualified(table: Table): string {
+  return `${ident(table.schema)}.${ident(table.name)}`;
+}
+
+export function selectList(table: Table, select?: string): string {
+  if (!select || select.trim() === '*') return '*';
+  const parts = select.split(',').map((s) => s.trim()).filter(Boolean);
+  if (parts.length === 0) return '*';
+  return parts
+    .map((p) => {
+      // alias:column
+      const m = /^(?:([A-Za-z_][A-Za-z0-9_]*):)?([A-Za-z_][A-Za-z0-9_]*)$/.exec(p);
+      if (!m) throw new ApiError(400, `Invalid select item "${p}"`);
+      const [, alias, name] = m;
+      return alias ? `${col(table, name)} AS ${ident(alias)}` : col(table, name);
+    })
+    .join(', ');
+}
+
+/** Parse "op.value" (optionally prefixed by "not.") into a SQL condition. */
+function condition(table: Table, column: string, expr: string, p: Params): string {
+  const c = col(table, column);
+  let negate = false;
+  if (expr.startsWith('not.')) {
+    negate = true;
+    expr = expr.slice(4);
+  }
+  const dot = expr.indexOf('.');
+  if (dot < 0) throw new ApiError(400, `Invalid filter "${column}=${expr}" (expected op.value)`);
+  const op = expr.slice(0, dot);
+  const raw = expr.slice(dot + 1);
+  let sql: string;
+  if (op in OPS) {
+    sql = `${c} ${OPS[op]} ${p.add(raw)}`;
+  } else if (op === 'like' || op === 'ilike') {
+    sql = `${c}::text ${op === 'like' ? 'LIKE' : 'ILIKE'} ${p.add(raw.replace(/\*/g, '%'))}`;
+  } else if (op === 'is') {
+    const v = raw.toLowerCase();
+    if (!['null', 'true', 'false', 'unknown'].includes(v)) throw new ApiError(400, 'is. accepts null|true|false|unknown');
+    sql = `${c} IS ${v.toUpperCase()}`;
+  } else if (op === 'in') {
+    const m = /^\((.*)\)$/.exec(raw);
+    if (!m) throw new ApiError(400, 'in. expects a list like in.(1,2,3)');
+    const items = m[1] === '' ? [] : splitTopLevel(m[1]).map(unquote);
+    sql = `${c} = ANY(${p.add(items)})`;
+  } else if (op === 'fts' || op === 'wfts') {
+    const fn = op === 'fts' ? 'plainto_tsquery' : 'websearch_to_tsquery';
+    sql = `to_tsvector(${c}::text) @@ ${fn}(${p.add(raw)})`;
+  } else if (op === 'cs' || op === 'cd') {
+    // array/jsonb containment; value given as {a,b} for arrays or JSON for jsonb
+    sql = `${c} ${op === 'cs' ? '@>' : '<@'} ${p.add(raw)}`;
+  } else {
+    throw new ApiError(400, `Unknown operator "${op}"`);
+  }
+  return negate ? `NOT (${sql})` : sql;
+}
+
+function unquote(s: string): string {
+  s = s.trim();
+  if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) return s.slice(1, -1).replace(/\\"/g, '"');
+  return s;
+}
+
+/** Split on commas that are not inside parentheses or double quotes. */
+function splitTopLevel(s: string): string[] {
+  const out: string[] = [];
+  let depth = 0, inQ = false, cur = '';
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '"' && s[i - 1] !== '\\') inQ = !inQ;
+    if (!inQ && ch === '(') depth++;
+    if (!inQ && ch === ')') depth--;
+    if (!inQ && depth === 0 && ch === ',') {
+      out.push(cur);
+      cur = '';
+    } else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
+/** Logic tree: or=(a.eq.1,and(b.gt.2,c.is.null)) */
+function logic(table: Table, joiner: 'OR' | 'AND', body: string, p: Params, depth = 0): string {
+  if (depth > 5) throw new ApiError(400, 'Logic expression nested too deeply');
+  const m = /^\((.*)\)$/.exec(body);
+  if (!m) throw new ApiError(400, `Invalid ${joiner.toLowerCase()} expression`);
+  const parts = splitTopLevel(m[1]).map((s) => s.trim()).filter(Boolean);
+  const conds = parts.map((part) => {
+    const nested = /^(not\.)?(or|and)(\(.*\))$/.exec(part);
+    if (nested) {
+      const inner = logic(table, nested[2] === 'or' ? 'OR' : 'AND', nested[3], p, depth + 1);
+      return nested[1] ? `NOT ${inner}` : inner;
+    }
+    const dot = part.indexOf('.');
+    if (dot < 0) throw new ApiError(400, `Invalid condition "${part}"`);
+    return condition(table, part.slice(0, dot), part.slice(dot + 1), p);
+  });
+  if (conds.length === 0) throw new ApiError(400, 'Empty logic expression');
+  return `(${conds.join(` ${joiner} `)})`;
+}
+
+export function whereClause(table: Table, query: Record<string, string | string[]>, p: Params): string {
+  const conds: string[] = [];
+  for (const [key, value] of Object.entries(query)) {
+    const values = Array.isArray(value) ? value : [value];
+    for (const v of values) {
+      if (key === 'or' || key === 'and') conds.push(logic(table, key === 'or' ? 'OR' : 'AND', v, p));
+      else if (key === 'not.or' || key === 'not.and') conds.push(`NOT ${logic(table, key === 'not.or' ? 'OR' : 'AND', v, p)}`);
+      else if (!RESERVED.has(key)) conds.push(condition(table, key, v, p));
+    }
+  }
+  return conds.length ? ` WHERE ${conds.join(' AND ')}` : '';
+}
+
+export function orderClause(table: Table, order?: string): string {
+  if (!order) return '';
+  const items = order.split(',').map((item) => {
+    const [name, ...mods] = item.trim().split('.');
+    let sql = col(table, name);
+    for (const m of mods) {
+      if (m === 'asc') sql += ' ASC';
+      else if (m === 'desc') sql += ' DESC';
+      else if (m === 'nullsfirst') sql += ' NULLS FIRST';
+      else if (m === 'nullslast') sql += ' NULLS LAST';
+      else throw new ApiError(400, `Invalid order modifier "${m}"`);
+    }
+    return sql;
+  });
+  return ` ORDER BY ${items.join(', ')}`;
+}
+
+export function limitClause(limit?: string, offset?: string): string {
+  let sql = '';
+  const l = limit === undefined ? MAX_LIMIT : Number(limit);
+  if (!Number.isInteger(l) || l < 0) throw new ApiError(400, 'limit must be a non-negative integer');
+  sql += ` LIMIT ${Math.min(l, MAX_LIMIT)}`;
+  if (offset !== undefined) {
+    const o = Number(offset);
+    if (!Number.isInteger(o) || o < 0) throw new ApiError(400, 'offset must be a non-negative integer');
+    sql += ` OFFSET ${o}`;
+  }
+  return sql;
+}
+
+/** Build an INSERT for one or many rows; only known columns are accepted. */
+export function insertSql(
+  table: Table,
+  rows: Record<string, unknown>[],
+  p: Params,
+  opts: { upsert?: boolean; onConflict?: string; ignoreDuplicates?: boolean; returning: string },
+): string {
+  if (rows.length === 0) throw new ApiError(400, 'No rows to insert');
+  const columns = [...new Set(rows.flatMap((r) => Object.keys(r)))];
+  columns.forEach((c) => col(table, c));
+  const tuples = rows.map(
+    (r) => `(${columns.map((c) => (c in r ? `${p.add(toParam(table, c, r[c]))}` : 'DEFAULT')).join(', ')})`,
+  );
+  let sql = columns.length
+    ? `INSERT INTO ${qualified(table)} (${columns.map(ident).join(', ')}) VALUES ${tuples.join(', ')}`
+    : `INSERT INTO ${qualified(table)} DEFAULT VALUES`;
+  if (opts.upsert) {
+    const target = opts.onConflict ? opts.onConflict.split(',').map((c) => col(table, c.trim())) : table.primaryKey.map(ident);
+    if (target.length === 0) throw new ApiError(400, 'Upsert needs a primary key or on_conflict columns');
+    if (opts.ignoreDuplicates) sql += ` ON CONFLICT (${target.join(', ')}) DO NOTHING`;
+    else {
+      const updates = columns.filter((c) => !target.includes(ident(c))).map((c) => `${ident(c)} = EXCLUDED.${ident(c)}`);
+      sql += updates.length
+        ? ` ON CONFLICT (${target.join(', ')}) DO UPDATE SET ${updates.join(', ')}`
+        : ` ON CONFLICT (${target.join(', ')}) DO NOTHING`;
+    }
+  }
+  return sql + ` RETURNING ${opts.returning}`;
+}
+
+export function updateSet(table: Table, patch: Record<string, unknown>, p: Params): string {
+  const keys = Object.keys(patch);
+  if (keys.length === 0) throw new ApiError(400, 'Empty update body');
+  return keys.map((k) => `${col(table, k)} = ${p.add(toParam(table, k, patch[k]))}`).join(', ');
+}
+
+/** JSON objects/arrays go to Postgres as JSON text so jsonb/json/array columns work. */
+function toParam(table: Table, column: string, v: unknown): unknown {
+  // node-postgres serializes JS arrays as Postgres array literals.
+  if (Array.isArray(v) && table.columns.get(column)?.type.endsWith('[]')) return v;
+  if (v !== null && typeof v === 'object' && !(v instanceof Date)) return JSON.stringify(v);
+  return v;
+}

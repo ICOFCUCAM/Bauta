@@ -1,0 +1,179 @@
+import pg from 'pg';
+import type { FastifyInstance } from 'fastify';
+import type { WebSocket } from 'ws';
+import type { Ctx } from '../context.js';
+import type { Claims } from '../db/index.js';
+import { ApiError, Params, qualified, whereClause } from '../rest/query.js';
+import { ident } from '../db/index.js';
+
+interface Subscription {
+  id: string;
+  table: string;
+  events: Set<string>;
+  filter: Record<string, string>;
+}
+
+interface Conn {
+  ws: WebSocket;
+  claims: Claims;
+  ip: string;
+  subs: Map<string, Subscription>;
+}
+
+interface Change {
+  schema: string;
+  table: string;
+  type: 'INSERT' | 'UPDATE' | 'DELETE';
+  pk: Record<string, unknown>;
+}
+
+const MAX_SUBS_PER_CONN = 100;
+const MAX_CONNS_PER_IP = 50;
+
+/**
+ * Realtime change feed. Postgres triggers NOTIFY only primary keys; for each
+ * subscriber the row is re-read *as that subscriber*, so RLS decides what they
+ * see. DELETE events carry only the primary key (the row no longer exists to
+ * be checked), which is the same trade-off Supabase makes.
+ */
+export class Realtime {
+  private conns = new Set<Conn>();
+  private perIp = new Map<string, number>();
+  private listener?: pg.Client;
+  private stopped = false;
+
+  constructor(private ctx: Ctx) {}
+
+  async start() {
+    await this.connectListener();
+  }
+
+  private async connectListener() {
+    const client = new pg.Client({ connectionString: this.ctx.cfg.databaseUrl });
+    client.on('error', () => {});
+    client.on('end', () => {
+      if (!this.stopped) setTimeout(() => void this.connectListener().catch(() => {}), 1000);
+    });
+    await client.connect();
+    await client.query('LISTEN stopalava_realtime');
+    client.on('notification', (n) => {
+      if (!n.payload) return;
+      try {
+        void this.dispatch(JSON.parse(n.payload));
+      } catch {
+        /* ignore malformed */
+      }
+    });
+    this.listener = client;
+  }
+
+  async stop() {
+    this.stopped = true;
+    for (const c of this.conns) c.ws.close(1001, 'server shutting down');
+    await this.listener?.end().catch(() => {});
+  }
+
+  private async dispatch(change: Change) {
+    if (change.schema !== 'public') return;
+    const t = await this.ctx.schema.table(change.table);
+    if (!t) return;
+    for (const conn of this.conns) {
+      const exp = Number(conn.claims.exp);
+      if (exp && exp * 1000 < Date.now()) {
+        send(conn.ws, { type: 'error', code: 'token_expired', message: 'Access token expired; reconnect with a fresh token' });
+        conn.ws.close(4001, 'token expired');
+        continue;
+      }
+      for (const sub of conn.subs.values()) {
+        if (sub.table !== change.table || !(sub.events.has('*') || sub.events.has(change.type))) continue;
+        if (change.type === 'DELETE') {
+          send(conn.ws, { type: 'change', id: sub.id, table: change.table, event: 'DELETE', old: change.pk });
+          continue;
+        }
+        try {
+          const p = new Params();
+          const pkConds = Object.entries(change.pk).map(([k, v]) => `${ident(k)} = ${p.add(v)}`);
+          if (pkConds.length === 0) continue; // tables need a primary key for realtime
+          const filter = whereClause(t, sub.filter, p);
+          const sql = `SELECT * FROM ${qualified(t)} WHERE ${pkConds.join(' AND ')}${filter ? ' AND ' + filter.replace(/^ WHERE /, '') : ''}`;
+          const rows = await this.ctx.db.asUser(conn.claims, async (c) => (await c.query(sql, p.values)).rows);
+          if (rows.length) send(conn.ws, { type: 'change', id: sub.id, table: change.table, event: change.type, record: rows[0] });
+        } catch {
+          /* subscriber lacks privileges or the row vanished: deliver nothing */
+        }
+      }
+    }
+  }
+
+  register(app: FastifyInstance) {
+    app.get('/realtime/v1/websocket', { websocket: true }, async (socket, req) => {
+      const q = req.query as Record<string, string>;
+      let claims: Claims;
+      try {
+        const token = q.access_token || q.apikey;
+        if (!token) throw new ApiError(401, 'apikey query parameter required');
+        claims = await this.ctx.jwt.verify(token);
+      } catch (e) {
+        send(socket, { type: 'error', code: 'unauthorized', message: (e as Error).message });
+        socket.close(4001, 'unauthorized');
+        return;
+      }
+      const n = (this.perIp.get(req.ip) ?? 0) + 1;
+      if (n > MAX_CONNS_PER_IP && !this.ctx.sentinel.isAllowlisted(req.ip)) {
+        this.ctx.sentinel.record({ ip: req.ip, kind: 'realtime_conn_flood', severity: 3 });
+        socket.close(4029, 'too many connections');
+        return;
+      }
+      this.perIp.set(req.ip, n);
+      const conn: Conn = { ws: socket, claims, ip: req.ip, subs: new Map() };
+      this.conns.add(conn);
+      socket.on('close', () => {
+        this.conns.delete(conn);
+        const left = (this.perIp.get(req.ip) ?? 1) - 1;
+        if (left <= 0) this.perIp.delete(req.ip);
+        else this.perIp.set(req.ip, left);
+      });
+      socket.on('message', (raw) => void this.onMessage(conn, raw.toString()));
+      send(socket, { type: 'connected', role: claims.role });
+    });
+  }
+
+  private async onMessage(conn: Conn, raw: string) {
+    if (raw.length > 16_000) return send(conn.ws, { type: 'error', message: 'message too large' });
+    let msg: Record<string, unknown>;
+    try {
+      msg = JSON.parse(raw);
+    } catch {
+      return send(conn.ws, { type: 'error', message: 'invalid JSON' });
+    }
+    const id = String(msg.id ?? '').slice(0, 64);
+    try {
+      if (msg.type === 'subscribe') {
+        if (conn.subs.size >= MAX_SUBS_PER_CONN) throw new ApiError(400, 'too many subscriptions');
+        const table = String(msg.table ?? '');
+        const t = await this.ctx.schema.table(table);
+        if (!t) throw new ApiError(404, `unknown table ${table}`);
+        const filter = (msg.filter && typeof msg.filter === 'object' ? msg.filter : {}) as Record<string, string>;
+        whereClause(t, filter, new Params()); // validate now, fail fast
+        const events = new Set(
+          (Array.isArray(msg.events) ? msg.events : [msg.event ?? '*']).map((e) => String(e).toUpperCase()),
+        );
+        conn.subs.set(id, { id, table, events, filter });
+        send(conn.ws, { type: 'subscribed', id });
+      } else if (msg.type === 'unsubscribe') {
+        conn.subs.delete(id);
+        send(conn.ws, { type: 'unsubscribed', id });
+      } else if (msg.type === 'ping') {
+        send(conn.ws, { type: 'pong', id });
+      } else {
+        throw new ApiError(400, 'unknown message type');
+      }
+    } catch (e) {
+      send(conn.ws, { type: 'error', id, message: (e as Error).message });
+    }
+  }
+}
+
+function send(ws: WebSocket, msg: unknown) {
+  if (ws.readyState === 1) ws.send(JSON.stringify(msg));
+}
