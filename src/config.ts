@@ -24,6 +24,8 @@ export interface Config {
     /** Allow webhook URLs on private/internal networks (development and tests only). */
     allowPrivateNetworks: boolean;
   };
+  /** Serve the Studio admin dashboard at /studio. Off by default in production. */
+  studioEnabled: boolean;
   sentinel: {
     enabled: boolean;
     /** Anomaly score at which a single request is rejected. */
@@ -237,6 +239,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     webhooks: {
       allowPrivateNetworks: bool('WEBHOOK_ALLOW_PRIVATE_NETWORKS', false),
     },
+    studioEnabled: bool('STUDIO_ENABLED', env !== 'production'),
     sentinel: {
       enabled: bool('SENTINEL_ENABLED', true),
       blockScore: int('SENTINEL_BLOCK_SCORE', 5, 1, 100),

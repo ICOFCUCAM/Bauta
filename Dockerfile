@@ -19,6 +19,7 @@ COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY migrations ./migrations
 COPY rules ./rules
+COPY studio ./studio
 RUN mkdir -p /data/storage && chown -R node:node /data
 USER node
 EXPOSE 8000

@@ -62,7 +62,8 @@
     "dist",
     "migrations",
     "rules",
-    "scripts/bootstrap-roles.sql"
+    "scripts/bootstrap-roles.sql",
+    "studio"
   ],
   "private": true
 }

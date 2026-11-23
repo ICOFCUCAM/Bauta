@@ -12,6 +12,8 @@ import { authRoutes } from './auth/routes.js';
 import { mfaRoutes } from './auth/mfa.js';
 import { oauthRoutes } from './auth/oauth.js';
 import { WebhookWorker, webhookRoutes } from './webhooks/index.js';
+import { adminRoutes } from './admin/routes.js';
+import { studioRoutes } from './studio/serve.js';
 import { SessionService } from './auth/session.js';
 import { OneTimeTokens } from './auth/otp.js';
 import { Mailer } from './auth/mailer.js';
@@ -102,6 +104,16 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const warn = (m: string) => app.log.warn(m);
   const sentinel = new Sentinel(db, cfg.sentinel, warn);
   sentinel.onEvent = (e) => metrics.securityEvents.inc({ kind: e.kind });
+  sentinel.isTrustedAdmin = async (req) => {
+    const auth = req.headers.authorization;
+    const token = typeof auth === 'string' && /^bearer\s+/i.test(auth) ? auth.slice(7).trim() : req.headers.apikey;
+    if (typeof token !== 'string') return false;
+    try {
+      return (await jwt.verify(token)).role === 'service_role';
+    } catch {
+      return false;
+    }
+  };
   await sentinel.start();
   const auditor = new Auditor(db, cfg, sentinel, warn);
   const auth = {
@@ -220,6 +232,8 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   mfaRoutes(app, ctx);
   oauthRoutes(app, ctx);
   webhookRoutes(app, ctx, cfg.webhooks.allowPrivateNetworks);
+  adminRoutes(app, ctx);
+  if (cfg.studioEnabled) studioRoutes(app);
   const webhooks = new WebhookWorker(ctx, cfg.webhooks.allowPrivateNetworks);
   webhooks.start();
   restRoutes(app, ctx);

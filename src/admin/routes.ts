@@ -1,0 +1,163 @@
+import type { FastifyInstance } from 'fastify';
+import { audit, requireService, type Ctx } from '../context.js';
+import { ApiError } from '../rest/query.js';
+import { VERSION } from '../version.js';
+
+const MAX_SQL_LENGTH = 100_000;
+const MAX_ROWS = 1000;
+const DDL = /^\s*(create|alter|drop|comment|grant|revoke|truncate)\b/im;
+
+/**
+ * Administration API used by Studio. Every endpoint requires the service_role key.
+ */
+export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
+  const { db, schema, sentinel } = ctx;
+
+  app.get('/admin/v1/overview', async (req) => {
+    await requireService(ctx, req);
+    await sentinel.flush();
+    const one = async (sql: string) => (await db.query(sql)).rows[0];
+    const [counts, dbInfo, events, webhooks] = await Promise.all([
+      one(`SELECT
+             (SELECT count(*)::int FROM auth.users) AS users,
+             (SELECT count(*)::int FROM auth.users WHERE created_at > now() - interval '7 days') AS users_7d,
+             (SELECT count(DISTINCT family)::int FROM auth.refresh_tokens WHERE NOT revoked AND expires_at > now()) AS sessions,
+             (SELECT count(*)::int FROM storage.buckets) AS buckets,
+             (SELECT count(*)::int FROM storage.objects) AS objects,
+             (SELECT coalesce(sum(size), 0)::bigint FROM storage.objects) AS storage_bytes`),
+      one(`SELECT current_setting('server_version') AS version, pg_database_size(current_database())::bigint AS size,
+                  current_database() AS name`),
+      one(`SELECT count(*) FILTER (WHERE severity >= 3)::int AS serious_24h, count(*)::int AS total_24h
+             FROM sentinel.events WHERE at > now() - interval '24 hours'`),
+      one(`SELECT count(*)::int AS hooks,
+                  (SELECT count(*)::int FROM stopalava.webhook_deliveries WHERE status = 'dead') AS dead_deliveries
+             FROM stopalava.webhooks`),
+    ]);
+    const findings = ctx.auditor.lastFindings;
+    return {
+      version: VERSION,
+      env: ctx.cfg.env,
+      database: dbInfo,
+      counts: { ...counts, tables: [...schema.tables.values()].filter((t) => t.kind === 'table').length },
+      security: {
+        events_24h: events.total_24h,
+        serious_events_24h: events.serious_24h,
+        active_blocks: sentinel.listBlocks().length,
+        findings: {
+          critical: findings.filter((f) => f.level === 'critical').length,
+          high: findings.filter((f) => f.level === 'high').length,
+          medium: findings.filter((f) => f.level === 'medium').length,
+        },
+        last_audit: ctx.auditor.lastRunAt,
+      },
+      webhooks,
+      auth: {
+        email_confirm: ctx.cfg.auth.emailConfirm,
+        anonymous: ctx.cfg.auth.anonymousEnabled,
+        oauth: Object.keys(ctx.cfg.auth.oauth),
+        mail: ctx.auth.mailer.mode,
+      },
+    };
+  });
+
+  /** Everything the table editor needs, in one call. */
+  app.get('/admin/v1/schema', async (req) => {
+    await requireService(ctx, req);
+    await schema.load();
+    const [meta, policies] = await Promise.all([
+      db.query(
+        `SELECT c.relname AS name, c.relrowsecurity AS rls, c.reltuples::bigint AS estimate,
+                obj_description(c.oid) AS comment,
+                EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgname = 'stopalava_realtime') AS realtime
+           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm')`,
+      ),
+      db.query(
+        `SELECT tablename AS table, policyname AS name, cmd, roles::text[] AS roles, qual AS using, with_check
+           FROM pg_policies WHERE schemaname = 'public' ORDER BY tablename, policyname`,
+      ),
+    ]);
+    const byName = new Map(meta.rows.map((r) => [r.name, r]));
+    return {
+      tables: [...schema.tables.values()]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((t) => ({
+          name: t.name,
+          kind: t.kind,
+          primary_key: t.primaryKey,
+          columns: [...t.columns.values()],
+          rls_enabled: byName.get(t.name)?.rls ?? false,
+          realtime: byName.get(t.name)?.realtime ?? false,
+          row_estimate: Math.max(0, Number(byName.get(t.name)?.estimate ?? 0)),
+          comment: byName.get(t.name)?.comment ?? null,
+          foreign_keys: schema.foreignKeys.filter((f) => f.table === t.name),
+          policies: policies.rows.filter((p) => p.table === t.name),
+        })),
+      functions: [...schema.functions.values()].sort((a, b) => a.name.localeCompare(b.name)),
+      enums: Object.fromEntries(schema.enums),
+    };
+  });
+
+  /**
+   * SQL editor. Runs as the database owner (like Supabase's SQL editor), in a
+   * transaction with a statement timeout; read_only uses a READ ONLY
+   * transaction. Every query is recorded in the audit log.
+   */
+  app.post('/admin/v1/sql', async (req) => {
+    const admin = await requireService(ctx, req);
+    const body = (req.body ?? {}) as { query?: unknown; read_only?: unknown };
+    const query = typeof body.query === 'string' ? body.query : '';
+    if (!query.trim()) throw new ApiError(400, 'query is required');
+    if (query.length > MAX_SQL_LENGTH) throw new ApiError(413, `query exceeds ${MAX_SQL_LENGTH} characters`);
+    const readOnly = body.read_only === true;
+
+    const client = await db.pool.connect();
+    const started = performance.now();
+    try {
+      await client.query(readOnly ? 'BEGIN READ ONLY' : 'BEGIN');
+      await client.query(`SET LOCAL statement_timeout = '30s'`);
+      // After the first query of a transaction, Postgres refuses to switch it back to read-write.
+      if (readOnly) await client.query('SELECT 1');
+      let results;
+      try {
+        // Read-only mode uses the extended protocol, which accepts a single statement, so
+        // "COMMIT; DELETE ..." can't escape the READ ONLY transaction.
+        results = await client.query({
+          text: query,
+          rowMode: 'array',
+          ...(readOnly && { queryMode: 'extended' }),
+        } as never);
+        await client.query('COMMIT');
+      } catch (e) {
+        await client.query('ROLLBACK').catch(() => {});
+        const err = e as { message: string; code?: string; position?: string; hint?: string; detail?: string };
+        await audit(ctx, req, admin, 'sql.error', null, { query: query.slice(0, 2000), read_only: readOnly });
+        // SQL errors are the expected outcome of editing SQL: return them, don't throw.
+        return {
+          error: { message: err.message, code: err.code, position: err.position, hint: err.hint, detail: err.detail },
+          duration_ms: Math.round(performance.now() - started),
+        };
+      }
+      const list = (Array.isArray(results) ? results : [results]) as unknown as {
+        command: string;
+        rowCount: number | null;
+        fields: { name: string; dataTypeID: number }[];
+        rows: unknown[][];
+      }[];
+      if (!readOnly && DDL.test(query)) await schema.load(); // keep the REST API in sync with DDL
+      await audit(ctx, req, admin, 'sql.execute', null, { query: query.slice(0, 2000), read_only: readOnly });
+      return {
+        duration_ms: Math.round(performance.now() - started),
+        results: list.map((r) => ({
+          command: r.command,
+          row_count: r.rowCount,
+          columns: (r.fields ?? []).map((f) => f.name),
+          rows: (r.rows ?? []).slice(0, MAX_ROWS),
+          truncated: (r.rows?.length ?? 0) > MAX_ROWS,
+        })),
+      };
+    } finally {
+      client.release();
+    }
+  });
+}

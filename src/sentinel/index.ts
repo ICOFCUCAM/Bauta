@@ -52,6 +52,8 @@ export class Sentinel {
   private authRate = new Map<string, Window>();
   private reputation = new Map<string, { score: number; start: number }>();
   private loginFailures = new Map<string, number[]>();
+  /** Set by the server: does this request carry a valid service-role key? */
+  isTrustedAdmin?: (req: FastifyRequest) => Promise<boolean>;
   /** Optional observer, e.g. for metrics. */
   onEvent?: (e: SecurityEvent) => void;
   private notFound = new Map<string, { start: number; paths: Set<string> }>();
@@ -428,8 +430,9 @@ export class Sentinel {
 
     app.addHook('preHandler', async (req, reply) => {
       if (this.isAllowlisted(req.ip) || req.body === undefined || req.body === null) return;
-      // Sentinel's own admin API (service key only) carries attack samples and rule patterns in bodies.
-      if (req.url.startsWith('/sentinel/v1/')) return;
+      // Admin APIs legitimately carry SQL, attack samples and rule patterns in bodies. Skip body
+      // inspection there, but only for requests that prove they hold the service-role key.
+      if (/^\/(sentinel|admin)\/v1\//.test(req.url) && (await this.isTrustedAdmin?.(req))) return;
       return this.waf(req, reply, true);
     });
 
