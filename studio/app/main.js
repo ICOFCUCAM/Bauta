@@ -13,6 +13,8 @@ import { apiPage } from './pages/api.js';
 import { functionsPage, functionPage } from './pages/functions.js';
 import { backupsPage } from './pages/backups.js';
 import { accessPage } from './pages/access.js';
+import { accountPage } from './pages/account.js';
+import { acceptScreen, mfaSetupScreen, signInScreen } from './pages/signin.js';
 
 /** @typedef {(params: string[]) => Promise<HTMLElement>} Page */
 
@@ -34,6 +36,7 @@ const ROUTES = [
   { pattern: /^logs$/, nav: 'logs', render: logsPage },
   { pattern: /^api$/, nav: 'api', render: apiPage },
   { pattern: /^access$/, nav: 'access', render: accessPage },
+  { pattern: /^account$/, nav: 'account', render: accountPage },
 ];
 
 /** Page id, label, icon, and the permission needed to see it. @type {[string, string, Parameters<typeof icon>[0], string][]} */
@@ -55,72 +58,28 @@ const NAV = [
 /** Load who is signed in; the first page they may see. */
 async function loadMe() {
   api.me = await api.get('/admin/v1/me');
-  return NAV.find(([, , , p]) => api.can(p))?.[0] ?? 'overview';
+  return NAV.find(([, , , p]) => canSee(p))?.[0] ?? 'overview';
+}
+
+/** Members always see Access: they manage their own tokens there. @param {string} permission */
+function canSee(permission) {
+  return api.can(permission) || (permission === 'access:manage' && api.me?.kind === 'member');
 }
 
 const root = /** @type {HTMLElement} */ (document.getElementById('app'));
 let renderSeq = 0;
 
+/** @param {string} [error] */
 function loginScreen(error = '') {
-  /** @type {HTMLInputElement} */
-  const input = /** @type {any} */ (
-    h('input', {
-      type: 'password',
-      name: 'key',
-      placeholder: 'stp_pat_… or eyJhbGciOi…',
-      autocomplete: 'off',
-      required: true,
-      'aria-label': 'Access token or service role key',
-    })
-  );
-  const err = h('p', { class: 'error' }, error);
-  replace(
-    root,
-    h(
-      'main',
-      { class: 'login' },
-      h(
-        'form',
-        {
-          class: 'card login-card',
-          onsubmit: async (/** @type {Event} */ e) => {
-            e.preventDefault();
-            api.save(input.value.trim());
-            try {
-              const first = await loadMe();
-              if (!location.hash || location.hash === '#/') location.hash = `#/${first}`;
-              shell();
-            } catch (x) {
-              api.clear();
-              replace(
-                err,
-                x instanceof ApiError && (x.status === 401 || x.status === 403)
-                  ? 'That is not a valid access token or service_role key.'
-                  : `Could not connect: ${/** @type {Error} */ (x).message}`,
-              );
-            }
-          },
-        },
-        h('div', { class: 'brand big' }, h('span', { class: 'logo' }, icon('shield')), 'Stopalava Studio'),
-        h(
-          'p',
-          { class: 'muted' },
-          'Sign in with an access token (recommended: it has only the permissions it needs, and expires) or the project’s service_role key (',
-          h('code', null, 'npm run keys'),
-          ').',
-        ),
-        input,
-        err,
-        h('button', { type: 'submit' }, 'Sign in'),
-        h(
-          'p',
-          { class: 'fine' },
-          'The key stays in this browser tab only and is cleared when you close it. Use Studio only on trusted devices.',
-        ),
-      ),
-    ),
-  );
-  input.focus();
+  signInScreen(root, signedIn, { error });
+}
+
+/** After any successful sign-in: load the credential, finish MFA setup if required, show Studio. */
+async function signedIn() {
+  const first = await loadMe();
+  if (api.me?.member?.mfa === 'setup') return mfaSetupScreen(root, signedIn, true);
+  if (!location.hash || location.hash === '#/' || location.hash.startsWith('#/accept')) location.hash = `#/${first}`;
+  shell();
 }
 
 function shell() {
@@ -132,21 +91,33 @@ function shell() {
     h(
       'ul',
       null,
-      NAV.filter(([, , , p]) => api.can(p)).map(([id, label, ic]) =>
+      NAV.filter(([, , , p]) => canSee(p)).map(([id, label, ic]) =>
         h('li', null, h('a', { href: `#/${id}`, 'data-nav': id }, icon(ic), h('span', null, label))),
       ),
     ),
-    h(
-      'div',
-      { class: 'whoami fine', title: api.me?.permissions.join(', ') },
-      api.me?.kind === 'token' ? `Token: ${api.me.name}` : 'Service key (full access)',
-    ),
+    api.me?.kind === 'member'
+      ? h(
+          'a',
+          { class: 'whoami fine', href: '#/account', 'data-nav': 'account', title: 'Your account' },
+          `${api.me.name} · ${api.me.member?.role.replace('_', ' ')}`,
+        )
+      : h(
+          'div',
+          { class: 'whoami fine', title: api.me?.permissions.join(', ') },
+          api.me?.kind === 'token' ? `Token: ${api.me.name}` : 'Service key (full access)',
+        ),
     h(
       'button',
       {
         class: 'ghost signout',
-        onclick: () => {
+        onclick: async () => {
+          // Forgotten here first (so nothing can reuse it), then ended on the server too.
+          const member = api.me?.kind === 'member' ? api.key : null;
           api.clear();
+          if (member)
+            await api
+              .request('DELETE', '/admin/v1/session', { anonymous: true, headers: { apikey: member } })
+              .catch(() => {});
           // SQL drafts and history may contain sensitive queries: don't leave them behind.
           try {
             for (const k of ['stopalava.studio.sql', 'stopalava.studio.sql.history']) localStorage.removeItem(k);
@@ -217,6 +188,11 @@ async function route() {
   }
 }
 
+/** Set up (or replace) two-factor authentication, then return to Studio. */
+export function setUpMfa() {
+  return mfaSetupScreen(root, signedIn, false);
+}
+
 /** Re-render the current page (after a change). */
 export function refresh() {
   return route();
@@ -228,17 +204,27 @@ export function reportError(e) {
   toast(err.message ?? String(e), 'error');
 }
 
+/** An invitation link (#/accept?token=…) opens the join screen, even in a tab already signed in. */
+function openInvite() {
+  const invite = /^#\/accept\?token=(stp_inv_[\w-]+)$/.exec(location.hash);
+  if (!invite) return false;
+  api.clear();
+  acceptScreen(root, invite[1], signedIn);
+  return true;
+}
+
 window.addEventListener('hashchange', () => {
+  if (openInvite()) return;
   if (api.key) route();
 });
 
-if (api.load()) {
-  loadMe()
-    .then(() => shell())
-    .catch(() => {
-      api.clear();
-      loginScreen();
-    });
+if (openInvite()) {
+  // Joining: nothing else to load.
+} else if (api.load()) {
+  signedIn().catch(() => {
+    api.clear();
+    loginScreen();
+  });
 } else {
   loginScreen();
 }

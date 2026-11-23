@@ -34,6 +34,8 @@ import { Realtime } from './realtime/index.js';
 import { Metrics } from './metrics.js';
 import { requireService, type Ctx } from './context.js';
 import { AccessService, adminTokenOf, isAdminToken, policyFor } from './admin/access.js';
+import { MemberService } from './admin/members.js';
+import { memberRoutes } from './admin/member-routes.js';
 import { openApiSpec } from './openapi.js';
 import { VERSION } from './version.js';
 
@@ -122,7 +124,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const sentinel = new Sentinel(db, cfg.sentinel, warn);
   sentinel.onEvent = (e) => metrics.securityEvents.inc({ kind: e.kind });
   // A rejected admin token is a leaked or stale credential being tried: worth a security event.
-  const access = new AccessService(db, app.log, (req, reason) =>
+  const access = new AccessService(db, app.log, cfg, (req, reason) =>
     sentinel.record({
       ip: req.ip,
       kind: 'admin_token_rejected',
@@ -204,7 +206,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     if (need === undefined || need === 'deny')
       throw new ApiError(403, 'Access tokens cannot be used for this endpoint', 'token_not_allowed');
     if (!req.adminActor.permissions.has(need))
-      throw new ApiError(403, `This access token lacks the ${need} permission`, 'insufficient_permission');
+      throw new ApiError(403, `This credential lacks the ${need} permission`, 'insufficient_permission');
   });
 
   // Request id, security headers and CORS on every response.
@@ -325,6 +327,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   webhookRoutes(app, ctx, cfg.webhooks.allowPrivateNetworks);
   adminRoutes(app, ctx);
   backupRoutes(app, ctx, backups, pitr);
+  memberRoutes(app, ctx, new MemberService(db, cfg, access, sentinel));
   const functions = new FunctionRuntime(ctx, {
     ...cfg.functions,
     // Functions reach this API over loopback (the address this server is listening on).

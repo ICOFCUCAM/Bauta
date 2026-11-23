@@ -92,6 +92,7 @@ test('Studio pages are served with a strict Content-Security-Policy', async () =
 
 test('sign-in rejects a wrong key and accepts the service key', async () => {
   await page.goto(`${base}/studio/`);
+  await page.getByRole('button', { name: 'Use an access token or the service key' }).click();
   await page.fill('input[name=key]', await s.ctx.jwt.anonKey);
   await page.click('button[type=submit]');
   await page.waitForSelector('text=That is not a valid access token or service_role key.');
@@ -322,7 +323,7 @@ test('audit log shows Studio actions; sign-out clears the key and SQL history', 
   await go('api');
   await page.waitForSelector('code.key');
   await page.getByRole('button', { name: 'Sign out' }).click();
-  await page.waitForSelector('input[name=key]');
+  await page.waitForSelector('input[name=email]');
   const stored = await page.evaluate(() => ({
     key: sessionStorage.getItem('stopalava.studio.key'),
     history: localStorage.getItem('stopalava.studio.sql.history'),

@@ -838,6 +838,108 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('{kind, label, name, permissions}'), ...errors(401) },
         }),
       },
+      '/admin/v1/session': {
+        post: op('Access', 'Team member sign-in with email and password', NONE, {
+          description:
+            'Returns a session token (stp_ses_…), sent like an access token. mfa is "pending" when a TOTP code is needed next (POST /admin/v1/session/mfa), or "setup" when MFA must be set up first.',
+          requestBody: body({
+            type: 'object',
+            required: ['email', 'password'],
+            properties: { email: { type: 'string' }, password: { type: 'string' } },
+          }),
+          responses: { 200: ok('{access_token, expires_at, mfa}'), ...errors(400, 429) },
+        }),
+        delete: op('Access', 'Sign out (end this session)', SERVICE, {
+          responses: { 204: ok('Signed out'), ...errors(401) },
+        }),
+      },
+      '/admin/v1/session/mfa': {
+        post: op('Access', 'Complete sign-in with a TOTP code', SERVICE, {
+          requestBody: body({ type: 'object', required: ['code'], properties: { code: { type: 'string' } } }),
+          responses: { 200: ok('{expires_at}'), ...errors(400, 429) },
+        }),
+      },
+      '/admin/v1/invites/accept': {
+        post: op('Access', 'Accept an invitation: choose a name and password', NONE, {
+          requestBody: body({
+            type: 'object',
+            required: ['token', 'password'],
+            properties: { token: { type: 'string' }, name: { type: 'string' }, password: { type: 'string' } },
+          }),
+          responses: { 200: ok('The member'), ...errors(400, 422) },
+        }),
+      },
+      '/admin/v1/me/mfa': {
+        post: op('Access', 'Start setting up TOTP (returns the secret and otpauth URI)', SERVICE, {
+          responses: { 200: ok('{secret, uri}'), ...errors(403) },
+        }),
+      },
+      '/admin/v1/me/mfa/verify': {
+        post: op('Access', 'Confirm TOTP setup with a code', SERVICE, {
+          requestBody: body({ type: 'object', required: ['code'], properties: { code: { type: 'string' } } }),
+          responses: { 200: ok('{mfa: true}'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/me/password': {
+        put: op('Access', 'Change your password (ends your other sessions)', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['current_password', 'password'],
+            properties: { current_password: { type: 'string' }, password: { type: 'string' } },
+          }),
+          responses: { 204: ok('Changed'), ...errors(400, 403, 422) },
+        }),
+      },
+      '/admin/v1/me/sessions': {
+        get: op('Access', 'Your active sessions', SERVICE, { responses: { 200: ok('Sessions'), ...errors(403) } }),
+      },
+      '/admin/v1/me/sessions/{id}': {
+        delete: op('Access', 'End one of your sessions', SERVICE, {
+          parameters: [path('id', 'Session id')],
+          responses: { 204: ok('Ended'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/members': {
+        get: op('Access', 'Team members (access:manage)', SERVICE, {
+          responses: { 200: ok('Members'), ...errors(403) },
+        }),
+        post: op('Access', 'Invite a member (or re-invite a pending one)', SERVICE, {
+          description:
+            'Emails the invitation when SMTP is set up; the link is also returned once. Only owners invite owners.',
+          requestBody: body({
+            type: 'object',
+            required: ['email', 'role'],
+            properties: {
+              email: { type: 'string' },
+              role: { enum: ['owner', 'admin', 'developer', 'security', 'read_only', 'billing'] },
+            },
+          }),
+          responses: { 201: ok('The member, with invite_url and email_sent'), ...errors(400, 403, 409) },
+        }),
+      },
+      '/admin/v1/members/{id}': {
+        patch: op('Access', 'Change a member’s role or status (active, disabled)', SERVICE, {
+          parameters: [path('id', 'Member id')],
+          requestBody: body({
+            type: 'object',
+            properties: {
+              role: { enum: ['owner', 'admin', 'developer', 'security', 'read_only', 'billing'] },
+              status: { enum: ['active', 'disabled'] },
+            },
+          }),
+          responses: { 200: ok('The member'), ...errors(400, 403, 404, 409) },
+        }),
+        delete: op('Access', 'Remove a member (and their sessions and tokens)', SERVICE, {
+          parameters: [path('id', 'Member id')],
+          responses: { 200: ok('The removed member'), ...errors(403, 404, 409) },
+        }),
+      },
+      '/admin/v1/members/{id}/reset-mfa': {
+        post: op('Access', 'Remove a member’s MFA (lost device); ends their sessions', SERVICE, {
+          parameters: [path('id', 'Member id')],
+          responses: { 200: ok('The member'), ...errors(403, 404) },
+        }),
+      },
       '/admin/v1/tokens': {
         get: op('Access', 'Access tokens, plus the permission catalog and roles', SERVICE, {
           responses: { 200: ok('{tokens, permissions, roles}'), ...errors(403) },

@@ -47,6 +47,7 @@ before(async () => {
   });
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
   await page.goto(`${base}/studio/`);
+  await page.getByRole('button', { name: 'Use an access token or the service key' }).click();
   await page.fill('input[name=key]', await s.ctx.jwt.serviceKey);
   await page.click('button[type=submit]');
   await page.waitForSelector('.page-header h1');

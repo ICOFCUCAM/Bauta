@@ -44,6 +44,7 @@ after(async () => {
 
 async function signIn(key: string) {
   await page.goto(`${base}/studio/`);
+  await page.getByRole('button', { name: 'Use an access token or the service key' }).click();
   await page.fill('input[name=key]', key);
   await page.click('button[type=submit]');
   await page.waitForSelector('.sidebar');

@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-11-23
+
+### Added
+
+- **Team members**: invite people by email (or a one-time link), each with their own password, **two-factor authentication** (TOTP) and **role** (owner, admin, developer, security, read_only, billing). See [docs/access.md](docs/access.md).
+- Studio sign-in with email, password and a code; invitation and MFA-setup screens; a Members section on the Access page; an Account page (password, 2FA, sessions).
+- `ADMIN_REQUIRE_MFA` (on by default in production): owners and admins must set up and use TOTP.
+- Members create and revoke their own access tokens, limited to their role.
+- Posture finding for owners and admins without two-factor authentication.
+
+### Security
+
+- Member sessions are hashed, end after 1 hour idle or 12 hours, and are revocable. A password change ends the other sessions. Sign-in has account and IP lockout. TOTP codes are single-use, with an attempt limit.
+- Only owners manage owners, nobody can change their own role, and the last active owner is protected. Role changes, disabling and removal take effect at once on sessions and on the member's tokens.
+- Studio signs out locally before ending the session on the server, so a reload can't reuse it.
+
 ## [0.13.0] - 2026-11-23
 
 ### Added

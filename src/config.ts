@@ -30,6 +30,8 @@ export interface Config {
   /** Directory of the project's own SQL migrations, applied after Stopalava's core migrations. */
   migrationsDir?: string;
   jwtSecret: string;
+  /** Require TOTP for owners and admins signing in to Studio (default: on in production). */
+  adminRequireMfa: boolean;
   jwtSecretIsEphemeral: boolean;
   accessTokenTtlSec: number;
   refreshTokenTtlSec: number;
@@ -472,6 +474,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     dbPoolMax: int('DB_POOL_MAX', 20, 1, 1000),
     migrationsDir: opt('MIGRATIONS_DIR'),
     jwtSecret: jwtSecretRaw ?? randomBytes(48).toString('base64url'),
+    adminRequireMfa: bool('ADMIN_REQUIRE_MFA', env === 'production'),
     jwtSecretIsEphemeral: !jwtSecretRaw,
     accessTokenTtlSec: int('ACCESS_TOKEN_TTL', 3600, 60, 86_400),
     refreshTokenTtlSec: int('REFRESH_TOKEN_TTL', 60 * 60 * 24 * 30, 300),

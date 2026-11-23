@@ -328,12 +328,17 @@ See [functions.md](functions.md) for the programming model and sandbox.
 
 Every admin endpoint also accepts an access token (`stp_pat_…`) with the permission the route needs. See [access.md](access.md).
 
-| Method & path                  | Description                                                                            |
-| ------------------------------ | -------------------------------------------------------------------------------------- |
-| `GET /admin/v1/me`             | The acting credential and its permissions                                              |
-| `GET /admin/v1/tokens`         | Tokens, the permission catalog and roles (`access:manage`)                             |
-| `POST /admin/v1/tokens`        | Create a token: `{name, scopes \| role, expires_in_days?}`; the token is returned once |
-| `DELETE /admin/v1/tokens/{id}` | Revoke a token                                                                         |
+| Method & path                                                                                                | Description                                                                                               |
+| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `GET /admin/v1/me`                                                                                           | The acting credential and its permissions                                                                 |
+| `GET /admin/v1/tokens`                                                                                       | Tokens, the permission catalog and roles (`access:manage`)                                                |
+| `POST /admin/v1/tokens`                                                                                      | Create a token: `{name, scopes \| role, expires_in_days?}`; the token is returned once                    |
+| `DELETE /admin/v1/tokens/{id}`                                                                               | Revoke a token                                                                                            |
+| `POST /admin/v1/session`                                                                                     | Team member sign-in `{email, password}`; then `POST /admin/v1/session/mfa {code}` when `mfa` is `pending` |
+| `DELETE /admin/v1/session`                                                                                   | Sign out                                                                                                  |
+| `POST /admin/v1/invites/accept`                                                                              | Accept an invitation `{token, name, password}`                                                            |
+| `/admin/v1/me/mfa`, `/admin/v1/me/password`, `/admin/v1/me/sessions`                                         | Your own two-factor setup, password and sessions                                                          |
+| `GET/POST /admin/v1/members`, `PATCH/DELETE /admin/v1/members/{id}`, `POST /admin/v1/members/{id}/reset-mfa` | Team members (`access:manage`)                                                                            |
 
 ## Backups (`/admin/v1/backups`, service key)
 

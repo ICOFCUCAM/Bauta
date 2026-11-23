@@ -49,7 +49,7 @@ A single `preHandler` hook decides every request made with an admin credential. 
 
 Admin credentials then act with service-role power inside the database for that request (so the table editor, storage browser and auth admin API work unchanged), but only on routes their permissions allow. `POST /admin/v1/sql` is checked after the body is parsed: `read_only: true` needs `sql:read`; anything else needs `sql:write`.
 
-## Stage A: scoped access tokens (v0.13.0)
+## Stage A: scoped access tokens (shipped in v0.13.0)
 
 - Format: `stp_pat_` + 32 random bytes (base64url). Only the SHA-256 is stored, plus a 12-character prefix for display. It is shown once.
 - Fields: name, scopes, expiry (required, at most 365 days, default 90), created by, last used (time and IP), revoked (time and by whom).
@@ -62,7 +62,7 @@ Admin credentials then act with service-role power inside the database for that 
 - Studio: sign in with an access token or the service key. Navigation and buttons follow the permissions, and an **Access** page creates, lists and revokes tokens.
 - Posture: a finding when Studio or automation keeps using the service key while tokens exist is not reliable, so instead: tokens unused for 90 days, and tokens with every permission.
 
-## Stage B: team members (v0.14.0)
+## Stage B: team members (shipped in v0.14.0)
 
 - `stopalava.admin_members`: email, name, role, password hash (scrypt, the project's password policy), TOTP secret (encrypted), status (`invited`, `active`, `disabled`), last sign-in.
 - Separate from `auth.users`: an app's own sign-up, account deletion or auth settings never touch the people who run it.
@@ -71,3 +71,6 @@ Admin credentials then act with service-role power inside the database for that 
 - Sessions: `stp_ses_` tokens, hashed, 12 hours absolute and 1 hour idle, revocable, listed per member. Sign-in is rate limited and brute-force protected by Sentinel.
 - A member's tokens are limited to the member's role: changing the role or disabling the member takes effect on their tokens at once.
 - At least one active owner must always remain.
+- Members create and revoke their own tokens without `access:manage`; seeing and revoking everyone's tokens needs it.
+- A role change, disabling or removal clears every cached credential on the server that made it; other servers follow within the 10-second cache window.
+- Not built: passkeys for members, and SSO (SAML / OIDC) for Studio. Those are register items for later.

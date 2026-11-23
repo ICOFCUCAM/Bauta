@@ -381,6 +381,26 @@ export class Auditor {
       });
     }
 
+    // Team members who can do everything should need more than a password.
+    const noMfa = await this.db
+      .query(
+        `SELECT email FROM stopalava.admin_members
+          WHERE status = 'active' AND role IN ('owner', 'admin') AND totp_secret_enc IS NULL ORDER BY email`,
+      )
+      .catch(() => ({ rows: [] as { email: string }[] }));
+    if (noMfa.rows.length) {
+      f.push({
+        id: 'members-without-mfa',
+        level: this.cfg.env === 'production' ? 'high' : 'medium',
+        title: `${noMfa.rows.length} owner${noMfa.rows.length > 1 ? 's or admins have' : ' or admin has'} no two-factor authentication`,
+        detail: `A stolen password is enough to take over the project: ${noMfa.rows
+          .slice(0, 5)
+          .map((r) => r.email)
+          .join(', ')}.`,
+        fix: 'Set ADMIN_REQUIRE_MFA=true (the default in production), or ask them to set it up on their Account page in Studio.',
+      });
+    }
+
     // 15. Sentinel configuration.
     if (!this.cfg.sentinel.enabled) {
       f.push({

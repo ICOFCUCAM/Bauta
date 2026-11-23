@@ -102,12 +102,17 @@ export type RoleName = keyof typeof ROLES;
 
 /** Who is acting with administrative power on this request. */
 export interface AdminActor {
-  kind: 'service_key' | 'token';
-  /** For the audit log, e.g. `token:deploy-bot (stp_pat_AbCd…)`. */
+  kind: 'service_key' | 'token' | 'member';
+  /** For the audit log, e.g. `token:deploy-bot (stp_pat_AbCd…)` or `member:ada@example.com`. */
   label: string;
+  /** Token id, or member id for members. */
   id?: string;
   name?: string;
   permissions: ReadonlySet<Permission>;
+  /** Tokens: the member who owns the token, if any (its permissions are capped by the member's role). */
+  ownerMemberId?: string;
+  /** Members: their session, email and role, and what MFA still needs (pending: code; setup: enrolment). */
+  member?: { id: string; email: string; role: RoleName; sessionId?: string; mfa: 'ok' | 'pending' | 'setup' };
 }
 
 declare module 'fastify' {
@@ -128,14 +133,18 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   const rw = (r: Permission, w: Permission) => (read ? r : w);
 
   if (route.startsWith('/health') || route.startsWith('/studio') || route === '/openapi.json') return 'open';
-  if (route === '/admin/v1/me') return 'open';
+  // Sign-in, invitations and one's own account: the handlers check who is asking.
+  if (route === '/admin/v1/me' || route.startsWith('/admin/v1/me/')) return 'open';
+  if (route.startsWith('/admin/v1/session') || route === '/admin/v1/invites/accept') return 'open';
   if (route === '/admin/v1/overview' || route === '/admin/v1/schema') return read ? 'project:read' : undefined;
   // Only the public anon key: the service key is never handed out to a token (it would be an escalation).
   if (route === '/admin/v1/keys') return 'project:read';
   if (route === '/admin/v1/sql') {
     return (body as { read_only?: unknown } | undefined)?.read_only === true ? 'sql:read' : 'sql:write';
   }
-  if (route.startsWith('/admin/v1/tokens') || route.startsWith('/admin/v1/members')) return 'access:manage';
+  // Members manage their own tokens; everyone's needs access:manage (checked in the handlers).
+  if (route.startsWith('/admin/v1/tokens')) return 'open';
+  if (route.startsWith('/admin/v1/members')) return 'access:manage';
   if (route.startsWith('/admin/v1/backups')) {
     if (read) return 'backups:read';
     if (route.endsWith('/restore') || route.endsWith('/pitr/recover')) return 'backups:restore';
@@ -176,7 +185,11 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
 // ------------------------------------------------------------------------ tokens
 
 export const TOKEN_PREFIX = 'stp_pat_';
+export const SESSION_PREFIX = 'stp_ses_';
 const TOKEN_RE = /^stp_pat_[A-Za-z0-9_-]{43}$/;
+const SESSION_RE = /^stp_ses_[A-Za-z0-9_-]{43}$/;
+/** Member sessions end after an hour without use (and 12 hours after sign-in at the latest). */
+export const SESSION_IDLE = '1 hour';
 const CACHE_MS = 10_000;
 const MAX_DAYS = 365;
 
@@ -194,8 +207,9 @@ export interface AccessToken {
   revoked_by: string | null;
 }
 
-export const isAdminToken = (t: string | undefined): t is string => !!t && t.startsWith(TOKEN_PREFIX);
-const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
+export const isAdminToken = (t: string | undefined): t is string =>
+  !!t && (t.startsWith(TOKEN_PREFIX) || t.startsWith(SESSION_PREFIX));
+export const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
 
 /** The admin credential sent with a request, if it is an access token. */
 export function adminTokenOf(req: FastifyRequest): string | undefined {
@@ -213,6 +227,8 @@ export class AccessService {
   constructor(
     private db: Database,
     private log: FastifyBaseLogger,
+    /** Read on every check, so a configuration change applies at once. */
+    private settings: { adminRequireMfa: boolean },
     /** Records the use of an expired, revoked or unknown token (a leaked credential being tried). */
     private onBadToken: (req: FastifyRequest, reason: string) => void = () => {},
   ) {}
@@ -243,32 +259,59 @@ export class AccessService {
       throw new ApiError(400, `expires_in_days must be a whole number from 1 to ${MAX_DAYS}`, 'invalid_expiry');
     const token = TOKEN_PREFIX + randomBytes(32).toString('base64url');
     const r = await this.db.query(
-      `INSERT INTO stopalava.access_tokens (name, prefix, token_hash, scopes, created_by, expires_at)
-       VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6))
+      `INSERT INTO stopalava.access_tokens (name, prefix, token_hash, scopes, created_by, expires_at, member_id)
+       VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6), $7)
        RETURNING ${COLUMNS}`,
-      [name, token.slice(0, 12), hashToken(token), scopes.sort(), opts.by.label, days],
+      // A member's token (directly or through one of their tokens) belongs to the member.
+      [
+        name,
+        token.slice(0, 12),
+        hashToken(token),
+        scopes.sort(),
+        opts.by.label,
+        days,
+        opts.by.member?.id ?? opts.by.ownerMemberId ?? null,
+      ],
     );
     return { token, record: row(r.rows[0]) };
   }
 
-  async list(): Promise<AccessToken[]> {
-    const r = await this.db.query(`SELECT ${COLUMNS} FROM stopalava.access_tokens ORDER BY created_at DESC`);
+  /** All tokens, or only one member's own. */
+  async list(memberId?: string): Promise<AccessToken[]> {
+    const r = await this.db.query(
+      `SELECT ${COLUMNS} FROM stopalava.access_tokens WHERE $1::uuid IS NULL OR member_id = $1 ORDER BY created_at DESC`,
+      [memberId ?? null],
+    );
     return r.rows.map(row);
   }
 
-  async revoke(id: string, by: AdminActor): Promise<AccessToken> {
+  /** Revoke a token; `memberId` limits it to that member's own tokens. */
+  async revoke(id: string, by: AdminActor, memberId?: string): Promise<AccessToken> {
     if (!/^[0-9a-f-]{36}$/.test(id)) throw new ApiError(404, 'Token not found', 'token_not_found');
     const r = await this.db.query(
       `UPDATE stopalava.access_tokens SET revoked_at = coalesce(revoked_at, now()), revoked_by = coalesce(revoked_by, $2)
-        WHERE id = $1 RETURNING ${COLUMNS}, token_hash`,
-      [id, by.label],
+        WHERE id = $1 AND ($3::uuid IS NULL OR member_id = $3) RETURNING ${COLUMNS}, token_hash`,
+      [id, by.label, memberId ?? null],
     );
     if (!r.rowCount) throw new ApiError(404, 'Token not found', 'token_not_found');
     this.cache.delete(r.rows[0].token_hash);
     return row(r.rows[0]);
   }
 
-  /** The actor for a token, or a 401. Cached for 10 seconds; usage is recorded at most once a minute. */
+  /** Forget a cached token or session (after revoking it), so this server rejects it at once. */
+  forget(tokenHash: string) {
+    this.cache.delete(tokenHash);
+  }
+
+  /** Forget everything cached (after a member's role or status changes, which affects their tokens too). */
+  forgetAll() {
+    this.cache.clear();
+  }
+
+  /**
+   * The actor for an access token or member session, or a 401. Cached for 10 seconds, so changes
+   * reach other servers within that time; usage is recorded at most once a minute.
+   */
   async resolve(token: string, req: FastifyRequest): Promise<AdminActor> {
     const hash = hashToken(token);
     const now = Date.now();
@@ -277,32 +320,66 @@ export class AccessService {
     if (hit && now - hit.at < CACHE_MS && now < hit.expires) {
       actor = hit.actor;
     } else {
-      actor = null;
       let expires = now + CACHE_MS;
       let reason = 'unknown';
+      actor = null;
       if (TOKEN_RE.test(token)) {
         const r = await this.db.query(
-          `SELECT id, name, prefix, scopes, expires_at, revoked_at, (expires_at <= now()) AS expired
-             FROM stopalava.access_tokens WHERE token_hash = $1`,
+          `SELECT t.id, t.name, t.prefix, t.scopes, t.expires_at, t.revoked_at, (t.expires_at <= now()) AS expired,
+                  t.member_id, m.email, m.role, m.status
+             FROM stopalava.access_tokens t LEFT JOIN stopalava.admin_members m ON m.id = t.member_id
+            WHERE t.token_hash = $1`,
           [hash],
         );
         const t = r.rows[0];
-        if (t && !t.revoked_at && !t.expired) {
+        if (t && t.member_id && t.status !== 'active') reason = 'member_disabled';
+        else if (t && !t.revoked_at && !t.expired) {
+          // A member's token never does more than the member's role allows now.
+          const allowed = t.member_id ? new Set<string>(ROLES[t.role as RoleName]) : null;
           actor = {
             kind: 'token',
             id: t.id,
             name: t.name,
-            label: `token:${t.name} (${t.prefix}…)`,
-            permissions: new Set(t.scopes as Permission[]),
+            label: `token:${t.name} (${t.prefix}…)${t.member_id ? ` of member:${t.email}` : ''}`,
+            ownerMemberId: t.member_id ?? undefined,
+            permissions: new Set((t.scopes as Permission[]).filter((p) => !allowed || allowed.has(p))),
           };
           expires = Math.min(expires, new Date(t.expires_at).getTime());
         } else if (t) reason = t.revoked_at ? 'revoked' : 'expired';
+      } else if (SESSION_RE.test(token)) {
+        const r = await this.db.query(
+          `SELECT s.id AS session_id, s.mfa_pending, s.aal, s.expires_at, m.id, m.email, m.name, m.role,
+                  (m.totp_secret_enc IS NOT NULL) AS has_mfa
+             FROM stopalava.admin_sessions s JOIN stopalava.admin_members m ON m.id = s.member_id
+            WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
+              AND s.last_seen_at > now() - interval '${SESSION_IDLE}' AND m.status = 'active'`,
+          [hash],
+        );
+        const m = r.rows[0];
+        if (m) {
+          const mfa: 'ok' | 'pending' | 'setup' = m.mfa_pending
+            ? 'pending'
+            : !m.has_mfa && this.mfaRequired(m.role as RoleName)
+              ? 'setup'
+              : 'ok';
+          actor = {
+            kind: 'member',
+            id: m.id,
+            name: m.name ?? m.email,
+            label: `member:${m.email}`,
+            // Until MFA is done (or set up where required), a session can do nothing but finish it.
+            permissions: new Set(mfa === 'ok' ? ROLES[m.role as RoleName] : []),
+            member: { id: m.id, email: m.email, role: m.role, sessionId: m.session_id, mfa },
+          };
+          expires = Math.min(expires, new Date(m.expires_at).getTime());
+        } else reason = 'session_ended';
       }
       this.cache.set(hash, { actor, at: now, expires });
       if (this.cache.size > 10_000) this.cache.delete(this.cache.keys().next().value!);
       if (!actor) {
-        this.onBadToken(req, reason);
-      } else {
+        // An ended session is routine (idle timeout); anything else may be a leaked credential.
+        if (reason !== 'session_ended') this.onBadToken(req, reason);
+      } else if (actor.kind === 'token') {
         void this.db
           .query(
             `UPDATE stopalava.access_tokens SET last_used_at = now(), last_used_ip = $2
@@ -310,10 +387,23 @@ export class AccessService {
             [actor.id, req.ip],
           )
           .catch((e) => this.log.warn({ err: e }, 'could not record token use'));
+      } else if (actor.member?.sessionId) {
+        void this.db
+          .query(
+            `UPDATE stopalava.admin_sessions SET last_seen_at = now()
+              WHERE id = $1 AND last_seen_at < now() - interval '1 minute'`,
+            [actor.member.sessionId],
+          )
+          .catch((e) => this.log.warn({ err: e }, 'could not record session use'));
       }
     }
-    if (!actor) throw new ApiError(401, 'This access token is invalid, expired or revoked', 'invalid_token');
+    if (!actor) throw new ApiError(401, 'This access token or session is invalid, expired or revoked', 'invalid_token');
     return actor;
+  }
+
+  /** Whether a role must use MFA to sign in (owners and admins, when ADMIN_REQUIRE_MFA is on). */
+  mfaRequired(role: RoleName): boolean {
+    return this.settings.adminRequireMfa && (role === 'owner' || role === 'admin');
   }
 }
 

@@ -189,13 +189,27 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
       label: actor.label,
       name: actor.name ?? null,
       permissions: [...actor.permissions].sort(),
+      // Members: role and MFA state (pending: enter the code; setup: MFA must be set up first).
+      member: actor.member
+        ? { id: actor.member.id, email: actor.member.email, role: actor.member.role, mfa: actor.member.mfa }
+        : null,
     };
   });
 
+  /**
+   * Whose tokens the actor may manage: everyone's with access:manage, otherwise a member's own.
+   * Returns the member id to limit to, or undefined for all.
+   */
+  const tokenScope = (actor: AdminActor): string | undefined => {
+    if (actor.permissions.has('access:manage')) return undefined;
+    if (actor.kind === 'member' && actor.member?.mfa === 'ok') return actor.member.id;
+    throw new ApiError(403, 'This credential lacks the access:manage permission', 'insufficient_permission');
+  };
+
   app.get('/admin/v1/tokens', async (req) => {
-    await actorOf(req);
+    const actor = await actorOf(req);
     return {
-      tokens: await ctx.access.list(),
+      tokens: await ctx.access.list(tokenScope(actor)),
       permissions: PERMISSIONS.map((p) => ({ name: p, description: PERMISSION_INFO[p] })),
       roles: ROLES,
     };
@@ -203,6 +217,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
 
   app.post('/admin/v1/tokens', async (req, reply) => {
     const actor = await actorOf(req);
+    tokenScope(actor);
     const b = (req.body ?? {}) as { name?: unknown; scopes?: unknown; role?: unknown; expires_in_days?: unknown };
     let scopes = b.scopes;
     if (scopes === undefined && typeof b.role === 'string') {
@@ -226,7 +241,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
 
   app.delete('/admin/v1/tokens/:id', async (req) => {
     const actor = await actorOf(req);
-    const record = await ctx.access.revoke((req.params as { id: string }).id, actor);
+    const record = await ctx.access.revoke((req.params as { id: string }).id, actor, tokenScope(actor));
     await audit(ctx, req, await requireService(ctx, req), 'token.revoke', record.id, { name: record.name });
     return record;
   });

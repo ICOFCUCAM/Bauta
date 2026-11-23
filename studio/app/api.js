@@ -18,7 +18,7 @@ export const api = {
   key: null,
   /**
    * The signed-in credential (from /admin/v1/me).
-   * @type {{ kind: 'service_key' | 'token'; label: string; name: string | null; permissions: string[] } | null}
+   * @type {{ kind: 'service_key' | 'token' | 'member'; label: string; name: string | null; permissions: string[]; member: { id: string; email: string; role: string; mfa: string } | null } | null}
    */
   me: null,
 
@@ -60,12 +60,12 @@ export const api = {
   /**
    * @param {string} method
    * @param {string} path
-   * @param {{ body?: unknown; raw?: BodyInit; query?: Record<string, string | number | undefined>; headers?: Record<string, string>; as?: 'json' | 'text' | 'blob' | 'response' }} [opts]
+   * @param {{ body?: unknown; raw?: BodyInit; query?: Record<string, string | number | undefined>; headers?: Record<string, string>; as?: 'json' | 'text' | 'blob' | 'response'; anonymous?: boolean }} [opts]
    * @returns {Promise<any>}
    */
   async request(method, path, opts = {}) {
     /** @type {Record<string, string>} */
-    const headers = { apikey: this.key ?? '', ...opts.headers };
+    const headers = opts.anonymous ? { ...opts.headers } : { apikey: this.key ?? '', ...opts.headers };
     let body = opts.raw;
     if (opts.body !== undefined) {
       headers['content-type'] = 'application/json';

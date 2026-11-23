@@ -70,11 +70,18 @@
       "importance": "Critical",
       "effort": "",
       "action": "Replace with granular, short-lived administrative authorization.",
-      "status": "partial",
-      "verified": "Studio and automation can use scoped, expiring tokens instead of the service key (v0.13.0). Remaining: member sign-in with MFA and short sessions (design 02 stage B).",
+      "status": "done",
+      "verified": "Studio and automation no longer need the service key: members sign in with password + TOTP and short sessions; scripts use scoped, expiring tokens. The service key remains for emergencies.",
       "phase": 1,
       "rank": 2,
-      "done_in": ["v0.13.0", "test/integration/access.test.ts", "test/e2e/access.test.ts"],
+      "done_in": [
+        "v0.13.0",
+        "v0.14.0",
+        "test/integration/access.test.ts",
+        "test/integration/members.test.ts",
+        "test/e2e/access.test.ts",
+        "test/e2e/members.test.ts"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4360,11 +4367,18 @@
       "what": "Invite developers, operators and administrators.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Invite members by email or one-time link; accept with name and password; manage roles and status in Studio and /admin/v1/members.",
       "phase": 1,
       "rank": 2,
-      "done_in": [],
+      "done_in": [
+        "v0.13.0",
+        "v0.14.0",
+        "test/integration/access.test.ts",
+        "test/integration/members.test.ts",
+        "test/e2e/access.test.ts",
+        "test/e2e/members.test.ts"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4374,11 +4388,18 @@
       "what": "Owner, admin, developer, read-only, security and billing roles.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "partial",
-      "verified": "Roles exist as permission sets (owner, admin, developer, security, read_only, billing) used as token presets. Remaining: assigning roles to team members (stage B).",
+      "status": "done",
+      "verified": "Six roles mapped to 23 permissions, enforced by one default-deny route policy for members, their tokens and standalone tokens. Owner safeguards.",
       "phase": 1,
       "rank": 2,
-      "done_in": ["v0.13.0", "test/integration/access.test.ts", "test/e2e/access.test.ts"],
+      "done_in": [
+        "v0.13.0",
+        "v0.14.0",
+        "test/integration/access.test.ts",
+        "test/integration/members.test.ts",
+        "test/e2e/access.test.ts",
+        "test/e2e/members.test.ts"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5691,11 +5712,18 @@
       "what": "Replace the current shared-admin-key model with a fine-grained permission system.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "partial",
-      "verified": "Fine-grained permission system with default-deny route policy replaces the shared key for day-to-day use (v0.13.0). Remaining: team members (stage B).",
+      "status": "done",
+      "verified": "Fine-grained permissions with a default-deny route policy, individual identities, MFA, short sessions and per-actor audit replace the shared admin key.",
       "phase": 1,
       "rank": 2,
-      "done_in": ["v0.13.0", "test/integration/access.test.ts", "test/e2e/access.test.ts"],
+      "done_in": [
+        "v0.13.0",
+        "v0.14.0",
+        "test/integration/access.test.ts",
+        "test/integration/members.test.ts",
+        "test/e2e/access.test.ts",
+        "test/e2e/members.test.ts"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
