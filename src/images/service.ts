@@ -1,0 +1,226 @@
+import { fork, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ApiError } from '../rest/query.js';
+import type { Job, JobResult } from './worker.js';
+
+export interface TransformParams {
+  width?: number;
+  height?: number;
+  resize: 'cover' | 'contain' | 'fill';
+  quality: number;
+  format: 'origin' | 'webp' | 'avif' | 'jpeg' | 'png';
+}
+
+export const MAX_DIMENSION = 2500;
+const JOB_TIMEOUT_MS = 15_000;
+const VARIANTS_PER_OBJECT = 25;
+const MIME: Record<string, string> = {
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  gif: 'image/gif',
+};
+
+/** Parse and bound transform parameters (so attackers can't mint unlimited cache variants). */
+export function parseTransform(q: Record<string, unknown>): TransformParams {
+  const int = (name: string, min: number, max: number) => {
+    const v = q[name];
+    if (v === undefined || v === '') return undefined;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < min || n > max)
+      throw new ApiError(400, `${name} must be an integer ${min}–${max}`, 'invalid_transform');
+    return n;
+  };
+  const oneOf = <T extends string>(name: string, allowed: readonly T[], def: T): T => {
+    const v = q[name];
+    if (v === undefined || v === '') return def;
+    if (!allowed.includes(v as T))
+      throw new ApiError(400, `${name} must be one of ${allowed.join(', ')}`, 'invalid_transform');
+    return v as T;
+  };
+  return {
+    width: int('width', 1, MAX_DIMENSION),
+    height: int('height', 1, MAX_DIMENSION),
+    resize: oneOf('resize', ['cover', 'contain', 'fill'] as const, 'cover'),
+    quality: int('quality', 20, 100) ?? 80,
+    format: oneOf('format', ['origin', 'webp', 'avif', 'jpeg', 'png'] as const, 'origin'),
+  };
+}
+
+interface Pending {
+  resolve: (r: JobResult) => void;
+  timer: NodeJS.Timeout;
+}
+
+/** One crash-isolated worker process; restarted if it dies or hangs. */
+class Worker {
+  private child?: ChildProcess;
+  private pending = new Map<number, Pending>();
+  busy = false;
+
+  private spawn() {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const ts = path.join(here, 'worker.ts');
+    const file = existsSync(ts) ? ts : path.join(here, 'worker.js');
+    // execArgv carries the TypeScript loader in development; the compiled build needs none.
+    const child = fork(file, [], {
+      serialization: 'advanced',
+      env: { ...process.env, STOPALAVA_IMAGE_WORKER: '1' },
+      execArgv: process.execArgv,
+      stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+    });
+    child.on('message', (r: JobResult) => {
+      const p = this.pending.get(r.id);
+      if (!p) return;
+      clearTimeout(p.timer);
+      this.pending.delete(r.id);
+      p.resolve(r);
+    });
+    child.on('exit', () => {
+      if (this.child === child) this.child = undefined;
+      // Fail whatever was in flight; the next job spawns a fresh worker.
+      for (const [id, p] of this.pending) {
+        clearTimeout(p.timer);
+        p.resolve({ id, ok: false, error: 'image worker crashed while processing this image' });
+      }
+      this.pending.clear();
+    });
+    this.child = child;
+    return child;
+  }
+
+  run(job: Job): Promise<JobResult> {
+    const child = this.child ?? this.spawn();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(job.id);
+        child.kill('SIGKILL');
+        resolve({ id: job.id, ok: false, error: 'image processing timed out' });
+      }, JOB_TIMEOUT_MS);
+      this.pending.set(job.id, { resolve, timer });
+      child.send(job);
+    });
+  }
+
+  /** For tests and health: the current worker's pid. */
+  get pid() {
+    return this.child?.pid;
+  }
+
+  stop() {
+    this.child?.kill();
+  }
+}
+
+/**
+ * Image transformations with a disk cache. Variants are keyed by the
+ * object's content hash, so replacing an object never serves a stale image.
+ */
+export class ImageService {
+  private workers: Worker[];
+  private queue: (() => void)[] = [];
+  private seq = 0;
+  private cacheRoot: string;
+
+  constructor(private opts: { storageDir: string; workers: number; maxPixels: number; maxInputBytes: number }) {
+    this.workers = Array.from({ length: opts.workers }, () => new Worker());
+    this.cacheRoot = path.resolve(opts.storageDir, '.transforms');
+  }
+
+  get workerPids() {
+    return this.workers.map((w) => w.pid);
+  }
+
+  stop() {
+    for (const w of this.workers) w.stop();
+  }
+
+  private async acquire(): Promise<Worker> {
+    const free = this.workers.find((w) => !w.busy);
+    if (free) {
+      free.busy = true;
+      return free;
+    }
+    if (this.queue.length >= this.workers.length * 8) {
+      throw new ApiError(503, 'Image service is busy; try again shortly', 'images_saturated');
+    }
+    await new Promise<void>((resolve) => this.queue.push(resolve));
+    return this.acquire();
+  }
+
+  private release(w: Worker) {
+    w.busy = false;
+    this.queue.shift()?.();
+  }
+
+  /** Cache directory for an object's variants (removed when the object is deleted). */
+  variantDir(bucket: string, objectId: string) {
+    return path.join(this.cacheRoot, bucket, objectId);
+  }
+
+  async render(
+    obj: { bucket_id: string; id: string; sha256: string; size: string | number },
+    file: string,
+    params: TransformParams,
+  ): Promise<{ body: Buffer; mime: string; etag: string; cached: boolean }> {
+    if (Number(obj.size) > this.opts.maxInputBytes) {
+      throw new ApiError(
+        413,
+        `Images larger than ${Math.round(this.opts.maxInputBytes / 1048576)} MB can't be transformed`,
+        'image_too_large',
+      );
+    }
+    const key = createHash('sha256')
+      .update(`${obj.sha256}|${JSON.stringify(params)}`)
+      .digest('hex')
+      .slice(0, 40);
+    const dir = this.variantDir(obj.bucket_id, obj.id);
+    const cached = path.join(dir, key);
+    try {
+      const [body, meta] = await Promise.all([readFile(cached), readFile(`${cached}.type`, 'utf8')]);
+      return { body, mime: meta, etag: key, cached: true };
+    } catch {
+      /* not cached */
+    }
+
+    const input = await readFile(file);
+    const w = await this.acquire();
+    let r: JobResult;
+    try {
+      r = await w.run({ id: ++this.seq, input, ...params, maxPixels: this.opts.maxPixels });
+    } finally {
+      this.release(w);
+    }
+    if (!r.ok) throw new ApiError(422, r.error, 'image_transform_failed');
+    const mime = MIME[r.format];
+
+    await mkdir(dir, { recursive: true });
+    const tmp = `${cached}.${process.pid}.${this.seq}.tmp`;
+    await writeFile(tmp, r.output);
+    await writeFile(`${cached}.type`, mime);
+    await rename(tmp, cached);
+    void this.prune(dir);
+    return { body: r.output, mime, etag: key, cached: false };
+  }
+
+  /** Keep at most VARIANTS_PER_OBJECT variants per object (oldest removed). */
+  private async prune(dir: string) {
+    try {
+      const files = (await readdir(dir)).filter((f) => /^[0-9a-f]{40}$/.test(f));
+      if (files.length <= VARIANTS_PER_OBJECT) return;
+      const withTime = await Promise.all(files.map(async (f) => ({ f, t: (await stat(path.join(dir, f))).mtimeMs })));
+      withTime.sort((a, b) => a.t - b.t);
+      for (const { f } of withTime.slice(0, files.length - VARIANTS_PER_OBJECT)) {
+        await rm(path.join(dir, f), { force: true });
+        await rm(path.join(dir, `${f}.type`), { force: true });
+      }
+    } catch {
+      /* best effort */
+    }
+  }
+}

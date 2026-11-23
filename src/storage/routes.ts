@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { audit, claimsFor, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
+import { parseTransform } from '../images/service.js';
 import type { Claims } from '../db/index.js';
 
 /** Thrown to roll back a permission probe transaction. */
@@ -254,9 +255,16 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx) {
         (await c.query(`SELECT 1 FROM storage.objects WHERE bucket_id = $1 AND name = $2`, [bucket, name])).rowCount,
     );
     if (!found) throw new ApiError(404, 'Object not found', 'not_found');
-    const token = await jwt.signStorageUrl(bucket, name, expiresIn);
+    // With `transform`, the URL renders a resized image; the parameters are part of the signature.
+    const rawTransform = ((req.body ?? {}) as Record<string, unknown>).transform;
+    const transform =
+      rawTransform && typeof rawTransform === 'object'
+        ? parseTransform(rawTransform as Record<string, unknown>)
+        : undefined;
+    const token = await jwt.signStorageUrl(bucket, name, expiresIn, transform as Record<string, unknown> | undefined);
+    const kind = transform ? 'render/image/sign' : 'object/sign';
     return {
-      signedURL: `/storage/v1/object/sign/${bucket}/${name.split('/').map(encodeURIComponent).join('/')}?token=${token}`,
+      signedURL: `/storage/v1/${kind}/${bucket}/${name.split('/').map(encodeURIComponent).join('/')}?token=${token}`,
     };
   });
 
@@ -305,6 +313,8 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx) {
     );
     if (!rows[0]) throw new ApiError(404, 'Object not found', 'not_found');
     await rm(filePath(bucket, rows[0].id), { force: true });
+    // Resized variants of a deleted image must not outlive it.
+    await rm(path.join(root, '.transforms', bucket, rows[0].id), { recursive: true, force: true });
     return reply.code(204).send();
   });
 

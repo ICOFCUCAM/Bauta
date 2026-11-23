@@ -26,6 +26,14 @@ export interface Config {
   };
   /** Serve the Studio admin dashboard at /studio. Off by default in production. */
   studioEnabled: boolean;
+  images: {
+    enabled: boolean;
+    /** Separate worker processes doing image decoding. */
+    workers: number;
+    /** Decompression-bomb guard: largest input in pixels (width x height). */
+    maxPixels: number;
+    maxInputBytes: number;
+  };
   functions: {
     /** Where function code and the Deno module cache live. */
     dir: string;
@@ -247,6 +255,12 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       allowPrivateNetworks: bool('WEBHOOK_ALLOW_PRIVATE_NETWORKS', false),
     },
     studioEnabled: bool('STUDIO_ENABLED', env !== 'production'),
+    images: {
+      enabled: bool('IMAGE_TRANSFORMS_ENABLED', true),
+      workers: int('IMAGE_WORKERS', 2, 1, 32),
+      maxPixels: int('IMAGE_MAX_INPUT_PIXELS', 40_000_000, 1_000_000, 268_402_689),
+      maxInputBytes: int('IMAGE_MAX_INPUT_BYTES', 25 * 1024 * 1024, 1024, 200 * 1024 * 1024),
+    },
     functions: {
       dir: str('FUNCTIONS_DIR', './functions-data'),
       maxConcurrency: int('FUNCTIONS_MAX_CONCURRENCY', 8, 1, 256),

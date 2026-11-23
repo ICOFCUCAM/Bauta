@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-23
+
+### Added
+
+- **Image transformations**: `/storage/v1/render/image/{public,authenticated,sign}/...` with `width`, `height`, `resize`, `quality` and `format` (WebP, AVIF, JPEG, PNG). Results are cached on disk with ETags. Signed URLs can carry transforms. Client support: `getPublicUrl`, `download` and `createSignedUrl` accept `{ transform }`. Studio file browser has image previews.
+
+### Security
+
+- Sources are checked by file signature before any decoder runs (JPEG, PNG, GIF, WebP and AVIF only; no SVG, HEIC or TIFF).
+- Decoding happens in separate worker processes that are respawned after a crash or timeout, so a malicious image can't take down the API.
+- Decompression-bomb limits, input size limits and bounded parameters (so the cache can't be flooded with variants).
+- EXIF metadata, including GPS location, is stripped from every output.
+- Uses sharp 0.35.5 / libvips 8.18.7. Earlier sharp versions bundle libvips, libheif and librsvg with known CVEs.
+
 ## [0.6.0] - 2026-11-23
 
 ### Added
@@ -121,7 +135,8 @@ Closes most of the feature gap with Supabase. See `docs/supabase-comparison.md`.
 
 - Auto-generated REST API, auth, realtime, storage and the Sentinel security layer.
 
-[Unreleased]: ../../compare/v0.6.0...HEAD
+[Unreleased]: ../../compare/v0.7.0...HEAD
+[0.7.0]: ../../compare/v0.6.0...v0.7.0
 [0.6.0]: ../../compare/v0.5.0...v0.6.0
 [0.5.0]: ../../compare/v0.4.0...v0.5.0
 [0.4.0]: ../../compare/v0.3.0...v0.4.0

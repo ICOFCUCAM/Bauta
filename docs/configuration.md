@@ -50,6 +50,15 @@ All configuration is read from environment variables at startup and validated. I
 | ---------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `STUDIO_ENABLED` | `true`, but `false` when `NODE_ENV=production` | Serve the admin dashboard at `/studio`. If you enable it in production, put it behind a VPN, SSO proxy or IP allow-list. |
 
+## Image transformations
+
+| Variable                   | Default    | Description                                                                |
+| -------------------------- | ---------- | -------------------------------------------------------------------------- |
+| `IMAGE_TRANSFORMS_ENABLED` | `true`     | Serve `/storage/v1/render/image/...`                                       |
+| `IMAGE_WORKERS`            | `2`        | Separate processes that decode images (crash isolation and parallelism)    |
+| `IMAGE_MAX_INPUT_PIXELS`   | `40000000` | Largest source image in pixels (width × height). Decompression-bomb guard. |
+| `IMAGE_MAX_INPUT_BYTES`    | `26214400` | Largest source file that can be transformed (25 MB)                        |
+
 ## Edge Functions
 
 | Variable                    | Default                                    | Description                                                                                  |

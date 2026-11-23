@@ -206,7 +206,25 @@ test('storage: create a bucket, upload into a folder, navigate, delete', async (
   await page.waitForSelector('td:has-text("q3.txt")');
   await shot('storage');
 
+  // Images get a preview rendered by the image service.
+  const sharp = (await import('sharp')).default;
+  const chart = await sharp({ create: { width: 1600, height: 900, channels: 3, background: '#0f766e' } })
+    .png()
+    .toBuffer();
+  await page.locator('input[type=file]').setInputFiles({ name: 'chart.png', mimeType: 'image/png', buffer: chart });
+  await page.waitForSelector('td:has-text("chart.png")');
+  await page.getByRole('button', { name: 'Preview 2026/chart.png' }).click();
+  const img = page.locator('dialog[open] img.preview');
+  await img.waitFor();
+  await page.waitForFunction(() => {
+    const el = document.querySelector('dialog[open] img.preview') as HTMLImageElement | null;
+    return !!el && el.complete && el.naturalWidth === 900;
+  });
+  await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).click();
+
   await page.getByRole('button', { name: 'Delete 2026/q3.txt' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('button', { name: 'Delete 2026/chart.png' }).click();
   await page.locator('dialog[open]').getByRole('button', { name: 'Delete' }).click();
   await page.waitForSelector('text=This folder is empty');
 });

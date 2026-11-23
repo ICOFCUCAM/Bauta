@@ -37,7 +37,7 @@ Unlike other backend platforms, it treats **attack detection as a core feature**
   - **anonymous users**
   - session management and a custom-claims hook
 - **Realtime:** Postgres change feeds filtered by RLS, plus **Broadcast** and **Presence** channels, with private channels authorized by RLS.
-- **Storage:** public and private buckets, size and type limits, signed download _and upload_ URLs, move and copy, per-object caching.
+- **Storage:** public and private buckets, size and type limits, signed download _and upload_ URLs, move and copy, per-object caching, and **on-the-fly image resizing and conversion** (WebP/AVIF), with location data stripped.
 - **Edge Functions:** Supabase-style `Deno.serve` functions in a locked-down sandbox. They have no file, environment or direct network access, and outbound calls are SSRF-checked and logged.
 - **Database webhooks:** signed, retried, SSRF-proof HTTP calls on row changes.
 - **Official TypeScript client** (`@stopalava/client`) covering all of the above.
@@ -157,7 +157,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines, including how to add WAF 
 
 In rough priority order:
 
-- image transformations
 - more OAuth providers and generic OIDC
 - passkeys and phone MFA
 - resumable (TUS) uploads and S3 backends

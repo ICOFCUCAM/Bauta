@@ -97,6 +97,10 @@ const { data: blob } = await avatars.download(`${userId}/me.png`);
 const { data: link } = await avatars.createSignedUrl(`${userId}/me.png`, 3600);
 const url = stopalava.storage.from('public-assets').getPublicUrl('logo.png');
 await avatars.move('old.png', 'new.png');
+// Resized on the fly (WebP, 200px wide); also works with download() and createSignedUrl()
+const thumb = stopalava.storage
+  .from('public-assets')
+  .getPublicUrl('hero.jpg', { transform: { width: 200, format: 'webp' } });
 const { data: upload } = await avatars.createSignedUploadUrl('incoming/photo.png'); // hand to a browser
 await stopalava.storage.from('avatars').uploadToSignedUrl('incoming/photo.png', upload.token, file);
 ```

@@ -23,6 +23,27 @@ export interface Bucket {
 
 type Body = Blob | ArrayBuffer | Uint8Array | string;
 
+/** On-the-fly image transformation (JPEG, PNG, GIF, WebP, AVIF sources). */
+export interface TransformOptions {
+  /** 1–2500 */
+  width?: number;
+  /** 1–2500 */
+  height?: number;
+  /** cover (crop to fill, default), contain (fit inside), fill (stretch) */
+  resize?: 'cover' | 'contain' | 'fill';
+  /** 20–100, default 80 */
+  quality?: number;
+  /** origin (default) keeps the source format */
+  format?: 'origin' | 'webp' | 'avif' | 'jpeg' | 'png';
+}
+
+const transformQuery = (t: TransformOptions) =>
+  new URLSearchParams(
+    Object.entries(t)
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v]) => [k, String(v)]),
+  );
+
 export class StorageClient {
   constructor(private http: Http) {}
 
@@ -76,6 +97,10 @@ export class BucketClient {
     return `/storage/v1/object/${kind}${encodeURIComponent(this.bucket)}/${encodePath(path)}`;
   }
 
+  private renderUrl(path: string, access: 'public' | 'authenticated') {
+    return `/storage/v1/render/image/${access}/${encodeURIComponent(this.bucket)}/${encodePath(path)}`;
+  }
+
   private uploadHeaders(body: Body, options: { contentType?: string; upsert?: boolean; cacheControl?: string }) {
     const contentType =
       options.contentType ??
@@ -95,7 +120,13 @@ export class BucketClient {
   }
 
   /** Download. `{ download: true | 'name.ext' }` asks the server to send it as an attachment. */
-  download(path: string, options: { download?: boolean | string } = {}) {
+  download(path: string, options: { download?: boolean | string; transform?: TransformOptions } = {}) {
+    if (options.transform) {
+      return this.http.request<Blob>('GET', this.renderUrl(path, 'authenticated'), {
+        blob: true,
+        query: transformQuery(options.transform),
+      });
+    }
     const query = options.download
       ? new URLSearchParams({ download: options.download === true ? '' : options.download })
       : undefined;
@@ -142,8 +173,15 @@ export class BucketClient {
     });
   }
 
-  async createSignedUrl(path: string, expiresIn: number): Promise<Result<{ signedUrl: string }>> {
-    const r = await this.http.request<{ signedURL: string }>('POST', this.url(path, 'sign/'), { body: { expiresIn } });
+  /** A time-limited link. With `transform`, it serves a resized image; the size is locked by the signature. */
+  async createSignedUrl(
+    path: string,
+    expiresIn: number,
+    options: { transform?: TransformOptions } = {},
+  ): Promise<Result<{ signedUrl: string }>> {
+    const r = await this.http.request<{ signedURL: string }>('POST', this.url(path, 'sign/'), {
+      body: { expiresIn, transform: options.transform },
+    });
     if (r.error) return r;
     return { data: { signedUrl: `${this.http.baseUrl}${r.data.signedURL}` }, error: null };
   }
@@ -186,7 +224,11 @@ export class BucketClient {
   }
 
   /** URL of an object in a public bucket (no request is made). */
-  getPublicUrl(path: string, options: { download?: boolean | string } = {}): string {
+  getPublicUrl(path: string, options: { download?: boolean | string; transform?: TransformOptions } = {}): string {
+    if (options.transform) {
+      const base = this.renderUrl(path, 'public');
+      return `${this.http.baseUrl}${base}?${transformQuery(options.transform)}`;
+    }
     const q = options.download
       ? `?download=${encodeURIComponent(options.download === true ? '' : options.download)}`
       : '';

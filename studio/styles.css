@@ -835,3 +835,12 @@ dialog footer {
 .log-entry summary {
   cursor: pointer;
 }
+
+img.preview {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  margin: 0 auto;
+  border-radius: 6px;
+  background: repeating-conic-gradient(var(--panel-2) 0 25%, var(--panel) 0 50%) 0 0 / 16px 16px;
+}

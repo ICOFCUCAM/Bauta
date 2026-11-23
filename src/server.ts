@@ -16,6 +16,8 @@ import { adminRoutes } from './admin/routes.js';
 import { studioRoutes } from './studio/serve.js';
 import { FunctionRuntime } from './functions/runtime.js';
 import { functionRoutes } from './functions/routes.js';
+import { ImageService } from './images/service.js';
+import { imageRoutes } from './images/routes.js';
 import { SessionService } from './auth/session.js';
 import { OneTimeTokens } from './auth/otp.js';
 import { Mailer } from './auth/mailer.js';
@@ -36,6 +38,7 @@ export interface Server {
   /** Every registered route as "METHOD /path" (used to keep the OpenAPI document complete). */
   routes: string[];
   webhooks: WebhookWorker;
+  images: ImageService;
   realtime: Realtime;
   close(): Promise<void>;
 }
@@ -247,6 +250,8 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   });
   await functions.start();
   functionRoutes(app, ctx, functions);
+  const images = new ImageService({ storageDir: cfg.storageDir, ...cfg.images });
+  if (cfg.images.enabled) imageRoutes(app, ctx, images);
   if (!functions.available) app.log.warn('Deno not found: Edge Functions are disabled');
   if (cfg.studioEnabled) studioRoutes(app);
   const webhooks = new WebhookWorker(ctx, cfg.webhooks.allowPrivateNetworks);
@@ -263,11 +268,13 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     ctx,
     routes,
     webhooks,
+    images,
     realtime,
     async close() {
       auditor.stop();
       webhooks.stop();
       await functions.stop();
+      images.stop();
       await realtime.stop();
       await app.close();
       await sentinel.stop();

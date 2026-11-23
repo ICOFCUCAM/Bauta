@@ -40,8 +40,8 @@ export class Jwt {
   }
 
   /** Short-lived token embedded in a signed storage URL. Distinct issuer, so it can't be used as an API token. */
-  signStorageUrl(bucket: string, name: string, expiresInSec: number) {
-    return new SignJWT({ bucket, name })
+  signStorageUrl(bucket: string, name: string, expiresInSec: number, transform?: Record<string, unknown>) {
+    return new SignJWT({ bucket, name, ...(transform && { transform }) })
       .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
       .setIssuer('stopalava-storage')
       .setIssuedAt()
@@ -49,10 +49,12 @@ export class Jwt {
       .sign(this.key);
   }
 
-  async verifyStorageUrl(token: string, bucket: string, name: string): Promise<void> {
+  /** Verifies a signed URL token; returns the transform it was signed with, if any. */
+  async verifyStorageUrl(token: string, bucket: string, name: string): Promise<Record<string, unknown> | undefined> {
     try {
       const { payload } = await jwtVerify(token, this.key, { issuer: 'stopalava-storage', algorithms: ['HS256'] });
       if (payload.bucket !== bucket || payload.name !== name) throw new Error('mismatch');
+      return payload.transform as Record<string, unknown> | undefined;
     } catch {
       throw new ApiError(403, 'Invalid or expired signed URL', 'invalid_signature');
     }

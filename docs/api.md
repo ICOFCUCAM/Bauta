@@ -210,6 +210,32 @@ Connect with `?apikey=<key>` and, for a signed-in user, `&access_token=<jwt>`.
 
 `event` is `INSERT`, `UPDATE`, `DELETE` or `*`, or pass `events: [...]` for several. Limits: 100 subscriptions per connection and 50 connections per IP. Close code `4001` means the token is invalid or expired; reconnect with a fresh token.
 
+### Image transformations
+
+Resize and convert images on the fly. The URLs mirror Supabase's:
+
+| Method & path                                                | Auth     |                                                                                                                                                |
+| ------------------------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /storage/v1/render/image/public/{bucket}/{path}`        | none     | Public buckets                                                                                                                                 |
+| `GET /storage/v1/render/image/authenticated/{bucket}/{path}` | key/user | Subject to RLS                                                                                                                                 |
+| `GET /storage/v1/render/image/sign/{bucket}/{path}?token=`   | none     | From `POST /object/sign/...` with `{expiresIn, transform: {...}}`. The parameters are part of the signature; query-string changes are ignored. |
+
+Parameters:
+
+| Parameter         | Values                                                                    |
+| ----------------- | ------------------------------------------------------------------------- |
+| `width`, `height` | 1–2500                                                                    |
+| `resize`          | `cover` (crop to fill, default), `contain` (fit inside), `fill` (stretch) |
+| `quality`         | 20–100, default 80                                                        |
+| `format`          | `origin` (default), `webp`, `avif`, `jpeg`, `png`                         |
+
+Images are never enlarged. Results are cached on disk and served with an `ETag` (`304` when unchanged) and `X-Transform-Cache: hit|miss`.
+
+- **Accepted sources:** JPEG, PNG, GIF (first frame), WebP and AVIF, identified by their file signature. SVG, HEIC, TIFF and anything disguised as an image return `422` without ever reaching a decoder.
+- **Privacy:** EXIF and other metadata, **including GPS location**, is removed from every output. Photo orientation is applied first.
+- **Safety:** inputs larger than `IMAGE_MAX_INPUT_PIXELS` (decompression bombs) or `IMAGE_MAX_INPUT_BYTES` are refused. Decoding runs in separate worker processes, so a decoder crash can't take down the API; the worker is replaced automatically.
+- Deleting an object also deletes its cached variants. At most 25 variants are kept per image.
+
 ### Broadcast and Presence
 
 On the same WebSocket:

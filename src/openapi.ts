@@ -553,6 +553,33 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Object'), ...errors(404) },
         }),
       },
+      ...Object.fromEntries(
+        (
+          [
+            ['public', NONE, 'Resize/convert an image in a public bucket'],
+            ['authenticated', KEY, 'Resize/convert an image (subject to RLS)'],
+            ['sign', NONE, 'Resized image through a signed URL (parameters fixed by the signature)'],
+          ] as const
+        ).map(([kind, security, summary]) => [
+          `/storage/v1/render/image/${kind}/{bucket}/{path}`,
+          {
+            get: op('Storage', summary, security as unknown[], {
+              parameters: [
+                ...objectPath,
+                query('width', '1–2500', { type: 'integer' }),
+                query('height', '1–2500', { type: 'integer' }),
+                query('resize', 'cover | contain | fill', { enum: ['cover', 'contain', 'fill'] }),
+                query('quality', '20–100', { type: 'integer' }),
+                query('format', 'origin | webp | avif | jpeg | png', {
+                  enum: ['origin', 'webp', 'avif', 'jpeg', 'png'],
+                }),
+                ...(kind === 'sign' ? [{ ...query('token', 'Signature token'), required: true }] : []),
+              ],
+              responses: { 200: ok('Image'), 304: ok('Not modified'), ...errors(400, 403, 404, 413, 422) },
+            }),
+          },
+        ]),
+      ),
       '/storage/v1/object/move': {
         post: op('Storage', 'Move or rename an object, optionally across buckets', KEY, {
           requestBody: body(ref('ObjectTransfer')),

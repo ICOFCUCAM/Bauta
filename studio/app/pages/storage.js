@@ -1,6 +1,6 @@
 // @ts-check
 import { api } from '../api.js';
-import { bytes, confirmDialog, empty, formDialog, h, icon, pageHeader, toast, when } from '../dom.js';
+import { bytes, confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
 const encodePath = (/** @type {string} */ p) => p.split('/').map(encodeURIComponent).join('/');
@@ -212,6 +212,27 @@ export async function bucketPage(params) {
     }
   };
 
+  const preview = async (/** @type {any} */ o) => {
+    try {
+      // Rendered (resized, metadata-stripped) through the image service, then shown from a blob URL.
+      const blob = await api.request(
+        'GET',
+        `/storage/v1/render/image/authenticated/${encodeURIComponent(bucket)}/${encodePath(o.name)}`,
+        {
+          query: { width: 900, height: 900, resize: 'contain', format: 'webp' },
+          as: 'blob',
+        },
+      );
+      const url = URL.createObjectURL(blob);
+      await dialog(o.name.split('/').pop(), () =>
+        h('div', null, h('img', { src: url, alt: o.name, class: 'preview' })),
+      );
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      reportError(e);
+    }
+  };
+
   const remove = async (/** @type {any} */ o) => {
     if (!(await confirmDialog(`Delete ${o.name}?`))) return;
     try {
@@ -291,6 +312,13 @@ export async function bucketPage(params) {
                   h(
                     'td',
                     { class: 'row-actions' },
+                    /^image\/(png|jpeg|gif|webp|avif)$/.test(o.mime_type)
+                      ? h(
+                          'button',
+                          { class: 'ghost', 'aria-label': `Preview ${o.name}`, onclick: () => preview(o) },
+                          'Preview',
+                        )
+                      : null,
                     h(
                       'button',
                       {

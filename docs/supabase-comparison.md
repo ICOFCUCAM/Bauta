@@ -55,16 +55,17 @@ This page compares Stopalava with Supabase's open-source stack, feature by featu
 
 ## Storage
 
-| Feature                                                          | Stopalava          |
-| ---------------------------------------------------------------- | ------------------ |
-| Public and private buckets, size and MIME limits, RLS on objects | ✅                 |
-| Upload, download, list, delete, move, copy, object info          | ✅                 |
-| Signed download URLs and signed upload URLs                      | ✅                 |
-| Per-object Cache-Control; download with a custom filename        | ✅                 |
-| Image transformations (resize, crop, format conversion)          | ❌                 |
-| Resumable uploads (TUS), multipart S3-compatible API             | ❌                 |
-| S3 or other object-store backends                                | ❌ local disk only |
-| Stored-XSS protection (sandbox CSP, forced download of HTML/SVG) | ➕                 |
+| Feature                                                                                                                 | Stopalava                                                      |
+| ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Public and private buckets, size and MIME limits, RLS on objects                                                        | ✅                                                             |
+| Upload, download, list, delete, move, copy, object info                                                                 | ✅                                                             |
+| Signed download URLs and signed upload URLs                                                                             | ✅                                                             |
+| Per-object Cache-Control; download with a custom filename                                                               | ✅                                                             |
+| Image transformations (resize, crop, format conversion)                                                                 | ✅ same URL scheme; see [api.md](api.md#image-transformations) |
+| Image pipeline hardening: format allow-list by file signature, crash-isolated decoders, EXIF/GPS stripping, bomb limits | ➕                                                             |
+| Resumable uploads (TUS), multipart S3-compatible API                                                                    | ❌                                                             |
+| S3 or other object-store backends                                                                                       | ❌ local disk only                                             |
+| Stored-XSS protection (sandbox CSP, forced download of HTML/SVG)                                                        | ➕                                                             |
 
 ## Platform
 

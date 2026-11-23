@@ -29,7 +29,7 @@ import type {
 export * from './types.js';
 export { AuthClient, MfaApi, AdminApi } from './auth.js';
 export { QueryBuilder, type QueryResult } from './query.js';
-export { StorageClient, BucketClient, type StoredObject, type Bucket } from './storage.js';
+export { StorageClient, BucketClient, type StoredObject, type Bucket, type TransformOptions } from './storage.js';
 export { FunctionsClient, type InvokeOptions } from './functions.js';
 export {
   RealtimeClient,
