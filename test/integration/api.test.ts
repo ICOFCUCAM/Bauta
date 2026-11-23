@@ -53,6 +53,8 @@ async function signup(email: string, password = 'correct horse battery staple', 
 test('health', async () => {
   const r = await s.app.inject({ url: '/health' });
   assert.equal(r.statusCode, 200);
+  const h = JSON.parse(r.body);
+  assert.equal(h.release, h.version, 'the release tag defaults to the version');
 });
 
 test('requests without an API key are rejected', async () => {

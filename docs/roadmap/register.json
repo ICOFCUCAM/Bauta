@@ -4985,11 +4985,16 @@
       "what": "Upgrade Stopalava safely.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "`stopalava upgrade`: preflight, verified safety backup, rehearsal of new migrations on a restored copy, switch, readiness on the new release.",
       "phase": 2,
       "rank": 6,
-      "done_in": [],
+      "done_in": [
+        "v0.18.0",
+        "test/integration/upgrade.test.ts",
+        "test/integration/deploy.test.ts",
+        "CI: deployment job"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4999,11 +5004,16 @@
       "what": "Restore previous version after a failed upgrade.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Automatic rollback to the previous release; exact database replacement from the safety backup when the old release cannot start; `upgrade --rollback [--restore-data]`.",
       "phase": 1,
       "rank": 6,
-      "done_in": [],
+      "done_in": [
+        "v0.18.0",
+        "test/integration/upgrade.test.ts",
+        "test/integration/deploy.test.ts",
+        "CI: deployment job"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5181,11 +5191,16 @@
       "what": "Install Stopalava on a server without manual configuration.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "`stopalava deploy init` writes a complete deployment (compose, Caddy HTTPS, init script, secrets, README); `invite-owner` creates the first owner.",
       "phase": 2,
       "rank": 6,
-      "done_in": [],
+      "done_in": [
+        "v0.18.0",
+        "test/integration/upgrade.test.ts",
+        "test/integration/deploy.test.ts",
+        "CI: deployment job"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5195,11 +5210,16 @@
       "what": "Generate safe Compose deployment.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Generated compose: private database, read-only app without capabilities, non-superuser role, split secrets (0600), healthchecks; validated with docker compose config and deployed for real in CI.",
       "phase": 2,
       "rank": 6,
-      "done_in": [],
+      "done_in": [
+        "v0.18.0",
+        "test/integration/upgrade.test.ts",
+        "test/integration/deploy.test.ts",
+        "CI: deployment job"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5237,11 +5257,16 @@
       "what": "Diagnose failed installations.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Diagnostics (config, database, migrations, security, disks, tools, services) with fixes: API, `stopalava doctor`, offline `check`.",
       "phase": 2,
       "rank": 6,
-      "done_in": [],
+      "done_in": [
+        "v0.18.0",
+        "test/integration/upgrade.test.ts",
+        "test/integration/deploy.test.ts",
+        "CI: deployment job"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5761,11 +5786,16 @@
       "what": "Turns Stopalava installation into a guided, repeatable process.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Guided, repeatable secure deployment (deploy init → compose up → check → invite-owner), exercised end to end in CI including an upgrade.",
       "phase": 2,
       "rank": 6,
-      "done_in": [],
+      "done_in": [
+        "v0.18.0",
+        "test/integration/upgrade.test.ts",
+        "test/integration/deploy.test.ts",
+        "CI: deployment job"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5909,11 +5939,16 @@
       "what": "Makes Stopalava installable and maintainable without a dedicated DevOps team.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "partial",
+      "verified": "Single-server installation, diagnostics, backups and rehearsed upgrades need no DevOps staff. Not yet: alerting (OPS-19/20), multi-server and Kubernetes (OPS-24).",
       "phase": 2,
       "rank": 6,
-      "done_in": [],
+      "done_in": [
+        "v0.18.0",
+        "test/integration/upgrade.test.ts",
+        "test/integration/deploy.test.ts",
+        "CI: deployment job"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {

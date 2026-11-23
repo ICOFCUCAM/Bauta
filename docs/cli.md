@@ -110,6 +110,15 @@ stopalava functions deploy --remote
     STOPALAVA_TOKEN: ${{ secrets.STOPALAVA_TOKEN }}
 ```
 
+## Operations
+
+| Command                                                                            | Does                                                                                                                          |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `deploy init --domain d [--email e] [--site-url u] [--pitr] [--version v] [--yes]` | A secure single-server deployment (PostgreSQL, Stopalava, Caddy with HTTPS) in `deploy/`. See [deployment.md](deployment.md). |
+| `doctor [--remote]` / `doctor --env-file f`                                        | Diagnose an installation, or check settings offline                                                                           |
+| `upgrade --to X.Y.Z [--dir deploy] [--force]`                                      | Backup, rehearsal on a copy, switch, automatic rollback                                                                       |
+| `upgrade --rollback [--restore-data]`                                              | Undo the last upgrade                                                                                                         |
+
 ## Other commands
 
 | Command                               | Does                                                      |

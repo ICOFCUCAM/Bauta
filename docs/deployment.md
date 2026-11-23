@@ -1,5 +1,59 @@
 # Deploying to production
 
+## The quick way: `stopalava deploy init`
+
+For a single server with Docker, one command writes a secure deployment. See [design 04](roadmap/designs/04-deployment-and-upgrades.md) for the reasoning.
+
+```bash
+npx stopalava deploy init --domain api.example.com --email you@example.com   # add --pitr for point-in-time recovery
+scp -r deploy you@server:
+ssh you@server 'cd deploy && docker compose up -d'
+ssh you@server 'cd deploy && docker compose exec stopalava node dist/index.js invite-owner you@example.com'
+```
+
+What you get:
+
+- **Network:** PostgreSQL 17 is never exposed to the internet. Caddy is the only public service, with automatic HTTPS (Let's Encrypt) and security headers.
+- **Stopalava runs locked down:** pinned version, read-only root filesystem, no Linux capabilities, `no-new-privileges`.
+- **Database access:** Stopalava connects as a **non-superuser** owner role created on first start. The app container never sees the superuser password: `.env` is for Compose, `stopalava.env` for the app, and both are mode `0600`.
+- **Generated secrets:** database passwords, a 64-character JWT secret, and a backup encryption key.
+- **Production defaults:** daily encrypted backups with restore tests, MFA required for owners and admins, `NODE_ENV=production`.
+- **The first owner** is created with a one-time invitation from `invite-owner`, so no key needs copying.
+
+CI deploys exactly this (with `--domain localhost`), checks HTTPS and the diagnostics, and runs an upgrade, on every push.
+
+## Diagnostics
+
+| Where                                          | Command                                                                               |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------- |
+| On the server, even when Stopalava won't start | `docker compose exec stopalava node dist/index.js check`                              |
+| From your machine, against a running server    | `stopalava doctor --remote` (after `stopalava link`; the token needs `security:read`) |
+| A settings file, before the first start        | `stopalava doctor --env-file deploy/stopalava.env`                                    |
+
+It checks the configuration, the database (reachability, version, superuser, roles, `CREATEDB`, PITR readiness, connections, clock skew), migrations, HTTPS, the JWT secret, writable folders and free disk space, `pg_dump`, the Deno runtime, SMTP and Redis. Every failure comes with the exact fix, and the exit code is 1 if anything fails.
+
+## Upgrades
+
+In the deployment folder:
+
+```bash
+stopalava upgrade --to 0.18.0
+```
+
+1. **Preflight:** the server is healthy, and the diagnostics pass (`--force` to ignore failures).
+2. **Fetch:** the new image is downloaded, so a missing release fails before anything changes.
+3. **Safety backup:** a new backup, which must pass its restore test.
+4. **Rehearsal:** the backup is restored into a scratch database, and the new version's migrations run against it. If they fail, the upgrade stops and nothing has changed.
+5. **Switch:** the container is recreated with the new version, and the upgrade waits until `/health` reports the new release and `/health/ready` succeeds.
+6. **Automatic rollback:** if the new version doesn't become ready, the previous one is started again. If even that can't start (the new migrations changed the schema), the safety backup is restored **exactly**: the database is replaced, and the replaced one is kept under a new name.
+
+Every step is recorded in `.upgrade.json`. To undo the last upgrade later:
+
+```bash
+stopalava upgrade --rollback                  # start the previous version again
+stopalava upgrade --rollback --restore-data   # ...and restore its safety backup
+```
+
 ## Checklist
 
 - [ ] `NODE_ENV=production`. The server refuses to start without a JWT secret, or with Sentinel disabled.

@@ -324,6 +324,12 @@ Events are queued inside the transaction that changed the row, so nothing is sen
 
 See [functions.md](functions.md) for the programming model and sandbox.
 
+## Diagnostics
+
+| Method & path               | Description                                                                                                                                   |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /admin/v1/diagnostics` | Installation checks (`security:read`): `{version, checked_at, summary: {fail, warn, ok}, checks: [{id, area, status, title, detail?, fix?}]}` |
+
 ## Migrations (`/admin/v1/migrations`)
 
 | Method & path               | Description                                                                                                                                                                                    |

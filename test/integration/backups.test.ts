@@ -58,6 +58,12 @@ const api = (method: string, url: string, payload?: object) =>
   s.app.inject({ method: method as 'GET', url, payload, headers: { apikey: service }, remoteAddress: newIp() });
 
 test('a backup holds the database and files, encrypted, with exact row counts, and passes its restore test', async () => {
+  // Other runs (or an interrupted one) may have left their own; only this backup's counts.
+  const verifyDbsBefore = new Set(
+    (await s.ctx.db.query(`SELECT datname FROM pg_database WHERE datname LIKE 'stopalava_verify_%'`)).rows.map(
+      (r) => r.datname as string,
+    ),
+  );
   const b = await s.backups.create('manual');
   assert.equal(b.state, 'completed', b.error);
   const m = b.manifest!;
@@ -78,8 +84,9 @@ test('a backup holds the database and files, encrypted, with exact row counts, a
   assert.equal(b.verification?.status, 'passed', JSON.stringify(b.verification));
   assert.ok(b.verification!.details.some((d) => /expected row counts/.test(d)));
   assert.ok(b.verification!.details.some((d) => /storage archive holds all 1 files/.test(d)));
-  const leftovers = await s.ctx.db.query(`SELECT 1 FROM pg_database WHERE datname LIKE 'stopalava_verify_%'`);
-  assert.equal(leftovers.rowCount, 0, 'the temporary database is dropped');
+  const leftovers = await s.ctx.db.query(`SELECT datname FROM pg_database WHERE datname LIKE 'stopalava_verify_%'`);
+  const mine = leftovers.rows.filter((r) => !verifyDbsBefore.has(r.datname));
+  assert.equal(mine.length, 0, 'the temporary database is dropped');
 });
 
 test('a tampered backup fails verification and cannot be restored', async () => {

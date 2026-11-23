@@ -1003,6 +1003,10 @@ export function openApiSpec(): Record<string, unknown> {
               mode: { enum: ['new_database', 'in_place'] },
               database: { type: 'string', description: 'new_database: name of the database to create' },
               storage_dir: { type: 'string', description: 'new_database: where to put the restored files' },
+              skip_files: {
+                type: 'boolean',
+                description: 'new_database: restore only the database (e.g. to rehearse an upgrade)',
+              },
               confirm: { type: 'string', description: 'in_place: the backup id' },
             },
           }),
@@ -1070,6 +1074,13 @@ export function openApiSpec(): Record<string, unknown> {
       '/admin/v1/backups/pitr/slot': {
         delete: op('Backups', 'Drop the replication slot left after turning point-in-time recovery off', SERVICE, {
           responses: { 204: ok('Dropped'), ...errors(404, 409) },
+        }),
+      },
+      '/admin/v1/diagnostics': {
+        get: op('Admin', 'Installation diagnostics: database, migrations, security, files, tools, services', SERVICE, {
+          description:
+            'Each check is ok, warn or fail, with the fix. Needs security:read. Used by `stopalava doctor --remote`.',
+          responses: { 200: ok('{version, checked_at, summary, checks}'), ...errors(403) },
         }),
       },
       '/admin/v1/migrations': {

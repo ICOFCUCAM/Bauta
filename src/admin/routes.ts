@@ -295,4 +295,22 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
       throw e;
     }
   });
+
+  // ------------------------------------------------------------------ diagnostics (stopalava doctor)
+
+  app.get('/admin/v1/diagnostics', async (req) => {
+    await requireService(ctx, req);
+    const { diagnose } = await import('../ops/diagnostics.js');
+    const checks = await diagnose(ctx.cfg);
+    return {
+      version: VERSION,
+      checked_at: new Date().toISOString(),
+      summary: {
+        fail: checks.filter((c) => c.status === 'fail').length,
+        warn: checks.filter((c) => c.status === 'warn').length,
+        ok: checks.filter((c) => c.status === 'ok').length,
+      },
+      checks,
+    };
+  });
 }

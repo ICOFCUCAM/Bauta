@@ -113,6 +113,44 @@ jobs:
           name: studio-screenshots
           path: e2e-screenshots
 
+  deployment:
+    name: Production deployment and upgrade (docker compose)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Build the image (as two versions, to upgrade between them)
+        run: |
+          docker build -t ghcr.io/icofcucam/stopalava:ci-1 .
+          docker tag ghcr.io/icofcucam/stopalava:ci-1 ghcr.io/icofcucam/stopalava:ci-2
+      - name: stopalava deploy init
+        run: npx tsx src/cli/bin.ts deploy init /tmp/dep --domain localhost --version ci-1 --pitr --yes
+      - name: Start the stack and wait until every service is healthy
+        working-directory: /tmp/dep
+        run: docker compose up -d --wait --wait-timeout 240
+      - name: HTTPS through Caddy, diagnostics, first owner
+        working-directory: /tmp/dep
+        run: |
+          docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt /tmp/caddy-root.crt
+          curl -fsS --cacert /tmp/caddy-root.crt https://localhost/health
+          curl -fsS --cacert /tmp/caddy-root.crt https://localhost/health/ready
+          docker compose exec -T stopalava node dist/index.js check
+          docker compose exec -T stopalava node dist/index.js invite-owner ci@example.com | grep -q 'stp_inv_'
+      - name: stopalava upgrade (backup, rehearsal on a copy, switch)
+        env:
+          NODE_EXTRA_CA_CERTS: /tmp/caddy-root.crt
+        run: |
+          npx tsx src/cli/bin.ts upgrade --to ci-2 --dir /tmp/dep
+          grep -q '"status": "completed"' /tmp/dep/.upgrade.json
+          grep -q '^STOPALAVA_VERSION=ci-2$' /tmp/dep/.env
+      - if: failure()
+        working-directory: /tmp/dep
+        run: docker compose ps; docker compose logs --tail 200
+
   packages:
     name: npm packages (install check)
     runs-on: ubuntu-24.04

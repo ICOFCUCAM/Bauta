@@ -27,7 +27,7 @@ import type { Database } from '../db/index.js';
 import { nextRun, parseCron } from '../functions/cron.js';
 import { ApiError } from '../rest/query.js';
 import { decryptStream, deriveKey, encryptStream, KDF } from './crypto.js';
-import { digest, pgEnvFromUrl, run } from './service.js';
+import { digest, pgEnvFromUrl, run, writeJsonAtomic } from './service.js';
 
 /**
  * Point-in-time recovery (design 01, stage 2).
@@ -387,7 +387,7 @@ export class PitrService {
       error: this.lastError,
       updated_at: new Date().toISOString(),
     };
-    await writeFile(path.join(this.root, 'stream.json'), JSON.stringify(state, null, 2));
+    await writeJsonAtomic(path.join(this.root, 'stream.json'), state);
   }
 
   private async newestStreamFile(): Promise<{ name: string; mtime: number } | null> {
@@ -534,7 +534,7 @@ export class PitrService {
 
   private async saveRecovery(r: Recovery) {
     await mkdir(this.recoveriesDir, { recursive: true, mode: 0o700 });
-    await writeFile(path.join(this.recoveriesDir, `${r.id}.json`), JSON.stringify(r, null, 2));
+    await writeJsonAtomic(path.join(this.recoveriesDir, `${r.id}.json`), r);
   }
 
   /** The span of time recovery can currently reach. */
@@ -626,7 +626,7 @@ export class PitrService {
       wal_segment_size: await this.segmentSize(),
       encryption: enc ? { algorithm: 'aes-256-gcm', kdf: KDF, salt: enc.salt } : null,
     };
-    const save = () => writeFile(path.join(folder, 'status.json'), JSON.stringify(status, null, 2));
+    const save = () => writeJsonAtomic(path.join(folder, 'status.json'), status);
     await save();
     try {
       const fileName = enc ? 'base.tar.gz.enc' : 'base.tar.gz';

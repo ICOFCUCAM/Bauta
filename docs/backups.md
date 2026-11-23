@@ -66,6 +66,8 @@ curl -X POST $URL/admin/v1/backups/20261123T030001Z-3f9a1c/restore \
 
 Notes:
 
+- For an **exact** restore (objects created after the backup removed too), stop the API and run `node dist/index.js restore-backup <id>`. It restores into a fresh database and swaps names, keeping the replaced database as `<name>_before_<time>`. Upgrades use this as their last-resort rollback.
+
 - An in-place restore replaces data changed after the backup was taken. Tables created after the backup stay, but are not emptied.
 - With several servers, scale down to one before an in-place restore. Only the server doing the restore pauses its API.
 - Only one backup, restore test or restore runs at a time across all servers.

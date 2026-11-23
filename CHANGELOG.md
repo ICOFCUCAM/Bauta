@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-11-23
+
+### Added
+
+- **`stopalava deploy init`**: a secure single-server deployment.
+  - PostgreSQL stays private; Caddy provides automatic HTTPS; Stopalava runs read-only, without Linux capabilities, as a non-superuser database role.
+  - Secrets are generated and split, so the app never sees the superuser password.
+  - Encrypted daily backups and required MFA by default.
+- **Diagnostics:** `GET /admin/v1/diagnostics`, `stopalava doctor` (also offline with `--env-file`), and `node dist/index.js check`. They cover configuration, database, migrations, HTTPS, disks, tools and services, each failure with its fix.
+- **`stopalava upgrade`:** safety backup with restore test; a rehearsal of the new version's migrations on a restored copy; switch; automatic rollback, with an exact restore as the last resort. `--rollback` undoes it on request. See [docs/deployment.md](docs/deployment.md#upgrades).
+- Server commands: `migrate`, `check`, `invite-owner <email>`, `restore-backup <id>` (an exact database replacement that keeps the replaced database).
+- `/health` reports `release` (`STOPALAVA_RELEASE`, the deployed image tag).
+- The backup restore API takes `skip_files` (restore only the database).
+- CI deploys the stack with Docker Compose, checks HTTPS and the diagnostics, and runs a real upgrade.
+
+### Fixed
+
+- An invalid `SITE_URL` made configuration loading crash instead of being listed with the other problems.
+- Backup and PITR status files are written atomically: a read during a write could see half a file (`500`).
+
 ## [0.17.0] - 2026-11-23
 
 ### Added

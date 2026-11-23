@@ -14,7 +14,7 @@ import {
 } from './functions.js';
 import { dbReset, dbSeed, dbUrl, init, start, status, stopStack } from './local.js';
 import { diffMigrations, listMigrationStatus, migrateUp, newMigration } from './migrations.js';
-import { bold, CliError, consoleIo, dim, green, red, type Io } from './out.js';
+import { bold, CliError, consoleIo, dim, green, red, yellow, type Io } from './out.js';
 import { findProject, readLink, saveToken, writeLink } from './project.js';
 import { apiRequest, resolveTarget } from './target.js';
 
@@ -50,6 +50,13 @@ ${bold('Remote project')}
   unlink
   whoami                         The credential in use and its permissions
 
+${bold('Operations')}
+  doctor [--remote] [--env-file f]  Diagnose an installation: database, migrations, security, disks, tools
+                                 (--env-file: check settings offline, e.g. before the first start)
+  deploy init --domain d [--email e] [--pitr] [--yes]   A secure production deployment (Docker + HTTPS)
+  upgrade --to X.Y.Z [--dir deploy]   Backup, rehearsal on a copy, switch, automatic rollback
+  upgrade --rollback [--restore-data] Undo the last upgrade (and restore its safety backup)
+
 ${bold('Other')}
   types [--out file]             TypeScript types for your database
   keys                           The local anon and service keys
@@ -84,6 +91,16 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         token: { type: 'string' },
         out: { type: 'string', short: 'o' },
         'no-watch': { type: 'boolean' },
+        domain: { type: 'string' },
+        email: { type: 'string' },
+        'site-url': { type: 'string' },
+        pitr: { type: 'boolean' },
+        version: { type: 'string' },
+        yes: { type: 'boolean', short: 'y' },
+        to: { type: 'string' },
+        dir: { type: 'string' },
+        rollback: { type: 'boolean' },
+        'restore-data': { type: 'boolean' },
       },
     });
   } catch (e) {
@@ -170,6 +187,83 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         if (l?.url) await saveToken(l.url, null);
         await writeLink(p, null);
         io.out(green('Unlinked.'));
+        break;
+      }
+      case 'deploy': {
+        if (sub !== 'init')
+          throw usage('deploy init --domain api.example.com [--email you@example.com] [--pitr] [--yes]');
+        const { deployInit } = await import('./deploy.js');
+        await deployInit(io, {
+          dir: rest[0] ?? 'deploy',
+          domain: o.domain,
+          email: o.email,
+          siteUrl: o['site-url'],
+          pitr: o.pitr,
+          version: o.version,
+          yes: o.yes,
+        });
+        break;
+      }
+      case 'upgrade': {
+        const { existsSync } = await import('node:fs');
+        const pathMod = await import('node:path');
+        const { ComposeRuntime } = await import('../ops/compose-runtime.js');
+        const { upgrade, rollback } = await import('../ops/upgrade.js');
+        const dir = o.dir ?? (existsSync('docker-compose.yml') && existsSync('stopalava.env') ? '.' : 'deploy');
+        if (!existsSync(pathMod.join(dir, 'stopalava.env')))
+          throw new CliError(
+            `No deployment in ${pathMod.resolve(dir)}.`,
+            'Run this in the folder made by `stopalava deploy init`, or pass --dir.',
+          );
+        const rt = new ComposeRuntime(pathMod.resolve(dir));
+        const api = await rt.api(o.url);
+        const stateFile = pathMod.join(dir, '.upgrade.json');
+        if (o.rollback) {
+          if (!existsSync(stateFile))
+            throw new CliError('There is no upgrade to roll back (.upgrade.json is missing).');
+          const st = await rollback(rt, api, stateFile, { restoreData: o['restore-data'], log: io.out });
+          return st.status === 'failed' ? 1 : 0;
+        }
+        const st = await upgrade(rt, api, {
+          to: required(o.to, 'upgrade --to X.Y.Z'),
+          force: o.force,
+          stateFile,
+          log: io.out,
+        });
+        io.out('');
+        const msg: Record<string, string> = {
+          completed: green(`Upgraded to ${st.to}.`),
+          aborted: yellow(`Upgrade aborted before anything changed: still running ${st.from}.`),
+          rolled_back: yellow(`${st.to} did not start: rolled back to ${st.from}. Your data is untouched.`),
+          restored: yellow(`Rolled back to ${st.from} and restored the safety backup ${st.backup}.`),
+          failed: red(
+            `The upgrade failed and could not be undone automatically. Safety backup: ${st.backup}. See .upgrade.json.`,
+          ),
+        };
+        io.out(msg[st.status] ?? st.status);
+        return st.status === 'completed' ? 0 : 1;
+      }
+      case 'doctor': {
+        const { diagnoseEnv } = await import('../ops/diagnostics.js');
+        const { printChecks } = await import('../ops/commands.js');
+        let checks;
+        if (o['env-file']) {
+          // Offline: the settings a server would start with, checked before starting it.
+          const { parseEnv } = await import('./project.js');
+          const { readFile } = await import('node:fs/promises');
+          checks = await diagnoseEnv(parseEnv(await readFile(o['env-file'], 'utf8')));
+          io.out(dim(`Checking the settings in ${o['env-file']} from this machine.`));
+        } else {
+          const t = await target();
+          const r = await t.request<{ checks: Awaited<ReturnType<typeof diagnoseEnv>>; version: string }>(
+            'GET',
+            '/admin/v1/diagnostics',
+          );
+          checks = r.checks;
+          io.out(dim(`Stopalava ${r.version} at ${t.url}`));
+        }
+        printChecks(checks, io.out);
+        if (checks.some((c) => c.status === 'fail')) return 1;
         break;
       }
       case 'whoami': {

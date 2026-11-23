@@ -1,6 +1,13 @@
 import { ConfigError, loadConfig } from './config.js';
 import { createServer, VERSION } from './server.js';
 
+// Operator commands: `node dist/index.js <command>` (design 04). Without one, the server starts.
+const command = process.argv[2];
+if (command && !command.startsWith('-')) {
+  const { runServerCommand } = await import('./ops/commands.js');
+  process.exit(await runServerCommand(command, process.argv.slice(3)));
+}
+
 let cfg;
 try {
   cfg = loadConfig();

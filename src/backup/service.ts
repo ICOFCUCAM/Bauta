@@ -148,6 +148,13 @@ export function run(
   });
 }
 
+/** Write JSON so readers never see a half-written file: a temporary file, then an atomic rename. */
+export async function writeJsonAtomic(file: string, value: unknown, mode?: number) {
+  const tmp = `${file}.${process.pid}.${randomBytes(3).toString('hex')}.tmp`;
+  await writeFile(tmp, JSON.stringify(value, null, 2), mode ? { mode } : undefined);
+  await rename(tmp, file);
+}
+
 /** The first error messages from psql/pg_restore output, for status details and logs. */
 function firstErrors(stderr: string): string {
   const lines = stderr.split('\n').filter((l) => /ERROR:|error:/.test(l));
@@ -316,7 +323,7 @@ export class BackupService {
   }
 
   private async writeStatus(s: BackupStatus) {
-    await writeFile(path.join(this.folder(s.id), 'status.json'), JSON.stringify(s, null, 2));
+    await writeJsonAtomic(path.join(this.folder(s.id), 'status.json'), s);
   }
 
   async get(id: string): Promise<BackupInfo> {
@@ -752,7 +759,14 @@ export class BackupService {
    */
   async restore(
     id: string,
-    opts: { mode: 'new_database' | 'in_place'; database?: string; storageDir?: string; confirm?: string },
+    opts: {
+      mode: 'new_database' | 'in_place';
+      database?: string;
+      storageDir?: string;
+      confirm?: string;
+      /** new_database only: restore the database without the stored files (e.g. an upgrade rehearsal). */
+      skipFiles?: boolean;
+    },
   ): Promise<RestoreRecord> {
     if (opts.mode === 'in_place' && opts.confirm !== id) {
       throw new ApiError(
@@ -790,11 +804,13 @@ export class BackupService {
         const r = await this.restoreDatabase(id, manifest, database, 'tolerant');
         if (r.code !== 0) throw new Error(`The restore failed: ${r.stderr.trim().slice(0, 1000)}`);
         if (r.errors) this.log.warn({ id, database, errors: firstErrors(r.stderr) }, 'restore reported ignored errors');
-        storageDir = path.resolve(
-          opts.storageDir ?? `${this.cfg.storageDir.replace(/\/+$/, '')}-restore-${stamp.toLowerCase()}`,
-        );
-        if (existsSync(storageDir)) throw new ApiError(409, `${storageDir} already exists`, 'storage_dir_exists');
-        if (!(await this.extractStorage(id, manifest, storageDir))) storageDir = null;
+        if (!opts.skipFiles) {
+          storageDir = path.resolve(
+            opts.storageDir ?? `${this.cfg.storageDir.replace(/\/+$/, '')}-restore-${stamp.toLowerCase()}`,
+          );
+          if (existsSync(storageDir)) throw new ApiError(409, `${storageDir} already exists`, 'storage_dir_exists');
+          if (!(await this.extractStorage(id, manifest, storageDir))) storageDir = null;
+        }
       } else {
         this.maintenance = true;
         try {
@@ -822,6 +838,54 @@ export class BackupService {
   }
 
   // ------------------------------------------------------------------ retention and schedule
+
+  /**
+   * Replace the whole database with a backup, exactly: restore into a fresh database, then swap
+   * names. Unlike an in-place restore, objects created after the backup are gone too, so this is
+   * what undoing an upgrade needs. The replaced database is kept as `<name>_before_<time>`.
+   * Run only while no server uses the database (the `restore-backup` server command).
+   */
+  async replaceDatabase(id: string): Promise<{ database: string; previous: string; duration_ms: number }> {
+    // No advisory lock: it would hold a connection to the very database being swapped out.
+    if (this.current) throw new ApiError(409, 'Another backup, verification or restore is running', 'backup_busy');
+    this.current = { op: 'restore', id, started_at: new Date().toISOString() };
+    try {
+      const { manifest } = await this.completed(id);
+      const bad = await this.checkFiles(id, manifest);
+      if (bad.length) throw new ApiError(422, `The backup is damaged: ${bad.join('; ')}`, 'backup_damaged');
+      const started = Date.now();
+      const name = this.databaseName();
+      const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15).toLowerCase();
+      const fresh = `${name}_restoring_${stamp}`.slice(0, 63);
+      const previous = `${name}_before_${stamp}`.slice(0, 63);
+      await this.db.query(`CREATE DATABASE "${fresh}"`);
+      const r = await this.restoreDatabase(id, manifest, fresh, 'tolerant');
+      if (r.code !== 0) {
+        await this.db.query(`DROP DATABASE IF EXISTS "${fresh}" WITH (FORCE)`).catch(() => {});
+        throw new Error(`The restore failed and changed nothing: ${firstErrors(r.stderr)}`);
+      }
+      // Renaming needs a connection to another database, and nobody connected to these two.
+      const admin = new pg.Client(this.clientConfig('postgres'));
+      await admin.connect();
+      try {
+        await admin.query(
+          `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
+          [name],
+        );
+        await admin.query(`ALTER DATABASE "${name}" RENAME TO "${previous}"`);
+        await admin.query(`ALTER DATABASE "${fresh}" RENAME TO "${name}"`);
+      } catch (e) {
+        await admin.query(`DROP DATABASE IF EXISTS "${fresh}" WITH (FORCE)`).catch(() => {});
+        throw new Error(`Swapping in the restored database failed (nothing was replaced): ${(e as Error).message}`);
+      } finally {
+        await admin.end().catch(() => {});
+      }
+      await this.swapStorage(id, manifest, stamp);
+      return { database: name, previous, duration_ms: Date.now() - started };
+    } finally {
+      this.current = null;
+    }
+  }
 
   async remove(id: string) {
     await this.get(id);

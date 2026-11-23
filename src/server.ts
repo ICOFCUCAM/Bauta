@@ -338,7 +338,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   metrics.gauge('stopalava_uptime_seconds', 'Process uptime.', () => Math.round(process.uptime()));
 
   // Health: liveness says the process is up; readiness says it can serve traffic.
-  app.get('/health', async () => ({ status: 'ok', version: VERSION }));
+  // release: the deployed image tag (set by deploy init's compose file), which upgrades wait for.
+  app.get('/health', async () => ({
+    status: 'ok',
+    version: VERSION,
+    release: process.env.STOPALAVA_RELEASE || VERSION,
+  }));
   app.get('/health/live', async () => ({ status: 'ok' }));
   app.get('/health/ready', async (_req, reply) => {
     const checks: Record<string, boolean> = { database: false, realtime: realtime.listening };

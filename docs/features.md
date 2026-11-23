@@ -584,6 +584,17 @@ Full guide: [backups.md](backups.md). Code: `src/backup/`.
   - Studio section, API under `/admin/v1/backups/pitr`, Prometheus metrics, and posture checks (streaming stopped, no base backup, failed drill, leftover slot).
 - **Not yet built in:** off-site destinations such as S3 (build order #7).
 
+### Production deployment, diagnostics and upgrades
+
+Guide: [deployment.md](deployment.md). Code: `src/cli/deploy.ts`, `src/ops/`.
+
+- **`stopalava deploy init`:** PostgreSQL (private), Stopalava (read-only, no capabilities, non-superuser database role) and Caddy (automatic HTTPS), with generated secrets split between Compose and the app. Production defaults: encrypted backups and required MFA. Optional PITR.
+- **Server commands:** `node dist/index.js migrate | check | invite-owner <email> | restore-backup <id>`.
+- **Diagnostics:** `GET /admin/v1/diagnostics` (`security:read`), `stopalava doctor`, offline with `--env-file`. They cover configuration, database, migrations, security, disks, tools and services, each failure with its fix.
+- **`stopalava upgrade`:** preflight, safety backup with restore test, rehearsal of the new migrations on a restored copy, switch, wait for the new release to be ready, automatic rollback, and an exact restore as the last resort. `--rollback` undoes it on request. Every step is recorded in `.upgrade.json`.
+- **Exact database replacement** (`restore-backup`): restores into a fresh database and swaps names, keeping the old one.
+- CI deploys the stack for real (`--domain localhost`), checks HTTPS and the diagnostics, and upgrades between two image tags.
+
 ### CI and releases
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull request:

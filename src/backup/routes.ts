@@ -63,7 +63,13 @@ export function backupRoutes(app: FastifyInstance, ctx: Ctx, backups: BackupServ
   app.post('/admin/v1/backups/:id/restore', async (req, reply) => {
     const admin = await requireService(ctx, req);
     const { id } = req.params as { id: string };
-    const b = (req.body ?? {}) as { mode?: string; database?: string; storage_dir?: string; confirm?: string };
+    const b = (req.body ?? {}) as {
+      mode?: string;
+      database?: string;
+      storage_dir?: string;
+      confirm?: string;
+      skip_files?: boolean;
+    };
     const mode = b.mode ?? 'new_database';
     if (mode !== 'new_database' && mode !== 'in_place')
       throw new ApiError(400, 'mode must be new_database or in_place');
@@ -82,7 +88,13 @@ export function backupRoutes(app: FastifyInstance, ctx: Ctx, backups: BackupServ
     background(
       'restore',
       backups
-        .restore(id, { mode, database: b.database, storageDir: b.storage_dir, confirm: b.confirm })
+        .restore(id, {
+          mode,
+          database: b.database,
+          storageDir: b.storage_dir,
+          confirm: b.confirm,
+          skipFiles: b.skip_files === true,
+        })
         .then(async (r) => {
           if (mode === 'in_place') {
             await ctx.schema.load();

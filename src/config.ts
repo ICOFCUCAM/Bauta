@@ -410,7 +410,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   if (sms.allowedCountries.some((c) => !/^[1-9][0-9]{0,2}$/.test(c))) {
     problems.push('AUTH_SMS_ALLOWED_COUNTRIES must be country calling codes, e.g. 1,44,49');
   }
-  const site = new URL(siteUrl);
+  // An invalid SITE_URL is already reported above; carry on with a placeholder so every problem is listed.
+  const site = URL.canParse(siteUrl) ? new URL(siteUrl) : new URL('http://localhost:3000');
   const passkeys: PasskeyConfig = {
     rpId: str('AUTH_PASSKEY_RP_ID', site.hostname),
     rpName: str('AUTH_PASSKEY_RP_NAME', site.hostname),
