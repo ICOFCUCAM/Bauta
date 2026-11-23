@@ -25,6 +25,8 @@ All notable changes to this project are documented here. The format follows
 
 - An invalid `SITE_URL` made configuration loading crash instead of being listed with the other problems.
 - Backup and PITR status files are written atomically: a read during a write could see half a file (`500`).
+- A point-in-time recovery or drill could not be looked up right after it was started (`404`): its record is now written before the id is returned, and marked failed if it never starts.
+- Generated deployments: Caddy waits for Stopalava to be healthy and checks it every 5 seconds, so the first requests after a start no longer get `503`.
 
 ## [0.17.0] - 2026-11-23
 

@@ -85,7 +85,10 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
-    depends_on: [stopalava]
+    # Start serving once Stopalava is healthy, so the first requests don't meet a 503.
+    depends_on:
+      stopalava:
+        condition: service_healthy
 
 volumes:
   db-data:
@@ -111,6 +114,7 @@ ${email ? `{\n\temail ${email}\n}\n\n` : ''}{$STOPALAVA_DOMAIN} {
 	# Caddy replaces X-Forwarded-For with the real client address, so TRUST_PROXY=true is safe.
 	reverse_proxy stopalava:8000 {
 		health_uri /health/live
+		health_interval 5s
 	}
 }
 `;

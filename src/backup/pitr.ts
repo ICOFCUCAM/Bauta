@@ -820,19 +820,20 @@ export class PitrService {
     if (existsSync(directory) && (await readdir(directory)).length)
       throw new ApiError(409, `${directory} already exists and is not empty`, 'directory_exists');
     await this.requireStreaming();
+    // Recorded before the id is returned, so it can be looked up at once.
+    const rec: Recovery = {
+      id,
+      kind: 'prepare',
+      state: 'running',
+      target_time: targetIso!,
+      ...(point && { point }),
+      base: base.id,
+      directory,
+      started_at: new Date().toISOString(),
+      details: [],
+    };
+    await this.saveRecovery(rec);
     const done = this.exclusive('recover', id, async () => {
-      const rec: Recovery = {
-        id,
-        kind: 'prepare',
-        state: 'running',
-        target_time: targetIso!,
-        ...(point && { point }),
-        base: base.id,
-        directory,
-        started_at: new Date().toISOString(),
-        details: [],
-      };
-      await this.saveRecovery(rec);
       const started = Date.now();
       try {
         await this.build(rec, base, directory, false);
@@ -849,6 +850,13 @@ export class PitrService {
       rec.duration_ms = Date.now() - started;
       await this.saveRecovery(rec);
       return rec;
+    }).catch(async (e: unknown) => {
+      // Never started (e.g. another server was busy): don't leave the record "running".
+      rec.state = 'failed';
+      rec.error = (e as Error).message;
+      rec.finished_at = new Date().toISOString();
+      await this.saveRecovery(rec).catch(() => {});
+      throw e;
     });
     return { id, done };
   }
@@ -973,17 +981,17 @@ export class PitrService {
     await this.requireStreaming();
     const target0 = new Date();
     const base = await this.baseFor(target0);
+    const rec: Recovery = {
+      id,
+      kind: 'drill',
+      state: 'running',
+      target_time: target0.toISOString(),
+      base: base.id,
+      started_at: new Date().toISOString(),
+      details: [],
+    };
+    await this.saveRecovery(rec);
     const done = this.exclusive('drill', id, async () => {
-      const rec: Recovery = {
-        id,
-        kind: 'drill',
-        state: 'running',
-        target_time: target0.toISOString(),
-        base: base.id,
-        started_at: new Date().toISOString(),
-        details: [],
-      };
-      await this.saveRecovery(rec);
       const started = Date.now();
       const work = path.join(this.root, 'drills', id);
       const directory = path.join(work, 'data');
@@ -1087,6 +1095,13 @@ export class PitrService {
       rec.duration_ms = Date.now() - started;
       await this.saveRecovery(rec);
       return rec;
+    }).catch(async (e: unknown) => {
+      // Never started (e.g. another server was busy): don't leave the record "running".
+      rec.state = 'failed';
+      rec.error = (e as Error).message;
+      rec.finished_at = new Date().toISOString();
+      await this.saveRecovery(rec).catch(() => {});
+      throw e;
     });
     return { id, done };
   }

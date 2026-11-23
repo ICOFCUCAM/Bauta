@@ -136,8 +136,8 @@ jobs:
         working-directory: /tmp/dep
         run: |
           docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt /tmp/caddy-root.crt
-          curl -fsS --cacert /tmp/caddy-root.crt https://localhost/health
-          curl -fsS --cacert /tmp/caddy-root.crt https://localhost/health/ready
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 2 --cacert /tmp/caddy-root.crt https://localhost/health
+          curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --cacert /tmp/caddy-root.crt https://localhost/health/ready
           docker compose exec -T stopalava node dist/index.js check
           docker compose exec -T stopalava node dist/index.js invite-owner ci@example.com | grep -q 'stp_inv_'
       - name: stopalava upgrade (backup, rehearsal on a copy, switch)
