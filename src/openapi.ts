@@ -1,0 +1,441 @@
+/**
+ * OpenAPI 3.1 description of Stopalava's platform endpoints, served at
+ * GET /openapi.json. A test fails if a route exists without documentation here.
+ * (Your own tables are described dynamically by GET /rest/v1/ with the service key.)
+ */
+import { VERSION } from './version.js';
+
+type Op = Record<string, unknown>;
+
+const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+const json = (schema: unknown) => ({ content: { 'application/json': { schema } } });
+const ok = (description: string, schema?: unknown) => (schema ? { description, ...json(schema) } : { description });
+const errors = (...codes: number[]) =>
+  Object.fromEntries(codes.map((c) => [String(c), { $ref: `#/components/responses/E${c}` }]));
+const path = (name: string, description: string) => ({
+  name,
+  in: 'path',
+  required: true,
+  description,
+  schema: { type: 'string' },
+});
+const query = (name: string, description: string, schema: unknown = { type: 'string' }) => ({
+  name,
+  in: 'query',
+  required: false,
+  description,
+  schema,
+});
+const body = (schema: unknown, required = true) => ({ required, ...json(schema) });
+
+const KEY = [{ apiKey: [] }, { bearer: [] }];
+const SERVICE = [{ apiKey: [] }];
+const USER = [{ bearer: [] }];
+const NONE: unknown[] = [];
+
+function op(tag: string, summary: string, security: unknown[], extra: Op = {}): Op {
+  return { tags: [tag], summary, security, ...extra };
+}
+
+const objectPath = [path('bucket', 'Bucket id'), path('path', 'Object name, may contain slashes')];
+
+export function openApiSpec(): Record<string, unknown> {
+  return {
+    openapi: '3.1.0',
+    info: {
+      title: 'Stopalava',
+      version: VERSION,
+      description:
+        'Backend platform on PostgreSQL with a built-in security layer (Sentinel). ' +
+        'Authenticate with the `apikey` header (project key) and, for signed-in users, `Authorization: Bearer <access_token>`.',
+      license: { name: 'Apache-2.0', identifier: 'Apache-2.0' },
+    },
+    tags: [
+      { name: 'Auth' },
+      { name: 'Auth admin' },
+      { name: 'REST' },
+      { name: 'Storage' },
+      { name: 'Realtime' },
+      { name: 'Sentinel' },
+      { name: 'Operations' },
+    ],
+    paths: {
+      // ------------------------------------------------------------------ auth
+      '/auth/v1/signup': {
+        post: op('Auth', 'Create an account and start a session', KEY, {
+          requestBody: body(ref('Credentials')),
+          responses: { 200: ok('Session', ref('Session')), ...errors(400, 422, 429) },
+        }),
+      },
+      '/auth/v1/token': {
+        post: op('Auth', 'Sign in with a password, or exchange a refresh token', KEY, {
+          parameters: [
+            { ...query('grant_type', 'Grant type', { enum: ['password', 'refresh_token'] }), required: true },
+          ],
+          requestBody: body({
+            oneOf: [
+              ref('Credentials'),
+              { type: 'object', required: ['refresh_token'], properties: { refresh_token: { type: 'string' } } },
+            ],
+          }),
+          responses: { 200: ok('Session', ref('Session')), ...errors(400, 401, 403, 429) },
+        }),
+      },
+      '/auth/v1/user': {
+        get: op('Auth', 'Get the signed-in user', USER, {
+          responses: { 200: ok('User', ref('User')), ...errors(401) },
+        }),
+        put: op('Auth', 'Update the signed-in user (a password change revokes other sessions)', USER, {
+          requestBody: body({ type: 'object', properties: { password: { type: 'string' }, data: { type: 'object' } } }),
+          responses: { 200: ok('User', ref('User')), ...errors(400, 401, 422) },
+        }),
+      },
+      '/auth/v1/logout': {
+        post: op('Auth', 'Revoke this session, or all sessions with scope=global', USER, {
+          parameters: [query('scope', 'local (default) or global', { enum: ['local', 'global'] })],
+          responses: { 204: ok('Signed out'), ...errors(401) },
+        }),
+      },
+      '/auth/v1/admin/users': {
+        get: op('Auth admin', 'List users', SERVICE, {
+          parameters: [
+            query('page', 'Page, from 1', { type: 'integer' }),
+            query('per_page', 'Max 1000', { type: 'integer' }),
+          ],
+          responses: {
+            200: ok('Users', { type: 'object', properties: { users: { type: 'array', items: ref('User') } } }),
+            ...errors(403),
+          },
+        }),
+        post: op('Auth admin', 'Create a user', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['email', 'password'],
+            properties: {
+              email: { type: 'string', format: 'email' },
+              password: { type: 'string' },
+              user_metadata: { type: 'object' },
+              app_metadata: { type: 'object' },
+            },
+          }),
+          responses: { 200: ok('User', ref('User')), ...errors(403, 422) },
+        }),
+      },
+      '/auth/v1/admin/users/{id}': {
+        put: op('Auth admin', 'Update metadata or ban/unban a user', SERVICE, {
+          parameters: [path('id', 'User id (uuid)')],
+          requestBody: body({
+            type: 'object',
+            properties: {
+              user_metadata: { type: 'object' },
+              app_metadata: { type: 'object' },
+              ban_duration: { oneOf: [{ type: 'integer', minimum: 0 }, { const: 'none' }] },
+            },
+          }),
+          responses: { 200: ok('User', ref('User')), ...errors(400, 403, 404) },
+        }),
+        delete: op('Auth admin', 'Delete a user', SERVICE, {
+          parameters: [path('id', 'User id (uuid)')],
+          responses: { 204: ok('Deleted'), ...errors(403, 404) },
+        }),
+      },
+
+      // ------------------------------------------------------------------ rest
+      '/rest/v1/': {
+        get: op('REST', 'Describe exposed tables and functions', SERVICE, {
+          responses: { 200: ok('Schema'), ...errors(403) },
+        }),
+      },
+      '/rest/v1/_reload': {
+        post: op('REST', 'Reload the schema cache', SERVICE, { responses: { 200: ok('Reloaded'), ...errors(403) } }),
+      },
+      '/rest/v1/{table}': {
+        parameters: [path('table', 'Table or view in the public schema')],
+        get: op('REST', 'Read rows', KEY, {
+          description:
+            'Filter with `column=op.value` (eq, neq, gt, gte, lt, lte, like, ilike, is, in, cs, cd, fts, wfts; prefix `not.`), ' +
+            'and combine with `or=(...)` / `and=(...)`.',
+          parameters: [
+            query('select', 'Columns, e.g. id,title,alias:column'),
+            query('order', 'e.g. created_at.desc.nullslast,id'),
+            query('limit', 'Max 1000', { type: 'integer' }),
+            query('offset', 'Rows to skip', { type: 'integer' }),
+            query('or', 'e.g. (status.eq.a,priority.gt.2)'),
+          ],
+          responses: { 200: ok('Rows', { type: 'array', items: { type: 'object' } }), ...errors(400, 401, 403, 404) },
+        }),
+        head: op('REST', 'Count rows (Content-Range: */N)', KEY, { responses: { 200: ok('Count in headers') } }),
+        post: op('REST', 'Insert rows (or upsert with Prefer: resolution=merge-duplicates)', KEY, {
+          parameters: [query('on_conflict', 'Upsert target columns'), query('select', 'Columns to return')],
+          requestBody: body({
+            oneOf: [{ type: 'object' }, { type: 'array', items: { type: 'object' }, maxItems: 1000 }],
+          }),
+          responses: { 201: ok('Inserted'), ...errors(400, 401, 403, 404, 409, 413) },
+        }),
+        patch: op('REST', 'Update matching rows (a filter is required)', KEY, {
+          requestBody: body({ type: 'object' }),
+          responses: { 200: ok('Updated rows'), 204: ok('Updated'), ...errors(400, 401, 403, 404) },
+        }),
+        delete: op('REST', 'Delete matching rows (a filter is required)', KEY, {
+          responses: { 200: ok('Deleted rows'), 204: ok('Deleted'), ...errors(400, 401, 403, 404) },
+        }),
+      },
+      '/rest/v1/rpc/{fn}': {
+        parameters: [path('fn', 'SQL function in the public schema')],
+        get: op('REST', 'Call a function (arguments as query parameters)', KEY, {
+          responses: { 200: ok('Result'), ...errors(400, 404) },
+        }),
+        post: op('REST', 'Call a function (arguments as a JSON object)', KEY, {
+          requestBody: body({ type: 'object' }, false),
+          responses: { 200: ok('Result'), ...errors(400, 404) },
+        }),
+      },
+
+      // ------------------------------------------------------------------ storage
+      '/storage/v1/bucket': {
+        get: op('Storage', 'List buckets visible to the caller', KEY, { responses: { 200: ok('Buckets') } }),
+        post: op('Storage', 'Create a bucket', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['id'],
+            properties: {
+              id: { type: 'string', pattern: '^[a-z0-9][a-z0-9_-]{1,62}$' },
+              public: { type: 'boolean' },
+              file_size_limit: { type: 'integer' },
+              allowed_mime_types: { type: 'array', items: { type: 'string' } },
+            },
+          }),
+          responses: { 200: ok('Created'), ...errors(400, 403, 409) },
+        }),
+      },
+      '/storage/v1/bucket/{id}': {
+        delete: op('Storage', 'Delete an empty bucket', SERVICE, {
+          parameters: [path('id', 'Bucket id')],
+          responses: { 204: ok('Deleted'), ...errors(403, 404, 409) },
+        }),
+      },
+      '/storage/v1/object/{bucket}/{path}': {
+        parameters: objectPath,
+        get: op('Storage', 'Download an object (subject to RLS)', KEY, {
+          responses: { 200: ok('File bytes'), ...errors(404) },
+        }),
+        post: op('Storage', 'Upload an object (raw body; x-upsert: true to overwrite)', KEY, {
+          requestBody: { required: true, content: { '*/*': { schema: { type: 'string', format: 'binary' } } } },
+          responses: { 200: ok('Uploaded'), ...errors(400, 403, 409, 413, 415) },
+        }),
+        put: op('Storage', 'Upload or replace an object', KEY, {
+          requestBody: { required: true, content: { '*/*': { schema: { type: 'string', format: 'binary' } } } },
+          responses: { 200: ok('Uploaded'), ...errors(400, 403, 413, 415) },
+        }),
+        delete: op('Storage', 'Delete an object (subject to RLS)', KEY, {
+          responses: { 204: ok('Deleted'), ...errors(404) },
+        }),
+      },
+      '/storage/v1/object/public/{bucket}/{path}': {
+        get: op('Storage', 'Download from a public bucket', NONE, {
+          parameters: objectPath,
+          responses: { 200: ok('File bytes'), ...errors(404) },
+        }),
+      },
+      '/storage/v1/object/sign/{bucket}/{path}': {
+        parameters: objectPath,
+        post: op('Storage', 'Create a signed URL', KEY, {
+          requestBody: body(
+            { type: 'object', properties: { expiresIn: { type: 'integer', minimum: 1, maximum: 604800 } } },
+            false,
+          ),
+          responses: {
+            200: ok('Signed URL', { type: 'object', properties: { signedURL: { type: 'string' } } }),
+            ...errors(400, 404),
+          },
+        }),
+        get: op('Storage', 'Download through a signed URL', NONE, {
+          parameters: [{ ...query('token', 'Signature token'), required: true }],
+          responses: { 200: ok('File bytes'), ...errors(403, 404) },
+        }),
+      },
+      '/storage/v1/object/list/{bucket}': {
+        post: op('Storage', 'List objects', KEY, {
+          parameters: [path('bucket', 'Bucket id')],
+          requestBody: body(
+            {
+              type: 'object',
+              properties: { prefix: { type: 'string' }, limit: { type: 'integer' }, offset: { type: 'integer' } },
+            },
+            false,
+          ),
+          responses: { 200: ok('Objects') },
+        }),
+      },
+
+      // ------------------------------------------------------------------ realtime
+      '/realtime/v1/websocket': {
+        get: op('Realtime', 'WebSocket change feed (see docs/api.md for the message protocol)', NONE, {
+          parameters: [
+            { ...query('apikey', 'Project key'), required: true },
+            query('access_token', 'User access token'),
+          ],
+          responses: { 101: ok('Switching protocols') },
+        }),
+      },
+
+      // ------------------------------------------------------------------ sentinel
+      '/sentinel/v1/report': {
+        get: op('Sentinel', 'Threat report with recommendations', SERVICE, {
+          parameters: [query('hours', 'Window, 1–720', { type: 'integer' })],
+          responses: { 200: ok('Report') },
+        }),
+      },
+      '/sentinel/v1/audit': {
+        get: op('Sentinel', 'Run the security posture audit', SERVICE, { responses: { 200: ok('Findings') } }),
+      },
+      '/sentinel/v1/audit-log': {
+        get: op('Sentinel', 'Administrative audit trail', SERVICE, {
+          parameters: [
+            query('action', 'e.g. user.ban'),
+            query('target', 'e.g. a user id'),
+            query('limit', 'Max 1000', { type: 'integer' }),
+          ],
+          responses: { 200: ok('Entries') },
+        }),
+      },
+      '/sentinel/v1/events': {
+        get: op('Sentinel', 'Security event log', SERVICE, {
+          parameters: [
+            query('ip', 'Filter by IP'),
+            query('kind', 'Filter by kind'),
+            query('min_severity', '1–5', { type: 'integer' }),
+            query('limit', 'Max 1000', { type: 'integer' }),
+          ],
+          responses: { 200: ok('Events') },
+        }),
+      },
+      '/sentinel/v1/blocks': {
+        get: op('Sentinel', 'Active IP blocks', SERVICE, { responses: { 200: ok('Blocks') } }),
+        post: op('Sentinel', 'Block an IP', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['ip'],
+            properties: { ip: { type: 'string' }, seconds: { type: 'integer' }, reason: { type: 'string' } },
+          }),
+          responses: { 200: ok('Blocked'), ...errors(400) },
+        }),
+      },
+      '/sentinel/v1/blocks/{ip}': {
+        delete: op('Sentinel', 'Unblock an IP', SERVICE, {
+          parameters: [path('ip', 'IP address')],
+          responses: { 204: ok('Unblocked') },
+        }),
+      },
+      '/sentinel/v1/rules': {
+        get: op('Sentinel', 'Active rules and feed status', SERVICE, { responses: { 200: ok('Rules') } }),
+        post: op('Sentinel', 'Add or replace a custom rule', SERVICE, {
+          requestBody: body(ref('Rule')),
+          responses: { 200: ok('Rule', ref('Rule')), ...errors(400) },
+        }),
+      },
+      '/sentinel/v1/rules/{id}': {
+        delete: op('Sentinel', 'Delete a custom rule', SERVICE, {
+          parameters: [path('id', 'Rule id')],
+          responses: { 204: ok('Deleted'), ...errors(404) },
+        }),
+      },
+      '/sentinel/v1/rules/update': {
+        post: op('Sentinel', 'Check the signed rule feed now', SERVICE, { responses: { 200: ok('Result') } }),
+      },
+      '/sentinel/v1/test': {
+        post: op('Sentinel', 'Dry-run the WAF against a sample', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            properties: Object.fromEntries(['path', 'query', 'body', 'headers', 'ua', 'auth'].map((k) => [k, {}])),
+          }),
+          responses: { 200: ok('Matches and score') },
+        }),
+      },
+
+      // ------------------------------------------------------------------ ops
+      '/health': { get: op('Operations', 'Health and version', NONE, { responses: { 200: ok('OK') } }) },
+      '/health/live': { get: op('Operations', 'Liveness probe', NONE, { responses: { 200: ok('Alive') } }) },
+      '/health/ready': {
+        get: op('Operations', 'Readiness probe', NONE, { responses: { 200: ok('Ready'), 503: ok('Not ready') } }),
+      },
+      '/metrics': {
+        get: op('Operations', 'Prometheus metrics', SERVICE, { responses: { 200: ok('Prometheus text format') } }),
+      },
+      '/openapi.json': { get: op('Operations', 'This document', NONE, { responses: { 200: ok('OpenAPI 3.1') } }) },
+    },
+    components: {
+      securitySchemes: {
+        apiKey: { type: 'apiKey', in: 'header', name: 'apikey', description: 'anon or service_role key' },
+        bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+      },
+      schemas: {
+        Error: {
+          type: 'object',
+          required: ['error', 'message'],
+          properties: { error: { type: 'string' }, message: { type: 'string' }, request_id: { type: 'string' } },
+        },
+        Credentials: {
+          type: 'object',
+          required: ['email', 'password'],
+          properties: {
+            email: { type: 'string', format: 'email' },
+            password: { type: 'string', minLength: 8, maxLength: 256 },
+            data: { type: 'object', description: 'user_metadata (signup only)' },
+          },
+        },
+        User: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', format: 'uuid' },
+            email: { type: 'string' },
+            role: { type: 'string' },
+            user_metadata: { type: 'object' },
+            app_metadata: { type: 'object' },
+            banned_until: { type: ['string', 'null'], format: 'date-time' },
+            last_sign_in_at: { type: ['string', 'null'], format: 'date-time' },
+            created_at: { type: 'string', format: 'date-time' },
+            updated_at: { type: 'string', format: 'date-time' },
+          },
+        },
+        Session: {
+          type: 'object',
+          properties: {
+            access_token: { type: 'string' },
+            token_type: { const: 'bearer' },
+            expires_in: { type: 'integer' },
+            expires_at: { type: 'integer' },
+            refresh_token: { type: 'string' },
+            user: ref('User'),
+          },
+        },
+        Rule: {
+          type: 'object',
+          required: ['id', 'category', 'severity', 'targets', 'pattern'],
+          properties: {
+            id: { type: 'string', pattern: '^[a-z0-9][a-z0-9_.-]{1,63}$' },
+            category: { type: 'string' },
+            severity: { type: 'integer', minimum: 1, maximum: 5 },
+            targets: { type: 'array', items: { enum: ['path', 'query', 'body', 'headers', 'ua', 'auth'] } },
+            pattern: { type: 'string', maxLength: 600 },
+            description: { type: 'string' },
+            mitigation: { type: 'string' },
+          },
+        },
+      },
+      responses: Object.fromEntries(
+        [
+          [400, 'Invalid request'],
+          [401, 'Missing or invalid credentials'],
+          [403, 'Forbidden (RLS, role, or blocked by Sentinel)'],
+          [404, 'Not found'],
+          [409, 'Conflict'],
+          [413, 'Payload too large'],
+          [415, 'Unsupported media type'],
+          [422, 'Validation failed'],
+          [429, 'Rate limited or locked out (see Retry-After)'],
+        ].map(([code, description]) => [`E${code}`, { description, ...json(ref('Error')) }]),
+      ),
+    },
+  };
+}

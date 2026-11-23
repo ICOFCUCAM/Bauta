@@ -48,3 +48,25 @@ export async function requireUser(ctx: Ctx, req: FastifyRequest): Promise<Claims
     throw new ApiError(401, 'A signed-in user token is required', 'not_signed_in');
   return c as Claims & { sub: string };
 }
+
+/**
+ * Record an administrative action in the append-only audit log. A failed write
+ * is logged loudly but does not undo the action that already happened.
+ */
+export async function audit(
+  ctx: Ctx,
+  req: FastifyRequest,
+  claims: Claims,
+  action: string,
+  target: string | null,
+  detail: Record<string, unknown> = {},
+): Promise<void> {
+  try {
+    await ctx.db.query(
+      `INSERT INTO stopalava.audit_log (actor, action, target, ip, request_id, detail) VALUES ($1, $2, $3, $4, $5, $6)`,
+      [claims.sub ?? claims.role, action, target, req.ip, req.id, detail],
+    );
+  } catch (err) {
+    ctx.log.error({ err, action, target }, 'failed to write audit log entry');
+  }
+}

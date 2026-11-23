@@ -259,6 +259,28 @@ test('rest: CRUD with filters, ordering and RLS isolation between users', async 
   assert.equal(cnt.json(), '0');
 });
 
+test('rest: upsert on the primary key (regression: primary keys were loaded as a string)', async () => {
+  assert.deepEqual(s.ctx.schema.tables.get('todos')?.primaryKey, ['id']);
+  const ip = newIp();
+  const h = { apikey: service, prefer: 'resolution=merge-duplicates,return=representation' };
+  const first = await s.app.inject({
+    method: 'POST',
+    url: '/rest/v1/leaky?select=secret',
+    remoteAddress: ip,
+    headers: h,
+    payload: { id: 7, secret: 'v1' },
+  });
+  assert.equal(first.statusCode, 201, first.body);
+  const again = await s.app.inject({
+    method: 'POST',
+    url: '/rest/v1/leaky?select=secret',
+    remoteAddress: ip,
+    headers: h,
+    payload: { id: 7, secret: 'v2' },
+  });
+  assert.deepEqual(again.json(), [{ secret: 'v2' }]);
+});
+
 test('rest: unknown identifiers are rejected rather than interpolated', async () => {
   const ip = newIp();
   const r1 = await s.app.inject({

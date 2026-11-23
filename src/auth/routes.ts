@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { claimsFor, requireService, requireUser, type Ctx } from '../context.js';
+import { audit, claimsFor, requireService, requireUser, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import { DUMMY_HASH, hashPassword, passwordProblem, verifyPassword } from './password.js';
 
@@ -216,7 +216,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   app.post('/auth/v1/admin/users', async (req) => {
-    await requireService(ctx, req);
+    const admin = await requireService(ctx, req);
     const body = (req.body ?? {}) as Record<string, unknown>;
     const email = normEmail(body.email);
     const problem = passwordProblem(body.password, email);
@@ -230,11 +230,12 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         if (e.code === '23505') throw new ApiError(422, 'User already registered', 'user_already_exists');
         throw e;
       });
+    await audit(ctx, req, admin, 'user.create', rows[0].id, { email });
     return publicUser(rows[0]);
   });
 
   app.put('/auth/v1/admin/users/:id', async (req) => {
-    await requireService(ctx, req);
+    const admin = await requireService(ctx, req);
     const { id } = req.params as { id: string };
     const body = (req.body ?? {}) as Record<string, unknown>;
     const sets: string[] = [];
@@ -263,14 +264,21 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     );
     if (!rows[0]) throw new ApiError(404, 'User not found');
     if (rows[0].banned_until) await db.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE user_id = $1`, [id]);
+    const action =
+      body.ban_duration === undefined ? 'user.update' : body.ban_duration === 'none' ? 'user.unban' : 'user.ban';
+    await audit(ctx, req, admin, action, id, {
+      fields: Object.keys(body).filter((k) => ['app_metadata', 'user_metadata', 'ban_duration'].includes(k)),
+      ...(body.ban_duration !== undefined && { ban_duration: body.ban_duration }),
+    });
     return publicUser(rows[0]);
   });
 
   app.delete('/auth/v1/admin/users/:id', async (req, reply) => {
-    await requireService(ctx, req);
+    const admin = await requireService(ctx, req);
     const { id } = req.params as { id: string };
-    const r = await db.query(`DELETE FROM auth.users WHERE id = $1`, [id]);
+    const r = await db.query<{ email: string }>(`DELETE FROM auth.users WHERE id = $1 RETURNING email`, [id]);
     if (!r.rowCount) throw new ApiError(404, 'User not found');
+    await audit(ctx, req, admin, 'user.delete', id, { email: r.rows[0].email });
     return reply.code(204).send();
   });
 }

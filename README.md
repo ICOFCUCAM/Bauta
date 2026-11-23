@@ -6,6 +6,11 @@
 
 REST API · Auth · Realtime · Storage · Row Level Security · **Sentinel**: a built-in, self-updating security layer
 
+[![CI](https://github.com/ICOFCUCAM/stopalava/actions/workflows/ci.yml/badge.svg)](https://github.com/ICOFCUCAM/stopalava/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/ICOFCUCAM/stopalava/actions/workflows/codeql.yml/badge.svg)](https://github.com/ICOFCUCAM/stopalava/actions/workflows/codeql.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+![PostgreSQL 14–17](https://img.shields.io/badge/PostgreSQL-14%20%E2%80%93%2017-336791)
+
 [Quick start](#quick-start) · [Docs](docs/) · [API reference](docs/api.md) · [Security model](docs/security.md) · [Deploy](docs/deployment.md)
 
 </div>
@@ -38,12 +43,12 @@ Unlike other backend platforms, it treats **attack detection as a core feature**
 
 **Operations**
 
-- Validated configuration that fails fast · liveness and readiness probes · Prometheus metrics · structured JSON logs with request IDs and credential redaction · graceful shutdown · non-root, read-only container.
+- Validated configuration that fails fast · liveness and readiness probes · Prometheus metrics · structured JSON logs with request IDs and credential redaction · standard rate-limit headers · append-only admin audit log · OpenAPI 3.1 · graceful shutdown · non-root, read-only container.
 
 ## Quick start
 
 ```bash
-git clone <this repository> stopalava && cd stopalava
+git clone https://github.com/ICOFCUCAM/stopalava && cd stopalava
 cp .env.example .env
 # Set STOPALAVA_JWT_SECRET and POSTGRES_PASSWORD, e.g. with: openssl rand -base64 48
 docker compose up -d
@@ -86,15 +91,29 @@ curl -s 'localhost:8000/rest/v1/todos?done=eq.false&order=id.desc' \
 curl -s localhost:8000/sentinel/v1/report -H "apikey: $SERVICE_ROLE_KEY"
 ```
 
+## Client library
+
+```ts
+import { createClient } from '@stopalava/client';
+
+const stopalava = createClient('http://localhost:8000', ANON_KEY, { storage: localStorage });
+await stopalava.auth.signInWithPassword({ email, password });
+const { data, error } = await stopalava.from('todos').select('id,title').eq('done', false);
+stopalava.realtime.subscribe({ table: 'todos' }, (change) => render(change));
+```
+
+Typed and dependency-free, with automatic token refresh and realtime reconnection. See [packages/client](packages/client/README.md).
+
 ## Documentation
 
-| Guide                                  |                                                                        |
-| -------------------------------------- | ---------------------------------------------------------------------- |
-| [API reference](docs/api.md)           | Every endpoint, parameter, header and error code                       |
-| [Configuration](docs/configuration.md) | All environment variables                                              |
-| [Deployment](docs/deployment.md)       | Production checklist, database role, probes, metrics, scaling, backups |
-| [Security model](docs/security.md)     | Threats covered, Sentinel layers, tuning, known limitations            |
-| [Architecture](docs/architecture.md)   | How a request flows through the system                                 |
+| Guide                                       |                                                                                       |
+| ------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [API reference](docs/api.md)                | Every endpoint, parameter, header and error code (also as OpenAPI at `/openapi.json`) |
+| [Client library](packages/client/README.md) | `@stopalava/client` for browsers, Node, Deno and Bun                                  |
+| [Configuration](docs/configuration.md)      | All environment variables                                                             |
+| [Deployment](docs/deployment.md)            | Production checklist, database role, probes, metrics, scaling, backups                |
+| [Security model](docs/security.md)          | Threats covered, Sentinel layers, tuning, known limitations                           |
+| [Architecture](docs/architecture.md)        | How a request flows through the system                                                |
 
 ## Development
 
@@ -109,7 +128,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines, including how to add WAF 
 
 ## Roadmap
 
-Email confirmation and password reset · OAuth providers · MFA · resource embedding (`select=*,author(*)`) · edge functions · web dashboard · client SDKs · distributed rate limiting.
+Email confirmation and password reset · OAuth providers · MFA · resource embedding (`select=*,author(*)`) · edge functions · web dashboard · publishing `@stopalava/client` to npm · distributed rate limiting.
 
 ## Security
 

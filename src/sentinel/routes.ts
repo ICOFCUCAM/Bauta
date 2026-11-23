@@ -1,6 +1,6 @@
 import { isIP } from 'node:net';
 import type { FastifyInstance } from 'fastify';
-import { requireService, type Ctx } from '../context.js';
+import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import { inspect } from './rules.js';
 
@@ -52,19 +52,23 @@ export function sentinelRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   app.post('/sentinel/v1/blocks', async (req) => {
-    await requireService(ctx, req);
+    const admin = await requireService(ctx, req);
     const b = (req.body ?? {}) as Record<string, unknown>;
     const ip = String(b.ip ?? '');
     if (!isIP(ip)) throw new ApiError(400, 'ip must be an IPv4 or IPv6 address');
     const seconds = Number(b.seconds ?? 86_400);
     if (!Number.isInteger(seconds) || seconds < 1) throw new ApiError(400, 'seconds must be a positive integer');
-    await sentinel.block(ip, String(b.reason ?? 'manual block').slice(0, 200), seconds);
+    const reason = String(b.reason ?? 'manual block').slice(0, 200);
+    await sentinel.block(ip, reason, seconds);
+    await audit(ctx, req, admin, 'sentinel.block', ip, { seconds, reason });
     return { blocked: ip, seconds };
   });
 
   app.delete('/sentinel/v1/blocks/:ip', async (req, reply) => {
-    await requireService(ctx, req);
-    await sentinel.unblock((req.params as { ip: string }).ip);
+    const admin = await requireService(ctx, req);
+    const ip = (req.params as { ip: string }).ip;
+    await sentinel.unblock(ip);
+    await audit(ctx, req, admin, 'sentinel.unblock', ip);
     return reply.code(204).send();
   });
 
@@ -77,24 +81,54 @@ export function sentinelRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   app.post('/sentinel/v1/rules', async (req) => {
-    await requireService(ctx, req);
+    const admin = await requireService(ctx, req);
+    let rule;
     try {
-      return await sentinel.addCustomRule(req.body);
+      rule = await sentinel.addCustomRule(req.body);
     } catch (e) {
       throw new ApiError(400, (e as Error).message, 'invalid_rule');
     }
+    await audit(ctx, req, admin, 'sentinel.rule.upsert', rule.id, { rule });
+    return rule;
   });
 
   app.delete('/sentinel/v1/rules/:id', async (req, reply) => {
-    await requireService(ctx, req);
-    if (!(await sentinel.removeCustomRule((req.params as { id: string }).id)))
-      throw new ApiError(404, 'No custom rule with that id');
+    const admin = await requireService(ctx, req);
+    const id = (req.params as { id: string }).id;
+    if (!(await sentinel.removeCustomRule(id))) throw new ApiError(404, 'No custom rule with that id');
+    await audit(ctx, req, admin, 'sentinel.rule.delete', id);
     return reply.code(204).send();
   });
 
   app.post('/sentinel/v1/rules/update', async (req) => {
+    const admin = await requireService(ctx, req);
+    const result = await sentinel.updateFeed();
+    await audit(ctx, req, admin, 'sentinel.feed.update', null, result);
+    return result;
+  });
+
+  /** Append-only trail of administrative actions. */
+  app.get('/sentinel/v1/audit-log', async (req) => {
     await requireService(ctx, req);
-    return sentinel.updateFeed();
+    const q = req.query as Record<string, string>;
+    const limit = Math.min(Math.max(Number(q.limit) || 100, 1), 1000);
+    const conds: string[] = [];
+    const vals: unknown[] = [];
+    if (q.action) {
+      vals.push(q.action);
+      conds.push(`action = $${vals.length}`);
+    }
+    if (q.target) {
+      vals.push(q.target);
+      conds.push(`target = $${vals.length}`);
+    }
+    vals.push(limit);
+    const where = conds.length ? 'WHERE ' + conds.join(' AND ') : '';
+    const { rows } = await db.query(
+      `SELECT * FROM stopalava.audit_log ${where} ORDER BY id DESC LIMIT $${vals.length}`,
+      vals,
+    );
+    return rows;
   });
 
   /** Dry-run: which rules would a payload trigger? Useful for tuning false positives. */

@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { claimsFor, requireService, type Ctx } from '../context.js';
+import { audit, claimsFor, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 
 interface ObjectRow {
@@ -48,7 +48,7 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx) {
   // Buckets ----------------------------------------------------------------
 
   app.post('/storage/v1/bucket', async (req) => {
-    await requireService(ctx, req);
+    const admin = await requireService(ctx, req);
     const b = (req.body ?? {}) as Record<string, unknown>;
     const id = bucketId(b.id ?? b.name);
     const mimes = b.allowed_mime_types;
@@ -67,6 +67,7 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx) {
         throw e;
       });
     await mkdir(path.join(root, id), { recursive: true });
+    await audit(ctx, req, admin, 'bucket.create', id, { public: b.public === true });
     return { name: id };
   });
 
@@ -76,13 +77,14 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   app.delete('/storage/v1/bucket/:id', async (req, reply) => {
-    await requireService(ctx, req);
+    const admin = await requireService(ctx, req);
     const id = bucketId((req.params as { id: string }).id);
     const r = await db.query(`SELECT count(*)::int AS n FROM storage.objects WHERE bucket_id = $1`, [id]);
     if (r.rows[0].n > 0) throw new ApiError(409, 'Bucket is not empty', 'bucket_not_empty');
     const d = await db.query(`DELETE FROM storage.buckets WHERE id = $1`, [id]);
     if (!d.rowCount) throw new ApiError(404, 'Bucket not found');
     await rm(path.join(root, id), { recursive: true, force: true });
+    await audit(ctx, req, admin, 'bucket.delete', id);
     return reply.code(204).send();
   });
 

@@ -15,12 +15,16 @@ import { sentinelRoutes } from './sentinel/routes.js';
 import { Realtime } from './realtime/index.js';
 import { Metrics } from './metrics.js';
 import { requireService, type Ctx } from './context.js';
+import { openApiSpec } from './openapi.js';
+import { VERSION } from './version.js';
 
-export const VERSION = '0.2.0';
+export { VERSION };
 
 export interface Server {
   app: FastifyInstance;
   ctx: Ctx;
+  /** Every registered route as "METHOD /path" (used to keep the OpenAPI document complete). */
+  routes: string[];
   realtime: Realtime;
   close(): Promise<void>;
 }
@@ -75,6 +79,11 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     },
   });
 
+  const routes: string[] = [];
+  app.addHook('onRoute', (r) => {
+    for (const m of [r.method].flat()) routes.push(`${m} ${r.url}`);
+  });
+
   const db = new Database(cfg.databaseUrl, cfg.dbPoolMax);
   const applied = await db.migrate(cfg.migrationsDir);
   for (const m of applied) app.log.info(`applied migration ${m.source}/${m.name}`);
@@ -99,7 +108,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     else if (origin && cfg.corsOrigins.includes(origin)) {
       reply.header('Access-Control-Allow-Origin', origin).header('Vary', 'Origin');
     }
-    reply.header('Access-Control-Expose-Headers', 'Content-Range, X-Request-Id');
+    reply.header(
+      'Access-Control-Expose-Headers',
+      'Content-Range, X-Request-Id, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, Retry-After',
+    );
     if (req.method === 'OPTIONS') {
       reply
         .header('Access-Control-Allow-Methods', 'GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS')
@@ -188,6 +200,9 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     return reply.type('text/plain; version=0.0.4').send(metrics.render());
   });
 
+  const spec = openApiSpec();
+  app.get('/openapi.json', async (_req, reply) => reply.header('Cache-Control', 'public, max-age=300').send(spec));
+
   authRoutes(app, ctx);
   restRoutes(app, ctx);
   storageRoutes(app, ctx);
@@ -199,6 +214,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   return {
     app,
     ctx,
+    routes,
     realtime,
     async close() {
       auditor.stop();

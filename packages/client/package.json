@@ -1,0 +1,35 @@
+{
+  "name": "@stopalava/client",
+  "version": "0.3.0",
+  "description": "Official JavaScript/TypeScript client for Stopalava.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p ."
+  },
+  "keywords": [
+    "stopalava",
+    "postgres",
+    "client",
+    "rest",
+    "realtime",
+    "storage",
+    "auth"
+  ]
+}

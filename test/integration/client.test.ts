@@ -1,0 +1,250 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createClient, type SessionStorage, type StopalavaClient } from '../../packages/client/src/index.js';
+import type { Server } from '../../src/server.js';
+import { freshServer } from './helpers.js';
+
+let s: Server;
+let url: string;
+let anonKey: string;
+let serviceKey: string;
+
+type Note = { id: number; user_id: string; title: string; tags: string[]; pinned: boolean };
+
+before(async () => {
+  s = await freshServer('stopalava_test_client');
+  await s.ctx.db.query(`
+    CREATE TABLE public.notes (
+      id serial PRIMARY KEY,
+      user_id uuid NOT NULL DEFAULT auth.uid(),
+      title text NOT NULL,
+      tags text[] NOT NULL DEFAULT '{}',
+      pinned boolean NOT NULL DEFAULT false
+    );
+    ALTER TABLE public.notes ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY own ON public.notes FOR ALL TO authenticated
+      USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+    GRANT ALL ON public.notes TO authenticated;
+    GRANT USAGE ON SEQUENCE public.notes_id_seq TO authenticated;
+    SELECT realtime.enable('public.notes');
+    CREATE FUNCTION public.note_count() RETURNS bigint LANGUAGE sql STABLE AS 'SELECT count(*) FROM public.notes';
+  `);
+  await s.ctx.schema.load();
+  await s.app.listen({ port: 0, host: '127.0.0.1' });
+  url = `http://127.0.0.1:${(s.app.server.address() as { port: number }).port}`;
+  anonKey = await s.ctx.jwt.anonKey;
+  serviceKey = await s.ctx.jwt.serviceKey;
+});
+
+after(async () => {
+  await s.close();
+});
+
+class MemoryStorage implements SessionStorage {
+  data = new Map<string, string>();
+  getItem(k: string) {
+    return this.data.get(k) ?? null;
+  }
+  setItem(k: string, v: string) {
+    this.data.set(k, v);
+  }
+  removeItem(k: string) {
+    this.data.delete(k);
+  }
+}
+
+async function signedIn(email: string, storage?: SessionStorage): Promise<StopalavaClient> {
+  const c = createClient(url, anonKey, { storage });
+  const { error } = await c.auth.signUp({ email, password: 'client test passphrase' });
+  assert.equal(error, null);
+  return c;
+}
+
+test('auth: sign up, events, persistence, refresh, sign out', async () => {
+  const storage = new MemoryStorage();
+  const c = createClient(url, anonKey, { storage });
+  const events: string[] = [];
+  c.auth.onAuthStateChange((e) => events.push(e));
+
+  const bad = await c.auth.signInWithPassword({ email: 'nobody@example.com', password: 'whatever whatever' });
+  assert.equal(bad.error?.code, 'invalid_credentials');
+  assert.equal(bad.error?.status, 400);
+  assert.ok(bad.error?.requestId);
+
+  const up = await c.auth.signUp({
+    email: 'kim@example.com',
+    password: 'client test passphrase',
+    data: { name: 'Kim' },
+  });
+  assert.equal(up.data?.user.email, 'kim@example.com');
+  assert.ok(storage.data.get('stopalava.session'));
+
+  // A new client restores the session from storage.
+  const restored = createClient(url, anonKey, { storage });
+  const user = await restored.auth.getUser();
+  assert.equal(user.data?.user_metadata.name, 'Kim');
+
+  const refreshed = await c.auth.refreshSession();
+  assert.ok(refreshed.data?.access_token);
+  const upd = await c.auth.updateUser({ data: { plan: 'pro' } });
+  assert.equal(upd.data?.user_metadata.plan, 'pro');
+
+  await c.auth.signOut();
+  assert.equal(await c.auth.getSession(), null);
+  assert.equal(storage.data.size, 0);
+  assert.deepEqual(events, ['SIGNED_IN', 'TOKEN_REFRESHED', 'USER_UPDATED', 'SIGNED_OUT']);
+});
+
+test('query builder: insert, filters, order, range, count, single, update, upsert, delete, rpc', async () => {
+  const c = await signedIn('lee@example.com');
+  const notes = c.from<Note>('notes');
+
+  const ins = await c
+    .from<Note>('notes')
+    .insert([
+      { title: 'alpha', tags: ['work'] },
+      { title: 'beta, with comma', tags: ['home', 'urgent'], pinned: true },
+      { title: 'gamma', tags: [] },
+    ])
+    .select('id,title');
+  assert.equal(ins.error, null);
+  assert.equal(ins.data?.length, 3);
+  assert.equal(ins.status, 201);
+
+  const pinned = await notes.select('title').eq('pinned', true);
+  assert.deepEqual(pinned.data, [{ title: 'beta, with comma' }]);
+
+  const list = await c
+    .from<Note>('notes')
+    .select('title', { count: 'exact' })
+    .order('id', { ascending: false })
+    .range(0, 1);
+  assert.deepEqual(
+    list.data?.map((n) => n.title),
+    ['gamma', 'beta, with comma'],
+  );
+  assert.equal(list.count, 3);
+
+  const inList = await c.from<Note>('notes').select('title').in('title', ['alpha', 'beta, with comma']).order('id');
+  assert.equal(inList.data?.length, 2, JSON.stringify(inList.error));
+
+  const tagged = await c.from<Note>('notes').select('title').contains('tags', ['urgent']);
+  assert.deepEqual(tagged.data, [{ title: 'beta, with comma' }]);
+
+  const orq = await c.from<Note>('notes').select('title').or('title.eq.alpha,title.eq.gamma').order('title');
+  assert.deepEqual(
+    orq.data?.map((n) => n.title),
+    ['alpha', 'gamma'],
+  );
+
+  const like = await c.from<Note>('notes').select('title').ilike('title', 'GAM%').single();
+  assert.equal(like.data?.title, 'gamma');
+
+  const none = await c.from<Note>('notes').select('*').eq('title', 'missing').maybeSingle();
+  assert.equal(none.data, null);
+  assert.equal(none.error, null);
+  const notOne = await c.from<Note>('notes').select('*').single();
+  assert.equal(notOne.error?.code, 'not_single');
+
+  const upd = await c.from<Note>('notes').update({ pinned: true }).eq('title', 'alpha').select();
+  assert.equal(upd.data?.[0].pinned, true);
+
+  const id = ins.data![0].id;
+  const up = await c.from<Note>('notes').upsert({ id, title: 'alpha v2' }).select('title');
+  assert.deepEqual(up.data, [{ title: 'alpha v2' }]);
+
+  const del = await c.from<Note>('notes').delete().eq('title', 'gamma');
+  assert.equal(del.error, null);
+  assert.equal(del.status, 204);
+
+  const count = await c.rpc<string>('note_count');
+  assert.equal(count.data, '2');
+
+  // Another user sees none of it (RLS).
+  const other = await signedIn('max@example.com');
+  const theirs = await other.from('notes').select('*');
+  assert.deepEqual(theirs.data, []);
+
+  const badCol = await c.from('notes').select('*').eq('nope', 1);
+  assert.equal(badCol.error?.code, 'unknown_column');
+});
+
+test('storage: upload, download, list, signed URL, public URL, remove', async () => {
+  const admin = createClient(url, serviceKey);
+  assert.equal((await admin.storage.createBucket('files')).error, null);
+  assert.equal((await admin.storage.createBucket('public-assets', { public: true })).error, null);
+
+  const c = await signedIn('nia@example.com');
+  const files = c.storage.from('files');
+  const up = await files.upload('nia/hello world.txt', 'hello from the client', { contentType: 'text/plain' });
+  assert.equal(up.error, null, JSON.stringify(up.error));
+
+  const dl = await files.download('nia/hello world.txt');
+  assert.equal(await dl.data?.text(), 'hello from the client');
+
+  const dup = await files.upload('nia/hello world.txt', 'again', { contentType: 'text/plain' });
+  assert.equal(dup.error?.status, 409);
+  const over = await files.upload('nia/hello world.txt', 'v2', { contentType: 'text/plain', upsert: true });
+  assert.equal(over.error, null);
+
+  const listed = await files.list('nia/');
+  assert.deepEqual(
+    listed.data?.map((o) => o.name),
+    ['nia/hello world.txt'],
+  );
+
+  const signed = await files.createSignedUrl('nia/hello world.txt', 60);
+  assert.equal(await (await fetch(signed.data!.signedUrl)).text(), 'v2');
+
+  await c.storage
+    .from('public-assets')
+    .upload('logo.png', new Uint8Array([137, 80, 78, 71]), { contentType: 'image/png' });
+  const pub = await fetch(c.storage.from('public-assets').getPublicUrl('logo.png'));
+  assert.equal(pub.status, 200);
+  assert.equal(pub.headers.get('content-type'), 'image/png');
+
+  assert.equal((await files.remove('nia/hello world.txt')).error, null);
+  assert.equal((await files.download('nia/hello world.txt')).error?.status, 404);
+});
+
+test('realtime: receives own changes only, and unsubscribes cleanly', async () => {
+  const c = await signedIn('ola@example.com');
+  const other = await signedIn('pat@example.com');
+  const received: string[] = [];
+  let resolveFirst!: () => void;
+  const first = new Promise<void>((r) => (resolveFirst = r));
+
+  const statuses: string[] = [];
+  c.realtime.onStatusChange((st) => statuses.push(st));
+  const unsubscribe = c.realtime.subscribe<Note>({ table: 'notes', event: 'INSERT' }, (e) => {
+    received.push(e.record!.title);
+    resolveFirst();
+  });
+  await waitFor(() => c.realtime.status === 'open');
+  await new Promise((r) => setTimeout(r, 100)); // let the subscribe message land
+
+  await other.from('notes').insert({ title: 'not yours' });
+  await c.from('notes').insert({ title: 'mine' });
+  await first;
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepEqual(received, ['mine']);
+
+  unsubscribe();
+  assert.equal(c.realtime.status, 'closed');
+  assert.deepEqual(statuses, ['connecting', 'open', 'closed']);
+});
+
+test('network failures surface as errors, not exceptions', async () => {
+  const c = createClient('http://127.0.0.1:1', anonKey);
+  const r = await c.from('notes').select('*');
+  assert.equal(r.error?.code, 'network_error');
+  assert.equal(r.error?.status, 0);
+});
+
+async function waitFor(cond: () => boolean, ms = 5000) {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error('timed out');
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}

@@ -369,12 +369,17 @@ export class Sentinel {
   }
 
   private bump(m: Map<string, Window>, ip: string, windowMs: number): number {
+    return this.hit(m, ip, windowMs).count;
+  }
+
+  /** Count a request in a fixed window; also returns seconds until the window resets. */
+  private hit(m: Map<string, Window>, ip: string, windowMs: number): { count: number; resetSec: number } {
     const now = Date.now();
     let w = m.get(ip);
     if (!w || now - w.start > windowMs) w = { start: now, count: 0 };
     w.count++;
     m.set(ip, w);
-    return w.count;
+    return { count: w.count, resetSec: Math.max(1, Math.ceil((w.start + windowMs - now) / 1000)) };
   }
 
   // ------------------------------------------------------------------ HTTP integration
@@ -390,22 +395,29 @@ export class Sentinel {
         this.blockedHits.set(ip, (this.blockedHits.get(ip) ?? 0) + 1);
         return deny(reply, 403, 'Your address is temporarily blocked by Stopalava Sentinel', 'blocked');
       }
-      const n = this.bump(this.rate, ip, MINUTE);
-      if (n > this.cfg.rateLimitPerMin) {
-        if (n === this.cfg.rateLimitPerMin + 1) {
+      // Standard rate-limit headers (IETF draft-ietf-httpapi-ratelimit-headers) on every response.
+      const { count: n, resetSec } = this.hit(this.rate, ip, MINUTE);
+      const limit = this.cfg.rateLimitPerMin;
+      reply
+        .header('RateLimit-Limit', String(limit))
+        .header('RateLimit-Remaining', String(Math.max(0, limit - n)))
+        .header('RateLimit-Reset', String(resetSec));
+      if (n > limit) {
+        if (n === limit + 1) {
           this.record({ ip, kind: 'rate_limited', severity: 2, method: req.method, path: req.url });
         }
-        if (n > this.cfg.rateLimitPerMin * 3) void this.block(ip, 'request flood');
-        reply.header('Retry-After', '60');
+        if (n > limit * 3) void this.block(ip, 'request flood');
+        reply.header('Retry-After', String(resetSec));
         return deny(reply, 429, 'Too many requests', 'rate_limited');
       }
       if (req.url.startsWith('/auth/')) {
-        const a = this.bump(this.authRate, ip, MINUTE);
-        const authLimit = Math.max(10, Math.floor(this.cfg.rateLimitPerMin / 10));
-        if (a > authLimit) {
-          if (a === authLimit + 1)
+        const a = this.hit(this.authRate, ip, MINUTE);
+        const authLimit = Math.max(10, Math.floor(limit / 10));
+        if (a.count > authLimit) {
+          if (a.count === authLimit + 1) {
             this.record({ ip, kind: 'auth_rate_limited', severity: 3, method: req.method, path: req.url });
-          reply.header('Retry-After', '60');
+          }
+          reply.header('Retry-After', String(a.resetSec));
           return deny(reply, 429, 'Too many authentication requests', 'rate_limited');
         }
       }

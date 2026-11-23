@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-23
+
+### Added
+
+- `@stopalava/client`: an official, dependency-free TypeScript client covering auth (with automatic token refresh and persistence), a chainable query builder, RPC, storage and realtime (with reconnection).
+- OpenAPI 3.1 document at `GET /openapi.json`. A test fails if any route is undocumented.
+- Append-only admin audit log (`stopalava.audit_log`, `GET /sentinel/v1/audit-log`) recording user, bucket, block, rule and feed changes, with actor, IP and request id.
+- Standard `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` headers on every response.
+- Type checking now covers tests, scripts and the client, not only server code.
+
+### Changed
+
+- `Retry-After` reports the real time until the rate-limit window resets, instead of a fixed 60 seconds.
+- Dependabot no longer proposes TypeScript major upgrades until typescript-eslint supports them.
+
+### Fixed
+
+- Upserts on a table's primary key (`Prefer: resolution=merge-duplicates` without `on_conflict`) returned 500, because primary-key columns were loaded as a string instead of an array.
+
 ## [0.2.0] - 2026-11-23
 
 ### Added
@@ -34,6 +53,7 @@ All notable changes to this project are documented here. The format follows
 
 - Auto-generated REST API, auth, realtime, storage and the Sentinel security layer.
 
-[Unreleased]: ../../compare/v0.2.0...HEAD
+[Unreleased]: ../../compare/v0.3.0...HEAD
+[0.3.0]: ../../compare/v0.2.0...v0.3.0
 [0.2.0]: ../../compare/v0.1.0...v0.2.0
 [0.1.0]: ../../releases/tag/v0.1.0

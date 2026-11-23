@@ -5,6 +5,8 @@ All endpoints take credentials in one of two ways:
 - `apikey: <anon or service_role key>`: the project key.
 - `Authorization: Bearer <access_token>`: a signed-in user. This takes precedence over `apikey`.
 
+A machine-readable OpenAPI 3.1 description is served at `GET /openapi.json`. The official client library is [`@stopalava/client`](../packages/client/README.md).
+
 Errors always have this shape:
 
 ```json
@@ -12,6 +14,8 @@ Errors always have this shape:
 ```
 
 Every response carries an `X-Request-Id` header. Send your own `X-Request-Id` (8–128 characters from `A-Za-z0-9._-`) to correlate logs across services.
+
+Every response also carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds until the window resets), so clients can pace themselves. 429 responses include `Retry-After`.
 
 ## Auth (`/auth/v1`)
 
@@ -120,15 +124,16 @@ Connect with `?apikey=<key>` and, for a signed-in user, `&access_token=<jwt>`.
 
 ## Sentinel (`/sentinel/v1`, service key)
 
-| Method & path                                                                  | Description                                                                                                  |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `GET /report?hours=24`                                                         | Threat report: totals, new techniques, categories, top attackers and rules, blocks, recommendations, posture |
-| `GET /audit`                                                                   | Run the posture audit now                                                                                    |
-| `GET /events?ip=&kind=&min_severity=&limit=`                                   | Security event log                                                                                           |
-| `GET /blocks` · `POST /blocks {ip, seconds?, reason?}` · `DELETE /blocks/{ip}` | Manage IP blocks                                                                                             |
-| `GET /rules` · `POST /rules {rule}` · `DELETE /rules/{id}`                     | List rules; manage custom rules                                                                              |
-| `POST /rules/update`                                                           | Check the signed rule feed now                                                                               |
-| `POST /test {path?, query?, body?, headers?, ua?, auth?}`                      | Dry-run the WAF on a sample                                                                                  |
+| Method & path                                                                  | Description                                                                                                                                                |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /report?hours=24`                                                         | Threat report: totals, new techniques, categories, top attackers and rules, blocks, recommendations, posture                                               |
+| `GET /audit`                                                                   | Run the posture audit now                                                                                                                                  |
+| `GET /events?ip=&kind=&min_severity=&limit=`                                   | Security event log                                                                                                                                         |
+| `GET /audit-log?action=&target=&limit=`                                        | Append-only trail of admin actions: user create, update, ban, unban and delete; bucket create and delete; IP block and unblock; rule changes; feed updates |
+| `GET /blocks` · `POST /blocks {ip, seconds?, reason?}` · `DELETE /blocks/{ip}` | Manage IP blocks                                                                                                                                           |
+| `GET /rules` · `POST /rules {rule}` · `DELETE /rules/{id}`                     | List rules; manage custom rules                                                                                                                            |
+| `POST /rules/update`                                                           | Check the signed rule feed now                                                                                                                             |
+| `POST /test {path?, query?, body?, headers?, ua?, auth?}`                      | Dry-run the WAF on a sample                                                                                                                                |
 
 ## Operations
 
@@ -138,3 +143,4 @@ Connect with `?apikey=<key>` and, for a signed-in user, `&access_token=<jwt>`.
 | `GET /health/live`  | none    | Liveness probe                                                 |
 | `GET /health/ready` | none    | Readiness: database and realtime listener. 503 when not ready. |
 | `GET /metrics`      | service | Prometheus metrics                                             |
+| `GET /openapi.json` | none    | OpenAPI 3.1 description of every endpoint                      |

@@ -4,3 +4,4 @@ dist/
 data/
 storage-data/
 *.log
+packages/*/dist/
