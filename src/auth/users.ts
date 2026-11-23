@@ -4,6 +4,8 @@ import { ApiError } from '../rest/query.js';
 export interface UserRow {
   id: string;
   email: string | null;
+  phone: string | null;
+  phone_confirmed_at: Date | null;
   password_hash: string | null;
   role: string;
   user_metadata: Record<string, unknown>;
@@ -51,6 +53,10 @@ export function isBanned(u: UserRow) {
 
 export async function findUserById(db: DbLike, id: string): Promise<UserRow | undefined> {
   return (await db.query(`SELECT * FROM auth.users WHERE id = $1`, [id])).rows[0];
+}
+
+export async function findUserByPhone(db: DbLike, phone: string): Promise<UserRow | undefined> {
+  return (await db.query(`SELECT * FROM auth.users WHERE phone = $1`, [phone])).rows[0];
 }
 
 export async function findUserByEmail(db: DbLike, email: string): Promise<UserRow | undefined> {

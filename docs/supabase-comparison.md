@@ -28,8 +28,10 @@ This page compares Stopalava with Supabase's open-source stack, feature by featu
 | OAuth: GitHub, Google (implicit and PKCE flows)                                                       | ✅                                                              |
 | OAuth: Apple, Azure, Discord, GitLab, Slack and other providers; generic OIDC                         | ❌ adding a provider is a small module in `src/auth/oauth.ts`   |
 | MFA with TOTP authenticator apps; `aal`/`amr` claims for RLS                                          | ✅                                                              |
-| MFA by phone, WebAuthn/passkeys                                                                       | ❌                                                              |
-| Phone/SMS sign-in                                                                                     | ❌                                                              |
+| Passkeys (WebAuthn) as a sign-in method (`aal2`), passwordless sign-up                                | ✅ [docs/phone-and-passkeys.md](phone-and-passkeys.md)          |
+| Phone/SMS sign-in and phone + password (Twilio, Vonage, or your own sender via a signed webhook)      | ✅                                                              |
+| SMS-pumping (toll fraud) protection: number-range detection, country allow-list, spend ceiling        | ➕                                                              |
+| MFA by phone (SMS as a second factor)                                                                 | ❌ (passkeys and TOTP are the stronger options)                 |
 | SAML SSO                                                                                              | ❌                                                              |
 | Custom access token hook                                                                              | ✅ (SQL function)                                               |
 | Other auth hooks (send-email, password-verification)                                                  | ❌                                                              |

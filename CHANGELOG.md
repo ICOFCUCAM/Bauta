@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-23
+
+### Added
+
+- **Phone sign-in**: SMS codes (`signInWithOtp({ phone })`, `verifyOtp({ type: 'sms' })`), phone + password sign-up and sign-in, and phone number changes confirmed by SMS. Senders: Twilio, Vonage, or your own service through a signed webhook. Access tokens carry a `phone` claim.
+- **Passkeys** (WebAuthn): register, list, rename and remove passkeys, and sign in with them (`signInWithPasskey()`), which gives an `aal2` session. Anonymous users who add a passkey become permanent users (passwordless sign-up). Runtimes without `navigator.credentials` can plug in their own passkey module.
+- `GET /auth/v1/settings` lists the enabled sign-in methods (Supabase-compatible).
+- Studio shows phone numbers and passkeys, creates phone users, and lets admins remove lost passkeys.
+
+### Security
+
+- **SMS-pumping (toll fraud) protection**: optional country allow-list; per-number, per-IP and global hourly limits; detection of requests to ranges of consecutive numbers, even when spread over many IPs; Sentinel `sms_pumping` events, threat-report advice and posture checks. Phone numbers in the SMS log are hashed.
+- Passkeys are checked for origin and domain (phishing resistance), require user verification, use single-use challenges, and detect cloned authenticators by their signature counter. Changing passkeys on an account that has a passkey or MFA needs an `aal2` session, and the owner is emailed when a passkey is added.
+
 ## [0.8.0] - 2026-11-23
 
 ### Added
@@ -149,7 +163,8 @@ Closes most of the feature gap with Supabase. See `docs/supabase-comparison.md`.
 
 - Auto-generated REST API, auth, realtime, storage and the Sentinel security layer.
 
-[Unreleased]: ../../compare/v0.8.0...HEAD
+[Unreleased]: ../../compare/v0.9.0...HEAD
+[0.9.0]: ../../compare/v0.8.0...v0.9.0
 [0.8.0]: ../../compare/v0.7.0...v0.8.0
 [0.7.0]: ../../compare/v0.6.0...v0.7.0
 [0.6.0]: ../../compare/v0.5.0...v0.6.0

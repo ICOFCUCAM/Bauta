@@ -61,11 +61,13 @@ export class SessionService {
     const providers = (
       await client.query(`SELECT DISTINCT provider FROM auth.identities WHERE user_id = $1`, [user.id])
     ).rows.map((r) => r.provider as string);
-    if (user.password_hash || user.email) providers.unshift('email');
+    if (user.phone && !providers.includes('phone')) providers.unshift('phone');
+    if (user.email) providers.unshift('email');
     let claims: Record<string, unknown> = {
       sub: user.id,
       role: 'authenticated', // users never receive the service role
       email: user.email,
+      phone: user.phone,
       app_metadata: { ...user.app_metadata, provider: providers[0] ?? 'anonymous', providers },
       user_metadata: user.user_metadata,
       session_id: family,

@@ -3,8 +3,13 @@ import type { AuthConfig } from '../config.js';
 import { ApiError } from '../rest/query.js';
 import { sha256, type DbLike } from './users.js';
 
-export type TokenKind = 'signup' | 'recovery' | 'magiclink' | 'invite' | 'email_change';
+export type TokenKind = 'signup' | 'recovery' | 'magiclink' | 'invite' | 'email_change' | 'sms' | 'phone_change';
+/** Kinds delivered by email (and creatable through admin generate_link). */
 export const TOKEN_KINDS: TokenKind[] = ['signup', 'recovery', 'magiclink', 'invite', 'email_change'];
+export const SMS_KINDS: TokenKind[] = ['sms', 'phone_change'];
+
+/** Where a token is delivered: an email address or a phone number. */
+export type Target = { email: string; phone?: never } | { phone: string; email?: never };
 
 /** Wrong 6-digit codes allowed before the token is burned. */
 const MAX_CODE_ATTEMPTS = 5;
@@ -13,30 +18,34 @@ export interface TokenRow {
   id: string;
   user_id: string;
   kind: TokenKind;
-  email: string;
+  email: string | null;
+  phone: string | null;
   redirect_to: string | null;
 }
 
 /**
- * Single-use email tokens. Each email carries a long link token (clicked) and
- * a 6-digit code (typed). Both are stored hashed, expire, are single-use, and
- * issuing a new one invalidates older ones of the same kind.
+ * Single-use tokens. Each email carries a long link token (clicked) and a
+ * 6-digit code (typed); an SMS carries only the code. Both are stored hashed,
+ * expire, are single-use, and issuing a new one invalidates older ones of the
+ * same kind.
  */
 export class OneTimeTokens {
   constructor(private cfg: AuthConfig) {}
 
-  async create(db: DbLike, userId: string, kind: TokenKind, email: string, redirectTo?: string | null) {
-    if (this.cfg.emailRateLimitSec > 0) {
+  async create(db: DbLike, userId: string, kind: TokenKind, target: Target, redirectTo?: string | null) {
+    const sms = target.phone !== undefined;
+    const interval = sms ? this.cfg.sms.rateLimitSec : this.cfg.emailRateLimitSec;
+    if (interval > 0) {
       const recent = await db.query(
         `SELECT 1 FROM auth.one_time_tokens
           WHERE user_id = $1 AND kind = $2 AND created_at > now() - make_interval(secs => $3) LIMIT 1`,
-        [userId, kind, this.cfg.emailRateLimitSec],
+        [userId, kind, interval],
       );
       if (recent.rowCount) {
         throw new ApiError(
           429,
-          `For security, you can only request this once every ${this.cfg.emailRateLimitSec} seconds`,
-          'over_email_send_rate_limit',
+          `For security, you can only request this once every ${interval} seconds`,
+          sms ? 'over_sms_send_rate_limit' : 'over_email_send_rate_limit',
         );
       }
     }
@@ -47,9 +56,18 @@ export class OneTimeTokens {
     const token = randomBytes(32).toString('base64url');
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     await db.query(
-      `INSERT INTO auth.one_time_tokens (user_id, kind, token_hash, code_hash, email, redirect_to, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))`,
-      [userId, kind, sha256(token), sha256(code), email, redirectTo ?? null, this.cfg.otpTtlSec],
+      `INSERT INTO auth.one_time_tokens (user_id, kind, token_hash, code_hash, email, phone, redirect_to, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8))`,
+      [
+        userId,
+        kind,
+        sha256(token),
+        sha256(code),
+        target.email ?? null,
+        target.phone ?? null,
+        redirectTo ?? null,
+        sms ? this.cfg.sms.otpTtlSec : this.cfg.otpTtlSec,
+      ],
     );
     return { token, code };
   }
@@ -59,20 +77,22 @@ export class OneTimeTokens {
     const r = await db.query(
       `UPDATE auth.one_time_tokens SET used_at = now()
         WHERE token_hash = $1 AND kind = ANY($2) AND used_at IS NULL AND expires_at > now()
-        RETURNING id, user_id, kind, email, redirect_to`,
+          AND NOT kind = ANY('{sms,phone_change}')
+        RETURNING id, user_id, kind, email, phone, redirect_to`,
       [sha256(token), kinds],
     );
     if (!r.rowCount) throw new ApiError(403, 'Email link is invalid or has expired', 'otp_expired');
     return r.rows[0];
   }
 
-  /** Consume a 6-digit code for an email address. Wrong guesses count against the token. */
-  async consumeCode(db: DbLike, email: string, code: string, kinds: TokenKind[]): Promise<TokenRow> {
+  /** Consume a 6-digit code sent to an email address or phone. Wrong guesses count against the token. */
+  async consumeCode(db: DbLike, target: Target, code: string, kinds: TokenKind[]): Promise<TokenRow> {
+    const byPhone = target.phone !== undefined;
     const r = await db.query(
-      `SELECT id, user_id, kind, email, redirect_to, code_hash, attempts FROM auth.one_time_tokens
-        WHERE email = $1 AND kind = ANY($2) AND used_at IS NULL AND expires_at > now()
+      `SELECT id, user_id, kind, email, phone, redirect_to, code_hash, attempts FROM auth.one_time_tokens
+        WHERE ${byPhone ? 'phone' : 'email'} = $1 AND kind = ANY($2) AND used_at IS NULL AND expires_at > now()
         ORDER BY created_at DESC LIMIT 1`,
-      [email, kinds],
+      [byPhone ? target.phone : target.email, kinds],
     );
     const row = r.rows[0];
     const fail = () => new ApiError(403, 'Code is invalid or has expired', 'otp_expired');

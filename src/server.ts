@@ -20,6 +20,8 @@ import type { FunctionScheduler } from './functions/scheduler.js';
 import { ImageService } from './images/service.js';
 import { imageRoutes } from './images/routes.js';
 import { SessionService } from './auth/session.js';
+import { SmsSender } from './auth/sms.js';
+import { passkeyRoutes } from './auth/passkeys.js';
 import { OneTimeTokens } from './auth/otp.js';
 import { Mailer } from './auth/mailer.js';
 import { restRoutes } from './rest/routes.js';
@@ -129,6 +131,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     sessions: new SessionService(db, jwt, cfg),
     tokens: new OneTimeTokens(cfg.auth),
     mailer: new Mailer({ transport: cfg.auth.mailTransport, from: cfg.auth.mailFrom }, app.log),
+    sms: new SmsSender(cfg.auth.sms, app.log, sentinel),
     grants: new Map(),
   };
   const ctx: Ctx = { cfg, db, jwt, schema, sentinel, auditor, metrics, log: app.log, auth };
@@ -239,6 +242,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
 
   authRoutes(app, ctx);
   mfaRoutes(app, ctx);
+  passkeyRoutes(app, ctx);
   oauthRoutes(app, ctx);
   webhookRoutes(app, ctx, cfg.webhooks.allowPrivateNetworks);
   adminRoutes(app, ctx);

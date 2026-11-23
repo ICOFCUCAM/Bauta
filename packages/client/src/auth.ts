@@ -4,10 +4,12 @@ import {
   type AuthEvent,
   type ClientOptions,
   type Factor,
+  type Passkey,
   type Result,
   type Session,
   type User,
 } from './types.js';
+import { browserWebAuthn, type WebAuthnProvider } from './webauthn.js';
 
 type AuthListener = (event: AuthEvent, session: Session | null) => void;
 
@@ -39,6 +41,7 @@ export class AuthClient {
   private memoryVerifier?: string;
   readonly mfa: MfaApi;
   readonly admin: AdminApi;
+  readonly passkeys: PasskeyApi;
 
   constructor(
     private http: Http,
@@ -48,6 +51,7 @@ export class AuthClient {
     this.restored = this.restore();
     this.mfa = new MfaApi(http, this);
     this.admin = new AdminApi(http);
+    this.passkeys = new PasskeyApi(http, options.webauthn ?? browserWebAuthn);
   }
 
   private async restore() {
@@ -86,17 +90,19 @@ export class AuthClient {
    * Create an account. When email confirmation is required, `session` is null
    * until the user clicks the emailed link (or enters the code with verifyOtp).
    */
-  async signUp(params: {
-    email: string;
-    password: string;
-    options?: { data?: Record<string, unknown>; redirectTo?: string };
-    /** @deprecated use options.data */
-    data?: Record<string, unknown>;
-  }): Promise<Result<{ user: User; session: Session | null }>> {
+  async signUp(
+    params: ({ email: string; phone?: never } | { phone: string; email?: never }) & {
+      password: string;
+      options?: { data?: Record<string, unknown>; redirectTo?: string };
+      /** @deprecated use options.data */
+      data?: Record<string, unknown>;
+    },
+  ): Promise<Result<{ user: User; session: Session | null }>> {
     const r = await this.http.request<Session | { user: User; session: null }>('POST', '/auth/v1/signup', {
       anonymous: true,
       body: {
         email: params.email,
+        phone: params.phone,
         password: params.password,
         data: params.options?.data ?? params.data,
         redirect_to: params.options?.redirectTo,
@@ -110,8 +116,31 @@ export class AuthClient {
     return { data: { user: r.data.user, session: null }, error: null };
   }
 
-  async signInWithPassword(params: { email: string; password: string }): Promise<Result<Session>> {
+  async signInWithPassword(
+    params: { email: string; password: string } | { phone: string; password: string },
+  ): Promise<Result<Session>> {
     return this.grant('password', params, 'SIGNED_IN');
+  }
+
+  /**
+   * Sign in with a passkey (Face ID, Touch ID, Windows Hello, a phone or a
+   * security key). No email or password needed: the passkey identifies the
+   * account. Gives an aal2 session.
+   */
+  async signInWithPasskey(): Promise<Result<Session>> {
+    const o = await this.http.request<{ challenge_id: string; options: unknown }>(
+      'POST',
+      '/auth/v1/passkeys/authentication/options',
+      { anonymous: true, body: {} },
+    );
+    if (o.error) return o;
+    let credential;
+    try {
+      credential = await this.passkeys.provider.get(o.data.options);
+    } catch (e) {
+      return passkeyError(e);
+    }
+    return this.grant('passkey', { challenge_id: o.data.challenge_id, credential }, 'SIGNED_IN');
   }
 
   /** Sign in without an account (requires AUTH_ANONYMOUS_ENABLED on the server). */
@@ -125,14 +154,22 @@ export class AuthClient {
   }
 
   /** Email a magic link and a 6-digit code. Never reveals whether the account exists. */
-  async signInWithOtp(params: {
-    email: string;
-    options?: { shouldCreateUser?: boolean; redirectTo?: string; data?: Record<string, unknown> };
-  }): Promise<{ error: StopalavaError | null }> {
+  async signInWithOtp(
+    params: ({ email: string; phone?: never } | { phone: string; email?: never }) & {
+      options?: {
+        shouldCreateUser?: boolean;
+        redirectTo?: string;
+        data?: Record<string, unknown>;
+        channel?: 'sms';
+      };
+    },
+  ): Promise<{ error: StopalavaError | null }> {
     const r = await this.http.request('POST', '/auth/v1/otp', {
       anonymous: true,
       body: {
         email: params.email,
+        phone: params.phone,
+        channel: params.phone ? (params.options?.channel ?? 'sms') : undefined,
         create_user: params.options?.shouldCreateUser ?? true,
         redirect_to: params.options?.redirectTo,
         data: params.options?.data,
@@ -149,7 +186,8 @@ export class AuthClient {
           token: string;
           type: 'email' | 'signup' | 'magiclink' | 'recovery' | 'invite' | 'email_change';
         }
-      | { token_hash: string; type: 'email' | 'signup' | 'magiclink' | 'recovery' | 'invite' | 'email_change' },
+      | { token_hash: string; type: 'email' | 'signup' | 'magiclink' | 'recovery' | 'invite' | 'email_change' }
+      | { phone: string; token: string; type: 'sms' | 'phone_change' },
   ): Promise<Result<Session>> {
     const r = await this.http.request<Session>('POST', '/auth/v1/verify', { anonymous: true, body: params });
     if (r.data) await this.setSession(r.data, params.type === 'recovery' ? 'PASSWORD_RECOVERY' : 'SIGNED_IN');
@@ -164,10 +202,17 @@ export class AuthClient {
     return { error: r.error };
   }
 
-  async resend(params: { type: 'signup' | 'email_change'; email: string; options?: { redirectTo?: string } }) {
+  async resend(
+    params:
+      | { type: 'signup' | 'email_change'; email: string; options?: { redirectTo?: string } }
+      | { type: 'sms' | 'phone_change'; phone: string },
+  ) {
     const r = await this.http.request('POST', '/auth/v1/resend', {
       anonymous: true,
-      body: { type: params.type, email: params.email, redirect_to: params.options?.redirectTo },
+      body:
+        'phone' in params
+          ? { type: params.type, phone: params.phone }
+          : { type: params.type, email: params.email, redirect_to: params.options?.redirectTo },
     });
     return { error: r.error };
   }
@@ -261,9 +306,13 @@ export class AuthClient {
     return this.http.request<User>('GET', '/auth/v1/user');
   }
 
-  /** Update password, metadata or email (an email change is confirmed at the new address). */
+  /**
+   * Update password, metadata, email or phone. An email change is confirmed at
+   * the new address; a phone change with verifyOtp({ type: 'phone_change' }).
+   */
   async updateUser(params: {
     email?: string;
+    phone?: string;
     password?: string;
     data?: Record<string, unknown>;
     options?: { redirectTo?: string };
@@ -271,6 +320,7 @@ export class AuthClient {
     const r = await this.http.request<User>('PUT', '/auth/v1/user', {
       body: {
         email: params.email,
+        phone: params.phone,
         password: params.password,
         data: params.data,
         redirect_to: params.options?.redirectTo,
@@ -389,6 +439,65 @@ export class AuthClient {
 }
 
 /** Multi-factor authentication (TOTP). */
+/** Passkeys of the signed-in user. */
+export class PasskeyApi {
+  constructor(
+    private http: Http,
+    /** @internal */
+    readonly provider: WebAuthnProvider,
+  ) {}
+
+  /**
+   * Create a passkey for the signed-in user (the browser shows its passkey
+   * prompt). Once an account has a passkey or MFA, this needs an aal2 session.
+   */
+  async register(params: { friendlyName?: string } = {}): Promise<Result<Passkey>> {
+    const o = await this.http.request<{ challenge_id: string; options: unknown }>(
+      'POST',
+      '/auth/v1/passkeys/registration/options',
+      { body: {} },
+    );
+    if (o.error) return o;
+    let credential;
+    try {
+      credential = await this.provider.create(o.data.options);
+    } catch (e) {
+      return passkeyError(e);
+    }
+    return this.http.request<Passkey>('POST', '/auth/v1/passkeys/registration/verify', {
+      body: { challenge_id: o.data.challenge_id, credential, friendly_name: params.friendlyName },
+    });
+  }
+
+  list() {
+    return this.http.request<Passkey[]>('GET', '/auth/v1/passkeys');
+  }
+
+  rename(id: string, friendlyName: string) {
+    return this.http.request<Passkey>('PATCH', `/auth/v1/passkeys/${encodeURIComponent(id)}`, {
+      body: { friendly_name: friendlyName },
+    });
+  }
+
+  async remove(id: string) {
+    const r = await this.http.request('DELETE', `/auth/v1/passkeys/${encodeURIComponent(id)}`);
+    return { error: r.error };
+  }
+}
+
+/** The user cancelled the passkey prompt, or the device doesn't support passkeys. */
+function passkeyError(e: unknown): { data: null; error: StopalavaError } {
+  const name = (e as Error)?.name;
+  return fail(
+    (e as Error)?.message ?? String(e),
+    name === 'NotAllowedError' ? 'passkey_cancelled' : 'passkey_unavailable',
+    0,
+  ) as {
+    data: null;
+    error: StopalavaError;
+  };
+}
+
 export class MfaApi {
   constructor(
     private http: Http,

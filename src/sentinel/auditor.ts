@@ -218,7 +218,30 @@ export class Auditor {
       });
     }
 
-    // 12. Sentinel configuration.
+    // 12. Phone sign-in: SMS pumping (toll fraud) exposure.
+    const sms = this.cfg.auth.sms;
+    if (sms.provider === 'log' && this.cfg.env === 'production') {
+      f.push({
+        id: 'sms-log-provider',
+        level: 'high',
+        title: 'SMS codes are written to the server log',
+        detail:
+          'SMS_PROVIDER=log prints sign-in codes in the log instead of texting them: anyone with log access can sign in as any phone user.',
+        fix: 'Set SMS_PROVIDER to twilio, vonage or webhook (or none to turn phone sign-in off).',
+      });
+    }
+    if (['twilio', 'vonage', 'webhook'].includes(sms.provider) && sms.allowedCountries.length === 0) {
+      f.push({
+        id: 'sms-any-country',
+        level: 'low',
+        title: 'SMS codes can be sent to any country',
+        detail:
+          'SMS pumping fraud usually targets expensive international destinations. Stopalava caps and detects it, but an allow-list removes the risk for countries you do not serve.',
+        fix: 'Set AUTH_SMS_ALLOWED_COUNTRIES to the calling codes of your users, e.g. 1,44,49.',
+      });
+    }
+
+    // 13. Sentinel configuration.
     if (!this.cfg.sentinel.enabled) {
       f.push({
         id: 'sentinel-disabled',
@@ -300,6 +323,14 @@ export class Auditor {
     if (kinds.has('token_reuse'))
       recommendations.push(
         '[session] Refresh-token replay detected — a token was likely stolen. Ask affected users to sign out everywhere and review XSS exposure in your frontend.',
+      );
+    if (kinds.has('sms_pumping'))
+      recommendations.push(
+        '[sms_pumping] Someone is triggering SMS codes to many numbers (toll fraud). Set AUTH_SMS_ALLOWED_COUNTRIES, lower AUTH_SMS_MAX_PER_HOUR, and check your SMS provider bill and geo-permissions.',
+      );
+    if (kinds.has('passkey'))
+      recommendations.push(
+        '[passkey] Passkey attacks observed (wrong origin, replay or a cloned key). Check AUTH_PASSKEY_ORIGINS lists only your own sites; a cloned key means that user should remove it and register a new one.',
       );
     if (kinds.has('auth_bypass') || kinds.has('token_guessing'))
       recommendations.push(

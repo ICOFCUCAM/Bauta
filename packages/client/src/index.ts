@@ -27,7 +27,8 @@ import type {
 } from './types.js';
 
 export * from './types.js';
-export { AuthClient, MfaApi, AdminApi } from './auth.js';
+export { AuthClient, MfaApi, AdminApi, PasskeyApi } from './auth.js';
+export { browserWebAuthn, type WebAuthnProvider } from './webauthn.js';
 export { QueryBuilder, type QueryResult } from './query.js';
 export { StorageClient, BucketClient, type StoredObject, type Bucket, type TransformOptions } from './storage.js';
 export { FunctionsClient, type InvokeOptions } from './functions.js';

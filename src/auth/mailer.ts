@@ -85,3 +85,12 @@ export function authEmail(kind: string, to: string, link: string, code: string, 
     `<p style="color:#666">This expires in ${ttlMinutes} minutes. If you didn't request it, you can ignore this email.</p>`;
   return { to, subject: c.subject, text, html };
 }
+
+/** A plain security notice (no link or code), e.g. "a passkey was added to your account". */
+export function noticeEmail(to: string, subject: string, message: string): Mail {
+  const text = `${message}\n\nIf this wasn't you, sign in and remove it, then change your password.`;
+  const html =
+    `<p>${escapeHtml(message)}</p>` +
+    `<p style="color:#666">If this wasn't you, sign in and remove it, then change your password.</p>`;
+  return { to, subject, text, html };
+}

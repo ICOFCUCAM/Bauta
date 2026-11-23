@@ -183,6 +183,15 @@ test('authentication: create, ban and unban a user', async () => {
   await shot('user');
   await page.getByRole('button', { name: 'Unban' }).click();
   await page.waitForSelector('.badge:has-text("active")');
+
+  // A phone-only user.
+  await go('auth');
+  await page.getByRole('button', { name: 'Create user' }).click();
+  await fillDialog({ 'Phone (with country code)': '+1 415 555 0199' }, 'Create');
+  await page.getByRole('link', { name: '+14155550199' }).click();
+  await page.waitForSelector('h1:has-text("+14155550199")');
+  await page.waitForSelector('li:has(.badge:has-text("phone"))');
+  await page.waitForSelector('h2:has-text("Passkeys")');
 });
 
 test('storage: create a bucket, upload into a folder, navigate, delete', async () => {

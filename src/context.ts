@@ -10,6 +10,7 @@ import type { Metrics } from './metrics.js';
 import type { SessionService } from './auth/session.js';
 import type { OneTimeTokens } from './auth/otp.js';
 import type { Mailer } from './auth/mailer.js';
+import type { SmsSender } from './auth/sms.js';
 import type { GrantHandler } from './auth/routes.js';
 
 export interface Ctx {
@@ -25,6 +26,7 @@ export interface Ctx {
     sessions: SessionService;
     tokens: OneTimeTokens;
     mailer: Mailer;
+    sms: SmsSender;
     /** Token grant handlers by grant_type (password, refresh_token, pkce, ...). */
     grants: Map<string, GrantHandler>;
   };

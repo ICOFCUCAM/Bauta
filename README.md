@@ -33,6 +33,8 @@ Unlike other backend platforms, it treats **attack detection as a core feature**
 - **Auth:**
   - email and password, **magic links and one-time codes**, **email confirmation**, **password recovery**, invites
   - **OAuth (GitHub, Google)** with PKCE
+  - **phone sign-in by SMS code** (Twilio, Vonage or your own sender), with **SMS-pumping fraud protection**
+  - **passkeys** (Face ID, Touch ID, Windows Hello, security keys), including passwordless sign-up
   - **TOTP multi-factor authentication** (`aal2` in RLS)
   - **anonymous users**
   - session management and a custom-claims hook
@@ -158,7 +160,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines, including how to add WAF 
 In rough priority order:
 
 - more OAuth providers and generic OIDC
-- passkeys and phone MFA
 - resumable (TUS) uploads and S3 backends
 - aggregate functions in the REST API
 - Python, Dart and Swift clients

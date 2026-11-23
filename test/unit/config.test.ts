@@ -42,3 +42,36 @@ test('allowlist and CORS entries are validated', () => {
   const c = loadConfig({ CORS_ORIGINS: 'https://app.example.com, http://localhost:3000' });
   assert.deepEqual(c.corsOrigins, ['https://app.example.com', 'http://localhost:3000']);
 });
+
+test('phone and passkey settings are validated', () => {
+  assert.throws(() => loadConfig({ SMS_PROVIDER: 'twilio' }), /SMS_TWILIO_ACCOUNT_SID/);
+  assert.throws(
+    () => loadConfig({ SMS_PROVIDER: 'webhook', SMS_WEBHOOK_URL: 'https://x.example', SMS_WEBHOOK_SECRET: 'short' }),
+    /SMS_WEBHOOK_SECRET/,
+  );
+  assert.throws(() => loadConfig({ SMS_PROVIDER: 'log', SMS_TEMPLATE: 'no code here' }), /\{code\}/);
+  assert.throws(() => loadConfig({ AUTH_SMS_ALLOWED_COUNTRIES: '1,UK' }), /calling codes/);
+  assert.deepEqual(loadConfig({ AUTH_SMS_ALLOWED_COUNTRIES: '+1, 44' }).auth.sms.allowedCountries, ['1', '44']);
+
+  const c = loadConfig({ SITE_URL: 'https://app.example.com' });
+  assert.deepEqual(c.auth.passkeys, {
+    rpId: 'app.example.com',
+    rpName: 'app.example.com',
+    origins: ['https://app.example.com'],
+  });
+  // Origins must be on the passkey domain and use https.
+  assert.throws(
+    () => loadConfig({ AUTH_PASSKEY_RP_ID: 'example.com', AUTH_PASSKEY_ORIGINS: 'https://example.net' }),
+    /not on the passkey domain/,
+  );
+  assert.throws(
+    () => loadConfig({ AUTH_PASSKEY_RP_ID: 'example.com', AUTH_PASSKEY_ORIGINS: 'http://app.example.com' }),
+    /must use https/,
+  );
+  assert.doesNotThrow(() =>
+    loadConfig({
+      AUTH_PASSKEY_RP_ID: 'example.com',
+      AUTH_PASSKEY_ORIGINS: 'https://example.com,https://app.example.com',
+    }),
+  );
+});

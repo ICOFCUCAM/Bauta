@@ -375,3 +375,59 @@ export { main };
     assert.fail(`typed client failed to compile:\n${(e as { stdout: Buffer }).stdout.toString()}`);
   }
 });
+
+test('client: phone sign-in with an SMS code, and passkeys through a pluggable provider', async () => {
+  const { createCredential, getAssertion } = await import('./webauthn.js');
+  s.ctx.cfg.auth.sms.provider = 'memory';
+  s.ctx.cfg.auth.sms.rateLimitSec = 0;
+  try {
+    // A stand-in for navigator.credentials (as a React Native passkey module would be).
+    let cred: ReturnType<typeof createCredential>['credential'] | undefined;
+    const origin = 'http://localhost:3000';
+    const db = createClient(url, anonKey, {
+      webauthn: {
+        async create(options) {
+          const c = createCredential(options, { origin });
+          cred = c.credential;
+          return c.response;
+        },
+        async get(options) {
+          return getAssertion(cred!, options, { origin });
+        },
+      },
+    });
+
+    const sent = await db.auth.signInWithOtp({ phone: '+1 415 555 0142' });
+    assert.equal(sent.error, null);
+    const code = /(\d{6})/.exec(s.ctx.auth.sms.outbox.at(-1)!.body)![1];
+    const v = await db.auth.verifyOtp({ phone: '+14155550142', token: code, type: 'sms' });
+    assert.equal(v.error, null);
+    assert.equal(v.data!.user.phone, '+14155550142');
+
+    const reg = await db.auth.passkeys.register({ friendlyName: 'Test key' });
+    assert.equal(reg.error, null, reg.error?.message);
+    assert.equal(reg.data!.friendly_name, 'Test key');
+    assert.equal((await db.auth.passkeys.list()).data!.length, 1);
+
+    await db.auth.signOut();
+    const signedIn = await db.auth.signInWithPasskey();
+    assert.equal(signedIn.error, null, signedIn.error?.message);
+    assert.equal((await db.auth.getSession())?.user.phone, '+14155550142');
+
+    // A cancelled prompt is reported as an error, not thrown.
+    const cancelled = createClient(url, anonKey, {
+      webauthn: {
+        create: async () => {
+          throw Object.assign(new Error('The operation was cancelled'), { name: 'NotAllowedError' });
+        },
+        get: async () => {
+          throw Object.assign(new Error('The operation was cancelled'), { name: 'NotAllowedError' });
+        },
+      },
+    });
+    const r = await cancelled.auth.signInWithPasskey();
+    assert.equal(r.error?.code, 'passkey_cancelled');
+  } finally {
+    s.ctx.cfg.auth.sms.provider = 'none';
+  }
+});

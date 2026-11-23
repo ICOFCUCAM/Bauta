@@ -72,14 +72,23 @@ export function openApiSpec(): Record<string, unknown> {
         }),
       },
       '/auth/v1/token': {
-        post: op('Auth', 'Sign in with a password, or exchange a refresh token', KEY, {
+        post: op('Auth', 'Sign in with a password or passkey, or exchange a refresh token', KEY, {
           parameters: [
-            { ...query('grant_type', 'Grant type', { enum: ['password', 'refresh_token'] }), required: true },
+            {
+              ...query('grant_type', 'Grant type', { enum: ['password', 'refresh_token', 'pkce', 'passkey'] }),
+              required: true,
+            },
           ],
           requestBody: body({
             oneOf: [
               ref('Credentials'),
               { type: 'object', required: ['refresh_token'], properties: { refresh_token: { type: 'string' } } },
+              {
+                type: 'object',
+                required: ['challenge_id', 'credential'],
+                description: 'passkey: the result of navigator.credentials.get() as JSON',
+                properties: { challenge_id: { type: 'string', format: 'uuid' }, credential: { type: 'object' } },
+              },
             ],
           }),
           responses: { 200: ok('Session', ref('Session')), ...errors(400, 401, 403, 429) },
@@ -90,7 +99,15 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('User', ref('User')), ...errors(401) },
         }),
         put: op('Auth', 'Update the signed-in user (a password change revokes other sessions)', USER, {
-          requestBody: body({ type: 'object', properties: { password: { type: 'string' }, data: { type: 'object' } } }),
+          requestBody: body({
+            type: 'object',
+            properties: {
+              email: { type: 'string' },
+              phone: { type: 'string', description: 'Confirmed by an SMS code sent to the new number' },
+              password: { type: 'string' },
+              data: { type: 'object' },
+            },
+          }),
           responses: { 200: ok('User', ref('User')), ...errors(400, 401, 422) },
         }),
       },
@@ -114,10 +131,13 @@ export function openApiSpec(): Record<string, unknown> {
         post: op('Auth admin', 'Create a user', SERVICE, {
           requestBody: body({
             type: 'object',
-            required: ['email', 'password'],
+            description: 'email or phone is required',
             properties: {
               email: { type: 'string', format: 'email' },
+              phone: { type: 'string' },
               password: { type: 'string' },
+              email_confirm: { type: 'boolean', default: true },
+              phone_confirm: { type: 'boolean', default: true },
               user_metadata: { type: 'object' },
               app_metadata: { type: 'object' },
             },
@@ -137,6 +157,9 @@ export function openApiSpec(): Record<string, unknown> {
             properties: {
               user_metadata: { type: 'object' },
               app_metadata: { type: 'object' },
+              email_confirm: { type: 'boolean' },
+              phone: { type: ['string', 'null'] },
+              phone_confirm: { type: 'boolean' },
               ban_duration: { oneOf: [{ type: 'integer', minimum: 0 }, { const: 'none' }] },
             },
           }),
@@ -388,13 +411,16 @@ export function openApiSpec(): Record<string, unknown> {
             responses: { 303: ok('Redirect') },
           },
         ),
-        post: op('Auth', 'Verify a 6-digit code (with email) or a link token_hash; returns a session', KEY, {
+        post: op('Auth', 'Verify a 6-digit code (with email or phone) or a link token_hash; returns a session', KEY, {
           requestBody: body({
             type: 'object',
             required: ['type'],
             properties: {
-              type: { enum: ['email', 'signup', 'magiclink', 'recovery', 'invite', 'email_change'] },
+              type: {
+                enum: ['email', 'signup', 'magiclink', 'recovery', 'invite', 'email_change', 'sms', 'phone_change'],
+              },
               email: { type: 'string' },
+              phone: { type: 'string', description: 'For type sms or phone_change' },
               token: { type: 'string' },
               token_hash: { type: 'string' },
             },
@@ -409,23 +435,35 @@ export function openApiSpec(): Record<string, unknown> {
         }),
       },
       '/auth/v1/otp': {
-        post: op('Auth', 'Email a magic link and 6-digit code; creates the user unless create_user is false', KEY, {
-          requestBody: body({
-            allOf: [
-              ref('EmailRequest'),
-              { type: 'object', properties: { create_user: { type: 'boolean' }, data: { type: 'object' } } },
-            ],
-          }),
-          responses: { 200: ok('Accepted') },
-        }),
+        post: op(
+          'Auth',
+          'Email a magic link and code, or text a code to a phone; creates the user unless create_user is false',
+          KEY,
+          {
+            requestBody: body({
+              type: 'object',
+              properties: {
+                email: { type: 'string', format: 'email' },
+                phone: { type: 'string', description: 'E.164; needs SMS_PROVIDER' },
+                channel: { enum: ['sms'] },
+                create_user: { type: 'boolean' },
+                data: { type: 'object' },
+              },
+            }),
+            responses: { 200: ok('Accepted'), ...errors(422, 429, 502) },
+          },
+        ),
       },
       '/auth/v1/resend': {
-        post: op('Auth', 'Resend a signup or email change confirmation', KEY, {
+        post: op('Auth', 'Resend a signup, email change, SMS or phone change confirmation', KEY, {
           requestBody: body({
-            allOf: [
-              ref('EmailRequest'),
-              { type: 'object', required: ['type'], properties: { type: { enum: ['signup', 'email_change'] } } },
-            ],
+            type: 'object',
+            required: ['type'],
+            properties: {
+              type: { enum: ['signup', 'email_change', 'sms', 'phone_change'] },
+              email: { type: 'string' },
+              phone: { type: 'string' },
+            },
           }),
           responses: { 200: ok('Accepted'), ...errors(429) },
         }),
@@ -509,6 +547,60 @@ export function openApiSpec(): Record<string, unknown> {
       '/auth/v1/admin/users/{id}/factors/{factorId}': {
         delete: op('Auth admin', "Remove a user's MFA factor (lost device)", SERVICE, {
           parameters: [path('id', 'User id'), path('factorId', 'Factor id')],
+          responses: { 204: ok('Removed'), ...errors(404) },
+        }),
+      },
+      '/auth/v1/settings': {
+        get: op('Auth', 'Enabled sign-in methods (email, phone, OAuth providers, passkeys)', KEY, {
+          responses: { 200: ok('Settings') },
+        }),
+      },
+      '/auth/v1/passkeys/registration/options': {
+        post: op('Auth', 'Start adding a passkey: options for navigator.credentials.create()', USER, {
+          description: 'Needs an aal2 session once the account has a passkey or MFA factor.',
+          responses: { 200: ok('{challenge_id, options}'), ...errors(401, 403, 422) },
+        }),
+      },
+      '/auth/v1/passkeys/registration/verify': {
+        post: op('Auth', 'Finish adding a passkey', USER, {
+          requestBody: body({
+            type: 'object',
+            required: ['challenge_id', 'credential'],
+            properties: {
+              challenge_id: { type: 'string', format: 'uuid' },
+              credential: { type: 'object', description: 'navigator.credentials.create() result as JSON' },
+              friendly_name: { type: 'string', maxLength: 100 },
+            },
+          }),
+          responses: { 200: ok('Passkey'), ...errors(400, 401, 403, 422) },
+        }),
+      },
+      '/auth/v1/passkeys/authentication/options': {
+        post: op('Auth', 'Start a passkey sign-in: options for navigator.credentials.get()', KEY, {
+          description: 'Then POST /auth/v1/token?grant_type=passkey with {challenge_id, credential}.',
+          responses: { 200: ok('{challenge_id, options}') },
+        }),
+      },
+      '/auth/v1/passkeys': {
+        get: op('Auth', "List the signed-in user's passkeys", USER, { responses: { 200: ok('Passkeys') } }),
+      },
+      '/auth/v1/passkeys/{id}': {
+        parameters: [path('id', 'Passkey id')],
+        patch: op('Auth', 'Rename a passkey', USER, {
+          requestBody: body({
+            type: 'object',
+            required: ['friendly_name'],
+            properties: { friendly_name: { type: 'string' } },
+          }),
+          responses: { 200: ok('Passkey'), ...errors(400, 404) },
+        }),
+        delete: op('Auth', 'Remove a passkey (aal2 needed on protected accounts)', USER, {
+          responses: { 204: ok('Removed'), ...errors(403, 404) },
+        }),
+      },
+      '/auth/v1/admin/users/{id}/passkeys/{passkeyId}': {
+        delete: op('Auth', "Remove a user's passkey (e.g. a lost device)", SERVICE, {
+          parameters: [path('id', 'User id'), path('passkeyId', 'Passkey id')],
           responses: { 204: ok('Removed'), ...errors(404) },
         }),
       },
@@ -884,9 +976,11 @@ export function openApiSpec(): Record<string, unknown> {
         },
         Credentials: {
           type: 'object',
-          required: ['email', 'password'],
+          required: ['password'],
+          description: 'email or phone, plus password',
           properties: {
             email: { type: 'string', format: 'email' },
+            phone: { type: 'string', description: 'E.164, e.g. +14155550123' },
             password: { type: 'string', minLength: 8, maxLength: 256 },
             data: { type: 'object', description: 'user_metadata (signup only)' },
           },
@@ -895,16 +989,19 @@ export function openApiSpec(): Record<string, unknown> {
           type: 'object',
           properties: {
             id: { type: 'string', format: 'uuid' },
-            email: { type: 'string' },
+            email: { type: ['string', 'null'] },
+            phone: { type: ['string', 'null'] },
             role: { type: 'string' },
             user_metadata: { type: 'object' },
             app_metadata: { type: 'object' },
             email_confirmed_at: { type: ['string', 'null'], format: 'date-time' },
+            phone_confirmed_at: { type: ['string', 'null'], format: 'date-time' },
             is_anonymous: { type: 'boolean' },
             banned_until: { type: ['string', 'null'], format: 'date-time' },
             last_sign_in_at: { type: ['string', 'null'], format: 'date-time' },
             identities: { type: 'array', items: { type: 'object' } },
             factors: { type: 'array', items: { type: 'object' } },
+            passkeys: { type: 'array', items: { type: 'object' } },
             created_at: { type: 'string', format: 'date-time' },
             updated_at: { type: 'string', format: 'date-time' },
           },
@@ -960,6 +1057,7 @@ export function openApiSpec(): Record<string, unknown> {
           [415, 'Unsupported media type'],
           [422, 'Validation failed'],
           [429, 'Rate limited or locked out (see Retry-After)'],
+          [502, 'An upstream service (e.g. the SMS provider) failed'],
         ].map(([code, description]) => [`E${code}`, { description, ...json(ref('Error')) }]),
       ),
     },

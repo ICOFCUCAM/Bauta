@@ -3,12 +3,14 @@ import type pg from 'pg';
 import { audit, claimsFor, requireService, requireUser, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import { authEmail } from './mailer.js';
-import { safeRedirect, TOKEN_KINDS, type TokenKind, type TokenRow } from './otp.js';
+import { safeRedirect, SMS_KINDS, TOKEN_KINDS, type Target, type TokenKind, type TokenRow } from './otp.js';
 import { DUMMY_HASH, hashPassword, passwordProblem, verifyPassword } from './password.js';
 import type { AmrEntry } from './session.js';
+import { maskPhone, normPhone } from './sms.js';
 import {
   findUserByEmail,
   findUserById,
+  findUserByPhone,
   isBanned,
   metadata,
   normEmail,
@@ -30,11 +32,14 @@ const VERIFY_KINDS: Record<string, TokenKind[]> = {
   email_change: ['email_change'],
   // "email" verifies whichever sign-in code was sent last (signup, magic link or invite).
   email: ['signup', 'magiclink', 'invite'],
+  // SMS codes: sign-up confirmation and sign-in ("sms"), and confirming a new number.
+  sms: ['sms'],
+  phone_change: ['phone_change'],
 };
 
 export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   const { db, sentinel, cfg } = ctx;
-  const { sessions, tokens, mailer, grants } = ctx.auth;
+  const { sessions, tokens, mailer, sms, grants } = ctx.auth;
   const reqInfo = (req: FastifyRequest) => ({ method: req.method, path: req.url.split('?')[0] });
 
   async function tx<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
@@ -55,16 +60,24 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   /** Create a one-time token and email it. */
   async function sendTokenEmail(c: DbLike, user: UserRow, kind: TokenKind, to: string, redirectTo?: unknown) {
     const redirect = safeRedirect(cfg.auth, redirectTo);
-    const { token, code } = await tokens.create(c, user.id, kind, to, redirect);
+    const { token, code } = await tokens.create(c, user.id, kind, { email: to }, redirect);
     const link =
       `${cfg.auth.externalUrl}/auth/v1/verify?` +
       new URLSearchParams({ token, type: kind, redirect_to: redirect }).toString();
     await mailer.send(authEmail(kind, to, link, code, Math.round(cfg.auth.otpTtlSec / 60)));
   }
 
-  /** Full user details: identities and MFA factors included. */
+  /** Create a one-time code and text it, after the SMS-pumping checks. */
+  async function sendSmsCode(c: DbLike, user: UserRow, kind: TokenKind, phone: string, req: FastifyRequest) {
+    await sms.check(c, phone, req.ip);
+    const { code } = await tokens.create(c, user.id, kind, { phone });
+    await sms.send({ to: phone, body: sms.message(code), code, kind });
+    await sms.record(c, phone, req.ip, kind);
+  }
+
+  /** Full user details: identities, MFA factors and passkeys included. */
   async function userDetails(c: DbLike, user: UserRow) {
-    const [identities, factors] = await Promise.all([
+    const [identities, factors, passkeys] = await Promise.all([
       c.query(
         `SELECT id, provider, email, identity_data, created_at, last_sign_in_at FROM auth.identities WHERE user_id = $1`,
         [user.id],
@@ -73,9 +86,34 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         `SELECT id, factor_type, friendly_name, status, created_at, updated_at FROM auth.mfa_factors WHERE user_id = $1`,
         [user.id],
       ),
+      c.query(
+        `SELECT id, friendly_name, device_type, backed_up, created_at, last_used_at
+           FROM auth.passkeys WHERE user_id = $1 ORDER BY created_at`,
+        [user.id],
+      ),
     ]);
-    return publicUser(user, { identities: identities.rows, factors: factors.rows });
+    return publicUser(user, { identities: identities.rows, factors: factors.rows, passkeys: passkeys.rows });
   }
+
+  // ------------------------------------------------------------------ settings
+
+  /** Which sign-in methods are on (Supabase-compatible), so apps can show the right buttons. */
+  app.get('/auth/v1/settings', async (req) => {
+    await claimsFor(ctx, req);
+    return {
+      external: {
+        email: true,
+        phone: sms.enabled,
+        anonymous_users: cfg.auth.anonymousEnabled,
+        ...Object.fromEntries(Object.keys(cfg.auth.oauth).map((p) => [p, true])),
+      },
+      passkeys: { enabled: true, rp_id: cfg.auth.passkeys.rpId },
+      mailer_autoconfirm: !cfg.auth.emailConfirm,
+      phone_autoconfirm: !cfg.auth.phoneConfirm,
+      sms_provider: sms.enabled ? cfg.auth.sms.provider : '',
+      mfa: { totp: true },
+    };
+  });
 
   // ------------------------------------------------------------------ sign up
 
@@ -83,8 +121,8 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     await claimsFor(ctx, req); // an API key is required, like every other endpoint
     const body = (req.body ?? {}) as Body;
 
-    // Anonymous sign-in: no email, no password.
-    if (body.email === undefined && body.password === undefined) {
+    // Anonymous sign-in: no email, phone or password.
+    if (body.email === undefined && body.phone === undefined && body.password === undefined) {
       if (!cfg.auth.anonymousEnabled) {
         throw new ApiError(422, 'Anonymous sign-ins are disabled', 'anonymous_provider_disabled');
       }
@@ -96,6 +134,8 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         return sessions.issue(c, rows[0], { method: 'anonymous', req });
       });
     }
+
+    if (body.phone !== undefined) return phoneSignup(req, body);
 
     const email = normEmail(body.email);
     const problem = passwordProblem(body.password, email);
@@ -128,10 +168,43 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     });
   });
 
+  /** Phone + password sign-up. With AUTH_PHONE_CONFIRM, the number is confirmed with an SMS code first. */
+  async function phoneSignup(req: FastifyRequest, body: Body) {
+    sms.requireEnabled();
+    const phone = normPhone(body.phone);
+    const problem = passwordProblem(body.password, phone);
+    if (problem) throw new ApiError(422, problem, 'weak_password');
+    const hash = await hashPassword(body.password as string);
+    const confirm = cfg.auth.phoneConfirm;
+    return tx(async (c) => {
+      let user: UserRow;
+      try {
+        const { rows } = await c.query<UserRow>(
+          `INSERT INTO auth.users (phone, password_hash, user_metadata, phone_confirmed_at, last_sign_in_at)
+           VALUES ($1, $2, $3, CASE WHEN $4 THEN NULL ELSE now() END, CASE WHEN $4 THEN NULL ELSE now() END)
+           RETURNING *`,
+          [phone, hash, metadata(body.data), confirm],
+        );
+        user = rows[0];
+      } catch (e) {
+        if ((e as { code?: string }).code === '23505') {
+          throw new ApiError(422, 'User already registered', 'user_already_exists');
+        }
+        throw e;
+      }
+      if (confirm) {
+        await sendSmsCode(c, user, 'sms', phone, req);
+        return { user: publicUser(user), session: null, confirmation_sent_at: new Date() };
+      }
+      return sessions.issue(c, user, { method: 'password', req });
+    });
+  }
+
   // ------------------------------------------------------------------ tokens
 
   grants.set('password', async (req, body) => {
-    const email = normEmail(body.email);
+    const byPhone = body.phone !== undefined && body.email === undefined;
+    const email = byPhone ? normPhone(body.phone) : normEmail(body.email);
     const wait = sentinel.loginLockedFor(req.ip, email);
     if (wait > 0) {
       throw new ApiError(429, `Too many failed sign-in attempts. Try again in ${wait}s.`, 'too_many_attempts');
@@ -139,14 +212,15 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     if (typeof body.password !== 'string' || body.password.length > 256) {
       throw new ApiError(400, 'Password is required');
     }
-    const user = await findUserByEmail(db, email);
+    const user = byPhone ? await findUserByPhone(db, email) : await findUserByEmail(db, email);
     const ok = await verifyPassword(body.password, user?.password_hash ?? (await DUMMY_HASH));
     if (!user || !ok) {
       sentinel.recordLoginFailure(req.ip, email, reqInfo(req));
       throw new ApiError(400, 'Invalid login credentials', 'invalid_credentials');
     }
     if (isBanned(user)) throw new ApiError(403, 'User is banned', 'user_banned');
-    if (!user.email_confirmed_at) throw new ApiError(400, 'Email not confirmed', 'email_not_confirmed');
+    if (byPhone && !user.phone_confirmed_at) throw new ApiError(400, 'Phone not confirmed', 'phone_not_confirmed');
+    if (!byPhone && !user.email_confirmed_at) throw new ApiError(400, 'Email not confirmed', 'email_not_confirmed');
     sentinel.recordLoginSuccess(email);
     await db.query(`UPDATE auth.users SET last_sign_in_at = now() WHERE id = $1`, [user.id]);
     return sessions.issue(db, user, { method: 'password', req });
@@ -207,8 +281,26 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     let user = await findUserById(c, tok.user_id);
     if (!user) throw new ApiError(404, 'User not found', 'user_not_found');
     if (isBanned(user)) throw new ApiError(403, 'User is banned', 'user_banned');
-    if (tok.kind === 'email_change') {
-      const taken = await findUserByEmail(c, tok.email);
+    if (tok.kind === 'phone_change') {
+      const taken = await findUserByPhone(c, tok.phone!);
+      if (taken && taken.id !== user.id) throw new ApiError(422, 'Phone number already in use', 'phone_exists');
+      user = (
+        await c.query(
+          `UPDATE auth.users SET phone = $2, phone_confirmed_at = now(), is_anonymous = false, updated_at = now()
+            WHERE id = $1 RETURNING *`,
+          [user.id, tok.phone],
+        )
+      ).rows[0] as UserRow;
+    } else if (tok.kind === 'sms') {
+      user = (
+        await c.query(
+          `UPDATE auth.users SET phone_confirmed_at = coalesce(phone_confirmed_at, now()), last_sign_in_at = now(),
+                  updated_at = now() WHERE id = $1 RETURNING *`,
+          [user.id],
+        )
+      ).rows[0] as UserRow;
+    } else if (tok.kind === 'email_change') {
+      const taken = await findUserByEmail(c, tok.email!);
       if (taken && taken.id !== user.id) throw new ApiError(422, 'Email address already in use', 'email_exists');
       user = (
         await c.query(
@@ -226,7 +318,14 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         )
       ).rows[0] as UserRow;
     }
-    const method = tok.kind === 'recovery' ? 'recovery' : tok.kind === 'magiclink' ? 'otp' : 'email/signup';
+    const method =
+      tok.kind === 'recovery'
+        ? 'recovery'
+        : tok.kind === 'magiclink' || tok.kind === 'sms'
+          ? 'otp'
+          : tok.kind === 'phone_change'
+            ? 'phone_change'
+            : 'email/signup';
     return { session: await sessions.issue(c, user, { method, req }), redirect: tok.redirect_to };
   }
 
@@ -236,16 +335,24 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     const body = (req.body ?? {}) as Body;
     const kinds = VERIFY_KINDS[String(body.type)];
     if (!kinds) throw new ApiError(400, `type must be one of ${Object.keys(VERIFY_KINDS).join(', ')}`);
+    const smsType = kinds.some((k) => SMS_KINDS.includes(k));
+    if (smsType !== (body.phone !== undefined)) {
+      throw new ApiError(400, smsType ? 'phone is required for this type' : 'phone codes use type sms or phone_change');
+    }
     return tx(async (c) => {
       let tok: TokenRow;
-      if (typeof body.token_hash === 'string' || (typeof body.token === 'string' && body.email === undefined)) {
+      if (
+        !smsType &&
+        (typeof body.token_hash === 'string' || (typeof body.token === 'string' && body.email === undefined))
+      ) {
         tok = await tokens.consumeLink(c, String(body.token_hash ?? body.token), kinds);
       } else {
-        const email = normEmail(body.email);
+        const target: Target = smsType ? { phone: normPhone(body.phone) } : { email: normEmail(body.email) };
+        const email = target.phone ?? target.email!;
         const wait = sentinel.loginLockedFor(req.ip, email);
         if (wait > 0) throw new ApiError(429, `Too many attempts. Try again in ${wait}s.`, 'too_many_attempts');
         try {
-          tok = await tokens.consumeCode(c, email, String(body.token ?? ''), kinds);
+          tok = await tokens.consumeCode(c, target, String(body.token ?? ''), kinds);
         } catch (e) {
           await c.query('COMMIT'); // persist the attempt counter
           await c.query('BEGIN');
@@ -301,6 +408,28 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/auth/v1/otp', async (req) => {
     await claimsFor(ctx, req);
     const body = (req.body ?? {}) as Body;
+    if (body.phone !== undefined) {
+      sms.requireEnabled();
+      if (body.channel !== undefined && body.channel !== 'sms') throw new ApiError(400, 'channel must be sms');
+      const phone = normPhone(body.phone);
+      await tx(async (c) => {
+        let user = await findUserByPhone(c, phone);
+        if (!user && body.create_user !== false) {
+          user = (
+            await c.query(`INSERT INTO auth.users (phone, user_metadata) VALUES ($1, $2) RETURNING *`, [
+              phone,
+              metadata(body.data),
+            ])
+          ).rows[0] as UserRow;
+        }
+        if (user && !isBanned(user)) await sendSmsCode(c, user, 'sms', phone, req);
+      }).catch((e) => {
+        // When accounts aren't auto-created, the per-number limit would reveal which numbers have one.
+        if (body.create_user === false && e instanceof ApiError && e.code === 'over_sms_send_rate_limit') return;
+        throw e;
+      });
+      return {};
+    }
     const email = normEmail(body.email);
     await tx(async (c) => {
       let user = await findUserByEmail(c, email);
@@ -320,9 +449,29 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/auth/v1/resend', async (req) => {
     await claimsFor(ctx, req);
     const body = (req.body ?? {}) as Body;
-    const email = normEmail(body.email);
     const type = String(body.type);
-    if (type !== 'signup' && type !== 'email_change') throw new ApiError(400, 'type must be signup or email_change');
+    if (type === 'sms' || type === 'phone_change') {
+      sms.requireEnabled();
+      const phone = normPhone(body.phone);
+      await tx(async (c) => {
+        if (type === 'sms') {
+          const user = await findUserByPhone(c, phone);
+          if (user && !user.phone_confirmed_at && !isBanned(user)) await sendSmsCode(c, user, 'sms', phone, req);
+        } else {
+          const pending = await c.query(
+            `SELECT user_id FROM auth.one_time_tokens WHERE phone = $1 AND kind = 'phone_change' ORDER BY created_at DESC LIMIT 1`,
+            [phone],
+          );
+          const user = pending.rows[0] && (await findUserById(c, pending.rows[0].user_id));
+          if (user) await sendSmsCode(c, user, 'phone_change', phone, req);
+        }
+      });
+      return {};
+    }
+    const email = normEmail(body.email);
+    if (type !== 'signup' && type !== 'email_change') {
+      throw new ApiError(400, 'type must be signup, email_change, sms or phone_change');
+    }
     if (type === 'signup') {
       const user = await findUserByEmail(db, email);
       if (user && !user.email_confirmed_at) await sendTokenEmail(db, user, 'signup', email, body.redirect_to);
@@ -359,6 +508,19 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         sets.push(sql.replace('?', `$${vals.length}`));
       };
       let emailChangeSent = false;
+      let phoneChangeSent = false;
+
+      if (body.phone !== undefined) {
+        const phone = normPhone(body.phone);
+        if (phone !== user.phone) {
+          sms.requireEnabled();
+          const taken = await findUserByPhone(cl, phone);
+          if (taken) throw new ApiError(422, 'Phone number already in use', 'phone_exists');
+          // Always confirmed by SMS: a number is only attached to an account once its owner proves it.
+          await sendSmsCode(cl, user, 'phone_change', phone, req);
+          phoneChangeSent = true;
+        }
+      }
 
       if (body.email !== undefined) {
         const email = normEmail(body.email);
@@ -375,8 +537,10 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         }
       }
       if (body.password !== undefined) {
-        const email = (body.email as string | undefined) ?? user.email;
-        if (!email) throw new ApiError(422, 'Set an email before setting a password', 'email_required');
+        const email = (body.email as string | undefined) ?? user.email ?? user.phone;
+        if (!email) {
+          throw new ApiError(422, 'Set an email or phone number before setting a password', 'email_required');
+        }
         const problem = passwordProblem(body.password, email);
         if (problem) throw new ApiError(422, problem, 'weak_password');
         set('password_hash = ?', await hashPassword(body.password as string));
@@ -396,7 +560,11 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
           c.session_id ?? null,
         ]);
       }
-      return { ...(await userDetails(cl, updated)), ...(emailChangeSent && { email_change_sent_at: new Date() }) };
+      return {
+        ...(await userDetails(cl, updated)),
+        ...(emailChangeSent && { email_change_sent_at: new Date() }),
+        ...(phoneChangeSent && { phone_change_sent_at: new Date() }),
+      };
     });
   });
 
@@ -471,24 +639,35 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/auth/v1/admin/users', async (req) => {
     const admin = await requireService(ctx, req);
     const body = (req.body ?? {}) as Body;
-    const email = normEmail(body.email);
+    if (body.email === undefined && body.phone === undefined) throw new ApiError(400, 'email or phone is required');
+    const email = body.email === undefined ? null : normEmail(body.email);
+    const phone = body.phone === undefined ? null : normPhone(body.phone);
     let hash: string | null = null;
     if (body.password !== undefined) {
-      const problem = passwordProblem(body.password, email);
+      const problem = passwordProblem(body.password, (email ?? phone)!);
       if (problem) throw new ApiError(422, problem, 'weak_password');
       hash = await hashPassword(body.password as string);
     }
     const { rows } = await db
       .query<UserRow>(
-        `INSERT INTO auth.users (email, password_hash, user_metadata, app_metadata, email_confirmed_at)
-         VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN now() END) RETURNING *`,
-        [email, hash, metadata(body.user_metadata), metadata(body.app_metadata), body.email_confirm !== false],
+        `INSERT INTO auth.users (email, phone, password_hash, user_metadata, app_metadata, email_confirmed_at, phone_confirmed_at)
+         VALUES ($1, $2, $3, $4, $5, CASE WHEN $1::text IS NOT NULL AND $6 THEN now() END,
+                 CASE WHEN $2::text IS NOT NULL AND $7 THEN now() END) RETURNING *`,
+        [
+          email,
+          phone,
+          hash,
+          metadata(body.user_metadata),
+          metadata(body.app_metadata),
+          body.email_confirm !== false,
+          body.phone_confirm !== false,
+        ],
       )
       .catch((e) => {
         if (e.code === '23505') throw new ApiError(422, 'User already registered', 'user_already_exists');
         throw e;
       });
-    await audit(ctx, req, admin, 'user.create', rows[0].id, { email });
+    await audit(ctx, req, admin, 'user.create', rows[0].id, { email, phone: phone && maskPhone(phone) });
     return publicUser(rows[0]);
   });
 
@@ -531,7 +710,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       }
       if (!user) throw new ApiError(404, 'User not found', 'user_not_found');
       const redirect = safeRedirect(cfg.auth, body.redirect_to);
-      const { token, code } = await tokens.create(c, user.id, type, target, redirect);
+      const { token, code } = await tokens.create(c, user.id, type, { email: target }, redirect);
       const action_link =
         `${cfg.auth.externalUrl}/auth/v1/verify?` + new URLSearchParams({ token, type, redirect_to: redirect });
       return { user: publicUser(user), action_link, email_otp: code, verification_type: type };
@@ -555,6 +734,14 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       sets.push(`user_metadata = $${vals.length}`);
     }
     if (body.email_confirm === true) sets.push('email_confirmed_at = coalesce(email_confirmed_at, now())');
+    if (body.phone !== undefined) {
+      vals.push(body.phone === null ? null : normPhone(body.phone));
+      sets.push(
+        `phone = $${vals.length}`,
+        `phone_confirmed_at = CASE WHEN $${vals.length}::text IS NULL THEN NULL END`,
+      );
+    }
+    if (body.phone_confirm === true) sets.push('phone_confirmed_at = CASE WHEN phone IS NOT NULL THEN now() END');
     if (body.ban_duration !== undefined) {
       const secs = body.ban_duration === 'none' ? null : Number(body.ban_duration);
       if (secs !== null && (!Number.isFinite(secs) || secs < 0)) {
@@ -576,7 +763,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       body.ban_duration === undefined ? 'user.update' : body.ban_duration === 'none' ? 'user.unban' : 'user.ban';
     await audit(ctx, req, admin, action, id, {
       fields: Object.keys(body).filter((k) =>
-        ['app_metadata', 'user_metadata', 'ban_duration', 'email_confirm'].includes(k),
+        ['app_metadata', 'user_metadata', 'ban_duration', 'email_confirm', 'phone', 'phone_confirm'].includes(k),
       ),
       ...(body.ban_duration !== undefined && { ban_duration: body.ban_duration }),
     });

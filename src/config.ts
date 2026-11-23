@@ -98,6 +98,35 @@ export interface AuthConfig {
   /** Optional SQL function (schema.name) that can rewrite access token claims. */
   accessTokenHook?: string;
   oauth: Record<string, OAuthProviderConfig>;
+  sms: SmsConfig;
+  /** Require phone sign-ups (phone + password) to confirm the number with a code. */
+  phoneConfirm: boolean;
+  passkeys: PasskeyConfig;
+}
+
+export interface SmsConfig {
+  /** none (phone sign-in off), twilio, vonage, webhook, log (development) or memory (tests). */
+  provider: 'none' | 'twilio' | 'vonage' | 'webhook' | 'log' | 'memory';
+  twilio: { accountSid?: string; authToken?: string; from?: string; messagingServiceSid?: string; apiUrl: string };
+  vonage: { apiKey?: string; apiSecret?: string; from?: string; apiUrl: string };
+  webhook: { url?: string; secret?: string };
+  /** Message text; {code} is replaced with the code. */
+  template: string;
+  otpTtlSec: number;
+  /** Minimum seconds between codes to the same number. */
+  rateLimitSec: number;
+  /** Country calling codes allowed (e.g. ["1", "44"]). Empty: any country. */
+  allowedCountries: string[];
+  maxPerIpPerHour: number;
+  maxPerHour: number;
+}
+
+export interface PasskeyConfig {
+  /** WebAuthn relying party id: your site's domain (passkeys are bound to it). */
+  rpId: string;
+  rpName: string;
+  /** Origins allowed to use passkeys (your app's origins). */
+  origins: string[];
 }
 
 export class ConfigError extends Error {
@@ -228,6 +257,72 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     };
   }
 
+  const smsProvider = oneOf('SMS_PROVIDER', 'none', ['none', 'twilio', 'vonage', 'webhook', 'log', 'memory'] as const);
+  const sms: SmsConfig = {
+    provider: smsProvider,
+    twilio: {
+      accountSid: opt('SMS_TWILIO_ACCOUNT_SID'),
+      authToken: opt('SMS_TWILIO_AUTH_TOKEN'),
+      from: opt('SMS_TWILIO_FROM'),
+      messagingServiceSid: opt('SMS_TWILIO_MESSAGING_SERVICE_SID'),
+      apiUrl: str('SMS_TWILIO_API_URL', 'https://api.twilio.com'),
+    },
+    vonage: {
+      apiKey: opt('SMS_VONAGE_API_KEY'),
+      apiSecret: opt('SMS_VONAGE_API_SECRET'),
+      from: opt('SMS_VONAGE_FROM'),
+      apiUrl: str('SMS_VONAGE_API_URL', 'https://rest.nexmo.com'),
+    },
+    webhook: { url: opt('SMS_WEBHOOK_URL'), secret: opt('SMS_WEBHOOK_SECRET') },
+    template: str('SMS_TEMPLATE', 'Your code is {code}'),
+    otpTtlSec: int('AUTH_SMS_OTP_TTL', 300, 60, 3600),
+    rateLimitSec: int('AUTH_SMS_RATE_LIMIT', 60, 0, 3600),
+    allowedCountries: list('AUTH_SMS_ALLOWED_COUNTRIES', []).map((c) => c.replace(/^\+/, '')),
+    maxPerIpPerHour: int('AUTH_SMS_MAX_PER_IP_HOUR', 10, 1, 100_000),
+    maxPerHour: int('AUTH_SMS_MAX_PER_HOUR', 200, 1, 10_000_000),
+  };
+  if (smsProvider === 'twilio') {
+    if (!sms.twilio.accountSid || !sms.twilio.authToken || !(sms.twilio.from || sms.twilio.messagingServiceSid)) {
+      problems.push(
+        'SMS_PROVIDER=twilio needs SMS_TWILIO_ACCOUNT_SID, SMS_TWILIO_AUTH_TOKEN and SMS_TWILIO_FROM (or SMS_TWILIO_MESSAGING_SERVICE_SID)',
+      );
+    }
+  } else if (smsProvider === 'vonage') {
+    if (!sms.vonage.apiKey || !sms.vonage.apiSecret || !sms.vonage.from) {
+      problems.push('SMS_PROVIDER=vonage needs SMS_VONAGE_API_KEY, SMS_VONAGE_API_SECRET and SMS_VONAGE_FROM');
+    }
+  } else if (smsProvider === 'webhook') {
+    if (!sms.webhook.url || !/^https?:\/\//.test(sms.webhook.url) || (sms.webhook.secret ?? '').length < 32) {
+      problems.push('SMS_PROVIDER=webhook needs SMS_WEBHOOK_URL (http/https) and SMS_WEBHOOK_SECRET (32+ characters)');
+    }
+  }
+  if (!sms.template.includes('{code}')) problems.push('SMS_TEMPLATE must contain {code}');
+  if (sms.allowedCountries.some((c) => !/^[1-9][0-9]{0,2}$/.test(c))) {
+    problems.push('AUTH_SMS_ALLOWED_COUNTRIES must be country calling codes, e.g. 1,44,49');
+  }
+  const site = new URL(siteUrl);
+  const passkeys: PasskeyConfig = {
+    rpId: str('AUTH_PASSKEY_RP_ID', site.hostname),
+    rpName: str('AUTH_PASSKEY_RP_NAME', site.hostname),
+    origins: list('AUTH_PASSKEY_ORIGINS', [site.origin]).map((o) => o.replace(/\/+$/, '')),
+  };
+  for (const o of passkeys.origins) {
+    let u: URL | undefined;
+    try {
+      u = new URL(o);
+    } catch {
+      problems.push(`AUTH_PASSKEY_ORIGINS: "${o}" is not a URL`);
+      continue;
+    }
+    const h = u.hostname;
+    if (h !== passkeys.rpId && !h.endsWith(`.${passkeys.rpId}`)) {
+      problems.push(`AUTH_PASSKEY_ORIGINS: ${o} is not on the passkey domain ${passkeys.rpId} (AUTH_PASSKEY_RP_ID)`);
+    }
+    if (u.protocol !== 'https:' && h !== 'localhost') {
+      problems.push(`AUTH_PASSKEY_ORIGINS: ${o} must use https (browsers only allow passkeys on https or localhost)`);
+    }
+  }
+
   const cfg: Config = {
     env,
     port,
@@ -256,6 +351,9 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       emailRateLimitSec: int('AUTH_EMAIL_RATE_LIMIT', 60, 0, 3600),
       accessTokenHook,
       oauth,
+      sms,
+      phoneConfirm: bool('AUTH_PHONE_CONFIRM', true),
+      passkeys,
     },
     webhooks: {
       allowPrivateNetworks: bool('WEBHOOK_ALLOW_PRIVATE_NETWORKS', false),

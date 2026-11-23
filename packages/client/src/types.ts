@@ -1,3 +1,5 @@
+import type { WebAuthnProvider } from './webauthn.js';
+
 export interface Factor {
   id: string;
   factor_type: 'totp';
@@ -16,13 +18,25 @@ export interface Identity {
   last_sign_in_at: string | null;
 }
 
+export interface Passkey {
+  id: string;
+  friendly_name: string | null;
+  device_type: 'singleDevice' | 'multiDevice';
+  backed_up: boolean;
+  transports?: string[];
+  created_at: string;
+  last_used_at: string | null;
+}
+
 export interface User {
   id: string;
   email: string | null;
+  phone: string | null;
   role: string;
   user_metadata: Record<string, unknown>;
   app_metadata: Record<string, unknown>;
   email_confirmed_at: string | null;
+  phone_confirmed_at: string | null;
   is_anonymous: boolean;
   banned_until: string | null;
   last_sign_in_at: string | null;
@@ -30,6 +44,7 @@ export interface User {
   updated_at: string;
   identities?: Identity[];
   factors?: Factor[];
+  passkeys?: Passkey[];
 }
 
 export interface Session {
@@ -83,6 +98,8 @@ export interface ClientOptions {
   WebSocket?: typeof WebSocket;
   /** Extra headers sent with every request. */
   headers?: Record<string, string>;
+  /** Passkey implementation for runtimes without navigator.credentials (e.g. a React Native module). */
+  webauthn?: WebAuthnProvider;
 }
 
 // ---------------------------------------------------------------------------- generated-types support
