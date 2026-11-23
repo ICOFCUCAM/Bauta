@@ -53,11 +53,16 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - name: Install PostgreSQL 17 client tools (backups need pg_dump at least as new as the server)
+      - name: Install PostgreSQL tools (17 client for backups; same-version server binaries for recovery drills)
         run: |
           sudo apt-get install -y --no-install-recommends postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y --no-install-recommends postgresql-client-17
+          echo 'create_main_cluster = false' | sudo tee -a /etc/postgresql-common/createcluster.conf
+          sudo apt-get install -y --no-install-recommends postgresql-client-17 postgresql-${{ matrix.postgres }}
+      - name: Allow replication connections (point-in-time recovery)
+        run: |
+          docker exec ${{ job.services.postgres.id }} sh -c 'echo "host replication all all trust" >> "$PGDATA/pg_hba.conf"'
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c 'SELECT pg_reload_conf()'
       - run: npm ci
       - run: npm run coverage
 
@@ -80,11 +85,16 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - name: Install PostgreSQL 17 client tools (backups need pg_dump at least as new as the server)
+      - name: Install PostgreSQL tools (17 client for backups; same-version server binaries for recovery drills)
         run: |
           sudo apt-get install -y --no-install-recommends postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y --no-install-recommends postgresql-client-17
+          echo 'create_main_cluster = false' | sudo tee -a /etc/postgresql-common/createcluster.conf
+          sudo apt-get install -y --no-install-recommends postgresql-client-17 postgresql-16
+      - name: Allow replication connections (point-in-time recovery)
+        run: |
+          docker exec ${{ job.services.postgres.id }} sh -c 'echo "host replication all all trust" >> "$PGDATA/pg_hba.conf"'
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c 'SELECT pg_reload_conf()'
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: mkdir -p e2e-screenshots && STUDIO_SCREENSHOTS=e2e-screenshots npm run test:e2e

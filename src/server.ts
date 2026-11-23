@@ -23,6 +23,7 @@ import { SessionService } from './auth/session.js';
 import { SmsSender } from './auth/sms.js';
 import { BackupService } from './backup/service.js';
 import { backupRoutes } from './backup/routes.js';
+import { PitrService } from './backup/pitr.js';
 import { passkeyRoutes } from './auth/passkeys.js';
 import { OneTimeTokens } from './auth/otp.js';
 import { Mailer } from './auth/mailer.js';
@@ -47,6 +48,7 @@ export interface Server {
   realtime: Realtime;
   scheduler: FunctionScheduler;
   backups: BackupService;
+  pitr: PitrService;
   functions: FunctionRuntime;
   close(): Promise<void>;
 }
@@ -131,7 +133,24 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   await sentinel.start();
   const backups = new BackupService(cfg, db, app.log);
   const auditor = new Auditor(db, cfg, sentinel, warn);
+  const pitr = new PitrService(cfg, db, app.log);
   auditor.backups = backups;
+  auditor.pitr = pitr;
+  metrics.gauge(
+    'stopalava_pitr_last_wal_timestamp_seconds',
+    'When WAL was last received for point-in-time recovery (0: never or off).',
+    () => Math.floor(pitr.stats.lastWalAt / 1000),
+  );
+  metrics.gauge(
+    'stopalava_pitr_streaming',
+    'Whether the WAL stream for point-in-time recovery is connected (1) or not (0).',
+    () => (pitr.stats.slotActive ? 1 : 0),
+  );
+  metrics.gauge(
+    'stopalava_pitr_slot_retained_bytes',
+    'WAL the database server keeps for the point-in-time recovery slot (-1: no slot).',
+    () => pitr.stats.retainedBytes,
+  );
   metrics.gauge(
     'stopalava_backup_last_success_timestamp_seconds',
     'When the last completed backup started (0: none).',
@@ -269,7 +288,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   oauthRoutes(app, ctx);
   webhookRoutes(app, ctx, cfg.webhooks.allowPrivateNetworks);
   adminRoutes(app, ctx);
-  backupRoutes(app, ctx, backups);
+  backupRoutes(app, ctx, backups, pitr);
   const functions = new FunctionRuntime(ctx, {
     ...cfg.functions,
     // Functions reach this API over loopback (the address this server is listening on).
@@ -295,6 +314,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
 
   auditor.start();
   backups.start();
+  pitr.start();
 
   return {
     app,
@@ -306,9 +326,11 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     scheduler,
     functions,
     backups,
+    pitr,
     async close() {
       auditor.stop();
       backups.stop();
+      await pitr.stop();
       webhooks.stop();
       await scheduler.stop();
       await functions.stop();

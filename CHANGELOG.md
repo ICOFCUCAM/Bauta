@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-11-23
+
+### Added
+
+- **Point-in-time recovery** (`PITR_ENABLED`): continuous WAL streaming through a replication slot, an encrypted WAL archive, scheduled base backups, and recovery to any second. Stopalava prepares a complete PostgreSQL data directory that replays to the chosen moment, without touching anything running. See [docs/backups.md](docs/backups.md#point-in-time-recovery).
+- **Restore points**: name a moment ("before the pricing migration") and recover to just before it.
+- **Recovery drills**: recover to a moment between two writes 50 ms apart, start the copy, and prove the first write is there and the second isn't, measuring how long recovery takes.
+- Studio: a point-in-time recovery section on the Backups page. API under `/admin/v1/backups/pitr`. Prometheus metrics, and posture findings for stopped streaming, no base backup, a failed drill and a leftover replication slot.
+- Docker Compose: `PITR_ENABLED`, and new database volumes allow replication connections (`scripts/allow-replication.sh`).
+
 ### Fixed
 
 - In-place restores failed when the backup tools were newer than the database server (for example, the Docker image's PostgreSQL 17 tools with a PostgreSQL 16 server): `pg_restore` 17 sets `transaction_timeout`, which older servers reject. Restores now run the script through `psql` and leave out settings the server doesn't support. New test: backups and in-place restore as the recommended non-superuser owner role.

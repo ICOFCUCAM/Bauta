@@ -870,6 +870,69 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 202: ok('Started'), ...errors(400, 404, 409) },
         }),
       },
+      '/admin/v1/backups/pitr': {
+        get: op(
+          'Backups',
+          'Point-in-time recovery: WAL stream, replication slot, recoverable window, base backups, recoveries and restore points',
+          SERVICE,
+          { responses: { 200: ok('Status') } },
+        ),
+      },
+      '/admin/v1/backups/pitr/base': {
+        post: op('Backups', 'Take a physical base backup now', SERVICE, {
+          responses: { 202: ok('{status, id}'), ...errors(409) },
+        }),
+      },
+      '/admin/v1/backups/pitr/base/{id}': {
+        delete: op('Backups', 'Delete a base backup', SERVICE, {
+          parameters: [path('id', 'Base backup id')],
+          responses: { 204: ok('Deleted'), ...errors(404, 409) },
+        }),
+      },
+      '/admin/v1/backups/pitr/points': {
+        post: op('Backups', 'Create a named restore point (recovery can go back to just before it)', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['name'],
+            properties: { name: { type: 'string', maxLength: 200 } },
+          }),
+          responses: { 201: ok('Restore point'), ...errors(400, 409) },
+        }),
+      },
+      '/admin/v1/backups/pitr/recover': {
+        post: op('Backups', 'Prepare a PostgreSQL data directory recovered to a moment or a restore point', SERVICE, {
+          description:
+            'Nothing running is touched. Start PostgreSQL on the prepared directory to check it, then switch over (see RECOVERY.md in the directory).',
+          requestBody: body({
+            type: 'object',
+            properties: {
+              target_time: { type: 'string', format: 'date-time', description: 'ISO 8601 with a time zone' },
+              point_id: { type: 'integer', description: 'Recover to just before this restore point' },
+              directory: { type: 'string', description: 'Absolute path for the recovered data directory' },
+            },
+          }),
+          responses: { 202: ok('{status, id}'), ...errors(400, 404, 409) },
+        }),
+      },
+      '/admin/v1/backups/pitr/drill': {
+        post: op(
+          'Backups',
+          'Recovery drill: recover to a moment between two marker writes, start it, and check recovery is exact',
+          SERVICE,
+          { responses: { 202: ok('{status, id}'), ...errors(409) } },
+        ),
+      },
+      '/admin/v1/backups/pitr/recoveries/{id}': {
+        get: op('Backups', 'One recovery or drill', SERVICE, {
+          parameters: [path('id', 'Recovery id')],
+          responses: { 200: ok('Recovery'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/backups/pitr/slot': {
+        delete: op('Backups', 'Drop the replication slot left after turning point-in-time recovery off', SERVICE, {
+          responses: { 204: ok('Dropped'), ...errors(404, 409) },
+        }),
+      },
       '/admin/v1/sql': {
         post: op('Admin', 'Run SQL as the database owner (audited; 30s timeout; 1000-row cap per result)', SERVICE, {
           requestBody: body({

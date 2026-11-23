@@ -1,17 +1,19 @@
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
+import type { PitrService } from './pitr.js';
 import { BackupService } from './service.js';
 
 /**
  * Backups API (service key). Long operations run in the background and
  * return 202; poll GET /admin/v1/backups for progress.
  */
-export function backupRoutes(app: FastifyInstance, ctx: Ctx, backups: BackupService) {
+export function backupRoutes(app: FastifyInstance, ctx: Ctx, backups: BackupService, pitr: PitrService) {
   const cfg = ctx.cfg.backups;
   const background = (what: string, p: Promise<unknown>) =>
     void p.catch((e) => {
-      if ((e as ApiError).code !== 'backup_busy') ctx.log.error({ err: e }, `${what} failed`);
+      if ((e as ApiError).code !== 'backup_busy' && (e as ApiError).code !== 'pitr_busy')
+        ctx.log.error({ err: e }, `${what} failed`);
     });
 
   app.get('/admin/v1/backups', async (req) => {
@@ -96,6 +98,122 @@ export function backupRoutes(app: FastifyInstance, ctx: Ctx, backups: BackupServ
     const { id } = req.params as { id: string };
     await backups.remove(id);
     await audit(ctx, req, admin, 'backup.delete', id);
+    return reply.code(204).send();
+  });
+
+  // ---------------------------------------------------------------- point-in-time recovery
+
+  const pitrCfg = cfg.pitr;
+  const newId = () => BackupService.newId();
+  const requirePitr = () => {
+    if (!pitrCfg.enabled)
+      throw new ApiError(409, 'Point-in-time recovery is off: set PITR_ENABLED=true', 'pitr_disabled');
+  };
+  const notBusy = () => {
+    if (pitr.current) throw new ApiError(409, 'Another point-in-time recovery operation is running', 'pitr_busy');
+  };
+
+  app.get('/admin/v1/backups/pitr', async (req) => {
+    await requireService(ctx, req);
+    await pitr.refreshStats();
+    const next = await pitr.nextBaseAt();
+    return {
+      settings: {
+        enabled: pitrCfg.enabled,
+        slot: pitrCfg.slot,
+        base_schedule: pitrCfg.baseSchedule,
+        next_base_at: next?.toISOString() ?? null,
+        retention_days: pitrCfg.retentionDays,
+        encrypted: Boolean(cfg.encryptionKey),
+        separate_replication_role: pitrCfg.replicationUrl !== ctx.cfg.databaseUrl,
+      },
+      stream: await pitr.streamState(),
+      slot: await pitr.slot(),
+      window: await pitr.window(),
+      current: pitr.current,
+      bases: await pitr.bases(),
+      recoveries: (await pitr.recoveries()).slice(0, 20),
+      points: pitrCfg.enabled ? await pitr.points(50) : [],
+    };
+  });
+
+  app.post('/admin/v1/backups/pitr/base', async (req, reply) => {
+    const admin = await requireService(ctx, req);
+    requirePitr();
+    notBusy();
+    await pitr.requireStreaming();
+    const id = newId();
+    await audit(ctx, req, admin, 'pitr.base.create', id);
+    background('base backup', pitr.createBase('manual', id));
+    return reply.code(202).send({ status: 'started', id });
+  });
+
+  app.delete('/admin/v1/backups/pitr/base/:id', async (req, reply) => {
+    const admin = await requireService(ctx, req);
+    const { id } = req.params as { id: string };
+    await pitr.removeBase(id);
+    await audit(ctx, req, admin, 'pitr.base.delete', id);
+    return reply.code(204).send();
+  });
+
+  app.post('/admin/v1/backups/pitr/points', async (req, reply) => {
+    const admin = await requireService(ctx, req);
+    requirePitr();
+    const name = String((req.body as { name?: unknown } | undefined)?.name ?? '');
+    const point = await pitr.createPoint(name, admin.sub ?? 'service_role');
+    await audit(ctx, req, admin, 'pitr.point.create', String(point.id), { name: point.name });
+    return reply.code(201).send(point);
+  });
+
+  app.post('/admin/v1/backups/pitr/recover', async (req, reply) => {
+    const admin = await requireService(ctx, req);
+    requirePitr();
+    const b = (req.body ?? {}) as { target_time?: unknown; point_id?: unknown; directory?: unknown };
+    let target: Date | undefined;
+    let pointId: number | undefined;
+    if (b.point_id !== undefined) {
+      pointId = Number(b.point_id);
+      if (!Number.isInteger(pointId)) throw new ApiError(400, 'point_id must be an integer');
+    } else {
+      // Require an explicit time zone: a recovery an hour off is a silent disaster.
+      if (typeof b.target_time !== 'string' || !/(Z|[+-]\d{2}:?\d{2})$/.test(b.target_time))
+        throw new ApiError(400, 'target_time must be an ISO 8601 time with a time zone, e.g. 2026-11-23T14:05:00Z');
+      target = new Date(b.target_time);
+      if (Number.isNaN(target.getTime())) throw new ApiError(400, 'target_time is not a valid time');
+    }
+    if (b.directory !== undefined && (typeof b.directory !== 'string' || !b.directory.startsWith('/')))
+      throw new ApiError(400, 'directory must be an absolute path');
+    notBusy();
+    // The target, window and folder are checked before answering; the work itself runs in the background.
+    const { id, done } = await pitr.startPrepare({ target, pointId, directory: b.directory as string | undefined });
+    await audit(ctx, req, admin, 'pitr.recover', id, {
+      target_time: target?.toISOString() ?? null,
+      point_id: pointId ?? null,
+      directory: b.directory ?? null,
+    });
+    background('recovery', done);
+    return reply.code(202).send({ status: 'started', id });
+  });
+
+  app.post('/admin/v1/backups/pitr/drill', async (req, reply) => {
+    const admin = await requireService(ctx, req);
+    requirePitr();
+    notBusy();
+    const { id, done } = await pitr.startDrill();
+    await audit(ctx, req, admin, 'pitr.drill', id);
+    background('recovery drill', done);
+    return reply.code(202).send({ status: 'started', id });
+  });
+
+  app.get('/admin/v1/backups/pitr/recoveries/:id', async (req) => {
+    await requireService(ctx, req);
+    return pitr.recovery((req.params as { id: string }).id);
+  });
+
+  app.delete('/admin/v1/backups/pitr/slot', async (req, reply) => {
+    const admin = await requireService(ctx, req);
+    await pitr.dropSlot();
+    await audit(ctx, req, admin, 'pitr.slot.drop', pitrCfg.slot);
     return reply.code(204).send();
   });
 }

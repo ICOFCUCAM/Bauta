@@ -5,6 +5,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes:
       - db-data:/var/lib/postgresql/data
+      # Allows WAL streaming for point-in-time recovery (only applied when the volume is created).
+      - ./scripts/allow-replication.sh:/docker-entrypoint-initdb.d/allow-replication.sh:ro
     healthcheck:
       test: ['CMD', 'pg_isready', '-U', 'postgres']
       interval: 5s
@@ -26,6 +28,8 @@ services:
       # Daily backups, each test-restored. Keep the key safe: without it the backups can't be restored.
       BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-@daily}
       BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
+      # Point-in-time recovery: streams the WAL so you can recover to any second (docs/backups.md).
+      PITR_ENABLED: ${PITR_ENABLED:-false}
     ports:
       - '8000:8000'
     volumes:

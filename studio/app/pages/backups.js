@@ -2,6 +2,7 @@
 import { api } from '../api.js';
 import { bytes, confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, stat, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
+import { pitrSection } from './pitr.js';
 
 /** Backups whose details are open: kept across the automatic refreshes while a job runs. */
 const openIds = new Set();
@@ -109,6 +110,9 @@ export async function backupsPage() {
     }
   };
 
+  const pitr = await pitrSection().catch((e) =>
+    h('div', { class: 'callout bad' }, `Point-in-time recovery: ${e.message}`),
+  );
   const latest = backups.find((/** @type {any} */ b) => b.state === 'completed');
   const verified = backups.find((/** @type {any} */ b) => b.verification);
 
@@ -278,5 +282,6 @@ export async function backupsPage() {
             ),
           ),
         ),
+    pitr,
   );
 }

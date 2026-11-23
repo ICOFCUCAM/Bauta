@@ -398,6 +398,7 @@ Source: `src/sentinel/index.ts` (runtime), `rules.ts` (rule engine), `auditor.ts
 - SMS codes written to the log; SMS allowed to any country
 - Microsoft multi-tenant sign-in without `xms_edov` linking protection
 - backups turned off, no successful backup in two days, latest restore test failed, unencrypted backups in production
+- point-in-time recovery: WAL streaming stopped, no base backup, failed drill, leftover replication slot, PITR off in production
 - Sentinel disabled; no rule feed configured; rule feed failing
 
 ### Threat report
@@ -527,7 +528,15 @@ Full guide: [backups.md](backups.md). Code: `src/backup/`.
   - Studio: a **Backups** page and "Last backup" on the overview.
   - Prometheus: `stopalava_backup_last_success_timestamp_seconds`, `stopalava_backup_last_verify_success` and `stopalava_backup_size_bytes`.
   - Posture findings when backups are off, stale, failing their restore test, or unencrypted in production.
-- **Not yet built in:** point-in-time recovery (needs WAL archiving; the guide covers managed providers, pgBackRest and WAL-G) and off-site destinations such as S3.
+- **Point-in-time recovery** (`PITR_ENABLED`; `src/backup/pitr.ts`):
+  - WAL streamed continuously by `pg_receivewal` through a replication slot, flushed on every write. One server streams; another takes over if it stops.
+  - Completed segments are compressed and encrypted into a WAL archive.
+  - Physical base backups on `PITR_BASE_SCHEDULE` (weekly by default); the first is taken as soon as WAL streams.
+  - Recovery to any moment, or to just before a named **restore point**. It prepares a complete PostgreSQL data directory (base backup with checksum verified, WAL without gaps, the target configured, a `RECOVERY.md`) without touching anything running.
+  - **Recovery drills** start PostgreSQL on a recovered copy and prove the recovery is exact to the moment between two writes 50 ms apart, measuring the time it takes.
+  - Retention by `PITR_RETENTION_DAYS`.
+  - Studio section, API under `/admin/v1/backups/pitr`, Prometheus metrics, and posture checks (streaming stopped, no base backup, failed drill, leftover slot).
+- **Not yet built in:** off-site destinations such as S3 (build order #7).
 
 ### CI and releases
 

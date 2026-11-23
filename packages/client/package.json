@@ -1,6 +1,6 @@
 {
   "name": "@stopalava/client",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Official JavaScript/TypeScript client for Stopalava.",
   "license": "Apache-2.0",
   "type": "module",

@@ -59,16 +59,24 @@ In-place restore requires typing the backup id to confirm, is audited, and only 
 
 This stage: a local directory (`BACKUP_DIR`), which should be a different disk or a mounted network volume. S3-compatible destinations (S3, R2, B2, MinIO) come with the storage backend work (build order #7) and reuse the same manifest format.
 
-## Point-in-time recovery
+## Point-in-time recovery (stage 2, v0.12.0)
 
-PITR needs continuous WAL archiving, which is configured on the PostgreSQL server itself (managed services such as RDS and Cloud SQL provide it). Stage 2 adds a Stopalava-managed option: `pg_basebackup` plus `pg_receivewal` streaming into the backup directory, and tooling that prepares a recovery data directory for a chosen timestamp. Until then, the docs explain how to enable PITR on common setups, and the register keeps OPS-04 and DB-33 open.
+PITR needs continuous WAL. Stopalava manages it for self-hosted PostgreSQL; managed services (RDS, Cloud SQL…) provide their own.
+
+- **Streaming.** A leader elected by advisory lock (per database) runs `pg_receivewal --synchronous --no-loop` through a replication slot (`PITR_SLOT`), supervised with exponential backoff. The slot guarantees no gap while the receiver restarts; the posture audit warns when it stops or is left behind, because it makes the server keep WAL.
+- **Archive.** Completed segments are gzip-compressed and AES-256-GCM-encrypted into `pitr/wal` (key derived once per archive with a stored salt). The newest completed segment stays in the stream folder because `pg_receivewal` resumes from the files it finds.
+- **Base backups.** `pg_basebackup --format=tar --gzip --wal-method=none` to stdout, encrypted and checksummed like regular backups. `start_lsn` and `end_lsn` bracket it conservatively (`pg_current_wal_lsn()` before and after), and `consistent_at` is the server clock after it finishes: recovery targets must be later.
+- **Recovery.** A marker row is written and the slot's `restart_lsn` must pass it, so the WAL reaches beyond the target. The newest base backup before the target is extracted (checksum verified). Every segment from its start is copied, from the archive and the live stream folder (the `.partial` segment too, so the last seconds are recoverable), and the copy fails on any gap. `recovery.signal` is written, with `restore_command` pointing at a folder inside the data directory (portable), `recovery_target_time` in PostgreSQL's own format with microseconds, and `recovery_target_action = 'promote'`.
+- **Restore points** are rows in `stopalava.recovery_points` committed in their own transaction: recovering to `created_at` (to the microsecond) gives the state just before the row.
+- **Drills** write marker A, read the server clock, wait 50 ms, write marker B, recover to the clock reading, start the copy with same-version server binaries (private socket, `hot_standby=off`, small `shared_buffers`), and require A present and B absent. A drill that can't start a server (no binaries, or running as root) reports **skipped**, never passed.
+- **Retention.** Keep every base backup inside `PITR_RETENTION_DAYS` plus the newest one before it, and only the WAL from the oldest kept base backup's start.
 
 ## Visibility
 
 - Admin API: `/admin/v1/backups` (list, create, show, verify, restore, delete), all audited.
 - Studio: a Backups page (status, schedule, size, verification and restore time, actions) and a "Last backup" item on the overview.
 - Sentinel posture audit: backups disabled, no backup within twice the schedule interval, last verification failed, unencrypted in production, backups on the same disk as the database.
-- Prometheus: `stopalava_backup_last_success_timestamp`, `stopalava_backup_last_verify_success` and `stopalava_backup_size_bytes`.
+- Prometheus: `stopalava_backup_last_success_timestamp_seconds`, `stopalava_backup_last_verify_success`, `stopalava_backup_size_bytes`, `stopalava_pitr_streaming`, `stopalava_pitr_last_wal_timestamp_seconds` and `stopalava_pitr_slot_retained_bytes`.
 
 ## Tools
 

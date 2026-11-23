@@ -334,6 +334,17 @@ textarea {
 .page-header p {
   margin: 4px 0 0;
 }
+.page-subheader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 28px;
+}
+.page-subheader h2 {
+  margin: 0;
+}
 .actions,
 .toolbar {
   display: flex;

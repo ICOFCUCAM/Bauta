@@ -96,12 +96,86 @@ All of these need the service key, and every action is written to the audit log.
 
 ## Point-in-time recovery
 
-Daily backups let you go back to the moment of a backup. To recover to any second (for example, just before a mistaken `DELETE`), PostgreSQL needs continuous WAL archiving, which is set up on the database server:
+Daily backups take you back to the moment of a backup. Point-in-time recovery (PITR) takes you back to **any second**, for example just before a mistaken `DELETE` or a bad migration, losing nothing that happened before it.
 
-- **Managed PostgreSQL** (AWS RDS, Google Cloud SQL, Azure, Neon and others) offers it as a setting. Turn it on there.
-- **Self-managed PostgreSQL:** use a dedicated tool such as [pgBackRest](https://pgbackrest.org) or [WAL-G](https://github.com/wal-g/wal-g) alongside Stopalava's backups.
+### How it works
 
-Built-in, Stopalava-managed point-in-time recovery is the next stage of this work (see the [roadmap register](roadmap/REGISTER.md), items OPS-04 and DB-33).
+1. **WAL streaming.** One Stopalava server (elected through an advisory lock; another takes over if it stops) runs `pg_receivewal`. Every change PostgreSQL writes arrives in `BACKUP_DIR/pitr/stream` as it happens, flushed on each write. A replication slot makes the database server keep WAL until it has been received, so nothing is lost while a receiver restarts.
+2. **WAL archive.** Completed WAL segments are compressed into `BACKUP_DIR/pitr/wal`, and encrypted with `BACKUP_ENCRYPTION_KEY` when it is set.
+3. **Base backups.** `pg_basebackup` copies the whole PostgreSQL server (every database on it) on `PITR_BASE_SCHEDULE`, weekly by default. The first one is taken as soon as WAL streams. Recovery starts from a base backup and replays WAL from there.
+4. **Recovery.** Stopalava prepares a complete PostgreSQL data directory: it extracts the newest base backup taken before your target, copies every WAL segment needed (checking there are no gaps), and configures it to replay to the target time, stop, and open. **Nothing running is touched:** you start PostgreSQL on that directory, check the data, then switch over.
+5. **Drills.** A recovery drill writes two marker rows 50 ms apart, recovers to the moment between them into a temporary directory, starts PostgreSQL on it, and checks that the first marker is there and the second is not. That proves recovery is exact, and measures how long it takes.
+
+### Turn it on
+
+```bash
+PITR_ENABLED=true
+BACKUP_ENCRYPTION_KEY=<a long random passphrase>     # strongly recommended
+```
+
+The database server needs three things:
+
+| Requirement                                                    | How                                                                                                                                                                                                           |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A role with `REPLICATION`                                      | `ALTER ROLE stopalava REPLICATION;` or a separate role in `PITR_REPLICATION_URL`                                                                                                                              |
+| `pg_hba.conf` allows replication connections                   | a line such as `host replication stopalava 10.0.0.0/8 scram-sha-256`, then `SELECT pg_reload_conf();`. The Docker Compose file adds one when the database volume is created (`scripts/allow-replication.sh`). |
+| `wal_level = replica` (or `logical`) and `max_wal_senders` ≥ 2 | These are PostgreSQL's defaults                                                                                                                                                                               |
+
+| Setting                | Default          | Meaning                                                                      |
+| ---------------------- | ---------------- | ---------------------------------------------------------------------------- |
+| `PITR_ENABLED`         | `false`          | Stream WAL and take base backups                                             |
+| `PITR_REPLICATION_URL` | `DATABASE_URL`   | Connection for `pg_receivewal` and `pg_basebackup`                           |
+| `PITR_SLOT`            | `stopalava_pitr` | Replication slot name (one per Stopalava project on the same server)         |
+| `PITR_BASE_SCHEDULE`   | `@weekly`        | Cron (UTC) for base backups. More often means faster recovery and more disk. |
+| `PITR_RETENTION_DAYS`  | `7`              | How far back recovery must be possible                                       |
+
+Point-in-time recovery uses `BACKUP_DIR`, `BACKUP_ENCRYPTION_KEY` and `PG_BIN_DIR` from the backup settings. **Disk:** plan for two or three base backups (each roughly the size of the whole PostgreSQL server, compressed) plus all WAL written in `PITR_RETENTION_DAYS`.
+
+> **Managed PostgreSQL** (AWS RDS, Cloud SQL, Azure, Neon and others) usually doesn't allow outside replication connections, but has point-in-time recovery built in: turn it on there instead.
+
+### Recover
+
+1. In **Studio → Backups → Point-in-time recovery**, click **Recover to a moment…** and pick the time (in your browser's time zone), or click **Recover to just before** next to a restore point.
+
+   With the API:
+
+   ```bash
+   curl -X POST $URL/admin/v1/backups/pitr/recover -H "apikey: $SERVICE_ROLE_KEY" \
+     -H 'content-type: application/json' -d '{"target_time": "2026-11-23T14:05:00Z"}'
+   ```
+
+   The time must include a time zone, so a recovery can't land an hour off.
+
+2. Stopalava prepares the directory (by default `BACKUP_DIR/pitr/recovered/<id>`), with a `RECOVERY.md` that explains the next steps.
+3. Start PostgreSQL of the **same major version** on it, on a spare port, as the user that owns the folder. It replays to the target, logs `recovery stopping before commit…`, and opens.
+4. Check the data. Then stop Stopalava and the old database, and either run PostgreSQL on the recovered directory instead (for Docker, copy it into the database volume, owned by `postgres`, mode `0700`) or point `DATABASE_URL` at it. Start Stopalava and take a new base backup: a recovered server starts a new timeline.
+
+**Restore points** mark moments by name ("before the pricing migration"). Create one in Studio, or with `POST /admin/v1/backups/pitr/points {"name": "…"}`, just before a risky change. Recovering to a point gives the database exactly as it was just before the point was written.
+
+Stored files are not part of point-in-time recovery: keep the current `STORAGE_DIR`, or restore the files from the regular backup closest to the target.
+
+### Drills
+
+Run **Run recovery drill** regularly, or `POST /admin/v1/backups/pitr/drill`. The drill starts PostgreSQL itself, so it needs PostgreSQL server binaries of the same major version on the Stopalava host (`postgres` and `pg_ctl`, in `PG_BIN_DIR`, `/usr/lib/postgresql/<version>/bin` or on `PATH`), and must not run as root. Without them, the drill still prepares and checks the recovery, and reports **skipped** with the reason. The Docker image includes only the client tools; run drills from a host with the server binaries, or extend the image.
+
+### Monitoring PITR
+
+- Studio shows whether WAL is streaming, the recoverable window, the last WAL received and how much WAL the database server is keeping for the slot.
+- The posture audit flags WAL streaming stopped for 5 minutes, no base backup, a failed drill, and a leftover slot after PITR is turned off (it makes the database server keep WAL until its disk fills up; drop it from Studio or with `DELETE /admin/v1/backups/pitr/slot`).
+- Prometheus: `stopalava_pitr_streaming`, `stopalava_pitr_last_wal_timestamp_seconds` and `stopalava_pitr_slot_retained_bytes`. Alert on `stopalava_pitr_streaming == 0` for 5 minutes.
+
+### API
+
+| Method & path                                | Description                                                                          |
+| -------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `GET /admin/v1/backups/pitr`                 | Settings, stream, slot, recoverable window, base backups, recoveries, restore points |
+| `POST /admin/v1/backups/pitr/base`           | Take a base backup now → `202 {id}`                                                  |
+| `DELETE /admin/v1/backups/pitr/base/{id}`    | Delete a base backup                                                                 |
+| `POST /admin/v1/backups/pitr/points`         | Create a restore point `{name}`                                                      |
+| `POST /admin/v1/backups/pitr/recover`        | `{target_time}` or `{point_id}`, optional `directory` (absolute) → `202 {id}`        |
+| `POST /admin/v1/backups/pitr/drill`          | Run a recovery drill → `202 {id}`                                                    |
+| `GET /admin/v1/backups/pitr/recoveries/{id}` | One recovery or drill                                                                |
+| `DELETE /admin/v1/backups/pitr/slot`         | Drop the replication slot (only while PITR is off)                                   |
 
 ## Off-site copies
 

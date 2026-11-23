@@ -149,6 +149,20 @@ export interface BackupConfig {
   encryptionKey?: string;
   /** Directory with pg_dump and pg_restore (default: found on PATH). */
   pgBinDir?: string;
+  pitr: PitrConfig;
+}
+
+/** Point-in-time recovery: continuous WAL streaming plus physical base backups. */
+export interface PitrConfig {
+  enabled: boolean;
+  /** Connection for pg_receivewal and pg_basebackup; the role needs REPLICATION. Defaults to DATABASE_URL. */
+  replicationUrl: string;
+  /** Replication slot on the database server (keeps WAL until it has been received). */
+  slot: string;
+  /** Cron (UTC) for physical base backups. */
+  baseSchedule: string;
+  /** How far back recovery must be possible. */
+  retentionDays: number;
 }
 
 export interface SmsConfig {
@@ -422,7 +436,22 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     verify: bool('BACKUP_VERIFY', true),
     encryptionKey: opt('BACKUP_ENCRYPTION_KEY'),
     pgBinDir: opt('PG_BIN_DIR'),
+    pitr: {
+      enabled: bool('PITR_ENABLED', false),
+      replicationUrl: opt('PITR_REPLICATION_URL') ?? databaseUrl,
+      slot: str('PITR_SLOT', 'stopalava_pitr'),
+      baseSchedule: str('PITR_BASE_SCHEDULE', '@weekly').trim(),
+      retentionDays: int('PITR_RETENTION_DAYS', 7, 1, 3650),
+    },
   };
+  if (!/^[a-z0-9_]{1,63}$/.test(backups.pitr.slot)) {
+    problems.push('PITR_SLOT must be 1-63 lowercase letters, digits or _');
+  }
+  try {
+    parseCron(backups.pitr.baseSchedule);
+  } catch (e) {
+    problems.push(`PITR_BASE_SCHEDULE: ${(e as Error).message}`);
+  }
   if (backups.schedule) {
     try {
       parseCron(backups.schedule);

@@ -1,3 +1,4 @@
+import type { PitrService } from '../backup/pitr.js';
 import type { BackupService } from '../backup/service.js';
 import type { Config } from '../config.js';
 import type { Database } from '../db/index.js';
@@ -24,6 +25,7 @@ export class Auditor {
   lastRunAt: Date | null = null;
   /** Set by the server; lets the audit check backup health. */
   backups?: BackupService;
+  pitr?: PitrService;
   private timer?: NodeJS.Timeout;
 
   constructor(
@@ -296,6 +298,54 @@ export class Auditor {
         title: 'Backups are not encrypted',
         detail: 'Anyone who can read the backup directory can read every user, secret and file in it.',
         fix: 'Set BACKUP_ENCRYPTION_KEY to a long random passphrase and keep a copy somewhere safe: without it, backups cannot be restored.',
+      });
+    }
+
+    // Point-in-time recovery: is the WAL stream alive, and is the slot not filling the database server's disk?
+    const pitr = this.cfg.backups.pitr;
+    const ps = this.pitr?.stats;
+    if (pitr.enabled && ps) {
+      if (!ps.slotActive && ps.notStreamingSince && Date.now() - ps.notStreamingSince > 5 * 60_000) {
+        f.push({
+          id: 'pitr-not-streaming',
+          level: 'high',
+          title: 'Point-in-time recovery has stopped receiving WAL',
+          detail: `Changes since ${new Date(ps.notStreamingSince).toISOString()} cannot be recovered to a point in time, and the replication slot makes the database server keep WAL until streaming resumes.`,
+          fix: 'Open Backups → Point-in-time recovery in Studio for the error. Usual causes: the role lacks REPLICATION, pg_hba.conf has no "replication" line, or max_wal_senders is 0.',
+        });
+      } else if (ps.slotActive && ps.completedBases === 0) {
+        f.push({
+          id: 'pitr-no-base',
+          level: 'medium',
+          title: 'Point-in-time recovery has no base backup yet',
+          detail: 'WAL is being received, but recovery needs a base backup to start from.',
+          fix: 'Take a base backup from Backups → Point-in-time recovery (one is also taken automatically).',
+        });
+      }
+      if (ps.lastDrill === 'failed') {
+        f.push({
+          id: 'pitr-drill-failed',
+          level: 'high',
+          title: 'The latest point-in-time recovery drill failed',
+          detail: 'The drill could not recover the database to a chosen moment. Studio shows the reason.',
+          fix: 'Fix the cause and run the drill again until it passes.',
+        });
+      }
+    } else if (!pitr.enabled && ps?.slotExists && !ps.slotActive) {
+      f.push({
+        id: 'pitr-slot-orphaned',
+        level: 'high',
+        title: 'An unused replication slot is keeping WAL on the database server',
+        detail: `Slot ${pitr.slot} is left from point-in-time recovery, which is now off. The server keeps all WAL since then (${Math.round(ps.retainedBytes / 1048576)} MB so far) and will eventually fill its disk.`,
+        fix: 'Turn PITR_ENABLED back on, or drop the slot from Backups → Point-in-time recovery (or SELECT pg_drop_replication_slot(...)).',
+      });
+    } else if (!pitr.enabled && bk.enabled && this.cfg.env === 'production') {
+      f.push({
+        id: 'pitr-off',
+        level: 'low',
+        title: 'Point-in-time recovery is off',
+        detail: 'Daily backups can lose up to a day of changes. Point-in-time recovery can go back to any second.',
+        fix: 'Set PITR_ENABLED=true (needs a database role with REPLICATION), or turn on PITR at your managed PostgreSQL provider. See docs/backups.md.',
       });
     }
 

@@ -72,7 +72,7 @@ const isInternal = (name: string) =>
   name === STORAGE_CACHE || name.startsWith('.before-restore-') || name.startsWith('.restoring-');
 
 /** Wraps a stream: counts bytes and computes SHA-256 of everything that passes through. */
-function digest() {
+export function digest() {
   const hash = createHash('sha256');
   let bytes = 0;
   const t = new Transform({
@@ -85,13 +85,34 @@ function digest() {
   return { stream: t, result: () => ({ sha256: hash.digest('hex'), bytes }) };
 }
 
-interface RunResult {
+/** Connection details for the PostgreSQL tools as environment variables, so the password never appears in a process list. */
+export function pgEnvFromUrl(url: string, opts: { database?: string; appName: string }): NodeJS.ProcessEnv {
+  const u = new URL(url);
+  const env: NodeJS.ProcessEnv = {
+    PATH: process.env.PATH,
+    PGHOST: decodeURIComponent(u.hostname) || 'localhost',
+    PGPORT: u.port || '5432',
+    PGUSER: decodeURIComponent(u.username),
+    PGDATABASE: opts.database ?? decodeURIComponent(u.pathname.slice(1)),
+    PGAPPNAME: opts.appName,
+    PGCONNECT_TIMEOUT: '10',
+  };
+  if (u.password) env.PGPASSWORD = decodeURIComponent(u.password);
+  const ssl = u.searchParams.get('sslmode');
+  if (ssl) env.PGSSLMODE = ssl;
+  // A socket directory given as ?host=/path.
+  const host = u.searchParams.get('host');
+  if (host) env.PGHOST = host;
+  return env;
+}
+
+export interface RunResult {
   code: number | null;
   stderr: string;
 }
 
 /** Run a tool; its stdin/stdout can be connected to streams. Never uses a shell. */
-function run(
+export function run(
   cmd: string,
   args: string[],
   env: NodeJS.ProcessEnv,
@@ -220,23 +241,7 @@ export class BackupService {
 
   /** Connection details for pg_dump/pg_restore as environment variables, so the password never appears in a process list. */
   pgEnv(database?: string): NodeJS.ProcessEnv {
-    const u = new URL(this.cfg.databaseUrl);
-    const env: NodeJS.ProcessEnv = {
-      PATH: process.env.PATH,
-      PGHOST: decodeURIComponent(u.hostname) || 'localhost',
-      PGPORT: u.port || '5432',
-      PGUSER: decodeURIComponent(u.username),
-      PGDATABASE: database ?? decodeURIComponent(u.pathname.slice(1)),
-      PGAPPNAME: 'stopalava-backup',
-      PGCONNECT_TIMEOUT: '10',
-    };
-    if (u.password) env.PGPASSWORD = decodeURIComponent(u.password);
-    const ssl = u.searchParams.get('sslmode');
-    if (ssl) env.PGSSLMODE = ssl;
-    // A socket directory given as ?host=/path.
-    const host = u.searchParams.get('host');
-    if (host) env.PGHOST = host;
-    return env;
+    return pgEnvFromUrl(this.cfg.databaseUrl, { database, appName: 'stopalava-backup' });
   }
 
   private databaseName() {

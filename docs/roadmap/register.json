@@ -47,15 +47,18 @@
       "importance": "Critical",
       "effort": "",
       "action": "Automated backups, backup verification, restore workflow and PITR.",
-      "status": "partial",
-      "verified": "Built-in backups with restore tests shipped in v0.11.0; built-in PITR remains (OPS-04, DB-33).",
+      "status": "done",
+      "verified": "Built-in backups with restore tests (v0.11.0) and point-in-time recovery with drills (v0.12.0).",
       "phase": 1,
       "rank": 1,
       "done_in": [
-        "v0.11.0",
+        "test/e2e (Backups page)",
+        "test/e2e/pitr.test.ts",
         "test/integration/backups.test.ts",
+        "test/integration/pitr.test.ts",
         "test/unit/backup-crypto.test.ts",
-        "test/e2e (Backups page)"
+        "v0.11.0",
+        "v0.12.0"
       ],
       "source": "ChatGPT review, November 2026"
     },
@@ -684,11 +687,11 @@
       "what": "Restore to a timestamp rather than only a backup snapshot.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "Not built in yet. docs/backups.md explains provider PITR and pgBackRest/WAL-G; Stopalava-managed WAL archiving is stage 2 of design 01.",
+      "status": "done",
+      "verified": "Studio and API: recover to a moment or to just before a named restore point; prepared data directory with RECOVERY.md; drills.",
       "phase": 1,
       "rank": 1,
-      "done_in": [],
+      "done_in": ["v0.12.0", "test/integration/pitr.test.ts", "test/e2e/pitr.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4890,11 +4893,11 @@
       "what": "Restore to a precise point in time.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "Not built in yet. docs/backups.md explains provider PITR and pgBackRest/WAL-G; Stopalava-managed WAL archiving is stage 2 of design 01.",
+      "status": "done",
+      "verified": "Stopalava-managed PITR: WAL streaming (pg_receivewal + slot), encrypted WAL archive, base backups, recovery to any second or restore point, drills that start the recovered copy and prove exactness.",
       "phase": 1,
       "rank": 1,
-      "done_in": [],
+      "done_in": ["v0.12.0", "test/integration/pitr.test.ts", "test/e2e/pitr.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5228,10 +5231,10 @@
       "importance": "Must-have",
       "effort": "Medium",
       "status": "partial",
-      "verified": "docs/deployment.md covers manual pg_dump backups; no recovery runbook.",
+      "verified": "docs/backups.md covers restore and point-in-time recovery step by step, and every recovery writes a RECOVERY.md runbook. A full disaster-recovery runbook (server loss, region loss) is still to write.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["v0.12.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5269,11 +5272,11 @@
       "what": "Restrict access during maintenance.",
       "importance": "Nice-to-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "partial",
+      "verified": "Maintenance mode exists during in-place restores (503 with Retry-After; health, Studio and backups keep working); an operator toggle is not built.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["v0.11.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5667,14 +5670,17 @@
       "importance": "Must-have",
       "effort": "Large",
       "status": "partial",
-      "verified": "Database and storage files are backed up, verified and restorable together; PITR and off-site destinations remain.",
+      "verified": "Database and files backed up, verified and restorable together; PITR for the database. Remaining: off-site destinations (build order #7) and point-in-time storage files.",
       "phase": 1,
       "rank": 1,
       "done_in": [
-        "v0.11.0",
+        "test/e2e (Backups page)",
+        "test/e2e/pitr.test.ts",
         "test/integration/backups.test.ts",
+        "test/integration/pitr.test.ts",
         "test/unit/backup-crypto.test.ts",
-        "test/e2e (Backups page)"
+        "v0.11.0",
+        "v0.12.0"
       ],
       "source": "ChatGPT review, November 2026"
     },
@@ -5741,15 +5747,18 @@
       "what": "Continuously verifies that a project can recover from failure.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "partial",
-      "verified": "Each backup is proved restorable with row-count comparison and measured RTO; PITR (RPO in seconds) remains.",
+      "status": "done",
+      "verified": "Every backup is test-restored with row-count comparison and measured RTO; PITR drills prove exact recovery to a moment and measure recovery time.",
       "phase": 1,
       "rank": 1,
       "done_in": [
-        "v0.11.0",
+        "test/e2e (Backups page)",
+        "test/e2e/pitr.test.ts",
         "test/integration/backups.test.ts",
+        "test/integration/pitr.test.ts",
         "test/unit/backup-crypto.test.ts",
-        "test/e2e (Backups page)"
+        "v0.11.0",
+        "v0.12.0"
       ],
       "source": "ChatGPT review, November 2026"
     },

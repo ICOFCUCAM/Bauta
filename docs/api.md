@@ -335,6 +335,15 @@ See [functions.md](functions.md) for the programming model and sandbox.
 | `POST /admin/v1/backups/{id}/restore` | `{mode: "new_database", database?, storage_dir?}` or `{mode: "in_place", confirm: "<id>"}` |
 | `DELETE /admin/v1/backups/{id}`       | Delete a backup                                                                            |
 
+| `GET /admin/v1/backups/pitr` | Point-in-time recovery status: stream, slot, window, base backups, recoveries, restore points |
+| `POST /admin/v1/backups/pitr/base` | Take a base backup now |
+| `DELETE /admin/v1/backups/pitr/base/{id}` | Delete a base backup |
+| `POST /admin/v1/backups/pitr/points` | Create a restore point `{name}` |
+| `POST /admin/v1/backups/pitr/recover` | `{target_time}` (ISO 8601 with time zone) or `{point_id}`, optional `directory` |
+| `POST /admin/v1/backups/pitr/drill` | Run a recovery drill |
+| `GET /admin/v1/backups/pitr/recoveries/{id}` | One recovery or drill |
+| `DELETE /admin/v1/backups/pitr/slot` | Drop the replication slot while PITR is off |
+
 See [backups.md](backups.md).
 
 ## Sentinel (`/sentinel/v1`, service key)

@@ -156,7 +156,7 @@ export function confirmDialog(message, confirmLabel = 'Delete') {
 /**
  * A form in a dialog. Fields describe inputs; resolves with the values, or undefined if cancelled.
  * @param {string} title
- * @param {{ name: string; label: string; type?: string; value?: any; placeholder?: string; options?: string[]; required?: boolean; hint?: string }[]} fields
+ * @param {{ name: string; label: string; type?: string; value?: any; placeholder?: string; options?: string[]; required?: boolean; hint?: string; step?: string }[]} fields
  * @param {string} [submitLabel]
  * @returns {Promise<Record<string, any> | undefined>}
  */
@@ -201,6 +201,7 @@ export function formDialog(title, fields, submitLabel = 'Save') {
             checked: f.type === 'checkbox' && !!f.value,
             placeholder: f.placeholder,
             required: f.required,
+            step: f.step,
             autocomplete: 'off',
           });
         inputs[f.name] = /** @type {any} */ (input);
