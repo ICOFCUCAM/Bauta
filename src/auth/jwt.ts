@@ -26,20 +26,13 @@ export class Jwt {
       .sign(this.key);
   }
 
-  signAccess(
-    user: { id: string; email: string; role: string; app_metadata?: unknown; user_metadata?: unknown },
-    sessionId: string,
-  ) {
-    return new SignJWT({
-      role: user.role === 'service_role' ? 'authenticated' : user.role, // never mint service tokens for users
-      email: user.email,
-      app_metadata: user.app_metadata ?? {},
-      user_metadata: user.user_metadata ?? {},
-      session_id: sessionId,
-    })
+  /** Sign a user access token. `claims.sub` becomes the subject. */
+  signClaims(claims: Record<string, unknown>) {
+    const { sub, ...rest } = claims;
+    return new SignJWT(rest)
       .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
       .setIssuer('stopalava')
-      .setSubject(user.id)
+      .setSubject(String(sub))
       .setAudience('authenticated')
       .setIssuedAt()
       .setExpirationTime(Math.floor(Date.now() / 1000) + this.ttlSec)

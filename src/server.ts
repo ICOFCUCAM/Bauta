@@ -9,6 +9,9 @@ import { Sentinel } from './sentinel/index.js';
 import { Auditor } from './sentinel/auditor.js';
 import { ApiError } from './rest/query.js';
 import { authRoutes } from './auth/routes.js';
+import { SessionService } from './auth/session.js';
+import { OneTimeTokens } from './auth/otp.js';
+import { Mailer } from './auth/mailer.js';
 import { restRoutes } from './rest/routes.js';
 import { storageRoutes } from './storage/routes.js';
 import { sentinelRoutes } from './sentinel/routes.js';
@@ -97,7 +100,13 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   sentinel.onEvent = (e) => metrics.securityEvents.inc({ kind: e.kind });
   await sentinel.start();
   const auditor = new Auditor(db, cfg, sentinel, warn);
-  const ctx: Ctx = { cfg, db, jwt, schema, sentinel, auditor, metrics, log: app.log };
+  const auth = {
+    sessions: new SessionService(db, jwt, cfg),
+    tokens: new OneTimeTokens(cfg.auth),
+    mailer: new Mailer({ transport: cfg.auth.mailTransport, from: cfg.auth.mailFrom }, app.log),
+    grants: new Map(),
+  };
+  const ctx: Ctx = { cfg, db, jwt, schema, sentinel, auditor, metrics, log: app.log, auth };
 
   // Request id, security headers and CORS on every response.
   const anyOrigin = cfg.corsOrigins.includes('*');

@@ -7,6 +7,10 @@ import type { Sentinel } from './sentinel/index.js';
 import type { Auditor } from './sentinel/auditor.js';
 import { ApiError } from './rest/query.js';
 import type { Metrics } from './metrics.js';
+import type { SessionService } from './auth/session.js';
+import type { OneTimeTokens } from './auth/otp.js';
+import type { Mailer } from './auth/mailer.js';
+import type { GrantHandler } from './auth/routes.js';
 
 export interface Ctx {
   cfg: Config;
@@ -17,6 +21,13 @@ export interface Ctx {
   auditor: Auditor;
   metrics: Metrics;
   log: FastifyBaseLogger;
+  auth: {
+    sessions: SessionService;
+    tokens: OneTimeTokens;
+    mailer: Mailer;
+    /** Token grant handlers by grant_type (password, refresh_token, pkce, ...). */
+    grants: Map<string, GrantHandler>;
+  };
 }
 
 /**

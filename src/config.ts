@@ -19,6 +19,7 @@ export interface Config {
   /** Allowed browser origins; `*` allows any (safe because credentials are bearer tokens, not cookies). */
   corsOrigins: string[];
   shutdownTimeoutSec: number;
+  auth: AuthConfig;
   sentinel: {
     enabled: boolean;
     /** Anomaly score at which a single request is rejected. */
@@ -39,6 +40,37 @@ export interface Config {
     /** IPs never rate-limited or blocked (e.g. your monitoring). */
     allowlist: string[];
   };
+}
+
+export interface OAuthProviderConfig {
+  clientId: string;
+  secret: string;
+  /** Endpoint overrides (self-hosted GitLab, testing). */
+  authorizeUrl?: string;
+  tokenUrl?: string;
+  userinfoUrl?: string;
+  emailsUrl?: string;
+}
+
+export interface AuthConfig {
+  /** Your app's URL: default redirect target after email links and OAuth. */
+  siteUrl: string;
+  /** Public URL of this Stopalava server, used in email links and OAuth callbacks. */
+  externalUrl: string;
+  /** Additional allowed redirect targets. Entries ending in * match by prefix. */
+  redirectUrls: string[];
+  /** Require users to confirm their email before signing in with a password. */
+  emailConfirm: boolean;
+  anonymousEnabled: boolean;
+  /** smtp(s)://user:pass@host:port, "log" or "memory". */
+  mailTransport: string;
+  mailFrom: string;
+  otpTtlSec: number;
+  /** Minimum seconds between emails of the same kind to the same user. */
+  emailRateLimitSec: number;
+  /** Optional SQL function (schema.name) that can rewrite access token claims. */
+  accessTokenHook?: string;
+  oauth: Record<string, OAuthProviderConfig>;
 }
 
 export class ConfigError extends Error {
@@ -128,9 +160,50 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     }
   }
 
+  const port = int('PORT', 8000, 1, 65535);
+  const siteUrl = str('SITE_URL', 'http://localhost:3000');
+  const externalUrl = str('API_EXTERNAL_URL', `http://localhost:${port}`);
+  for (const [name, u] of [
+    ['SITE_URL', siteUrl],
+    ['API_EXTERNAL_URL', externalUrl],
+  ]) {
+    if (!/^https?:\/\/[^\s]+$/.test(u)) problems.push(`${name} must be an http(s) URL`);
+  }
+  const mailTransport = str('SMTP_URL', str('MAIL_TRANSPORT', 'log'));
+  if (!/^(smtps?:\/\/.+|log|memory)$/.test(mailTransport)) {
+    problems.push('SMTP_URL must look like smtp(s)://user:pass@host:port');
+  }
+  const emailConfirm = bool('AUTH_EMAIL_CONFIRM', false);
+  if (env === 'production' && emailConfirm && !mailTransport.startsWith('smtp')) {
+    problems.push('AUTH_EMAIL_CONFIRM=true needs SMTP_URL in production (emails would only be logged)');
+  }
+  const accessTokenHook = opt('AUTH_HOOK_CUSTOM_ACCESS_TOKEN');
+  if (accessTokenHook && !/^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/.test(accessTokenHook)) {
+    problems.push('AUTH_HOOK_CUSTOM_ACCESS_TOKEN must be schema.function_name (lowercase)');
+  }
+  const oauth: Record<string, OAuthProviderConfig> = {};
+  for (const provider of ['github', 'google']) {
+    const P = provider.toUpperCase();
+    const clientId = opt(`AUTH_${P}_CLIENT_ID`);
+    const secret = opt(`AUTH_${P}_SECRET`);
+    if (!clientId && !secret) continue;
+    if (!clientId || !secret) {
+      problems.push(`AUTH_${P}_CLIENT_ID and AUTH_${P}_SECRET must be set together`);
+      continue;
+    }
+    oauth[provider] = {
+      clientId,
+      secret,
+      authorizeUrl: opt(`AUTH_${P}_AUTHORIZE_URL`),
+      tokenUrl: opt(`AUTH_${P}_TOKEN_URL`),
+      userinfoUrl: opt(`AUTH_${P}_USERINFO_URL`),
+      emailsUrl: opt(`AUTH_${P}_EMAILS_URL`),
+    };
+  }
+
   const cfg: Config = {
     env,
-    port: int('PORT', 8000, 1, 65535),
+    port,
     host: str('HOST', '0.0.0.0'),
     logLevel: oneOf('LOG_LEVEL', 'info', ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const),
     databaseUrl,
@@ -144,6 +217,19 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     maxUploadBytes: int('MAX_UPLOAD_BYTES', 50 * 1024 * 1024, 1),
     corsOrigins,
     shutdownTimeoutSec: int('SHUTDOWN_TIMEOUT', 20, 1, 600),
+    auth: {
+      siteUrl,
+      externalUrl: externalUrl.replace(/\/+$/, ''),
+      redirectUrls: list('AUTH_REDIRECT_URLS', []),
+      emailConfirm,
+      anonymousEnabled: bool('AUTH_ANONYMOUS_ENABLED', false),
+      mailTransport,
+      mailFrom: str('MAIL_FROM', 'Stopalava <no-reply@localhost>'),
+      otpTtlSec: int('AUTH_OTP_TTL', 3600, 60, 86_400),
+      emailRateLimitSec: int('AUTH_EMAIL_RATE_LIMIT', 60, 0, 3600),
+      accessTokenHook,
+      oauth,
+    },
     sentinel: {
       enabled: bool('SENTINEL_ENABLED', true),
       blockScore: int('SENTINEL_BLOCK_SCORE', 5, 1, 100),

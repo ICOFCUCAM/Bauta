@@ -17,6 +17,7 @@ export async function freshServer(dbName: string, overrides: Record<string, stri
     STOPALAVA_JWT_SECRET: 'test-secret-Kq8#vN2$pL5@wR9!zX3&mT6^bY1*cF4-hJ7',
     STORAGE_DIR: `/tmp/stopalava-test-storage-${dbName}`,
     SENTINEL_AUDIT_INTERVAL: '3600',
+    MAIL_TRANSPORT: 'memory',
     ...overrides,
   });
   return createServer(loadConfig(), { logger: false });

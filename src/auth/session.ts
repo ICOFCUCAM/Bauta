@@ -1,0 +1,116 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import type { FastifyRequest } from 'fastify';
+import type { Config } from '../config.js';
+import type { Database } from '../db/index.js';
+import { ApiError } from '../rest/query.js';
+import type { Jwt } from './jwt.js';
+import { publicUser, sha256, type DbLike, type UserRow } from './users.js';
+
+export type Aal = 'aal1' | 'aal2';
+export interface AmrEntry {
+  method: string;
+  timestamp: number;
+}
+
+export interface IssueOptions {
+  /** Existing session id when rotating or upgrading; a new session otherwise. */
+  family?: string;
+  aal?: Aal;
+  amr?: AmrEntry[];
+  /** Sign-in method to append to amr (password, otp, oauth, totp, recovery, anonymous...). */
+  method?: string;
+  req?: FastifyRequest;
+}
+
+/** Claims the custom access token hook may not change. */
+const PROTECTED_CLAIMS = ['sub', 'aud', 'iss', 'iat', 'exp', 'role', 'session_id', 'aal', 'amr', 'is_anonymous'];
+
+/**
+ * Issues sessions: a refresh token (stored hashed, grouped by session id) and
+ * an access token whose claims RLS policies can read through auth.jwt().
+ */
+export class SessionService {
+  constructor(
+    private db: Database,
+    private jwt: Jwt,
+    private cfg: Config,
+  ) {}
+
+  async issue(client: DbLike, user: UserRow, opts: IssueOptions = {}) {
+    const family = opts.family ?? randomUUID();
+    const aal = opts.aal ?? 'aal1';
+    const amr = [...(opts.amr ?? [])];
+    if (opts.method) amr.push({ method: opts.method, timestamp: Math.floor(Date.now() / 1000) });
+
+    const refresh = randomBytes(32).toString('base64url');
+    await client.query(
+      `INSERT INTO auth.refresh_tokens (token_hash, user_id, family, expires_at, user_agent, ip, aal, amr)
+       VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5, $6, $7, $8)`,
+      [
+        sha256(refresh),
+        user.id,
+        family,
+        this.cfg.refreshTokenTtlSec,
+        String(opts.req?.headers['user-agent'] ?? '').slice(0, 300) || null,
+        opts.req?.ip ?? null,
+        aal,
+        JSON.stringify(amr),
+      ],
+    );
+
+    const providers = (await client.query(`SELECT DISTINCT provider FROM auth.identities WHERE user_id = $1`, [user.id]))
+      .rows.map((r) => r.provider as string);
+    if (user.password_hash || user.email) providers.unshift('email');
+    let claims: Record<string, unknown> = {
+      sub: user.id,
+      role: 'authenticated', // users never receive the service role
+      email: user.email,
+      app_metadata: { ...user.app_metadata, provider: providers[0] ?? 'anonymous', providers },
+      user_metadata: user.user_metadata,
+      session_id: family,
+      aal,
+      amr,
+      is_anonymous: user.is_anonymous,
+    };
+    claims = await this.applyHook(user, claims, opts.method ?? 'refresh');
+
+    const access = await this.jwt.signClaims(claims);
+    return {
+      access_token: access,
+      token_type: 'bearer' as const,
+      expires_in: this.cfg.accessTokenTtlSec,
+      expires_at: Math.floor(Date.now() / 1000) + this.cfg.accessTokenTtlSec,
+      refresh_token: refresh,
+      user: publicUser(user),
+    };
+  }
+
+  /**
+   * Custom access token hook: a SQL function `(event jsonb) returns jsonb` that
+   * receives {user_id, claims, authentication_method} and returns {claims}.
+   * It may add claims (e.g. a tenant or plan) but can't change protected ones.
+   */
+  private async applyHook(user: UserRow, claims: Record<string, unknown>, method: string) {
+    const hook = this.cfg.auth.accessTokenHook;
+    if (!hook) return claims;
+    const [schema, fn] = hook.split('.');
+    let result: unknown;
+    try {
+      const event = { user_id: user.id, claims, authentication_method: method };
+      const r = await this.db.query(`SELECT "${schema}"."${fn}"($1::jsonb) AS out`, [JSON.stringify(event)]);
+      result = r.rows[0]?.out;
+    } catch (e) {
+      throw new ApiError(500, `Access token hook failed: ${(e as Error).message}`, 'hook_failed');
+    }
+    const out = (result as { claims?: unknown } | null)?.claims;
+    if (!out || typeof out !== 'object' || Array.isArray(out)) {
+      throw new ApiError(500, 'Access token hook must return {"claims": {...}}', 'hook_failed');
+    }
+    const merged: Record<string, unknown> = { ...(out as Record<string, unknown>) };
+    for (const k of PROTECTED_CLAIMS) {
+      if (k in claims) merged[k] = claims[k];
+      else delete merged[k];
+    }
+    return merged;
+  }
+}

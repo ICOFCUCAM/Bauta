@@ -1,0 +1,254 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Server } from '../../src/server.js';
+import { freshServer, newIp } from './helpers.js';
+
+let s: Server;
+let anon: string;
+let service: string;
+
+before(async () => {
+  s = await freshServer('stopalava_test_authflows', {
+    AUTH_EMAIL_CONFIRM: 'true',
+    AUTH_ANONYMOUS_ENABLED: 'true',
+    SITE_URL: 'https://app.example.com',
+    AUTH_REDIRECT_URLS: 'myapp://callback,https://preview.example.com/*',
+    AUTH_EMAIL_RATE_LIMIT: '0',
+    AUTH_HOOK_CUSTOM_ACCESS_TOKEN: 'public.custom_claims',
+  });
+  anon = await s.ctx.jwt.anonKey;
+  service = await s.ctx.jwt.serviceKey;
+  await s.ctx.db.query(`
+    CREATE FUNCTION public.custom_claims(event jsonb) RETURNS jsonb LANGUAGE sql AS $$
+      SELECT jsonb_build_object('claims', (event->'claims') || jsonb_build_object('plan', 'pro', 'role', 'service_role'))
+    $$;
+  `);
+});
+
+after(async () => {
+  await s.close();
+  for (const k of [
+    'AUTH_EMAIL_CONFIRM',
+    'AUTH_ANONYMOUS_ENABLED',
+    'SITE_URL',
+    'AUTH_REDIRECT_URLS',
+    'AUTH_EMAIL_RATE_LIMIT',
+    'AUTH_HOOK_CUSTOM_ACCESS_TOKEN',
+  ]) {
+    delete process.env[k];
+  }
+});
+
+const PW = 'flow test passphrase';
+const post = (url: string, payload: object, headers: Record<string, string> = {}) =>
+  s.app.inject({ method: 'POST', url, payload, remoteAddress: newIp(), headers: { apikey: anon, ...headers } });
+const lastMail = (to: string) => [...s.ctx.auth.mailer.outbox].reverse().find((m) => m.to === to)!;
+const linkOf = (to: string) => new URL(/https?:\/\/\S+\/auth\/v1\/verify\?\S+/.exec(lastMail(to).text)![0]);
+const codeOf = (to: string) => /code: (\d{6})/.exec(lastMail(to).text)![1];
+const claimsOf = (jwt: string) => JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString());
+
+test('signup requires email confirmation by link; password sign-in waits for it', async () => {
+  const up = await post('/auth/v1/signup', { email: 'uma@example.com', password: PW });
+  assert.equal(up.statusCode, 200);
+  assert.equal(up.json().session, null);
+  assert.equal(up.json().user.email_confirmed_at, null);
+
+  const early = await post('/auth/v1/token?grant_type=password', { email: 'uma@example.com', password: PW });
+  assert.equal(early.json().error, 'email_not_confirmed');
+
+  assert.match(lastMail('uma@example.com').subject, /Confirm your email/);
+  const link = linkOf('uma@example.com');
+  const click = await s.app.inject({ url: link.pathname + link.search, remoteAddress: newIp() });
+  assert.equal(click.statusCode, 303);
+  const location = new URL(click.headers.location as string);
+  assert.equal(location.origin, 'https://app.example.com');
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  assert.equal(fragment.get('type'), 'signup');
+  assert.ok(fragment.get('access_token'));
+
+  // Links are single-use.
+  const again = await s.app.inject({ url: link.pathname + link.search, remoteAddress: newIp() });
+  assert.match(String(again.headers.location), /#error=otp_expired/);
+
+  const ok = await post('/auth/v1/token?grant_type=password', { email: 'uma@example.com', password: PW });
+  assert.equal(ok.statusCode, 200);
+});
+
+test('custom access token hook adds claims but cannot escalate the role', async () => {
+  const r = await post('/auth/v1/token?grant_type=password', { email: 'uma@example.com', password: PW });
+  const claims = claimsOf(r.json().access_token);
+  assert.equal(claims.plan, 'pro');
+  assert.equal(claims.role, 'authenticated');
+  assert.equal(claims.aal, 'aal1');
+  assert.equal(claims.amr[0].method, 'password');
+});
+
+test('magic link sign-in by 6-digit code, creating the user on first use', async () => {
+  assert.equal((await post('/auth/v1/otp', { email: 'vic@example.com' })).statusCode, 200);
+  const code = codeOf('vic@example.com');
+
+  const wrong = await post('/auth/v1/verify', { type: 'email', email: 'vic@example.com', token: '000000' });
+  assert.equal(wrong.json().error, 'otp_expired');
+
+  const ok = await post('/auth/v1/verify', { type: 'email', email: 'vic@example.com', token: code });
+  assert.equal(ok.statusCode, 200, ok.body);
+  assert.ok(ok.json().user.email_confirmed_at);
+  assert.equal(claimsOf(ok.json().access_token).amr[0].method, 'otp');
+});
+
+test('a code is burned after five wrong guesses', async () => {
+  await post('/auth/v1/otp', { email: 'wes@example.com' });
+  const code = codeOf('wes@example.com');
+  for (let i = 0; i < 5; i++) {
+    await post('/auth/v1/verify', { type: 'email', email: 'wes@example.com', token: String(100000 + i) });
+  }
+  const late = await post('/auth/v1/verify', { type: 'email', email: 'wes@example.com', token: code });
+  assert.equal(late.json().error, 'otp_expired');
+});
+
+test('password recovery never reveals whether an account exists', async () => {
+  const unknown = await post('/auth/v1/recover', { email: 'ghost@example.com' });
+  const known = await post('/auth/v1/recover', { email: 'uma@example.com' });
+  assert.equal(unknown.statusCode, 200);
+  assert.equal(known.statusCode, 200);
+  assert.deepEqual(unknown.json(), known.json());
+  assert.equal(lastMail('ghost@example.com'), undefined);
+
+  const session = await post('/auth/v1/verify', {
+    type: 'recovery',
+    email: 'uma@example.com',
+    token: codeOf('uma@example.com'),
+  });
+  const token = session.json().access_token;
+  const change = await s.app.inject({
+    method: 'PUT',
+    url: '/auth/v1/user',
+    remoteAddress: newIp(),
+    headers: { apikey: anon, authorization: `Bearer ${token}` },
+    payload: { password: 'a brand new passphrase' },
+  });
+  assert.equal(change.statusCode, 200);
+  const signIn = await post('/auth/v1/token?grant_type=password', {
+    email: 'uma@example.com',
+    password: 'a brand new passphrase',
+  });
+  assert.equal(signIn.statusCode, 200);
+});
+
+test('redirects are limited to the site and the allow-list', async () => {
+  await post('/auth/v1/otp', { email: 'xan@example.com', redirect_to: 'https://evil.example/steal' });
+  assert.equal(linkOf('xan@example.com').searchParams.get('redirect_to'), 'https://app.example.com');
+  await post('/auth/v1/otp', { email: 'yara@example.com', redirect_to: 'https://preview.example.com/pr-7' });
+  assert.equal(linkOf('yara@example.com').searchParams.get('redirect_to'), 'https://preview.example.com/pr-7');
+  await post('/auth/v1/otp', { email: 'zed@example.com', redirect_to: 'myapp://callback' });
+  assert.equal(linkOf('zed@example.com').searchParams.get('redirect_to'), 'myapp://callback');
+});
+
+test('email change is confirmed at the new address', async () => {
+  const signIn = await post('/auth/v1/token?grant_type=password', {
+    email: 'uma@example.com',
+    password: 'a brand new passphrase',
+  });
+  const auth = { authorization: `Bearer ${signIn.json().access_token}` };
+  const req = await s.app.inject({
+    method: 'PUT',
+    url: '/auth/v1/user',
+    remoteAddress: newIp(),
+    headers: { apikey: anon, ...auth },
+    payload: { email: 'uma.new@example.com' },
+  });
+  assert.ok(req.json().email_change_sent_at);
+  assert.equal(req.json().email, 'uma@example.com'); // unchanged until confirmed
+  const done = await post('/auth/v1/verify', {
+    type: 'email_change',
+    email: 'uma.new@example.com',
+    token: codeOf('uma.new@example.com'),
+  });
+  assert.equal(done.json().user.email, 'uma.new@example.com');
+});
+
+test('anonymous users can sign in, then convert to a permanent account', async () => {
+  const a = await post('/auth/v1/signup', {});
+  assert.equal(a.statusCode, 200, a.body);
+  assert.equal(a.json().user.is_anonymous, true);
+  assert.equal(claimsOf(a.json().access_token).is_anonymous, true);
+
+  const auth = { authorization: `Bearer ${a.json().access_token}` };
+  await s.app.inject({
+    method: 'PUT',
+    url: '/auth/v1/user',
+    remoteAddress: newIp(),
+    headers: { apikey: anon, ...auth },
+    payload: { email: 'anon.convert@example.com' },
+  });
+  const done = await post('/auth/v1/verify', {
+    type: 'email_change',
+    email: 'anon.convert@example.com',
+    token: codeOf('anon.convert@example.com'),
+  });
+  assert.equal(done.json().user.is_anonymous, false);
+  assert.equal(done.json().user.email, 'anon.convert@example.com');
+});
+
+test('sessions can be listed and revoked individually', async () => {
+  const a = (
+    await post('/auth/v1/token?grant_type=password', {
+      email: 'uma.new@example.com',
+      password: 'a brand new passphrase',
+    })
+  ).json();
+  const b = (
+    await post(
+      '/auth/v1/token?grant_type=password',
+      { email: 'uma.new@example.com', password: 'a brand new passphrase' },
+      { 'user-agent': 'PhoneApp/1.0' },
+    )
+  ).json();
+  const list = await s.app.inject({
+    url: '/auth/v1/sessions',
+    remoteAddress: newIp(),
+    headers: { apikey: anon, authorization: `Bearer ${a.access_token}` },
+  });
+  const sessions = list.json() as { id: string; current: boolean; user_agent: string }[];
+  assert.ok(sessions.length >= 2);
+  assert.equal(sessions.filter((x) => x.current).length, 1);
+  const phone = sessions.find((x) => x.user_agent === 'PhoneApp/1.0')!;
+
+  const del = await s.app.inject({
+    method: 'DELETE',
+    url: `/auth/v1/sessions/${phone.id}`,
+    remoteAddress: newIp(),
+    headers: { apikey: anon, authorization: `Bearer ${a.access_token}` },
+  });
+  assert.equal(del.statusCode, 204);
+  const refresh = await post('/auth/v1/token?grant_type=refresh_token', { refresh_token: b.refresh_token });
+  assert.equal(refresh.statusCode, 401);
+});
+
+test('admin invite and generate_link', async () => {
+  const inv = await post('/auth/v1/invite', { email: 'invitee@example.com' }, { apikey: service });
+  assert.equal(inv.statusCode, 200, inv.body);
+  assert.match(lastMail('invitee@example.com').subject, /invited/);
+  const accepted = await post('/auth/v1/verify', {
+    type: 'invite',
+    email: 'invitee@example.com',
+    token: codeOf('invitee@example.com'),
+  });
+  assert.equal(accepted.statusCode, 200);
+
+  const gen = await post(
+    '/auth/v1/admin/generate_link',
+    { type: 'magiclink', email: 'custom@example.com' },
+    { apikey: service },
+  );
+  assert.match(gen.json().action_link, /\/auth\/v1\/verify\?token=/);
+  assert.equal(lastMail('custom@example.com'), undefined); // not sent
+  const viaLink = await post('/auth/v1/verify', {
+    type: 'magiclink',
+    token: new URL(gen.json().action_link).searchParams.get('token'),
+  });
+  assert.equal(viaLink.statusCode, 200);
+
+  const forbidden = await post('/auth/v1/invite', { email: 'x@example.com' });
+  assert.equal(forbidden.statusCode, 403);
+});
