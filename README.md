@@ -165,7 +165,6 @@ In rough priority order:
 
 - resumable (TUS) uploads and S3 backends
 - aggregate functions in the REST API
-- Python, Dart and Swift clients
 - publishing `@stopalava/client` to npm
 - distributed rate limiting
 

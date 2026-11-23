@@ -188,7 +188,15 @@ test('authentication: create, ban and unban a user', async () => {
   await go('auth');
   await page.getByRole('button', { name: 'Create user' }).click();
   await fillDialog({ 'Phone (with country code)': '+1 415 555 0199' }, 'Create');
-  await page.getByRole('link', { name: '+14155550199' }).click();
+  await page.waitForSelector('text=User created');
+  await go('auth');
+  await page.fill('input[aria-label="Search users"]', '+14155550199');
+  const phoneUser = page.getByRole('link', { name: '+14155550199' });
+  await phoneUser.waitFor({ timeout: 15_000 }).catch(async (e) => {
+    await shot('phone-user-missing');
+    throw e;
+  });
+  await phoneUser.click();
   await page.waitForSelector('h1:has-text("+14155550199")');
   await page.waitForSelector('li:has(.badge:has-text("phone"))');
   await page.waitForSelector('h2:has-text("Passkeys")');
