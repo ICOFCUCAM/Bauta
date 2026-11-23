@@ -241,7 +241,20 @@ export class Auditor {
       });
     }
 
-    // 13. Sentinel configuration.
+    // 13. Microsoft sign-in and unverified email claims ("nOAuth").
+    const az = this.cfg.auth.oauth.azure;
+    if (az && ['common', 'organizations'].includes(az.tenant ?? 'common')) {
+      f.push({
+        id: 'azure-email-verification',
+        level: 'info',
+        title: 'Microsoft work accounts are linked by email only when Microsoft verified it',
+        detail:
+          'Any Entra tenant admin can put any email on their accounts, so Stopalava trusts a work account email only with the xms_edov claim. Without it, those users get a separate account instead of being linked.',
+        fix: 'In your Entra app registration, add the optional claims "email" and "xms_edov" to the ID token.',
+      });
+    }
+
+    // 14. Sentinel configuration.
     if (!this.cfg.sentinel.enabled) {
       f.push({
         id: 'sentinel-disabled',
@@ -331,6 +344,10 @@ export class Auditor {
     if (kinds.has('passkey'))
       recommendations.push(
         '[passkey] Passkey attacks observed (wrong origin, replay or a cloned key). Check AUTH_PASSKEY_ORIGINS lists only your own sites; a cloned key means that user should remove it and register a new one.',
+      );
+    if (kinds.has('oidc'))
+      recommendations.push(
+        '[oidc] Forged, misdirected or replayed ID tokens were rejected. Someone may be trying to sign in with tokens issued to another app; check AUTH_*_EXTRA_CLIENT_IDS lists only your own apps.',
       );
     if (kinds.has('auth_bypass') || kinds.has('token_guessing'))
       recommendations.push(

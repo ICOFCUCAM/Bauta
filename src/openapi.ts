@@ -75,7 +75,9 @@ export function openApiSpec(): Record<string, unknown> {
         post: op('Auth', 'Sign in with a password or passkey, or exchange a refresh token', KEY, {
           parameters: [
             {
-              ...query('grant_type', 'Grant type', { enum: ['password', 'refresh_token', 'pkce', 'passkey'] }),
+              ...query('grant_type', 'Grant type', {
+                enum: ['password', 'refresh_token', 'pkce', 'passkey', 'id_token'],
+              }),
               required: true,
             },
           ],
@@ -83,6 +85,17 @@ export function openApiSpec(): Record<string, unknown> {
             oneOf: [
               ref('Credentials'),
               { type: 'object', required: ['refresh_token'], properties: { refresh_token: { type: 'string' } } },
+              {
+                type: 'object',
+                required: ['provider', 'id_token'],
+                description:
+                  "id_token: an ID token from the provider's own SDK (native sign-in); each token works once",
+                properties: {
+                  provider: { type: 'string' },
+                  id_token: { type: 'string' },
+                  nonce: { type: 'string', description: 'The raw nonce, if the token request used one' },
+                },
+              },
               {
                 type: 'object',
                 required: ['challenge_id', 'credential'],
@@ -486,7 +499,13 @@ export function openApiSpec(): Record<string, unknown> {
       '/auth/v1/authorize': {
         get: op('Auth', 'Start OAuth sign-in: redirects to the provider', NONE, {
           parameters: [
-            { ...query('provider', 'github | google'), required: true },
+            {
+              ...query(
+                'provider',
+                'apple | azure | discord | github | gitlab | google | linkedin | slack, or a custom OpenID Connect provider',
+              ),
+              required: true,
+            },
             query('redirect_to', 'Allow-listed redirect target'),
             query('scopes', 'Extra provider scopes'),
             query('code_challenge', 'PKCE challenge (recommended)'),
@@ -498,6 +517,19 @@ export function openApiSpec(): Record<string, unknown> {
       '/auth/v1/callback': {
         get: op('Auth', 'OAuth provider callback: redirects to the app with ?code= (PKCE) or #access_token=', NONE, {
           parameters: [query('code', 'Provider authorization code'), query('state', 'Flow state')],
+          responses: { 303: ok('Redirect to app') },
+        }),
+        post: op('Auth', 'OAuth callback for providers that POST a form (Sign in with Apple)', NONE, {
+          requestBody: {
+            content: {
+              'application/x-www-form-urlencoded': {
+                schema: {
+                  type: 'object',
+                  properties: { code: { type: 'string' }, state: { type: 'string' }, user: { type: 'string' } },
+                },
+              },
+            },
+          },
           responses: { 303: ok('Redirect to app') },
         }),
       },

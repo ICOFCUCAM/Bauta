@@ -1,83 +1,16 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type pg from 'pg';
-import type { OAuthProviderConfig } from '../config.js';
+import { PROVIDER_ALIASES } from '../config.js';
 import { requireUser, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import { safeRedirect } from './otp.js';
-import { findUserByEmail, findUserById, isBanned, type UserRow } from './users.js';
-
-interface Profile {
-  id: string;
-  email: string | null;
-  emailVerified: boolean;
-  name?: string;
-  avatarUrl?: string;
-  raw: Record<string, unknown>;
-}
-
-interface ProviderDef {
-  authorizeUrl: string;
-  tokenUrl: string;
-  userinfoUrl: string;
-  emailsUrl?: string;
-  scopes: string;
-  profile: (
-    http: Http,
-    token: string,
-    p: Required<Pick<OAuthProviderConfig, 'userinfoUrl'>> & OAuthProviderConfig,
-  ) => Promise<Profile>;
-}
-
-type Http = (url: string, init?: RequestInit) => Promise<unknown>;
-
-const PROVIDERS: Record<string, ProviderDef> = {
-  github: {
-    authorizeUrl: 'https://github.com/login/oauth/authorize',
-    tokenUrl: 'https://github.com/login/oauth/access_token',
-    userinfoUrl: 'https://api.github.com/user',
-    emailsUrl: 'https://api.github.com/user/emails',
-    scopes: 'read:user user:email',
-    async profile(http, token, p) {
-      const auth = { headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json' } };
-      const u = (await http(p.userinfoUrl, auth)) as Record<string, unknown>;
-      // The profile email may be unset or unverified; use the verified primary address.
-      const emails = (await http(p.emailsUrl!, auth)) as { email: string; primary: boolean; verified: boolean }[];
-      const primary = Array.isArray(emails) ? emails.find((e) => e.primary && e.verified) : undefined;
-      return {
-        id: String(u.id),
-        email: primary?.email.toLowerCase() ?? null,
-        emailVerified: Boolean(primary),
-        name: (u.name as string) ?? (u.login as string),
-        avatarUrl: u.avatar_url as string,
-        raw: { login: u.login, name: u.name, avatar_url: u.avatar_url },
-      };
-    },
-  },
-  google: {
-    authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
-    tokenUrl: 'https://oauth2.googleapis.com/token',
-    userinfoUrl: 'https://openidconnect.googleapis.com/v1/userinfo',
-    scopes: 'openid email profile',
-    async profile(http, token, p) {
-      const u = (await http(p.userinfoUrl, { headers: { authorization: `Bearer ${token}` } })) as Record<
-        string,
-        unknown
-      >;
-      return {
-        id: String(u.sub),
-        email: typeof u.email === 'string' ? u.email.toLowerCase() : null,
-        emailVerified: u.email_verified === true,
-        name: u.name as string,
-        avatarUrl: u.picture as string,
-        raw: { name: u.name, picture: u.picture },
-      };
-    },
-  },
-};
+import { isOidc, Oidc, profileFromClaims, providerDef, type Http, type Profile } from './providers.js';
+import { findUserByEmail, findUserById, isBanned, sha256, type UserRow } from './users.js';
 
 const FLOW_TTL_SEC = 600;
 const AUTH_CODE_TTL_SEC = 300;
+const ID_TOKEN_MAX_LEN = 16_384;
 const b64url = (b: Buffer) => b.toString('base64url');
 const s256 = (v: string) => b64url(createHash('sha256').update(v).digest());
 
@@ -94,22 +27,43 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
   const { db, cfg } = ctx;
   const callbackUrl = `${cfg.auth.externalUrl}/auth/v1/callback`;
 
-  const provider = (name: unknown) => {
-    const def = PROVIDERS[String(name)];
-    const conf = cfg.auth.oauth[String(name)];
-    if (!def || !conf) throw new ApiError(400, `Provider "${String(name)}" is not enabled`, 'provider_disabled');
+  const oidc = new Oidc(http);
+
+  const cleanup = setInterval(
+    () => void db.query(`DELETE FROM auth.used_id_tokens WHERE expires_at < now()`).catch(() => {}),
+    600_000,
+  );
+  cleanup.unref();
+  app.addHook('onClose', async () => clearInterval(cleanup));
+
+  const provider = (requested: unknown) => {
+    const name = PROVIDER_ALIASES[String(requested)] ?? String(requested);
+    const conf = Object.hasOwn(cfg.auth.oauth, name) ? cfg.auth.oauth[name] : undefined;
+    const def = conf && providerDef(name, conf);
+    if (!def || !conf) throw new ApiError(400, `Provider "${String(requested)}" is not enabled`, 'provider_disabled');
     return {
-      name: String(name),
+      name,
       def,
       conf: {
         ...conf,
-        authorizeUrl: conf.authorizeUrl ?? def.authorizeUrl,
-        tokenUrl: conf.tokenUrl ?? def.tokenUrl,
-        userinfoUrl: conf.userinfoUrl ?? def.userinfoUrl,
+        userinfoUrl: (conf.userinfoUrl ?? def.userinfoUrl)!,
         emailsUrl: conf.emailsUrl ?? def.emailsUrl,
       },
     };
   };
+  type Provider = ReturnType<typeof provider>;
+
+  /** Authorization and token endpoints: configured, built in, or from OpenID discovery. */
+  async function endpoints(p: Provider) {
+    if (!isOidc(p.def)) {
+      return { authorize: p.conf.authorizeUrl ?? p.def.authorizeUrl!, token: p.conf.tokenUrl ?? p.def.tokenUrl! };
+    }
+    const doc = await oidc.discover(p.def.issuer!(p.conf));
+    return {
+      authorize: p.conf.authorizeUrl ?? doc.authorization_endpoint,
+      token: p.conf.tokenUrl ?? doc.token_endpoint,
+    };
+  }
 
   async function tx<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
     const c = await db.pool.connect();
@@ -139,27 +93,40 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
       method = (q.code_challenge_method ?? 's256').toLowerCase() === 'plain' ? 'plain' : 's256';
     }
     const verifier = b64url(randomBytes(32)); // PKCE between Stopalava and the provider
+    const nonce = isOidc(p.def) ? b64url(randomBytes(24)) : null; // bound into the signed ID token
+    const { authorize } = await endpoints(p);
     const { rows } = await db.query(
-      `INSERT INTO auth.flow_state (provider, provider_verifier, redirect_to, code_challenge, code_challenge_method, expires_at)
-       VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6)) RETURNING id`,
-      [p.name, verifier, redirectTo, challenge, method, FLOW_TTL_SEC],
+      `INSERT INTO auth.flow_state (provider, provider_verifier, redirect_to, code_challenge, code_challenge_method, nonce, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7)) RETURNING id`,
+      [p.name, verifier, redirectTo, challenge, method, nonce, FLOW_TTL_SEC],
     );
-    const url = new URL(p.conf.authorizeUrl);
+    const url = new URL(authorize);
+    const scopes = typeof q.scopes === 'string' ? q.scopes.replace(/[^\w:./ -]/g, '').slice(0, 500) : '';
     url.search = new URLSearchParams({
       client_id: p.conf.clientId,
       redirect_uri: callbackUrl,
       response_type: 'code',
-      scope: q.scopes ? `${p.def.scopes} ${q.scopes}` : p.def.scopes,
+      scope: scopes ? `${p.def.scopes} ${scopes}` : p.def.scopes,
       state: rows[0].id,
-      code_challenge: s256(verifier),
-      code_challenge_method: 'S256',
+      ...(p.def.pkce && { code_challenge: s256(verifier), code_challenge_method: 'S256' }),
+      ...(nonce && { nonce }),
+      ...p.def.authorizeParams,
     }).toString();
     return reply.redirect(url.toString(), 302);
   });
 
-  // Step 2: the provider sends the browser back here.
-  app.get('/auth/v1/callback', async (req, reply: FastifyReply) => {
-    const q = req.query as Record<string, string>;
+  // Step 2: the provider sends the browser back here (Apple POSTs a form instead).
+  app.get('/auth/v1/callback', (req, reply) => callback(req, reply, req.query as Record<string, string>));
+  void app.register(async (scope) => {
+    scope.addContentTypeParser(
+      'application/x-www-form-urlencoded',
+      { parseAs: 'string', bodyLimit: 64 * 1024 },
+      (_req, body, done) => done(null, Object.fromEntries(new URLSearchParams(body as string))),
+    );
+    scope.post('/auth/v1/callback', (req, reply) => callback(req, reply, (req.body ?? {}) as Record<string, string>));
+  });
+
+  async function callback(req: FastifyRequest, reply: FastifyReply, q: Record<string, string>) {
     const flow = await db
       .query(`DELETE FROM auth.flow_state WHERE id::text = $1 AND auth_code IS NULL RETURNING *`, [q.state ?? ''])
       .then((r) => r.rows[0]);
@@ -172,21 +139,49 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
 
     try {
       const p = provider(flow.provider);
-      const tokenRes = (await http(p.conf.tokenUrl, {
+      const { token: tokenUrl } = await endpoints(p);
+      const secret = await oidc.clientSecret(p.conf);
+      const tokenRes = (await http(tokenUrl, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
         body: new URLSearchParams({
           client_id: p.conf.clientId,
-          client_secret: p.conf.secret,
+          ...(secret && { client_secret: secret }),
           code: q.code,
           redirect_uri: callbackUrl,
           grant_type: 'authorization_code',
-          code_verifier: flow.provider_verifier,
+          ...(p.def.pkce && { code_verifier: flow.provider_verifier }),
         }),
-      })) as { access_token?: string; error?: string };
-      if (!tokenRes.access_token)
+      })) as { access_token?: string; id_token?: string; error?: string };
+      if (!tokenRes.access_token && !tokenRes.id_token)
         throw new ApiError(400, `Provider token exchange failed: ${tokenRes.error ?? 'no token'}`, 'oauth_failed');
-      const profile = await p.def.profile(http, tokenRes.access_token, p.conf);
+
+      let profile: Profile;
+      if (isOidc(p.def)) {
+        // The identity comes from the signed ID token, which must carry the nonce of this very flow.
+        if (typeof tokenRes.id_token !== 'string')
+          throw new ApiError(400, 'The provider sent no ID token', 'oauth_failed');
+        const claims = await oidc.verify(p.def, p.conf, tokenRes.id_token, {
+          audiences: [p.conf.clientId],
+          nonce: (n) => typeof n === 'string' && n === flow.nonce,
+        });
+        profile = profileFromClaims(p.def, p.conf, claims);
+        // Apple sends the name (only on the first sign-in) in an unsigned form field: use it for display only.
+        if (p.name === 'apple' && q.user && !profile.name) {
+          try {
+            const n = (JSON.parse(q.user) as { name?: { firstName?: string; lastName?: string } }).name;
+            const full = [n?.firstName, n?.lastName]
+              .filter((x) => typeof x === 'string' && x)
+              .join(' ')
+              .slice(0, 200);
+            if (full) profile.name = full;
+          } catch {
+            // ignore a malformed user field
+          }
+        }
+      } else {
+        profile = await p.def.profile!(http, tokenRes.access_token!, p.conf);
+      }
 
       const user = await tx((c) => upsertOAuthUser(c, p.name, profile));
       if (isBanned(user)) return fail('user_banned', 'User is banned');
@@ -219,13 +214,78 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
         expires_in: String(session.expires_in),
         expires_at: String(session.expires_at),
         token_type: 'bearer',
-        provider_token: tokenRes.access_token,
+        ...(tokenRes.access_token && { provider_token: tokenRes.access_token }),
       });
       return reply.redirect(`${flow.redirect_to}#${fragment}`, 303);
     } catch (e) {
       ctx.log.warn({ err: e }, 'oauth callback failed');
+      if ((e as ApiError).code === 'bad_id_token') {
+        ctx.sentinel.record({
+          ip: req.ip,
+          kind: 'id_token_rejected',
+          category: 'oidc',
+          severity: 3,
+          detail: { provider: flow.provider, reason: (e as Error).message.slice(0, 200) },
+        });
+      }
       return fail((e as ApiError).code ?? 'server_error', (e as Error).message);
     }
+  }
+
+  /**
+   * Native sign-in: an app that signed the user in with the provider's own SDK
+   * (Sign in with Apple on iOS, Google on Android or One Tap) sends the ID token.
+   */
+  ctx.auth.grants.set('id_token', async (req, body) => {
+    const p = provider(body.provider);
+    if (!p.def.issuer) {
+      throw new ApiError(400, `${p.def.label} doesn't issue ID tokens; use the redirect flow`, 'provider_not_oidc');
+    }
+    const idToken = body.id_token ?? body.token;
+    if (typeof idToken !== 'string' || idToken.length > ID_TOKEN_MAX_LEN)
+      throw new ApiError(400, 'id_token is required');
+    const rawNonce = typeof body.nonce === 'string' ? body.nonce : undefined;
+    let claims;
+    try {
+      claims = await oidc.verify(p.def, p.conf, idToken, {
+        audiences: [p.conf.clientId, ...p.conf.extraClientIds],
+        // Apps put sha256(nonce) in the token request (Apple, Google) and send us the raw nonce.
+        nonce: (claim) =>
+          claim === undefined
+            ? rawNonce === undefined
+            : rawNonce !== undefined &&
+              (claim === rawNonce || claim === createHash('sha256').update(rawNonce).digest('hex')),
+      });
+    } catch (e) {
+      ctx.sentinel.record({
+        ip: req.ip,
+        kind: 'id_token_rejected',
+        category: 'oidc',
+        severity: 3,
+        detail: { provider: p.name, reason: (e as Error).message.slice(0, 200) },
+      });
+      throw e;
+    }
+    // Each ID token works once: a token copied from a log, a proxy or another app can't be replayed.
+    const used = await db.query(
+      `INSERT INTO auth.used_id_tokens (token_hash, provider, expires_at) VALUES ($1, $2, to_timestamp($3))
+       ON CONFLICT DO NOTHING`,
+      [sha256(idToken), p.name, Number(claims.exp)],
+    );
+    if (!used.rowCount) {
+      ctx.sentinel.record({
+        ip: req.ip,
+        kind: 'id_token_replay',
+        category: 'oidc',
+        severity: 4,
+        detail: { provider: p.name },
+      });
+      throw new ApiError(400, 'This ID token was already used', 'bad_id_token');
+    }
+    const profile = profileFromClaims(p.def, p.conf, claims);
+    const user = await tx((c) => upsertOAuthUser(c, p.name, profile));
+    if (isBanned(user)) throw new ApiError(403, 'User is banned', 'user_banned');
+    return ctx.auth.sessions.issue(db, user, { method: 'oauth', req });
   });
 
   /**

@@ -77,21 +77,20 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
 
   /** Full user details: identities, MFA factors and passkeys included. */
   async function userDetails(c: DbLike, user: UserRow) {
-    const [identities, factors, passkeys] = await Promise.all([
-      c.query(
-        `SELECT id, provider, email, identity_data, created_at, last_sign_in_at FROM auth.identities WHERE user_id = $1`,
-        [user.id],
-      ),
-      c.query(
-        `SELECT id, factor_type, friendly_name, status, created_at, updated_at FROM auth.mfa_factors WHERE user_id = $1`,
-        [user.id],
-      ),
-      c.query(
-        `SELECT id, friendly_name, device_type, backed_up, created_at, last_used_at
-           FROM auth.passkeys WHERE user_id = $1 ORDER BY created_at`,
-        [user.id],
-      ),
-    ]);
+    // One at a time: `c` may be a single transaction connection, which can't run queries concurrently.
+    const identities = await c.query(
+      `SELECT id, provider, email, identity_data, created_at, last_sign_in_at FROM auth.identities WHERE user_id = $1`,
+      [user.id],
+    );
+    const factors = await c.query(
+      `SELECT id, factor_type, friendly_name, status, created_at, updated_at FROM auth.mfa_factors WHERE user_id = $1`,
+      [user.id],
+    );
+    const passkeys = await c.query(
+      `SELECT id, friendly_name, device_type, backed_up, created_at, last_used_at
+         FROM auth.passkeys WHERE user_id = $1 ORDER BY created_at`,
+      [user.id],
+    );
     return publicUser(user, { identities: identities.rows, factors: factors.rows, passkeys: passkeys.rows });
   }
 

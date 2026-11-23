@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-23
+
+### Added
+
+- **Login providers**: Apple, Microsoft (`azure`), GitLab (including self-hosted), Discord, Slack and LinkedIn, alongside GitHub and Google. Supabase's names (`slack_oidc`, `linkedin_oidc`) work too.
+- **Any OpenID Connect provider** (Keycloak, Okta, Auth0, Zitadel, Authentik…) through discovery: `AUTH_OIDC_PROVIDERS` and `AUTH_OIDC_<NAME>_*`.
+- **Native sign-in with an ID token** (`signInWithIdToken`, `grant_type=id_token`) for Sign in with Apple on iOS, Google on Android or One Tap, and every OpenID Connect provider. Extra app client ids with `AUTH_<PROVIDER>_EXTRA_CLIENT_IDS`.
+- Sign in with Apple's client secret is generated and renewed automatically from the signing key, and the first-time name Apple sends is saved.
+
+### Security
+
+- OpenID Connect identities come only from signed ID tokens: checked against the provider's published keys (asymmetric algorithms only), issuer, audience, `azp` and expiry, and bound to each sign-in by a random nonce.
+- ID tokens used for native sign-in work once; replays and rejected tokens raise Sentinel events (category `oidc`) with threat-report advice.
+- Microsoft work and school emails are trusted for account linking only when the `xms_edov` claim says the domain owner verified them (protection against "nOAuth" account takeover), and multi-tenant tokens must come from the user's own tenant.
+
 ## [0.9.0] - 2026-11-23
 
 ### Added
@@ -163,7 +178,8 @@ Closes most of the feature gap with Supabase. See `docs/supabase-comparison.md`.
 
 - Auto-generated REST API, auth, realtime, storage and the Sentinel security layer.
 
-[Unreleased]: ../../compare/v0.9.0...HEAD
+[Unreleased]: ../../compare/v0.10.0...HEAD
+[0.10.0]: ../../compare/v0.9.0...v0.10.0
 [0.9.0]: ../../compare/v0.8.0...v0.9.0
 [0.8.0]: ../../compare/v0.7.0...v0.8.0
 [0.7.0]: ../../compare/v0.6.0...v0.7.0

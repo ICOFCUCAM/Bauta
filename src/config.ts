@@ -1,6 +1,24 @@
 import { randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
 
+/** Built-in sign-in providers (names as in Supabase where it has them). */
+export const BUILTIN_PROVIDERS = [
+  'github',
+  'google',
+  'apple',
+  'azure',
+  'gitlab',
+  'discord',
+  'slack',
+  'linkedin',
+] as const;
+/** Other names accepted for providers (Supabase's names and common synonyms). */
+export const PROVIDER_ALIASES: Record<string, string> = {
+  microsoft: 'azure',
+  slack_oidc: 'slack',
+  linkedin_oidc: 'linkedin',
+};
+
 export interface Config {
   env: 'development' | 'production' | 'test';
   port: number;
@@ -71,12 +89,23 @@ export interface Config {
 
 export interface OAuthProviderConfig {
   clientId: string;
-  secret: string;
+  /** Client secret. For Apple it can be generated from the signing key (appleKey) instead. */
+  secret?: string;
   /** Endpoint overrides (self-hosted GitLab, testing). */
   authorizeUrl?: string;
   tokenUrl?: string;
   userinfoUrl?: string;
   emailsUrl?: string;
+  /** OpenID Connect issuer override (self-hosted GitLab, a custom provider). */
+  issuer?: string;
+  /** More client ids accepted in ID tokens for native sign-in (e.g. iOS and Android app ids). */
+  extraClientIds: string[];
+  /** Microsoft: tenant id, or common / organizations / consumers. */
+  tenant?: string;
+  /** Apple: generate the client secret JWT from a signing key. */
+  appleKey?: { teamId: string; keyId: string; privateKey: string };
+  /** Custom OpenID Connect providers. */
+  custom?: { name: string; scopes: string };
 }
 
 export interface AuthConfig {
@@ -238,22 +267,64 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     problems.push('AUTH_HOOK_CUSTOM_ACCESS_TOKEN must be schema.function_name (lowercase)');
   }
   const oauth: Record<string, OAuthProviderConfig> = {};
-  for (const provider of ['github', 'google']) {
+  const providerConf = (P: string, clientId: string, secret: string | undefined): OAuthProviderConfig => ({
+    clientId,
+    secret,
+    authorizeUrl: opt(`AUTH_${P}_AUTHORIZE_URL`),
+    tokenUrl: opt(`AUTH_${P}_TOKEN_URL`),
+    userinfoUrl: opt(`AUTH_${P}_USERINFO_URL`),
+    emailsUrl: opt(`AUTH_${P}_EMAILS_URL`),
+    issuer: opt(`AUTH_${P}_ISSUER`)?.replace(/\/+$/, ''),
+    extraClientIds: list(`AUTH_${P}_EXTRA_CLIENT_IDS`, []),
+  });
+  for (const provider of BUILTIN_PROVIDERS) {
     const P = provider.toUpperCase();
     const clientId = opt(`AUTH_${P}_CLIENT_ID`);
     const secret = opt(`AUTH_${P}_SECRET`);
-    if (!clientId && !secret) continue;
-    if (!clientId || !secret) {
-      problems.push(`AUTH_${P}_CLIENT_ID and AUTH_${P}_SECRET must be set together`);
+    const appleKey =
+      provider === 'apple' && opt('AUTH_APPLE_PRIVATE_KEY')
+        ? {
+            teamId: opt('AUTH_APPLE_TEAM_ID') ?? '',
+            keyId: opt('AUTH_APPLE_KEY_ID') ?? '',
+            privateKey: (opt('AUTH_APPLE_PRIVATE_KEY') ?? '').replace(/\\n/g, '\n'),
+          }
+        : undefined;
+    if (!clientId && !secret && !appleKey) continue;
+    if (!clientId || (!secret && !appleKey)) {
+      problems.push(
+        provider === 'apple'
+          ? 'Apple sign-in needs AUTH_APPLE_CLIENT_ID and either AUTH_APPLE_SECRET or AUTH_APPLE_TEAM_ID, AUTH_APPLE_KEY_ID and AUTH_APPLE_PRIVATE_KEY'
+          : `AUTH_${P}_CLIENT_ID and AUTH_${P}_SECRET must be set together`,
+      );
       continue;
     }
-    oauth[provider] = {
-      clientId,
-      secret,
-      authorizeUrl: opt(`AUTH_${P}_AUTHORIZE_URL`),
-      tokenUrl: opt(`AUTH_${P}_TOKEN_URL`),
-      userinfoUrl: opt(`AUTH_${P}_USERINFO_URL`),
-      emailsUrl: opt(`AUTH_${P}_EMAILS_URL`),
+    if (appleKey && (!appleKey.teamId || !appleKey.keyId || !appleKey.privateKey.includes('PRIVATE KEY'))) {
+      problems.push('AUTH_APPLE_PRIVATE_KEY needs AUTH_APPLE_TEAM_ID, AUTH_APPLE_KEY_ID and a PEM (.p8) key');
+      continue;
+    }
+    oauth[provider] = { ...providerConf(P, clientId, secret), appleKey };
+    if (provider === 'azure') oauth[provider].tenant = str('AUTH_AZURE_TENANT', 'common');
+  }
+  // Any OpenID Connect provider (Keycloak, Okta, Auth0, Zitadel, Authentik, ...).
+  for (const name of list('AUTH_OIDC_PROVIDERS', [])) {
+    const P = `OIDC_${name.toUpperCase()}`;
+    if (!/^[a-z][a-z0-9_]{1,30}$/.test(name)) {
+      problems.push(`AUTH_OIDC_PROVIDERS: "${name}" must be lowercase letters, digits and _`);
+      continue;
+    }
+    if (BUILTIN_PROVIDERS.includes(name as never) || name in PROVIDER_ALIASES) {
+      problems.push(`AUTH_OIDC_PROVIDERS: "${name}" is a built-in provider name; pick another`);
+      continue;
+    }
+    const clientId = opt(`AUTH_${P}_CLIENT_ID`);
+    const issuer = opt(`AUTH_${P}_ISSUER`);
+    if (!clientId || !issuer || !/^https?:\/\//.test(issuer)) {
+      problems.push(`Custom OIDC provider "${name}" needs AUTH_${P}_ISSUER (a URL) and AUTH_${P}_CLIENT_ID`);
+      continue;
+    }
+    oauth[name] = {
+      ...providerConf(P, clientId, opt(`AUTH_${P}_SECRET`)),
+      custom: { name: str(`AUTH_${P}_NAME`, name), scopes: str(`AUTH_${P}_SCOPES`, 'openid email profile') },
     };
   }
 

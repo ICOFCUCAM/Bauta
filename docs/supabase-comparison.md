@@ -20,27 +20,31 @@ This page compares Stopalava with Supabase's open-source stack, feature by featu
 
 ## Auth (GoTrue equivalent)
 
-| Feature                                                                                               | Stopalava                                                       |
-| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Email + password, refresh tokens, sign out (local, global, others)                                    | ✅                                                              |
-| Email confirmation, password recovery, magic links and email OTP codes, invites, email change, resend | ✅                                                              |
-| Anonymous sign-in and conversion to a permanent account                                               | ✅                                                              |
-| OAuth: GitHub, Google (implicit and PKCE flows)                                                       | ✅                                                              |
-| OAuth: Apple, Azure, Discord, GitLab, Slack and other providers; generic OIDC                         | ❌ adding a provider is a small module in `src/auth/oauth.ts`   |
-| MFA with TOTP authenticator apps; `aal`/`amr` claims for RLS                                          | ✅                                                              |
-| Passkeys (WebAuthn) as a sign-in method (`aal2`), passwordless sign-up                                | ✅ [docs/phone-and-passkeys.md](phone-and-passkeys.md)          |
-| Phone/SMS sign-in and phone + password (Twilio, Vonage, or your own sender via a signed webhook)      | ✅                                                              |
-| SMS-pumping (toll fraud) protection: number-range detection, country allow-list, spend ceiling        | ➕                                                              |
-| MFA by phone (SMS as a second factor)                                                                 | ❌ (passkeys and TOTP are the stronger options)                 |
-| SAML SSO                                                                                              | ❌                                                              |
-| Custom access token hook                                                                              | ✅ (SQL function)                                               |
-| Other auth hooks (send-email, password-verification)                                                  | ❌                                                              |
-| Admin API (users, invite, generate link, ban, delete)                                                 | ✅                                                              |
-| List and revoke individual sessions                                                                   | ➕                                                              |
-| Refresh-token reuse detection that revokes the whole session                                          | ✅                                                              |
-| Account-takeover guard when linking OAuth identities by email                                         | ➕                                                              |
-| Brute-force lockout, password-spraying detection, MFA guessing limits                                 | ➕ (Sentinel)                                                   |
-| Customizable email templates                                                                          | 🟡 built-in templates; send your own with `admin/generate_link` |
+| Feature                                                                                                     | Stopalava                                                       |
+| ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Email + password, refresh tokens, sign out (local, global, others)                                          | ✅                                                              |
+| Email confirmation, password recovery, magic links and email OTP codes, invites, email change, resend       | ✅                                                              |
+| Anonymous sign-in and conversion to a permanent account                                                     | ✅                                                              |
+| OAuth: Apple, Microsoft (Azure), Google, GitHub, GitLab, Discord, Slack, LinkedIn (implicit and PKCE flows) | ✅ [docs/login-providers.md](login-providers.md)                |
+| Any OpenID Connect provider (Keycloak, Okta, Auth0, Zitadel…) through discovery                             | ✅ (Supabase: Keycloak and WorkOS only)                         |
+| Native sign-in with an ID token (`signInWithIdToken`)                                                       | ✅ plus single-use tokens                                       |
+| Apple client secret generated and renewed automatically from the signing key                                | ➕                                                              |
+| Microsoft "nOAuth" protection (work-account emails trusted only with `xms_edov`)                            | ➕                                                              |
+| OAuth: Facebook, X/Twitter, Twitch, Spotify, Zoom, Notion, Figma, Bitbucket, Kakao, WorkOS                  | ❌ (those that support OpenID Connect work as custom providers) |
+| MFA with TOTP authenticator apps; `aal`/`amr` claims for RLS                                                | ✅                                                              |
+| Passkeys (WebAuthn) as a sign-in method (`aal2`), passwordless sign-up                                      | ✅ [docs/phone-and-passkeys.md](phone-and-passkeys.md)          |
+| Phone/SMS sign-in and phone + password (Twilio, Vonage, or your own sender via a signed webhook)            | ✅                                                              |
+| SMS-pumping (toll fraud) protection: number-range detection, country allow-list, spend ceiling              | ➕                                                              |
+| MFA by phone (SMS as a second factor)                                                                       | ❌ (passkeys and TOTP are the stronger options)                 |
+| SAML SSO                                                                                                    | ❌                                                              |
+| Custom access token hook                                                                                    | ✅ (SQL function)                                               |
+| Other auth hooks (send-email, password-verification)                                                        | ❌                                                              |
+| Admin API (users, invite, generate link, ban, delete)                                                       | ✅                                                              |
+| List and revoke individual sessions                                                                         | ➕                                                              |
+| Refresh-token reuse detection that revokes the whole session                                                | ✅                                                              |
+| Account-takeover guard when linking OAuth identities by email                                               | ➕                                                              |
+| Brute-force lockout, password-spraying detection, MFA guessing limits                                       | ➕ (Sentinel)                                                   |
+| Customizable email templates                                                                                | 🟡 built-in templates; send your own with `admin/generate_link` |
 
 ## Realtime
 

@@ -11,6 +11,21 @@ import {
 } from './types.js';
 import { browserWebAuthn, type WebAuthnProvider } from './webauthn.js';
 
+/** Built-in providers (and Supabase's names for them), or the name of a custom OpenID Connect provider. */
+export type Provider =
+  | 'apple'
+  | 'azure'
+  | 'discord'
+  | 'github'
+  | 'gitlab'
+  | 'google'
+  | 'linkedin'
+  | 'linkedin_oidc'
+  | 'microsoft'
+  | 'slack'
+  | 'slack_oidc'
+  | (string & {});
+
 type AuthListener = (event: AuthEvent, session: Session | null) => void;
 
 const fail = <T>(message: string, code: string, status = 400): Result<T> => ({
@@ -218,13 +233,27 @@ export class AuthClient {
   }
 
   /**
+   * Sign in with an ID token from a provider's own SDK: Sign in with Apple on
+   * iOS, Google on Android or One Tap, and other OpenID Connect providers. If
+   * you passed a hashed nonce to the provider, pass the raw nonce here. Each
+   * token can be used once.
+   */
+  async signInWithIdToken(params: { provider: Provider; token: string; nonce?: string }): Promise<Result<Session>> {
+    return this.grant(
+      'id_token',
+      { provider: params.provider, id_token: params.token, nonce: params.nonce },
+      'SIGNED_IN',
+    );
+  }
+
+  /**
    * Sign in with an OAuth provider. In a browser this navigates to the
    * provider; elsewhere (or with skipBrowserRedirect) it returns the URL.
    * Uses PKCE by default: call exchangeCodeForSession (or getSessionFromUrl)
    * on the page the provider redirects back to.
    */
   async signInWithOAuth(params: {
-    provider: 'github' | 'google' | (string & {});
+    provider: Provider;
     options?: { redirectTo?: string; scopes?: string; skipBrowserRedirect?: boolean };
   }): Promise<Result<{ provider: string; url: string }>> {
     const qs = new URLSearchParams({ provider: params.provider });
