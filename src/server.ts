@@ -10,6 +10,7 @@ import { Auditor } from './sentinel/auditor.js';
 import { ApiError } from './rest/query.js';
 import { authRoutes } from './auth/routes.js';
 import { mfaRoutes } from './auth/mfa.js';
+import { oauthRoutes } from './auth/oauth.js';
 import { SessionService } from './auth/session.js';
 import { OneTimeTokens } from './auth/otp.js';
 import { Mailer } from './auth/mailer.js';
@@ -215,6 +216,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
 
   authRoutes(app, ctx);
   mfaRoutes(app, ctx);
+  oauthRoutes(app, ctx);
   restRoutes(app, ctx);
   storageRoutes(app, ctx);
   sentinelRoutes(app, ctx);
