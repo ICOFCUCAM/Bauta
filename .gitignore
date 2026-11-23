@@ -7,3 +7,16 @@ storage-data/
 packages/*/dist/
 e2e-screenshots/
 functions-data/
+# Client libraries
+clients/python/.venv/
+__pycache__/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+*.egg-info/
+clients/dart/.dart_tool/
+clients/dart/pubspec.lock
+clients/swift/.build/
+clients/kotlin/.gradle/
+clients/kotlin/build/
+clients/kotlin/.kotlin/

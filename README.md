@@ -42,7 +42,7 @@ Unlike other backend platforms, it treats **attack detection as a core feature**
 - **Storage:** public and private buckets, size and type limits, signed download _and upload_ URLs, move and copy, per-object caching, and **on-the-fly image resizing and conversion** (WebP/AVIF), with location data stripped.
 - **Edge Functions:** Supabase-style `Deno.serve` functions in a locked-down sandbox. They have no file, environment or direct network access, and outbound calls are SSRF-checked and logged.
 - **Database webhooks:** signed, retried, SSRF-proof HTTP calls on row changes.
-- **Official TypeScript client** (`@stopalava/client`) covering all of the above.
+- **Official clients** for TypeScript/JavaScript (`@stopalava/client`) and [Python](clients/python/README.md).
 - **Migrations:** versioned and checksummed, including your project's own.
 
 See the [feature-by-feature comparison with Supabase](docs/supabase-comparison.md), including what isn't built yet.
@@ -136,6 +136,7 @@ Typed and dependency-free, with automatic token refresh and realtime reconnectio
 | -------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | [API reference](docs/api.md)                       | Every endpoint, parameter, header and error code (also as OpenAPI at `/openapi.json`) |
 | [Client library](packages/client/README.md)        | `@stopalava/client` for browsers, Node, Deno and Bun                                  |
+| [Python client](clients/python/README.md)          | `stopalava` for Python 3.10+, with realtime                                           |
 | [Configuration](docs/configuration.md)             | All environment variables                                                             |
 | [Deployment](docs/deployment.md)                   | Production checklist, database role, probes, metrics, scaling, backups                |
 | [Security model](docs/security.md)                 | Threats covered, Sentinel layers, tuning, known limitations                           |

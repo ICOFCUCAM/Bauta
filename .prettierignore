@@ -4,3 +4,8 @@ coverage/
 package-lock.json
 LICENSE
 packages/*/dist/
+clients/python/.venv/
+clients/dart/.dart_tool/
+clients/swift/.build/
+clients/kotlin/.gradle/
+clients/kotlin/build/
