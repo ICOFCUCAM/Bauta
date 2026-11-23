@@ -11,6 +11,7 @@ import { ApiError } from './rest/query.js';
 import { authRoutes } from './auth/routes.js';
 import { mfaRoutes } from './auth/mfa.js';
 import { oauthRoutes } from './auth/oauth.js';
+import { WebhookWorker, webhookRoutes } from './webhooks/index.js';
 import { SessionService } from './auth/session.js';
 import { OneTimeTokens } from './auth/otp.js';
 import { Mailer } from './auth/mailer.js';
@@ -30,6 +31,7 @@ export interface Server {
   ctx: Ctx;
   /** Every registered route as "METHOD /path" (used to keep the OpenAPI document complete). */
   routes: string[];
+  webhooks: WebhookWorker;
   realtime: Realtime;
   close(): Promise<void>;
 }
@@ -217,6 +219,9 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   authRoutes(app, ctx);
   mfaRoutes(app, ctx);
   oauthRoutes(app, ctx);
+  webhookRoutes(app, ctx, cfg.webhooks.allowPrivateNetworks);
+  const webhooks = new WebhookWorker(ctx, cfg.webhooks.allowPrivateNetworks);
+  webhooks.start();
   restRoutes(app, ctx);
   storageRoutes(app, ctx);
   sentinelRoutes(app, ctx);
@@ -228,9 +233,11 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     app,
     ctx,
     routes,
+    webhooks,
     realtime,
     async close() {
       auditor.stop();
+      webhooks.stop();
       await realtime.stop();
       await app.close();
       await sentinel.stop();

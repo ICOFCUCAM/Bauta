@@ -206,7 +206,19 @@ export class Auditor {
       });
     }
 
-    // 11. Sentinel configuration.
+    // 11. Webhook SSRF protection.
+    if (this.cfg.webhooks.allowPrivateNetworks) {
+      f.push({
+        id: 'webhooks-private-networks',
+        level: 'medium',
+        title: 'Webhooks may call private and internal network addresses',
+        detail:
+          'WEBHOOK_ALLOW_PRIVATE_NETWORKS=true disables SSRF protection: a webhook URL could target cloud metadata or internal services.',
+        fix: 'Unset WEBHOOK_ALLOW_PRIVATE_NETWORKS unless webhooks must reach internal services you trust.',
+      });
+    }
+
+    // 12. Sentinel configuration.
     if (!this.cfg.sentinel.enabled) {
       f.push({
         id: 'sentinel-disabled',

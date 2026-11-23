@@ -20,6 +20,10 @@ export interface Config {
   corsOrigins: string[];
   shutdownTimeoutSec: number;
   auth: AuthConfig;
+  webhooks: {
+    /** Allow webhook URLs on private/internal networks (development and tests only). */
+    allowPrivateNetworks: boolean;
+  };
   sentinel: {
     enabled: boolean;
     /** Anomaly score at which a single request is rejected. */
@@ -229,6 +233,9 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       emailRateLimitSec: int('AUTH_EMAIL_RATE_LIMIT', 60, 0, 3600),
       accessTokenHook,
       oauth,
+    },
+    webhooks: {
+      allowPrivateNetworks: bool('WEBHOOK_ALLOW_PRIVATE_NETWORKS', false),
     },
     sentinel: {
       enabled: bool('SENTINEL_ENABLED', true),
