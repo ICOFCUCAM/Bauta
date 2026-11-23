@@ -57,6 +57,8 @@ export function openApiSpec(): Record<string, unknown> {
       { name: 'Storage' },
       { name: 'Realtime' },
       { name: 'Webhooks' },
+      { name: 'Admin' },
+      { name: 'Studio' },
       { name: 'Sentinel' },
       { name: 'Operations' },
     ],
@@ -650,6 +652,49 @@ export function openApiSpec(): Record<string, unknown> {
         post: op('Webhooks', 'Retry a failed or dead delivery now', SERVICE, {
           parameters: [path('id', 'Delivery id')],
           responses: { 200: ok('Queued'), ...errors(404) },
+        }),
+      },
+
+      // ------------------------------------------------------------------ admin (Studio)
+      '/admin/v1/overview': {
+        get: op('Admin', 'Project overview: counts, database, security summary, auth configuration', SERVICE, {
+          responses: { 200: ok('Overview'), ...errors(403) },
+        }),
+      },
+      '/admin/v1/keys': {
+        get: op('Admin', 'The public anon key', SERVICE, { responses: { 200: ok('Keys'), ...errors(403) } }),
+      },
+      '/admin/v1/schema': {
+        get: op(
+          'Admin',
+          'Tables with columns, foreign keys, RLS state, policies and realtime; functions; enums',
+          SERVICE,
+          {
+            responses: { 200: ok('Schema'), ...errors(403) },
+          },
+        ),
+      },
+      '/admin/v1/sql': {
+        post: op('Admin', 'Run SQL as the database owner (audited; 30s timeout; 1000-row cap per result)', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['query'],
+            properties: {
+              query: { type: 'string', maxLength: 100000 },
+              read_only: { type: 'boolean', description: 'One statement in a READ ONLY transaction' },
+            },
+          }),
+          responses: { 200: ok('results, or error with message/position'), ...errors(403, 413) },
+        }),
+      },
+      '/studio': { get: op('Studio', 'Redirect to /studio/', NONE, { responses: { 302: ok('Redirect') } }) },
+      '/studio/': {
+        get: op('Studio', 'Studio admin dashboard (when STUDIO_ENABLED)', NONE, { responses: { 200: ok('HTML') } }),
+      },
+      '/studio/{path}': {
+        get: op('Studio', 'Studio static assets', NONE, {
+          parameters: [path('path', 'Asset path')],
+          responses: { 200: ok('Asset'), ...errors(404) },
         }),
       },
 

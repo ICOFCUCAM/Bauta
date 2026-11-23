@@ -44,6 +44,12 @@ All configuration is read from environment variables at startup and validated. I
 | `STORAGE_DIR`      | `./storage-data` | Where object bytes are stored                      |
 | `MAX_UPLOAD_BYTES` | `52428800`       | Hard cap per upload. Buckets can set lower limits. |
 
+## Studio
+
+| Variable         | Default                                        | Description                                                                                                              |
+| ---------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `STUDIO_ENABLED` | `true`, but `false` when `NODE_ENV=production` | Serve the admin dashboard at `/studio`. If you enable it in production, put it behind a VPN, SSO proxy or IP allow-list. |
+
 ## Webhooks
 
 | Variable                         | Default | Description                                                                                                       |

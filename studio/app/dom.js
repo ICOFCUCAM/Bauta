@@ -1,0 +1,286 @@
+// @ts-check
+/**
+ * Tiny DOM toolkit for Studio. Everything is built with createElement and
+ * text nodes: user data is never parsed as HTML (no innerHTML anywhere), so
+ * a malicious row value or user name can't inject script into the console
+ * that holds the service key.
+ */
+
+/** @typedef {string | number | boolean | null | undefined | Node | any[]} Child */
+
+/**
+ * Create an element. Attributes starting with "on" become event listeners;
+ * `class`, `style` (object), `dataset` and boolean attributes are handled.
+ * @param {string} tag
+ * @param {Record<string, any> | null} [attrs]
+ * @param {...Child} children
+ * @returns {HTMLElement}
+ */
+export function h(tag, attrs, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs ?? {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === 'class') el.className = Array.isArray(v) ? v.filter(Boolean).join(' ') : String(v);
+    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k === 'dataset') Object.assign(el.dataset, v);
+    else if (k === 'value' || k === 'checked' || k === 'selected' || k === 'disabled') /** @type {any} */ (el)[k] = v;
+    else if (k === 'href' && typeof v === 'string' && !/^(#|\/|https?:|mailto:)/.test(v))
+      continue; // no javascript: URLs
+    else el.setAttribute(k, v === true ? '' : String(v));
+  }
+  append(el, children);
+  return el;
+}
+
+/** @param {Node} parent @param {Child[]} children */
+export function append(parent, children) {
+  for (const c of children.flat(Infinity)) {
+    if (c === null || c === undefined || c === false || c === true) continue;
+    parent.appendChild(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return parent;
+}
+
+/** @param {Node} el @param {...Child} children */
+export function replace(el, ...children) {
+  while (el.firstChild) el.removeChild(el.firstChild);
+  return append(el, children);
+}
+
+// ---------------------------------------------------------------------------- icons
+
+/** Small inline SVG icons (built with DOM APIs, not markup strings). */
+const ICONS = {
+  home: 'M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z',
+  table: 'M3 4h18v16H3zM3 9h18M3 14h18M9 4v16',
+  code: 'M8 6 2 12l6 6M16 6l6 6-6 6',
+  users:
+    'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6M22 19v-1a4 4 0 0 0-3-3.9M16 4.1a4 4 0 0 1 0 7.8',
+  folder: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+  hook: 'M6 3v8a6 6 0 0 0 12 0V9M15 6l3 3 3-3',
+  shield: 'M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z',
+  list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
+  key: 'M15 7a4 4 0 1 1-3.9 5H3v3h3v3h3v-3h2.1A4 4 0 0 1 15 7z',
+  plus: 'M12 5v14M5 12h14',
+  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+  edit: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
+  refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
+  logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11',
+  play: 'M7 4v16l13-8z',
+  download: 'M12 4v12M6 10l6 6 6-6M4 20h16',
+  upload: 'M12 20V8M6 14l6-6 6 6M4 4h16',
+  lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
+  chevron: 'M9 6l6 6-6 6',
+};
+
+/** @param {keyof typeof ICONS} name */
+export function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', ICONS[name]);
+  svg.appendChild(path);
+  return svg;
+}
+
+// ---------------------------------------------------------------------------- feedback
+
+/** @param {string} message @param {'ok' | 'error'} [kind] */
+export function toast(message, kind = 'ok') {
+  let host = document.getElementById('toasts');
+  if (!host) {
+    host = h('div', { id: 'toasts', role: 'status', 'aria-live': 'polite' });
+    document.body.appendChild(host);
+  }
+  const t = h('div', { class: ['toast', kind] }, message);
+  host.appendChild(t);
+  while (host.children.length > 3) host.firstElementChild?.remove();
+  setTimeout(() => t.remove(), kind === 'error' ? 8000 : 3500);
+}
+
+/**
+ * Show a modal dialog. `build` receives a `close` function and returns the
+ * dialog body. Resolves with the value passed to close().
+ * @template T
+ * @param {string} title
+ * @param {(close: (value?: T) => void) => Child} build
+ * @returns {Promise<T | undefined>}
+ */
+export function dialog(title, build) {
+  return new Promise((resolve) => {
+    const dlg = /** @type {HTMLDialogElement} */ (h('dialog', { class: 'dialog' }));
+    /** @param {T} [value] */
+    const close = (value) => {
+      dlg.close();
+      dlg.remove();
+      resolve(value);
+    };
+    append(dlg, [
+      h(
+        'header',
+        null,
+        h('h2', null, title),
+        h('button', { class: 'ghost icon-only', 'aria-label': 'Close', onclick: () => close() }, '×'),
+      ),
+      build(close),
+    ]);
+    dlg.addEventListener('cancel', () => close());
+    document.body.appendChild(dlg);
+    dlg.showModal();
+  });
+}
+
+/** @param {string} message @param {string} [confirmLabel] */
+export function confirmDialog(message, confirmLabel = 'Delete') {
+  return dialog('Are you sure?', (close) =>
+    h(
+      'div',
+      null,
+      h('p', null, message),
+      h(
+        'footer',
+        null,
+        h('button', { class: 'secondary', onclick: () => close(false) }, 'Cancel'),
+        h('button', { class: 'danger', onclick: () => close(true) }, confirmLabel),
+      ),
+    ),
+  ).then(Boolean);
+}
+
+/**
+ * A form in a dialog. Fields describe inputs; resolves with the values, or undefined if cancelled.
+ * @param {string} title
+ * @param {{ name: string; label: string; type?: string; value?: any; placeholder?: string; options?: string[]; required?: boolean; hint?: string }[]} fields
+ * @param {string} [submitLabel]
+ * @returns {Promise<Record<string, any> | undefined>}
+ */
+export function formDialog(title, fields, submitLabel = 'Save') {
+  return dialog(title, (close) => {
+    /** @type {Record<string, HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>} */
+    const inputs = {};
+    const form = h(
+      'form',
+      {
+        class: 'form',
+        onsubmit: (/** @type {Event} */ e) => {
+          e.preventDefault();
+          /** @type {Record<string, any>} */
+          const out = {};
+          for (const f of fields) {
+            const el = inputs[f.name];
+            out[f.name] = f.type === 'checkbox' ? /** @type {HTMLInputElement} */ (el).checked : el.value;
+          }
+          close(out);
+        },
+      },
+      fields.map((f) => {
+        let input;
+        if (f.type === 'textarea')
+          input = h(
+            'textarea',
+            { name: f.name, rows: 4, placeholder: f.placeholder, required: f.required },
+            f.value ?? '',
+          );
+        else if (f.type === 'select')
+          input = h(
+            'select',
+            { name: f.name },
+            (f.options ?? []).map((o) => h('option', { value: o, selected: o === f.value }, o)),
+          );
+        else
+          input = h('input', {
+            name: f.name,
+            type: f.type ?? 'text',
+            value: f.type === 'checkbox' ? undefined : (f.value ?? ''),
+            checked: f.type === 'checkbox' && !!f.value,
+            placeholder: f.placeholder,
+            required: f.required,
+            autocomplete: 'off',
+          });
+        inputs[f.name] = /** @type {any} */ (input);
+        return h(
+          'label',
+          { class: f.type === 'checkbox' ? 'check' : '' },
+          f.type === 'checkbox' ? [input, h('span', null, f.label)] : [h('span', null, f.label), input],
+          f.hint && h('small', null, f.hint),
+        );
+      }),
+      h(
+        'footer',
+        null,
+        h('button', { type: 'button', class: 'secondary', onclick: () => close(undefined) }, 'Cancel'),
+        h('button', { type: 'submit' }, submitLabel),
+      ),
+    );
+    setTimeout(() => /** @type {HTMLElement | null} */ (form.querySelector('input,textarea,select'))?.focus(), 0);
+    return form;
+  });
+}
+
+// ---------------------------------------------------------------------------- formatting
+
+/** @param {unknown} v */
+export function cell(v) {
+  if (v === null || v === undefined) return h('span', { class: 'null' }, 'NULL');
+  if (typeof v === 'boolean') return h('span', { class: ['bool', v ? 'true' : 'false'] }, String(v));
+  if (typeof v === 'object') return h('code', { class: 'json', title: JSON.stringify(v, null, 2) }, JSON.stringify(v));
+  const s = String(v);
+  return s.length > 120 ? h('span', { title: s }, s.slice(0, 120) + '…') : s;
+}
+
+/** @param {number | string} n */
+export function bytes(n) {
+  let v = Number(n);
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toFixed(v >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
+}
+
+/** @param {string | null | undefined} iso */
+export function when(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  const s = Math.round((Date.now() - d.getTime()) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return d.toLocaleString();
+}
+
+/** Quote a SQL identifier (for SQL that Studio composes itself). @param {string} name */
+export function qi(name) {
+  return '"' + String(name).replace(/"/g, '""') + '"';
+}
+
+/** @param {string} title @param {Child} [actions] @param {Child} [subtitle] */
+export function pageHeader(title, actions, subtitle) {
+  return h(
+    'header',
+    { class: 'page-header' },
+    h('div', null, h('h1', null, title), subtitle && h('p', { class: 'muted' }, subtitle)),
+    h('div', { class: 'actions' }, actions),
+  );
+}
+
+/** @param {string} message */
+export function empty(message) {
+  return h('div', { class: 'empty' }, message);
+}
+
+/** @param {Child} label @param {Child} value @param {string} [tone] */
+export function stat(label, value, tone) {
+  return h(
+    'div',
+    { class: ['stat', tone] },
+    h('div', { class: 'stat-value' }, value),
+    h('div', { class: 'stat-label' }, label),
+  );
+}

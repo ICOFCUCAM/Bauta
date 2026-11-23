@@ -54,6 +54,10 @@ See the [feature-by-feature comparison with Supabase](docs/supabase-comparison.m
 - **Posture audit**: tables without RLS, permissive policies, unsafe `SECURITY DEFINER` functions, superuser connections, weak secrets, risky extensions and more, each with the exact fix.
 - **Threat report**: what's being tried and by whom, _which techniques are new_, and what to do about them.
 
+**Studio**
+
+- **Admin dashboard** at `/studio`: browse and edit tables, run SQL, manage users, files, webhooks, RLS policies and security. It ships with a strict CSP, audits every action, and is off by default in production.
+
 **Operations**
 
 - Validated configuration that fails fast · liveness and readiness probes · Prometheus metrics · structured JSON logs with request IDs and credential redaction · standard rate-limit headers · append-only admin audit log · OpenAPI 3.1 · graceful shutdown · non-root, read-only container.
@@ -104,6 +108,12 @@ curl -s 'localhost:8000/rest/v1/todos?done=eq.false&order=id.desc' \
 curl -s localhost:8000/sentinel/v1/report -H "apikey: $SERVICE_ROLE_KEY"
 ```
 
+## Studio
+
+A built-in admin dashboard at `/studio`: table editor, SQL editor, users, storage, webhooks, the security center and the audit log. It's locked down because it holds the service key. See [docs/studio.md](docs/studio.md).
+
+![Stopalava Studio](docs/images/studio/table-editor.png)
+
 ## Client library
 
 ```ts
@@ -126,6 +136,7 @@ Typed and dependency-free, with automatic token refresh and realtime reconnectio
 | [Configuration](docs/configuration.md)             | All environment variables                                                             |
 | [Deployment](docs/deployment.md)                   | Production checklist, database role, probes, metrics, scaling, backups                |
 | [Security model](docs/security.md)                 | Threats covered, Sentinel layers, tuning, known limitations                           |
+| [Studio](docs/studio.md)                           | The admin dashboard                                                                   |
 | [Supabase comparison](docs/supabase-comparison.md) | What matches Supabase, what goes further, and what's missing                          |
 | [Architecture](docs/architecture.md)               | How a request flows through the system                                                |
 
@@ -144,7 +155,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines, including how to add WAF 
 
 In rough priority order:
 
-- Studio web dashboard
 - image transformations
 - more OAuth providers and generic OIDC
 - passkeys and phone MFA

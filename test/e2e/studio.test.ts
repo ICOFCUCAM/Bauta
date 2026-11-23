@@ -1,0 +1,249 @@
+/**
+ * Browser tests for Studio: real Chromium against a running server.
+ * Any console error, CSP violation, uncaught exception or native dialog
+ * (e.g. an injected alert) fails the run.
+ */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium, type Browser, type Page } from 'playwright';
+import type { Server } from '../../src/server.js';
+import { freshServer } from '../integration/helpers.js';
+
+let s: Server;
+let base: string;
+let browser: Browser;
+let page: Page;
+let serviceKey: string;
+const problems: string[] = [];
+const SHOTS = process.env.STUDIO_SCREENSHOTS;
+
+before(async () => {
+  s = await freshServer('stopalava_test_studio');
+  await s.ctx.db.query(`
+    CREATE TABLE public.projects (
+      id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+      name text NOT NULL,
+      budget numeric,
+      meta jsonb NOT NULL DEFAULT '{}',
+      active boolean NOT NULL DEFAULT true
+    );
+    INSERT INTO public.projects (name, budget, meta) VALUES
+      ('Apollo', 12000, '{"owner":"ada"}'),
+      ('Gemini', 8000, '{"owner":"grace"}'),
+      ('<img src=x onerror=alert(1)>', 1, '{"x":"<script>alert(2)</script>"}');
+  `);
+  await s.ctx.schema.load();
+  await s.app.listen({ port: 0, host: '127.0.0.1' });
+  base = `http://127.0.0.1:${(s.app.server.address() as { port: number }).port}`;
+  serviceKey = await s.ctx.jwt.serviceKey;
+
+  browser = await chromium.launch();
+  page = await browser.newPage({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: SHOTS ? 2 : 1 });
+  page.on('console', (m) => {
+    if (m.type() === 'error') problems.push(`console: ${m.text()}`);
+  });
+  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+  page.on('dialog', (d) => {
+    // Studio uses <dialog> elements; a native dialog means something unexpected ran (e.g. alert()).
+    if (d.type() !== 'prompt') problems.push(`native ${d.type()}: ${d.message()}`);
+    void d.dismiss();
+  });
+});
+
+after(async () => {
+  await browser?.close();
+  await s?.close();
+  assert.deepEqual(problems, [], 'browser reported problems');
+});
+
+async function go(route: string) {
+  await page.goto(`${base}/studio/#/${route}`);
+  await page.waitForSelector('.page-header h1, .empty, .split');
+  await page.waitForLoadState('networkidle');
+}
+
+async function shot(name: string) {
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` });
+}
+
+/** Fill the open <dialog> form by label text and submit it. */
+async function fillDialog(values: Record<string, string | boolean>, submit: string) {
+  const dlg = page.locator('dialog[open]');
+  for (const [label, value] of Object.entries(values)) {
+    const field = dlg.locator('label', { hasText: label }).locator('input, textarea, select').first();
+    if (typeof value === 'boolean') await field.setChecked(value);
+    else if ((await field.evaluate((el) => el.tagName)) === 'SELECT') await field.selectOption(value);
+    else await field.fill(value);
+  }
+  await dlg.getByRole('button', { name: submit }).click();
+  await page.waitForLoadState('networkidle');
+}
+
+test('Studio pages are served with a strict Content-Security-Policy', async () => {
+  const res = await fetch(`${base}/studio/`);
+  const csp = res.headers.get('content-security-policy') ?? '';
+  assert.match(csp, /script-src 'self'/);
+  assert.match(csp, /frame-ancestors 'none'/);
+  assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval/);
+  assert.equal((await fetch(`${base}/studio/../package.json`)).status, 404);
+  // Traversal attempts never serve a file (Sentinel may block them before routing).
+  assert.ok([403, 404].includes((await fetch(`${base}/studio/app/..%2f..%2fpackage.json`)).status));
+});
+
+test('sign-in rejects a wrong key and accepts the service key', async () => {
+  await page.goto(`${base}/studio/`);
+  await page.fill('input[name=key]', await s.ctx.jwt.anonKey);
+  await page.click('button[type=submit]');
+  await page.waitForSelector('text=That is not a valid service_role key.');
+  // The rejected key's 403 is logged by the browser; that one is expected.
+  problems.splice(0, problems.length, ...problems.filter((p) => !/status of 403/.test(p)));
+  await shot('login');
+  await page.fill('input[name=key]', serviceKey);
+  await page.click('button[type=submit]');
+  await page.waitForSelector('h1:has-text("Overview")');
+  await shot('overview');
+});
+
+test('table editor: data renders as text, insert, edit, filter, delete, enable RLS', async () => {
+  await go('tables/projects');
+  await page.waitForSelector('table.grid tbody tr');
+  // The XSS payloads are shown literally and never executed.
+  await page.waitForSelector('td:has-text("<img src=x onerror=alert(1)>")');
+  assert.equal(await page.locator('table.grid img').count(), 0);
+  await shot('table-editor');
+
+  await page.getByRole('button', { name: 'Insert row' }).click();
+  await fillDialog({ 'name ·': 'Mercury', 'budget ·': '500', 'meta ·': '{"owner":"katherine"}' }, 'Insert');
+  await page.waitForSelector('td:has-text("Mercury")');
+
+  const row = page.locator('tr', { hasText: 'Mercury' });
+  await row.getByRole('button', { name: 'Edit row' }).click();
+  await fillDialog({ 'name ·': 'Mercury 7' }, 'Save');
+  await page.waitForSelector('td:has-text("Mercury 7")');
+
+  await page.locator('select[aria-label="Filter column"]').selectOption('name');
+  await page.locator('select[aria-label="Operator"]').selectOption('ilike');
+  await page.fill('input[aria-label="Filter value"]', '*merc*');
+  await page.getByRole('button', { name: 'Filter' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('table.grid tbody tr').length === 1);
+
+  await page.locator('tr', { hasText: 'Mercury 7' }).getByRole('button', { name: 'Delete row' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Delete' }).click();
+  await page.waitForSelector('text=No rows.');
+  const left = await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.projects`);
+  assert.equal(left.rows[0].n, 3);
+
+  await page.getByRole('button', { name: 'Enable RLS' }).click();
+  await page.waitForSelector('.badge:has-text("RLS on")');
+  const rls = await s.ctx.db.query(`SELECT relrowsecurity FROM pg_class WHERE relname = 'projects'`);
+  assert.equal(rls.rows[0].relrowsecurity, true);
+});
+
+test('table editor: create a table with RLS and an owner policy by default', async () => {
+  await go('tables');
+  await page.getByRole('button', { name: 'New table' }).click();
+  await fillDialog({ Name: 'todos' }, 'Create table');
+  await page.locator('dialog[open] pre', { hasText: 'ENABLE ROW LEVEL SECURITY' }).waitFor();
+  await shot('new-table');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Run' }).click();
+  await page.waitForSelector('h1:has-text("todos")');
+  await page.getByRole('tab', { name: 'Policies' }).click();
+  await page.waitForSelector('h3:has-text("owner access")');
+  await page.getByRole('tab', { name: 'Structure' }).click();
+  await page.waitForSelector('td:has-text("user_id")');
+});
+
+test('SQL editor: results, errors with line numbers, read-only mode', async () => {
+  await go('sql');
+  await page.fill('textarea.sql-editor', 'SELECT name, budget FROM public.projects WHERE budget > 5000 ORDER BY name;');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await page.waitForSelector('.result td:has-text("Apollo")');
+  await shot('sql-editor');
+
+  await page.fill('textarea.sql-editor', 'SELECT 1;\nSELECT nope FROM public.projects;');
+  await page.keyboard.press('Control+Enter');
+  await page.waitForSelector('.callout.bad:has-text("line 2")');
+
+  await page.locator('label.check', { hasText: 'Read-only' }).locator('input').check();
+  await page.fill('textarea.sql-editor', 'DELETE FROM public.projects');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await page.waitForSelector('.callout.bad:has-text("read-only")');
+  await page.locator('label.check', { hasText: 'Read-only' }).locator('input').uncheck();
+});
+
+test('authentication: create, ban and unban a user', async () => {
+  await go('auth');
+  await page.getByRole('button', { name: 'Create user' }).click();
+  await fillDialog({ Email: 'studio.user@example.com', 'Password (optional': 'a studio passphrase' }, 'Create');
+  await page.getByRole('link', { name: 'studio.user@example.com' }).click();
+  await page.waitForSelector('h1:has-text("studio.user@example.com")');
+  await page.getByRole('button', { name: 'Ban' }).click();
+  await fillDialog({}, 'Ban');
+  await page.waitForSelector('.badge:has-text("banned")');
+  await shot('user');
+  await page.getByRole('button', { name: 'Unban' }).click();
+  await page.waitForSelector('.badge:has-text("active")');
+});
+
+test('storage: create a bucket, upload into a folder, navigate, delete', async () => {
+  await go('storage');
+  await page.getByRole('button', { name: 'New bucket' }).click();
+  await fillDialog({ Name: 'reports' }, 'Create');
+  await page.getByRole('link', { name: 'Browse' }).click();
+  await page.waitForSelector('h1:has-text("reports")');
+
+  await page.getByRole('button', { name: 'New folder' }).click();
+  await fillDialog({ 'Folder name': '2026' }, 'Open');
+  await page.waitForSelector('.crumbs a:has-text("2026")');
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'q3.txt', mimeType: 'text/plain', buffer: Buffer.from('revenue up') });
+  await page.waitForSelector('td:has-text("q3.txt")');
+
+  // Back to the root: the folder is listed and opens (query-string routing).
+  await page.locator('.crumbs a', { hasText: 'reports' }).click();
+  await page.getByRole('link', { name: '2026' }).click();
+  await page.waitForSelector('td:has-text("q3.txt")');
+  await shot('storage');
+
+  await page.getByRole('button', { name: 'Delete 2026/q3.txt' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Delete' }).click();
+  await page.waitForSelector('text=This folder is empty');
+});
+
+test('webhooks: creating one shows the secret once', async () => {
+  await go('webhooks');
+  await page.getByRole('button', { name: 'New webhook' }).click();
+  await fillDialog(
+    { Name: 'projects-sync', URL: 'https://hooks.example.com/projects', Table: 'projects' },
+    'Create webhook',
+  );
+  await page.waitForSelector('dialog[open] pre.secret');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Done' }).click();
+  await page.waitForSelector('td:has-text("projects-sync")');
+  await page.getByRole('link', { name: 'projects-sync' }).click();
+  await page.waitForSelector('text=Recent deliveries');
+});
+
+test('security center and firewall tester', async () => {
+  await go('security');
+  await page.waitForSelector('h2:has-text("Posture audit")');
+  await page.fill('textarea[aria-label="Sample request content"]', '1; DROP TABLE users; SELECT pg_sleep(5)');
+  await page.getByRole('button', { name: 'Test', exact: true }).click();
+  await page.waitForSelector('.callout:has-text("would be blocked")');
+  await shot('security');
+});
+
+test('audit log shows Studio actions; sign-out clears the key and SQL history', async () => {
+  await go('logs?action=sql.execute');
+  await page.waitForSelector('.badge:has-text("sql.execute")');
+  await go('api');
+  await page.waitForSelector('code.key');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.waitForSelector('input[name=key]');
+  const stored = await page.evaluate(() => ({
+    key: sessionStorage.getItem('stopalava.studio.key'),
+    history: localStorage.getItem('stopalava.studio.sql.history'),
+  }));
+  assert.deepEqual(stored, { key: null, history: null });
+});

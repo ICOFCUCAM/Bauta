@@ -60,6 +60,12 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
     };
   });
 
+  /** The public anon key (safe to embed in apps), for the API page. */
+  app.get('/admin/v1/keys', async (req) => {
+    await requireService(ctx, req);
+    return { anon_key: await ctx.jwt.anonKey };
+  });
+
   /** Everything the table editor needs, in one call. */
   app.get('/admin/v1/schema', async (req) => {
     await requireService(ctx, req);

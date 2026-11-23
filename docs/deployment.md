@@ -10,6 +10,7 @@
 - [ ] `CORS_ORIGINS` lists your web app's origins instead of `*`.
 - [ ] `/metrics` is scraped with the service key, and `/health/ready` is wired to the orchestrator.
 - [ ] `GET /sentinel/v1/audit` reports no critical or high findings.
+- [ ] Studio is off (the default in production), or `STUDIO_ENABLED=true` with `/studio` reachable only through a VPN, SSO proxy or IP allow-list.
 - [ ] `STORAGE_DIR` is on a persistent volume that is backed up along with the database.
 - [ ] Optional: a signed rule feed is configured (`SENTINEL_RULE_FEED_URL`, `SENTINEL_RULE_FEED_PUBLIC_KEY`).
 

@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-23
+
+### Added
+
+- **Studio**, the built-in admin dashboard at `/studio`:
+  - overview
+  - table editor (browse, filter, sort, insert, edit, delete; structure; RLS and realtime toggles; policies; new tables with RLS on by default)
+  - SQL editor (results, error line numbers, read-only mode, snippets, history)
+  - authentication (users, invites, bans, metadata, recovery links, MFA factor removal)
+  - storage (buckets, folders, upload, download, delete)
+  - webhooks (create, secret rotation, deliveries, retry)
+  - security center (threat report, posture audit, blocks, rules, firewall tester)
+  - audit log; API & keys
+- Admin API behind Studio: `/admin/v1/overview`, `/admin/v1/schema`, `/admin/v1/sql`, `/admin/v1/keys`.
+- Studio browser tests (Playwright, Chromium) in CI. They fail on any console error, CSP violation or injected dialog.
+
+### Security
+
+- Studio is served with a strict Content-Security-Policy (no inline script, no eval, no framing), never builds HTML from strings (enforced by lint rules and browser tests), keeps the key in tab session storage only, and is off by default in production (`STUDIO_ENABLED`).
+- The SQL endpoint is audited per query, has a 30s timeout and a row cap. Read-only mode can't be escaped with `COMMIT` or `SET`.
+- The WAF's body-inspection exemption for admin endpoints now requires a verified service-role key.
+
+### Fixed
+
+- Writing a generated or identity column now returns 400 instead of 500.
+
 ## [0.4.0] - 2026-11-23
 
 Closes most of the feature gap with Supabase. See `docs/supabase-comparison.md`.
@@ -80,7 +106,8 @@ Closes most of the feature gap with Supabase. See `docs/supabase-comparison.md`.
 
 - Auto-generated REST API, auth, realtime, storage and the Sentinel security layer.
 
-[Unreleased]: ../../compare/v0.4.0...HEAD
+[Unreleased]: ../../compare/v0.5.0...HEAD
+[0.5.0]: ../../compare/v0.4.0...v0.5.0
 [0.4.0]: ../../compare/v0.3.0...v0.4.0
 [0.3.0]: ../../compare/v0.2.0...v0.3.0
 [0.2.0]: ../../compare/v0.1.0...v0.2.0

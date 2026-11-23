@@ -45,6 +45,7 @@ function pgStatus(code: string): [number, string] | undefined {
   if (code === '23503') return [409, 'Foreign key violation'];
   if (code === '23502') return [400, 'A required column is missing'];
   if (code === '23514') return [400, 'Check constraint violated'];
+  if (code === '428C9') return [400, 'This column is generated and cannot be written'];
   if (code === '22P02' || code === '22007' || code === '22008' || code === '22003') {
     return [400, 'Invalid value for column type'];
   }
