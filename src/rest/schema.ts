@@ -32,7 +32,10 @@ export class SchemaCache {
   private loadedAt = 0;
   private loading?: Promise<void>;
 
-  constructor(private db: Database, private exposed: string[] = ['public']) {}
+  constructor(
+    private db: Database,
+    private exposed: string[] = ['public'],
+  ) {}
 
   async load(): Promise<void> {
     if (this.loading) return this.loading;
@@ -69,7 +72,10 @@ export class SchemaCache {
     );
     for (const c of cols.rows) {
       tables.get(c.table)?.columns.set(c.name, {
-        name: c.name, type: c.type, nullable: c.nullable, hasDefault: c.has_default,
+        name: c.name,
+        type: c.type,
+        nullable: c.nullable,
+        hasDefault: c.has_default,
       });
     }
     const pks = await this.db.query(

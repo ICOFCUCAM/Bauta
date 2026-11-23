@@ -1,7 +1,5 @@
 import pg from 'pg';
-import { readFile, readdir } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
+import { coreMigrationsDir, migrate, type AppliedMigration, type MigrationSource } from './migrate.js';
 
 export type Role = 'anon' | 'authenticated' | 'service_role';
 
@@ -15,26 +13,17 @@ export interface Claims {
 export class Database {
   readonly pool: pg.Pool;
 
-  constructor(connectionString: string) {
-    this.pool = new pg.Pool({ connectionString, max: 20 });
+  constructor(connectionString: string, max = 20) {
+    this.pool = new pg.Pool({ connectionString, max, application_name: 'stopalava' });
+    // An idle client losing its connection must not crash the process.
+    this.pool.on('error', () => {});
   }
 
-  async migrate(): Promise<void> {
-    const here = path.dirname(fileURLToPath(import.meta.url));
-    // Works from both src/db (tsx) and dist/db (compiled).
-    const sqlDir = path.resolve(here, '..', '..', 'sql');
-    const files = (await readdir(sqlDir)).filter((f) => f.endsWith('.sql')).sort();
-    const client = await this.pool.connect();
-    try {
-      // Serialize concurrent boots of multiple instances.
-      await client.query('SELECT pg_advisory_lock(727271)');
-      for (const f of files) {
-        await client.query(await readFile(path.join(sqlDir, f), 'utf8'));
-      }
-    } finally {
-      await client.query('SELECT pg_advisory_unlock(727271)').catch(() => {});
-      client.release();
-    }
+  /** Apply core migrations, then the project's own migrations from `appDir` if given. */
+  migrate(appDir?: string): Promise<AppliedMigration[]> {
+    const sources: MigrationSource[] = [{ source: 'core', dir: coreMigrationsDir() }];
+    if (appDir) sources.push({ source: 'app', dir: appDir });
+    return migrate(this.pool, sources);
   }
 
   /**

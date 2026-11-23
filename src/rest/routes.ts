@@ -1,7 +1,17 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { claimsFor, requireService, type Ctx } from '../context.js';
 import { ident } from '../db/index.js';
-import { ApiError, Params, insertSql, limitClause, orderClause, qualified, selectList, updateSet, whereClause } from './query.js';
+import {
+  ApiError,
+  Params,
+  insertSql,
+  limitClause,
+  orderClause,
+  qualified,
+  selectList,
+  updateSet,
+  whereClause,
+} from './query.js';
 
 type Query = Record<string, string | string[]>;
 
@@ -13,7 +23,7 @@ function single(q: Query, key: string): string | undefined {
 function prefer(req: FastifyRequest): Record<string, string> {
   const out: Record<string, string> = {};
   const h = req.headers.prefer;
-  const raw = Array.isArray(h) ? h.join(',') : h ?? '';
+  const raw = Array.isArray(h) ? h.join(',') : (h ?? '');
   for (const part of raw.split(',')) {
     const [k, v] = part.trim().split('=');
     if (k) out[k.trim()] = (v ?? '').trim();
@@ -49,7 +59,9 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     await schema.load();
     return {
       tables: [...schema.tables.values()].map((t) => ({
-        name: t.name, kind: t.kind, primary_key: t.primaryKey,
+        name: t.name,
+        kind: t.kind,
+        primary_key: t.primaryKey,
         columns: [...t.columns.values()],
       })),
       functions: [...schema.functions.values()],
@@ -90,7 +102,10 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     const t = await tableOr404((req.params as { table: string }).table);
     const p = new Params();
     const where = whereClause(t, req.query as Query, p);
-    const n = await db.asUser(claims, async (c) => (await c.query(`SELECT count(*) AS n FROM ${qualified(t)}${where}`, p.values)).rows[0].n);
+    const n = await db.asUser(
+      claims,
+      async (c) => (await c.query(`SELECT count(*) AS n FROM ${qualified(t)}${where}`, p.values)).rows[0].n,
+    );
     reply.header('Content-Range', `*/${n}`);
     return reply.code(200).send();
   });
@@ -124,7 +139,8 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     const claims = await claimsFor(ctx, req);
     const t = await tableOr404((req.params as { table: string }).table);
     const q = req.query as Query;
-    if (!hasFilter(q)) throw new ApiError(400, 'PATCH requires at least one filter (refusing to update every row)', 'missing_filter');
+    if (!hasFilter(q))
+      throw new ApiError(400, 'PATCH requires at least one filter (refusing to update every row)', 'missing_filter');
     const body = req.body as Record<string, unknown>;
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'Body must be a JSON object');
     const p = new Params();
@@ -139,7 +155,8 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     const claims = await claimsFor(ctx, req);
     const t = await tableOr404((req.params as { table: string }).table);
     const q = req.query as Query;
-    if (!hasFilter(q)) throw new ApiError(400, 'DELETE requires at least one filter (refusing to delete every row)', 'missing_filter');
+    if (!hasFilter(q))
+      throw new ApiError(400, 'DELETE requires at least one filter (refusing to delete every row)', 'missing_filter');
     const p = new Params();
     const sql = `DELETE FROM ${qualified(t)}${whereClause(t, q, p)} RETURNING ${selectList(t, single(q, 'select'))}`;
     const result = await db.asUser(claims, (c) => c.query(sql, p.values));
@@ -153,7 +170,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     const name = (req.params as { fn: string }).fn;
     const fn = await schema.fn(name);
     if (!fn) throw new ApiError(404, `Function "${name}" does not exist`, 'unknown_function');
-    const args = (req.method === 'GET' ? req.query : req.body ?? {}) as Record<string, unknown>;
+    const args = (req.method === 'GET' ? req.query : (req.body ?? {})) as Record<string, unknown>;
     if (typeof args !== 'object' || Array.isArray(args)) throw new ApiError(400, 'Arguments must be a JSON object');
     const known = new Map(fn.args.map((a) => [a.name, a]));
     const p = new Params();

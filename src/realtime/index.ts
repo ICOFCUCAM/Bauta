@@ -44,15 +44,24 @@ export class Realtime {
 
   constructor(private ctx: Ctx) {}
 
+  get connectionCount() {
+    return this.conns.size;
+  }
+
+  get listening() {
+    return this.listener !== undefined && !this.stopped;
+  }
+
   async start() {
     await this.connectListener();
   }
 
   private async connectListener() {
     const client = new pg.Client({ connectionString: this.ctx.cfg.databaseUrl });
-    client.on('error', () => {});
+    client.on('error', (e) => this.ctx.log.warn(`realtime: listener error: ${e.message}`));
     client.on('end', () => {
-      if (!this.stopped) setTimeout(() => void this.connectListener().catch(() => {}), 1000);
+      if (this.listener === client) this.listener = undefined;
+      if (!this.stopped) this.scheduleReconnect(1);
     });
     await client.connect();
     await client.query('LISTEN stopalava_realtime');
@@ -65,6 +74,18 @@ export class Realtime {
       }
     });
     this.listener = client;
+  }
+
+  /** Reconnect with exponential backoff (1s .. 30s) until the database is back. */
+  private scheduleReconnect(attempt: number) {
+    const delay = Math.min(30_000, 1000 * 2 ** (attempt - 1));
+    const t = setTimeout(() => {
+      if (this.stopped) return;
+      this.connectListener()
+        .then(() => this.ctx.log.info('realtime: listener reconnected'))
+        .catch(() => this.scheduleReconnect(attempt + 1));
+    }, delay);
+    t.unref();
   }
 
   async stop() {
@@ -80,7 +101,11 @@ export class Realtime {
     for (const conn of this.conns) {
       const exp = Number(conn.claims.exp);
       if (exp && exp * 1000 < Date.now()) {
-        send(conn.ws, { type: 'error', code: 'token_expired', message: 'Access token expired; reconnect with a fresh token' });
+        send(conn.ws, {
+          type: 'error',
+          code: 'token_expired',
+          message: 'Access token expired; reconnect with a fresh token',
+        });
         conn.ws.close(4001, 'token expired');
         continue;
       }
@@ -97,7 +122,8 @@ export class Realtime {
           const filter = whereClause(t, sub.filter, p);
           const sql = `SELECT * FROM ${qualified(t)} WHERE ${pkConds.join(' AND ')}${filter ? ' AND ' + filter.replace(/^ WHERE /, '') : ''}`;
           const rows = await this.ctx.db.asUser(conn.claims, async (c) => (await c.query(sql, p.values)).rows);
-          if (rows.length) send(conn.ws, { type: 'change', id: sub.id, table: change.table, event: change.type, record: rows[0] });
+          if (rows.length)
+            send(conn.ws, { type: 'change', id: sub.id, table: change.table, event: change.type, record: rows[0] });
         } catch {
           /* subscriber lacks privileges or the row vanished: deliver nothing */
         }

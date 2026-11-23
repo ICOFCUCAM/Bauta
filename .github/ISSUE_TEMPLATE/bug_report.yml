@@ -1,0 +1,39 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**Security issue?** Don't file it here. See SECURITY.md and report it privately."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Minimal SQL schema and requests (curl) that show the problem.
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Stopalava version
+      placeholder: '0.2.0 or a commit SHA'
+    validations:
+      required: true
+  - type: input
+    id: postgres
+    attributes:
+      label: PostgreSQL version
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Include the request_id from the error response if you have one. Remove secrets.
+      render: text

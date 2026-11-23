@@ -44,8 +44,10 @@ export function validateRule(r: unknown): RuleDef {
   if (!o || typeof o !== 'object') fail('not an object');
   if (typeof o.id !== 'string' || !/^[a-z0-9][a-z0-9_.-]{1,63}$/.test(o.id)) fail('bad id');
   if (typeof o.category !== 'string' || !/^[a-z_]{2,40}$/.test(o.category)) fail('bad category');
-  if (typeof o.severity !== 'number' || !Number.isInteger(o.severity) || o.severity < 1 || o.severity > 5) fail('severity must be 1..5');
-  if (!Array.isArray(o.targets) || o.targets.length === 0 || !o.targets.every((t) => TARGETS.has(t as Target))) fail('bad targets');
+  if (typeof o.severity !== 'number' || !Number.isInteger(o.severity) || o.severity < 1 || o.severity > 5)
+    fail('severity must be 1..5');
+  if (!Array.isArray(o.targets) || o.targets.length === 0 || !o.targets.every((t) => TARGETS.has(t as Target)))
+    fail('bad targets');
   if (typeof o.pattern !== 'string' || o.pattern.length === 0 || o.pattern.length > 600) fail('pattern length');
   if (looksReDoSProne(o.pattern as string)) fail('pattern looks vulnerable to catastrophic backtracking');
   try {
@@ -89,7 +91,10 @@ export function normalize(input: string): string {
     .normalize('NFKC') // full-width ＜ｓｃｒｉｐｔ＞ -> <script>
     .replace(/&#x([0-9a-f]{1,6});?/gi, (_, h) => safeChar(parseInt(h, 16)))
     .replace(/&#(\d{1,7});?/g, (_, d) => safeChar(parseInt(d, 10)))
-    .replace(/&(lt|gt|quot|apos|amp);/gi, (_, e) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[e.toLowerCase() as 'lt'])
+    .replace(
+      /&(lt|gt|quot|apos|amp);/gi,
+      (_, e) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[e.toLowerCase() as 'lt'],
+    )
     .replace(/\\u([0-9a-f]{4})/gi, (_, h) => safeChar(parseInt(h, 16)))
     .replace(/\u0000/g, '')
     .replace(/\/\*[\s\S]*?\*\//g, ' ') // SQL inline comments used as whitespace

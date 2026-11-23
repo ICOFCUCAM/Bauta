@@ -1,0 +1,115 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { migrate, coreMigrationsDir, MigrationError } from '../../src/db/migrate.js';
+import type { Server } from '../../src/server.js';
+import { freshServer, newIp } from './helpers.js';
+
+let s: Server;
+let service: string;
+let appMigrations: string;
+
+before(async () => {
+  appMigrations = await mkdtemp(path.join(tmpdir(), 'stopalava-mig-'));
+  await writeFile(
+    path.join(appMigrations, '0001_notes.sql'),
+    `CREATE TABLE public.notes (id serial PRIMARY KEY, body text);
+     ALTER TABLE public.notes ENABLE ROW LEVEL SECURITY;`,
+  );
+  s = await freshServer('stopalava_test_ops', {
+    MIGRATIONS_DIR: appMigrations,
+    CORS_ORIGINS: 'https://app.example.com',
+  });
+  service = await s.ctx.jwt.serviceKey;
+});
+
+after(async () => {
+  await s.close();
+  delete process.env.MIGRATIONS_DIR;
+  delete process.env.CORS_ORIGINS;
+});
+
+test('liveness and readiness', async () => {
+  const live = await s.app.inject({ url: '/health/live', remoteAddress: newIp() });
+  assert.equal(live.statusCode, 200);
+  const ready = await s.app.inject({ url: '/health/ready', remoteAddress: newIp() });
+  assert.equal(ready.statusCode, 200, ready.body);
+  assert.deepEqual(ready.json().checks, { database: true, realtime: true });
+});
+
+test('request ids are generated, echoed and included in errors', async () => {
+  const r = await s.app.inject({ url: '/nope', remoteAddress: newIp() });
+  assert.match(String(r.headers['x-request-id']), /^[0-9a-f-]{36}$/);
+  assert.equal(r.json().request_id, r.headers['x-request-id']);
+  const traced = await s.app.inject({
+    url: '/health',
+    remoteAddress: newIp(),
+    headers: { 'x-request-id': 'trace-abc-12345' },
+  });
+  assert.equal(traced.headers['x-request-id'], 'trace-abc-12345');
+  // Malformed ids are replaced, not reflected.
+  const bad = await s.app.inject({ url: '/health', remoteAddress: newIp(), headers: { 'x-request-id': '<script>' } });
+  assert.notEqual(bad.headers['x-request-id'], '<script>');
+});
+
+test('metrics require the service key and expose Prometheus text', async () => {
+  const denied = await s.app.inject({
+    url: '/metrics',
+    remoteAddress: newIp(),
+    headers: { apikey: await s.ctx.jwt.anonKey },
+  });
+  assert.equal(denied.statusCode, 403);
+  const r = await s.app.inject({ url: '/metrics', remoteAddress: newIp(), headers: { apikey: service } });
+  assert.equal(r.statusCode, 200);
+  assert.match(r.body, /# TYPE stopalava_http_requests_total counter/);
+  assert.match(r.body, /stopalava_http_requests_total\{method="GET",route="\/health\/live",status="200"\} \d+/);
+  assert.match(r.body, /stopalava_db_pool_total \d+/);
+});
+
+test('CORS only allows configured origins', async () => {
+  const ok = await s.app.inject({
+    url: '/health',
+    remoteAddress: newIp(),
+    headers: { origin: 'https://app.example.com' },
+  });
+  assert.equal(ok.headers['access-control-allow-origin'], 'https://app.example.com');
+  const other = await s.app.inject({
+    url: '/health',
+    remoteAddress: newIp(),
+    headers: { origin: 'https://evil.example' },
+  });
+  assert.equal(other.headers['access-control-allow-origin'], undefined);
+});
+
+test('app migrations run after core migrations and are recorded', async () => {
+  const { rows } = await s.ctx.db.query(
+    `SELECT source, name FROM stopalava.schema_migrations ORDER BY applied_at, source`,
+  );
+  assert.deepEqual(rows, [
+    { source: 'core', name: '0001_init.sql' },
+    { source: 'app', name: '0001_notes.sql' },
+  ]);
+  const t = await s.ctx.db.query(`SELECT to_regclass('public.notes') IS NOT NULL AS exists`);
+  assert.equal(t.rows[0].exists, true);
+});
+
+test('editing an applied migration is refused', async () => {
+  await writeFile(path.join(appMigrations, '0001_notes.sql'), 'CREATE TABLE public.something_else (id int);');
+  await assert.rejects(
+    migrate(s.ctx.db.pool, [
+      { source: 'core', dir: coreMigrationsDir() },
+      { source: 'app', dir: appMigrations },
+    ]),
+    (e: Error) => e instanceof MigrationError && /was modified after it was applied/.test(e.message),
+  );
+});
+
+test('a failing migration rolls back completely', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'stopalava-mig-bad-'));
+  await writeFile(path.join(dir, '0001_half.sql'), 'CREATE TABLE public.half (id int); SELECT 1/0;');
+  await assert.rejects(migrate(s.ctx.db.pool, [{ source: 'app', dir }]), /failed/);
+  const t = await s.ctx.db.query(`SELECT to_regclass('public.half') IS NULL AS absent`);
+  assert.equal(t.rows[0].absent, true);
+});

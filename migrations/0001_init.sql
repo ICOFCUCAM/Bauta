@@ -1,25 +1,33 @@
--- Stopalava bootstrap schema. Idempotent: safe to run on every start.
+-- 0001: core roles and the auth, storage, realtime and sentinel schemas.
 
 -- ---------------------------------------------------------------------------
 -- Roles. Requests run under one of these via SET LOCAL ROLE so Postgres
 -- row-level security (RLS) is the single source of truth for authorization.
 -- ---------------------------------------------------------------------------
+-- A superuser connection creates and grants these itself. A non-superuser
+-- owner (recommended for production) needs them created once by a superuser:
+-- see scripts/bootstrap-roles.sql.
 DO $$
+DECLARE
+  r text;
+  hint text := 'Run scripts/bootstrap-roles.sql once as a superuser (see docs/deployment.md).';
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-    CREATE ROLE anon NOLOGIN NOINHERIT;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-    CREATE ROLE authenticated NOLOGIN NOINHERIT;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-    CREATE ROLE service_role NOLOGIN NOINHERIT BYPASSRLS;
-  END IF;
-END $$;
-
-DO $$
-BEGIN
-  EXECUTE format('GRANT anon, authenticated, service_role TO %I', current_user);
+  FOREACH r IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+      BEGIN
+        EXECUTE format('CREATE ROLE %I NOLOGIN NOINHERIT%s', r, CASE WHEN r = 'service_role' THEN ' BYPASSRLS' ELSE '' END);
+      EXCEPTION WHEN insufficient_privilege THEN
+        RAISE EXCEPTION 'Role "%" does not exist and % cannot create it.', r, current_user USING HINT = hint;
+      END;
+    END IF;
+    IF NOT pg_has_role(current_user, r, 'MEMBER') THEN
+      BEGIN
+        EXECUTE format('GRANT %I TO %I', r, current_user);
+      EXCEPTION WHEN insufficient_privilege THEN
+        RAISE EXCEPTION '% is not a member of role "%".', current_user, r USING HINT = hint;
+      END;
+    END IF;
+  END LOOP;
 END $$;
 
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;

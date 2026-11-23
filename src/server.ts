@@ -1,4 +1,5 @@
-import Fastify, { type FastifyInstance } from 'fastify';
+import { randomUUID } from 'node:crypto';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import websocket from '@fastify/websocket';
 import type { Config } from './config.js';
 import { Database } from './db/index.js';
@@ -12,7 +13,10 @@ import { restRoutes } from './rest/routes.js';
 import { storageRoutes } from './storage/routes.js';
 import { sentinelRoutes } from './sentinel/routes.js';
 import { Realtime } from './realtime/index.js';
-import type { Ctx } from './context.js';
+import { Metrics } from './metrics.js';
+import { requireService, type Ctx } from './context.js';
+
+export const VERSION = '0.2.0';
 
 export interface Server {
   app: FastifyInstance;
@@ -28,78 +32,162 @@ function pgStatus(code: string): [number, string] | undefined {
   if (code === '23503') return [409, 'Foreign key violation'];
   if (code === '23502') return [400, 'A required column is missing'];
   if (code === '23514') return [400, 'Check constraint violated'];
-  if (code === '22P02' || code === '22007' || code === '22008' || code === '22003') return [400, 'Invalid value for column type'];
+  if (code === '22P02' || code === '22007' || code === '22008' || code === '22003') {
+    return [400, 'Invalid value for column type'];
+  }
   if (code === '57014') return [504, 'Query timed out'];
   if (code === '42883') return [400, 'Operator or function not supported for this column type'];
   if (code?.startsWith('P0')) return [400, 'Raised by database function'];
   return undefined;
 }
 
+/** Query parameters that carry credentials and must never reach the logs. */
+const SECRET_PARAMS = /([?&](?:apikey|access_token|token|refresh_token)=)[^&]*/gi;
+export const redactUrl = (url: string) => url.replace(SECRET_PARAMS, '$1[REDACTED]');
+
+const REQUEST_ID_RE = /^[A-Za-z0-9._-]{8,128}$/;
+
 export async function createServer(cfg: Config, opts: { logger?: boolean } = {}): Promise<Server> {
   const app = Fastify({
-    logger: opts.logger ?? true,
+    logger:
+      opts.logger === false
+        ? false
+        : {
+            level: cfg.logLevel,
+            redact: ['req.headers.authorization', 'req.headers.apikey', 'req.headers.cookie'],
+            serializers: {
+              req: (req: FastifyRequest) => ({
+                method: req.method,
+                url: redactUrl(req.url),
+                ip: req.ip,
+              }),
+            },
+          },
     trustProxy: cfg.sentinel.trustProxy,
     bodyLimit: 2 * 1024 * 1024,
     // Reject __proto__ / constructor.prototype keys outright.
     onProtoPoisoning: 'error',
     onConstructorPoisoning: 'error',
+    // Honour a well-formed upstream request id so logs correlate across services.
+    genReqId: (req) => {
+      const incoming = req.headers['x-request-id'];
+      return typeof incoming === 'string' && REQUEST_ID_RE.test(incoming) ? incoming : randomUUID();
+    },
   });
 
-  const db = new Database(cfg.databaseUrl);
-  await db.migrate();
+  const db = new Database(cfg.databaseUrl, cfg.dbPoolMax);
+  const applied = await db.migrate(cfg.migrationsDir);
+  for (const m of applied) app.log.info(`applied migration ${m.source}/${m.name}`);
+
+  const metrics = new Metrics();
   const jwt = new Jwt(cfg.jwtSecret, cfg.accessTokenTtlSec);
   const schema = new SchemaCache(db);
   await schema.load();
-  const log = (m: string) => app.log.warn(m);
-  const sentinel = new Sentinel(db, cfg.sentinel, log);
+  const warn = (m: string) => app.log.warn(m);
+  const sentinel = new Sentinel(db, cfg.sentinel, warn);
+  sentinel.onEvent = (e) => metrics.securityEvents.inc({ kind: e.kind });
   await sentinel.start();
-  const auditor = new Auditor(db, cfg, sentinel, log);
-  const ctx: Ctx = { cfg, db, jwt, schema, sentinel, auditor };
+  const auditor = new Auditor(db, cfg, sentinel, warn);
+  const ctx: Ctx = { cfg, db, jwt, schema, sentinel, auditor, metrics, log: app.log };
 
-  app.addHook('onSend', async (_req, reply, payload) => {
-    reply.header('X-Content-Type-Options', 'nosniff');
-    reply.header('Referrer-Policy', 'no-referrer');
-    reply.header('X-Frame-Options', 'DENY');
-    return payload;
-  });
-
-  // CORS (browser clients). Credentials are bearer tokens, never cookies, so * is safe.
+  // Request id, security headers and CORS on every response.
+  const anyOrigin = cfg.corsOrigins.includes('*');
   app.addHook('onRequest', async (req, reply) => {
-    reply.header('Access-Control-Allow-Origin', '*');
-    reply.header('Access-Control-Expose-Headers', 'Content-Range');
+    reply.header('X-Request-Id', req.id);
+    const origin = req.headers.origin;
+    if (anyOrigin) reply.header('Access-Control-Allow-Origin', '*');
+    else if (origin && cfg.corsOrigins.includes(origin)) {
+      reply.header('Access-Control-Allow-Origin', origin).header('Vary', 'Origin');
+    }
+    reply.header('Access-Control-Expose-Headers', 'Content-Range, X-Request-Id');
     if (req.method === 'OPTIONS') {
       reply
         .header('Access-Control-Allow-Methods', 'GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS')
-        .header('Access-Control-Allow-Headers', 'authorization,apikey,content-type,prefer,accept,range,x-upsert')
+        .header(
+          'Access-Control-Allow-Headers',
+          'authorization,apikey,content-type,prefer,accept,range,x-upsert,x-request-id',
+        )
         .header('Access-Control-Max-Age', '86400');
       return reply.code(204).send();
     }
   });
 
+  app.addHook('onSend', async (_req, reply, payload) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Referrer-Policy', 'no-referrer');
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Cache-Control', reply.getHeader('Cache-Control') ?? 'no-store');
+    return payload;
+  });
+
+  app.addHook('onResponse', async (req, reply) => {
+    // Use the route pattern, not the raw URL, so metric cardinality stays bounded.
+    const route = req.routeOptions.url ?? 'unmatched';
+    metrics.httpRequests.inc({ method: req.method, route, status: String(reply.statusCode) });
+    metrics.httpDuration.observe({ route }, reply.elapsedTime / 1000);
+  });
+
   sentinel.register(app);
 
   app.setErrorHandler((err: Error & { code?: string; statusCode?: number }, req, reply) => {
-    if (err instanceof ApiError) return reply.code(err.status).send({ error: err.code, message: err.message });
+    const send = (status: number, error: string, message: string) =>
+      reply.code(status).send({ error, message, request_id: req.id });
+    if (err instanceof ApiError) return send(err.status, err.code, err.message);
     const mapped = err.code ? pgStatus(err.code) : undefined;
     if (mapped) {
       // Repeated permission errors look like someone probing RLS boundaries.
       if (mapped[0] === 403) sentinel.addReputation(req.ip, 1, 'permission denied');
-      return reply.code(mapped[0]).send({ error: `pg_${err.code}`, message: mapped[1] });
+      return send(mapped[0], `pg_${err.code}`, mapped[1]);
     }
-    if (err.statusCode && err.statusCode < 500) {
-      return reply.code(err.statusCode).send({ error: err.code ?? 'bad_request', message: err.message });
-    }
-    req.log.error(err);
-    return reply.code(500).send({ error: 'internal_error', message: 'Internal server error' });
+    if (err.statusCode && err.statusCode < 500) return send(err.statusCode, err.code ?? 'bad_request', err.message);
+    req.log.error({ err }, 'unhandled error');
+    return send(500, 'internal_error', 'Internal server error');
   });
 
-  app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'not_found', message: 'Not found' }));
+  app.setNotFoundHandler((req, reply) =>
+    reply.code(404).send({ error: 'not_found', message: 'Not found', request_id: req.id }),
+  );
 
   await app.register(websocket, { options: { maxPayload: 64 * 1024 } });
   const realtime = new Realtime(ctx);
   await realtime.start();
 
-  app.get('/health', async () => ({ status: 'ok' }));
+  metrics.gauge('stopalava_db_pool_total', 'Open database connections.', () => db.pool.totalCount);
+  metrics.gauge('stopalava_db_pool_idle', 'Idle database connections.', () => db.pool.idleCount);
+  metrics.gauge('stopalava_db_pool_waiting', 'Requests waiting for a database connection.', () => db.pool.waitingCount);
+  metrics.gauge(
+    'stopalava_realtime_connections',
+    'Open realtime WebSocket connections.',
+    () => realtime.connectionCount,
+  );
+  metrics.gauge(
+    'stopalava_sentinel_blocked_ips',
+    'Currently blocked IP addresses.',
+    () => sentinel.listBlocks().length,
+  );
+  metrics.gauge('stopalava_sentinel_rules', 'Active Sentinel rules.', () => sentinel.rules.length);
+  metrics.gauge('stopalava_uptime_seconds', 'Process uptime.', () => Math.round(process.uptime()));
+
+  // Health: liveness says the process is up; readiness says it can serve traffic.
+  app.get('/health', async () => ({ status: 'ok', version: VERSION }));
+  app.get('/health/live', async () => ({ status: 'ok' }));
+  app.get('/health/ready', async (_req, reply) => {
+    const checks: Record<string, boolean> = { database: false, realtime: realtime.listening };
+    try {
+      await db.query('SELECT 1');
+      checks.database = true;
+    } catch {
+      /* reported below */
+    }
+    const ready = Object.values(checks).every(Boolean);
+    return reply.code(ready ? 200 : 503).send({ status: ready ? 'ok' : 'unavailable', checks });
+  });
+
+  app.get('/metrics', async (req, reply) => {
+    await requireService(ctx, req);
+    return reply.type('text/plain; version=0.0.4').send(metrics.render());
+  });
+
   authRoutes(app, ctx);
   restRoutes(app, ctx);
   storageRoutes(app, ctx);

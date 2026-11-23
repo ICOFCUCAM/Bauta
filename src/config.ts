@@ -1,41 +1,35 @@
 import { randomBytes } from 'node:crypto';
-
-function env(name: string, fallback?: string): string {
-  const v = process.env[name];
-  if (v !== undefined && v !== '') return v;
-  if (fallback !== undefined) return fallback;
-  throw new Error(`Missing required environment variable ${name}`);
-}
-
-function int(name: string, fallback: number): number {
-  const v = process.env[name];
-  if (!v) return fallback;
-  const n = Number.parseInt(v, 10);
-  if (!Number.isFinite(n)) throw new Error(`${name} must be an integer`);
-  return n;
-}
+import { isIP } from 'node:net';
 
 export interface Config {
+  env: 'development' | 'production' | 'test';
   port: number;
   host: string;
+  logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
   databaseUrl: string;
+  dbPoolMax: number;
+  /** Directory of the project's own SQL migrations, applied after Stopalava's core migrations. */
+  migrationsDir?: string;
   jwtSecret: string;
   jwtSecretIsEphemeral: boolean;
   accessTokenTtlSec: number;
   refreshTokenTtlSec: number;
   storageDir: string;
   maxUploadBytes: number;
+  /** Allowed browser origins; `*` allows any (safe because credentials are bearer tokens, not cookies). */
+  corsOrigins: string[];
+  shutdownTimeoutSec: number;
   sentinel: {
     enabled: boolean;
-    /** Anomaly score at which a request is rejected. */
+    /** Anomaly score at which a single request is rejected. */
     blockScore: number;
     /** Requests per IP per minute before throttling. */
     rateLimitPerMin: number;
-    /** Failed logins per IP (or per account) within 15 min before lockout. */
+    /** Failed logins per account within 15 minutes before lockout (3x per IP). */
     bruteForceThreshold: number;
     /** Seconds an IP stays blocked after automatic blocking. */
     blockSeconds: number;
-    /** Optional URL of a JSON rule feed, checked periodically for new attack signatures. */
+    /** URL of a signed JSON rule feed, checked periodically for new attack signatures. */
     ruleFeedUrl?: string;
     /** Ed25519 public key (PEM) the feed must be signed with. Required when a feed URL is set. */
     ruleFeedPublicKey?: string;
@@ -47,31 +41,128 @@ export interface Config {
   };
 }
 
-export function loadConfig(): Config {
-  const jwtSecretRaw = process.env.STOPALAVA_JWT_SECRET;
-  const jwtSecret = jwtSecretRaw && jwtSecretRaw.length > 0 ? jwtSecretRaw : randomBytes(48).toString('base64url');
-  return {
-    port: int('PORT', 8000),
-    host: env('HOST', '0.0.0.0'),
-    databaseUrl: env('DATABASE_URL', 'postgres://postgres@127.0.0.1:5432/postgres'),
-    jwtSecret,
+export class ConfigError extends Error {
+  constructor(public problems: string[]) {
+    super(`Invalid configuration:\n  - ${problems.join('\n  - ')}`);
+  }
+}
+
+/**
+ * Load configuration from environment variables. Every problem is collected
+ * and reported together so a misconfigured deployment fails once, clearly.
+ */
+export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
+  const problems: string[] = [];
+  const str = (name: string, fallback: string) => {
+    const v = source[name];
+    return v === undefined || v === '' ? fallback : v;
+  };
+  const opt = (name: string) => source[name] || undefined;
+  const int = (name: string, fallback: number, min: number, max = Number.MAX_SAFE_INTEGER) => {
+    const raw = source[name];
+    if (raw === undefined || raw === '') return fallback;
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < min || n > max) {
+      problems.push(`${name} must be an integer between ${min} and ${max} (got "${raw}")`);
+      return fallback;
+    }
+    return n;
+  };
+  const bool = (name: string, fallback: boolean) => {
+    const raw = source[name];
+    if (raw === undefined || raw === '') return fallback;
+    if (raw !== 'true' && raw !== 'false') {
+      problems.push(`${name} must be "true" or "false" (got "${raw}")`);
+      return fallback;
+    }
+    return raw === 'true';
+  };
+  const list = (name: string, fallback: string[]) => {
+    const raw = source[name];
+    if (raw === undefined || raw === '') return fallback;
+    return raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  };
+  const oneOf = <T extends string>(name: string, fallback: T, allowed: readonly T[]): T => {
+    const raw = str(name, fallback);
+    if (!allowed.includes(raw as T)) {
+      problems.push(`${name} must be one of ${allowed.join(', ')} (got "${raw}")`);
+      return fallback;
+    }
+    return raw as T;
+  };
+
+  const env = oneOf('NODE_ENV', 'development', ['development', 'production', 'test'] as const);
+
+  const databaseUrl = str('DATABASE_URL', 'postgres://postgres@127.0.0.1:5432/postgres');
+  try {
+    const u = new URL(databaseUrl);
+    if (u.protocol !== 'postgres:' && u.protocol !== 'postgresql:') {
+      problems.push('DATABASE_URL must be a postgres:// URL');
+    }
+  } catch {
+    problems.push('DATABASE_URL is not a valid URL');
+  }
+
+  const jwtSecretRaw = opt('STOPALAVA_JWT_SECRET');
+  if (jwtSecretRaw && jwtSecretRaw.length < 32) problems.push('STOPALAVA_JWT_SECRET must be at least 32 characters');
+  if (!jwtSecretRaw && env === 'production') {
+    problems.push('STOPALAVA_JWT_SECRET is required when NODE_ENV=production (generate one: openssl rand -base64 48)');
+  }
+
+  const ruleFeedUrl = opt('SENTINEL_RULE_FEED_URL');
+  const ruleFeedPublicKey = opt('SENTINEL_RULE_FEED_PUBLIC_KEY');
+  if (ruleFeedUrl && !ruleFeedPublicKey) {
+    problems.push('SENTINEL_RULE_FEED_PUBLIC_KEY is required when SENTINEL_RULE_FEED_URL is set');
+  }
+
+  const allowlist = list('SENTINEL_ALLOWLIST', []);
+  for (const ip of allowlist) if (!isIP(ip)) problems.push(`SENTINEL_ALLOWLIST contains an invalid IP: "${ip}"`);
+
+  const corsOrigins = list('CORS_ORIGINS', ['*']);
+  for (const o of corsOrigins) {
+    if (o !== '*' && !/^https?:\/\/[^/\s]+$/.test(o)) {
+      problems.push(`CORS_ORIGINS entry "${o}" must be * or an origin like https://app.example.com`);
+    }
+  }
+
+  const cfg: Config = {
+    env,
+    port: int('PORT', 8000, 1, 65535),
+    host: str('HOST', '0.0.0.0'),
+    logLevel: oneOf('LOG_LEVEL', 'info', ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const),
+    databaseUrl,
+    dbPoolMax: int('DB_POOL_MAX', 20, 1, 1000),
+    migrationsDir: opt('MIGRATIONS_DIR'),
+    jwtSecret: jwtSecretRaw ?? randomBytes(48).toString('base64url'),
     jwtSecretIsEphemeral: !jwtSecretRaw,
-    accessTokenTtlSec: int('ACCESS_TOKEN_TTL', 3600),
-    refreshTokenTtlSec: int('REFRESH_TOKEN_TTL', 60 * 60 * 24 * 30),
-    storageDir: env('STORAGE_DIR', './storage-data'),
-    maxUploadBytes: int('MAX_UPLOAD_BYTES', 50 * 1024 * 1024),
+    accessTokenTtlSec: int('ACCESS_TOKEN_TTL', 3600, 60, 86_400),
+    refreshTokenTtlSec: int('REFRESH_TOKEN_TTL', 60 * 60 * 24 * 30, 300),
+    storageDir: str('STORAGE_DIR', './storage-data'),
+    maxUploadBytes: int('MAX_UPLOAD_BYTES', 50 * 1024 * 1024, 1),
+    corsOrigins,
+    shutdownTimeoutSec: int('SHUTDOWN_TIMEOUT', 20, 1, 600),
     sentinel: {
-      enabled: env('SENTINEL_ENABLED', 'true') !== 'false',
-      blockScore: int('SENTINEL_BLOCK_SCORE', 5),
-      rateLimitPerMin: int('SENTINEL_RATE_LIMIT_PER_MIN', 600),
-      bruteForceThreshold: int('SENTINEL_BRUTE_FORCE_THRESHOLD', 10),
-      blockSeconds: int('SENTINEL_BLOCK_SECONDS', 900),
-      ruleFeedUrl: process.env.SENTINEL_RULE_FEED_URL || undefined,
-      ruleFeedPublicKey: process.env.SENTINEL_RULE_FEED_PUBLIC_KEY || undefined,
-      ruleFeedIntervalSec: int('SENTINEL_RULE_FEED_INTERVAL', 3600),
-      auditIntervalSec: int('SENTINEL_AUDIT_INTERVAL', 900),
-      trustProxy: env('TRUST_PROXY', 'false') === 'true',
-      allowlist: env('SENTINEL_ALLOWLIST', '').split(',').map((s) => s.trim()).filter(Boolean),
+      enabled: bool('SENTINEL_ENABLED', true),
+      blockScore: int('SENTINEL_BLOCK_SCORE', 5, 1, 100),
+      rateLimitPerMin: int('SENTINEL_RATE_LIMIT_PER_MIN', 600, 1),
+      bruteForceThreshold: int('SENTINEL_BRUTE_FORCE_THRESHOLD', 10, 1, 1000),
+      blockSeconds: int('SENTINEL_BLOCK_SECONDS', 900, 1),
+      ruleFeedUrl,
+      ruleFeedPublicKey,
+      ruleFeedIntervalSec: int('SENTINEL_RULE_FEED_INTERVAL', 3600, 60),
+      auditIntervalSec: int('SENTINEL_AUDIT_INTERVAL', 900, 30),
+      trustProxy: bool('TRUST_PROXY', false),
+      allowlist,
     },
   };
+
+  if (env === 'production' && !cfg.sentinel.enabled) {
+    problems.push('SENTINEL_ENABLED=false is not allowed when NODE_ENV=production');
+  }
+
+  if (problems.length) throw new ConfigError(problems);
+  return cfg;
 }

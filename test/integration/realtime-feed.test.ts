@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer as createHttp, type Server as HttpServer } from 'node:http';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import WebSocket from 'ws';
-import type { Server } from '../src/server.js';
+import type { Server } from '../../src/server.js';
 import { freshServer } from './helpers.js';
 
 let s: Server;
@@ -22,7 +22,15 @@ before(async () => {
   await new Promise<void>((r) => feedServer.listen(0, '127.0.0.1', () => r()));
   const port = (feedServer.address() as { port: number }).port;
   feedBody = signedFeed('2026.11.01', [
-    { id: 'feed-new-trick', category: 'rce', severity: 5, targets: ['query'], pattern: 'brand-new-exploit-string', description: 'x', mitigation: 'y' },
+    {
+      id: 'feed-new-trick',
+      category: 'rce',
+      severity: 5,
+      targets: ['query'],
+      pattern: 'brand-new-exploit-string',
+      description: 'x',
+      mitigation: 'y',
+    },
   ]);
   s = await freshServer('stopalava_test_rt', {
     SENTINEL_RULE_FEED_URL: `http://127.0.0.1:${port}/feed.json`,
@@ -51,16 +59,23 @@ test('realtime delivers inserts filtered by subscription and by RLS', async () =
   const received: any[] = [];
   ws.on('message', (m) => received.push(JSON.parse(m.toString())));
   await new Promise((r) => ws.once('open', r));
-  ws.send(JSON.stringify({ type: 'subscribe', id: 's1', table: 'messages', event: 'INSERT', filter: { room: 'eq.general' } }));
+  ws.send(
+    JSON.stringify({ type: 'subscribe', id: 's1', table: 'messages', event: 'INSERT', filter: { room: 'eq.general' } }),
+  );
   await waitFor(() => received.some((m) => m.type === 'subscribed'));
 
-  await s.ctx.db.query(`INSERT INTO public.messages (room, body) VALUES ('general', 'hello'), ('other', 'not for you')`);
+  await s.ctx.db.query(
+    `INSERT INTO public.messages (room, body) VALUES ('general', 'hello'), ('other', 'not for you')`,
+  );
   await s.ctx.db.query(`INSERT INTO public.messages (room, body, private) VALUES ('general', 'secret', true)`);
   await waitFor(() => received.some((m) => m.type === 'change'));
   await new Promise((r) => setTimeout(r, 300));
 
   const changes = received.filter((m) => m.type === 'change');
-  assert.deepEqual(changes.map((c) => c.record.body), ['hello']); // filter + RLS both applied
+  assert.deepEqual(
+    changes.map((c) => c.record.body),
+    ['hello'],
+  ); // filter + RLS both applied
   ws.close();
 });
 
@@ -77,7 +92,10 @@ test('signed rule feed adds new attack signatures; tampered feeds are refused', 
 
   // An attacker who controls the network swaps the payload: signature check fails, old rules stay.
   const good = JSON.parse(signedFeed('2026.11.02', []));
-  feedBody = JSON.stringify({ payload: JSON.stringify({ version: '2026.11.02', rules: [] }), signature: JSON.parse(signedFeed('x', [{}])).signature });
+  feedBody = JSON.stringify({
+    payload: JSON.stringify({ version: '2026.11.02', rules: [] }),
+    signature: JSON.parse(signedFeed('x', [{}])).signature,
+  });
   const res = await s.ctx.sentinel.updateFeed();
   assert.match(res.error ?? '', /signature/);
   assert.equal(s.ctx.sentinel.feedVersion, '2026.11.01');

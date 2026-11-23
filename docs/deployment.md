@@ -1,0 +1,85 @@
+# Deploying to production
+
+## Checklist
+
+- [ ] `NODE_ENV=production`. The server refuses to start without a JWT secret, or with Sentinel disabled.
+- [ ] `STOPALAVA_JWT_SECRET` set to at least 48 random bytes (`openssl rand -base64 48`) and stored in a secret manager.
+- [ ] Stopalava connects as a **dedicated, non-superuser** database role (see below).
+- [ ] PostgreSQL is not reachable from the internet.
+- [ ] TLS terminates at a reverse proxy or load balancer. `TRUST_PROXY=true` only if that proxy overwrites `X-Forwarded-For`.
+- [ ] `CORS_ORIGINS` lists your web app's origins instead of `*`.
+- [ ] `/metrics` is scraped with the service key, and `/health/ready` is wired to the orchestrator.
+- [ ] `GET /sentinel/v1/audit` reports no critical or high findings.
+- [ ] `STORAGE_DIR` is on a persistent volume that is backed up along with the database.
+- [ ] Optional: a signed rule feed is configured (`SENTINEL_RULE_FEED_URL`, `SENTINEL_RULE_FEED_PUBLIC_KEY`).
+
+## Database role
+
+Run Stopalava as a dedicated **non-superuser** owner. A superuser connection lets any injection flaw in your own SQL functions read files and run programs on the database host, so the audit reports it as a finding.
+
+Run the bootstrap script once as a superuser. It creates the owner and the `anon`, `authenticated` and `service_role` roles. `service_role` needs `BYPASSRLS`, which only a superuser can grant.
+
+```bash
+psql "$SUPERUSER_URL" -v owner=stopalava -v password="'<strong password>'" -v db=app \
+     -f scripts/bootstrap-roles.sql
+```
+
+Then point `DATABASE_URL` at the new role, for example `postgres://stopalava:…@db:5432/app?sslmode=require`. If the roles are missing, startup fails with a message pointing back to this step.
+
+## Your own schema
+
+Put your migrations in a directory, named `NNNN_description.sql`, and set `MIGRATIONS_DIR`. They run after Stopalava's core migrations, each in a transaction, and are recorded with a checksum:
+
+```
+migrations-app/
+  0001_todos.sql
+  0002_add_due_date.sql
+```
+
+Never edit a migration that has been applied; add a new one. The server refuses to start if an applied migration's checksum changes.
+
+## Docker Compose
+
+```bash
+cp .env.example .env     # fill in secrets
+docker compose up -d
+docker compose exec stopalava wget -qO- localhost:8000/health/ready
+```
+
+The container runs as a non-root user with a read-only root filesystem and `no-new-privileges`.
+
+## Kubernetes probes
+
+```yaml
+livenessProbe: { httpGet: { path: /health/live, port: 8000 }, periodSeconds: 10 }
+readinessProbe: { httpGet: { path: /health/ready, port: 8000 }, periodSeconds: 5 }
+terminationGracePeriodSeconds: 30 # greater than SHUTDOWN_TIMEOUT (default 20)
+```
+
+On `SIGTERM`, Stopalava stops accepting connections, closes realtime sockets, flushes the security events and exits. If draining takes longer than `SHUTDOWN_TIMEOUT`, it exits anyway.
+
+## Observability
+
+- **Logs**: JSON (pino) on stdout, one line per request, with `reqId`, method, redacted URL, IP, status and latency. Credentials are redacted.
+- **Metrics** (`GET /metrics`, service key):
+
+  | Metric                                               | Type      |
+  | ---------------------------------------------------- | --------- |
+  | `stopalava_http_requests_total{method,route,status}` | counter   |
+  | `stopalava_http_request_duration_seconds{route}`     | histogram |
+  | `stopalava_sentinel_events_total{kind}`              | counter   |
+  | `stopalava_sentinel_blocked_ips`                     | gauge     |
+  | `stopalava_sentinel_rules`                           | gauge     |
+  | `stopalava_realtime_connections`                     | gauge     |
+  | `stopalava_db_pool_total`, `_idle`, `_waiting`       | gauge     |
+  | `stopalava_uptime_seconds`                           | gauge     |
+
+  Example alerts: `rate(stopalava_sentinel_events_total{kind="ip_blocked"}[5m]) > 0` (active attack) and `stopalava_db_pool_waiting > 5` (pool exhausted).
+
+## Scaling out
+
+Several instances can run behind a load balancer. Migrations are serialized with an advisory lock. IP blocks, the rule feed, custom rules and events are shared through Postgres. Rate-limit and reputation counters are per instance, so effective limits grow with the instance count. Every instance holds one `LISTEN` connection for realtime.
+
+## Backups
+
+Back up PostgreSQL (for example with `pg_dump`, or point-in-time recovery) **and** `STORAGE_DIR` together. Object rows and files reference each other by UUID.

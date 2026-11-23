@@ -7,7 +7,10 @@ export class Jwt {
   readonly anonKey: Promise<string>;
   readonly serviceKey: Promise<string>;
 
-  constructor(secret: string, private ttlSec: number) {
+  constructor(
+    secret: string,
+    private ttlSec: number,
+  ) {
     if (secret.length < 32) throw new Error('STOPALAVA_JWT_SECRET must be at least 32 characters');
     this.key = new TextEncoder().encode(secret);
     // API keys are deterministic for a given secret, so they survive restarts.
@@ -23,7 +26,10 @@ export class Jwt {
       .sign(this.key);
   }
 
-  signAccess(user: { id: string; email: string; role: string; app_metadata?: unknown; user_metadata?: unknown }, sessionId: string) {
+  signAccess(
+    user: { id: string; email: string; role: string; app_metadata?: unknown; user_metadata?: unknown },
+    sessionId: string,
+  ) {
     return new SignJWT({
       role: user.role === 'service_role' ? 'authenticated' : user.role, // never mint service tokens for users
       email: user.email,

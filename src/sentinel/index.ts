@@ -52,6 +52,8 @@ export class Sentinel {
   private authRate = new Map<string, Window>();
   private reputation = new Map<string, { score: number; start: number }>();
   private loginFailures = new Map<string, number[]>();
+  /** Optional observer, e.g. for metrics. */
+  onEvent?: (e: SecurityEvent) => void;
   private notFound = new Map<string, { start: number; paths: Set<string> }>();
   private unauthorized = new Map<string, Window>();
   private blockedHits = new Map<string, number>();
@@ -59,7 +61,11 @@ export class Sentinel {
   private droppedEvents = 0;
   private timers: NodeJS.Timeout[] = [];
 
-  constructor(private db: Database, private cfg: Config['sentinel'], private log: (msg: string, extra?: object) => void) {}
+  constructor(
+    private db: Database,
+    private cfg: Config['sentinel'],
+    private log: (msg: string, extra?: object) => void,
+  ) {}
 
   // ------------------------------------------------------------------ lifecycle
 
@@ -125,7 +131,8 @@ export class Sentinel {
     this.feedCheckedAt = new Date();
     try {
       if (!url) throw new Error('SENTINEL_RULE_FEED_URL is not set');
-      if (!this.cfg.ruleFeedPublicKey) throw new Error('SENTINEL_RULE_FEED_PUBLIC_KEY is required to trust a rule feed');
+      if (!this.cfg.ruleFeedPublicKey)
+        throw new Error('SENTINEL_RULE_FEED_PUBLIC_KEY is required to trust a rule feed');
       if (!url.startsWith('https://') && !/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url)) {
         throw new Error('Rule feed must use https');
       }
@@ -134,7 +141,8 @@ export class Sentinel {
       const text = await res.text();
       if (text.length > 1_000_000) throw new Error('feed too large');
       const { payload, signature } = JSON.parse(text);
-      if (typeof payload !== 'string' || typeof signature !== 'string') throw new Error('feed must contain payload and signature');
+      if (typeof payload !== 'string' || typeof signature !== 'string')
+        throw new Error('feed must contain payload and signature');
       const key = createPublicKey(this.cfg.ruleFeedPublicKey.replace(/\\n/g, '\n'));
       if (!cryptoVerify(null, Buffer.from(payload), key, Buffer.from(signature, 'base64'))) {
         throw new Error('feed signature verification FAILED');
@@ -156,7 +164,12 @@ export class Sentinel {
       );
       this.feedError = null;
       this.log(`sentinel: rule feed updated to ${parsed.version} (${defs.length} rules)`);
-      this.record({ ip: '-', kind: 'rule_feed_update', severity: 1, detail: { version: parsed.version, rules: defs.length } });
+      this.record({
+        ip: '-',
+        kind: 'rule_feed_update',
+        severity: 1,
+        detail: { version: parsed.version, rules: defs.length },
+      });
       return { updated: true, version: parsed.version };
     } catch (e) {
       this.feedError = (e as Error).message;
@@ -235,7 +248,9 @@ export class Sentinel {
 
   private async syncBlocks() {
     try {
-      const r = await this.db.query(`SELECT ip, reason, extract(epoch FROM expires_at) * 1000 AS exp FROM sentinel.blocks WHERE expires_at > now()`);
+      const r = await this.db.query(
+        `SELECT ip, reason, extract(epoch FROM expires_at) * 1000 AS exp FROM sentinel.blocks WHERE expires_at > now()`,
+      );
       const fresh = new Map<string, { reason: string; expiresAt: number }>();
       for (const row of r.rows) fresh.set(row.ip, { reason: row.reason, expiresAt: Number(row.exp) });
       // Keep in-memory blocks not yet persisted.
@@ -268,7 +283,10 @@ export class Sentinel {
   loginLockedFor(ip: string, email: string): number {
     const now = Date.now();
     const th = this.cfg.bruteForceThreshold;
-    for (const [key, limit] of [[`ip:${ip}`, th * 3], [`acct:${email.toLowerCase()}`, th]] as const) {
+    for (const [key, limit] of [
+      [`ip:${ip}`, th * 3],
+      [`acct:${email.toLowerCase()}`, th],
+    ] as const) {
       const fails = (this.loginFailures.get(key) ?? []).filter((t) => now - t < LOGIN_WINDOW);
       if (fails.length >= limit) return Math.ceil((fails[0] + LOGIN_WINDOW - now) / 1000);
     }
@@ -307,6 +325,7 @@ export class Sentinel {
       this.droppedEvents++;
     }
     this.events.push(e);
+    this.onEvent?.(e);
   }
 
   async flush() {
@@ -384,7 +403,8 @@ export class Sentinel {
         const a = this.bump(this.authRate, ip, MINUTE);
         const authLimit = Math.max(10, Math.floor(this.cfg.rateLimitPerMin / 10));
         if (a > authLimit) {
-          if (a === authLimit + 1) this.record({ ip, kind: 'auth_rate_limited', severity: 3, method: req.method, path: req.url });
+          if (a === authLimit + 1)
+            this.record({ ip, kind: 'auth_rate_limited', severity: 3, method: req.method, path: req.url });
           reply.header('Retry-After', '60');
           return deny(reply, 429, 'Too many authentication requests', 'rate_limited');
         }
@@ -414,7 +434,13 @@ export class Sentinel {
         if (n.paths.size < 1000) n.paths.add(req.url.split('?')[0]);
         this.notFound.set(ip, n);
         if (n.paths.size >= SCAN_DISTINCT_404) {
-          this.record({ ip, kind: 'scan_detected', category: 'recon', severity: 4, detail: { distinct_404: n.paths.size } });
+          this.record({
+            ip,
+            kind: 'scan_detected',
+            category: 'recon',
+            severity: 4,
+            detail: { distinct_404: n.paths.size },
+          });
           void this.block(ip, 'path scanning (many distinct 404s)');
         }
       } else if (status === 401) {
@@ -458,8 +484,14 @@ export class Sentinel {
     const blocked = score >= this.cfg.blockScore;
     for (const m of matches) {
       this.record({
-        ip, kind: blocked ? 'waf_block' : 'waf_detect', rule_id: m.ruleId, category: m.category,
-        severity: m.severity, method: req.method, path: url, detail: { target: m.target, score },
+        ip,
+        kind: blocked ? 'waf_block' : 'waf_detect',
+        rule_id: m.ruleId,
+        category: m.category,
+        severity: m.severity,
+        method: req.method,
+        path: url,
+        detail: { target: m.target, score },
       });
     }
     this.addReputation(ip, score, matches[0].ruleId);

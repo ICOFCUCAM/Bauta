@@ -1,11 +1,16 @@
 import { scrypt, randomBytes, timingSafeEqual } from 'node:crypto';
 
-const N = 1 << 15, R = 8, P = 1, KEYLEN = 32;
+const N = 1 << 15,
+  R = 8,
+  P = 1,
+  KEYLEN = 32;
 const MAXMEM = 128 * N * R * 2;
 
 function scryptAsync(pw: string, salt: Buffer, n: number, r: number, p: number): Promise<Buffer> {
   return new Promise((resolve, reject) =>
-    scrypt(pw, salt, KEYLEN, { N: n, r, p, maxmem: Math.max(MAXMEM, 128 * n * r * 2) }, (err, key) => (err ? reject(err) : resolve(key))),
+    scrypt(pw, salt, KEYLEN, { N: n, r, p, maxmem: Math.max(MAXMEM, 128 * n * r * 2) }, (err, key) =>
+      err ? reject(err) : resolve(key),
+    ),
   );
 }
 
@@ -28,9 +33,32 @@ export async function verifyPassword(pw: string, stored: string): Promise<boolea
 export const DUMMY_HASH = hashPassword(randomBytes(16).toString('hex'));
 
 const COMMON = new Set([
-  'password', 'password1', 'password123', '12345678', '123456789', '1234567890', 'qwerty123', 'qwertyuiop',
-  '11111111', 'iloveyou', 'admin123', 'welcome1', 'letmein1', 'abc12345', 'football', 'baseball', 'sunshine',
-  'princess', 'passw0rd', 'p@ssw0rd', 'changeme', 'trustno1', 'superman', 'starwars', '1q2w3e4r', 'zaq12wsx',
+  'password',
+  'password1',
+  'password123',
+  '12345678',
+  '123456789',
+  '1234567890',
+  'qwerty123',
+  'qwertyuiop',
+  '11111111',
+  'iloveyou',
+  'admin123',
+  'welcome1',
+  'letmein1',
+  'abc12345',
+  'football',
+  'baseball',
+  'sunshine',
+  'princess',
+  'passw0rd',
+  'p@ssw0rd',
+  'changeme',
+  'trustno1',
+  'superman',
+  'starwars',
+  '1q2w3e4r',
+  'zaq12wsx',
 ]);
 
 export function passwordProblem(pw: unknown, email: string): string | null {

@@ -26,9 +26,18 @@ export function sentinelRoutes(app: FastifyInstance, ctx: Ctx) {
     const limit = Math.min(Math.max(Number(q.limit) || 100, 1), 1000);
     const conds: string[] = [];
     const vals: unknown[] = [];
-    if (q.ip) { vals.push(q.ip); conds.push(`ip = $${vals.length}`); }
-    if (q.kind) { vals.push(q.kind); conds.push(`kind = $${vals.length}`); }
-    if (q.min_severity) { vals.push(Number(q.min_severity)); conds.push(`severity >= $${vals.length}`); }
+    if (q.ip) {
+      vals.push(q.ip);
+      conds.push(`ip = $${vals.length}`);
+    }
+    if (q.kind) {
+      vals.push(q.kind);
+      conds.push(`kind = $${vals.length}`);
+    }
+    if (q.min_severity) {
+      vals.push(Number(q.min_severity));
+      conds.push(`severity >= $${vals.length}`);
+    }
     vals.push(limit);
     const { rows } = await db.query(
       `SELECT * FROM sentinel.events ${conds.length ? 'WHERE ' + conds.join(' AND ') : ''} ORDER BY id DESC LIMIT $${vals.length}`,
@@ -78,7 +87,8 @@ export function sentinelRoutes(app: FastifyInstance, ctx: Ctx) {
 
   app.delete('/sentinel/v1/rules/:id', async (req, reply) => {
     await requireService(ctx, req);
-    if (!(await sentinel.removeCustomRule((req.params as { id: string }).id))) throw new ApiError(404, 'No custom rule with that id');
+    if (!(await sentinel.removeCustomRule((req.params as { id: string }).id)))
+      throw new ApiError(404, 'No custom rule with that id');
     return reply.code(204).send();
   });
 
@@ -93,7 +103,12 @@ export function sentinelRoutes(app: FastifyInstance, ctx: Ctx) {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const s = (v: unknown) => (typeof v === 'string' ? v : v === undefined ? '' : JSON.stringify(v));
     const matches = inspect(sentinel.rules, {
-      path: s(b.path), query: s(b.query), body: s(b.body), headers: s(b.headers), ua: s(b.ua), auth: s(b.auth),
+      path: s(b.path),
+      query: s(b.query),
+      body: s(b.body),
+      headers: s(b.headers),
+      ua: s(b.ua),
+      auth: s(b.auth),
     });
     return { matches, score: matches.reduce((n, m) => n + m.severity, 0) };
   });

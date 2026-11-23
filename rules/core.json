@@ -5,11 +5,7 @@
       "id": "sqli-union",
       "category": "sql_injection",
       "severity": 4,
-      "targets": [
-        "query",
-        "body",
-        "path"
-      ],
+      "targets": ["query", "body", "path"],
       "pattern": "\\bunion\\b[\\s\\S]{0,40}?\\bselect\\b",
       "description": "UNION-based SQL injection",
       "mitigation": "All Stopalava queries are parameterized; keep custom RPC functions free of dynamic SQL (use format() with %I/%L or EXECUTE ... USING)."
@@ -18,10 +14,7 @@
       "id": "sqli-tautology",
       "category": "sql_injection",
       "severity": 4,
-      "targets": [
-        "query",
-        "body"
-      ],
+      "targets": ["query", "body"],
       "pattern": "['\"]\\s*(or|and)\\s+['\"]?\\w+['\"]?\\s*(=|like)\\s*['\"]?\\w+",
       "description": "Boolean tautology injection (' OR '1'='1)",
       "mitigation": "Never concatenate request values into SQL inside database functions."
@@ -30,10 +23,7 @@
       "id": "sqli-comment",
       "category": "sql_injection",
       "severity": 3,
-      "targets": [
-        "query",
-        "body"
-      ],
+      "targets": ["query", "body"],
       "pattern": "\\w['\"]\\s*(--|#)(\\s|$)",
       "description": "Quote followed by SQL comment (query truncation)",
       "mitigation": "Parameterize custom SQL; review SECURITY DEFINER functions."
@@ -42,11 +32,7 @@
       "id": "sqli-stacked",
       "category": "sql_injection",
       "severity": 4,
-      "targets": [
-        "query",
-        "body",
-        "path"
-      ],
+      "targets": ["query", "body", "path"],
       "pattern": ";\\s*(drop|delete|insert|update|alter|create|truncate|grant|copy)\\s",
       "description": "Stacked SQL statements",
       "mitigation": "Use the least-privileged role for application access; never run app traffic as a superuser."
@@ -55,12 +41,7 @@
       "id": "sqli-time",
       "category": "sql_injection",
       "severity": 5,
-      "targets": [
-        "query",
-        "body",
-        "path",
-        "headers"
-      ],
+      "targets": ["query", "body", "path", "headers"],
       "pattern": "\\b(pg_sleep|sleep|benchmark|waitfor\\s+delay)\\s*\\(",
       "description": "Time-based blind SQL injection",
       "mitigation": "Keep statement_timeout low (Stopalava sets 15s per request)."
@@ -69,11 +50,7 @@
       "id": "sqli-pg-dangerous",
       "category": "sql_injection",
       "severity": 5,
-      "targets": [
-        "query",
-        "body",
-        "path"
-      ],
+      "targets": ["query", "body", "path"],
       "pattern": "\\b(pg_read_file|pg_read_binary_file|pg_ls_dir|lo_import|lo_export|dblink_exec|dblink)\\s*\\(|copy\\s[\\s\\S]{0,60}\\bprogram\\b",
       "description": "PostgreSQL file / command execution primitives",
       "mitigation": "Do not connect as a superuser; drop unused extensions such as dblink."
@@ -82,11 +59,7 @@
       "id": "sqli-catalog",
       "category": "sql_injection",
       "severity": 3,
-      "targets": [
-        "query",
-        "body",
-        "path"
-      ],
+      "targets": ["query", "body", "path"],
       "pattern": "\\b(information_schema|pg_shadow|pg_authid|pg_user|pg_roles)\\b",
       "description": "System catalog enumeration",
       "mitigation": "Only the public schema is exposed by the REST API; keep sensitive data in non-exposed schemas."
@@ -95,11 +68,7 @@
       "id": "xss-script",
       "category": "xss",
       "severity": 4,
-      "targets": [
-        "query",
-        "body",
-        "path"
-      ],
+      "targets": ["query", "body", "path"],
       "pattern": "<\\s*script\\b",
       "description": "Script tag injection",
       "mitigation": "Escape user content on output in your frontend; set a strict Content-Security-Policy."
@@ -108,10 +77,7 @@
       "id": "xss-handler",
       "category": "xss",
       "severity": 4,
-      "targets": [
-        "query",
-        "body"
-      ],
+      "targets": ["query", "body"],
       "pattern": "<[^>]{0,200}\\bon(error|load|click|mouseover|focus|toggle|begin|animationstart)\\s*=",
       "description": "HTML event-handler injection",
       "mitigation": "Sanitize stored HTML (e.g. DOMPurify) before rendering."
@@ -120,10 +86,7 @@
       "id": "xss-js-uri",
       "category": "xss",
       "severity": 3,
-      "targets": [
-        "query",
-        "body"
-      ],
+      "targets": ["query", "body"],
       "pattern": "(javascript|vbscript)\\s*:[^\\s]",
       "description": "javascript: URI",
       "mitigation": "Allow-list URL schemes (http/https) before rendering links."
@@ -132,10 +95,7 @@
       "id": "xss-embed",
       "category": "xss",
       "severity": 2,
-      "targets": [
-        "query",
-        "body"
-      ],
+      "targets": ["query", "body"],
       "pattern": "<\\s*(iframe|object|embed|svg|math|base)\\b",
       "description": "Embeddable markup that can carry script",
       "mitigation": "Render user content as text, not HTML."
@@ -144,10 +104,7 @@
       "id": "path-traversal",
       "category": "path_traversal",
       "severity": 5,
-      "targets": [
-        "path",
-        "query"
-      ],
+      "targets": ["path", "query"],
       "pattern": "(\\.\\.[/\\\\])|([/\\\\]\\.\\.$)",
       "description": "Directory traversal",
       "mitigation": "Storage object names are confined to their bucket directory; never build file paths from user input elsewhere."
@@ -156,11 +113,7 @@
       "id": "sensitive-file",
       "category": "path_traversal",
       "severity": 4,
-      "targets": [
-        "path",
-        "query",
-        "body"
-      ],
+      "targets": ["path", "query", "body"],
       "pattern": "(/etc/(passwd|shadow|hosts)|/proc/self/|\\bid_rsa\\b|\\.aws/credentials|web\\.config|\\.htpasswd)",
       "description": "Access to sensitive system files",
       "mitigation": "Run Stopalava as an unprivileged user in a container with a read-only filesystem."
@@ -169,11 +122,7 @@
       "id": "cmd-injection",
       "category": "command_injection",
       "severity": 4,
-      "targets": [
-        "query",
-        "body",
-        "path"
-      ],
+      "targets": ["query", "body", "path"],
       "pattern": "[;&|`]\\s*(cat|ls|id|whoami|uname|curl|wget|nc|ncat|bash|sh|zsh|powershell|python3?|perl|ruby|chmod|rm)\\b",
       "description": "Shell command chaining",
       "mitigation": "Never pass request data to a shell; use execFile with argument arrays."
@@ -182,10 +131,7 @@
       "id": "cmd-subshell",
       "category": "command_injection",
       "severity": 3,
-      "targets": [
-        "query",
-        "body"
-      ],
+      "targets": ["query", "body"],
       "pattern": "\\$\\((\\s*)(cat|id|whoami|curl|wget|sleep|bash|sh)\\b",
       "description": "Shell command substitution",
       "mitigation": "Never pass request data to a shell."
@@ -194,11 +140,7 @@
       "id": "ssrf-metadata",
       "category": "ssrf",
       "severity": 4,
-      "targets": [
-        "query",
-        "body",
-        "headers"
-      ],
+      "targets": ["query", "body", "headers"],
       "pattern": "(169\\.254\\.169\\.254|metadata\\.google\\.internal|100\\.100\\.100\\.200|fd00:ec2::254|0x7f000001|\\b2130706433\\b|(file|gopher|dict|ldap)://)",
       "description": "Server-side request forgery toward cloud metadata or exotic schemes",
       "mitigation": "If you add webhooks or URL fetching, block private/link-local ranges after DNS resolution."
@@ -207,12 +149,7 @@
       "id": "jndi-injection",
       "category": "rce",
       "severity": 5,
-      "targets": [
-        "query",
-        "body",
-        "path",
-        "headers"
-      ],
+      "targets": ["query", "body", "path", "headers"],
       "pattern": "\\$\\{[^}]{0,40}(jndi|ldap|rmi|dns)\\s*:",
       "description": "JNDI lookup injection (Log4Shell family)",
       "mitigation": "Patch Java services behind this API; Stopalava itself is not affected but the attacker is hostile."
@@ -221,11 +158,7 @@
       "id": "expr-lookup",
       "category": "rce",
       "severity": 4,
-      "targets": [
-        "query",
-        "body",
-        "headers"
-      ],
+      "targets": ["query", "body", "headers"],
       "pattern": "\\$\\{[^}]{0,40}(lower|upper|env|sys|base64|script)\\s*:",
       "description": "Obfuscated expression lookups used to evade JNDI filters",
       "mitigation": "Same as JNDI injection."
@@ -234,10 +167,7 @@
       "id": "ssti",
       "category": "template_injection",
       "severity": 4,
-      "targets": [
-        "query",
-        "body"
-      ],
+      "targets": ["query", "body"],
       "pattern": "(\\{\\{[^}]{0,80}(__class__|__globals__|__subclasses__|config\\.|self\\.|7\\s*\\*\\s*7)[^}]{0,80}\\}\\})|(<%=?[^%]{0,80}%>)|(#\\{[^}]{0,40}\\})",
       "description": "Server-side template injection probes",
       "mitigation": "Never render user input as a template."
@@ -246,10 +176,7 @@
       "id": "proto-pollution",
       "category": "prototype_pollution",
       "severity": 5,
-      "targets": [
-        "query",
-        "body"
-      ],
+      "targets": ["query", "body"],
       "pattern": "(__proto__)|(constructor[\"'\\]\\s.]{0,4}\\[?[\"']?prototype)",
       "description": "JavaScript prototype pollution",
       "mitigation": "Stopalava parses JSON with prototype-poisoning protection; keep that on for any custom code."
@@ -258,10 +185,7 @@
       "id": "nosql-operator",
       "category": "nosql_injection",
       "severity": 2,
-      "targets": [
-        "query",
-        "body"
-      ],
+      "targets": ["query", "body"],
       "pattern": "[\\[\"]\\$(where|ne|gt|lt|regex|expr|function)[\\]\"]",
       "description": "NoSQL operator injection probe",
       "mitigation": "Not exploitable against PostgreSQL, but indicates an automated attacker."
@@ -270,10 +194,7 @@
       "id": "crlf-injection",
       "category": "header_injection",
       "severity": 3,
-      "targets": [
-        "query",
-        "path"
-      ],
+      "targets": ["query", "path"],
       "pattern": "[\\r\\n](set-cookie|location|content-type|http/1)",
       "description": "CRLF / response splitting",
       "mitigation": "Never reflect user input into response headers."
@@ -282,9 +203,7 @@
       "id": "scanner-ua",
       "category": "recon",
       "severity": 5,
-      "targets": [
-        "ua"
-      ],
+      "targets": ["ua"],
       "pattern": "(sqlmap|nikto|nmap|masscan|nuclei|acunetix|wpscan|dirbuster|gobuster|feroxbuster|ffuf|zgrab|hydra|havij|w3af|openvas|burp\\s?collaborator|interactsh)",
       "description": "Known attack tool user-agent",
       "mitigation": "Automatically blocked; review the IP in the Sentinel report."
@@ -293,9 +212,7 @@
       "id": "probe-paths",
       "category": "recon",
       "severity": 5,
-      "targets": [
-        "path"
-      ],
+      "targets": ["path"],
       "pattern": "^/(wp-admin|wp-login\\.php|wp-content|phpmyadmin|pma|\\.env|\\.git|\\.svn|\\.ds_store|cgi-bin|actuator|server-status|admin\\.php|xmlrpc\\.php|vendor/phpunit|boaform|hnap1|console|solr|_ignition|telescope|debug/pprof|\\.aws)",
       "description": "Probing for common vulnerable software",
       "mitigation": "Automatically blocked; these paths do not exist in Stopalava."
@@ -304,9 +221,7 @@
       "id": "jwt-none-alg",
       "category": "auth_bypass",
       "severity": 5,
-      "targets": [
-        "auth"
-      ],
+      "targets": ["auth"],
       "pattern": "eyjhbgcioijub25li|eyjhbgcioijob25li|eyjhbgcioijor05fi|\"alg\"\\s*:\\s*\"none\"",
       "description": "JWT with alg=none (signature bypass attempt)",
       "mitigation": "Stopalava only accepts HS256 tokens signed with your secret."
@@ -315,9 +230,7 @@
       "id": "jwt-alg-confusion",
       "category": "auth_bypass",
       "severity": 4,
-      "targets": [
-        "auth"
-      ],
+      "targets": ["auth"],
       "pattern": "^bearer\\s+eyjhbgcioijsuz|^bearer\\s+eyjhbgcioijfuz|^bearer\\s+eyj0exaioijkv1qilcjhbgcioijsuz",
       "description": "JWT using RS/ES algorithm against an HMAC-only server (key confusion attempt)",
       "mitigation": "Stopalava pins the HS256 algorithm when verifying."

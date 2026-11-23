@@ -23,14 +23,22 @@ export class Auditor {
   lastRunAt: Date | null = null;
   private timer?: NodeJS.Timeout;
 
-  constructor(private db: Database, private cfg: Config, private sentinel: Sentinel, private log: (m: string) => void) {}
+  constructor(
+    private db: Database,
+    private cfg: Config,
+    private sentinel: Sentinel,
+    private log: (m: string) => void,
+  ) {}
 
   start() {
     const run = () =>
       this.audit()
         .then((f) => {
           const serious = f.filter((x) => x.level === 'critical' || x.level === 'high');
-          if (serious.length) this.log(`sentinel audit: ${serious.length} critical/high finding(s): ${serious.map((x) => x.id).join(', ')}`);
+          if (serious.length)
+            this.log(
+              `sentinel audit: ${serious.length} critical/high finding(s): ${serious.map((x) => x.id).join(', ')}`,
+            );
         })
         .catch((e) => this.log(`sentinel audit failed: ${e.message}`));
     void run();
@@ -92,7 +100,8 @@ export class Auditor {
           AND NOT EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname)`,
     )) {
       f.push({
-        id: `rls-no-policies:${t.name}`, level: 'info',
+        id: `rls-no-policies:${t.name}`,
+        level: 'info',
         title: `public.${t.name} has RLS enabled but no policies`,
         detail: 'Only the service role can access it. This is safe but may not be intended.',
         fix: 'Add policies for the roles that should access it.',
@@ -106,9 +115,10 @@ export class Auditor {
           AND NOT EXISTS (SELECT 1 FROM unnest(coalesce(p.proconfig, '{}')) c WHERE c LIKE 'search_path=%')`,
     )) {
       f.push({
-        id: `secdef-search-path:${fn.name}`, level: 'high',
+        id: `secdef-search-path:${fn.name}`,
+        level: 'high',
         title: `SECURITY DEFINER function public.${fn.name} has a mutable search_path`,
-        detail: 'A caller can shadow tables/functions it references and run code with the owner\'s privileges.',
+        detail: "A caller can shadow tables/functions it references and run code with the owner's privileges.",
         fix: `ALTER FUNCTION public.${quoteIdent(fn.name)} SET search_path = '';  (and schema-qualify references)`,
       });
     }
@@ -119,7 +129,8 @@ export class Auditor {
         WHERE tg.tgname = 'stopalava_realtime' AND NOT c.relrowsecurity`,
     )) {
       f.push({
-        id: `realtime-no-rls:${t.name}`, level: 'high',
+        id: `realtime-no-rls:${t.name}`,
+        level: 'high',
         title: `Realtime is enabled on ${t.name}, which has no RLS`,
         detail: 'Every subscriber with table privileges receives every change.',
         fix: `Enable RLS on ${t.name} before streaming it.`,
@@ -130,9 +141,11 @@ export class Auditor {
     const [me] = await q(`SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`);
     if (me?.rolsuper) {
       f.push({
-        id: 'db-superuser', level: 'medium',
+        id: 'db-superuser',
+        level: 'medium',
         title: 'Stopalava connects to Postgres as a superuser',
-        detail: 'If any SQL injection exists in custom functions, a superuser connection allows reading files and running programs on the DB host.',
+        detail:
+          'If any SQL injection exists in custom functions, a superuser connection allows reading files and running programs on the DB host.',
         fix: 'Create a dedicated owner role (CREATE ROLE stopalava LOGIN CREATEROLE ...) and use it in DATABASE_URL.',
       });
     }
@@ -142,7 +155,8 @@ export class Auditor {
       `SELECT extname FROM pg_extension WHERE extname IN ('dblink','file_fdw','adminpack','plpython3u','plperlu','postgres_fdw','lo')`,
     )) {
       f.push({
-        id: `extension:${e.extname}`, level: 'medium',
+        id: `extension:${e.extname}`,
+        level: 'medium',
         title: `Risky extension "${e.extname}" is installed`,
         detail: 'It is frequently abused for data exfiltration or code execution after an injection.',
         fix: `DROP EXTENSION ${e.extname}; if it is not needed.`,
@@ -153,24 +167,30 @@ export class Auditor {
     const [{ server_version_num }] = await q(`SELECT current_setting('server_version_num')::int AS server_version_num`);
     if (server_version_num < 140000) {
       f.push({
-        id: 'pg-version', level: 'medium', title: `PostgreSQL ${server_version_num} is old`,
-        detail: 'Older major versions stop receiving security fixes.', fix: 'Upgrade to a supported PostgreSQL major version.',
+        id: 'pg-version',
+        level: 'medium',
+        title: `PostgreSQL ${server_version_num} is old`,
+        detail: 'Older major versions stop receiving security fixes.',
+        fix: 'Upgrade to a supported PostgreSQL major version.',
       });
     }
 
     // 9. Secrets.
     if (this.cfg.jwtSecretIsEphemeral) {
       f.push({
-        id: 'jwt-secret-ephemeral', level: 'high',
+        id: 'jwt-secret-ephemeral',
+        level: 'high',
         title: 'STOPALAVA_JWT_SECRET is not set; a random secret is used',
         detail: 'Tokens and API keys change on every restart and differ between instances.',
         fix: 'Set STOPALAVA_JWT_SECRET to a random value of at least 32 characters (openssl rand -base64 48).',
       });
     } else if (estimateEntropyBits(this.cfg.jwtSecret) < 128) {
       f.push({
-        id: 'jwt-secret-weak', level: 'critical',
+        id: 'jwt-secret-weak',
+        level: 'critical',
         title: 'STOPALAVA_JWT_SECRET looks guessable',
-        detail: 'A weak HMAC secret can be brute-forced offline from any issued token, giving full service-role access.',
+        detail:
+          'A weak HMAC secret can be brute-forced offline from any issued token, giving full service-role access.',
         fix: 'Rotate to a random secret: openssl rand -base64 48',
       });
     }
@@ -178,7 +198,8 @@ export class Auditor {
     // 10. Public buckets.
     for (const b of await q(`SELECT id FROM storage.buckets WHERE public`)) {
       f.push({
-        id: `public-bucket:${b.id}`, level: 'info',
+        id: `public-bucket:${b.id}`,
+        level: 'info',
         title: `Storage bucket "${b.id}" is public`,
         detail: 'Anyone can download every object in it without a key.',
         fix: 'Make sure no private files are uploaded to it.',
@@ -187,16 +208,30 @@ export class Auditor {
 
     // 11. Sentinel configuration.
     if (!this.cfg.sentinel.enabled) {
-      f.push({ id: 'sentinel-disabled', level: 'high', title: 'Sentinel is disabled', detail: 'No WAF, rate limiting or brute-force protection.', fix: 'Unset SENTINEL_ENABLED=false.' });
+      f.push({
+        id: 'sentinel-disabled',
+        level: 'high',
+        title: 'Sentinel is disabled',
+        detail: 'No WAF, rate limiting or brute-force protection.',
+        fix: 'Unset SENTINEL_ENABLED=false.',
+      });
     }
     if (!this.cfg.sentinel.ruleFeedUrl) {
       f.push({
-        id: 'no-rule-feed', level: 'low', title: 'No attack-signature feed configured',
+        id: 'no-rule-feed',
+        level: 'low',
+        title: 'No attack-signature feed configured',
         detail: 'Only the bundled and custom rules are used; new attack tricks arrive only when you upgrade.',
         fix: 'Set SENTINEL_RULE_FEED_URL and SENTINEL_RULE_FEED_PUBLIC_KEY to a signed rule feed you trust.',
       });
     } else if (this.sentinel.feedError) {
-      f.push({ id: 'rule-feed-error', level: 'medium', title: 'Rule feed update is failing', detail: this.sentinel.feedError, fix: 'Check the feed URL and key.' });
+      f.push({
+        id: 'rule-feed-error',
+        level: 'medium',
+        title: 'Rule feed update is failing',
+        detail: this.sentinel.feedError,
+        fix: 'Check the feed URL and key.',
+      });
     }
 
     f.sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
@@ -242,11 +277,22 @@ export class Auditor {
     }
     const kinds = new Set(byCategory.map((c) => c.category));
     if (kinds.has('login_failed') || kinds.has('account_locked')) {
-      recommendations.push('[credentials] Password guessing observed: enforce long passwords and consider adding MFA / magic links for users.');
+      recommendations.push(
+        '[credentials] Password guessing observed: enforce long passwords and consider adding MFA / magic links for users.',
+      );
     }
-    if (kinds.has('recon')) recommendations.push('[recon] Scanners are mapping your API: keep it behind a CDN/WAF and never leave debug endpoints exposed.');
-    if (kinds.has('token_reuse')) recommendations.push('[session] Refresh-token replay detected — a token was likely stolen. Ask affected users to sign out everywhere and review XSS exposure in your frontend.');
-    if (kinds.has('auth_bypass') || kinds.has('token_guessing')) recommendations.push('[tokens] Forged/guessed tokens observed: make sure STOPALAVA_JWT_SECRET is long and random; rotate it if it was ever committed.');
+    if (kinds.has('recon'))
+      recommendations.push(
+        '[recon] Scanners are mapping your API: keep it behind a CDN/WAF and never leave debug endpoints exposed.',
+      );
+    if (kinds.has('token_reuse'))
+      recommendations.push(
+        '[session] Refresh-token replay detected — a token was likely stolen. Ask affected users to sign out everywhere and review XSS exposure in your frontend.',
+      );
+    if (kinds.has('auth_bypass') || kinds.has('token_guessing'))
+      recommendations.push(
+        '[tokens] Forged/guessed tokens observed: make sure STOPALAVA_JWT_SECRET is long and random; rotate it if it was ever committed.',
+      );
 
     const posture = this.lastFindings.filter((x) => x.level !== 'info');
     return {
@@ -258,7 +304,11 @@ export class Auditor {
       top_attackers: topIps,
       top_rules: topRules,
       active_blocks: this.sentinel.listBlocks(),
-      rules: { total: this.sentinel.rules.length, feed_version: this.sentinel.feedVersion, feed_checked_at: this.sentinel.feedCheckedAt },
+      rules: {
+        total: this.sentinel.rules.length,
+        feed_version: this.sentinel.feedVersion,
+        feed_checked_at: this.sentinel.feedCheckedAt,
+      },
       recommendations: [...new Set(recommendations)],
       posture: { checked_at: this.lastRunAt, findings: posture },
     };

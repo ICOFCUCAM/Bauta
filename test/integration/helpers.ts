@@ -1,6 +1,6 @@
 import pg from 'pg';
-import { loadConfig } from '../src/config.js';
-import { createServer, type Server } from '../src/server.js';
+import { loadConfig } from '../../src/config.js';
+import { createServer, type Server } from '../../src/server.js';
 
 const ADMIN_URL = process.env.TEST_ADMIN_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5432/postgres';
 

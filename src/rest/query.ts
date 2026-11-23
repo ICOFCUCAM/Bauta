@@ -2,7 +2,11 @@ import { ident } from '../db/index.js';
 import type { Table } from './schema.js';
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string, public code = 'bad_request') {
+  constructor(
+    public status: number,
+    message: string,
+    public code = 'bad_request',
+  ) {
     super(message);
   }
 }
@@ -11,7 +15,12 @@ const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'or', 'and', 'on
 const MAX_LIMIT = 1000;
 
 const OPS: Record<string, string> = {
-  eq: '=', neq: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=',
+  eq: '=',
+  neq: '<>',
+  gt: '>',
+  gte: '>=',
+  lt: '<',
+  lte: '<=',
 };
 
 export class Params {
@@ -23,7 +32,8 @@ export class Params {
 }
 
 function col(table: Table, name: string): string {
-  if (!table.columns.has(name)) throw new ApiError(400, `Unknown column "${name}" on "${table.name}"`, 'unknown_column');
+  if (!table.columns.has(name))
+    throw new ApiError(400, `Unknown column "${name}" on "${table.name}"`, 'unknown_column');
   return ident(name);
 }
 
@@ -33,7 +43,10 @@ export function qualified(table: Table): string {
 
 export function selectList(table: Table, select?: string): string {
   if (!select || select.trim() === '*') return '*';
-  const parts = select.split(',').map((s) => s.trim()).filter(Boolean);
+  const parts = select
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
   if (parts.length === 0) return '*';
   return parts
     .map((p) => {
@@ -65,7 +78,8 @@ function condition(table: Table, column: string, expr: string, p: Params): strin
     sql = `${c}::text ${op === 'like' ? 'LIKE' : 'ILIKE'} ${p.add(raw.replace(/\*/g, '%'))}`;
   } else if (op === 'is') {
     const v = raw.toLowerCase();
-    if (!['null', 'true', 'false', 'unknown'].includes(v)) throw new ApiError(400, 'is. accepts null|true|false|unknown');
+    if (!['null', 'true', 'false', 'unknown'].includes(v))
+      throw new ApiError(400, 'is. accepts null|true|false|unknown');
     sql = `${c} IS ${v.toUpperCase()}`;
   } else if (op === 'in') {
     const m = /^\((.*)\)$/.exec(raw);
@@ -93,7 +107,9 @@ function unquote(s: string): string {
 /** Split on commas that are not inside parentheses or double quotes. */
 function splitTopLevel(s: string): string[] {
   const out: string[] = [];
-  let depth = 0, inQ = false, cur = '';
+  let depth = 0,
+    inQ = false,
+    cur = '';
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
     if (ch === '"' && s[i - 1] !== '\\') inQ = !inQ;
@@ -113,7 +129,9 @@ function logic(table: Table, joiner: 'OR' | 'AND', body: string, p: Params, dept
   if (depth > 5) throw new ApiError(400, 'Logic expression nested too deeply');
   const m = /^\((.*)\)$/.exec(body);
   if (!m) throw new ApiError(400, `Invalid ${joiner.toLowerCase()} expression`);
-  const parts = splitTopLevel(m[1]).map((s) => s.trim()).filter(Boolean);
+  const parts = splitTopLevel(m[1])
+    .map((s) => s.trim())
+    .filter(Boolean);
   const conds = parts.map((part) => {
     const nested = /^(not\.)?(or|and)(\(.*\))$/.exec(part);
     if (nested) {
@@ -134,7 +152,8 @@ export function whereClause(table: Table, query: Record<string, string | string[
     const values = Array.isArray(value) ? value : [value];
     for (const v of values) {
       if (key === 'or' || key === 'and') conds.push(logic(table, key === 'or' ? 'OR' : 'AND', v, p));
-      else if (key === 'not.or' || key === 'not.and') conds.push(`NOT ${logic(table, key === 'not.or' ? 'OR' : 'AND', v, p)}`);
+      else if (key === 'not.or' || key === 'not.and')
+        conds.push(`NOT ${logic(table, key === 'not.or' ? 'OR' : 'AND', v, p)}`);
       else if (!RESERVED.has(key)) conds.push(condition(table, key, v, p));
     }
   }
@@ -188,11 +207,15 @@ export function insertSql(
     ? `INSERT INTO ${qualified(table)} (${columns.map(ident).join(', ')}) VALUES ${tuples.join(', ')}`
     : `INSERT INTO ${qualified(table)} DEFAULT VALUES`;
   if (opts.upsert) {
-    const target = opts.onConflict ? opts.onConflict.split(',').map((c) => col(table, c.trim())) : table.primaryKey.map(ident);
+    const target = opts.onConflict
+      ? opts.onConflict.split(',').map((c) => col(table, c.trim()))
+      : table.primaryKey.map(ident);
     if (target.length === 0) throw new ApiError(400, 'Upsert needs a primary key or on_conflict columns');
     if (opts.ignoreDuplicates) sql += ` ON CONFLICT (${target.join(', ')}) DO NOTHING`;
     else {
-      const updates = columns.filter((c) => !target.includes(ident(c))).map((c) => `${ident(c)} = EXCLUDED.${ident(c)}`);
+      const updates = columns
+        .filter((c) => !target.includes(ident(c)))
+        .map((c) => `${ident(c)} = EXCLUDED.${ident(c)}`);
       sql += updates.length
         ? ` ON CONFLICT (${target.join(', ')}) DO UPDATE SET ${updates.join(', ')}`
         : ` ON CONFLICT (${target.join(', ')}) DO NOTHING`;

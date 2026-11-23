@@ -1,0 +1,26 @@
+name: Detection gap
+description: An attack technique that Sentinel doesn't detect, or a false positive
+labels: [sentinel]
+body:
+  - type: markdown
+    attributes:
+      value: 'If the gap lets someone bypass authorization or reach data, report it privately (SECURITY.md) instead.'
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Type
+      options: [Missed attack, False positive]
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Request sample
+      description: The path, query, body or header involved. Output from POST /sentinel/v1/test helps.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: reference
+    attributes:
+      label: Reference (CVE, write-up, tool)

@@ -27,7 +27,8 @@ function publicUser(u: UserRow) {
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
 function normEmail(e: unknown): string {
-  if (typeof e !== 'string' || !EMAIL_RE.test(e.trim()) || e.length > 254) throw new ApiError(400, 'A valid email is required', 'invalid_email');
+  if (typeof e !== 'string' || !EMAIL_RE.test(e.trim()) || e.length > 254)
+    throw new ApiError(400, 'A valid email is required', 'invalid_email');
   return e.trim().toLowerCase();
 }
 
@@ -41,7 +42,11 @@ function metadata(v: unknown): Record<string, unknown> {
 export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   const { db, jwt, sentinel, cfg } = ctx;
 
-  async function issueSession(client: { query: (sql: string, params?: unknown[]) => Promise<unknown> }, user: UserRow, family = randomUUID()) {
+  async function issueSession(
+    client: { query: (sql: string, params?: unknown[]) => Promise<unknown> },
+    user: UserRow,
+    family = randomUUID(),
+  ) {
     const refresh = randomBytes(32).toString('base64url');
     await client.query(
       `INSERT INTO auth.refresh_tokens (token_hash, user_id, family, expires_at) VALUES ($1, $2, $3, now() + make_interval(secs => $4))`,
@@ -74,7 +79,8 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       );
       return reply.code(200).send(await issueSession(db, rows[0]));
     } catch (e) {
-      if ((e as { code?: string }).code === '23505') throw new ApiError(422, 'User already registered', 'user_already_exists');
+      if ((e as { code?: string }).code === '23505')
+        throw new ApiError(422, 'User already registered', 'user_already_exists');
       throw e;
     }
   });
@@ -87,8 +93,10 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     if (grant === 'password') {
       const email = normEmail(body.email);
       const wait = sentinel.loginLockedFor(req.ip, email);
-      if (wait > 0) throw new ApiError(429, `Too many failed sign-in attempts. Try again in ${wait}s.`, 'too_many_attempts');
-      if (typeof body.password !== 'string' || body.password.length > 256) throw new ApiError(400, 'Password is required');
+      if (wait > 0)
+        throw new ApiError(429, `Too many failed sign-in attempts. Try again in ${wait}s.`, 'too_many_attempts');
+      if (typeof body.password !== 'string' || body.password.length > 256)
+        throw new ApiError(400, 'Password is required');
       const { rows } = await db.query<UserRow>(`SELECT * FROM auth.users WHERE email = $1`, [email]);
       const user = rows[0];
       const ok = await verifyPassword(body.password, user?.password_hash ?? (await DUMMY_HASH));
@@ -107,10 +115,9 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       const client = await db.pool.connect();
       try {
         await client.query('BEGIN');
-        const { rows } = await client.query(
-          `SELECT * FROM auth.refresh_tokens WHERE token_hash = $1 FOR UPDATE`,
-          [sha256(body.refresh_token)],
-        );
+        const { rows } = await client.query(`SELECT * FROM auth.refresh_tokens WHERE token_hash = $1 FOR UPDATE`, [
+          sha256(body.refresh_token),
+        ]);
         const tok = rows[0];
         if (!tok || tok.revoked || tok.expires_at < new Date()) {
           await client.query('ROLLBACK');
@@ -121,7 +128,14 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
           // Revoke the whole session family so neither the thief nor the victim can continue.
           await client.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE family = $1`, [tok.family]);
           await client.query('COMMIT');
-          sentinel.record({ ip: req.ip, kind: 'token_reuse', category: 'session_hijack', severity: 4, ...reqInfo(req), detail: { user_id: tok.user_id } });
+          sentinel.record({
+            ip: req.ip,
+            kind: 'token_reuse',
+            category: 'session_hijack',
+            severity: 4,
+            ...reqInfo(req),
+            detail: { user_id: tok.user_id },
+          });
           sentinel.addReputation(req.ip, 5, 'refresh token reuse');
           throw new ApiError(401, 'Refresh token reuse detected; session revoked', 'refresh_token_reused');
         }
@@ -171,7 +185,10 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     );
     if (body.password !== undefined) {
       // Password change signs out every other session.
-      await db.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE user_id = $1 AND family <> $2`, [user.id, c.session_id ?? null]);
+      await db.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE user_id = $1 AND family <> $2`, [
+        user.id,
+        c.session_id ?? null,
+      ]);
     }
     return publicUser(upd.rows[0]);
   });
@@ -191,7 +208,10 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     const q = req.query as Record<string, string>;
     const perPage = Math.min(Math.max(Number(q.per_page) || 50, 1), 1000);
     const page = Math.max(Number(q.page) || 1, 1);
-    const { rows } = await db.query<UserRow>(`SELECT * FROM auth.users ORDER BY created_at LIMIT $1 OFFSET $2`, [perPage, (page - 1) * perPage]);
+    const { rows } = await db.query<UserRow>(`SELECT * FROM auth.users ORDER BY created_at LIMIT $1 OFFSET $2`, [
+      perPage,
+      (page - 1) * perPage,
+    ]);
     return { users: rows.map(publicUser) };
   });
 
@@ -201,13 +221,15 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     const email = normEmail(body.email);
     const problem = passwordProblem(body.password, email);
     if (problem) throw new ApiError(422, problem, 'weak_password');
-    const { rows } = await db.query<UserRow>(
-      `INSERT INTO auth.users (email, password_hash, user_metadata, app_metadata) VALUES ($1, $2, $3, $4) RETURNING *`,
-      [email, await hashPassword(body.password as string), metadata(body.user_metadata), metadata(body.app_metadata)],
-    ).catch((e) => {
-      if (e.code === '23505') throw new ApiError(422, 'User already registered', 'user_already_exists');
-      throw e;
-    });
+    const { rows } = await db
+      .query<UserRow>(
+        `INSERT INTO auth.users (email, password_hash, user_metadata, app_metadata) VALUES ($1, $2, $3, $4) RETURNING *`,
+        [email, await hashPassword(body.password as string), metadata(body.user_metadata), metadata(body.app_metadata)],
+      )
+      .catch((e) => {
+        if (e.code === '23505') throw new ApiError(422, 'User already registered', 'user_already_exists');
+        throw e;
+      });
     return publicUser(rows[0]);
   });
 
@@ -217,16 +239,28 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const sets: string[] = [];
     const vals: unknown[] = [id];
-    if (body.app_metadata !== undefined) { vals.push(metadata(body.app_metadata)); sets.push(`app_metadata = $${vals.length}`); }
-    if (body.user_metadata !== undefined) { vals.push(metadata(body.user_metadata)); sets.push(`user_metadata = $${vals.length}`); }
+    if (body.app_metadata !== undefined) {
+      vals.push(metadata(body.app_metadata));
+      sets.push(`app_metadata = $${vals.length}`);
+    }
+    if (body.user_metadata !== undefined) {
+      vals.push(metadata(body.user_metadata));
+      sets.push(`user_metadata = $${vals.length}`);
+    }
     if (body.ban_duration !== undefined) {
       const secs = body.ban_duration === 'none' ? null : Number(body.ban_duration);
-      if (secs !== null && (!Number.isFinite(secs) || secs < 0)) throw new ApiError(400, 'ban_duration must be seconds or "none"');
+      if (secs !== null && (!Number.isFinite(secs) || secs < 0))
+        throw new ApiError(400, 'ban_duration must be seconds or "none"');
       vals.push(secs);
-      sets.push(`banned_until = CASE WHEN $${vals.length}::int IS NULL THEN NULL ELSE now() + make_interval(secs => $${vals.length}::int) END`);
+      sets.push(
+        `banned_until = CASE WHEN $${vals.length}::int IS NULL THEN NULL ELSE now() + make_interval(secs => $${vals.length}::int) END`,
+      );
     }
     if (sets.length === 0) throw new ApiError(400, 'Nothing to update');
-    const { rows } = await db.query<UserRow>(`UPDATE auth.users SET ${sets.join(', ')}, updated_at = now() WHERE id = $1 RETURNING *`, vals);
+    const { rows } = await db.query<UserRow>(
+      `UPDATE auth.users SET ${sets.join(', ')}, updated_at = now() WHERE id = $1 RETURNING *`,
+      vals,
+    );
     if (!rows[0]) throw new ApiError(404, 'User not found');
     if (rows[0].banned_until) await db.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE user_id = $1`, [id]);
     return publicUser(rows[0]);
