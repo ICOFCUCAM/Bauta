@@ -178,7 +178,7 @@ jobs:
       fail-fast: false
       matrix:
         # Linux checks everything except realtime (its libcurl lacks WebSockets); macOS runs it all.
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-24.04, macos-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
