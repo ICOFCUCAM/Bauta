@@ -310,7 +310,7 @@ test('warm instances: faster starts, but every request still gets a fresh proces
   const src = `
     // Module state: if a process were reused, the counter would keep growing.
     let count = 0;
-    const loadedAt = Date.now();
+    const loadedAt = crypto.randomUUID(); // unique per process
     Deno.serve(() => Response.json({ count: ++count, loadedAt }));`;
   assert.equal((await deploy('warm', src, { verify_jwt: false, warm_instances: 2 })).status, 200);
 
@@ -324,7 +324,7 @@ test('warm instances: faster starts, but every request still gets a fresh proces
   await waitWarm();
   await new Promise((r) => setTimeout(r, 300)); // let them finish loading
 
-  const seen = new Set<number>();
+  const seen = new Set<string>();
   for (let i = 0; i < 4; i++) {
     const r = await call('warm');
     const out = await r.json();
