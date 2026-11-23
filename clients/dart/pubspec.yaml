@@ -1,0 +1,17 @@
+name: stopalava
+description: Dart and Flutter client for Stopalava — database, auth, storage, realtime and Edge Functions.
+version: 0.10.0
+repository: https://github.com/ICOFCUCAM/stopalava/tree/main/clients/dart
+topics: [database, postgres, auth, realtime, backend]
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  crypto: ^3.0.6
+  http: ^1.2.0
+  web_socket_channel: ^3.0.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0
