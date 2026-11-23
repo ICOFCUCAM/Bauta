@@ -20,3 +20,4 @@ clients/swift/.build/
 clients/kotlin/.gradle/
 clients/kotlin/build/
 clients/kotlin/.kotlin/
+clients/swift/.swiftpm/
