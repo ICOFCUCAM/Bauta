@@ -18,7 +18,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
-    "build:client": "tsc -p packages/client"
+    "build:client": "tsc -p packages/client",
+    "gen:types": "tsx scripts/gen-types.ts"
   },
   "license": "Apache-2.0",
   "dependencies": {

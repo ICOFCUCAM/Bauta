@@ -4,6 +4,7 @@ import { ident } from '../db/index.js';
 import type { Claims } from '../db/index.js';
 import { ApiError, Params, insertSql, qualified, updateSet, whereClause } from './query.js';
 import { planRead, topLevelQuery } from './embed.js';
+import { generateTypes } from './typegen.js';
 import type { Table } from './schema.js';
 
 type Query = Record<string, string | string[]>;
@@ -59,6 +60,13 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
       })),
       functions: [...schema.functions.values()],
     };
+  });
+
+  // TypeScript types for the exposed schema (like `supabase gen types typescript`).
+  app.get('/rest/v1/_types', async (req, reply) => {
+    await requireService(ctx, req);
+    await schema.load();
+    return reply.type('text/plain; charset=utf-8').send(generateTypes(schema));
   });
 
   app.post('/rest/v1/_reload', async (req) => {

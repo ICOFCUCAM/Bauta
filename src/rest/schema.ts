@@ -29,6 +29,7 @@ export interface Fn {
   name: string;
   args: { name: string; type: string }[];
   returnsSet: boolean;
+  returnType: string;
 }
 
 /**
@@ -39,6 +40,8 @@ export class SchemaCache {
   tables = new Map<string, Table>();
   functions = new Map<string, Fn>();
   foreignKeys: ForeignKey[] = [];
+  /** User-defined enum types in exposed schemas: name -> labels. */
+  enums = new Map<string, string[]>();
   private loadedAt = 0;
   private loading?: Promise<void>;
 
@@ -127,7 +130,7 @@ export class SchemaCache {
 
     const functions = new Map<string, Fn>();
     const fns = await this.db.query(
-      `SELECT n.nspname AS schema, p.proname AS name, p.proretset AS returns_set,
+      `SELECT n.nspname AS schema, p.proname AS name, p.proretset AS returns_set, format_type(p.prorettype, NULL) AS return_type,
               coalesce(p.proargnames, ARRAY[]::text[]) AS arg_names,
               coalesce(p.proargmodes::text[], ARRAY[]::text[]) AS arg_modes,
               coalesce((SELECT array_agg(format_type(t, NULL) ORDER BY o)
@@ -145,12 +148,20 @@ export class SchemaCache {
         schema: f.schema,
         name: f.name,
         returnsSet: f.returns_set,
+        returnType: f.return_type,
         args: (f.arg_types as string[]).map((type, i) => ({ name: inputNames[i] ?? `$${i + 1}`, type })),
       });
     }
 
     this.tables = tables;
     this.foreignKeys = foreignKeys;
+    const enums = await this.db.query(
+      `SELECT t.typname AS name, array_agg(e.enumlabel::text ORDER BY e.enumsortorder) AS labels
+         FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid JOIN pg_namespace n ON n.oid = t.typnamespace
+        WHERE n.nspname = ANY($1) GROUP BY t.typname`,
+      [this.exposed],
+    );
+    this.enums = new Map(enums.rows.map((r) => [r.name, r.labels]));
     this.functions = functions;
     this.loadedAt = Date.now();
   }
