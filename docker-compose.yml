@@ -27,6 +27,7 @@ services:
       - '8000:8000'
     volumes:
       - storage-data:/data/storage
+      - functions-data:/data/functions
     read_only: true
     tmpfs: [/tmp]
     security_opt: ['no-new-privileges:true']
@@ -34,3 +35,4 @@ services:
 volumes:
   db-data:
   storage-data:
+  functions-data:

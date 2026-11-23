@@ -14,6 +14,7 @@ import { Http } from './http.js';
 import { QueryBuilder } from './query.js';
 import { RealtimeClient } from './realtime.js';
 import { StorageClient } from './storage.js';
+import { FunctionsClient } from './functions.js';
 import type {
   ClientOptions,
   FunctionArgs,
@@ -29,6 +30,7 @@ export * from './types.js';
 export { AuthClient, MfaApi, AdminApi } from './auth.js';
 export { QueryBuilder, type QueryResult } from './query.js';
 export { StorageClient, BucketClient, type StoredObject, type Bucket } from './storage.js';
+export { FunctionsClient, type InvokeOptions } from './functions.js';
 export {
   RealtimeClient,
   RealtimeChannel,
@@ -47,6 +49,7 @@ export class StopalavaClient<DB = any> {
   readonly auth: AuthClient;
   readonly storage: StorageClient;
   readonly realtime: RealtimeClient;
+  readonly functions: FunctionsClient;
   /** @internal */
   readonly http: Http;
 
@@ -58,6 +61,7 @@ export class StopalavaClient<DB = any> {
     this.http.auth = this.auth;
     this.storage = new StorageClient(this.http);
     this.realtime = new RealtimeClient(this.http, this.auth, options.WebSocket);
+    this.functions = new FunctionsClient(this.http);
   }
 
   /** Start a query on a table or view. With a generated Database type, rows are fully typed. */

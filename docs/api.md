@@ -266,6 +266,20 @@ Events are queued inside the transaction that changed the row, so nothing is sen
 
 **SSRF protection:** URLs that resolve to private, loopback, link-local (including cloud metadata), CGNAT or IPv6 ULA addresses are refused. The check runs at creation, before each delivery, and again at connection time, which defeats DNS rebinding. Redirects are not followed. In production, URLs must use `https`.
 
+## Edge Functions
+
+| Method & path                                                                 | Auth                                    | Description                                                                                                           |
+| ----------------------------------------------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `ANY /functions/v1/{name}[/{path}]`                                           | key/user (unless `verify_jwt` is false) | Invoke. 404 for unknown functions, 500 for uncaught errors, 502 if the process exits or crashes, 504 on timeout.      |
+| `GET /admin/v1/functions`                                                     | service                                 | List functions (and whether the Deno runtime is available)                                                            |
+| `GET /admin/v1/functions/{name}`                                              | service                                 | One function, with its source                                                                                         |
+| `PUT /admin/v1/functions/{name}`                                              | service                                 | Deploy `{source, verify_jwt?, timeout_ms?, memory_mb?, allowed_hosts?, service_key?}`. 422 if the code doesn't build. |
+| `DELETE /admin/v1/functions/{name}`                                           | service                                 | Delete                                                                                                                |
+| `GET /admin/v1/functions/{name}/logs?limit=`                                  | service                                 | Invocations with console output and outbound requests                                                                 |
+| `GET /admin/v1/function-secrets` · `PUT …/{NAME} {value}` · `DELETE …/{NAME}` | service                                 | Manage secrets. Values are write-only.                                                                                |
+
+See [functions.md](functions.md) for the programming model and sandbox.
+
 ## Sentinel (`/sentinel/v1`, service key)
 
 | Method & path                                                                  | Description                                                                                                                                                |

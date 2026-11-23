@@ -72,9 +72,14 @@ const DEPLOY_ENV_PASSTHROUGH = [
 export function findDeno(): string | null {
   if (process.env.DENO_PATH) return process.env.DENO_PATH;
   try {
-    const dir = path.dirname(createRequire(import.meta.url).resolve('deno/package.json'));
-    const bin = path.join(dir, process.platform === 'win32' ? 'deno.exe' : 'deno');
-    return existsSync(bin) ? bin : null;
+    const require = createRequire(import.meta.url);
+    const exe = process.platform === 'win32' ? 'deno.exe' : 'deno';
+    const bin = path.join(path.dirname(require.resolve('deno/package.json')), exe);
+    if (existsSync(bin)) return bin;
+    // Installs with lifecycle scripts disabled keep the binary in the platform package.
+    const platform = `@deno/${process.platform === 'linux' ? `linux-${process.arch}-glibc` : `${process.platform}-${process.arch}`}`;
+    const fallback = path.join(path.dirname(require.resolve(`${platform}/package.json`)), exe);
+    return existsSync(fallback) ? fallback : null;
   } catch {
     return null;
   }

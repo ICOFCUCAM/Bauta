@@ -57,6 +57,7 @@ export function openApiSpec(): Record<string, unknown> {
       { name: 'Storage' },
       { name: 'Realtime' },
       { name: 'Webhooks' },
+      { name: 'Edge Functions' },
       { name: 'Admin' },
       { name: 'Studio' },
       { name: 'Sentinel' },
@@ -686,6 +687,79 @@ export function openApiSpec(): Record<string, unknown> {
           }),
           responses: { 200: ok('results, or error with message/position'), ...errors(403, 413) },
         }),
+      },
+      '/functions/v1/{name}': {
+        parameters: [path('name', 'Function name')],
+        ...Object.fromEntries(
+          ['get', 'post', 'put', 'patch', 'delete'].map((m) => [
+            m,
+            op('Edge Functions', 'Invoke a function (key required unless verify_jwt is false)', KEY, {
+              responses: {
+                200: ok("The function's response"),
+                ...errors(401, 404),
+                502: ok('Function crashed'),
+                504: ok('Timed out'),
+              },
+            }),
+          ]),
+        ),
+      },
+      '/functions/v1/{name}/{path}': {
+        parameters: [path('name', 'Function name'), path('path', 'Sub-path passed to the function')],
+        ...Object.fromEntries(
+          ['get', 'post', 'put', 'patch', 'delete'].map((m) => [
+            m,
+            op('Edge Functions', 'Invoke a function with a sub-path', KEY, {
+              responses: { 200: ok("The function's response") },
+            }),
+          ]),
+        ),
+      },
+      '/admin/v1/functions': {
+        get: op('Edge Functions', 'List functions', SERVICE, { responses: { 200: ok('Functions') } }),
+      },
+      '/admin/v1/functions/{name}': {
+        parameters: [path('name', 'Function name')],
+        get: op('Edge Functions', 'Function with source', SERVICE, {
+          responses: { 200: ok('Function'), ...errors(404) },
+        }),
+        put: op('Edge Functions', 'Deploy (create or update) a function', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['source'],
+            properties: {
+              source: { type: 'string', description: 'TypeScript/JavaScript calling Deno.serve(handler)' },
+              verify_jwt: { type: 'boolean' },
+              timeout_ms: { type: 'integer', minimum: 100, maximum: 60000 },
+              memory_mb: { type: 'integer', minimum: 32, maximum: 1024 },
+              allowed_hosts: { type: ['array', 'null'], items: { type: 'string' } },
+              service_key: { type: 'boolean', description: 'Inject STOPALAVA_SERVICE_ROLE_KEY' },
+            },
+          }),
+          responses: { 200: ok('Deployed'), ...errors(400, 413, 422) },
+        }),
+        delete: op('Edge Functions', 'Delete a function', SERVICE, {
+          responses: { 204: ok('Deleted'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/functions/{name}/logs': {
+        get: op('Edge Functions', 'Recent invocations with console output and outbound requests', SERVICE, {
+          parameters: [path('name', 'Function name'), query('limit', 'Max 500', { type: 'integer' })],
+          responses: { 200: ok('Logs') },
+        }),
+      },
+      '/admin/v1/function-secrets': {
+        get: op('Edge Functions', 'List secret names (values are never returned)', SERVICE, {
+          responses: { 200: ok('Names') },
+        }),
+      },
+      '/admin/v1/function-secrets/{name}': {
+        parameters: [path('name', 'Secret name')],
+        put: op('Edge Functions', 'Set a secret', SERVICE, {
+          requestBody: body({ type: 'object', required: ['value'], properties: { value: { type: 'string' } } }),
+          responses: { 200: ok('Saved'), ...errors(400) },
+        }),
+        delete: op('Edge Functions', 'Delete a secret', SERVICE, { responses: { 204: ok('Deleted'), ...errors(404) } }),
       },
       '/studio': { get: op('Studio', 'Redirect to /studio/', NONE, { responses: { 302: ok('Redirect') } }) },
       '/studio/': {

@@ -39,7 +39,7 @@ const NAV = [
   ['sql', 'SQL editor', 'code'],
   ['auth', 'Authentication', 'users'],
   ['storage', 'Storage', 'folder'],
-  ['functions', 'Edge Functions', 'code'],
+  ['functions', 'Edge Functions', 'bolt'],
   ['webhooks', 'Webhooks', 'hook'],
   ['security', 'Security', 'shield'],
   ['logs', 'Audit log', 'list'],

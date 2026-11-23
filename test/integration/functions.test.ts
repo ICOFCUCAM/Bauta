@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer as createHttp, type Server as HttpServer } from 'node:http';
 import type { Server } from '../../src/server.js';
 import { freshServer, newIp } from './helpers.js';
+import { createClient } from '../../packages/client/src/index.js';
 
 let s: Server;
 let base: string;
@@ -66,6 +67,24 @@ test('deploy and invoke a Supabase-style function: method, query, body, headers,
   const logs = await (await fetch(`${base}/admin/v1/functions/hello/logs`, { headers: { apikey: service } })).json();
   assert.equal(logs[0].status, 200);
   assert.match(logs[0].logs[0].msg, /hello called/);
+});
+
+test('the client invokes functions with the user token', async () => {
+  await deploy(
+    'whoami',
+    `Deno.serve(async (req) => {
+       const token = (req.headers.get('authorization') ?? '').replace('Bearer ', '');
+       const claims = token ? JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) : {};
+       return Response.json({ role: claims.role, body: await req.json() });
+     });`,
+  );
+  const c = createClient(base, anon);
+  await c.auth.signUp({ email: 'fn.user@example.com', password: 'functions passphrase' });
+  const r = await c.functions.invoke<{ role: string; body: unknown }>('whoami', { body: { x: 1 } });
+  assert.equal(r.error, null);
+  assert.deepEqual(r.data, { role: 'authenticated', body: { x: 1 } });
+  const missing = await c.functions.invoke('does-not-exist');
+  assert.equal(missing.error?.status, 404);
 });
 
 test('verify_jwt: a key is required unless the function opts out', async () => {

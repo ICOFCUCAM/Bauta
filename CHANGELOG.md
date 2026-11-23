@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-23
+
+### Added
+
+- **Edge Functions**: Supabase-compatible `Deno.serve` functions at `/functions/v1/<name>`, deployed from Studio or the admin API, invoked with `stopalava.functions.invoke()`.
+  - Each request runs in a fresh Deno process with no file, environment, subprocess, FFI, listen or direct network permissions.
+  - Outbound `fetch` goes through an egress gateway with SSRF protection (including at connection time), per-function `allowed_hosts`, credential-safe redirects and size caps. Every outbound call is logged, and blocked ones raise Sentinel events.
+  - Dependencies are fetched only at deploy time, from npm and allowed registries.
+  - Time and memory limits, a concurrency cap, encrypted write-only secrets, an opt-in service key, and invocation logs with console output.
+- Studio **Edge Functions** page: editor, deploy, test console, auto-refreshing logs, secrets.
+
+### Changed
+
+- The Docker image is now based on Debian slim (`node:22-bookworm-slim`), because the Deno runtime needs glibc. Compose adds a `functions-data` volume.
+
 ## [0.5.0] - 2026-11-23
 
 ### Added
@@ -106,7 +121,8 @@ Closes most of the feature gap with Supabase. See `docs/supabase-comparison.md`.
 
 - Auto-generated REST API, auth, realtime, storage and the Sentinel security layer.
 
-[Unreleased]: ../../compare/v0.5.0...HEAD
+[Unreleased]: ../../compare/v0.6.0...HEAD
+[0.6.0]: ../../compare/v0.5.0...v0.6.0
 [0.5.0]: ../../compare/v0.4.0...v0.5.0
 [0.4.0]: ../../compare/v0.3.0...v0.4.0
 [0.3.0]: ../../compare/v0.2.0...v0.3.0

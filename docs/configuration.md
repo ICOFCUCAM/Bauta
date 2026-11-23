@@ -50,6 +50,17 @@ All configuration is read from environment variables at startup and validated. I
 | ---------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `STUDIO_ENABLED` | `true`, but `false` when `NODE_ENV=production` | Serve the admin dashboard at `/studio`. If you enable it in production, put it behind a VPN, SSO proxy or IP allow-list. |
 
+## Edge Functions
+
+| Variable                    | Default                                    | Description                                                                                  |
+| --------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `FUNCTIONS_DIR`             | `./functions-data`                         | Function code and the Deno module cache (`/data/functions` in Docker)                        |
+| `FUNCTIONS_MAX_CONCURRENCY` | `8`                                        | Simultaneous invocations per server. Excess requests queue, up to 4× this, and then get 503. |
+| `FUNCTIONS_IMPORT_HOSTS`    | `jsr.io,deno.land,esm.sh,cdn.jsdelivr.net` | Hosts functions may import modules from at deploy time (`npm:` is always allowed)            |
+| `DENO_PATH`                 | bundled                                    | Use a specific Deno binary instead of the one from the `deno` npm package                    |
+
+`WEBHOOK_ALLOW_PRIVATE_NETWORKS` also applies to functions' outbound requests.
+
 ## Webhooks
 
 | Variable                         | Default | Description                                                                                                       |

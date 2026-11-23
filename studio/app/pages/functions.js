@@ -266,7 +266,25 @@ export async function functionPage(params) {
     h('textarea', { rows: 4, 'aria-label': 'Request body', placeholder: '{"name": "Ada"}' }, '{"name": "Ada"}')
   );
   const result = h('div');
+  const logPanel = h('div');
+  /** @param {any[]} list */
+  const renderLogs = (list) =>
+    replace(
+      logPanel,
+      list.length === 0 ? empty('No invocations yet.') : h('div', { class: 'stack' }, list.map(logEntry)),
+    );
+  renderLogs(logs);
+  /** The log row is written just after the response; poll briefly until it shows up. */
+  const refreshLogs = async (/** @type {number} */ known) => {
+    for (let i = 0; i < 10; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      const latest = await api.get(`/admin/v1/functions/${encodeURIComponent(name)}/logs`, { limit: 30 });
+      if (latest.length && latest[0].id !== known) return renderLogs(latest);
+    }
+  };
+
   const invoke = async () => {
+    const known = logs[0]?.id;
     replace(result, h('div', { class: 'loading' }, 'Running…'));
     const t0 = performance.now();
     try {
@@ -285,6 +303,7 @@ export async function functionPage(params) {
         ),
         h('pre', null, text),
       );
+      void refreshLogs(known);
     } catch (e) {
       replace(result, h('div', { class: 'callout bad' }, /** @type {Error} */ (e).message));
     }
@@ -358,12 +377,7 @@ export async function functionPage(params) {
           result,
         ),
       ),
-      h(
-        'div',
-        { class: 'card' },
-        h('h2', null, 'Recent invocations'),
-        logs.length === 0 ? empty('No invocations yet.') : h('div', { class: 'stack' }, logs.map(logEntry)),
-      ),
+      h('div', { class: 'card' }, h('h2', null, 'Recent invocations'), logPanel),
     ),
   );
 }

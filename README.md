@@ -38,6 +38,7 @@ Unlike other backend platforms, it treats **attack detection as a core feature**
   - session management and a custom-claims hook
 - **Realtime:** Postgres change feeds filtered by RLS, plus **Broadcast** and **Presence** channels, with private channels authorized by RLS.
 - **Storage:** public and private buckets, size and type limits, signed download _and upload_ URLs, move and copy, per-object caching.
+- **Edge Functions:** Supabase-style `Deno.serve` functions in a locked-down sandbox. They have no file, environment or direct network access, and outbound calls are SSRF-checked and logged.
 - **Database webhooks:** signed, retried, SSRF-proof HTTP calls on row changes.
 - **Official TypeScript client** (`@stopalava/client`) covering all of the above.
 - **Migrations:** versioned and checksummed, including your project's own.
@@ -137,6 +138,7 @@ Typed and dependency-free, with automatic token refresh and realtime reconnectio
 | [Deployment](docs/deployment.md)                   | Production checklist, database role, probes, metrics, scaling, backups                |
 | [Security model](docs/security.md)                 | Threats covered, Sentinel layers, tuning, known limitations                           |
 | [Studio](docs/studio.md)                           | The admin dashboard                                                                   |
+| [Edge Functions](docs/functions.md)                | Server-side functions and their sandbox                                               |
 | [Supabase comparison](docs/supabase-comparison.md) | What matches Supabase, what goes further, and what's missing                          |
 | [Architecture](docs/architecture.md)               | How a request flows through the system                                                |
 
@@ -162,7 +164,6 @@ In rough priority order:
 - aggregate functions in the REST API
 - Python, Dart and Swift clients
 - publishing `@stopalava/client` to npm
-- sandboxed Edge Functions
 - distributed rate limiting
 
 See [docs/supabase-comparison.md](docs/supabase-comparison.md).

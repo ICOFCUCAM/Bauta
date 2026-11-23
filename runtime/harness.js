@@ -85,7 +85,13 @@ globalThis.fetch = async (resource, init) => {
 let handler;
 Deno.serve = (a, b) => {
   handler = typeof a === 'function' ? a : typeof b === 'function' ? b : a?.handler;
-  return { finished: Promise.resolve(), shutdown: async () => {}, ref() {}, unref() {}, addr: { hostname: '0.0.0.0', port: 8000, transport: 'tcp' } };
+  return {
+    finished: Promise.resolve(),
+    shutdown: async () => {},
+    ref() {},
+    unref() {},
+    addr: { hostname: '0.0.0.0', port: 8000, transport: 'tcp' },
+  };
 };
 
 const done = (result) => {

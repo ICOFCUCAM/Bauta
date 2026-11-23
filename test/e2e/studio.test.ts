@@ -18,7 +18,7 @@ const problems: string[] = [];
 const SHOTS = process.env.STUDIO_SCREENSHOTS;
 
 before(async () => {
-  s = await freshServer('stopalava_test_studio');
+  s = await freshServer('stopalava_test_studio', { FUNCTIONS_DIR: '/tmp/stopalava-test-functions-studio' });
   await s.ctx.db.query(`
     CREATE TABLE public.projects (
       id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -223,6 +223,26 @@ test('webhooks: creating one shows the secret once', async () => {
   await page.waitForSelector('td:has-text("projects-sync")');
   await page.getByRole('link', { name: 'projects-sync' }).click();
   await page.waitForSelector('text=Recent deliveries');
+});
+
+test('edge functions: create, edit, deploy, invoke, see logs', async () => {
+  await go('functions');
+  await page.getByRole('button', { name: 'New function' }).click();
+  await fillDialog({ Name: 'greet' }, 'Create');
+  await page.waitForSelector('h1:has-text("greet")');
+  await page.fill(
+    'textarea[aria-label="Function source"]',
+    "Deno.serve(async (req) => { const { name } = await req.json(); console.log('greeting', name); return Response.json({ hello: name }); });",
+  );
+  await page.getByRole('button', { name: 'Deploy' }).click();
+  await page.waitForSelector('text=v2 deployed');
+  await page.getByRole('button', { name: 'Invoke' }).click();
+  await page.waitForSelector('.callout.good:has-text("200")');
+  await page.waitForSelector('pre:has-text("Ada")');
+  // The log panel updates on its own after an invocation.
+  await page.locator('details.log-entry summary').first().click();
+  await shot('functions');
+  await page.waitForSelector('pre:has-text("[log] greeting Ada")');
 });
 
 test('security center and firewall tester', async () => {
