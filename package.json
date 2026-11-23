@@ -42,7 +42,7 @@
     "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",
     "eslint": "^9.39.5",
-    "playwright": "^1.63.0",
+    "playwright": "^1.65.1",
     "prettier": "^3.10.1",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
