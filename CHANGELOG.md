@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-11-23
+
+### Added
+
+- **Access tokens** (`stp_pat_…`): scoped, expiring, individually revocable credentials for people and automation. They work wherever the service key does, are hashed at rest, are shown once, and are named in the audit log. See [docs/access.md](docs/access.md).
+- **Permissions and roles**: 23 permissions (`data:read`, `backups:restore`, `access:manage`…) and role presets (owner, admin, developer, security, read_only, billing). One route policy maps every endpoint to one permission and denies anything without a rule.
+- `GET /admin/v1/me`, `GET/POST /admin/v1/tokens`, `DELETE /admin/v1/tokens/{id}`.
+- Studio: sign in with an access token, navigation follows its permissions, a "Not allowed" page instead of signing out on `403`, and an **Access** page.
+- Posture findings for unused tokens and tokens with every permission. Sentinel events for rejected tokens.
+
+### Security
+
+- A token can't create a token with more permissions than its own, and no permission reveals the service key.
+- Admin tokens are never forwarded to Edge Function code.
+
 ### Fixed
 
 - Point-in-time recovery: a recovery target given with microseconds (or less than a millisecond after a commit) is now kept exactly; it was rounded to the millisecond and could leave out a commit made just before it.

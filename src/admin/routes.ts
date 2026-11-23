@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
+import { PERMISSION_INFO, PERMISSIONS, ROLES, SERVICE_KEY_ACTOR, type AdminActor } from './access.js';
 import { ApiError } from '../rest/query.js';
 import { VERSION } from '../version.js';
 
@@ -8,7 +9,8 @@ const MAX_ROWS = 1000;
 const DDL = /^\s*(create|alter|drop|comment|grant|revoke|truncate)\b/im;
 
 /**
- * Administration API used by Studio. Every endpoint requires the service_role key.
+ * Administration API used by Studio. Every endpoint needs the service_role key or an access token
+ * with the permission the route policy (src/admin/access.ts) assigns to it.
  */
 export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
   const { db, schema, sentinel } = ctx;
@@ -172,5 +174,60 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
     } finally {
       client.release();
     }
+  });
+
+  /** The acting admin credential: an access token, or the service key (all permissions). */
+  const actorOf = async (req: Parameters<typeof requireService>[1]): Promise<AdminActor> => {
+    await requireService(ctx, req);
+    return req.adminActor ?? SERVICE_KEY_ACTOR;
+  };
+
+  app.get('/admin/v1/me', async (req) => {
+    const actor = await actorOf(req);
+    return {
+      kind: actor.kind,
+      label: actor.label,
+      name: actor.name ?? null,
+      permissions: [...actor.permissions].sort(),
+    };
+  });
+
+  app.get('/admin/v1/tokens', async (req) => {
+    await actorOf(req);
+    return {
+      tokens: await ctx.access.list(),
+      permissions: PERMISSIONS.map((p) => ({ name: p, description: PERMISSION_INFO[p] })),
+      roles: ROLES,
+    };
+  });
+
+  app.post('/admin/v1/tokens', async (req, reply) => {
+    const actor = await actorOf(req);
+    const b = (req.body ?? {}) as { name?: unknown; scopes?: unknown; role?: unknown; expires_in_days?: unknown };
+    let scopes = b.scopes;
+    if (scopes === undefined && typeof b.role === 'string') {
+      if (!Object.hasOwn(ROLES, b.role)) throw new ApiError(400, `Unknown role ${b.role}`, 'invalid_role');
+      scopes = ROLES[b.role as keyof typeof ROLES];
+    }
+    const { token, record } = await ctx.access.create({
+      name: String(b.name ?? ''),
+      scopes,
+      expiresInDays: b.expires_in_days,
+      by: actor,
+    });
+    await audit(ctx, req, await requireService(ctx, req), 'token.create', record.id, {
+      name: record.name,
+      scopes: record.scopes,
+      expires_at: record.expires_at,
+    });
+    // The token is shown once: only its hash is kept.
+    return reply.code(201).send({ ...record, token });
+  });
+
+  app.delete('/admin/v1/tokens/:id', async (req) => {
+    const actor = await actorOf(req);
+    const record = await ctx.access.revoke((req.params as { id: string }).id, actor);
+    await audit(ctx, req, await requireService(ctx, req), 'token.revoke', record.id, { name: record.name });
+    return record;
   });
 }

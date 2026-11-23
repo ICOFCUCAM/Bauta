@@ -1,0 +1,91 @@
+/**
+ * Browser test for access tokens: create a scoped token in Studio, sign in with it,
+ * and see only what it may do.
+ */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium, type Browser, type Page } from 'playwright';
+import type { Server } from '../../src/server.js';
+import { freshServer } from '../integration/helpers.js';
+
+let s: Server;
+let base: string;
+let browser: Browser;
+let page: Page;
+const problems: string[] = [];
+const SHOTS = process.env.STUDIO_SCREENSHOTS;
+
+before(async () => {
+  s = await freshServer('stopalava_test_access_e2e');
+  await s.ctx.db.query(`CREATE TABLE public.orders (id serial PRIMARY KEY, item text NOT NULL);
+                        INSERT INTO public.orders (item) VALUES ('widget'), ('gadget');`);
+  await s.ctx.schema.load();
+  await s.app.listen({ port: 0, host: '127.0.0.1' });
+  base = `http://127.0.0.1:${(s.app.server.address() as { port: number }).port}`;
+  browser = await chromium.launch();
+  const context = await browser.newContext({
+    viewport: { width: 1360, height: 900 },
+    deviceScaleFactor: SHOTS ? 2 : 1,
+  });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  page = await context.newPage();
+  page.on('console', (m) => {
+    // A 403 for a page the token may not open is expected and shown to the user.
+    if (m.type() === 'error' && !/status of 403/.test(m.text())) problems.push(`console: ${m.text()}`);
+  });
+  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+});
+
+after(async () => {
+  await browser?.close();
+  await s?.close();
+  assert.deepEqual(problems, [], 'browser reported problems');
+});
+
+async function signIn(key: string) {
+  await page.goto(`${base}/studio/`);
+  await page.fill('input[name=key]', key);
+  await page.click('button[type=submit]');
+  await page.waitForSelector('.sidebar');
+}
+
+test('create a read-only token in Studio, sign in with it, and see only what it may do', async () => {
+  await signIn(await s.ctx.jwt.serviceKey);
+  await page.click('a[data-nav=access]');
+  await page.waitForSelector('h1:has-text("Access")');
+  await page.getByRole('button', { name: 'New access token' }).click();
+  const dlg = page.locator('dialog[open]');
+  await dlg.locator('input[name=name]').fill('auditor-laptop');
+  await dlg.getByRole('button', { name: 'read only' }).click();
+  await dlg.getByRole('button', { name: 'Create token' }).click();
+  const token = (await page.locator('dialog[open] code.key').textContent())!.trim();
+  assert.match(token, /^stp_pat_/);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/access-new-token.png` });
+  await page.locator('dialog[open]').getByRole('button', { name: 'Done' }).click();
+  await page.waitForSelector('td:has-text("auditor-laptop")');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/access.png` });
+
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await signIn(token);
+  await page.waitForSelector('.whoami:has-text("Token: auditor-laptop")');
+  const nav = await page.locator('[data-nav]').evaluateAll((els) => els.map((e) => e.getAttribute('data-nav')));
+  assert.ok(nav.includes('tables') && nav.includes('logs'));
+  assert.ok(!nav.includes('access'), 'no Access page without access:manage');
+
+  // Reading works; changing is refused with a clear message.
+  await page.goto(`${base}/studio/#/sql`);
+  await page.waitForSelector('.page-header h1');
+  const r = await page.evaluate(async (key) => {
+    const res = await fetch('/rest/v1/orders?select=item', { headers: { apikey: key } });
+    const del = await fetch('/rest/v1/orders?id=eq.1', { method: 'DELETE', headers: { apikey: key } });
+    return { rows: await res.json(), del: del.status, msg: (await del.json()).message };
+  }, token);
+  assert.equal(r.rows.length, 2);
+  assert.equal(r.del, 403);
+  assert.match(r.msg, /data:write/);
+
+  await page.goto(`${base}/studio/#/access`);
+  await page.waitForSelector('.error-card:has-text("access:manage")');
+  const audit = await s.ctx.db.query(`SELECT actor FROM stopalava.audit_log WHERE action = 'token.create'`);
+  assert.equal(audit.rows[0].actor, 'service_role');
+});

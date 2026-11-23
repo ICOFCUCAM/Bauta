@@ -70,11 +70,11 @@
       "importance": "Critical",
       "effort": "",
       "action": "Replace with granular, short-lived administrative authorization.",
-      "status": "open",
-      "verified": "Confirmed in the code.",
+      "status": "partial",
+      "verified": "Studio and automation can use scoped, expiring tokens instead of the service key (v0.13.0). Remaining: member sign-in with MFA and short sessions (design 02 stage B).",
       "phase": 1,
       "rank": 2,
-      "done_in": [],
+      "done_in": ["v0.13.0", "test/integration/access.test.ts", "test/e2e/access.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2577,11 +2577,11 @@
       "what": "Separate security administration from service-role access.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Access tokens with 23 permissions (security:read/write separate from everything else); one route policy, default deny.",
       "phase": 1,
       "rank": 2,
-      "done_in": [],
+      "done_in": ["v0.13.0", "test/integration/access.test.ts", "test/e2e/access.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4374,11 +4374,11 @@
       "what": "Owner, admin, developer, read-only, security and billing roles.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "partial",
+      "verified": "Roles exist as permission sets (owner, admin, developer, security, read_only, billing) used as token presets. Remaining: assigning roles to team members (stage B).",
       "phase": 1,
       "rank": 2,
-      "done_in": [],
+      "done_in": ["v0.13.0", "test/integration/access.test.ts", "test/e2e/access.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4430,11 +4430,11 @@
       "what": "Scoped tokens for APIs and automation.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Personal access tokens: scoped, expiring (1-365 days), revocable, hashed, last use recorded; Studio Access page and /admin/v1/tokens.",
       "phase": 1,
       "rank": 2,
-      "done_in": [],
+      "done_in": ["v0.13.0", "test/integration/access.test.ts", "test/e2e/access.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5691,11 +5691,11 @@
       "what": "Replace the current shared-admin-key model with a fine-grained permission system.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "partial",
+      "verified": "Fine-grained permission system with default-deny route policy replaces the shared key for day-to-day use (v0.13.0). Remaining: team members (stage B).",
       "phase": 1,
       "rank": 2,
-      "done_in": [],
+      "done_in": ["v0.13.0", "test/integration/access.test.ts", "test/e2e/access.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {

@@ -143,6 +143,7 @@ Typed and dependency-free, with automatic token refresh and realtime reconnectio
 | [Configuration](docs/configuration.md)             | All environment variables                                                                                 |
 | [Deployment](docs/deployment.md)                   | Production checklist, database role, probes, metrics, scaling                                             |
 | [Backups](docs/backups.md)                         | Scheduled, encrypted, test-restored backups; restore; point-in-time recovery with drills                  |
+| [Access tokens](docs/access.md)                    | Scoped, expiring, revocable admin credentials; permissions and roles                                      |
 | [Security model](docs/security.md)                 | Threats covered, Sentinel layers, tuning, known limitations                                               |
 | [Features](docs/features.md)                       | Everything Stopalava does today, with limits and defaults                                                 |
 | [Roadmap register](docs/roadmap/REGISTER.md)       | Every planned feature and its verified status, from the [external review](docs/roadmap/chatgpt-review.md) |

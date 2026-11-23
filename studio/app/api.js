@@ -1,5 +1,5 @@
 // @ts-check
-/** Talks to the Stopalava API with the service_role key. */
+/** Talks to the Stopalava API with an access token or the service_role key. */
 
 export class ApiError extends Error {
   /** @param {string} message @param {number} status @param {string} code @param {string} [requestId] */
@@ -16,6 +16,16 @@ const KEY = 'stopalava.studio.key';
 export const api = {
   /** @type {string | null} */
   key: null,
+  /**
+   * The signed-in credential (from /admin/v1/me).
+   * @type {{ kind: 'service_key' | 'token'; label: string; name: string | null; permissions: string[] } | null}
+   */
+  me: null,
+
+  /** Whether the signed-in credential has a permission. @param {string} permission */
+  can(permission) {
+    return Boolean(this.me?.permissions.includes(permission));
+  },
 
   load() {
     try {
@@ -39,6 +49,7 @@ export const api = {
 
   clear() {
     this.key = null;
+    this.me = null;
     try {
       sessionStorage.removeItem(KEY);
     } catch {

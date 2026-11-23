@@ -59,6 +59,11 @@ export function openApiSpec(): Record<string, unknown> {
       { name: 'Webhooks' },
       { name: 'Edge Functions' },
       { name: 'Admin' },
+      {
+        name: 'Access',
+        description:
+          'Scoped, expiring access tokens. Send one in `apikey` or `Authorization: Bearer` wherever the service key works; each route needs one permission.',
+      },
       { name: 'Backups' },
       { name: 'Studio' },
       { name: 'Sentinel' },
@@ -826,6 +831,38 @@ export function openApiSpec(): Record<string, unknown> {
             responses: { 200: ok('Schema'), ...errors(403) },
           },
         ),
+      },
+      '/admin/v1/me': {
+        get: op('Access', 'The acting credential and its permissions', SERVICE, {
+          description: 'Works with the service key (every permission) or any access token.',
+          responses: { 200: ok('{kind, label, name, permissions}'), ...errors(401) },
+        }),
+      },
+      '/admin/v1/tokens': {
+        get: op('Access', 'Access tokens, plus the permission catalog and roles', SERVICE, {
+          responses: { 200: ok('{tokens, permissions, roles}'), ...errors(403) },
+        }),
+        post: op('Access', 'Create a scoped, expiring access token (shown once)', SERVICE, {
+          description:
+            'Give scopes (permissions) or a role preset. A token can only grant permissions its creator has.',
+          requestBody: body({
+            type: 'object',
+            required: ['name'],
+            properties: {
+              name: { type: 'string', maxLength: 64 },
+              scopes: { type: 'array', items: { type: 'string' } },
+              role: { enum: ['owner', 'admin', 'developer', 'security', 'read_only', 'billing'] },
+              expires_in_days: { type: 'integer', minimum: 1, maximum: 365, default: 90 },
+            },
+          }),
+          responses: { 201: ok('The token record, with token'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/tokens/{id}': {
+        delete: op('Access', 'Revoke an access token', SERVICE, {
+          parameters: [path('id', 'Token id')],
+          responses: { 200: ok('The revoked token'), ...errors(404) },
+        }),
       },
       '/admin/v1/backups': {
         get: op('Backups', 'Backups, schedule, retention and any running operation', SERVICE, {

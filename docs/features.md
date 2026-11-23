@@ -445,8 +445,22 @@ Source: `studio/app/main.js`, `studio/app/pages/*.js`, `src/studio/serve.ts`, `s
 | **Webhooks**       | Create webhooks (table, events, URL, extra headers; the signing secret is shown once). Enable or disable, rotate the secret, delete, see the last 100 deliveries and retry failed ones.                                                                                                                                                                                                                                                                                                                                                                 |
 | **Security**       | Sentinel's threat report (events, active rules and feed version, recommendations, top attackers in 24 h), posture audit with the fix for each finding and a **Re-run audit** button, recent security events, blocked IPs (block and unblock), active rules, and a firewall tester.                                                                                                                                                                                                                                                                      |
 | **Backups**        | Schedule, retention, encryption and backup folder. Every backup with its size, row and file counts, and restore-test result (with measured restore time). Back up now, run the restore test, restore (into a new database, or in place with typed confirmation), delete. Refreshes while an operation runs.                                                                                                                                                                                                                                             |
+| **Access**         | Create access tokens (name, expiry, permissions or a role), see when and from where each was last used, revoke. The token is shown once.                                                                                                                                                                                                                                                                                                                                                                                                                |
 | **Audit log**      | The last 200 admin actions, filterable by action, with time, target, actor, IP and details. Entries can't be edited or deleted.                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | **API & keys**     | Project URL, anon key and service key with copy buttons, a JavaScript client snippet, download of generated TypeScript types, and a link to the OpenAPI document.                                                                                                                                                                                                                                                                                                                                                                                       |
+
+### Access tokens and permissions
+
+Full guide: [access.md](access.md). Code: `src/admin/access.ts`.
+
+- **Scoped, expiring access tokens** (`stp_pat_…`) for people and automation. They are accepted wherever the service key is, hashed at rest and shown once.
+- **23 permissions** (`area:action`) and role presets: owner, admin, developer, security, read_only, billing.
+- **One route policy** maps every endpoint to exactly one permission, and anything without a rule is denied. A test fails if a route has no decision.
+- **No escalation:** a token creates only tokens with permissions it has, and no permission reveals the service key.
+- The audit log names the token. Last use (time and IP) is recorded. Rejected tokens raise Sentinel events.
+- The token is removed from requests to Edge Functions.
+- Studio: sign in with a token, navigation follows its permissions, and an **Access** page creates and revokes tokens.
+- Posture findings: tokens unused for 90 days, tokens with every permission.
 
 ### Admin API behind Studio
 

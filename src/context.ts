@@ -1,3 +1,4 @@
+import { claimsForActor, isAdminToken, type AccessService } from './admin/access.js';
 import type { FastifyBaseLogger, FastifyRequest } from 'fastify';
 import type { Config } from './config.js';
 import type { Claims, Database } from './db/index.js';
@@ -14,6 +15,8 @@ import type { SmsSender } from './auth/sms.js';
 import type { GrantHandler } from './auth/routes.js';
 
 export interface Ctx {
+  /** Scoped admin access tokens (design 02). */
+  access: AccessService;
   cfg: Config;
   db: Database;
   jwt: Jwt;
@@ -46,6 +49,11 @@ export async function claimsFor(ctx: Ctx, req: FastifyRequest, opts: { optional?
     if (opts.optional) return { role: 'anon' };
     throw new ApiError(401, 'Missing apikey header or Authorization bearer token', 'no_credentials');
   }
+  if (isAdminToken(token)) {
+    // Normally resolved (and its permission checked) by the access hook before the handler runs.
+    req.adminActor ??= await ctx.access.resolve(token, req);
+    return claimsForActor(req.adminActor);
+  }
   return ctx.jwt.verify(token);
 }
 
@@ -77,7 +85,7 @@ export async function audit(
   try {
     await ctx.db.query(
       `INSERT INTO stopalava.audit_log (actor, action, target, ip, request_id, detail) VALUES ($1, $2, $3, $4, $5, $6)`,
-      [claims.sub ?? claims.role, action, target, req.ip, req.id, detail],
+      [(claims.actor as string | undefined) ?? claims.sub ?? claims.role, action, target, req.ip, req.id, detail],
     );
   } catch (err) {
     ctx.log.error({ err, action, target }, 'failed to write audit log entry');

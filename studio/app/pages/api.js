@@ -66,9 +66,17 @@ const { data, error } = await stopalava.from('todos').select('*');`;
       h(
         'p',
         { class: 'muted' },
-        'Bypasses row level security. Keep it on your servers only, never in a browser or app. You signed in to Studio with it.',
+        'Bypasses row level security and can do anything. Keep it on your servers only, never in a browser or app. For people and automation, prefer access tokens (Access page).',
       ),
-      h('button', { class: 'secondary', onclick: () => api.key && copy(api.key) }, 'Copy service_role key'),
+      api.me?.kind === 'service_key'
+        ? h('button', { class: 'secondary', onclick: () => api.key && copy(api.key) }, 'Copy service_role key')
+        : h(
+            'p',
+            null,
+            'You signed in with an access token. The service key is available on the server: ',
+            h('code', null, 'npm run keys'),
+            '.',
+          ),
     ),
     h(
       'div',

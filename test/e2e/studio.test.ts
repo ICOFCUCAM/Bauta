@@ -94,7 +94,7 @@ test('sign-in rejects a wrong key and accepts the service key', async () => {
   await page.goto(`${base}/studio/`);
   await page.fill('input[name=key]', await s.ctx.jwt.anonKey);
   await page.click('button[type=submit]');
-  await page.waitForSelector('text=That is not a valid service_role key.');
+  await page.waitForSelector('text=That is not a valid access token or service_role key.');
   // The rejected key's 403 is logged by the browser; that one is expected.
   problems.splice(0, problems.length, ...problems.filter((p) => !/status of 403/.test(p)));
   await shot('login');

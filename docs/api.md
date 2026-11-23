@@ -324,6 +324,17 @@ Events are queued inside the transaction that changed the row, so nothing is sen
 
 See [functions.md](functions.md) for the programming model and sandbox.
 
+## Access (`/admin/v1/me`, `/admin/v1/tokens`)
+
+Every admin endpoint also accepts an access token (`stp_pat_…`) with the permission the route needs. See [access.md](access.md).
+
+| Method & path                  | Description                                                                            |
+| ------------------------------ | -------------------------------------------------------------------------------------- |
+| `GET /admin/v1/me`             | The acting credential and its permissions                                              |
+| `GET /admin/v1/tokens`         | Tokens, the permission catalog and roles (`access:manage`)                             |
+| `POST /admin/v1/tokens`        | Create a token: `{name, scopes \| role, expires_in_days?}`; the token is returned once |
+| `DELETE /admin/v1/tokens/{id}` | Revoke a token                                                                         |
+
 ## Backups (`/admin/v1/backups`, service key)
 
 | Method & path                         | Description                                                                                |

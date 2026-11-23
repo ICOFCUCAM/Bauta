@@ -12,6 +12,7 @@ import { logsPage } from './pages/logs.js';
 import { apiPage } from './pages/api.js';
 import { functionsPage, functionPage } from './pages/functions.js';
 import { backupsPage } from './pages/backups.js';
+import { accessPage } from './pages/access.js';
 
 /** @typedef {(params: string[]) => Promise<HTMLElement>} Page */
 
@@ -32,22 +33,30 @@ const ROUTES = [
   { pattern: /^security$/, nav: 'security', render: securityPage },
   { pattern: /^logs$/, nav: 'logs', render: logsPage },
   { pattern: /^api$/, nav: 'api', render: apiPage },
+  { pattern: /^access$/, nav: 'access', render: accessPage },
 ];
 
-/** @type {[string, string, Parameters<typeof icon>[0]][]} */
+/** Page id, label, icon, and the permission needed to see it. @type {[string, string, Parameters<typeof icon>[0], string][]} */
 const NAV = [
-  ['overview', 'Overview', 'home'],
-  ['tables', 'Table editor', 'table'],
-  ['sql', 'SQL editor', 'code'],
-  ['auth', 'Authentication', 'users'],
-  ['storage', 'Storage', 'folder'],
-  ['functions', 'Edge Functions', 'bolt'],
-  ['webhooks', 'Webhooks', 'hook'],
-  ['backups', 'Backups', 'archive'],
-  ['security', 'Security', 'shield'],
-  ['logs', 'Audit log', 'list'],
-  ['api', 'API & keys', 'key'],
+  ['overview', 'Overview', 'home', 'project:read'],
+  ['tables', 'Table editor', 'table', 'data:read'],
+  ['sql', 'SQL editor', 'code', 'sql:read'],
+  ['auth', 'Authentication', 'users', 'users:read'],
+  ['storage', 'Storage', 'folder', 'storage:read'],
+  ['functions', 'Edge Functions', 'bolt', 'functions:read'],
+  ['webhooks', 'Webhooks', 'hook', 'webhooks:read'],
+  ['backups', 'Backups', 'archive', 'backups:read'],
+  ['security', 'Security', 'shield', 'security:read'],
+  ['logs', 'Audit log', 'list', 'audit:read'],
+  ['api', 'API & keys', 'key', 'project:read'],
+  ['access', 'Access', 'lock', 'access:manage'],
 ];
+
+/** Load who is signed in; the first page they may see. */
+async function loadMe() {
+  api.me = await api.get('/admin/v1/me');
+  return NAV.find(([, , , p]) => api.can(p))?.[0] ?? 'overview';
+}
 
 const root = /** @type {HTMLElement} */ (document.getElementById('app'));
 let renderSeq = 0;
@@ -58,10 +67,10 @@ function loginScreen(error = '') {
     h('input', {
       type: 'password',
       name: 'key',
-      placeholder: 'eyJhbGciOi…',
+      placeholder: 'stp_pat_… or eyJhbGciOi…',
       autocomplete: 'off',
       required: true,
-      'aria-label': 'Service role key',
+      'aria-label': 'Access token or service role key',
     })
   );
   const err = h('p', { class: 'error' }, error);
@@ -78,15 +87,15 @@ function loginScreen(error = '') {
             e.preventDefault();
             api.save(input.value.trim());
             try {
-              await api.get('/admin/v1/overview');
-              if (!location.hash || location.hash === '#/') location.hash = '#/overview';
+              const first = await loadMe();
+              if (!location.hash || location.hash === '#/') location.hash = `#/${first}`;
               shell();
             } catch (x) {
               api.clear();
               replace(
                 err,
                 x instanceof ApiError && (x.status === 401 || x.status === 403)
-                  ? 'That is not a valid service_role key.'
+                  ? 'That is not a valid access token or service_role key.'
                   : `Could not connect: ${/** @type {Error} */ (x).message}`,
               );
             }
@@ -96,7 +105,7 @@ function loginScreen(error = '') {
         h(
           'p',
           { class: 'muted' },
-          'Sign in with your project’s service_role key (',
+          'Sign in with an access token (recommended: it has only the permissions it needs, and expires) or the project’s service_role key (',
           h('code', null, 'npm run keys'),
           ').',
         ),
@@ -106,7 +115,7 @@ function loginScreen(error = '') {
         h(
           'p',
           { class: 'fine' },
-          'The key stays in this browser tab only and is cleared when you close it. It grants full access: use Studio only on trusted devices.',
+          'The key stays in this browser tab only and is cleared when you close it. Use Studio only on trusted devices.',
         ),
       ),
     ),
@@ -123,9 +132,14 @@ function shell() {
     h(
       'ul',
       null,
-      NAV.map(([id, label, ic]) =>
+      NAV.filter(([, , , p]) => api.can(p)).map(([id, label, ic]) =>
         h('li', null, h('a', { href: `#/${id}`, 'data-nav': id }, icon(ic), h('span', null, label))),
       ),
+    ),
+    h(
+      'div',
+      { class: 'whoami fine', title: api.me?.permissions.join(', ') },
+      api.me?.kind === 'token' ? `Token: ${api.me.name}` : 'Service key (full access)',
     ),
     h(
       'button',
@@ -170,9 +184,22 @@ async function route() {
     const page = await match.r.render((match.m ?? []).slice(1).map((p) => decodeURIComponent(p ?? '')));
     if (seq === renderSeq) replace(content, page);
   } catch (e) {
-    if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+    if (e instanceof ApiError && e.status === 401) {
       api.clear();
-      loginScreen('Your session ended. Sign in again.');
+      loginScreen('Your session ended or the token was revoked. Sign in again.');
+      return;
+    }
+    if (e instanceof ApiError && e.status === 403 && seq === renderSeq) {
+      replace(
+        content,
+        h(
+          'div',
+          { class: 'card error-card' },
+          h('h2', null, 'Not allowed'),
+          h('p', null, e.message),
+          h('p', { class: 'fine' }, 'Ask an administrator for a token with this permission.'),
+        ),
+      );
       return;
     }
     if (seq === renderSeq) {
@@ -206,8 +233,7 @@ window.addEventListener('hashchange', () => {
 });
 
 if (api.load()) {
-  api
-    .get('/admin/v1/overview')
+  loadMe()
     .then(() => shell())
     .catch(() => {
       api.clear();

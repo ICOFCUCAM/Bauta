@@ -1,3 +1,4 @@
+import { PERMISSIONS } from '../admin/access.js';
 import type { PitrService } from '../backup/pitr.js';
 import type { BackupService } from '../backup/service.js';
 import type { Config } from '../config.js';
@@ -346,6 +347,37 @@ export class Auditor {
         title: 'Point-in-time recovery is off',
         detail: 'Daily backups can lose up to a day of changes. Point-in-time recovery can go back to any second.',
         fix: 'Set PITR_ENABLED=true (needs a database role with REPLICATION), or turn on PITR at your managed PostgreSQL provider. See docs/backups.md.',
+      });
+    }
+
+    // Access tokens: credentials nobody uses, or that can do everything, are risk without benefit.
+    const tokens = await this.db
+      .query(
+        `SELECT name,
+                (coalesce(last_used_at, created_at) < now() - interval '90 days') AS stale,
+                (cardinality(scopes) >= $1) AS everything
+           FROM stopalava.access_tokens WHERE revoked_at IS NULL AND expires_at > now()`,
+        [PERMISSIONS.length],
+      )
+      .catch(() => ({ rows: [] as { name: string; stale: boolean; everything: boolean }[] }));
+    const stale = tokens.rows.filter((t) => t.stale).map((t) => t.name);
+    if (stale.length) {
+      f.push({
+        id: 'access-tokens-unused',
+        level: 'low',
+        title: `${stale.length} access token${stale.length > 1 ? 's have' : ' has'} not been used for 90 days`,
+        detail: `Unused credentials can still leak: ${stale.slice(0, 5).join(', ')}${stale.length > 5 ? '…' : ''}.`,
+        fix: 'Revoke them in Studio → Access, or with DELETE /admin/v1/tokens/{id}.',
+      });
+    }
+    const broad = tokens.rows.filter((t) => t.everything).map((t) => t.name);
+    if (broad.length) {
+      f.push({
+        id: 'access-tokens-all-permissions',
+        level: 'medium',
+        title: `${broad.length} access token${broad.length > 1 ? 's have' : ' has'} every permission`,
+        detail: `A token with every permission is as dangerous as the service key if it leaks: ${broad.slice(0, 5).join(', ')}.`,
+        fix: 'Give each token only what its job needs (a role such as developer or read_only, or individual permissions).',
       });
     }
 

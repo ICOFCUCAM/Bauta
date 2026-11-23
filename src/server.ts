@@ -33,6 +33,7 @@ import { sentinelRoutes } from './sentinel/routes.js';
 import { Realtime } from './realtime/index.js';
 import { Metrics } from './metrics.js';
 import { requireService, type Ctx } from './context.js';
+import { AccessService, adminTokenOf, isAdminToken, policyFor } from './admin/access.js';
 import { openApiSpec } from './openapi.js';
 import { VERSION } from './version.js';
 
@@ -120,10 +121,30 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const warn = (m: string) => app.log.warn(m);
   const sentinel = new Sentinel(db, cfg.sentinel, warn);
   sentinel.onEvent = (e) => metrics.securityEvents.inc({ kind: e.kind });
+  // A rejected admin token is a leaked or stale credential being tried: worth a security event.
+  const access = new AccessService(db, app.log, (req, reason) =>
+    sentinel.record({
+      ip: req.ip,
+      kind: 'admin_token_rejected',
+      category: 'admin_access',
+      severity: reason === 'unknown' ? 2 : 3,
+      method: req.method,
+      path: req.url.split('?')[0],
+      detail: { reason },
+    }),
+  );
   sentinel.isTrustedAdmin = async (req) => {
     const auth = req.headers.authorization;
     const token = typeof auth === 'string' && /^bearer\s+/i.test(auth) ? auth.slice(7).trim() : req.headers.apikey;
     if (typeof token !== 'string') return false;
+    if (isAdminToken(token)) {
+      try {
+        req.adminActor ??= await access.resolve(token, req);
+        return true;
+      } catch {
+        return false;
+      }
+    }
     try {
       return (await jwt.verify(token)).role === 'service_role';
     } catch {
@@ -169,7 +190,22 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     sms: new SmsSender(cfg.auth.sms, app.log, sentinel),
     grants: new Map(),
   };
-  const ctx: Ctx = { cfg, db, jwt, schema, sentinel, auditor, metrics, log: app.log, auth };
+  const ctx: Ctx = { cfg, db, jwt, schema, sentinel, auditor, metrics, log: app.log, auth, access };
+
+  // Admin access tokens: every request is checked against one route policy, and anything without a rule is denied.
+  app.addHook('preHandler', async (req) => {
+    const token = adminTokenOf(req);
+    if (!token) return;
+    const route = req.routeOptions.url;
+    if (!route) return;
+    req.adminActor ??= await access.resolve(token, req);
+    const need = policyFor(req.method, route, req.body);
+    if (need === 'open') return;
+    if (need === undefined || need === 'deny')
+      throw new ApiError(403, 'Access tokens cannot be used for this endpoint', 'token_not_allowed');
+    if (!req.adminActor.permissions.has(need))
+      throw new ApiError(403, `This access token lacks the ${need} permission`, 'insufficient_permission');
+  });
 
   // Request id, security headers and CORS on every response.
   const anyOrigin = cfg.corsOrigins.includes('*');

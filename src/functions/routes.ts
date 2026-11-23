@@ -364,7 +364,8 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     const url = new URL(req.url, ctx.cfg.auth.externalUrl);
     const headers = Object.entries(req.headers).flatMap(([k, v]) =>
       // x-stopalava-* headers are set by the platform (e.g. x-stopalava-schedule); callers can't forge them.
-      k.startsWith('x-stopalava-')
+      // An admin access token never reaches function code: the function sees an anonymous request.
+      k.startsWith('x-stopalava-') || ((k === 'authorization' || k === 'apikey') && req.adminActor)
         ? []
         : (Array.isArray(v) ? v : [v ?? '']).map((x) => [k, String(x)] as [string, string]),
     );
