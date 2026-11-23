@@ -58,6 +58,33 @@ export class Jwt {
     }
   }
 
+  /** Token in a signed upload URL: lets its holder upload one object as `owner`. */
+  signUploadToken(bucket: string, name: string, owner: string | null, upsert: boolean) {
+    return new SignJWT({ bucket, name, owner, upsert })
+      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+      .setIssuer('stopalava-storage-upload')
+      .setIssuedAt()
+      .setExpirationTime(Math.floor(Date.now() / 1000) + 2 * 3600)
+      .sign(this.key);
+  }
+
+  async verifyUploadToken(
+    token: string,
+    bucket: string,
+    name: string,
+  ): Promise<{ owner: string | null; upsert: boolean }> {
+    try {
+      const { payload } = await jwtVerify(token, this.key, {
+        issuer: 'stopalava-storage-upload',
+        algorithms: ['HS256'],
+      });
+      if (payload.bucket !== bucket || payload.name !== name) throw new Error('mismatch');
+      return { owner: (payload.owner as string | null) ?? null, upsert: payload.upsert === true };
+    } catch {
+      throw new ApiError(403, 'Invalid or expired upload URL', 'invalid_signature');
+    }
+  }
+
   async verify(token: string): Promise<Claims> {
     try {
       const { payload } = await jwtVerify(token, this.key, { issuer: 'stopalava', algorithms: ['HS256'] });
