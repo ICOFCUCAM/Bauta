@@ -169,7 +169,7 @@ export function backupRoutes(app: FastifyInstance, ctx: Ctx, backups: BackupServ
     const admin = await requireService(ctx, req);
     requirePitr();
     const b = (req.body ?? {}) as { target_time?: unknown; point_id?: unknown; directory?: unknown };
-    let target: Date | undefined;
+    let target: string | undefined;
     let pointId: number | undefined;
     if (b.point_id !== undefined) {
       pointId = Number(b.point_id);
@@ -178,8 +178,8 @@ export function backupRoutes(app: FastifyInstance, ctx: Ctx, backups: BackupServ
       // Require an explicit time zone: a recovery an hour off is a silent disaster.
       if (typeof b.target_time !== 'string' || !/(Z|[+-]\d{2}:?\d{2})$/.test(b.target_time))
         throw new ApiError(400, 'target_time must be an ISO 8601 time with a time zone, e.g. 2026-11-23T14:05:00Z');
-      target = new Date(b.target_time);
-      if (Number.isNaN(target.getTime())) throw new ApiError(400, 'target_time is not a valid time');
+      if (Number.isNaN(Date.parse(b.target_time))) throw new ApiError(400, 'target_time is not a valid time');
+      target = b.target_time;
     }
     if (b.directory !== undefined && (typeof b.directory !== 'string' || !b.directory.startsWith('/')))
       throw new ApiError(400, 'directory must be an absolute path');
@@ -187,7 +187,7 @@ export function backupRoutes(app: FastifyInstance, ctx: Ctx, backups: BackupServ
     // The target, window and folder are checked before answering; the work itself runs in the background.
     const { id, done } = await pitr.startPrepare({ target, pointId, directory: b.directory as string | undefined });
     await audit(ctx, req, admin, 'pitr.recover', id, {
-      target_time: target?.toISOString() ?? null,
+      target_time: target ?? null,
       point_id: pointId ?? null,
       directory: b.directory ?? null,
     });

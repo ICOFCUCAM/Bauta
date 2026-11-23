@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Point-in-time recovery: a recovery target given with microseconds (or less than a millisecond after a commit) is now kept exactly; it was rounded to the millisecond and could leave out a commit made just before it.
+- Recovery drills failed to start PostgreSQL when `BACKUP_DIR` was a long path (Unix socket paths are limited to 107 bytes); the socket now gets its own short folder.
+
 ## [0.12.0] - 2026-11-23
 
 ### Added

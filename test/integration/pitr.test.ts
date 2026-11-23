@@ -2,7 +2,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
 import type { Server } from '../../src/server.js';
@@ -58,8 +59,7 @@ const PG_CTL = serverBinaries();
 
 /** Start PostgreSQL on a recovered directory, run `fn` against it, stop it. */
 async function withRecovered<T>(dir: string, fn: (c: pg.Client) => Promise<T>): Promise<T> {
-  const sock = `${dir}-sock`;
-  await mkdir(sock, { recursive: true, mode: 0o700 });
+  const sock = await mkdtemp(path.join(os.tmpdir(), 'stp-'));
   await writeFile(path.join(dir, 'pg_hba.conf'), 'local all all trust\n');
   const port = 55_000 + Math.floor(Math.random() * 5000);
   const opts = `-p ${port} -c listen_addresses='' -c unix_socket_directories='${sock}' -c archive_mode=off -c hot_standby=off`;
@@ -76,6 +76,7 @@ async function withRecovered<T>(dir: string, fn: (c: pg.Client) => Promise<T>): 
   } finally {
     await c.end().catch(() => {});
     spawnSync(PG_CTL!, ['-D', dir, '-m', 'immediate', 'stop']);
+    await rm(sock, { recursive: true, force: true });
   }
 }
 
@@ -162,7 +163,10 @@ test('a base backup is taken from the WAL stream, encrypted and checksummed', as
 test('recover to a moment: the prepared directory replays exactly to the target', async (t) => {
   await s.ctx.db.query(`INSERT INTO public.ledger (note) SELECT 'before ' || g FROM generate_series(1, 10) g`);
   const expected = (await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.ledger`)).rows[0].n;
-  const target = new Date((await s.ctx.db.query(`SELECT clock_timestamp() AS t`)).rows[0].t);
+  // Microseconds matter: the insert above can commit within the same millisecond.
+  const target = (
+    await s.ctx.db.query(`SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS t`)
+  ).rows[0].t as string;
   await new Promise((r) => setTimeout(r, 30));
   await s.ctx.db.query(`DELETE FROM public.ledger WHERE id % 2 = 0`); // the "mistake"
 
@@ -172,10 +176,10 @@ test('recover to a moment: the prepared directory replays exactly to the target'
   assert.equal(rec.state, 'completed', rec.error);
   assert.ok(existsSync(path.join(dir, 'recovery.signal')));
   const conf = await readFile(path.join(dir, 'postgresql.auto.conf'), 'utf8');
-  assert.ok(conf.includes(`recovery_target_time = '${pgRecoveryTime(target.toISOString())}'`), conf);
+  assert.ok(conf.includes(`recovery_target_time = '${pgRecoveryTime(target)}'`), conf);
   assert.ok(conf.includes(`restore_command = 'test -f "stopalava_wal/%f"`));
   assert.ok(rec.wal_segments! >= 1);
-  assert.ok((await readFile(path.join(dir, 'RECOVERY.md'), 'utf8')).includes(target.toISOString()));
+  assert.ok((await readFile(path.join(dir, 'RECOVERY.md'), 'utf8')).includes(target));
   assert.equal((await s.pitr.recovery(rec.id)).state, 'completed');
 
   if (!PG_CTL) {

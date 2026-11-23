@@ -1,7 +1,19 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
-import { appendFile, chmod, copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  chmod,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -761,20 +773,32 @@ export class PitrService {
    * Prepare a PostgreSQL data directory that recovers to `target` and stops there.
    * Nothing running is touched: start PostgreSQL on the directory, check it, then switch over.
    */
-  async prepare(opts: { target?: Date; pointId?: number; directory?: string; id?: string }): Promise<Recovery> {
+  async prepare(opts: {
+    target?: Date | string;
+    pointId?: number;
+    directory?: string;
+    id?: string;
+  }): Promise<Recovery> {
     return (await this.startPrepare(opts)).done;
   }
 
   /** Validates the request (errors are thrown here), then runs the recovery; `done` settles when it finishes. */
   async startPrepare(opts: {
-    target?: Date;
+    /** A Date, or an ISO 8601 string with a time zone (kept to the microsecond). */
+    target?: Date | string;
     pointId?: number;
     directory?: string;
     id?: string;
   }): Promise<{ id: string; done: Promise<Recovery> }> {
     this.requireEnabled();
-    let target = opts.target;
-    let targetIso = target?.toISOString();
+    let targetIso: string | undefined;
+    if (typeof opts.target === 'string') {
+      // PostgreSQL parses it, so every precision and offset it accepts is kept exactly.
+      const r = await this.db.query(`SELECT ${isoUs('$1::timestamptz')} AS t`, [opts.target]).catch(() => null);
+      if (!r) throw new ApiError(400, 'target_time is not a valid time');
+      targetIso = r.rows[0].t as string;
+    } else if (opts.target) targetIso = opts.target.toISOString();
+    let target = targetIso ? new Date(targetIso) : undefined;
     let point: Recovery['point'];
     if (opts.pointId !== undefined) {
       const p = await this.db.query(
@@ -964,6 +988,7 @@ export class PitrService {
       const work = path.join(this.root, 'drills', id);
       const directory = path.join(work, 'data');
       let stopServer: (() => Promise<void>) | null = null;
+      const cleanups: (() => Promise<void>)[] = [];
       try {
         const before = await this.db.query(
           `INSERT INTO stopalava.recovery_points (name) VALUES ($1) RETURNING id::int`,
@@ -983,8 +1008,9 @@ export class PitrService {
           rec.state = 'skipped';
           rec.details.push(`The recovered directory was prepared, but not started: ${server}`);
         } else {
-          const sock = path.join(work, 'socket');
-          await mkdir(sock, { mode: 0o700 });
+          // Socket paths are limited to 107 bytes, so the socket gets its own short folder.
+          const sock = await mkdtemp(path.join(os.tmpdir(), 'stp-'));
+          cleanups.push(() => rm(sock, { recursive: true, force: true }));
           // Private socket folder, no TCP: trust is safe here and avoids needing the password.
           await writeFile(path.join(directory, 'pg_hba.conf'), 'local all all trust\n');
           const port = await freePort();
@@ -1055,6 +1081,7 @@ export class PitrService {
       } finally {
         if (stopServer) await stopServer().catch(() => {});
         await rm(work, { recursive: true, force: true }).catch(() => {});
+        for (const c of cleanups) await c().catch(() => {});
       }
       rec.finished_at = new Date().toISOString();
       rec.duration_ms = Date.now() - started;
