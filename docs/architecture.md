@@ -36,7 +36,7 @@ Tables opt in with `SELECT realtime.enable('public.t')`. That installs an `AFTER
 
 ## Storage
 
-Object metadata lives in `storage.objects`, with RLS. Bytes live on disk at `STORAGE_DIR/<bucket>/<object-uuid>`. User-supplied object names never become filesystem paths, which removes path traversal by construction. The file is written to a temporary name and renamed before the metadata transaction commits, so a failed write leaves no row behind. Downloads are served with `nosniff`, a sandboxing CSP, and `Content-Disposition: attachment` for any type a browser could execute.
+Object metadata lives in `storage.objects`, with RLS. Bytes live in an object backend (`src/storage/backends.ts`): on disk at `STORAGE_DIR/<bucket>/<object-uuid>`, or in an S3-compatible bucket at `<prefix><bucket>/<object-uuid>` (a small Signature V4 client, `src/storage/s3.ts`). User-supplied object names never become filesystem paths, which removes path traversal by construction. The file is written to a temporary name and renamed before the metadata transaction commits, so a failed write leaves no row behind. Downloads are served with `nosniff`, a sandboxing CSP, and `Content-Disposition: attachment` for any type a browser could execute.
 
 ## Sentinel
 

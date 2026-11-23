@@ -1,9 +1,9 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { copyFile, mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { audit, claimsFor, requireService, type Ctx } from '../context.js';
+import type { ObjectBackend } from './backends.js';
 import { ApiError } from '../rest/query.js';
 import { parseTransform } from '../images/service.js';
 import type { Claims } from '../db/index.js';
@@ -45,11 +45,10 @@ function bucketId(raw: unknown): string {
   return id;
 }
 
-export function storageRoutes(app: FastifyInstance, ctx: Ctx) {
+export function storageRoutes(app: FastifyInstance, ctx: Ctx, store: ObjectBackend) {
   const { db, cfg, jwt } = ctx;
   const root = path.resolve(cfg.storageDir);
-  // Files are stored under their UUID — user-supplied names never touch the filesystem.
-  const filePath = (bucket: string, id: string) => path.join(root, bucket, id);
+  // Contents are stored under the object's UUID (on disk or in S3): user-supplied names never become paths.
 
   // Buckets ----------------------------------------------------------------
 
@@ -72,7 +71,6 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx) {
         if (e.code === '23505') throw new ApiError(409, 'Bucket already exists', 'duplicate');
         throw e;
       });
-    await mkdir(path.join(root, id), { recursive: true });
     await audit(ctx, req, admin, 'bucket.create', id, { public: b.public === true });
     return { name: id };
   });
@@ -89,7 +87,8 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx) {
     if (r.rows[0].n > 0) throw new ApiError(409, 'Bucket is not empty', 'bucket_not_empty');
     const d = await db.query(`DELETE FROM storage.buckets WHERE id = $1`, [id]);
     if (!d.rowCount) throw new ApiError(404, 'Bucket not found');
-    await rm(path.join(root, id), { recursive: true, force: true });
+    await store.deleteBucket(id);
+    await rm(path.join(root, '.transforms', id), { recursive: true, force: true });
     await audit(ctx, req, admin, 'bucket.delete', id);
     return reply.code(204).send();
   });
@@ -196,16 +195,13 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx) {
         throw e;
       }
       const obj = r.rows[0];
-      await writeBlob(bucket, obj.id, data);
+      await writeBlob(bucket, obj.id, data, mime);
       return obj;
     });
   }
 
-  async function writeBlob(bucket: string, id: string, data: Buffer) {
-    await mkdir(path.join(root, bucket), { recursive: true });
-    const tmp = filePath(bucket, `.${id}.${randomUUID()}.tmp`);
-    await writeFile(tmp, data, { mode: 0o600 });
-    await rename(tmp, filePath(bucket, id));
+  async function writeBlob(bucket: string, id: string, data: Buffer, contentType = 'application/octet-stream') {
+    await store.put(bucket, id, data, contentType);
   }
 
   async function serve(req: FastifyRequest, reply: FastifyReply, obj: ObjectRow, cacheable = false) {
@@ -224,7 +220,9 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx) {
       .header('X-Content-Type-Options', 'nosniff')
       .header('Content-Security-Policy', "default-src 'none'; sandbox")
       .header('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${filename}"`);
-    return reply.send(createReadStream(filePath(obj.bucket_id, obj.id)));
+    const body = await store.get(obj.bucket_id, obj.id);
+    if (!body) throw new ApiError(404, 'The object’s contents are missing from storage', 'not_found');
+    return reply.send(body);
   }
 
   app.get('/storage/v1/object/public/:bucket/*', async (req, reply) => {
@@ -312,7 +310,7 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx) {
         ).rows,
     );
     if (!rows[0]) throw new ApiError(404, 'Object not found', 'not_found');
-    await rm(filePath(bucket, rows[0].id), { force: true });
+    await store.delete(bucket, rows[0].id);
     // Resized variants of a deleted image must not outlive it.
     await rm(path.join(root, '.transforms', bucket, rows[0].id), { recursive: true, force: true });
     return reply.code(204).send();
@@ -393,12 +391,11 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx) {
       if (from !== to) {
         // Copy inside the transaction; delete the original only after commit,
         // so a failed commit can never separate a row from its file.
-        await mkdir(path.join(root, to), { recursive: true });
-        await copyFile(filePath(from, r.rows[0].id), filePath(to, r.rows[0].id));
+        await store.copy(from, r.rows[0].id, to, r.rows[0].id);
       }
       return r.rows[0];
     });
-    if (from !== to) await rm(filePath(from, moved.id), { force: true });
+    if (from !== to) await store.delete(from, moved.id);
     return { message: 'Successfully moved', Key: `${moved.bucket_id}/${moved.name}` };
   });
 
@@ -427,8 +424,7 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx) {
         if (code === '42501') throw new ApiError(403, 'Not allowed to write to the destination', 'forbidden');
         throw e;
       }
-      await mkdir(path.join(root, to), { recursive: true });
-      await copyFile(filePath(from, source.id), filePath(to, r.rows[0].id));
+      await store.copy(from, source.id, to, r.rows[0].id);
       return r.rows[0];
     });
     return { Key: `${copied.bucket_id}/${copied.name}`, Id: copied.id };

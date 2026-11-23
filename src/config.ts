@@ -36,6 +36,20 @@ export interface Config {
   accessTokenTtlSec: number;
   refreshTokenTtlSec: number;
   storageDir: string;
+  /** Where object contents are stored (design 05): the local disk (STORAGE_DIR) or an S3-compatible bucket. */
+  storage: {
+    backend: 'fs' | 's3';
+    s3: {
+      endpoint: string;
+      region: string;
+      bucket: string;
+      accessKeyId: string;
+      secretAccessKey: string;
+      forcePathStyle: boolean;
+      /** Key prefix inside the bucket, e.g. "stopalava/" (empty: the bucket root). */
+      prefix: string;
+    };
+  };
   maxUploadBytes: number;
   /** Allowed browser origins; `*` allows any (safe because credentials are bearer tokens, not cookies). */
   corsOrigins: string[];
@@ -472,6 +486,35 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   }
 
   const sentinelStore = str('SENTINEL_STORE', 'postgres').toLowerCase();
+  const storageBackend = str('STORAGE_BACKEND', 'fs').toLowerCase();
+  if (storageBackend !== 'fs' && storageBackend !== 's3') problems.push('STORAGE_BACKEND must be fs or s3');
+  const s3Endpoint = str('S3_ENDPOINT', `https://s3.${str('S3_REGION', 'us-east-1')}.amazonaws.com`);
+  const s3: Config['storage']['s3'] = {
+    endpoint: s3Endpoint,
+    region: str('S3_REGION', 'us-east-1'),
+    bucket: str('S3_BUCKET', ''),
+    accessKeyId: str('S3_ACCESS_KEY_ID', ''),
+    secretAccessKey: str('S3_SECRET_ACCESS_KEY', ''),
+    // Custom endpoints (R2, B2, Garage, SeaweedFS…) usually need path-style URLs.
+    forcePathStyle: bool('S3_FORCE_PATH_STYLE', source.S3_ENDPOINT !== undefined && source.S3_ENDPOINT !== ''),
+    prefix: str('S3_PREFIX', '')
+      .replace(/^\/+/, '')
+      .replace(/([^/])$/, '$1/'),
+  };
+  if (storageBackend === 's3') {
+    for (const [name, v] of [
+      ['S3_BUCKET', s3.bucket],
+      ['S3_ACCESS_KEY_ID', s3.accessKeyId],
+      ['S3_SECRET_ACCESS_KEY', s3.secretAccessKey],
+    ] as const) {
+      if (!v) problems.push(`STORAGE_BACKEND=s3 needs ${name}`);
+    }
+    if (!/^https?:\/\/[^\s/]+/.test(s3.endpoint)) problems.push('S3_ENDPOINT must be an http(s) URL');
+    else if (env === 'production' && s3.endpoint.startsWith('http://'))
+      problems.push(
+        'S3_ENDPOINT must use https in production (credentials and files would cross the network in clear)',
+      );
+  }
   const cfg: Config = {
     env,
     port,
@@ -486,6 +529,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     accessTokenTtlSec: int('ACCESS_TOKEN_TTL', 3600, 60, 86_400),
     refreshTokenTtlSec: int('REFRESH_TOKEN_TTL', 60 * 60 * 24 * 30, 300),
     storageDir: str('STORAGE_DIR', './storage-data'),
+    storage: { backend: storageBackend === 's3' ? 's3' : 'fs', s3 },
     maxUploadBytes: int('MAX_UPLOAD_BYTES', 50 * 1024 * 1024, 1),
     corsOrigins,
     shutdownTimeoutSec: int('SHUTDOWN_TIMEOUT', 20, 1, 600),

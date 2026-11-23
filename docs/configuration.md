@@ -52,10 +52,42 @@ All configuration is read from environment variables at startup and validated. I
 
 ## Storage
 
-| Variable           | Default          | Description                                        |
-| ------------------ | ---------------- | -------------------------------------------------- |
-| `STORAGE_DIR`      | `./storage-data` | Where object bytes are stored                      |
-| `MAX_UPLOAD_BYTES` | `52428800`       | Hard cap per upload. Buckets can set lower limits. |
+| Variable               | Default          | Description                                                                                                                                                |
+| ---------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STORAGE_BACKEND`      | `fs`             | Where file contents are kept: `fs` (the local disk, `STORAGE_DIR`) or `s3` (an S3-compatible bucket; see [Files in S3](#files-in-an-s3-compatible-bucket)) |
+| `STORAGE_DIR`          | `./storage-data` | With `fs`: where file contents are stored. With `s3`: only the image-resizing cache                                                                        |
+| `MAX_UPLOAD_BYTES`     | `52428800`       | Hard cap per upload. Buckets can set lower limits.                                                                                                         |
+| `S3_ENDPOINT`          | —                | Required with `s3`, e.g. `https://s3.eu-west-1.amazonaws.com`. Must be `https` in production                                                               |
+| `S3_REGION`            | `us-east-1`      | The bucket's region (`auto` for Cloudflare R2)                                                                                                             |
+| `S3_BUCKET`            | —                | Required with `s3`. The bucket must exist                                                                                                                  |
+| `S3_ACCESS_KEY_ID`     | —                | Required with `s3`                                                                                                                                         |
+| `S3_SECRET_ACCESS_KEY` | —                | Required with `s3`                                                                                                                                         |
+| `S3_FORCE_PATH_STYLE`  | `false`          | `true` for `https://endpoint/bucket/key` URLs, which most self-hosted services need                                                                        |
+| `S3_PREFIX`            | —                | A folder inside the bucket, e.g. `stopalava/`, to share a bucket                                                                                           |
+
+### Files in an S3-compatible bucket
+
+File names, owners, sizes, checksums and access policies always stay in PostgreSQL. Only the contents move to the bucket, stored as `<prefix><bucket>/<file id>`, so nothing a user chooses becomes part of a key.
+
+| Service                                    | Settings                                                                                        |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| AWS S3                                     | `S3_ENDPOINT=https://s3.<region>.amazonaws.com`, `S3_REGION=<region>`                           |
+| Cloudflare R2                              | `S3_ENDPOINT=https://<account id>.r2.cloudflarestorage.com`, `S3_REGION=auto`                   |
+| Backblaze B2                               | `S3_ENDPOINT=https://s3.<region>.backblazeb2.com`, `S3_REGION=<region>`                         |
+| Wasabi                                     | `S3_ENDPOINT=https://s3.<region>.wasabisys.com`, `S3_REGION=<region>`                           |
+| Self-hosted (Garage, SeaweedFS, Ceph RGW…) | Its S3 URL, `S3_FORCE_PATH_STYLE=true`, and the region it is configured with (Garage: `garage`) |
+
+The access key needs to read, write, list and delete objects in the bucket (under the prefix, if you set one); nothing else. The server checks the bucket when it starts, and refuses to start with a clear message when it can't use it. `stopalava doctor` and `node dist/index.js check` report it too.
+
+**Moving existing files** from the disk to a bucket (or back):
+
+```bash
+node dist/index.js copy-storage fs s3
+```
+
+It copies every file listed in the database, checks each against the SHA-256 recorded at upload (before and after copying), skips files already copied, and never changes the source. Run it, set `STORAGE_BACKEND=s3`, restart, and run it once more to pick up files uploaded in between. It exits with an error, listing them, if any file is missing or damaged.
+
+**Backups** include the bucket's files, streamed into the backup's `storage.tar`, so a backup is complete even if the bucket is lost. An in-place restore puts the bucket back exactly as it was in the backup: missing files are uploaded and files added since are deleted (the safety backup taken first keeps them). A restore into a new database writes the files to a new local folder; to use them from a bucket, run `copy-storage fs s3` with `STORAGE_DIR` pointing at that folder and a new `S3_PREFIX`.
 
 ## Studio
 

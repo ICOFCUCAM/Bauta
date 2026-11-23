@@ -36,6 +36,9 @@ jobs:
     env:
       PG_BIN_DIR: /usr/lib/postgresql/17/bin
       TEST_REDIS_URL: redis://127.0.0.1:6379
+      # Stored files in an S3 bucket (STORAGE_BACKEND=s3) are tested against a third-party S3 implementation.
+      TEST_S3_ENDPOINT: http://127.0.0.1:9090
+      TEST_S3_BUCKET: stopalava-test
       # The CLI's Docker-managed database (stopalava start) is tested once.
       TEST_CLI_DOCKER: ${{ matrix.postgres == '17' && '1' || '' }}
     strategy:
@@ -56,12 +59,19 @@ jobs:
         ports: ['6379:6379']
         options: >-
           --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+      s3:
+        image: adobe/s3mock:3.12.0
+        env:
+          COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: stopalava-test
+        ports: ['9090:9090']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Wait for the S3 service
+        run: for i in $(seq 60); do curl -fsS -o /dev/null http://127.0.0.1:9090/stopalava-test && exit 0; sleep 2; done; exit 1
       - name: Install PostgreSQL tools (17 client for backups; same-version server binaries for recovery drills)
         run: |
           sudo apt-get install -y --no-install-recommends postgresql-common

@@ -114,6 +114,8 @@ test('diagnostics: invalid settings, an unreachable database, and a healthy setu
     FUNCTIONS_DIR: path.join(work, 'functions'),
     BACKUP_DIR: path.join(work, 'backups'),
     STOPALAVA_JWT_SECRET: 'x'.repeat(48),
+    // The client tools to check, as the environment points at them (CI installs newer ones).
+    ...(process.env.PG_BIN_DIR ? { PG_BIN_DIR: process.env.PG_BIN_DIR } : {}),
   });
   const fails = good.filter((c) => c.status === 'fail');
   assert.deepEqual(fails, [], JSON.stringify(fails));

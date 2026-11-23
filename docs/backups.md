@@ -30,7 +30,7 @@ Retention never deletes the newest backup, or the newest one that passed its res
 
 - **The whole database:** your tables, users and sessions, storage metadata, Edge Functions and their secrets (which stay encrypted), webhooks, schedules, security state and the audit log. It is taken from a single consistent snapshot, so the backup is coherent even while the app keeps writing.
 - **Exact row counts** for every table, computed in that same snapshot.
-- **All stored files** (`STORAGE_DIR`), except the image-resizing cache, which is rebuilt as needed.
+- **All stored files** (`STORAGE_DIR`, or the S3 bucket with `STORAGE_BACKEND=s3`), except the image-resizing cache, which is rebuilt as needed. Files in a bucket are streamed into the backup, so it stays complete if the bucket is lost.
 - **A manifest:** versions, applied migrations, and each file's size and SHA-256.
 
 Not included: environment variables. They hold secrets that belong in your secret manager.

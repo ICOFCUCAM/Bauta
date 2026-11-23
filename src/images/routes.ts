@@ -1,7 +1,7 @@
-import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { claimsFor, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
+import type { ObjectBackend } from '../storage/backends.js';
 import { parseTransform, type ImageService, type TransformParams } from './service.js';
 
 interface ObjectRow {
@@ -32,9 +32,8 @@ function names(req: FastifyRequest) {
  *   /storage/v1/render/image/sign/:bucket/*?token=    signed; parameters fixed by the signature
  * Query: width, height (1–2500), resize=cover|contain|fill, quality (20–100), format=origin|webp|avif|jpeg|png
  */
-export function imageRoutes(app: FastifyInstance, ctx: Ctx, images: ImageService) {
-  const { db, cfg, jwt } = ctx;
-  const root = path.resolve(cfg.storageDir);
+export function imageRoutes(app: FastifyInstance, ctx: Ctx, images: ImageService, store: ObjectBackend) {
+  const { db, jwt } = ctx;
 
   async function send(
     req: FastifyRequest,
@@ -43,7 +42,7 @@ export function imageRoutes(app: FastifyInstance, ctx: Ctx, images: ImageService
     params: TransformParams,
     cacheable: boolean,
   ) {
-    const r = await images.render(obj, path.join(root, obj.bucket_id, obj.id), params);
+    const r = await images.render(obj, () => store.read(obj.bucket_id, obj.id), params);
     const etag = `"${r.etag}"`;
     reply
       .header('ETag', etag)

@@ -165,7 +165,8 @@ export class ImageService {
 
   async render(
     obj: { bucket_id: string; id: string; sha256: string; size: string | number },
-    file: string,
+    /** The original's contents (from the storage backend). */
+    load: () => Promise<Buffer | null>,
     params: TransformParams,
   ): Promise<{ body: Buffer; mime: string; etag: string; cached: boolean }> {
     if (Number(obj.size) > this.opts.maxInputBytes) {
@@ -188,7 +189,8 @@ export class ImageService {
       /* not cached */
     }
 
-    const input = await readFile(file);
+    const input = await load();
+    if (!input) throw new ApiError(404, 'The object’s contents are missing from storage', 'not_found');
     const w = await this.acquire();
     let r: JobResult;
     try {

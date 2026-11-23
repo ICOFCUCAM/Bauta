@@ -10,6 +10,7 @@ import { diagnoseEnv, type Check } from './diagnostics.js';
  *   node dist/index.js check                 diagnose the installation (exit 1 on failures)
  *   node dist/index.js invite-owner <email>  print a one-time invitation for the first owner
  *   node dist/index.js restore-backup <id>   replace the database with a backup, exactly (last-resort rollback)
+ *   node dist/index.js copy-storage <fs|s3> <fs|s3>  copy every stored file between backends (design 05)
  */
 export async function runServerCommand(
   command: string,
@@ -78,13 +79,52 @@ export async function runServerCommand(
         return 2;
       }
       const { BackupService } = await import('../backup/service.js');
-      const backups = new BackupService(cfg, db, silentLog);
+      const { createBackend } = await import('../storage/backends.js');
+      const backups = new BackupService(cfg, db, silentLog, createBackend(cfg));
       // Exact: everything created after the backup is gone; the replaced database is kept, renamed.
       const r = await backups.replaceDatabase(id);
       out(`Restored ${id} in ${Math.round(r.duration_ms / 1000)} s. The replaced database is kept as ${r.previous}.`);
       return 0;
     }
-    err(`Unknown command: ${command}. Commands: migrate, check, invite-owner <email>, restore-backup <id>, version.`);
+    if (command === 'copy-storage') {
+      const [fromKind, toKind] = args;
+      const kinds = ['fs', 's3'];
+      if (!kinds.includes(fromKind) || !kinds.includes(toKind) || fromKind === toKind) {
+        err('Usage: copy-storage <fs|s3> <fs|s3>   e.g. copy-storage fs s3 (uses STORAGE_DIR and the S3_* settings)');
+        return 2;
+      }
+      const { createBackend } = await import('../storage/backends.js');
+      const { copyStorage } = await import('../storage/migrate.js');
+      const backend = (kind: string) =>
+        createBackend({ ...cfg, storage: { ...cfg.storage, backend: kind as 'fs' | 's3' } });
+      const from = backend(fromKind);
+      const to = backend(toKind);
+      if (toKind === 's3' && !cfg.storage.s3.bucket) {
+        err('Set S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY first.');
+        return 2;
+      }
+      await from.check();
+      await to.check();
+      out(`Copying stored files from ${from.description} to ${to.description}…`);
+      let last = 0;
+      const r = await copyStorage(db.pool, from, to, (done, total) => {
+        if (done === total || Date.now() - last > 5000) {
+          last = Date.now();
+          out(`  ${done}/${total}`);
+        }
+      });
+      out(
+        `${r.copied} copied (${(r.bytes / 1024 ** 2).toFixed(1)} MB), ${r.skipped} already there, of ${r.objects} files.`,
+      );
+      for (const m of r.missing) err(`missing from the source: ${m}`);
+      for (const c of r.corrupt) err(`contents don't match the upload checksum (not copied): ${c}`);
+      if (r.missing.length || r.corrupt.length) return 1;
+      out(`Done. Set STORAGE_BACKEND=${toKind} and restart to use ${to.description}. The source was not changed.`);
+      return 0;
+    }
+    err(
+      `Unknown command: ${command}. Commands: migrate, check, invite-owner <email>, restore-backup <id>, copy-storage <from> <to>, version.`,
+    );
     return 2;
   } catch (e) {
     err(`${command} failed: ${(e as Error).message}`);

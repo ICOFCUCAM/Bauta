@@ -7,6 +7,7 @@ import pg from 'pg';
 import { ConfigError, loadConfig, type Config } from '../config.js';
 import { coreMigrationsDir, listMigrations } from '../db/migrate.js';
 import { findDeno } from '../functions/runtime.js';
+import { createBackend } from '../storage/backends.js';
 
 /**
  * Installation diagnostics (design 04): every check says what is wrong and exactly how to fix it.
@@ -59,6 +60,7 @@ export async function diagnose(cfg: Config): Promise<Check[]> {
   checks.push(...db.checks);
   checks.push(...securityChecks(cfg, prod));
   checks.push(...(await fileChecks(cfg)));
+  checks.push(...(await objectStorageChecks(cfg)));
   checks.push(...(await toolChecks(cfg, db.serverMajor)));
   checks.push(...(await serviceChecks(cfg)));
   return checks;
@@ -389,6 +391,26 @@ async function fileChecks(cfg: Config): Promise<Check[]> {
     }
   }
   return out;
+}
+
+async function objectStorageChecks(cfg: Config): Promise<Check[]> {
+  if (cfg.storage.backend !== 's3') return [];
+  const backend = createBackend(cfg);
+  try {
+    await backend.check();
+    return [ok('object-storage', 'files', `Stored files are in ${backend.description}`)];
+  } catch (e) {
+    return [
+      {
+        id: 'object-storage',
+        area: 'files',
+        status: 'fail',
+        title: `Object storage (${backend.description}) is not usable`,
+        detail: (e as Error).message,
+        fix: 'Check S3_ENDPOINT, S3_REGION, S3_BUCKET and the access key; the bucket must exist and the key must be allowed to read, write, list and delete in it.',
+      },
+    ];
+  }
 }
 
 // ---------------------------------------------------------------------------- tools and services

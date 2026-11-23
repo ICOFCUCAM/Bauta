@@ -12,7 +12,9 @@ import type { Database } from '../db/index.js';
 import { nextRun, parseCron } from '../functions/cron.js';
 import { ApiError } from '../rest/query.js';
 import { VERSION } from '../version.js';
+import type { ObjectBackend } from '../storage/backends.js';
 import { decryptStream, deriveKey, encryptStream, KDF } from './crypto.js';
+import { readTar, tarStream } from './tar.js';
 
 export type BackupKind = 'manual' | 'scheduled' | 'safety';
 
@@ -238,7 +240,13 @@ export class BackupService {
     private cfg: Config,
     private db: Database,
     private log: FastifyBaseLogger,
+    /** Object storage, when it isn't STORAGE_DIR (S3): files are archived through it. */
+    private store?: ObjectBackend,
   ) {}
+
+  private get remoteStore(): ObjectBackend | undefined {
+    return this.store && this.store.kind !== 'fs' ? this.store : undefined;
+  }
 
   private get dir() {
     return path.resolve(this.cfg.backups.dir);
@@ -427,8 +435,32 @@ export class BackupService {
       }
 
       // 2. Storage files (without the regenerable image cache).
-      const storage = await this.storageStats();
-      if (existsSync(this.cfg.storageDir)) {
+      let storage = { files: 0, bytes: 0 };
+      const remote = this.remoteStore;
+      if (remote) {
+        // S3 and the like: stream every object into a standard tar archive, one at a time.
+        const counted = { files: 0, bytes: 0 };
+        await writeFrom('storage.tar', async (sink) => {
+          const entries = async function* () {
+            for await (const o of remote.list()) {
+              counted.files++;
+              counted.bytes += o.size;
+              yield {
+                name: `./${o.bucket}/${o.id}`,
+                size: o.size,
+                body: async () => {
+                  const body = await remote.get(o.bucket, o.id);
+                  if (!body) throw new Error(`${o.bucket}/${o.id} disappeared during the backup`);
+                  return body;
+                },
+              };
+            }
+          };
+          await pipeline(tarStream(entries()), sink);
+        });
+        storage = counted;
+      } else if (existsSync(this.cfg.storageDir)) {
+        storage = await this.storageStats();
         await writeFrom('storage.tar', async (sink) => {
           const r = await run(
             'tar',
@@ -614,6 +646,23 @@ export class BackupService {
    * the backup is extracted to .restoring-<stamp> and moved up. On failure the old files come back.
    */
   private async swapStorage(id: string, m: Manifest, stamp: string): Promise<boolean> {
+    const remote = this.remoteStore;
+    if (remote) {
+      // Object storage: write every file from the backup, then remove objects it doesn't have.
+      const input = await this.open(id, m, 'storage.tar');
+      if (!input) return false;
+      const keep = new Set<string>();
+      await readTar(input as AsyncIterable<Buffer>, async (name, data) => {
+        const [bucket, obj, ...extra] = name.split('/');
+        if (!bucket || !obj || extra.length) return; // not an object file
+        await remote.put(bucket, obj, data, 'application/octet-stream');
+        keep.add(`${bucket}/${obj}`);
+      });
+      for await (const o of remote.list()) {
+        if (!keep.has(`${o.bucket}/${o.id}`)) await remote.delete(o.bucket, o.id);
+      }
+      return true;
+    }
     const live = path.resolve(this.cfg.storageDir);
     const staging = path.join(live, `.restoring-${stamp}`);
     if (!(await this.extractStorage(id, m, staging))) return false;

@@ -32,11 +32,16 @@
       "importance": "High",
       "effort": "",
       "action": "Storage abstraction and S3-compatible backends.",
-      "status": "open",
-      "verified": "Confirmed in the code.",
+      "status": "done",
+      "verified": "File contents can live in any S3-compatible bucket (STORAGE_BACKEND=s3), with backups, restores and copy-storage between backends. Design 05.",
       "phase": 1,
       "rank": 7,
-      "done_in": [],
+      "done_in": [
+        "test/integration/storage-s3.test.ts",
+        "test/unit/s3-sigv4.test.ts",
+        "test/unit/tar.test.ts",
+        "v0.19.0"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1366,11 +1371,16 @@
       "what": "Store objects in S3-compatible services instead of local disks.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "S3Backend with a Signature V4 client; whole storage API, image transformations, backups and restores tested against two S3 implementations.",
       "phase": 1,
       "rank": 7,
-      "done_in": [],
+      "done_in": [
+        "test/integration/storage-s3.test.ts",
+        "test/unit/s3-sigv4.test.ts",
+        "test/unit/tar.test.ts",
+        "v0.19.0"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1380,11 +1390,16 @@
       "what": "Deploy object storage privately and connect it to Stopalava.",
       "importance": "Must-have",
       "effort": "Medium–Large",
-      "status": "open",
-      "verified": "",
+      "status": "partial",
+      "verified": "Reframed: MinIO's open-source edition is no longer distributed. Any self-hosted S3-compatible service (Garage, SeaweedFS, Ceph RGW, existing MinIO) works with S3_FORCE_PATH_STYLE=true. Remaining: a bundled private object store in deploy init.",
       "phase": 1,
       "rank": 7,
-      "done_in": [],
+      "done_in": [
+        "test/integration/storage-s3.test.ts",
+        "test/unit/s3-sigv4.test.ts",
+        "test/unit/tar.test.ts",
+        "v0.19.0"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1394,11 +1409,16 @@
       "what": "Backends for AWS S3, Cloudflare R2, Backblaze B2, Wasabi and compatible providers.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "AWS S3, Cloudflare R2, Backblaze B2 and Wasabi through the same backend (documented settings per provider). Tested against S3 implementations in CI, not against each provider's live service.",
       "phase": 1,
       "rank": 7,
-      "done_in": [],
+      "done_in": [
+        "test/integration/storage-s3.test.ts",
+        "test/unit/s3-sigv4.test.ts",
+        "test/unit/tar.test.ts",
+        "v0.19.0"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {

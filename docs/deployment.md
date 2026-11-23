@@ -65,7 +65,7 @@ stopalava upgrade --rollback --restore-data   # ...and restore its safety backup
 - [ ] `/metrics` is scraped with the service key, and `/health/ready` is wired to the orchestrator.
 - [ ] `GET /sentinel/v1/audit` reports no critical or high findings.
 - [ ] Studio is off (the default in production), or `STUDIO_ENABLED=true` with `/studio` reachable only through a VPN, SSO proxy or IP allow-list.
-- [ ] `STORAGE_DIR` is on a persistent volume that is backed up along with the database.
+- [ ] `STORAGE_DIR` is on a persistent volume that is backed up along with the database, or files are kept in an S3-compatible bucket (`STORAGE_BACKEND=s3`; see [configuration.md](configuration.md#files-in-an-s3-compatible-bucket)).
 - [ ] Optional: a signed rule feed is configured (`SENTINEL_RULE_FEED_URL`, `SENTINEL_RULE_FEED_PUBLIC_KEY`).
 
 ## Database role

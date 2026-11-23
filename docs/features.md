@@ -214,7 +214,14 @@ Source: `src/storage/routes.ts`, `src/images/`. API is at `/storage/v1`.
 
 ### Security
 
-- Object names never become file paths: files are stored on disk by UUID (`STORAGE_DIR/<bucket>/<uuid>`), so path traversal is impossible by design.
+- Object names never become file paths or keys: files are stored by UUID (`STORAGE_DIR/<bucket>/<uuid>` on disk, or `<prefix><bucket>/<uuid>` in a bucket), so path traversal is impossible by design.
+
+### Where files are kept
+
+- On the local disk (default), or in any S3-compatible bucket: AWS S3, Cloudflare R2, Backblaze B2, Wasabi, Garage, SeaweedFS, Ceph RGW (`STORAGE_BACKEND=s3`). Requests are signed with AWS Signature Version 4; no SDK.
+- The whole storage API, image transformations, backups and restores work the same with either.
+- `node dist/index.js copy-storage fs s3` moves existing files, verifying every checksum; it can be re-run.
+- The server checks the bucket at start-up; diagnostics report it. See [configuration.md](configuration.md#files-in-an-s3-compatible-bucket).
 - The file is written before the database row commits, so a failed write leaves no orphan row.
 - Stored-XSS defence: `nosniff`, a sandboxing CSP, and forced download for any type a browser could run (HTML, SVG…). Only safe images, video, audio, PDF and plain text display inline.
 
@@ -589,7 +596,7 @@ Full guide: [backups.md](backups.md). Code: `src/backup/`.
 Guide: [deployment.md](deployment.md). Code: `src/cli/deploy.ts`, `src/ops/`.
 
 - **`stopalava deploy init`:** PostgreSQL (private), Stopalava (read-only, no capabilities, non-superuser database role) and Caddy (automatic HTTPS), with generated secrets split between Compose and the app. Production defaults: encrypted backups and required MFA. Optional PITR.
-- **Server commands:** `node dist/index.js migrate | check | invite-owner <email> | restore-backup <id>`.
+- **Server commands:** `node dist/index.js migrate | check | invite-owner <email> | restore-backup <id> | copy-storage <fs|s3> <fs|s3>`.
 - **Diagnostics:** `GET /admin/v1/diagnostics` (`security:read`), `stopalava doctor`, offline with `--env-file`. They cover configuration, database, migrations, security, disks, tools and services, each failure with its fix.
 - **`stopalava upgrade`:** preflight, safety backup with restore test, rehearsal of the new migrations on a restored copy, switch, wait for the new release to be ready, automatic rollback, and an exact restore as the last resort. `--rollback` undoes it on request. Every step is recorded in `.upgrade.json`.
 - **Exact database replacement** (`restore-backup`): restores into a fresh database and swaps names, keeping the old one.

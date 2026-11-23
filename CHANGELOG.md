@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-11-23
+
+### Added
+
+- **Files in an S3-compatible bucket** (`STORAGE_BACKEND=s3`): AWS S3, Cloudflare R2, Backblaze B2, Wasabi, and self-hosted services such as Garage, SeaweedFS or Ceph RGW. File names, owners, checksums and policies stay in PostgreSQL; only the contents move. See [docs/configuration.md](docs/configuration.md#files-in-an-s3-compatible-bucket) and [design 05](docs/roadmap/designs/05-object-storage.md).
+  - The whole storage API, image transformations, backups and restores work the same with either backend. Copies and moves happen inside the bucket.
+  - A built-in Signature V4 client (no SDK), checked against AWS's test vectors.
+  - The server checks the bucket before it starts, and refuses to start, saying why, when it can't use it. Diagnostics report it (`object-storage`).
+- Backups stream the bucket's files into `storage.tar`, so a backup stays complete if the bucket is lost. An in-place restore puts the bucket back exactly.
+- `node dist/index.js copy-storage <fs|s3> <fs|s3>` moves existing files between backends, checking each file's SHA-256 before and after; it can be re-run and never changes the source.
+- CI runs the storage tests against a third-party S3 implementation (Adobe S3Mock).
+
+### Fixed
+
+- The diagnostics test ignored the PostgreSQL client tools configured for CI (`PG_BIN_DIR`).
+
 ## [0.18.0] - 2026-11-23
 
 ### Added

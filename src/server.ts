@@ -35,6 +35,7 @@ import { Metrics } from './metrics.js';
 import { requireService, type Ctx } from './context.js';
 import { AccessService, adminTokenOf, isAdminToken, policyFor } from './admin/access.js';
 import { MemberService } from './admin/members.js';
+import { createBackend } from './storage/backends.js';
 import { Coordinator } from './coordination.js';
 import {
   MemoryBackend,
@@ -193,7 +194,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     'Failed syncs of the shared security counters since start.',
     () => counters.syncFailures,
   );
-  const backups = new BackupService(cfg, db, app.log);
+  // Where object contents live: STORAGE_DIR, or an S3-compatible bucket (design 05).
+  const objectStore = createBackend(cfg);
+  await objectStore.check().catch((e) => {
+    throw new Error(`Object storage (${objectStore.description}) is not usable: ${(e as Error).message}`);
+  });
+  const backups = new BackupService(cfg, db, app.log, objectStore);
   const auditor = new Auditor(db, cfg, sentinel, warn);
   auditor.coordination = { counters, coordinator };
   const pitr = new PitrService(cfg, db, app.log);
@@ -386,13 +392,13 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const scheduler = functionRoutes(app, ctx, functions);
   if (cfg.functions.schedulerEnabled && functions.available) scheduler.start();
   const images = new ImageService({ storageDir: cfg.storageDir, ...cfg.images });
-  if (cfg.images.enabled) imageRoutes(app, ctx, images);
+  if (cfg.images.enabled) imageRoutes(app, ctx, images, objectStore);
   if (!functions.available) app.log.warn('Deno not found: Edge Functions are disabled');
   if (cfg.studioEnabled) studioRoutes(app);
   const webhooks = new WebhookWorker(ctx, cfg.webhooks.allowPrivateNetworks);
   webhooks.start();
   restRoutes(app, ctx);
-  storageRoutes(app, ctx);
+  storageRoutes(app, ctx, objectStore);
   sentinelRoutes(app, ctx);
   await app.register(async (scope) => realtime.register(scope));
 
