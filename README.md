@@ -141,7 +141,8 @@ Typed and dependency-free, with automatic token refresh and realtime reconnectio
 | [Kotlin/Android client](clients/kotlin/README.md)  | `stopalava-kotlin` for Android and the JVM, with coroutines                                               |
 | [Swift client](clients/swift/README.md)            | Swift package for iOS, macOS, tvOS, watchOS and Linux                                                     |
 | [Configuration](docs/configuration.md)             | All environment variables                                                                                 |
-| [Deployment](docs/deployment.md)                   | Production checklist, database role, probes, metrics, scaling, backups                                    |
+| [Deployment](docs/deployment.md)                   | Production checklist, database role, probes, metrics, scaling                                             |
+| [Backups](docs/backups.md)                         | Scheduled, encrypted, test-restored backups; restore; point-in-time recovery options                      |
 | [Security model](docs/security.md)                 | Threats covered, Sentinel layers, tuning, known limitations                                               |
 | [Features](docs/features.md)                       | Everything Stopalava does today, with limits and defaults                                                 |
 | [Roadmap register](docs/roadmap/REGISTER.md)       | Every planned feature and its verified status, from the [external review](docs/roadmap/chatgpt-review.md) |

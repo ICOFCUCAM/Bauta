@@ -32,7 +32,9 @@ jobs:
 
   integration:
     name: Integration tests (PostgreSQL ${{ matrix.postgres }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    env:
+      PG_BIN_DIR: /usr/lib/postgresql/17/bin
     strategy:
       fail-fast: false
       matrix:
@@ -51,12 +53,19 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Install PostgreSQL 17 client tools (backups need pg_dump at least as new as the server)
+        run: |
+          sudo apt-get install -y --no-install-recommends postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-17
       - run: npm ci
       - run: npm run coverage
 
   studio-e2e:
     name: Studio browser tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    env:
+      PG_BIN_DIR: /usr/lib/postgresql/17/bin
     services:
       postgres:
         image: postgres:16
@@ -71,6 +80,11 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Install PostgreSQL 17 client tools (backups need pg_dump at least as new as the server)
+        run: |
+          sudo apt-get install -y --no-install-recommends postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-17
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: mkdir -p e2e-screenshots && STUDIO_SCREENSHOTS=e2e-screenshots npm run test:e2e

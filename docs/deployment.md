@@ -83,4 +83,4 @@ Several instances can run behind a load balancer. Migrations are serialized with
 
 ## Backups
 
-Back up PostgreSQL (for example with `pg_dump`, or point-in-time recovery) **and** `STORAGE_DIR` together. Object rows and files reference each other by UUID.
+Stopalava backs up the database and storage files together every day, and test-restores each backup. For production, set `BACKUP_DIR` to another disk or a network volume, and set `BACKUP_ENCRYPTION_KEY`. See [backups.md](backups.md), which also covers point-in-time recovery.

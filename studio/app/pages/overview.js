@@ -73,6 +73,37 @@ export async function overviewPage() {
           ),
           h('dt', null, 'Database'),
           h('dd', null, o.database.name),
+          h('dt', null, 'Last backup'),
+          h(
+            'dd',
+            null,
+            o.backups.last_success_at
+              ? [
+                  when(o.backups.last_success_at),
+                  ' ',
+                  h(
+                    'span',
+                    {
+                      class: [
+                        'badge',
+                        o.backups.last_verify === 'passed'
+                          ? 'good'
+                          : o.backups.last_verify === 'failed'
+                            ? 'bad'
+                            : 'warn',
+                      ],
+                    },
+                    o.backups.last_verify === 'passed'
+                      ? 'restore tested'
+                      : o.backups.last_verify
+                        ? `restore test ${o.backups.last_verify}`
+                        : 'not tested',
+                  ),
+                ]
+              : h('span', { class: 'badge bad' }, 'never'),
+            ' ',
+            h('a', { href: '#/backups' }, 'Backups'),
+          ),
         ),
       ),
     ),

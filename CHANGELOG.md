@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-11-23
+
+### Added
+
+- **Built-in backups** of the database and stored files together, on a schedule (`BACKUP_SCHEDULE`, default daily) or on demand, from a consistent snapshot while the app keeps running. See [docs/backups.md](docs/backups.md).
+- **A restore test after every backup**: checksums, a restore into a temporary database, and a comparison of every table's row count and the migrations. It records the measured restore time, and reports "skipped" rather than passing when it can't run.
+- **Restore** into a new database, or in place (typed confirmation, automatic safety backup, maintenance mode, single-transaction restore, storage swap that keeps the old files).
+- Backup encryption with AES-256-GCM (`BACKUP_ENCRYPTION_KEY`), retention by count and age, and an API at `/admin/v1/backups`.
+- Studio **Backups** page, and "Last backup" on the overview.
+- Prometheus metrics, and posture findings for backups that are off, stale, failing or unencrypted.
+- `docs/roadmap/`: the external review, a verified register of 422 improvement items (`REGISTER.md`), and design notes. `npm run roadmap:check` keeps the register consistent.
+
+### Changed
+
+- The Docker image now includes the PostgreSQL 17 client tools (`pg_dump`, `pg_restore`). The compose file adds a `backups-data` volume.
+
 ## [0.10.0] - 2026-11-23
 
 ### Added

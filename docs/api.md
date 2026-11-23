@@ -324,6 +324,19 @@ Events are queued inside the transaction that changed the row, so nothing is sen
 
 See [functions.md](functions.md) for the programming model and sandbox.
 
+## Backups (`/admin/v1/backups`, service key)
+
+| Method & path                         | Description                                                                                |
+| ------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `GET /admin/v1/backups`               | Settings, any running operation, and all backups                                           |
+| `POST /admin/v1/backups`              | Back up now → `202 {id}`                                                                   |
+| `GET /admin/v1/backups/{id}`          | State, manifest, restore-test result and restore history                                   |
+| `POST /admin/v1/backups/{id}/verify`  | Run the restore test again                                                                 |
+| `POST /admin/v1/backups/{id}/restore` | `{mode: "new_database", database?, storage_dir?}` or `{mode: "in_place", confirm: "<id>"}` |
+| `DELETE /admin/v1/backups/{id}`       | Delete a backup                                                                            |
+
+See [backups.md](backups.md).
+
 ## Sentinel (`/sentinel/v1`, service key)
 
 | Method & path                                                                  | Description                                                                                                                                                |

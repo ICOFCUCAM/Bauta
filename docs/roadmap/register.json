@@ -47,11 +47,16 @@
       "importance": "Critical",
       "effort": "",
       "action": "Automated backups, backup verification, restore workflow and PITR.",
-      "status": "open",
-      "verified": "Confirmed in the code.",
+      "status": "partial",
+      "verified": "Built-in backups with restore tests shipped in v0.11.0; built-in PITR remains (OPS-04, DB-33).",
       "phase": 1,
       "rank": 1,
-      "done_in": [],
+      "done_in": [
+        "v0.11.0",
+        "test/integration/backups.test.ts",
+        "test/unit/backup-crypto.test.ts",
+        "test/e2e (Backups page)"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -660,11 +665,16 @@
       "what": "View, configure, restore and test backups.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Studio Backups page: list, back up now, restore test, restore, delete.",
       "phase": 1,
       "rank": 1,
-      "done_in": [],
+      "done_in": [
+        "v0.11.0",
+        "test/integration/backups.test.ts",
+        "test/unit/backup-crypto.test.ts",
+        "test/e2e (Backups page)"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -675,7 +685,7 @@
       "importance": "Must-have",
       "effort": "Large",
       "status": "open",
-      "verified": "",
+      "verified": "Not built in yet. docs/backups.md explains provider PITR and pgBackRest/WAL-G; Stopalava-managed WAL archiving is stage 2 of design 01.",
       "phase": 1,
       "rank": 1,
       "done_in": [],
@@ -3012,11 +3022,16 @@
       "what": "Configure and restore backups.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Studio Backups page plus /admin/v1/backups API, Prometheus metrics and posture checks.",
       "phase": 1,
       "rank": 1,
-      "done_in": [],
+      "done_in": [
+        "v0.11.0",
+        "test/integration/backups.test.ts",
+        "test/unit/backup-crypto.test.ts",
+        "test/e2e (Backups page)"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4818,11 +4833,16 @@
       "what": "Scheduled encrypted backups.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Scheduled backups of the database and storage files from a consistent snapshot (src/backup/service.ts).",
       "phase": 1,
       "rank": 1,
-      "done_in": [],
+      "done_in": [
+        "v0.11.0",
+        "test/integration/backups.test.ts",
+        "test/unit/backup-crypto.test.ts",
+        "test/e2e (Backups page)"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4832,11 +4852,16 @@
       "what": "Verify that backup files can be restored.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Every backup is test-restored into a temporary database. Checksums, row counts per table and migrations are compared, and the result and measured restore time are recorded.",
       "phase": 1,
       "rank": 1,
-      "done_in": [],
+      "done_in": [
+        "v0.11.0",
+        "test/integration/backups.test.ts",
+        "test/unit/backup-crypto.test.ts",
+        "test/e2e (Backups page)"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4846,11 +4871,16 @@
       "what": "Restore database and storage.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Restore from Studio or POST /admin/v1/backups/{id}/restore: into a new database, or in place with typed confirmation, a safety backup and maintenance mode.",
       "phase": 1,
       "rank": 1,
-      "done_in": [],
+      "done_in": [
+        "v0.11.0",
+        "test/integration/backups.test.ts",
+        "test/unit/backup-crypto.test.ts",
+        "test/e2e (Backups page)"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4861,7 +4891,7 @@
       "importance": "Must-have",
       "effort": "Large",
       "status": "open",
-      "verified": "",
+      "verified": "Not built in yet. docs/backups.md explains provider PITR and pgBackRest/WAL-G; Stopalava-managed WAL archiving is stage 2 of design 01.",
       "phase": 1,
       "rank": 1,
       "done_in": [],
@@ -4874,11 +4904,16 @@
       "what": "Configure frequency and retention.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "BACKUP_SCHEDULE (cron in UTC, @daily by default), run by one server across the cluster; retention by count and age.",
       "phase": 1,
       "rank": 1,
-      "done_in": [],
+      "done_in": [
+        "v0.11.0",
+        "test/integration/backups.test.ts",
+        "test/unit/backup-crypto.test.ts",
+        "test/e2e (Backups page)"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4888,11 +4923,16 @@
       "what": "Protect backup files independently.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "AES-256-GCM per file with a scrypt-derived key (BACKUP_ENCRYPTION_KEY); posture finding when production backups are unencrypted.",
       "phase": 1,
       "rank": 1,
-      "done_in": [],
+      "done_in": [
+        "v0.11.0",
+        "test/integration/backups.test.ts",
+        "test/unit/backup-crypto.test.ts",
+        "test/e2e (Backups page)"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4902,11 +4942,16 @@
       "what": "Local, S3, R2, B2 or remote storage.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "partial",
+      "verified": "BACKUP_DIR (local or mounted volume) only; S3-compatible destinations come with build order #7.",
       "phase": 1,
       "rank": 1,
-      "done_in": [],
+      "done_in": [
+        "v0.11.0",
+        "test/integration/backups.test.ts",
+        "test/unit/backup-crypto.test.ts",
+        "test/e2e (Backups page)"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5238,11 +5283,16 @@
       "what": "Show last successful backup and restore verification.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Studio overview shows \"Last backup\"; the admin overview API includes backups.last_success_at and last_verify.",
       "phase": 1,
       "rank": 1,
-      "done_in": [],
+      "done_in": [
+        "v0.11.0",
+        "test/integration/backups.test.ts",
+        "test/unit/backup-crypto.test.ts",
+        "test/e2e (Backups page)"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5616,11 +5666,16 @@
       "what": "Automatically protects the database, storage, secrets, configuration and functions.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "partial",
+      "verified": "Database and storage files are backed up, verified and restorable together; PITR and off-site destinations remain.",
       "phase": 1,
       "rank": 1,
-      "done_in": [],
+      "done_in": [
+        "v0.11.0",
+        "test/integration/backups.test.ts",
+        "test/unit/backup-crypto.test.ts",
+        "test/e2e (Backups page)"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5686,11 +5741,16 @@
       "what": "Continuously verifies that a project can recover from failure.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "partial",
+      "verified": "Each backup is proved restorable with row-count comparison and measured RTO; PITR (RPO in seconds) remains.",
       "phase": 1,
       "rank": 1,
-      "done_in": [],
+      "done_in": [
+        "v0.11.0",
+        "test/integration/backups.test.ts",
+        "test/unit/backup-crypto.test.ts",
+        "test/e2e (Backups page)"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {

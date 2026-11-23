@@ -51,6 +51,13 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
         last_audit: ctx.auditor.lastRunAt,
       },
       webhooks,
+      backups: {
+        schedule: ctx.cfg.backups.enabled ? ctx.cfg.backups.schedule : null,
+        last_success_at: ctx.auditor.backups?.stats.lastSuccessAt
+          ? new Date(ctx.auditor.backups.stats.lastSuccessAt).toISOString()
+          : null,
+        last_verify: ctx.auditor.backups?.stats.lastVerifyStatus ?? null,
+      },
       auth: {
         email_confirm: ctx.cfg.auth.emailConfirm,
         anonymous: ctx.cfg.auth.anonymousEnabled,

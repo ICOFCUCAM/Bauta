@@ -18,6 +18,8 @@ export async function freshServer(dbName: string, overrides: Record<string, stri
     STORAGE_DIR: `/tmp/stopalava-test-storage-${dbName}`,
     SENTINEL_AUDIT_INTERVAL: '3600',
     MAIL_TRANSPORT: 'memory',
+    BACKUP_DIR: `/tmp/stopalava-test-backups-${dbName}`,
+    BACKUP_SCHEDULE: 'off',
     ...overrides,
   });
   return createServer(loadConfig(), { logger: false });

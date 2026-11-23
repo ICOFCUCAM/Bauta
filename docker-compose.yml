@@ -23,11 +23,16 @@ services:
       SENTINEL_RULE_FEED_PUBLIC_KEY: ${SENTINEL_RULE_FEED_PUBLIC_KEY:-}
       TRUST_PROXY: ${TRUST_PROXY:-false}
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      # Daily backups, each test-restored. Keep the key safe: without it the backups can't be restored.
+      BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-@daily}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
     ports:
       - '8000:8000'
     volumes:
       - storage-data:/data/storage
       - functions-data:/data/functions
+      # Better: bind-mount another disk or a network volume here, e.g. /mnt/backups:/data/backups
+      - backups-data:/data/backups
     read_only: true
     tmpfs: [/tmp]
     security_opt: ['no-new-privileges:true']
@@ -36,3 +41,4 @@ volumes:
   db-data:
   storage-data:
   functions-data:
+  backups-data:

@@ -290,6 +290,23 @@ test('edge functions: create, edit, deploy, invoke, see logs', async () => {
   await shot('function-schedules');
 });
 
+test('backups: back up, see the restore test pass, restore into a new database', async () => {
+  await go('backups');
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  // The page refreshes itself while the backup and its restore test run.
+  await page.waitForSelector('.badge:has-text("restore test passed")', { timeout: 60_000 });
+  await page.locator('details.log-entry summary').first().click();
+  await page.waitForSelector('li:has-text("expected row counts")');
+  await shot('backups');
+  await page.getByRole('button', { name: 'Restore…' }).first().click();
+  await page.getByRole('button', { name: /Into a new database/ }).click();
+  await fillDialog({ 'New database name': 'studio_restore_check' }, 'Restore');
+  await page.waitForSelector('p:has-text("into studio_restore_check")', { state: 'attached', timeout: 60_000 });
+  await s.ctx.db.query('DROP DATABASE IF EXISTS studio_restore_check WITH (FORCE)');
+  await go('overview');
+  await page.waitForSelector('.badge:has-text("restore tested")');
+});
+
 test('security center and firewall tester', async () => {
   await go('security');
   await page.waitForSelector('h2:has-text("Posture audit")');

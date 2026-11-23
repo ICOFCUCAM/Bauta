@@ -1,6 +1,6 @@
 {
   "name": "stopalava",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Open-source backend platform on PostgreSQL: auto REST API, auth, realtime, storage, plus the Sentinel self-defending security layer.",
   "main": "dist/index.js",
   "scripts": {

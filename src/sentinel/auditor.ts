@@ -1,3 +1,4 @@
+import type { BackupService } from '../backup/service.js';
 import type { Config } from '../config.js';
 import type { Database } from '../db/index.js';
 import type { Sentinel } from './index.js';
@@ -21,6 +22,8 @@ const LEVEL_ORDER: Record<Level, number> = { critical: 0, high: 1, medium: 2, lo
 export class Auditor {
   lastFindings: Finding[] = [];
   lastRunAt: Date | null = null;
+  /** Set by the server; lets the audit check backup health. */
+  backups?: BackupService;
   private timer?: NodeJS.Timeout;
 
   constructor(
@@ -254,7 +257,49 @@ export class Auditor {
       });
     }
 
-    // 14. Sentinel configuration.
+    // 14. Backups: is there a verified way back?
+    const bk = this.cfg.backups;
+    if (!bk.enabled || !bk.schedule) {
+      f.push({
+        id: 'backups-off',
+        level: this.cfg.env === 'production' ? 'high' : 'low',
+        title: 'Scheduled backups are off',
+        detail: 'Without regular backups, a failed disk, a bad migration or a mistaken delete can lose data for good.',
+        fix: 'Set BACKUP_SCHEDULE (e.g. @daily) and BACKUP_DIR on another disk or a mounted network volume.',
+      });
+    } else if (this.backups) {
+      const s = this.backups.stats;
+      const dayMs = 86_400_000;
+      if (s.lastSuccessAt && Date.now() - s.lastSuccessAt > 2 * dayMs && bk.schedule === '@daily') {
+        f.push({
+          id: 'backup-stale',
+          level: 'high',
+          title: 'The last successful backup is more than two days old',
+          detail: `The newest completed backup started ${new Date(s.lastSuccessAt).toISOString()}. Scheduled backups seem to be failing.`,
+          fix: 'Check the Backups page in Studio and the server logs, then take a backup manually.',
+        });
+      }
+      if (s.lastVerifyStatus === 'failed') {
+        f.push({
+          id: 'backup-verify-failed',
+          level: 'high',
+          title: 'The latest backup failed its restore test',
+          detail: 'A backup that cannot be restored does not protect you. The Backups page shows what went wrong.',
+          fix: 'Fix the cause, take a new backup and check that its verification passes.',
+        });
+      }
+    }
+    if (bk.enabled && !bk.encryptionKey && this.cfg.env === 'production') {
+      f.push({
+        id: 'backups-unencrypted',
+        level: 'medium',
+        title: 'Backups are not encrypted',
+        detail: 'Anyone who can read the backup directory can read every user, secret and file in it.',
+        fix: 'Set BACKUP_ENCRYPTION_KEY to a long random passphrase and keep a copy somewhere safe: without it, backups cannot be restored.',
+      });
+    }
+
+    // 15. Sentinel configuration.
     if (!this.cfg.sentinel.enabled) {
       f.push({
         id: 'sentinel-disabled',

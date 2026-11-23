@@ -16,9 +16,21 @@ LABEL org.opencontainers.image.title="Stopalava" \
       org.opencontainers.image.description="Self-defending backend platform on PostgreSQL" \
       org.opencontainers.image.licenses="Apache-2.0"
 WORKDIR /app
+# PostgreSQL 17 client tools for backups (pg_dump must be at least as new as the server; 17 covers 14-17).
+# From the PostgreSQL project's own repository; Debian's are too old.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates curl \
+  && install -d /usr/share/postgresql-common/pgdg \
+  && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+  && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends postgresql-client-17 \
+  && apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production \
     STORAGE_DIR=/data/storage \
-    FUNCTIONS_DIR=/data/functions
+    FUNCTIONS_DIR=/data/functions \
+    BACKUP_DIR=/data/backups \
+    PG_BIN_DIR=/usr/lib/postgresql/17/bin
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
@@ -26,7 +38,7 @@ COPY migrations ./migrations
 COPY rules ./rules
 COPY studio ./studio
 COPY runtime ./runtime
-RUN mkdir -p /data/storage /data/functions && chown -R node:node /data
+RUN mkdir -p /data/storage /data/functions /data/backups && chown -R node:node /data
 USER node
 EXPOSE 8000
 STOPSIGNAL SIGTERM

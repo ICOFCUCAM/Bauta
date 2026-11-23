@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
+import { parseCron } from './functions/cron.js';
 
 /** Built-in sign-in providers (names as in Supabase where it has them). */
 export const BUILTIN_PROVIDERS = [
@@ -52,6 +53,7 @@ export interface Config {
     maxPixels: number;
     maxInputBytes: number;
   };
+  backups: BackupConfig;
   functions: {
     /** Where function code and the Deno module cache live. */
     dir: string;
@@ -131,6 +133,22 @@ export interface AuthConfig {
   /** Require phone sign-ups (phone + password) to confirm the number with a code. */
   phoneConfirm: boolean;
   passkeys: PasskeyConfig;
+}
+
+export interface BackupConfig {
+  enabled: boolean;
+  /** Where backups are written: ideally another disk or a mounted network volume (shared by all servers). */
+  dir: string;
+  /** Cron (UTC) for scheduled backups, or null for manual backups only. */
+  schedule: string | null;
+  retentionCount: number;
+  retentionDays: number;
+  /** Test-restore every backup into a temporary database. */
+  verify: boolean;
+  /** Passphrase for AES-256-GCM encryption of backup files. */
+  encryptionKey?: string;
+  /** Directory with pg_dump and pg_restore (default: found on PATH). */
+  pgBinDir?: string;
 }
 
 export interface SmsConfig {
@@ -394,6 +412,28 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     }
   }
 
+  const backupSchedule = str('BACKUP_SCHEDULE', '@daily').trim();
+  const backups: BackupConfig = {
+    enabled: bool('BACKUP_ENABLED', true),
+    dir: str('BACKUP_DIR', './backups'),
+    schedule: ['off', 'none', ''].includes(backupSchedule.toLowerCase()) ? null : backupSchedule,
+    retentionCount: int('BACKUP_RETENTION_COUNT', 7, 1, 10_000),
+    retentionDays: int('BACKUP_RETENTION_DAYS', 30, 1, 36_500),
+    verify: bool('BACKUP_VERIFY', true),
+    encryptionKey: opt('BACKUP_ENCRYPTION_KEY'),
+    pgBinDir: opt('PG_BIN_DIR'),
+  };
+  if (backups.schedule) {
+    try {
+      parseCron(backups.schedule);
+    } catch (e) {
+      problems.push(`BACKUP_SCHEDULE: ${(e as Error).message}`);
+    }
+  }
+  if (backups.encryptionKey !== undefined && backups.encryptionKey.length < 16) {
+    problems.push('BACKUP_ENCRYPTION_KEY must be at least 16 characters (use a long random passphrase)');
+  }
+
   const cfg: Config = {
     env,
     port,
@@ -436,6 +476,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       maxPixels: int('IMAGE_MAX_INPUT_PIXELS', 40_000_000, 1_000_000, 268_402_689),
       maxInputBytes: int('IMAGE_MAX_INPUT_BYTES', 25 * 1024 * 1024, 1024, 200 * 1024 * 1024),
     },
+    backups,
     functions: {
       dir: str('FUNCTIONS_DIR', './functions-data'),
       maxConcurrency: int('FUNCTIONS_MAX_CONCURRENCY', 8, 1, 256),

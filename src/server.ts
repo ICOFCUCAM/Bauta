@@ -21,6 +21,8 @@ import { ImageService } from './images/service.js';
 import { imageRoutes } from './images/routes.js';
 import { SessionService } from './auth/session.js';
 import { SmsSender } from './auth/sms.js';
+import { BackupService } from './backup/service.js';
+import { backupRoutes } from './backup/routes.js';
 import { passkeyRoutes } from './auth/passkeys.js';
 import { OneTimeTokens } from './auth/otp.js';
 import { Mailer } from './auth/mailer.js';
@@ -44,6 +46,7 @@ export interface Server {
   images: ImageService;
   realtime: Realtime;
   scheduler: FunctionScheduler;
+  backups: BackupService;
   functions: FunctionRuntime;
   close(): Promise<void>;
 }
@@ -126,7 +129,20 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     }
   };
   await sentinel.start();
+  const backups = new BackupService(cfg, db, app.log);
   const auditor = new Auditor(db, cfg, sentinel, warn);
+  auditor.backups = backups;
+  metrics.gauge(
+    'stopalava_backup_last_success_timestamp_seconds',
+    'When the last completed backup started (0: none).',
+    () => Math.floor(backups.stats.lastSuccessAt / 1000),
+  );
+  metrics.gauge(
+    'stopalava_backup_last_verify_success',
+    'Whether the latest verified backup passed its restore test (1), failed (0) or none was verified (-1).',
+    () => backups.stats.lastVerifyOk,
+  );
+  metrics.gauge('stopalava_backup_size_bytes', 'Size of the last completed backup.', () => backups.stats.lastSizeBytes);
   const auth = {
     sessions: new SessionService(db, jwt, cfg),
     tokens: new OneTimeTokens(cfg.auth),
@@ -149,6 +165,13 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       'Access-Control-Expose-Headers',
       'Content-Range, X-Request-Id, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, Retry-After',
     );
+    // During an in-place restore only health checks, Studio and the backup API answer.
+    if (backups.maintenance && !/^\/(health|studio|admin\/v1\/backups)/.test(req.url)) {
+      return reply
+        .code(503)
+        .header('Retry-After', '30')
+        .send({ error: 'maintenance', message: 'A restore is in progress. Try again shortly.', request_id: req.id });
+    }
     if (req.method === 'OPTIONS') {
       reply
         .header('Access-Control-Allow-Methods', 'GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS')
@@ -246,6 +269,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   oauthRoutes(app, ctx);
   webhookRoutes(app, ctx, cfg.webhooks.allowPrivateNetworks);
   adminRoutes(app, ctx);
+  backupRoutes(app, ctx, backups);
   const functions = new FunctionRuntime(ctx, {
     ...cfg.functions,
     // Functions reach this API over loopback (the address this server is listening on).
@@ -270,6 +294,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   await app.register(async (scope) => realtime.register(scope));
 
   auditor.start();
+  backups.start();
 
   return {
     app,
@@ -280,8 +305,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     realtime,
     scheduler,
     functions,
+    backups,
     async close() {
       auditor.stop();
+      backups.stop();
       webhooks.stop();
       await scheduler.stop();
       await functions.stop();

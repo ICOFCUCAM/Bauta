@@ -1,0 +1,796 @@
+import { spawn } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { createReadStream, createWriteStream, existsSync } from 'node:fs';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { PassThrough, Transform, type Readable, type Writable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { FastifyBaseLogger } from 'fastify';
+import pg from 'pg';
+import type { Config } from '../config.js';
+import type { Database } from '../db/index.js';
+import { nextRun, parseCron } from '../functions/cron.js';
+import { ApiError } from '../rest/query.js';
+import { VERSION } from '../version.js';
+import { decryptStream, deriveKey, encryptStream, KDF } from './crypto.js';
+
+export type BackupKind = 'manual' | 'scheduled' | 'safety';
+
+export interface Manifest {
+  format: 1;
+  id: string;
+  kind: BackupKind;
+  created_at: string;
+  finished_at: string;
+  stopalava_version: string;
+  postgres_version: string;
+  database: string;
+  files: { name: string; bytes: number; sha256: string }[];
+  encryption: null | { algorithm: 'aes-256-gcm'; kdf: typeof KDF; salt: string };
+  migrations: { source: string; name: string; checksum: string }[];
+  /** Exact row counts per table, taken in the same snapshot as the dump. */
+  row_counts: Record<string, number>;
+  storage: { files: number; bytes: number };
+}
+
+export interface Verification {
+  status: 'passed' | 'failed' | 'skipped';
+  at: string;
+  /** How long the test restore took: a measured recovery time. */
+  duration_ms: number;
+  details: string[];
+}
+
+export interface RestoreRecord {
+  at: string;
+  mode: 'new_database' | 'in_place';
+  database: string;
+  storage_dir: string | null;
+  duration_ms: number;
+  safety_backup?: string;
+}
+
+export interface BackupStatus {
+  id: string;
+  kind: BackupKind;
+  state: 'running' | 'completed' | 'failed';
+  started_at: string;
+  error?: string;
+  verification?: Verification;
+  restores: RestoreRecord[];
+}
+
+export type BackupInfo = BackupStatus & { manifest?: Manifest; size_bytes: number };
+
+/** Same value on every server: one backup, verification or restore at a time. */
+const LOCK_KEY = 7_201_903_611;
+const ID_RE = /^\d{8}T\d{6}Z-[a-f0-9]{6}$/;
+const DB_NAME_RE = /^[a-z_][a-z0-9_]{0,62}$/;
+const STORAGE_CACHE = '.transforms';
+/** Folders inside STORAGE_DIR that are never backed up: the image cache and restore bookkeeping. */
+const isInternal = (name: string) =>
+  name === STORAGE_CACHE || name.startsWith('.before-restore-') || name.startsWith('.restoring-');
+
+/** Wraps a stream: counts bytes and computes SHA-256 of everything that passes through. */
+function digest() {
+  const hash = createHash('sha256');
+  let bytes = 0;
+  const t = new Transform({
+    transform(chunk: Buffer, _e, done) {
+      hash.update(chunk);
+      bytes += chunk.length;
+      done(null, chunk);
+    },
+  });
+  return { stream: t, result: () => ({ sha256: hash.digest('hex'), bytes }) };
+}
+
+interface RunResult {
+  code: number | null;
+  stderr: string;
+}
+
+/** Run a tool; its stdin/stdout can be connected to streams. Never uses a shell. */
+function run(
+  cmd: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  io: { stdin?: Readable; stdout?: Writable } = {},
+): Promise<RunResult> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, {
+      env,
+      stdio: [io.stdin ? 'pipe' : 'ignore', io.stdout ? 'pipe' : 'ignore', 'pipe'],
+    });
+    let stderr = '';
+    child.stderr!.on('data', (d: Buffer) => {
+      if (stderr.length < 64_000) stderr += d.toString();
+    });
+    const pumps: Promise<void>[] = [];
+    if (io.stdin) {
+      // If the input fails (e.g. a backup file fails decryption), stop the tool and report that error.
+      pumps.push(
+        pipeline(io.stdin, child.stdin!).catch((e: Error) => {
+          child.kill('SIGKILL');
+          throw e;
+        }),
+      );
+    }
+    if (io.stdout) pumps.push(pipeline(child.stdout!, io.stdout));
+    child.on('error', reject);
+    child.on('close', (code) => {
+      Promise.all(pumps).then(
+        () => resolve({ code, stderr }),
+        (e) => reject(e),
+      );
+    });
+  });
+}
+
+/**
+ * Backups of the database and storage files, with encryption, integrity
+ * checks, automatic test restores and two restore modes. See
+ * docs/roadmap/designs/01-backup-and-recovery.md.
+ */
+export class BackupService {
+  /** While true, the API answers 503 (an in-place restore is running). */
+  maintenance = false;
+  private timer?: NodeJS.Timeout;
+  private nextScheduled?: Date;
+  private stopped = false;
+  private tools?: { pgDump: string; pgRestore: string };
+  current: { op: 'backup' | 'verify' | 'restore'; id: string; started_at: string } | null = null;
+  /** Figures for /metrics and the posture audit, refreshed after every operation. */
+  stats = {
+    lastSuccessAt: 0,
+    lastVerifyOk: -1,
+    lastSizeBytes: 0,
+    lastVerifyStatus: null as Verification['status'] | null,
+  };
+
+  async refreshStats() {
+    const all = await this.list().catch(() => [] as BackupInfo[]);
+    const ok = all.find((b) => b.state === 'completed');
+    const verified = all.find((b) => b.verification);
+    this.stats = {
+      lastSuccessAt: ok ? Date.parse(ok.started_at) : 0,
+      lastSizeBytes: ok?.size_bytes ?? 0,
+      lastVerifyOk: verified ? (verified.verification!.status === 'passed' ? 1 : 0) : -1,
+      lastVerifyStatus: verified?.verification?.status ?? null,
+    };
+  }
+
+  constructor(
+    private cfg: Config,
+    private db: Database,
+    private log: FastifyBaseLogger,
+  ) {}
+
+  private get dir() {
+    return path.resolve(this.cfg.backups.dir);
+  }
+
+  // ------------------------------------------------------------------ tools and connection details
+
+  /** Connection details for pg_dump/pg_restore as environment variables, so the password never appears in a process list. */
+  pgEnv(database?: string): NodeJS.ProcessEnv {
+    const u = new URL(this.cfg.databaseUrl);
+    const env: NodeJS.ProcessEnv = {
+      PATH: process.env.PATH,
+      PGHOST: decodeURIComponent(u.hostname) || 'localhost',
+      PGPORT: u.port || '5432',
+      PGUSER: decodeURIComponent(u.username),
+      PGDATABASE: database ?? decodeURIComponent(u.pathname.slice(1)),
+      PGAPPNAME: 'stopalava-backup',
+      PGCONNECT_TIMEOUT: '10',
+    };
+    if (u.password) env.PGPASSWORD = decodeURIComponent(u.password);
+    const ssl = u.searchParams.get('sslmode');
+    if (ssl) env.PGSSLMODE = ssl;
+    // A socket directory given as ?host=/path.
+    const host = u.searchParams.get('host');
+    if (host) env.PGHOST = host;
+    return env;
+  }
+
+  private databaseName() {
+    return decodeURIComponent(new URL(this.cfg.databaseUrl).pathname.slice(1));
+  }
+
+  /** Find pg_dump and pg_restore and make sure pg_dump is new enough for the server. */
+  async checkTools(): Promise<{ pgDump: string; pgRestore: string; version: string }> {
+    const bin = (name: string) => (this.cfg.backups.pgBinDir ? path.join(this.cfg.backups.pgBinDir, name) : name);
+    const pgDump = bin('pg_dump');
+    const pgRestore = bin('pg_restore');
+    const out = await new Promise<string>((resolve, reject) => {
+      const c = spawn(pgDump, ['--version']);
+      let s = '';
+      c.stdout.on('data', (d) => (s += d));
+      c.on('error', () =>
+        reject(
+          new ApiError(
+            503,
+            'pg_dump was not found: install the PostgreSQL client tools or set PG_BIN_DIR',
+            'backup_tools_missing',
+          ),
+        ),
+      );
+      c.on('close', () => resolve(s));
+    });
+    const toolMajor = Number(/(\d+)(?:\.\d+)?/.exec(out)?.[1] ?? 0);
+    const server = (await this.db.query(`SHOW server_version_num`)).rows[0].server_version_num as string;
+    const serverMajor = Math.floor(Number(server) / 10000);
+    if (toolMajor < serverMajor) {
+      throw new ApiError(
+        503,
+        `pg_dump ${toolMajor} cannot back up PostgreSQL ${serverMajor}: install PostgreSQL ${serverMajor}+ client tools or set PG_BIN_DIR`,
+        'backup_tools_too_old',
+      );
+    }
+    this.tools = { pgDump, pgRestore };
+    return { ...this.tools, version: out.trim() };
+  }
+
+  // ------------------------------------------------------------------ locking
+
+  /** Run `fn` holding the cluster-wide backup lock; refuse if another operation is running anywhere. */
+  private async exclusive<T>(op: 'backup' | 'verify' | 'restore', id: string, fn: () => Promise<T>): Promise<T> {
+    const client = await this.db.pool.connect();
+    try {
+      const got = (await client.query(`SELECT pg_try_advisory_lock($1) AS ok`, [LOCK_KEY])).rows[0].ok;
+      if (!got) throw new ApiError(409, 'Another backup, verification or restore is running', 'backup_busy');
+      this.current = { op, id, started_at: new Date().toISOString() };
+      try {
+        return await fn();
+      } finally {
+        this.current = null;
+        await client.query(`SELECT pg_advisory_unlock($1)`, [LOCK_KEY]).catch(() => {});
+        await this.refreshStats();
+      }
+    } finally {
+      client.release();
+    }
+  }
+
+  // ------------------------------------------------------------------ listing
+
+  private folder(id: string) {
+    if (!ID_RE.test(id)) throw new ApiError(404, 'Backup not found', 'backup_not_found');
+    return path.join(this.dir, id);
+  }
+
+  private async readStatus(id: string): Promise<BackupStatus> {
+    return JSON.parse(await readFile(path.join(this.folder(id), 'status.json'), 'utf8'));
+  }
+
+  private async writeStatus(s: BackupStatus) {
+    await writeFile(path.join(this.folder(s.id), 'status.json'), JSON.stringify(s, null, 2));
+  }
+
+  async get(id: string): Promise<BackupInfo> {
+    const folder = this.folder(id);
+    if (!existsSync(path.join(folder, 'status.json'))) throw new ApiError(404, 'Backup not found', 'backup_not_found');
+    const status = await this.readStatus(id);
+    const manifest = existsSync(path.join(folder, 'manifest.json'))
+      ? (JSON.parse(await readFile(path.join(folder, 'manifest.json'), 'utf8')) as Manifest)
+      : undefined;
+    return { ...status, manifest, size_bytes: manifest?.files.reduce((n, f) => n + f.bytes, 0) ?? 0 };
+  }
+
+  async list(): Promise<BackupInfo[]> {
+    if (!existsSync(this.dir)) return [];
+    const ids = (await readdir(this.dir)).filter((n) => ID_RE.test(n));
+    const all = await Promise.all(ids.map((id) => this.get(id).catch(() => null)));
+    return all.filter((b): b is BackupInfo => b !== null).sort((a, b) => (a.id < b.id ? 1 : -1));
+  }
+
+  // ------------------------------------------------------------------ backup
+
+  /** A new backup id: its UTC start time plus a random suffix, e.g. 20261123T150142Z-3f9a1c. */
+  static newId() {
+    const time = new Date()
+      .toISOString()
+      .replace(/[-:]/g, '')
+      .replace(/\.\d+Z$/, 'Z');
+    return `${time}-${randomBytes(3).toString('hex')}`;
+  }
+
+  /** Take a backup now. Verification runs afterwards when enabled (unless `verify` is false). */
+  async create(kind: BackupKind = 'manual', opts: { verify?: boolean; id?: string } = {}): Promise<BackupInfo> {
+    const id = opts.id ?? BackupService.newId();
+    const info = await this.exclusive('backup', id, () => this.createLocked(id, kind));
+    if (info.state === 'completed' && (opts.verify ?? this.cfg.backups.verify)) {
+      await this.verify(id).catch((e) => this.log.error({ err: e, id }, 'backup verification failed to run'));
+    }
+    await this.prune().catch((e) => this.log.warn({ err: e }, 'backup pruning failed'));
+    return this.get(id);
+  }
+
+  private async createLocked(id: string, kind: BackupKind): Promise<BackupInfo> {
+    const tools = this.tools ?? (await this.checkTools());
+    const folder = this.folder(id);
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    const status: BackupStatus = { id, kind, state: 'running', started_at: new Date().toISOString(), restores: [] };
+    await this.writeStatus(status);
+    const started = Date.now();
+    try {
+      const key = this.cfg.backups.encryptionKey;
+      const salt = randomBytes(16);
+      const aesKey = key ? await deriveKey(key, salt) : null;
+      const files: Manifest['files'] = [];
+      const writeFrom = async (name: string, source: (sink: Writable) => Promise<void>) => {
+        const fileName = aesKey ? `${name}.enc` : name;
+        const d = digest();
+        const out = createWriteStream(path.join(folder, fileName), { mode: 0o600 });
+        const head = new PassThrough();
+        const done = aesKey ? pipeline(head, encryptStream(aesKey), d.stream, out) : pipeline(head, d.stream, out);
+        await Promise.all([source(head), done]);
+        files.push({ name: fileName, ...d.result() });
+      };
+
+      // 1. Database: dump an exported snapshot, and count rows in that same snapshot.
+      const client = await this.db.pool.connect();
+      let rowCounts: Record<string, number> = {};
+      let migrations: Manifest['migrations'] = [];
+      let pgVersion = '';
+      try {
+        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+        const snapshot = (await client.query(`SELECT pg_export_snapshot() AS s`)).rows[0].s as string;
+        pgVersion = (await client.query(`SHOW server_version`)).rows[0].server_version;
+        await writeFrom('database.dump', async (sink) => {
+          const r = await run(
+            tools.pgDump,
+            ['--format=custom', '--compress=6', '--no-owner', `--snapshot=${snapshot}`],
+            this.pgEnv(),
+            { stdout: sink },
+          );
+          if (r.code !== 0) throw new Error(`pg_dump failed: ${r.stderr.trim().slice(0, 1000)}`);
+        });
+        const tables = await client.query(
+          `SELECT n.nspname AS schema, c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+              AND n.nspname NOT LIKE 'pg_temp%' ORDER BY 1, 2`,
+        );
+        for (const t of tables.rows) {
+          const q = `SELECT count(*)::bigint AS n FROM "${t.schema.replace(/"/g, '""')}"."${t.name.replace(/"/g, '""')}"`;
+          rowCounts[`${t.schema}.${t.name}`] = Number((await client.query(q)).rows[0].n);
+        }
+        migrations = (
+          await client.query(`SELECT source, name, checksum FROM stopalava.schema_migrations ORDER BY source, name`)
+        ).rows;
+        await client.query('COMMIT');
+      } catch (e) {
+        await client.query('ROLLBACK').catch(() => {});
+        rowCounts = {};
+        throw e;
+      } finally {
+        client.release();
+      }
+
+      // 2. Storage files (without the regenerable image cache).
+      const storage = await this.storageStats();
+      if (existsSync(this.cfg.storageDir)) {
+        await writeFrom('storage.tar', async (sink) => {
+          const r = await run(
+            'tar',
+            [
+              '-C',
+              path.resolve(this.cfg.storageDir),
+              `--exclude=./${STORAGE_CACHE}`,
+              '--exclude=./.before-restore-*',
+              '--exclude=./.restoring-*',
+              '-cf',
+              '-',
+              '.',
+            ],
+            { PATH: process.env.PATH },
+            { stdout: sink },
+          );
+          if (r.code !== 0) throw new Error(`tar failed: ${r.stderr.trim().slice(0, 1000)}`);
+        });
+      }
+
+      const manifest: Manifest = {
+        format: 1,
+        id,
+        kind,
+        created_at: status.started_at,
+        finished_at: new Date().toISOString(),
+        stopalava_version: VERSION,
+        postgres_version: pgVersion,
+        database: this.databaseName(),
+        files,
+        encryption: aesKey ? { algorithm: 'aes-256-gcm', kdf: KDF, salt: salt.toString('base64') } : null,
+        migrations,
+        row_counts: rowCounts,
+        storage,
+      };
+      await writeFile(path.join(folder, 'manifest.json'), JSON.stringify(manifest, null, 2), { mode: 0o600 });
+      status.state = 'completed';
+      await this.writeStatus(status);
+      this.log.info({ id, kind, ms: Date.now() - started }, 'backup completed');
+    } catch (e) {
+      status.state = 'failed';
+      status.error = (e as Error).message.slice(0, 2000);
+      await this.writeStatus(status);
+      for (const f of await readdir(folder)) if (f !== 'status.json') await rm(path.join(folder, f), { force: true });
+      this.log.error({ err: e, id }, 'backup failed');
+    }
+    return this.get(id);
+  }
+
+  private async storageStats(): Promise<{ files: number; bytes: number }> {
+    let files = 0;
+    let bytes = 0;
+    const walk = async (dir: string) => {
+      for (const e of await readdir(dir, { withFileTypes: true })) {
+        if (dir === path.resolve(this.cfg.storageDir) && isInternal(e.name)) continue;
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) await walk(p);
+        else if (e.isFile()) {
+          files++;
+          bytes += (await stat(p)).size;
+        }
+      }
+    };
+    if (existsSync(this.cfg.storageDir)) await walk(path.resolve(this.cfg.storageDir));
+    return { files, bytes };
+  }
+
+  // ------------------------------------------------------------------ reading a backup back
+
+  private async keyFor(m: Manifest): Promise<Buffer | null> {
+    if (!m.encryption) return null;
+    if (!this.cfg.backups.encryptionKey) {
+      throw new ApiError(
+        422,
+        'This backup is encrypted: set BACKUP_ENCRYPTION_KEY to the key it was made with',
+        'backup_key_missing',
+      );
+    }
+    return deriveKey(this.cfg.backups.encryptionKey, Buffer.from(m.encryption.salt, 'base64'));
+  }
+
+  /** Check every file against the manifest's SHA-256. */
+  private async checkFiles(id: string, m: Manifest): Promise<string[]> {
+    const problems: string[] = [];
+    for (const f of m.files) {
+      const p = path.join(this.folder(id), f.name);
+      if (!existsSync(p)) {
+        problems.push(`${f.name} is missing`);
+        continue;
+      }
+      const d = digest();
+      await pipeline(createReadStream(p), d.stream, new PassThrough().resume());
+      const r = d.result();
+      if (r.sha256 !== f.sha256 || r.bytes !== f.bytes) problems.push(`${f.name} does not match its checksum`);
+    }
+    return problems;
+  }
+
+  /** A readable stream of a backup file's original (decrypted) contents. */
+  private async open(id: string, m: Manifest, base: string): Promise<Readable | null> {
+    const f = m.files.find((x) => x.name === base || x.name === `${base}.enc`);
+    if (!f) return null;
+    const src = createReadStream(path.join(this.folder(id), f.name));
+    const key = await this.keyFor(m);
+    return key ? src.pipe(decryptStream(key)) : src;
+  }
+
+  private async completed(id: string): Promise<{ info: BackupInfo; manifest: Manifest }> {
+    const info = await this.get(id);
+    if (info.state !== 'completed' || !info.manifest)
+      throw new ApiError(409, 'This backup did not complete', 'backup_incomplete');
+    return { info, manifest: info.manifest };
+  }
+
+  private async restoreDatabase(id: string, m: Manifest, database: string, extra: string[]): Promise<RunResult> {
+    const tools = this.tools ?? (await this.checkTools());
+    const input = await this.open(id, m, 'database.dump');
+    if (!input) throw new Error('the backup has no database file');
+    return run(tools.pgRestore, ['--no-owner', `--dbname=${database}`, ...extra], this.pgEnv(database), {
+      stdin: input,
+    });
+  }
+
+  private async extractStorage(id: string, m: Manifest, target: string): Promise<boolean> {
+    const input = await this.open(id, m, 'storage.tar');
+    if (!input) return false;
+    await mkdir(target, { recursive: true, mode: 0o700 });
+    const r = await run(
+      'tar',
+      ['-C', target, '--no-same-owner', '--no-same-permissions', '-xf', '-'],
+      { PATH: process.env.PATH },
+      { stdin: input },
+    );
+    if (r.code !== 0) throw new Error(`extracting storage files failed: ${r.stderr.trim().slice(0, 1000)}`);
+    return true;
+  }
+
+  /**
+   * Replace the live storage files with the backup's. Works inside STORAGE_DIR (which is often a
+   * mounted volume that can't itself be renamed): current files move to .before-restore-<stamp>,
+   * the backup is extracted to .restoring-<stamp> and moved up. On failure the old files come back.
+   */
+  private async swapStorage(id: string, m: Manifest, stamp: string): Promise<boolean> {
+    const live = path.resolve(this.cfg.storageDir);
+    const staging = path.join(live, `.restoring-${stamp}`);
+    if (!(await this.extractStorage(id, m, staging))) return false;
+    const keep = path.join(live, `.before-restore-${stamp}`);
+    await mkdir(keep, { mode: 0o700 });
+    const moved: string[] = [];
+    try {
+      for (const name of await readdir(live)) {
+        if (name.startsWith('.before-restore-') || name.startsWith('.restoring-')) continue;
+        await rename(path.join(live, name), path.join(keep, name));
+        moved.push(name);
+      }
+      for (const name of await readdir(staging)) await rename(path.join(staging, name), path.join(live, name));
+      await rm(staging, { recursive: true, force: true });
+      return true;
+    } catch (e) {
+      for (const name of moved) await rename(path.join(keep, name), path.join(live, name)).catch(() => {});
+      await rm(staging, { recursive: true, force: true });
+      throw new Error(
+        `Swapping in the restored files failed (the current files were put back): ${(e as Error).message}`,
+      );
+    }
+  }
+
+  private async withTempDatabase<T>(name: string, fn: () => Promise<T>): Promise<T> {
+    await this.db.query(`CREATE DATABASE "${name}"`);
+    try {
+      return await fn();
+    } finally {
+      await this.db
+        .query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`)
+        .catch((e) => this.log.error({ err: e, name }, 'could not drop the temporary database'));
+    }
+  }
+
+  // ------------------------------------------------------------------ verification
+
+  /** Prove the backup restores: checksums, a full test restore, row counts and the file archive. */
+  async verify(id: string): Promise<Verification> {
+    return this.exclusive('verify', id, async () => {
+      const { info, manifest } = await this.completed(id);
+      const started = Date.now();
+      const details: string[] = [];
+      let status: Verification['status'] = 'passed';
+      try {
+        const bad = await this.checkFiles(id, manifest);
+        if (bad.length) throw new Error(bad.join('; '));
+        details.push(`All ${manifest.files.length} files match their SHA-256 checksums`);
+
+        const temp = `stopalava_verify_${randomBytes(4).toString('hex')}`;
+        try {
+          await this.withTempDatabase(temp, async () => {
+            const r = await this.restoreDatabase(id, manifest, temp, []);
+            const warnings = /errors ignored on restore: (\d+)/.exec(r.stderr)?.[1];
+            if (warnings)
+              details.push(
+                `pg_restore reported ${warnings} ignored errors: ${r.stderr.trim().split('\n').slice(-2).join(' ').slice(0, 300)}`,
+              );
+            const c = new pg.Client({ ...this.clientConfig(temp) });
+            await c.connect();
+            try {
+              const mismatched: string[] = [];
+              for (const [table, expected] of Object.entries(manifest.row_counts)) {
+                const [schema, name] = table.split('.');
+                const got = await c
+                  .query(
+                    `SELECT count(*)::bigint AS n FROM "${schema.replace(/"/g, '""')}"."${name.replace(/"/g, '""')}"`,
+                  )
+                  .then((x) => Number(x.rows[0].n))
+                  .catch(() => -1);
+                if (got !== expected)
+                  mismatched.push(
+                    `${table}: expected ${expected} rows, restored ${got < 0 ? 'none (table missing)' : got}`,
+                  );
+              }
+              if (mismatched.length)
+                throw new Error(`Row counts differ after restore: ${mismatched.slice(0, 10).join('; ')}`);
+              details.push(
+                `Restored into a temporary database; all ${Object.keys(manifest.row_counts).length} tables have the expected row counts (${Object.values(manifest.row_counts).reduce((a, b) => a + b, 0)} rows)`,
+              );
+              const mig = await c.query(`SELECT count(*)::int AS n FROM stopalava.schema_migrations`);
+              if (mig.rows[0].n !== manifest.migrations.length)
+                throw new Error('The migrations table does not match the manifest');
+            } finally {
+              await c.end();
+            }
+          });
+        } catch (e) {
+          if ((e as { code?: string }).code === '42501') {
+            status = 'skipped';
+            details.push(
+              'The test restore was skipped: the database user lacks CREATEDB, so no temporary database could be created',
+            );
+          } else {
+            throw e;
+          }
+        }
+
+        const tar = await this.open(id, manifest, 'storage.tar');
+        if (tar) {
+          let listing = '';
+          const r = await run(
+            'tar',
+            ['-tvf', '-'],
+            { PATH: process.env.PATH },
+            {
+              stdin: tar,
+              stdout: new Transform({
+                transform(chunk, _e, done) {
+                  listing += chunk.toString();
+                  done();
+                },
+              }).resume(),
+            },
+          );
+          if (r.code !== 0) throw new Error(`The storage archive is unreadable: ${r.stderr.trim().slice(0, 300)}`);
+          const files = listing.split('\n').filter((l) => l.startsWith('-')).length;
+          if (files !== manifest.storage.files)
+            throw new Error(`The storage archive has ${files} files; expected ${manifest.storage.files}`);
+          details.push(`The storage archive holds all ${files} files`);
+        }
+      } catch (e) {
+        status = 'failed';
+        details.push((e as Error).message.slice(0, 2000));
+      }
+      const v: Verification = { status, at: new Date().toISOString(), duration_ms: Date.now() - started, details };
+      await this.writeStatus({ ...(await this.readStatus(id)), verification: v });
+      void info;
+      return v;
+    });
+  }
+
+  private clientConfig(database: string): pg.ClientConfig {
+    const u = new URL(this.cfg.databaseUrl);
+    u.pathname = `/${database}`;
+    return { connectionString: u.toString(), application_name: 'stopalava-backup' };
+  }
+
+  // ------------------------------------------------------------------ restore
+
+  /**
+   * Restore a backup.
+   * - new_database: into a new database and storage directory; nothing running is touched.
+   * - in_place: takes a safety backup, enters maintenance mode, restores in one transaction
+   *   (a failure changes nothing), swaps the storage files, keeping the old ones.
+   */
+  async restore(
+    id: string,
+    opts: { mode: 'new_database' | 'in_place'; database?: string; storageDir?: string; confirm?: string },
+  ): Promise<RestoreRecord> {
+    if (opts.mode === 'in_place' && opts.confirm !== id) {
+      throw new ApiError(
+        400,
+        'An in-place restore replaces all current data: confirm by sending the backup id',
+        'confirmation_required',
+      );
+    }
+    // e.g. 20261123t150142-3f9a: unique even for several restores in the same minute.
+    const stamp = `${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}-${randomBytes(2).toString('hex')}`;
+    const database =
+      opts.mode === 'in_place'
+        ? this.databaseName()
+        : (opts.database ?? `${this.databaseName()}_restore_${stamp.toLowerCase().replace(/-/g, '_')}`);
+    if (opts.mode === 'new_database' && !DB_NAME_RE.test(database))
+      throw new ApiError(400, 'database must be lowercase letters, digits and _');
+    let safety: string | undefined;
+    if (opts.mode === 'in_place') {
+      // Taken first, outside the restore lock: proof we can always get back to "just before".
+      const s = await this.create('safety', { verify: false });
+      if (s.state !== 'completed')
+        throw new ApiError(500, `The safety backup failed, so nothing was restored: ${s.error}`, 'backup_failed');
+      safety = s.id;
+    }
+    return this.exclusive('restore', id, async () => {
+      const { manifest } = await this.completed(id);
+      const bad = await this.checkFiles(id, manifest);
+      if (bad.length) throw new ApiError(422, `The backup is damaged: ${bad.join('; ')}`, 'backup_damaged');
+      const started = Date.now();
+      let storageDir: string | null = null;
+      if (opts.mode === 'new_database') {
+        const exists = await this.db.query(`SELECT 1 FROM pg_database WHERE datname = $1`, [database]);
+        if (exists.rowCount) throw new ApiError(409, `Database ${database} already exists`, 'database_exists');
+        await this.db.query(`CREATE DATABASE "${database}"`);
+        const r = await this.restoreDatabase(id, manifest, database, []);
+        if (r.code !== 0 && !/errors ignored on restore/.test(r.stderr))
+          throw new Error(`pg_restore failed: ${r.stderr.trim().slice(0, 1000)}`);
+        storageDir = path.resolve(
+          opts.storageDir ?? `${this.cfg.storageDir.replace(/\/+$/, '')}-restore-${stamp.toLowerCase()}`,
+        );
+        if (existsSync(storageDir)) throw new ApiError(409, `${storageDir} already exists`, 'storage_dir_exists');
+        if (!(await this.extractStorage(id, manifest, storageDir))) storageDir = null;
+      } else {
+        this.maintenance = true;
+        try {
+          const r = await this.restoreDatabase(id, manifest, database, [
+            '--clean',
+            '--if-exists',
+            '--single-transaction',
+          ]);
+          if (r.code !== 0) throw new Error(`pg_restore failed and changed nothing: ${r.stderr.trim().slice(0, 1000)}`);
+          if (await this.swapStorage(id, manifest, stamp.toLowerCase())) storageDir = path.resolve(this.cfg.storageDir);
+        } finally {
+          this.maintenance = false;
+        }
+      }
+      const rec: RestoreRecord = {
+        at: new Date().toISOString(),
+        mode: opts.mode,
+        database,
+        storage_dir: storageDir,
+        duration_ms: Date.now() - started,
+        ...(safety && { safety_backup: safety }),
+      };
+      const st = await this.readStatus(id);
+      st.restores.push(rec);
+      await this.writeStatus(st);
+      return rec;
+    });
+  }
+
+  // ------------------------------------------------------------------ retention and schedule
+
+  async remove(id: string) {
+    await this.get(id);
+    if (this.current?.id === id) throw new ApiError(409, 'This backup is in use', 'backup_busy');
+    await rm(this.folder(id), { recursive: true, force: true });
+  }
+
+  /** Keep the newest BACKUP_RETENTION_COUNT backups within BACKUP_RETENTION_DAYS; never the newest verified one. */
+  async prune(): Promise<string[]> {
+    const all = (await this.list()).filter((b) => b.state !== 'running');
+    const newestVerified = all.find((b) => b.verification?.status === 'passed')?.id;
+    const cutoff = Date.now() - this.cfg.backups.retentionDays * 86_400_000;
+    const removed: string[] = [];
+    all.forEach((b, index) => {
+      const tooMany = index >= this.cfg.backups.retentionCount;
+      const tooOld = Date.parse(b.started_at) < cutoff;
+      if ((tooMany || tooOld || b.state === 'failed') && b.id !== newestVerified && b.id !== all[0]?.id)
+        removed.push(b.id);
+    });
+    for (const id of removed) await rm(this.folder(id), { recursive: true, force: true });
+    return removed;
+  }
+
+  /** When the next scheduled backup is due (null when there is no schedule). */
+  async nextRunAt(): Promise<Date | null> {
+    if (!this.cfg.backups.enabled || !this.cfg.backups.schedule) return null;
+    if (!this.nextScheduled) {
+      const last = (await this.list()).find((b) => b.kind === 'scheduled');
+      this.nextScheduled = nextRun(parseCron(this.cfg.backups.schedule), last ? new Date(last.started_at) : new Date());
+    }
+    return this.nextScheduled;
+  }
+
+  /** Run the scheduled backup if it is due. Safe on every server: the lock and a re-check make it run once. */
+  async tick(now = new Date()): Promise<BackupInfo | null> {
+    const due = await this.nextRunAt();
+    if (!due || now < due || this.current || this.stopped) return null;
+    const last = (await this.list()).find((b) => b.kind === 'scheduled');
+    this.nextScheduled = nextRun(parseCron(this.cfg.backups.schedule!), now);
+    if (last && Date.parse(last.started_at) >= due.getTime() - 60_000) return null; // another server took it
+    try {
+      return await this.create('scheduled');
+    } catch (e) {
+      if ((e as ApiError).code !== 'backup_busy') this.log.error({ err: e }, 'scheduled backup failed');
+      return null;
+    }
+  }
+
+  start() {
+    void this.refreshStats();
+    if (!this.cfg.backups.enabled) return;
+    this.timer = setInterval(() => void this.tick(), 60_000);
+    this.timer.unref();
+  }
+
+  stop() {
+    this.stopped = true;
+    if (this.timer) clearInterval(this.timer);
+  }
+}

@@ -397,6 +397,7 @@ Source: `src/sentinel/index.ts` (runtime), `rules.ts` (rule engine), `auditor.ts
 - webhooks allowed to reach private networks
 - SMS codes written to the log; SMS allowed to any country
 - Microsoft multi-tenant sign-in without `xms_edov` linking protection
+- backups turned off, no successful backup in two days, latest restore test failed, unencrypted backups in production
 - Sentinel disabled; no rule feed configured; rule feed failing
 
 ### Threat report
@@ -442,6 +443,7 @@ Source: `studio/app/main.js`, `studio/app/pages/*.js`, `src/studio/serve.ts`, `s
 | **Edge Functions** | List functions with their settings and warm status. Create from a template, edit the code and deploy. Change settings (JWT check, timeout, memory, warm instances, allowed hosts, service key). Test panel that sends any method and shows streamed output live. Auto-refreshing recent invocations. Schedules (create, edit, pause, run now, delete). Project secrets (set, delete).                                                                                                                                                                   |
 | **Webhooks**       | Create webhooks (table, events, URL, extra headers; the signing secret is shown once). Enable or disable, rotate the secret, delete, see the last 100 deliveries and retry failed ones.                                                                                                                                                                                                                                                                                                                                                                 |
 | **Security**       | Sentinel's threat report (events, active rules and feed version, recommendations, top attackers in 24 h), posture audit with the fix for each finding and a **Re-run audit** button, recent security events, blocked IPs (block and unblock), active rules, and a firewall tester.                                                                                                                                                                                                                                                                      |
+| **Backups**        | Schedule, retention, encryption and backup folder. Every backup with its size, row and file counts, and restore-test result (with measured restore time). Back up now, run the restore test, restore (into a new database, or in place with typed confirmation), delete. Refreshes while an operation runs.                                                                                                                                                                                                                                             |
 | **Audit log**      | The last 200 admin actions, filterable by action, with time, target, actor, IP and details. Entries can't be edited or deleted.                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | **API & keys**     | Project URL, anon key and service key with copy buttons, a JavaScript client snippet, download of generated TypeScript types, and a link to the OpenAPI document.                                                                                                                                                                                                                                                                                                                                                                                       |
 
@@ -494,7 +496,38 @@ Passkey sign-in is only built into the JavaScript client. Mobile apps using the 
 - `docker-compose.yml`: PostgreSQL 16 plus Stopalava, read-only root filesystem, `no-new-privileges`, and volumes for the database, storage and functions.
 - `scripts/bootstrap-roles.sql` creates a **non-superuser** owner role plus `anon`, `authenticated` and `service_role`. Start-up fails with a clear message if the roles are missing.
 - Several servers can run behind a load balancer. Migrations, IP blocks, rules, events and function schedules are coordinated through Postgres.
-- Backups: back up PostgreSQL and `STORAGE_DIR` together (see [deployment.md](deployment.md)). Stopalava has no built-in backup feature.
+- Backups: built in (see [Backups and recovery](#backups-and-recovery) below).
+
+### Backups and recovery
+
+Full guide: [backups.md](backups.md). Code: `src/backup/`.
+
+- **Scheduled backups** (`BACKUP_SCHEDULE`, default `@daily`, cron in UTC), plus manual backups from Studio or the API. Only one server runs each scheduled backup (advisory lock).
+- **What is included:**
+  - The whole database: `pg_dump` custom format, from an exported REPEATABLE READ snapshot, so the backup is consistent while writes continue.
+  - Exact per-table row counts, taken in the same snapshot.
+  - The storage files, without the image cache.
+  - A manifest with versions, migrations, and each file's size and SHA-256.
+- **Encryption** with `BACKUP_ENCRYPTION_KEY`: AES-256-GCM per file, with a key derived by scrypt with a per-backup salt. Tampering makes decryption fail.
+- **Restore test after every backup:**
+  - checks each file's checksum (which also proves it decrypts);
+  - restores into a temporary database;
+  - compares every table's row count and the migrations;
+  - checks the file archive;
+  - records the result and the measured restore time.
+  - Reports **skipped**, never "passed", when it can't run (for example, without `CREATEDB`).
+- **Restore into a new database** (nothing running is touched), or **in place**:
+  - typed confirmation, then an automatic safety backup;
+  - maintenance mode (the API answers `503`, but health checks, Studio and the backup API keep working);
+  - a single-transaction `pg_restore`;
+  - a storage swap that keeps the previous files.
+- **Retention:** `BACKUP_RETENTION_COUNT` (7) and `BACKUP_RETENTION_DAYS` (30). The newest backup, and the newest one that passed its restore test, are never deleted.
+- **Visibility:**
+  - API: `/admin/v1/backups` (list, create, show, verify, restore, delete), every action audited.
+  - Studio: a **Backups** page and "Last backup" on the overview.
+  - Prometheus: `stopalava_backup_last_success_timestamp_seconds`, `stopalava_backup_last_verify_success` and `stopalava_backup_size_bytes`.
+  - Posture findings when backups are off, stale, failing their restore test, or unencrypted in production.
+- **Not yet built in:** point-in-time recovery (needs WAL archiving; the guide covers managed providers, pgBackRest and WAL-G) and off-site destinations such as S3.
 
 ### CI and releases
 
@@ -575,7 +608,7 @@ Also: CodeQL scanning (`codeql.yml`), Dependabot, and a release workflow (`relea
 - No copy button for the project URL on the home page (it is only on **API & keys**).
 - No health status indicator.
 - No CPU, disk, RAM or database-connection graphs.
-- No "last migration" or "last backup" information.
+- No "last migration" information. ("Last backup" was added in 0.11.0.)
 
 **"Connect" dialog**
 
@@ -584,7 +617,7 @@ Also: CodeQL scanning (`codeql.yml`), Dependabot, and a release workflow (`relea
 **Database section**
 
 - No schema visualizer.
-- No pages for database functions, triggers, enums, extensions, indexes, publications, roles, migrations or backups.
+- No pages for database functions, triggers, enums, extensions, indexes, publications, roles, migrations (a **Backups** page was added in 0.11.0).
 - The table editor's Structure tab is view-only: no adding, renaming or dropping columns from the UI, and only the `public` schema is shown.
 
 **Navigation and productivity**

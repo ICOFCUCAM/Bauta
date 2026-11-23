@@ -59,6 +59,7 @@ export function openApiSpec(): Record<string, unknown> {
       { name: 'Webhooks' },
       { name: 'Edge Functions' },
       { name: 'Admin' },
+      { name: 'Backups' },
       { name: 'Studio' },
       { name: 'Sentinel' },
       { name: 'Operations' },
@@ -825,6 +826,49 @@ export function openApiSpec(): Record<string, unknown> {
             responses: { 200: ok('Schema'), ...errors(403) },
           },
         ),
+      },
+      '/admin/v1/backups': {
+        get: op('Backups', 'Backups, schedule, retention and any running operation', SERVICE, {
+          responses: { 200: ok('Settings and backups') },
+        }),
+        post: op('Backups', 'Start a backup now (it is then test-restored when BACKUP_VERIFY is on)', SERVICE, {
+          responses: { 202: ok('{status, id}: follow it with GET /admin/v1/backups/{id}'), ...errors(409) },
+        }),
+      },
+      '/admin/v1/backups/{id}': {
+        parameters: [path('id', 'Backup id, e.g. 20261123T150142Z-3f9a1c')],
+        get: op('Backups', 'One backup: state, manifest, verification and restore history', SERVICE, {
+          responses: { 200: ok('Backup'), ...errors(404) },
+        }),
+        delete: op('Backups', 'Delete a backup', SERVICE, { responses: { 204: ok('Deleted'), ...errors(404, 409) } }),
+      },
+      '/admin/v1/backups/{id}/verify': {
+        post: op(
+          'Backups',
+          'Test-restore a backup into a temporary database and compare it with the manifest',
+          SERVICE,
+          {
+            parameters: [path('id', 'Backup id')],
+            responses: { 202: ok('Started'), ...errors(404, 409) },
+          },
+        ),
+      },
+      '/admin/v1/backups/{id}/restore': {
+        post: op('Backups', 'Restore into a new database (default) or in place', SERVICE, {
+          parameters: [path('id', 'Backup id')],
+          description:
+            'In place takes a safety backup, answers 503 during the restore, restores in one transaction and keeps the previous storage files. It requires confirm set to the backup id.',
+          requestBody: body({
+            type: 'object',
+            properties: {
+              mode: { enum: ['new_database', 'in_place'] },
+              database: { type: 'string', description: 'new_database: name of the database to create' },
+              storage_dir: { type: 'string', description: 'new_database: where to put the restored files' },
+              confirm: { type: 'string', description: 'in_place: the backup id' },
+            },
+          }),
+          responses: { 202: ok('Started'), ...errors(400, 404, 409) },
+        }),
       },
       '/admin/v1/sql': {
         post: op('Admin', 'Run SQL as the database owner (audited; 30s timeout; 1000-row cap per result)', SERVICE, {
