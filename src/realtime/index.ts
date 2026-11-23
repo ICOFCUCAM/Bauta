@@ -5,6 +5,9 @@ import type { Ctx } from '../context.js';
 import type { Claims } from '../db/index.js';
 import { ApiError, Params, qualified, whereClause } from '../rest/query.js';
 import { ident } from '../db/index.js';
+import { randomUUID } from 'node:crypto';
+import { requireService, claimsFor } from '../context.js';
+import { Channels, type ChannelConn } from './channels.js';
 
 interface Subscription {
   id: string;
@@ -13,10 +16,7 @@ interface Subscription {
   filter: Record<string, string>;
 }
 
-interface Conn {
-  ws: WebSocket;
-  claims: Claims;
-  ip: string;
+interface Conn extends ChannelConn {
   subs: Map<string, Subscription>;
 }
 
@@ -41,8 +41,11 @@ export class Realtime {
   private perIp = new Map<string, number>();
   private listener?: pg.Client;
   private stopped = false;
+  readonly channels: Channels;
 
-  constructor(private ctx: Ctx) {}
+  constructor(private ctx: Ctx) {
+    this.channels = new Channels(ctx);
+  }
 
   get connectionCount() {
     return this.conns.size;
@@ -54,6 +57,7 @@ export class Realtime {
 
   async start() {
     await this.connectListener();
+    this.channels.start();
   }
 
   private async connectListener() {
@@ -65,8 +69,10 @@ export class Realtime {
     });
     await client.connect();
     await client.query('LISTEN stopalava_realtime');
+    await client.query('LISTEN stopalava_broadcast');
     client.on('notification', (n) => {
       if (!n.payload) return;
+      if (n.channel === 'stopalava_broadcast') return this.channels.onNotify(n.payload);
       try {
         void this.dispatch(JSON.parse(n.payload));
       } catch {
@@ -90,6 +96,7 @@ export class Realtime {
 
   async stop() {
     this.stopped = true;
+    this.channels.stop();
     for (const c of this.conns) c.ws.close(1001, 'server shutting down');
     await this.listener?.end().catch(() => {});
   }
@@ -132,6 +139,28 @@ export class Realtime {
   }
 
   register(app: FastifyInstance) {
+    // Server-side broadcast, e.g. from a backend job. Private topics require send permission.
+    app.post('/realtime/v1/api/broadcast', async (req, reply) => {
+      const claims = await claimsFor(this.ctx, req);
+      const body = (req.body ?? {}) as { messages?: unknown };
+      if (!Array.isArray(body.messages) || body.messages.length === 0 || body.messages.length > 100) {
+        throw new ApiError(400, 'messages must be an array of 1–100 items');
+      }
+      for (const m of body.messages as Record<string, unknown>[]) {
+        const topic = String(m.topic ?? '');
+        const priv = m.private === true;
+        if (priv && claims.role !== 'service_role' && !(await this.channels.authorize(claims, topic)).write) {
+          throw new ApiError(403, `Not authorized to send on private channel "${topic}"`);
+        }
+        if (!priv && claims.role === 'anon') {
+          // Anonymous keys may only broadcast through WebSocket channels (rate limited per connection).
+          await requireService(this.ctx, req);
+        }
+        await this.channels.serverBroadcast(topic, String(m.event ?? ''), m.payload, priv);
+      }
+      return reply.code(202).send({ sent: (body.messages as unknown[]).length });
+    });
+
     app.get('/realtime/v1/websocket', { websocket: true }, async (socket, req) => {
       const q = req.query as Record<string, string>;
       let claims: Claims;
@@ -151,10 +180,19 @@ export class Realtime {
         return;
       }
       this.perIp.set(req.ip, n);
-      const conn: Conn = { ws: socket, claims, ip: req.ip, subs: new Map() };
+      const conn: Conn = {
+        id: randomUUID(),
+        ws: socket,
+        claims,
+        ip: req.ip,
+        subs: new Map(),
+        joins: new Map(),
+        bucket: { tokens: 50, at: Date.now() },
+      };
       this.conns.add(conn);
       socket.on('close', () => {
         this.conns.delete(conn);
+        this.channels.disconnect(conn);
         const left = (this.perIp.get(req.ip) ?? 1) - 1;
         if (left <= 0) this.perIp.delete(req.ip);
         else this.perIp.set(req.ip, left);
@@ -189,6 +227,18 @@ export class Realtime {
       } else if (msg.type === 'unsubscribe') {
         conn.subs.delete(id);
         send(conn.ws, { type: 'unsubscribed', id });
+      } else if (msg.type === 'join') {
+        send(conn.ws, { type: 'joined', id, ...(await this.channels.join(conn, msg)) });
+      } else if (msg.type === 'leave') {
+        this.channels.leave(conn, String(msg.topic ?? ''));
+        send(conn.ws, { type: 'left', id, topic: msg.topic });
+      } else if (msg.type === 'broadcast') {
+        if (await this.channels.broadcast(conn, msg)) send(conn.ws, { type: 'ack', id });
+      } else if (msg.type === 'presence') {
+        const join = conn.joins.get(String(msg.topic ?? ''));
+        if (msg.event === 'untrack' && join) await this.channels.untrack(conn, join);
+        else await this.channels.track(conn, msg);
+        send(conn.ws, { type: 'ack', id });
       } else if (msg.type === 'ping') {
         send(conn.ws, { type: 'pong', id });
       } else {

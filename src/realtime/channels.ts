@@ -1,0 +1,338 @@
+import { randomUUID } from 'node:crypto';
+import type { WebSocket } from 'ws';
+import type { Ctx } from '../context.js';
+import type { Claims } from '../db/index.js';
+import { ApiError } from '../rest/query.js';
+
+/** A WebSocket connection as far as channels are concerned. */
+export interface ChannelConn {
+  id: string;
+  ws: WebSocket;
+  claims: Claims;
+  ip: string;
+  joins: Map<string, Join>;
+  /** Token bucket for outgoing messages from this client. */
+  bucket: { tokens: number; at: number };
+}
+
+interface Join {
+  topic: string;
+  private: boolean;
+  self: boolean;
+  ack: boolean;
+  presenceKey: string;
+  canSend: boolean;
+  /** This connection's presence ref in this channel, when tracking. */
+  presenceRef?: string;
+}
+
+interface PresenceEntry {
+  key: string;
+  meta: Record<string, unknown>;
+  instance: string;
+  seenAt: number;
+}
+
+/** Wire format of cross-instance messages carried by NOTIFY. */
+interface Wire {
+  i: string; // origin instance ('db' for realtime.send)
+  k: 'b' | 'pj' | 'pl' | 'ps';
+  t?: string; // topic
+  v?: boolean; // private
+  e?: string; // event
+  p?: unknown; // payload
+  c?: string; // sender connection id
+  r?: string; // presence ref
+  key?: string;
+  m?: Record<string, unknown>;
+  all?: { t: string; v: boolean; r: string; key: string; m: Record<string, unknown> }[];
+}
+
+const MAX_JOINS_PER_CONN = 100;
+const MAX_PAYLOAD_BYTES = 4096;
+const MSGS_PER_SEC = 25;
+const BURST = 50;
+const PRESENCE_SYNC_MS = 15_000;
+const PRESENCE_EXPIRY_MS = 45_000;
+const TOPIC_RE = /^[\w:.\-/@]{1,255}$/;
+
+const channelKey = (topic: string, priv: boolean) => `${priv ? 'p' : 'o'}:${topic}`;
+
+/**
+ * Broadcast and Presence. Messages fan out through Postgres NOTIFY so every
+ * Stopalava instance delivers them; presence is gossiped the same way with
+ * periodic re-announcement, and entries from instances that stop announcing
+ * expire. Private channels are authorized by RLS on realtime.messages.
+ */
+export class Channels {
+  readonly instance = randomUUID();
+  private members = new Map<string, Set<ChannelConn>>();
+  private presence = new Map<string, Map<string, PresenceEntry>>(); // channelKey -> ref -> entry
+  private timer?: NodeJS.Timeout;
+
+  constructor(private ctx: Ctx) {}
+
+  start() {
+    this.timer = setInterval(() => void this.sync(), PRESENCE_SYNC_MS);
+    this.timer.unref();
+  }
+
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  // ------------------------------------------------------------------ authorization
+
+  /**
+   * Evaluate the caller's RLS policies on realtime.messages for this topic:
+   * SELECT decides whether they may join, INSERT whether they may send.
+   * Runs in a transaction that is always rolled back.
+   */
+  async authorize(claims: Claims, topic: string): Promise<{ read: boolean; write: boolean }> {
+    if (claims.role === 'service_role') return { read: true, write: true };
+    const client = await this.ctx.db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const probe = await client.query(
+        `INSERT INTO realtime.messages (topic, extension, private) VALUES ($1, 'broadcast', true) RETURNING id`,
+        [topic],
+      );
+      const role = claims.role === 'authenticated' ? 'authenticated' : 'anon';
+      await client.query(`SET LOCAL ROLE ${role}`);
+      await client.query(`SELECT set_config('request.jwt.claims', $1, true), set_config('realtime.topic', $2, true)`, [
+        JSON.stringify(claims),
+        topic,
+      ]);
+      const read =
+        (await client.query(`SELECT 1 FROM realtime.messages WHERE id = $1`, [probe.rows[0].id])).rowCount === 1;
+      let write = false;
+      await client.query('SAVEPOINT w');
+      try {
+        await client.query(`INSERT INTO realtime.messages (topic, extension, private) VALUES ($1, 'broadcast', true)`, [
+          topic,
+        ]);
+        write = true;
+      } catch {
+        await client.query('ROLLBACK TO SAVEPOINT w');
+      }
+      return { read, write };
+    } finally {
+      await client.query('ROLLBACK').catch(() => {});
+      client.release();
+    }
+  }
+
+  // ------------------------------------------------------------------ client messages
+
+  async join(conn: ChannelConn, msg: Record<string, any>): Promise<Record<string, unknown>> {
+    const topic = String(msg.topic ?? '');
+    if (!TOPIC_RE.test(topic)) throw new ApiError(400, 'Invalid topic');
+    if (conn.joins.size >= MAX_JOINS_PER_CONN) throw new ApiError(400, 'Too many channels joined');
+    const config = (msg.config ?? {}) as Record<string, any>;
+    const priv = config.private === true;
+    let canSend = true;
+    if (priv) {
+      const perms = await this.authorize(conn.claims, topic);
+      if (!perms.read) {
+        this.ctx.sentinel.record({ ip: conn.ip, kind: 'realtime_denied', severity: 2, detail: { topic } });
+        throw new ApiError(403, `Not authorized to join private channel "${topic}"`);
+      }
+      canSend = perms.write;
+    }
+    const key = channelKey(topic, priv);
+    this.leave(conn, topic);
+    const join: Join = {
+      topic,
+      private: priv,
+      self: config.broadcast?.self === true,
+      ack: config.broadcast?.ack === true,
+      presenceKey: String(config.presence?.key ?? conn.claims.sub ?? conn.id).slice(0, 255),
+      canSend,
+    };
+    conn.joins.set(topic, join);
+    if (!this.members.has(key)) this.members.set(key, new Set());
+    this.members.get(key)!.add(conn);
+    send(conn.ws, { type: 'presence_state', topic, state: this.state(key) });
+    return { topic, private: priv, can_send: canSend };
+  }
+
+  leave(conn: ChannelConn, topic: string) {
+    const join = conn.joins.get(topic);
+    if (!join) return;
+    if (join.presenceRef) void this.untrack(conn, join);
+    conn.joins.delete(topic);
+    const key = channelKey(topic, join.private);
+    this.members.get(key)?.delete(conn);
+    if (this.members.get(key)?.size === 0) this.members.delete(key);
+  }
+
+  disconnect(conn: ChannelConn) {
+    for (const topic of [...conn.joins.keys()]) this.leave(conn, topic);
+  }
+
+  /** Token bucket per connection, so one client can't flood a channel. */
+  private allow(conn: ChannelConn): boolean {
+    const now = Date.now();
+    const b = conn.bucket;
+    b.tokens = Math.min(BURST, b.tokens + ((now - b.at) / 1000) * MSGS_PER_SEC);
+    b.at = now;
+    if (b.tokens < 1) return false;
+    b.tokens -= 1;
+    return true;
+  }
+
+  private requireJoin(conn: ChannelConn, msg: Record<string, any>): Join {
+    const join = conn.joins.get(String(msg.topic ?? ''));
+    if (!join) throw new ApiError(400, 'Join the channel first');
+    if (!join.canSend) throw new ApiError(403, 'Not authorized to send on this channel');
+    if (!this.allow(conn)) {
+      this.ctx.sentinel.record({ ip: conn.ip, kind: 'realtime_rate_limited', severity: 2 });
+      throw new ApiError(429, 'Too many realtime messages');
+    }
+    return join;
+  }
+
+  async broadcast(conn: ChannelConn, msg: Record<string, any>) {
+    const join = this.requireJoin(conn, msg);
+    const event = String(msg.event ?? '').slice(0, 100);
+    if (!event) throw new ApiError(400, 'event is required');
+    const payload = msg.payload ?? {};
+    if (Buffer.byteLength(JSON.stringify(payload)) > MAX_PAYLOAD_BYTES) {
+      throw new ApiError(413, `Broadcast payload exceeds ${MAX_PAYLOAD_BYTES} bytes`);
+    }
+    await this.publish({ i: this.instance, k: 'b', t: join.topic, v: join.private, e: event, p: payload, c: conn.id });
+    return join.ack;
+  }
+
+  async track(conn: ChannelConn, msg: Record<string, any>) {
+    const join = this.requireJoin(conn, msg);
+    const meta = (msg.payload ?? {}) as Record<string, unknown>;
+    if (typeof meta !== 'object' || Array.isArray(meta)) throw new ApiError(400, 'payload must be an object');
+    if (Buffer.byteLength(JSON.stringify(meta)) > 1024) throw new ApiError(413, 'Presence state exceeds 1024 bytes');
+    join.presenceRef ??= randomUUID();
+    await this.publish({
+      i: this.instance,
+      k: 'pj',
+      t: join.topic,
+      v: join.private,
+      r: join.presenceRef,
+      key: join.presenceKey,
+      m: meta,
+    });
+  }
+
+  async untrack(conn: ChannelConn, join: Join) {
+    if (!join.presenceRef) return;
+    const ref = join.presenceRef;
+    join.presenceRef = undefined;
+    await this.publish({ i: this.instance, k: 'pl', t: join.topic, v: join.private, r: ref });
+  }
+
+  /** Server-side broadcast (HTTP API). */
+  async serverBroadcast(topic: string, event: string, payload: unknown, priv: boolean) {
+    if (!TOPIC_RE.test(topic)) throw new ApiError(400, 'Invalid topic');
+    if (Buffer.byteLength(JSON.stringify(payload ?? {})) > MAX_PAYLOAD_BYTES)
+      throw new ApiError(413, 'Payload too large');
+    await this.publish({ i: this.instance, k: 'b', t: topic, v: priv, e: event.slice(0, 100), p: payload ?? {} });
+  }
+
+  // ------------------------------------------------------------------ fan-out
+
+  private async publish(w: Wire) {
+    await this.ctx.db.query(`SELECT pg_notify('stopalava_broadcast', $1)`, [JSON.stringify(w)]);
+  }
+
+  /** Every instance (including the sender's) receives every message here. */
+  onNotify(raw: string) {
+    let w: Wire;
+    try {
+      w = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (w.k === 'b' && w.t) {
+      const key = channelKey(w.t, w.v !== false);
+      for (const conn of this.members.get(key) ?? []) {
+        const join = conn.joins.get(w.t);
+        if (!join) continue;
+        if (conn.id === w.c && !join.self) continue;
+        send(conn.ws, { type: 'broadcast', topic: w.t, event: w.e, payload: w.p });
+      }
+    } else if (w.k === 'pj' && w.t && w.r && w.key) {
+      const key = channelKey(w.t, w.v === true);
+      if (!this.presence.has(key)) this.presence.set(key, new Map());
+      const existed = this.presence.get(key)!.has(w.r);
+      this.presence.get(key)!.set(w.r, { key: w.key, meta: w.m ?? {}, instance: w.i, seenAt: Date.now() });
+      this.diff(key, w.t, { [w.key]: [{ ...w.m, presence_ref: w.r }] }, {}, existed);
+    } else if (w.k === 'pl' && w.t && w.r) {
+      const key = channelKey(w.t, w.v === true);
+      const entry = this.presence.get(key)?.get(w.r);
+      if (!entry) return;
+      this.presence.get(key)!.delete(w.r);
+      this.diff(key, w.t, {}, { [entry.key]: [{ ...entry.meta, presence_ref: w.r }] });
+    } else if (w.k === 'ps' && w.all) {
+      // Periodic re-announcement from an instance: refresh liveness.
+      for (const e of w.all) {
+        const key = channelKey(e.t, e.v);
+        if (!this.presence.has(key)) this.presence.set(key, new Map());
+        const known = this.presence.get(key)!.get(e.r);
+        this.presence.get(key)!.set(e.r, { key: e.key, meta: e.m, instance: w.i, seenAt: Date.now() });
+        if (!known) this.diff(key, e.t, { [e.key]: [{ ...e.m, presence_ref: e.r }] }, {});
+      }
+    }
+  }
+
+  private diff(
+    key: string,
+    topic: string,
+    joins: Record<string, unknown[]>,
+    leaves: Record<string, unknown[]>,
+    isUpdate = false,
+  ) {
+    for (const conn of this.members.get(key) ?? []) {
+      send(conn.ws, { type: 'presence_diff', topic, joins, leaves, ...(isUpdate && { update: true }) });
+    }
+  }
+
+  private state(key: string): Record<string, unknown[]> {
+    const out: Record<string, unknown[]> = {};
+    for (const [ref, e] of this.presence.get(key) ?? []) (out[e.key] ??= []).push({ ...e.meta, presence_ref: ref });
+    return out;
+  }
+
+  /** Re-announce local presences and expire those from instances that went away. */
+  private async sync() {
+    const all: NonNullable<Wire['all']> = [];
+    const now = Date.now();
+    for (const [key, entries] of this.presence) {
+      for (const [ref, e] of entries) {
+        if (e.instance === this.instance) {
+          e.seenAt = now;
+          all.push({ t: key.slice(2), v: key.startsWith('p:'), r: ref, key: e.key, m: e.meta });
+        } else if (now - e.seenAt > PRESENCE_EXPIRY_MS) {
+          entries.delete(ref);
+          this.diff(key, key.slice(2), {}, { [e.key]: [{ ...e.meta, presence_ref: ref }] });
+        }
+      }
+      if (entries.size === 0) this.presence.delete(key);
+    }
+    // NOTIFY payloads are limited to 8000 bytes: announce in chunks.
+    let chunk: typeof all = [];
+    let size = 0;
+    for (const e of all) {
+      const n = JSON.stringify(e).length;
+      if (size + n > 6000 && chunk.length) {
+        await this.publish({ i: this.instance, k: 'ps', all: chunk }).catch(() => {});
+        chunk = [];
+        size = 0;
+      }
+      chunk.push(e);
+      size += n;
+    }
+    if (chunk.length) await this.publish({ i: this.instance, k: 'ps', all: chunk }).catch(() => {});
+  }
+}
+
+function send(ws: WebSocket, msg: unknown) {
+  if (ws.readyState === 1) ws.send(JSON.stringify(msg));
+}
