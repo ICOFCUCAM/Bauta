@@ -45,3 +45,26 @@ test('a modified file, a truncated file or the wrong key is refused', async () =
     /not a Stopalava encrypted/,
   );
 });
+
+test('restoring into an older server drops only unsupported settings from the script header', async () => {
+  const { dropUnsupportedSettings } = await import('../../src/backup/service.js');
+  const script = [
+    '--',
+    '\\restrict abc',
+    'SET statement_timeout = 0;',
+    'SET transaction_timeout = 0;',
+    "SELECT pg_catalog.set_config('search_path', '', false);",
+    'CREATE TABLE public.t (v text);',
+    'COPY public.t (v) FROM stdin;',
+    'SET transaction_timeout = 0;',
+    '\\.',
+    '',
+  ].join('\n');
+  const filter = async (major: number) =>
+    (await through(Buffer.from(script), dropUnsupportedSettings(major), 7)).toString();
+  const old = await filter(16);
+  assert.equal(old.split('SET transaction_timeout').length, 2, 'kept in the table data, dropped from the header');
+  assert.ok(old.indexOf('SET transaction_timeout') > old.indexOf('COPY public.t'));
+  assert.ok(old.includes('SET statement_timeout = 0;') && old.includes('\\restrict abc'));
+  assert.equal(await filter(17), script);
+});

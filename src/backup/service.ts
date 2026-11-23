@@ -127,6 +127,52 @@ function run(
   });
 }
 
+/** The first error messages from psql/pg_restore output, for status details and logs. */
+function firstErrors(stderr: string): string {
+  const lines = stderr.split('\n').filter((l) => /ERROR:|error:/.test(l));
+  return (lines.length ? lines : stderr.trim().split('\n')).slice(0, 3).join(' | ').slice(0, 1000);
+}
+
+/**
+ * Drops settings the server doesn't know from the header of a pg_restore script (the SET lines
+ * before the first real statement). Only the header is touched, never table data.
+ */
+export function dropUnsupportedSettings(serverMajor: number): Transform {
+  const unsupported = serverMajor < 17 ? ['transaction_timeout'] : [];
+  let header = true;
+  let pending = '';
+  return new Transform({
+    transform(chunk: Buffer, _e, done) {
+      if (!header) return done(null, chunk);
+      pending += chunk.toString('utf8');
+      const out: string[] = [];
+      let nl: number;
+      while (header && (nl = pending.indexOf('\n')) >= 0) {
+        const line = pending.slice(0, nl + 1);
+        pending = pending.slice(nl + 1);
+        const t = line.trim();
+        // psql meta-commands such as \\restrict are part of the header too.
+        const isHeader =
+          t === '' ||
+          t.startsWith('--') ||
+          t.startsWith('\\') ||
+          t.startsWith('SET ') ||
+          t.startsWith('SELECT pg_catalog.set_config(');
+        if (!isHeader) header = false;
+        if (!unsupported.some((name) => t.startsWith(`SET ${name} `))) out.push(line);
+      }
+      if (!header) {
+        out.push(pending);
+        pending = '';
+      }
+      done(null, out.join(''));
+    },
+    flush(done) {
+      done(null, pending);
+    },
+  });
+}
+
 /**
  * Backups of the database and storage files, with encryption, integrity
  * checks, automatic test restores and two restore modes. See
@@ -138,7 +184,7 @@ export class BackupService {
   private timer?: NodeJS.Timeout;
   private nextScheduled?: Date;
   private stopped = false;
-  private tools?: { pgDump: string; pgRestore: string };
+  private tools?: { pgDump: string; pgRestore: string; psql: string; serverMajor: number };
   current: { op: 'backup' | 'verify' | 'restore'; id: string; started_at: string } | null = null;
   /** Figures for /metrics and the posture audit, refreshed after every operation. */
   stats = {
@@ -202,6 +248,7 @@ export class BackupService {
     const bin = (name: string) => (this.cfg.backups.pgBinDir ? path.join(this.cfg.backups.pgBinDir, name) : name);
     const pgDump = bin('pg_dump');
     const pgRestore = bin('pg_restore');
+    const psql = bin('psql');
     const out = await new Promise<string>((resolve, reject) => {
       const c = spawn(pgDump, ['--version']);
       let s = '';
@@ -227,8 +274,8 @@ export class BackupService {
         'backup_tools_too_old',
       );
     }
-    this.tools = { pgDump, pgRestore };
-    return { ...this.tools, version: out.trim() };
+    this.tools = { pgDump, pgRestore, psql, serverMajor };
+    return { pgDump, pgRestore, version: out.trim() };
   }
 
   // ------------------------------------------------------------------ locking
@@ -484,13 +531,55 @@ export class BackupService {
     return { info, manifest: info.manifest };
   }
 
-  private async restoreDatabase(id: string, m: Manifest, database: string, extra: string[]): Promise<RunResult> {
-    const tools = this.tools ?? (await this.checkTools());
+  /**
+   * Restore the database file into `database`. pg_restore turns the archive into SQL, which psql runs.
+   * - atomic: drops and recreates existing objects in one transaction, stopping at the first error,
+   *   so a failure changes nothing (in-place restore).
+   * - tolerant: into an empty database; errors are counted, as pg_restore does by default.
+   * Going through psql lets newer client tools restore into older servers: pg_restore 17 starts its
+   * script with `SET transaction_timeout`, which PostgreSQL 16 and older reject, so that line is dropped.
+   */
+  private async restoreDatabase(
+    id: string,
+    m: Manifest,
+    database: string,
+    mode: 'atomic' | 'tolerant',
+  ): Promise<RunResult & { errors: number }> {
+    if (!this.tools) await this.checkTools();
+    const tools = this.tools!;
     const input = await this.open(id, m, 'database.dump');
     if (!input) throw new Error('the backup has no database file');
-    return run(tools.pgRestore, ['--no-owner', `--dbname=${database}`, ...extra], this.pgEnv(database), {
-      stdin: input,
+    const env = this.pgEnv(database);
+    const restore = spawn(
+      tools.pgRestore,
+      ['--no-owner', '--file=-', ...(mode === 'atomic' ? ['--clean', '--if-exists'] : [])],
+      { env, stdio: ['pipe', 'pipe', 'pipe'] },
+    );
+    let restoreErr = '';
+    restore.stderr.on('data', (d: Buffer) => {
+      if (restoreErr.length < 64_000) restoreErr += d.toString();
     });
+    const restoreDone = new Promise<number | null>((resolve, reject) => {
+      restore.on('error', reject);
+      restore.on('close', resolve);
+    });
+    const feed = pipeline(input, restore.stdin).catch((e: Error) => {
+      restore.kill('SIGKILL');
+      throw e;
+    });
+    const psqlArgs = ['--no-psqlrc', '--quiet', '--no-password', `--dbname=${database}`];
+    if (mode === 'atomic') psqlArgs.push('--single-transaction', '--set=ON_ERROR_STOP=1');
+    const filter = dropUnsupportedSettings(tools.serverMajor);
+    const [r] = await Promise.all([
+      run(tools.psql, psqlArgs, env, { stdin: restore.stdout.pipe(filter), stdout: new PassThrough().resume() }),
+      feed,
+    ]);
+    const restoreCode = await restoreDone;
+    if (restoreCode !== 0) {
+      return { code: restoreCode, stderr: `pg_restore: ${restoreErr.trim()}`, errors: 1 };
+    }
+    const errors = (r.stderr.match(/^(psql:.*?)?ERROR:/gm) ?? []).length;
+    return { ...r, errors };
   }
 
   private async extractStorage(id: string, m: Manifest, target: string): Promise<boolean> {
@@ -565,12 +654,9 @@ export class BackupService {
         const temp = `stopalava_verify_${randomBytes(4).toString('hex')}`;
         try {
           await this.withTempDatabase(temp, async () => {
-            const r = await this.restoreDatabase(id, manifest, temp, []);
-            const warnings = /errors ignored on restore: (\d+)/.exec(r.stderr)?.[1];
-            if (warnings)
-              details.push(
-                `pg_restore reported ${warnings} ignored errors: ${r.stderr.trim().split('\n').slice(-2).join(' ').slice(0, 300)}`,
-              );
+            const r = await this.restoreDatabase(id, manifest, temp, 'tolerant');
+            if (r.code !== 0) throw new Error(`The test restore failed: ${r.stderr.trim().slice(0, 1000)}`);
+            if (r.errors) details.push(`The restore reported ${r.errors} ignored errors: ${firstErrors(r.stderr)}`);
             const c = new pg.Client({ ...this.clientConfig(temp) });
             await c.connect();
             try {
@@ -696,9 +782,9 @@ export class BackupService {
         const exists = await this.db.query(`SELECT 1 FROM pg_database WHERE datname = $1`, [database]);
         if (exists.rowCount) throw new ApiError(409, `Database ${database} already exists`, 'database_exists');
         await this.db.query(`CREATE DATABASE "${database}"`);
-        const r = await this.restoreDatabase(id, manifest, database, []);
-        if (r.code !== 0 && !/errors ignored on restore/.test(r.stderr))
-          throw new Error(`pg_restore failed: ${r.stderr.trim().slice(0, 1000)}`);
+        const r = await this.restoreDatabase(id, manifest, database, 'tolerant');
+        if (r.code !== 0) throw new Error(`The restore failed: ${r.stderr.trim().slice(0, 1000)}`);
+        if (r.errors) this.log.warn({ id, database, errors: firstErrors(r.stderr) }, 'restore reported ignored errors');
         storageDir = path.resolve(
           opts.storageDir ?? `${this.cfg.storageDir.replace(/\/+$/, '')}-restore-${stamp.toLowerCase()}`,
         );
@@ -707,12 +793,9 @@ export class BackupService {
       } else {
         this.maintenance = true;
         try {
-          const r = await this.restoreDatabase(id, manifest, database, [
-            '--clean',
-            '--if-exists',
-            '--single-transaction',
-          ]);
-          if (r.code !== 0) throw new Error(`pg_restore failed and changed nothing: ${r.stderr.trim().slice(0, 1000)}`);
+          const r = await this.restoreDatabase(id, manifest, database, 'atomic');
+          if (r.code !== 0 || r.errors)
+            throw new Error(`The restore failed and changed nothing: ${firstErrors(r.stderr) || 'unknown error'}`);
           if (await this.swapStorage(id, manifest, stamp.toLowerCase())) storageDir = path.resolve(this.cfg.storageDir);
         } finally {
           this.maintenance = false;

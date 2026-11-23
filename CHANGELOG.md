@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- In-place restores failed when the backup tools were newer than the database server (for example, the Docker image's PostgreSQL 17 tools with a PostgreSQL 16 server): `pg_restore` 17 sets `transaction_timeout`, which older servers reject. Restores now run the script through `psql` and leave out settings the server doesn't support. New test: backups and in-place restore as the recommended non-superuser owner role.
+
 ## [0.11.0] - 2026-11-23
 
 ### Added
