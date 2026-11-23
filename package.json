@@ -17,7 +17,9 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run roadmap:check && npm test",
+    "roadmap": "tsx scripts/roadmap.ts",
+    "roadmap:check": "tsx scripts/roadmap.ts --check",
     "build:client": "tsc -p packages/client",
     "gen:types": "tsx scripts/gen-types.ts",
     "test:e2e": "tsx --test --test-concurrency=1 test/e2e/*.test.ts"
