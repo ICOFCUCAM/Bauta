@@ -1,16 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  ApiError,
-  Params,
-  insertSql,
-  limitClause,
-  orderClause,
-  selectList,
-  whereClause,
-} from '../../src/rest/query.js';
+import { ApiError, Params, insertSql, limitClause, orderClause, whereClause } from '../../src/rest/query.js';
 import type { Table } from '../../src/rest/schema.js';
 import { redactUrl } from '../../src/server.js';
+import { parseSelect } from '../../src/rest/embed.js';
 
 const col = (name: string, type = 'text') => [name, { name, type, nullable: true, hasDefault: false }] as const;
 const posts: Table = {
@@ -39,7 +32,6 @@ test('values never reach the SQL text', () => {
 test('unknown columns and operators are rejected', () => {
   assert.throws(() => whereClause(posts, { password: 'eq.x' }, new Params()), ApiError);
   assert.throws(() => whereClause(posts, { title: 'regex.x' }, new Params()), /Unknown operator/);
-  assert.throws(() => selectList(posts, 'id,(select 1)'), /Invalid select/);
   assert.throws(() => orderClause(posts, 'title.sideways'), /order modifier/);
 });
 
@@ -68,4 +60,57 @@ test('credentials in URLs are redacted from logs', () => {
     '/realtime/v1/websocket?apikey=[REDACTED]&access_token=[REDACTED]&x=1',
   );
   assert.equal(redactUrl('/storage/v1/object/sign/b/f?token=abc'), '/storage/v1/object/sign/b/f?token=[REDACTED]');
+});
+
+test('select trees parse columns, aliases, casts, JSON paths and nested embeds', () => {
+  assert.deepEqual(
+    parseSelect('id,name:title,meta->>prio::int,author:users!author_id!inner(name),comments(*,user(email))'),
+    [
+      { kind: 'column', spec: 'id', alias: undefined, cast: undefined },
+      { kind: 'column', spec: 'title', alias: 'name', cast: undefined },
+      { kind: 'column', spec: 'meta->>prio', alias: undefined, cast: 'int' },
+      {
+        kind: 'embed',
+        alias: 'author',
+        relation: 'users',
+        hint: 'author_id',
+        inner: true,
+        children: [{ kind: 'column', spec: 'name', alias: undefined, cast: undefined }],
+      },
+      {
+        kind: 'embed',
+        alias: undefined,
+        relation: 'comments',
+        hint: undefined,
+        inner: false,
+        children: [
+          { kind: 'star' },
+          {
+            kind: 'embed',
+            alias: undefined,
+            relation: 'user',
+            hint: undefined,
+            inner: false,
+            children: [{ kind: 'column', spec: 'email', alias: undefined, cast: undefined }],
+          },
+        ],
+      },
+    ],
+  );
+});
+
+test('select parsing rejects injection attempts and unsafe casts', () => {
+  for (const bad of ['id,(select 1)', 'id;drop', "meta->>'x'", 'id::text;', 'a(b(c(d(e(f)))))', 'x::regclass']) {
+    assert.throws(() => parseSelect(bad), ApiError, bad);
+  }
+});
+
+test('JSON paths become safe SQL', () => {
+  const p = new Params();
+  assert.equal(
+    whereClause(posts, { 'meta->>prio': 'eq.1', 'meta->tags->0': 'is.null' }, p),
+    ` WHERE "meta"->>'prio' = $1 AND "meta"->'tags'->0 IS NULL`,
+  );
+  assert.throws(() => whereClause(posts, { "meta->>'x'": 'eq.1' }, new Params()), ApiError);
+  assert.throws(() => insertSql(posts, [{ 'meta->>x': 1 }], new Params(), {}), ApiError);
 });

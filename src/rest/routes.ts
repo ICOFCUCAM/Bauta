@@ -1,17 +1,10 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { claimsFor, requireService, type Ctx } from '../context.js';
 import { ident } from '../db/index.js';
-import {
-  ApiError,
-  Params,
-  insertSql,
-  limitClause,
-  orderClause,
-  qualified,
-  selectList,
-  updateSet,
-  whereClause,
-} from './query.js';
+import type { Claims } from '../db/index.js';
+import { ApiError, Params, insertSql, qualified, updateSet, whereClause } from './query.js';
+import { planRead, topLevelQuery } from './embed.js';
+import type { Table } from './schema.js';
 
 type Query = Record<string, string | string[]>;
 
@@ -74,24 +67,33 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     return { tables: schema.tables.size, functions: schema.functions.size };
   });
 
+  /** Run a read plan; `count` adds an exact total computed with the same filters. */
+  async function read(claims: Claims, t: Table, q: Query, withCount: boolean) {
+    const p = new Params();
+    const plan = planRead(schema, t, q, p);
+    const where = plan.conditions.length ? ` WHERE ${plan.conditions.join(' AND ')}` : '';
+    const from = `${qualified(t)} AS t0`;
+    const sql = `SELECT ${plan.select} FROM ${from}${where}${plan.order}${plan.limit}`;
+    // The count reuses the same select (and therefore the same bind parameters), without paging.
+    const countSql = `SELECT count(*) AS n FROM (SELECT ${plan.select} FROM ${from}${where}) AS counted`;
+    return db.asUser(claims, async (c) => {
+      const rows = (await c.query(sql, p.values)).rows;
+      const total = withCount ? Number((await c.query(countSql, p.values)).rows[0].n) : undefined;
+      return { rows, total };
+    });
+  }
+
+  /** Wrap a data-modifying statement so the response can embed related resources. */
+  function returning(t: Table, q: Query, p: Params, mutation: string) {
+    const plan = planRead(schema, t, q, p, { topFilters: false });
+    return `WITH t0 AS (${mutation} RETURNING *) SELECT ${plan.select} FROM t0`;
+  }
+
   app.get('/rest/v1/:table', { exposeHeadRoute: false }, async (req, reply) => {
     const claims = await claimsFor(ctx, req);
     const t = await tableOr404((req.params as { table: string }).table);
     const q = req.query as Query;
-    const p = new Params();
-    const where = whereClause(t, q, p);
-    const sql = `SELECT ${selectList(t, single(q, 'select'))} FROM ${qualified(t)}${where}${orderClause(t, single(q, 'order'))}${limitClause(single(q, 'limit'), single(q, 'offset'))}`;
-    const countMode = prefer(req).count;
-    const { rows, total } = await db.asUser(claims, async (c) => {
-      const r = await c.query(sql, p.values);
-      let total: number | undefined;
-      if (countMode === 'exact') {
-        const cp = new Params();
-        const cw = whereClause(t, q, cp);
-        total = Number((await c.query(`SELECT count(*) AS n FROM ${qualified(t)}${cw}`, cp.values)).rows[0].n);
-      }
-      return { rows: r.rows, total };
-    });
+    const { rows, total } = await read(claims, t, q, prefer(req).count === 'exact');
     const offset = Number(single(q, 'offset') ?? 0);
     reply.header('Content-Range', `${rows.length ? `${offset}-${offset + rows.length - 1}` : '*'}/${total ?? '*'}`);
     return respond(req, reply, rows);
@@ -100,13 +102,8 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
   app.head('/rest/v1/:table', async (req, reply) => {
     const claims = await claimsFor(ctx, req);
     const t = await tableOr404((req.params as { table: string }).table);
-    const p = new Params();
-    const where = whereClause(t, req.query as Query, p);
-    const n = await db.asUser(
-      claims,
-      async (c) => (await c.query(`SELECT count(*) AS n FROM ${qualified(t)}${where}`, p.values)).rows[0].n,
-    );
-    reply.header('Content-Range', `*/${n}`);
+    const { total } = await read(claims, t, { ...(req.query as Query), limit: '0' }, true);
+    reply.header('Content-Range', `*/${total}`);
     return reply.code(200).send();
   });
 
@@ -124,14 +121,15 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     const q = req.query as Query;
     const p = new Params();
     const resolution = pref.resolution;
-    const sql = insertSql(t, rows, p, {
+    const insert = insertSql(t, rows, p, {
       upsert: resolution === 'merge-duplicates' || resolution === 'ignore-duplicates',
       ignoreDuplicates: resolution === 'ignore-duplicates',
       onConflict: single(q, 'on_conflict'),
-      returning: selectList(t, single(q, 'select')),
     });
+    const representation = pref.return === 'representation';
+    const sql = representation ? returning(t, q, p, insert) : insert;
     const result = await db.asUser(claims, (c) => c.query(sql, p.values));
-    if (pref.return === 'representation') return respond(req, reply, result.rows, 201);
+    if (representation) return respond(req, reply, result.rows, 201);
     return reply.code(201).send();
   });
 
@@ -139,15 +137,17 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     const claims = await claimsFor(ctx, req);
     const t = await tableOr404((req.params as { table: string }).table);
     const q = req.query as Query;
-    if (!hasFilter(q))
+    const top = topLevelQuery(q);
+    if (!hasFilter(top))
       throw new ApiError(400, 'PATCH requires at least one filter (refusing to update every row)', 'missing_filter');
     const body = req.body as Record<string, unknown>;
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'Body must be a JSON object');
     const p = new Params();
-    const set = updateSet(t, body, p);
-    const sql = `UPDATE ${qualified(t)} SET ${set}${whereClause(t, q, p)} RETURNING ${selectList(t, single(q, 'select'))}`;
+    const update = `UPDATE ${qualified(t)} SET ${updateSet(t, body, p)}${whereClause(t, top, p)}`;
+    const representation = prefer(req).return === 'representation';
+    const sql = representation ? returning(t, q, p, update) : update;
     const result = await db.asUser(claims, (c) => c.query(sql, p.values));
-    if (prefer(req).return === 'representation') return respond(req, reply, result.rows);
+    if (representation) return respond(req, reply, result.rows);
     return reply.code(204).send();
   });
 
@@ -155,12 +155,15 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     const claims = await claimsFor(ctx, req);
     const t = await tableOr404((req.params as { table: string }).table);
     const q = req.query as Query;
-    if (!hasFilter(q))
+    const top = topLevelQuery(q);
+    if (!hasFilter(top))
       throw new ApiError(400, 'DELETE requires at least one filter (refusing to delete every row)', 'missing_filter');
     const p = new Params();
-    const sql = `DELETE FROM ${qualified(t)}${whereClause(t, q, p)} RETURNING ${selectList(t, single(q, 'select'))}`;
+    const del = `DELETE FROM ${qualified(t)}${whereClause(t, top, p)}`;
+    const representation = prefer(req).return === 'representation';
+    const sql = representation ? returning(t, q, p, del) : del;
     const result = await db.asUser(claims, (c) => c.query(sql, p.values));
-    if (prefer(req).return === 'representation') return respond(req, reply, result.rows);
+    if (representation) return respond(req, reply, result.rows);
     return reply.code(204).send();
   });
 

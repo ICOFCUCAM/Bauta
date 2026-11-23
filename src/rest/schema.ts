@@ -15,6 +15,15 @@ export interface Table {
   primaryKey: string[];
 }
 
+/** A foreign key between two exposed relations, used for resource embedding. */
+export interface ForeignKey {
+  name: string;
+  table: string;
+  columns: string[];
+  refTable: string;
+  refColumns: string[];
+}
+
 export interface Fn {
   schema: string;
   name: string;
@@ -29,6 +38,7 @@ export interface Fn {
 export class SchemaCache {
   tables = new Map<string, Table>();
   functions = new Map<string, Fn>();
+  foreignKeys: ForeignKey[] = [];
   private loadedAt = 0;
   private loading?: Promise<void>;
 
@@ -93,6 +103,28 @@ export class SchemaCache {
       if (t) t.primaryKey = p.cols;
     }
 
+    const fks = await this.db.query(
+      `SELECT con.conname AS name, c.relname AS table, rc.relname AS ref_table,
+              (SELECT array_agg(a.attname::text ORDER BY k.ord) FROM unnest(con.conkey) WITH ORDINALITY k(attnum, ord)
+                 JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum) AS columns,
+              (SELECT array_agg(a.attname::text ORDER BY k.ord) FROM unnest(con.confkey) WITH ORDINALITY k(attnum, ord)
+                 JOIN pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = k.attnum) AS ref_columns
+         FROM pg_constraint con
+         JOIN pg_class c ON c.oid = con.conrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         JOIN pg_class rc ON rc.oid = con.confrelid
+         JOIN pg_namespace rn ON rn.oid = rc.relnamespace
+        WHERE con.contype = 'f' AND n.nspname = ANY($1) AND rn.nspname = ANY($1)`,
+      [this.exposed],
+    );
+    const foreignKeys: ForeignKey[] = fks.rows.map((f) => ({
+      name: f.name,
+      table: f.table,
+      columns: f.columns,
+      refTable: f.ref_table,
+      refColumns: f.ref_columns,
+    }));
+
     const functions = new Map<string, Fn>();
     const fns = await this.db.query(
       `SELECT n.nspname AS schema, p.proname AS name, p.proretset AS returns_set,
@@ -118,6 +150,7 @@ export class SchemaCache {
     }
 
     this.tables = tables;
+    this.foreignKeys = foreignKeys;
     this.functions = functions;
     this.loadedAt = Date.now();
   }
