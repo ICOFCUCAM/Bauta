@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-23
+
+Closes most of the feature gap with Supabase. See `docs/supabase-comparison.md`.
+
+### Added
+
+- **Resource embedding** in the REST API through foreign keys (many-to-one, one-to-many, many-to-many), nested, with `!inner`, hints, embedded filters/order/limit, and in mutation responses; RLS applies inside embeds. **JSON paths** and safe casts in select, filters and ordering.
+- **Auth email flows:** confirmation, password recovery, magic links and 6-digit codes, invites, email change, resend, `admin/generate_link`; SMTP mailer. Redirect allow-list; tokens hashed, single-use, expiring and rate-limited.
+- **Anonymous sign-in** and conversion to permanent accounts; **session listing and revocation**; `logout?scope=others`.
+- **TOTP multi-factor authentication** with `aal`/`amr` claims and `auth.aal()` for RLS; secrets encrypted at rest; replay protection.
+- **OAuth sign-in** with GitHub and Google (implicit and PKCE flows), identities, and a guard against account takeover through pre-registered emails.
+- **Custom access token hook** (SQL function) that can add, but not escalate, claims.
+- **Realtime Broadcast and Presence**, multi-instance through NOTIFY, private channels authorized by RLS on `realtime.messages`, `realtime.send()` from SQL, HTTP broadcast API.
+- **Storage:** move, copy, object info, signed upload URLs, bucket updates, per-object Cache-Control, `?download=`.
+- **Database webhooks** with HMAC signatures, retries with backoff, dead-lettering, delivery history and SSRF protection (connection-time DNS checks).
+- **TypeScript type generation** (`/rest/v1/_types`, `npm run gen:types`).
+- Client: typed `createClient<Database>()`, all new auth flows (OTP, OAuth with PKCE, MFA, sessions, admin), channels with presence, new storage operations.
+
+### Changed
+
+- `auth.signUp` in the client now resolves to `{ user, session }` (session is `null` while email confirmation is pending).
+- Users may have no password (magic link, OAuth, invites) or no email (anonymous).
+
+### Fixed
+
+- The signup response could be sent before its transaction committed, so an immediate sign-in might not find the new user.
+
 ## [0.3.0] - 2026-11-23
 
 ### Added
@@ -53,7 +80,8 @@ All notable changes to this project are documented here. The format follows
 
 - Auto-generated REST API, auth, realtime, storage and the Sentinel security layer.
 
-[Unreleased]: ../../compare/v0.3.0...HEAD
+[Unreleased]: ../../compare/v0.4.0...HEAD
+[0.4.0]: ../../compare/v0.3.0...v0.4.0
 [0.3.0]: ../../compare/v0.2.0...v0.3.0
 [0.2.0]: ../../compare/v0.1.0...v0.2.0
 [0.1.0]: ../../releases/tag/v0.1.0

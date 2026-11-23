@@ -18,11 +18,24 @@ All configuration is read from environment variables at startup and validated. I
 
 ## Auth
 
-| Variable               | Default         | Description                                                                      |
-| ---------------------- | --------------- | -------------------------------------------------------------------------------- |
-| `STOPALAVA_JWT_SECRET` | random per boot | **Required in production.** At least 32 characters; 48 random bytes recommended. |
-| `ACCESS_TOKEN_TTL`     | `3600`          | Seconds, 60–86400                                                                |
-| `REFRESH_TOKEN_TTL`    | `2592000`       | Seconds                                                                          |
+| Variable                                                                      | Default                          | Description                                                                                                                                                                                                         |
+| ----------------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STOPALAVA_JWT_SECRET`                                                        | random per boot                  | **Required in production.** At least 32 characters; 48 random bytes recommended. Also used to derive the key that encrypts MFA secrets.                                                                             |
+| `ACCESS_TOKEN_TTL`                                                            | `3600`                           | Seconds, 60–86400                                                                                                                                                                                                   |
+| `REFRESH_TOKEN_TTL`                                                           | `2592000`                        | Seconds                                                                                                                                                                                                             |
+| `SITE_URL`                                                                    | `http://localhost:3000`          | Your app. The default redirect after email links and OAuth.                                                                                                                                                         |
+| `API_EXTERNAL_URL`                                                            | `http://localhost:$PORT`         | Public URL of this server. Used in email links and as the OAuth callback (`$API_EXTERNAL_URL/auth/v1/callback`).                                                                                                    |
+| `AUTH_REDIRECT_URLS`                                                          | —                                | Extra allowed redirect targets, comma-separated. A trailing `*` matches by prefix, so end such entries with `/` (e.g. `https://preview.example.com/*`). Deep links like `myapp://callback` are allowed when listed. |
+| `AUTH_EMAIL_CONFIRM`                                                          | `false`                          | Require email confirmation before password sign-in. Recommended in production; also makes OAuth account linking by email possible.                                                                                  |
+| `AUTH_ANONYMOUS_ENABLED`                                                      | `false`                          | Allow anonymous sign-in                                                                                                                                                                                             |
+| `SMTP_URL`                                                                    | —                                | `smtp(s)://user:pass@host:port`. Without it, emails are written to the log (development). Required in production when `AUTH_EMAIL_CONFIRM=true`.                                                                    |
+| `MAIL_FROM`                                                                   | `Stopalava <no-reply@localhost>` | Sender address                                                                                                                                                                                                      |
+| `AUTH_OTP_TTL`                                                                | `3600`                           | Lifetime of email links and codes, in seconds                                                                                                                                                                       |
+| `AUTH_EMAIL_RATE_LIMIT`                                                       | `60`                             | Minimum seconds between emails of the same kind to one user                                                                                                                                                         |
+| `AUTH_HOOK_CUSTOM_ACCESS_TOKEN`                                               | —                                | `schema.function` that can add claims to access tokens                                                                                                                                                              |
+| `AUTH_GITHUB_CLIENT_ID` / `AUTH_GITHUB_SECRET`                                | —                                | Enable GitHub sign-in                                                                                                                                                                                               |
+| `AUTH_GOOGLE_CLIENT_ID` / `AUTH_GOOGLE_SECRET`                                | —                                | Enable Google sign-in                                                                                                                                                                                               |
+| `AUTH_<PROVIDER>_AUTHORIZE_URL`, `_TOKEN_URL`, `_USERINFO_URL`, `_EMAILS_URL` | provider defaults                | Endpoint overrides (e.g. GitHub Enterprise)                                                                                                                                                                         |
 
 ## Storage
 
@@ -30,6 +43,12 @@ All configuration is read from environment variables at startup and validated. I
 | ------------------ | ---------------- | -------------------------------------------------- |
 | `STORAGE_DIR`      | `./storage-data` | Where object bytes are stored                      |
 | `MAX_UPLOAD_BYTES` | `52428800`       | Hard cap per upload. Buckets can set lower limits. |
+
+## Webhooks
+
+| Variable                         | Default | Description                                                                                                       |
+| -------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------- |
+| `WEBHOOK_ALLOW_PRIVATE_NETWORKS` | `false` | Let webhooks call private and internal addresses. This disables SSRF protection, and the security audit flags it. |
 
 ## Sentinel
 

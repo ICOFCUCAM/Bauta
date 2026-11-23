@@ -248,3 +248,130 @@ async function waitFor(cond: () => boolean, ms = 5000) {
     await new Promise((r) => setTimeout(r, 20));
   }
 }
+
+test('client: magic-link code sign-in, password reset email, sessions', async () => {
+  const c = createClient(url, anonKey);
+  assert.equal((await c.auth.signInWithOtp({ email: 'otp.client@example.com' })).error, null);
+  const mail = [...s.ctx.auth.mailer.outbox].reverse().find((m) => m.to === 'otp.client@example.com')!;
+  const code = /code: (\d{6})/.exec(mail.text)![1];
+  const v = await c.auth.verifyOtp({ email: 'otp.client@example.com', token: code, type: 'email' });
+  assert.equal(v.error, null);
+  assert.equal((await c.auth.getUser()).data?.email, 'otp.client@example.com');
+  const sessions = await c.auth.listSessions();
+  assert.equal(sessions.data?.filter((x) => x.current).length, 1);
+  assert.equal((await c.auth.resetPasswordForEmail('nobody-here@example.com')).error, null);
+});
+
+test('client: MFA enroll and verify upgrades the session to aal2', async () => {
+  const { base32Decode, currentStep, totp } = await import('../../src/auth/mfa.js');
+  const c = await signedIn('mfa.client@example.com');
+  const enrolled = await c.auth.mfa.enroll({ friendlyName: 'phone' });
+  assert.equal(enrolled.error, null);
+  const code = totp(base32Decode(enrolled.data!.totp.secret), currentStep());
+  const verified = await c.auth.mfa.challengeAndVerify({ factorId: enrolled.data!.id, code });
+  assert.equal(verified.error, null, JSON.stringify(verified.error));
+  assert.equal((await c.auth.mfa.getAuthenticatorAssuranceLevel()).data?.current_level, 'aal2');
+});
+
+test('client: broadcast and presence channels', async () => {
+  const a = await signedIn('chan.a@example.com');
+  const b = await signedIn('chan.b@example.com');
+  const got: unknown[] = [];
+  const presence: string[][] = [];
+  const chA = a.channel('game:1', { presence: { key: 'player-a' } });
+  chA.on('presence', { event: 'sync' }, () => presence.push(Object.keys(chA.presenceState()).sort()));
+  const subscribedA = new Promise((r) => chA.subscribe((st) => st === 'SUBSCRIBED' && r(null)));
+  await subscribedA;
+  await chA.track({ hp: 100 });
+
+  const chB = b.channel('game:1', { presence: { key: 'player-b' }, broadcast: { ack: true } });
+  chB.on('broadcast', { event: 'move' }, (m) => got.push(m.payload));
+  await new Promise((r) => chB.subscribe((st) => st === 'SUBSCRIBED' && r(null)));
+  await chB.track({ hp: 90 });
+  await waitFor(() => presence.some((p) => p.join() === 'player-a,player-b'));
+  assert.deepEqual(
+    chB.presenceState()['player-a'].map((m) => m.hp),
+    [100],
+  );
+
+  assert.equal(await chA.send({ type: 'broadcast', event: 'move', payload: { x: 3 } }), 'ok');
+  await waitFor(() => got.length === 1);
+  assert.deepEqual(got, [{ x: 3 }]);
+
+  await chB.unsubscribe();
+  await waitFor(() => presence.at(-1)?.join() === 'player-a');
+  await chA.unsubscribe();
+  assert.equal(a.realtime.status, 'closed');
+});
+
+test('client: storage move, copy, info and signed uploads', async () => {
+  const admin = createClient(url, serviceKey);
+  await admin.storage.createBucket('client-files');
+  const c = await signedIn('files.client@example.com');
+  const files = c.storage.from('client-files');
+  await files.upload('a.txt', 'alpha', { contentType: 'text/plain' });
+  assert.equal((await files.move('a.txt', 'b.txt')).error, null);
+  assert.equal((await files.copy('b.txt', 'c.txt')).error, null);
+  assert.equal((await files.info('c.txt')).data?.size, 5);
+  const signed = await files.createSignedUploadUrl('direct.txt');
+  assert.equal(signed.error, null);
+  const anonClient = createClient(url, anonKey);
+  const up = await anonClient.storage
+    .from('client-files')
+    .uploadToSignedUrl('direct.txt', signed.data!.token, 'direct!', {
+      contentType: 'text/plain',
+    });
+  assert.equal(up.error, null, JSON.stringify(up.error));
+  assert.equal(await (await files.download('direct.txt')).data?.text(), 'direct!');
+});
+
+test('client: typed with a generated Database type (compile-time check)', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const types = await (await fetch(`${url}/rest/v1/_types`, { headers: { apikey: serviceKey } })).text();
+  const dir = mkdtempSync(path.join(tmpdir(), 'stopalava-client-types-'));
+  writeFileSync(path.join(dir, 'database.types.ts'), types);
+  const clientEntry = path.resolve('packages/client/src/index.ts');
+  writeFileSync(
+    path.join(dir, 'app.ts'),
+    `import { createClient } from ${JSON.stringify(clientEntry.replace(/\.ts$/, '.js'))};
+import type { Database } from './database.types';
+const db = createClient<Database>('http://x', 'k');
+async function main() {
+  const { data } = await db.from('notes').select('id,title').eq('pinned', true);
+  const title: string | undefined = data?.[0].title;
+  const n: number | null = (await db.rpc('note_count')).data;
+  // @ts-expect-error unknown column
+  db.from('notes').select('*').eq('nope', 1);
+  // @ts-expect-error unknown table
+  db.from('nope_table');
+  return [title, n];
+}
+export { main };
+`,
+  );
+  try {
+    execFileSync(
+      path.resolve('node_modules/.bin/tsc'),
+      [
+        '--noEmit',
+        '--strict',
+        '--skipLibCheck',
+        '--target',
+        'es2022',
+        '--module',
+        'nodenext',
+        '--moduleResolution',
+        'nodenext',
+        '--lib',
+        'es2022,dom',
+        path.join(dir, 'app.ts'),
+      ],
+      { stdio: 'pipe' },
+    );
+  } catch (e) {
+    assert.fail(`typed client failed to compile:\n${(e as { stdout: Buffer }).stdout.toString()}`);
+  }
+});

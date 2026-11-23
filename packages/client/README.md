@@ -27,6 +27,43 @@ stopalava.auth.onAuthStateChange((event, session) => {
 
 Access tokens are refreshed automatically before they expire. Concurrent requests share a single refresh.
 
+Pass the generated `Database` type (`npm run gen:types`) for typed tables, columns and functions:
+
+```ts
+import type { Database } from './database.types';
+const stopalava = createClient<Database>(URL, ANON_KEY);
+const { data } = await stopalava.from('todos').select('*'); // data: Database['public']['Tables']['todos']['Row'][]
+```
+
+## More sign-in methods
+
+```ts
+// Magic link + 6-digit code
+await stopalava.auth.signInWithOtp({ email });
+await stopalava.auth.verifyOtp({ email, token: '123456', type: 'email' });
+
+// OAuth (PKCE by default). On the callback page:
+await stopalava.auth.signInWithOAuth({
+  provider: 'github',
+  options: { redirectTo: 'https://app.example.com/callback' },
+});
+await stopalava.auth.getSessionFromUrl(); // exchanges ?code= or reads #access_token=
+
+// Anonymous, password reset, sessions
+await stopalava.auth.signInAnonymously();
+await stopalava.auth.resetPasswordForEmail(email, { redirectTo: 'https://app.example.com/reset' });
+const { data: sessions } = await stopalava.auth.listSessions();
+```
+
+## Multi-factor authentication
+
+```ts
+const { data: factor } = await stopalava.auth.mfa.enroll({ friendlyName: 'Phone' });
+// show factor.totp.uri as a QR code, then:
+await stopalava.auth.mfa.challengeAndVerify({ factorId: factor.id, code: '123456' }); // session is now aal2
+const { data: aal } = await stopalava.auth.mfa.getAuthenticatorAssuranceLevel();
+```
+
 ## Database
 
 ```ts
@@ -59,9 +96,25 @@ await avatars.upload(`${userId}/me.png`, file, { upsert: true });
 const { data: blob } = await avatars.download(`${userId}/me.png`);
 const { data: link } = await avatars.createSignedUrl(`${userId}/me.png`, 3600);
 const url = stopalava.storage.from('public-assets').getPublicUrl('logo.png');
+await avatars.move('old.png', 'new.png');
+const { data: upload } = await avatars.createSignedUploadUrl('incoming/photo.png'); // hand to a browser
+await stopalava.storage.from('avatars').uploadToSignedUrl('incoming/photo.png', upload.token, file);
 ```
 
-## Realtime
+## Realtime: Broadcast and Presence
+
+```ts
+const room = stopalava.channel('room:42', { private: true, presence: { key: userId } });
+room
+  .on('broadcast', { event: 'cursor' }, ({ payload }) => moveCursor(payload))
+  .on('presence', { event: 'sync' }, () => renderOnline(room.presenceState()))
+  .subscribe(async (status) => {
+    if (status === 'SUBSCRIBED') await room.track({ name: 'Ada' });
+  });
+await room.send({ type: 'broadcast', event: 'cursor', payload: { x: 10, y: 20 } });
+```
+
+## Realtime: database changes
 
 ```ts
 const unsubscribe = stopalava.realtime.subscribe<Todo>(

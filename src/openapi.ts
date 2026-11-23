@@ -56,6 +56,7 @@ export function openApiSpec(): Record<string, unknown> {
       { name: 'REST' },
       { name: 'Storage' },
       { name: 'Realtime' },
+      { name: 'Webhooks' },
       { name: 'Sentinel' },
       { name: 'Operations' },
     ],
@@ -122,6 +123,10 @@ export function openApiSpec(): Record<string, unknown> {
         }),
       },
       '/auth/v1/admin/users/{id}': {
+        get: op('Auth admin', 'Get a user with identities and factors', SERVICE, {
+          parameters: [path('id', 'User id (uuid)')],
+          responses: { 200: ok('User', ref('User')), ...errors(403, 404) },
+        }),
         put: op('Auth admin', 'Update metadata or ban/unban a user', SERVICE, {
           parameters: [path('id', 'User id (uuid)')],
           requestBody: body({
@@ -209,6 +214,18 @@ export function openApiSpec(): Record<string, unknown> {
         }),
       },
       '/storage/v1/bucket/{id}': {
+        put: op('Storage', 'Update bucket settings', SERVICE, {
+          parameters: [path('id', 'Bucket id')],
+          requestBody: body({
+            type: 'object',
+            properties: {
+              public: { type: 'boolean' },
+              file_size_limit: { type: ['integer', 'null'] },
+              allowed_mime_types: { type: ['array', 'null'], items: { type: 'string' } },
+            },
+          }),
+          responses: { 200: ok('Bucket'), ...errors(400, 403, 404) },
+        }),
         delete: op('Storage', 'Delete an empty bucket', SERVICE, {
           parameters: [path('id', 'Bucket id')],
           responses: { 204: ok('Deleted'), ...errors(403, 404, 409) },
@@ -353,6 +370,289 @@ export function openApiSpec(): Record<string, unknown> {
         }),
       },
 
+      // ------------------------------------------------------------------ auth flows
+      '/auth/v1/verify': {
+        get: op(
+          'Auth',
+          'Email link target: verify, then redirect to the app with the session in the URL fragment',
+          NONE,
+          {
+            parameters: [
+              { ...query('token', 'Link token'), required: true },
+              { ...query('type', 'signup | recovery | magiclink | invite | email_change'), required: true },
+              query('redirect_to', 'Allow-listed redirect target'),
+            ],
+            responses: { 303: ok('Redirect') },
+          },
+        ),
+        post: op('Auth', 'Verify a 6-digit code (with email) or a link token_hash; returns a session', KEY, {
+          requestBody: body({
+            type: 'object',
+            required: ['type'],
+            properties: {
+              type: { enum: ['email', 'signup', 'magiclink', 'recovery', 'invite', 'email_change'] },
+              email: { type: 'string' },
+              token: { type: 'string' },
+              token_hash: { type: 'string' },
+            },
+          }),
+          responses: { 200: ok('Session', ref('Session')), ...errors(400, 403, 429) },
+        }),
+      },
+      '/auth/v1/recover': {
+        post: op('Auth', 'Email a password recovery link and code (never reveals whether the account exists)', KEY, {
+          requestBody: body(ref('EmailRequest')),
+          responses: { 200: ok('Accepted') },
+        }),
+      },
+      '/auth/v1/otp': {
+        post: op('Auth', 'Email a magic link and 6-digit code; creates the user unless create_user is false', KEY, {
+          requestBody: body({
+            allOf: [
+              ref('EmailRequest'),
+              { type: 'object', properties: { create_user: { type: 'boolean' }, data: { type: 'object' } } },
+            ],
+          }),
+          responses: { 200: ok('Accepted') },
+        }),
+      },
+      '/auth/v1/resend': {
+        post: op('Auth', 'Resend a signup or email change confirmation', KEY, {
+          requestBody: body({
+            allOf: [
+              ref('EmailRequest'),
+              { type: 'object', required: ['type'], properties: { type: { enum: ['signup', 'email_change'] } } },
+            ],
+          }),
+          responses: { 200: ok('Accepted'), ...errors(429) },
+        }),
+      },
+      '/auth/v1/sessions': {
+        get: op('Auth', "List the signed-in user's active sessions", USER, { responses: { 200: ok('Sessions') } }),
+      },
+      '/auth/v1/sessions/{id}': {
+        delete: op('Auth', 'Revoke one session', USER, {
+          parameters: [path('id', 'Session id')],
+          responses: { 204: ok('Revoked'), ...errors(404) },
+        }),
+      },
+      '/auth/v1/user/identities/{id}': {
+        delete: op('Auth', 'Unlink an OAuth identity (at least one sign-in method must remain)', USER, {
+          parameters: [path('id', 'Identity id')],
+          responses: { 204: ok('Unlinked'), ...errors(404, 422) },
+        }),
+      },
+      '/auth/v1/authorize': {
+        get: op('Auth', 'Start OAuth sign-in: redirects to the provider', NONE, {
+          parameters: [
+            { ...query('provider', 'github | google'), required: true },
+            query('redirect_to', 'Allow-listed redirect target'),
+            query('scopes', 'Extra provider scopes'),
+            query('code_challenge', 'PKCE challenge (recommended)'),
+            query('code_challenge_method', 's256 | plain'),
+          ],
+          responses: { 302: ok('Redirect to provider'), ...errors(400) },
+        }),
+      },
+      '/auth/v1/callback': {
+        get: op('Auth', 'OAuth provider callback: redirects to the app with ?code= (PKCE) or #access_token=', NONE, {
+          parameters: [query('code', 'Provider authorization code'), query('state', 'Flow state')],
+          responses: { 303: ok('Redirect to app') },
+        }),
+      },
+      '/auth/v1/factors': {
+        get: op('Auth', 'List MFA factors', USER, { responses: { 200: ok('Factors') } }),
+        post: op('Auth', 'Enroll a TOTP factor (requires aal2 if MFA is already enabled)', USER, {
+          requestBody: body(
+            {
+              type: 'object',
+              properties: {
+                factor_type: { const: 'totp' },
+                friendly_name: { type: 'string' },
+                issuer: { type: 'string' },
+              },
+            },
+            false,
+          ),
+          responses: { 200: ok('Factor with totp.secret and totp.uri'), ...errors(403, 422) },
+        }),
+      },
+      '/auth/v1/factors/aal': {
+        get: op('Auth', 'Current and next authenticator assurance level', USER, { responses: { 200: ok('AAL') } }),
+      },
+      '/auth/v1/factors/{id}': {
+        delete: op('Auth', 'Unenroll a factor (requires aal2 for verified factors)', USER, {
+          parameters: [path('id', 'Factor id')],
+          responses: { 204: ok('Removed'), ...errors(403, 404) },
+        }),
+      },
+      '/auth/v1/factors/{id}/challenge': {
+        post: op('Auth', 'Create an MFA challenge', USER, {
+          parameters: [path('id', 'Factor id')],
+          responses: { 200: ok('Challenge'), ...errors(404) },
+        }),
+      },
+      '/auth/v1/factors/{id}/verify': {
+        post: op('Auth', 'Verify a TOTP code; upgrades the session to aal2', USER, {
+          parameters: [path('id', 'Factor id')],
+          requestBody: body({
+            type: 'object',
+            required: ['challenge_id', 'code'],
+            properties: { challenge_id: { type: 'string' }, code: { type: 'string' } },
+          }),
+          responses: { 200: ok('Session', ref('Session')), ...errors(404, 422, 429) },
+        }),
+      },
+      '/auth/v1/admin/users/{id}/factors/{factorId}': {
+        delete: op('Auth admin', "Remove a user's MFA factor (lost device)", SERVICE, {
+          parameters: [path('id', 'User id'), path('factorId', 'Factor id')],
+          responses: { 204: ok('Removed'), ...errors(404) },
+        }),
+      },
+      '/auth/v1/invite': {
+        post: op('Auth admin', 'Invite a user by email', SERVICE, {
+          requestBody: body({
+            allOf: [ref('EmailRequest'), { type: 'object', properties: { data: { type: 'object' } } }],
+          }),
+          responses: { 200: ok('User', ref('User')), ...errors(403, 422) },
+        }),
+      },
+      '/auth/v1/admin/generate_link': {
+        post: op('Auth admin', 'Create an email action link and code without sending it', SERVICE, {
+          requestBody: body({
+            allOf: [
+              ref('EmailRequest'),
+              {
+                type: 'object',
+                required: ['type'],
+                properties: {
+                  type: { enum: ['signup', 'recovery', 'magiclink', 'invite', 'email_change'] },
+                  new_email: { type: 'string' },
+                },
+              },
+            ],
+          }),
+          responses: { 200: ok('action_link and email_otp'), ...errors(403, 404) },
+        }),
+      },
+
+      // ------------------------------------------------------------------ rest extras
+      '/rest/v1/_types': {
+        get: op('REST', 'TypeScript types for the exposed schema', SERVICE, {
+          responses: { 200: ok('TypeScript source (text/plain)') },
+        }),
+      },
+
+      // ------------------------------------------------------------------ storage extras
+      '/storage/v1/object/info/{bucket}/{path}': {
+        get: op('Storage', 'Object metadata (subject to RLS)', KEY, {
+          parameters: objectPath,
+          responses: { 200: ok('Object'), ...errors(404) },
+        }),
+      },
+      '/storage/v1/object/move': {
+        post: op('Storage', 'Move or rename an object, optionally across buckets', KEY, {
+          requestBody: body(ref('ObjectTransfer')),
+          responses: { 200: ok('Moved'), ...errors(404, 409) },
+        }),
+      },
+      '/storage/v1/object/copy': {
+        post: op('Storage', 'Copy an object, optionally across buckets', KEY, {
+          requestBody: body(ref('ObjectTransfer')),
+          responses: { 200: ok('Copied'), ...errors(403, 404, 409) },
+        }),
+      },
+      '/storage/v1/object/upload/sign/{bucket}/{path}': {
+        parameters: objectPath,
+        post: op('Storage', 'Create a signed upload URL (permission checked now; valid 2 hours)', KEY, {
+          responses: { 200: ok('url and token'), ...errors(403, 409) },
+        }),
+        put: op('Storage', 'Upload through a signed upload URL', NONE, {
+          parameters: [{ ...query('token', 'Upload token'), required: true }],
+          requestBody: { required: true, content: { '*/*': { schema: { type: 'string', format: 'binary' } } } },
+          responses: { 200: ok('Uploaded'), ...errors(403, 409, 413, 415) },
+        }),
+      },
+
+      // ------------------------------------------------------------------ realtime extras
+      '/realtime/v1/api/broadcast': {
+        post: op('Realtime', 'Broadcast messages from a server (private topics need send permission)', KEY, {
+          requestBody: body({
+            type: 'object',
+            required: ['messages'],
+            properties: {
+              messages: {
+                type: 'array',
+                maxItems: 100,
+                items: {
+                  type: 'object',
+                  required: ['topic', 'event'],
+                  properties: {
+                    topic: { type: 'string' },
+                    event: { type: 'string' },
+                    payload: {},
+                    private: { type: 'boolean' },
+                  },
+                },
+              },
+            },
+          }),
+          responses: { 202: ok('Sent'), ...errors(400, 403) },
+        }),
+      },
+
+      // ------------------------------------------------------------------ webhooks
+      '/webhooks/v1/hooks': {
+        get: op('Webhooks', 'List webhooks', SERVICE, { responses: { 200: ok('Webhooks') } }),
+        post: op('Webhooks', 'Create a webhook (the signing secret is returned once)', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['name', 'table', 'events', 'url'],
+            properties: {
+              name: { type: 'string', pattern: '^[a-z0-9][a-z0-9_-]{0,62}$' },
+              table: { type: 'string' },
+              events: { type: 'array', items: { enum: ['INSERT', 'UPDATE', 'DELETE'] } },
+              url: { type: 'string', format: 'uri' },
+              headers: { type: 'object', additionalProperties: { type: 'string' } },
+            },
+          }),
+          responses: { 200: ok('Webhook'), ...errors(400, 409) },
+        }),
+      },
+      '/webhooks/v1/hooks/{id}': {
+        parameters: [path('id', 'Webhook id')],
+        get: op('Webhooks', 'Webhook with delivery counts', SERVICE, {
+          responses: { 200: ok('Webhook'), ...errors(404) },
+        }),
+        patch: op('Webhooks', 'Update url, events, headers or enabled', SERVICE, {
+          requestBody: body({ type: 'object' }),
+          responses: { 200: ok('Webhook'), ...errors(400, 404) },
+        }),
+        delete: op('Webhooks', 'Delete a webhook', SERVICE, { responses: { 204: ok('Deleted'), ...errors(404) } }),
+      },
+      '/webhooks/v1/hooks/{id}/rotate-secret': {
+        post: op('Webhooks', 'Generate a new signing secret', SERVICE, {
+          parameters: [path('id', 'Webhook id')],
+          responses: { 200: ok('New secret'), ...errors(404) },
+        }),
+      },
+      '/webhooks/v1/hooks/{id}/deliveries': {
+        get: op('Webhooks', 'Delivery history', SERVICE, {
+          parameters: [
+            path('id', 'Webhook id'),
+            query('status', 'pending | delivered | dead'),
+            query('limit', 'Max 500', { type: 'integer' }),
+          ],
+          responses: { 200: ok('Deliveries') },
+        }),
+      },
+      '/webhooks/v1/deliveries/{id}/retry': {
+        post: op('Webhooks', 'Retry a failed or dead delivery now', SERVICE, {
+          parameters: [path('id', 'Delivery id')],
+          responses: { 200: ok('Queued'), ...errors(404) },
+        }),
+      },
+
       // ------------------------------------------------------------------ ops
       '/health': { get: op('Operations', 'Health and version', NONE, { responses: { 200: ok('OK') } }) },
       '/health/live': { get: op('Operations', 'Liveness probe', NONE, { responses: { 200: ok('Alive') } }) },
@@ -392,8 +692,12 @@ export function openApiSpec(): Record<string, unknown> {
             role: { type: 'string' },
             user_metadata: { type: 'object' },
             app_metadata: { type: 'object' },
+            email_confirmed_at: { type: ['string', 'null'], format: 'date-time' },
+            is_anonymous: { type: 'boolean' },
             banned_until: { type: ['string', 'null'], format: 'date-time' },
             last_sign_in_at: { type: ['string', 'null'], format: 'date-time' },
+            identities: { type: 'array', items: { type: 'object' } },
+            factors: { type: 'array', items: { type: 'object' } },
             created_at: { type: 'string', format: 'date-time' },
             updated_at: { type: 'string', format: 'date-time' },
           },
@@ -407,6 +711,21 @@ export function openApiSpec(): Record<string, unknown> {
             expires_at: { type: 'integer' },
             refresh_token: { type: 'string' },
             user: ref('User'),
+          },
+        },
+        EmailRequest: {
+          type: 'object',
+          required: ['email'],
+          properties: { email: { type: 'string', format: 'email' }, redirect_to: { type: 'string' } },
+        },
+        ObjectTransfer: {
+          type: 'object',
+          required: ['bucketId', 'sourceKey', 'destinationKey'],
+          properties: {
+            bucketId: { type: 'string' },
+            sourceKey: { type: 'string' },
+            destinationKey: { type: 'string' },
+            destinationBucket: { type: 'string' },
           },
         },
         Rule: {

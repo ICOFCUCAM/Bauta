@@ -25,11 +25,24 @@ Unlike other backend platforms, it treats **attack detection as a core feature**
 
 **Platform**
 
-- **Instant REST API** generated from your schema: filters, nested `and`/`or`, ordering, paging, upserts, exact counts, single-object responses and RPC to SQL functions.
-- **Auth**: email and password sign-up, JWT access tokens, rotating refresh tokens, profile updates, global sign-out, and an admin API with bans.
-- **Realtime**: WebSocket change feeds with per-subscription filters. Every event is re-checked against the subscriber's RLS policies.
-- **Storage**: public and private buckets, size and MIME limits, signed URLs, and RLS policies on objects.
-- **Migrations**: versioned and checksummed, safe for several instances to run at once, including your project's own migrations.
+- **Instant REST API** generated from your schema:
+  - filters, nested `and`/`or`, ordering, paging, upserts and exact counts
+  - **embedding related tables through foreign keys** (`select=*,author(name),comments(*)`), with RLS applied inside
+  - JSON paths and RPC
+  - **generated TypeScript types**
+- **Auth:**
+  - email and password, **magic links and one-time codes**, **email confirmation**, **password recovery**, invites
+  - **OAuth (GitHub, Google)** with PKCE
+  - **TOTP multi-factor authentication** (`aal2` in RLS)
+  - **anonymous users**
+  - session management and a custom-claims hook
+- **Realtime:** Postgres change feeds filtered by RLS, plus **Broadcast** and **Presence** channels, with private channels authorized by RLS.
+- **Storage:** public and private buckets, size and type limits, signed download _and upload_ URLs, move and copy, per-object caching.
+- **Database webhooks:** signed, retried, SSRF-proof HTTP calls on row changes.
+- **Official TypeScript client** (`@stopalava/client`) covering all of the above.
+- **Migrations:** versioned and checksummed, including your project's own.
+
+See the [feature-by-feature comparison with Supabase](docs/supabase-comparison.md), including what isn't built yet.
 
 **Security (Sentinel)**
 
@@ -106,14 +119,15 @@ Typed and dependency-free, with automatic token refresh and realtime reconnectio
 
 ## Documentation
 
-| Guide                                       |                                                                                       |
-| ------------------------------------------- | ------------------------------------------------------------------------------------- |
-| [API reference](docs/api.md)                | Every endpoint, parameter, header and error code (also as OpenAPI at `/openapi.json`) |
-| [Client library](packages/client/README.md) | `@stopalava/client` for browsers, Node, Deno and Bun                                  |
-| [Configuration](docs/configuration.md)      | All environment variables                                                             |
-| [Deployment](docs/deployment.md)            | Production checklist, database role, probes, metrics, scaling, backups                |
-| [Security model](docs/security.md)          | Threats covered, Sentinel layers, tuning, known limitations                           |
-| [Architecture](docs/architecture.md)        | How a request flows through the system                                                |
+| Guide                                              |                                                                                       |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [API reference](docs/api.md)                       | Every endpoint, parameter, header and error code (also as OpenAPI at `/openapi.json`) |
+| [Client library](packages/client/README.md)        | `@stopalava/client` for browsers, Node, Deno and Bun                                  |
+| [Configuration](docs/configuration.md)             | All environment variables                                                             |
+| [Deployment](docs/deployment.md)                   | Production checklist, database role, probes, metrics, scaling, backups                |
+| [Security model](docs/security.md)                 | Threats covered, Sentinel layers, tuning, known limitations                           |
+| [Supabase comparison](docs/supabase-comparison.md) | What matches Supabase, what goes further, and what's missing                          |
+| [Architecture](docs/architecture.md)               | How a request flows through the system                                                |
 
 ## Development
 
@@ -128,7 +142,20 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines, including how to add WAF 
 
 ## Roadmap
 
-Email confirmation and password reset · OAuth providers · MFA · resource embedding (`select=*,author(*)`) · edge functions · web dashboard · publishing `@stopalava/client` to npm · distributed rate limiting.
+In rough priority order:
+
+- Studio web dashboard
+- image transformations
+- more OAuth providers and generic OIDC
+- passkeys and phone MFA
+- resumable (TUS) uploads and S3 backends
+- aggregate functions in the REST API
+- Python, Dart and Swift clients
+- publishing `@stopalava/client` to npm
+- sandboxed Edge Functions
+- distributed rate limiting
+
+See [docs/supabase-comparison.md](docs/supabase-comparison.md).
 
 ## Security
 

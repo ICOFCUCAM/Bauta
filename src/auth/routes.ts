@@ -79,7 +79,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
 
   // ------------------------------------------------------------------ sign up
 
-  app.post('/auth/v1/signup', async (req, reply) => {
+  app.post('/auth/v1/signup', async (req) => {
     await claimsFor(ctx, req); // an API key is required, like every other endpoint
     const body = (req.body ?? {}) as Body;
 
@@ -120,8 +120,9 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       }
       if (confirm) {
         await sendTokenEmail(c, user, 'signup', email, body.redirect_to);
-        // No session until the email is confirmed.
-        return reply.code(200).send({ user: publicUser(user), session: null, confirmation_sent_at: new Date() });
+        // No session until the email is confirmed. Returned (not sent) so the
+        // response only goes out after the transaction has committed.
+        return { user: publicUser(user), session: null, confirmation_sent_at: new Date() };
       }
       return sessions.issue(c, user, { method: 'password', req });
     });

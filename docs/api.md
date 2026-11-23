@@ -19,33 +19,88 @@ Every response also carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLi
 
 ## Auth (`/auth/v1`)
 
-| Method & path                          | Auth    | Description                                                                                    |
-| -------------------------------------- | ------- | ---------------------------------------------------------------------------------------------- |
-| `POST /signup`                         | key     | `{email, password, data?}` → session                                                           |
-| `POST /token?grant_type=password`      | key     | `{email, password}` → session                                                                  |
-| `POST /token?grant_type=refresh_token` | key     | `{refresh_token}` → new session (rotates the token)                                            |
-| `GET /user`                            | user    | Current user                                                                                   |
-| `PUT /user`                            | user    | `{password?, data?}`. A password change revokes all _other_ sessions.                          |
-| `POST /logout?scope=local\|global`     | user    | Revoke this session (`local`) or every session (`global`)                                      |
-| `GET /admin/users?page=&per_page=`     | service | List users                                                                                     |
-| `POST /admin/users`                    | service | `{email, password, user_metadata?, app_metadata?}`                                             |
-| `PUT /admin/users/{id}`                | service | `{user_metadata?, app_metadata?, ban_duration?: seconds \| "none"}`. Banning revokes sessions. |
-| `DELETE /admin/users/{id}`             | service | Delete user                                                                                    |
+### Sign-up and sign-in
 
-A session is `{access_token, token_type, expires_in, expires_at, refresh_token, user}`.
+| Method & path                                           | Auth | Description                                                                                                                                                                                                     |
+| ------------------------------------------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /signup`                                          | key  | `{email, password, data?, redirect_to?}` → session. With `AUTH_EMAIL_CONFIRM=true` → `{user, session: null}` and a confirmation email. `{}` (no email) signs in anonymously when `AUTH_ANONYMOUS_ENABLED=true`. |
+| `POST /token?grant_type=password`                       | key  | `{email, password}` → session. `email_not_confirmed` until the email is confirmed.                                                                                                                              |
+| `POST /token?grant_type=refresh_token`                  | key  | `{refresh_token}` → new session (rotates the token)                                                                                                                                                             |
+| `POST /token?grant_type=pkce`                           | key  | `{auth_code, code_verifier}` → session (finishing OAuth)                                                                                                                                                        |
+| `POST /otp`                                             | key  | `{email, create_user?, data?, redirect_to?}`: emails a magic link and a 6-digit code                                                                                                                            |
+| `POST /verify`                                          | key  | `{type, email, token}` (6-digit code) or `{type, token_hash}` (link token) → session                                                                                                                            |
+| `GET /verify?token=&type=&redirect_to=`                 | none | Target of email links: verifies, then redirects to the app with `#access_token=…&refresh_token=…&type=…` (or `#error=…`)                                                                                        |
+| `POST /recover`                                         | key  | `{email, redirect_to?}`: emails a recovery link and code. Always 200.                                                                                                                                           |
+| `POST /resend`                                          | key  | `{type: signup \| email_change, email}`                                                                                                                                                                         |
+| `GET /authorize?provider=&redirect_to=&code_challenge=` | none | Start OAuth (`github`, `google`); redirects to the provider                                                                                                                                                     |
+| `GET /callback`                                         | none | OAuth return: redirects to the app with `?code=` (PKCE) or `#access_token=` (implicit)                                                                                                                          |
+
+`type` values for `/verify`: `signup`, `magiclink`, `recovery`, `invite`, `email_change`, or `email` (whichever sign-in code was sent last). Codes are single-use, expire after `AUTH_OTP_TTL`, and are burned after 5 wrong guesses. Endpoints that send email never reveal whether an account exists.
+
+Redirect targets must be on `SITE_URL` or listed in `AUTH_REDIRECT_URLS`; anything else falls back to `SITE_URL`.
+
+### The signed-in user
+
+| Method & path                              | Auth | Description                                                                                                                                                                                              |
+| ------------------------------------------ | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /user`                                | user | Current user, with `identities` and `factors`                                                                                                                                                            |
+| `PUT /user`                                | user | `{email?, password?, data?}`. A new email is confirmed at the new address when confirmation is on. A password change revokes all _other_ sessions. Anonymous users become permanent by setting an email. |
+| `POST /logout?scope=local\|global\|others` | user | Revoke this session, every session, or every other session                                                                                                                                               |
+| `GET /sessions`                            | user | Active sessions (`id`, `created_at`, `refreshed_at`, `user_agent`, `ip`, `aal`, `current`)                                                                                                               |
+| `DELETE /sessions/{id}`                    | user | Revoke one session                                                                                                                                                                                       |
+| `DELETE /user/identities/{id}`             | user | Unlink an OAuth identity (one sign-in method must remain)                                                                                                                                                |
+
+### Multi-factor authentication (TOTP)
+
+| Method & path                  | Auth | Description                                                                                                              |
+| ------------------------------ | ---- | ------------------------------------------------------------------------------------------------------------------------ |
+| `POST /factors`                | user | `{friendly_name?, issuer?}` → `{id, totp: {secret, uri}}`. Show `uri` as a QR code. Requires `aal2` once MFA is enabled. |
+| `GET /factors`                 | user | List factors                                                                                                             |
+| `GET /factors/aal`             | user | `{current_level, next_level, current_amr}`                                                                               |
+| `POST /factors/{id}/challenge` | user | → `{id, expires_at}` (5 minutes)                                                                                         |
+| `POST /factors/{id}/verify`    | user | `{challenge_id, code}` → a new session at `aal2` (same session id)                                                       |
+| `DELETE /factors/{id}`         | user | Remove a factor (`aal2` required for verified factors)                                                                   |
+
+Require MFA in RLS policies with `auth.aal() = 'aal2'`. A code from a time step that was already used is rejected (no replay), and a challenge dies after 5 wrong codes.
+
+### Admin (service key)
+
+| Method & path                                 | Description                                                                                                                |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `GET /admin/users?page=&per_page=`            | List users                                                                                                                 |
+| `GET /admin/users/{id}`                       | One user, with identities and factors                                                                                      |
+| `POST /admin/users`                           | `{email, password?, email_confirm?, user_metadata?, app_metadata?}`                                                        |
+| `PUT /admin/users/{id}`                       | `{user_metadata?, app_metadata?, email_confirm?, ban_duration?: seconds \| "none"}`. Banning revokes sessions.             |
+| `DELETE /admin/users/{id}`                    | Delete user                                                                                                                |
+| `POST /invite`                                | `{email, data?, redirect_to?}`: create the user and email an invitation                                                    |
+| `POST /admin/generate_link`                   | `{type, email, new_email?, redirect_to?}` → `{action_link, email_otp}` without sending email (for your own email delivery) |
+| `DELETE /admin/users/{id}/factors/{factorId}` | Remove an MFA factor (lost device)                                                                                         |
+
+All admin actions are recorded in the audit log.
+
+### Tokens and claims
+
+A session is `{access_token, token_type, expires_in, expires_at, refresh_token, user}`. Access token claims readable in SQL with `auth.jwt()`:
+
+`sub`, `role` (`authenticated`), `email`, `session_id`, `aal` (`aal1`/`aal2`), `amr` (`[{method, timestamp}]`), `is_anonymous`, `app_metadata` (including `provider`, `providers`), and `user_metadata`. Set `AUTH_HOOK_CUSTOM_ACCESS_TOKEN=schema.fn` to add claims with a SQL function `(event jsonb) returns jsonb` that returns `{"claims": {...}}`. Protected claims (`sub`, `role`, `aal`, `session_id` and others) can't be changed by the hook.
 
 **Password policy:** at least 8 characters, at most 256, not on the common-password list, not a single repeated character, and must not contain the email's local part.
 
-**Refresh-token reuse:** presenting a refresh token that was already exchanged revokes the whole session and returns `401 refresh_token_reused`. This is the signal that the token was copied.
+**Refresh-token reuse:** presenting a refresh token that was already exchanged revokes the whole session and returns `401 refresh_token_reused`.
 
-| Error code                        | Status | Meaning                                                  |
-| --------------------------------- | ------ | -------------------------------------------------------- |
-| `invalid_credentials`             | 400    | Wrong email or password. Deliberately doesn't say which. |
-| `too_many_attempts`               | 429    | Account or IP is locked out after repeated failures      |
-| `weak_password`                   | 422    | Fails the password policy                                |
-| `user_already_exists`             | 422    | Email already registered                                 |
-| `user_banned`                     | 403    | User is banned                                           |
-| `token_expired` / `invalid_token` | 401    | Bad or expired access token                              |
+| Error code                             | Status | Meaning                                                        |
+| -------------------------------------- | ------ | -------------------------------------------------------------- |
+| `invalid_credentials`                  | 400    | Wrong email or password. Deliberately doesn't say which.       |
+| `email_not_confirmed`                  | 400    | The email hasn't been confirmed yet                            |
+| `too_many_attempts`                    | 429    | Account or IP is locked out after repeated failures            |
+| `over_email_send_rate_limit`           | 429    | Wait before requesting another email (`AUTH_EMAIL_RATE_LIMIT`) |
+| `otp_expired`                          | 403    | Code or link is wrong, used or expired                         |
+| `weak_password`                        | 422    | Fails the password policy                                      |
+| `user_already_exists` / `email_exists` | 422    | Email already registered                                       |
+| `insufficient_aal`                     | 403    | Requires an MFA-verified (`aal2`) session                      |
+| `mfa_verification_failed`              | 422    | Wrong TOTP code                                                |
+| `user_banned`                          | 403    | User is banned                                                 |
+| `token_expired` / `invalid_token`      | 401    | Bad or expired access token                                    |
 
 ## REST (`/rest/v1`)
 
@@ -84,21 +139,54 @@ A session is `{access_token, token_type, expires_in, expires_at, refresh_token, 
 
 **Database errors** map to HTTP like this: RLS or a missing grant → 403, unique violation → 409, foreign key → 409, not-null / check / bad value → 400, statement timeout (15 s) → 504.
 
+### Embedding related rows
+
+Related tables are embedded through foreign keys:
+
+```
+GET /rest/v1/posts?select=id,title,author:authors(name),comments(id,body),tags(label)
+```
+
+- **Many-to-one** (this table references the other) → an object or `null`.
+- **One-to-many** (the other table references this one) → an array.
+- **Many-to-many** (through a junction table with foreign keys to both) → an array.
+- Rename with `alias:relation(...)`, nest up to 4 levels, and pick the foreign key when there are several: `author:authors!author_id(name)` (a column name or constraint name). An ambiguous relationship returns `300 ambiguous_relationship`.
+- Filter, order and limit embedded rows by prefixing the embed name: `comments.approved=eq.true&comments.order=created_at.desc&comments.limit=5`.
+- `relation!inner(...)` keeps only parent rows that have a matching embedded row.
+- **RLS applies to every embedded table**: rows the caller can't see are simply absent.
+- Mutations with `Prefer: return=representation` can embed too: `POST /rest/v1/posts?select=id,author:authors(name)`.
+
+### JSON paths and casts
+
+`select=profile->>city,site:profile->links->>site,meta->>prio::int` and filters like `profile->>city=eq.London` or `order=profile->>city.desc`. JSON keys may contain letters, digits and `_`. Allowed casts: `text int integer bigint numeric float8 boolean json jsonb date timestamptz uuid`.
+
+### Generated types
+
+`GET /rest/v1/_types` (service key) returns TypeScript types for your schema (`Database`, `Tables<'name'>`, `TablesInsert`, `TablesUpdate`, `Enums`), or run `npm run gen:types -- src/database.types.ts`. Pass the type to the client: `createClient<Database>(url, key)`.
+
 ## Storage (`/storage/v1`)
 
-| Method & path                             | Auth     | Description                                                                           |
-| ----------------------------------------- | -------- | ------------------------------------------------------------------------------------- |
-| `POST /bucket`                            | service  | `{id, public?, file_size_limit?, allowed_mime_types?: ["image/*"]}`                   |
-| `GET /bucket`                             | key/user | Buckets visible to the caller                                                         |
-| `DELETE /bucket/{id}`                     | service  | Bucket must be empty                                                                  |
-| `POST /object/{bucket}/{path}`            | key/user | Upload the raw body. `Content-Type` is stored. `x-upsert: true` overwrites.           |
-| `PUT /object/{bucket}/{path}`             | key/user | Upload or replace                                                                     |
-| `GET /object/{bucket}/{path}`             | key/user | Download, subject to RLS                                                              |
-| `GET /object/public/{bucket}/{path}`      | none     | Download from a public bucket                                                         |
-| `POST /object/sign/{bucket}/{path}`       | key/user | `{expiresIn}` (1 s – 7 days) → `{signedURL}`. Caller must be able to read the object. |
-| `GET /object/sign/{bucket}/{path}?token=` | none     | Download through a signed URL                                                         |
-| `DELETE /object/{bucket}/{path}`          | key/user | Delete, subject to RLS                                                                |
-| `POST /object/list/{bucket}`              | key/user | `{prefix?, limit?, offset?}`                                                          |
+| Method & path                                    | Auth     | Description                                                                                                                |
+| ------------------------------------------------ | -------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `POST /bucket`                                   | service  | `{id, public?, file_size_limit?, allowed_mime_types?: ["image/*"]}`                                                        |
+| `GET /bucket`                                    | key/user | Buckets visible to the caller                                                                                              |
+| `DELETE /bucket/{id}`                            | service  | Bucket must be empty                                                                                                       |
+| `POST /object/{bucket}/{path}`                   | key/user | Upload the raw body. `Content-Type` is stored. `x-upsert: true` overwrites.                                                |
+| `PUT /object/{bucket}/{path}`                    | key/user | Upload or replace                                                                                                          |
+| `GET /object/{bucket}/{path}`                    | key/user | Download, subject to RLS                                                                                                   |
+| `GET /object/public/{bucket}/{path}`             | none     | Download from a public bucket                                                                                              |
+| `POST /object/sign/{bucket}/{path}`              | key/user | `{expiresIn}` (1 s – 7 days) → `{signedURL}`. Caller must be able to read the object.                                      |
+| `GET /object/sign/{bucket}/{path}?token=`        | none     | Download through a signed URL                                                                                              |
+| `DELETE /object/{bucket}/{path}`                 | key/user | Delete, subject to RLS                                                                                                     |
+| `POST /object/list/{bucket}`                     | key/user | `{prefix?, limit?, offset?}`                                                                                               |
+| `PUT /bucket/{id}`                               | service  | `{public?, file_size_limit?, allowed_mime_types?}`                                                                         |
+| `GET /object/info/{bucket}/{path}`               | key/user | Metadata, subject to RLS                                                                                                   |
+| `POST /object/move`                              | key/user | `{bucketId, sourceKey, destinationKey, destinationBucket?}`                                                                |
+| `POST /object/copy`                              | key/user | `{bucketId, sourceKey, destinationKey, destinationBucket?}`                                                                |
+| `POST /object/upload/sign/{bucket}/{path}`       | key/user | → `{url, token}`: a signed upload URL valid 2 hours. Permission is checked now (RLS); `x-upsert: true` allows overwriting. |
+| `PUT /object/upload/sign/{bucket}/{path}?token=` | none     | Upload through a signed upload URL; the object is owned by whoever signed it                                               |
+
+Uploads may set `cache-control` (served on public objects). Add `?download` or `?download=name.ext` to any download URL to force a download with that filename.
 
 By default, authenticated users fully control the objects they upload, and public buckets are readable by anyone. Add policies on `storage.objects` for anything else.
 
@@ -121,6 +209,62 @@ Connect with `?apikey=<key>` and, for a signed-in user, `&access_token=<jwt>`.
 ```
 
 `event` is `INSERT`, `UPDATE`, `DELETE` or `*`, or pass `events: [...]` for several. Limits: 100 subscriptions per connection and 50 connections per IP. Close code `4001` means the token is invalid or expired; reconnect with a fresh token.
+
+### Broadcast and Presence
+
+On the same WebSocket:
+
+```jsonc
+// client → server
+{ "type": "join", "id": "j1", "topic": "room:42", "config": { "private": true, "broadcast": { "self": false, "ack": true }, "presence": { "key": "alice" } } }
+{ "type": "broadcast", "id": "b1", "topic": "room:42", "event": "cursor", "payload": { "x": 10 } }
+{ "type": "presence", "id": "p1", "topic": "room:42", "event": "track", "payload": { "status": "online" } }
+{ "type": "presence", "id": "p2", "topic": "room:42", "event": "untrack" }
+{ "type": "leave", "id": "l1", "topic": "room:42" }
+
+// server → client
+{ "type": "joined", "id": "j1", "topic": "room:42", "private": true, "can_send": true }
+{ "type": "broadcast", "topic": "room:42", "event": "cursor", "payload": { "x": 10 } }
+{ "type": "presence_state", "topic": "room:42", "state": { "alice": [{ "status": "online", "presence_ref": "…" }] } }
+{ "type": "presence_diff", "topic": "room:42", "joins": { … }, "leaves": { … } }
+{ "type": "ack", "id": "b1" }
+```
+
+- **Public channels** can be joined by anyone with the project key.
+- **Private channels** (`config.private: true`) are authorized by RLS policies on `realtime.messages`: SELECT to join, INSERT to send. Use `realtime.topic()` in policies:
+
+```sql
+CREATE POLICY "room members" ON realtime.messages FOR SELECT TO authenticated
+  USING (EXISTS (SELECT 1 FROM room_members m WHERE 'room:' || m.room_id = realtime.topic() AND m.user_id = auth.uid()));
+```
+
+A public and a private channel with the same name are separate channels.
+
+**Limits:** broadcast payloads up to 4 KB, presence state up to 1 KB, 25 messages/second per connection (bursts up to 50), and 100 channels per connection.
+
+**From the server:** `SELECT realtime.send('{"msg":"hi"}', 'event', 'room:42', true)` in SQL, or `POST /realtime/v1/api/broadcast {messages: [{topic, event, payload, private}]}`. The HTTP API requires the service key for public topics and send permission for private ones.
+
+## Webhooks (`/webhooks/v1`, service key)
+
+| Method & path                               | Description                                                                                                                |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `POST /hooks`                               | `{name, table, events: ["INSERT","UPDATE","DELETE"], url, headers?}` → webhook including its signing `secret` (shown once) |
+| `GET /hooks` · `GET /hooks/{id}`            | List; one webhook with delivery counts                                                                                     |
+| `PATCH /hooks/{id}`                         | `{url?, events?, headers?, enabled?}`                                                                                      |
+| `POST /hooks/{id}/rotate-secret`            | New signing secret                                                                                                         |
+| `DELETE /hooks/{id}`                        | Delete                                                                                                                     |
+| `GET /hooks/{id}/deliveries?status=&limit=` | Delivery history (`pending`, `delivered`, `dead`)                                                                          |
+| `POST /deliveries/{id}/retry`               | Retry now                                                                                                                  |
+
+Each delivery is a `POST` with a JSON body `{type, schema, table, record, old_record, webhook, delivery_id, timestamp}` and these headers:
+
+- `x-stopalava-signature: t=<unix>,v1=<hex>`, where `v1 = HMAC-SHA256(secret, "<t>.<raw body>")`. Verify it, and reject old timestamps.
+- `x-stopalava-webhook`
+- `x-stopalava-delivery`
+
+Events are queued inside the transaction that changed the row, so nothing is sent for rolled-back changes. A delivery succeeds on any 2xx response within 10 seconds. Failures retry with exponential backoff (10 s, 20 s, 40 s, … up to 1 hour) and are dead-lettered after 8 attempts.
+
+**SSRF protection:** URLs that resolve to private, loopback, link-local (including cloud metadata), CGNAT or IPv6 ULA addresses are refused. The check runs at creation, before each delivery, and again at connection time, which defeats DNS rebinding. Redirects are not followed. In production, URLs must use `https`.
 
 ## Sentinel (`/sentinel/v1`, service key)
 
