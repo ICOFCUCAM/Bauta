@@ -1,5 +1,7 @@
 import { PERMISSIONS } from '../admin/access.js';
 import type { PitrService } from '../backup/pitr.js';
+import type { Coordinator } from '../coordination.js';
+import type { SharedCounters } from './counters.js';
 import type { BackupService } from '../backup/service.js';
 import type { Config } from '../config.js';
 import type { Database } from '../db/index.js';
@@ -27,6 +29,8 @@ export class Auditor {
   /** Set by the server; lets the audit check backup health. */
   backups?: BackupService;
   pitr?: PitrService;
+  /** Set by the server: how security counters are shared between servers. */
+  coordination?: { counters: SharedCounters; coordinator: Coordinator };
   private timer?: NodeJS.Timeout;
 
   constructor(
@@ -401,6 +405,30 @@ export class Auditor {
       });
     }
 
+    // Several servers must share their security counters, or every limit is multiplied by their number.
+    const co = this.coordination;
+    if (co) {
+      if (co.counters.store === 'memory' && co.coordinator.servers > 1) {
+        f.push({
+          id: 'sentinel-counters-not-shared',
+          level: 'high',
+          title: `${co.coordinator.servers} servers run with per-server security counters`,
+          detail: `With SENTINEL_STORE=memory, each server counts on its own: rate limits, password guesses and scan detection allow ${co.coordinator.servers} times as much.`,
+          fix: 'Remove SENTINEL_STORE=memory (the default, postgres, shares counters), or use SENTINEL_STORE=redis with REDIS_URL.',
+        });
+      }
+      const err = co.counters.lastError;
+      if (err && Date.now() - err.since > 60_000) {
+        f.push({
+          id: 'sentinel-sync-failing',
+          level: 'high',
+          title: 'Security counters are not being shared',
+          detail: `Syncing with the ${co.counters.store} store has failed since ${new Date(err.since).toISOString()}: ${err.message}. Each server enforces only its own counts until it recovers.`,
+          fix: co.counters.store === 'redis' ? 'Check that REDIS_URL is reachable.' : 'Check the database connection.',
+        });
+      }
+    }
+
     // 15. Sentinel configuration.
     if (!this.cfg.sentinel.enabled) {
       f.push({
@@ -502,7 +530,19 @@ export class Auditor {
       );
 
     const posture = this.lastFindings.filter((x) => x.level !== 'info');
+    const coordination = this.coordination
+      ? {
+          store: this.coordination.counters.store,
+          servers: await this.coordination.coordinator.nodes().catch(() => []),
+          listener_connected: this.coordination.coordinator.connected,
+          last_sync_at: this.coordination.counters.lastSyncAt
+            ? new Date(this.coordination.counters.lastSyncAt).toISOString()
+            : null,
+          sync_error: this.coordination.counters.lastError?.message ?? null,
+        }
+      : null;
     return {
+      coordination,
       window_hours: hours,
       generated_at: new Date().toISOString(),
       totals: totals[0],

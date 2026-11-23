@@ -61,7 +61,22 @@ export async function securityPage() {
         'Active rules',
         `${report.rules.total}${report.rules.feed_version ? ` · feed ${report.rules.feed_version}` : ''}`,
       ),
+      report.coordination
+        ? stat(
+            'Servers sharing limits',
+            `${report.coordination.servers.length} · ${report.coordination.store}`,
+            report.coordination.sync_error ? 'bad' : '',
+          )
+        : null,
     ),
+    report.coordination?.sync_error
+      ? h(
+          'div',
+          { class: 'callout bad' },
+          h('strong', null, 'Security counters are not being shared: '),
+          `${report.coordination.sync_error}. Each server enforces only its own counts until this recovers.`,
+        )
+      : null,
     report.new_techniques.length
       ? h(
           'div',

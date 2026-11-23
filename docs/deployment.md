@@ -79,7 +79,13 @@ On `SIGTERM`, Stopalava stops accepting connections, closes realtime sockets, fl
 
 ## Scaling out
 
-Several instances can run behind a load balancer. Migrations are serialized with an advisory lock. IP blocks, the rule feed, custom rules and events are shared through Postgres. Rate-limit and reputation counters are per instance, so effective limits grow with the instance count. Every instance holds one `LISTEN` connection for realtime.
+Several instances can run behind a load balancer.
+
+- **Migrations** are serialized with an advisory lock.
+- **Sentinel's limits are shared.** Rate limits, auth limits, password-guess lockouts, reputation and scan detection count requests on every server, so they mean the same with one server or twenty. By default the counters are shared through Postgres, with one small query per server per second (`SENTINEL_SYNC_MS`). For large deployments, `SENTINEL_STORE=redis` with `REDIS_URL` moves them to Redis.
+- **Changes apply everywhere within a second:** IP blocks and unblocks, custom rules, revoked access tokens and ended sessions. They travel over Postgres `LISTEN`/`NOTIFY`.
+- **Connections:** every instance holds two `LISTEN` connections, one for realtime and one for coordination.
+- **Monitoring:** Studio's Security page and `/sentinel/v1/report` list the servers seen in the last minute. The posture audit warns when counters aren't shared or syncing fails. See [design 03](roadmap/designs/03-distributed-coordination.md).
 
 ## Backups
 

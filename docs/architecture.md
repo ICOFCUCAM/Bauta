@@ -47,7 +47,7 @@ Object metadata lives in `storage.objects`, with RLS. Bytes live on disk at `STO
 | Auditor     | `src/sentinel/auditor.ts` | Posture checks and threat report                                                |
 | Admin API   | `src/sentinel/routes.ts`  | Service-role management endpoints                                               |
 
-State that must survive restarts or be shared between instances is stored in the `sentinel` schema: events, blocks, the last good feed and custom rules. Hot counters (rate windows, reputation, login failures) live in memory per instance, with hard caps so a flood from rotating IPs can't exhaust memory. Security events are buffered and written in batches every two seconds.
+State that must survive restarts or be shared between instances is stored in the `sentinel` schema: events, blocks, the last good feed and custom rules. Hot counters (rate windows, reputation, login failures, 401 and 404 counts) are fixed windows counted in memory and synced every second to a shared store (an `UNLOGGED` Postgres table, or Redis), so every server enforces the same totals. Blocks, rule changes and revocations reach the other servers at once over `LISTEN`/`NOTIFY` (`src/sentinel/counters.ts`, `src/coordination.ts`). Security events are buffered and written in batches every two seconds.
 
 ## Migrations
 

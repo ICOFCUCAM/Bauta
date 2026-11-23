@@ -107,16 +107,19 @@ All configuration is read from environment variables at startup and validated. I
 
 ## Sentinel
 
-| Variable                         | Default | Description                                                                           |
-| -------------------------------- | ------- | ------------------------------------------------------------------------------------- |
-| `SENTINEL_ENABLED`               | `true`  | Can't be disabled in production                                                       |
-| `SENTINEL_BLOCK_SCORE`           | `5`     | Per-request score that rejects. IPs are blocked at 3× this within 10 min.             |
-| `SENTINEL_RATE_LIMIT_PER_MIN`    | `600`   | Per IP. `/auth/*` endpoints get a tenth of this (minimum 10).                         |
-| `SENTINEL_BRUTE_FORCE_THRESHOLD` | `10`    | Failed logins per account per 15 min before lockout. Per IP the limit is 3×.          |
-| `SENTINEL_BLOCK_SECONDS`         | `900`   | Duration of automatic blocks                                                          |
-| `SENTINEL_ALLOWLIST`             | —       | Comma-separated IPs that are never limited or blocked                                 |
-| `SENTINEL_RULE_FEED_URL`         | —       | HTTPS URL of a signed rule feed                                                       |
-| `SENTINEL_RULE_FEED_PUBLIC_KEY`  | —       | Ed25519 public key (PEM; `\n` escapes are accepted). Required when a feed URL is set. |
-| `SENTINEL_RULE_FEED_INTERVAL`    | `3600`  | Seconds between feed checks                                                           |
-| `SENTINEL_AUDIT_INTERVAL`        | `900`   | Seconds between posture audits                                                        |
-| `TRUST_PROXY`                    | `false` | Use `X-Forwarded-For` for client IPs. Enable only behind a proxy you control.         |
+| Variable                         | Default    | Description                                                                                             |
+| -------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------- |
+| `SENTINEL_ENABLED`               | `true`     | Can't be disabled in production                                                                         |
+| `SENTINEL_BLOCK_SCORE`           | `5`        | Per-request score that rejects. IPs are blocked at 3× this within 10 min.                               |
+| `SENTINEL_RATE_LIMIT_PER_MIN`    | `600`      | Per IP. `/auth/*` endpoints get a tenth of this (minimum 10).                                           |
+| `SENTINEL_BRUTE_FORCE_THRESHOLD` | `10`       | Failed logins per account per 15 min before lockout. Per IP the limit is 3×.                            |
+| `SENTINEL_BLOCK_SECONDS`         | `900`      | Duration of automatic blocks                                                                            |
+| `SENTINEL_ALLOWLIST`             | —          | Comma-separated IPs that are never limited or blocked                                                   |
+| `SENTINEL_STORE`                 | `postgres` | Where Sentinel’s counters are shared between servers: `postgres`, `redis` or `memory` (one server only) |
+| `REDIS_URL`                      | —          | `redis://` or `rediss://` URL, for `SENTINEL_STORE=redis`. The server won’t start if it can’t reach it. |
+| `SENTINEL_SYNC_MS`               | `1000`     | How often each server shares its counts (100 to 60,000 ms)                                              |
+| `SENTINEL_RULE_FEED_URL`         | —          | HTTPS URL of a signed rule feed                                                                         |
+| `SENTINEL_RULE_FEED_PUBLIC_KEY`  | —          | Ed25519 public key (PEM; `\n` escapes are accepted). Required when a feed URL is set.                   |
+| `SENTINEL_RULE_FEED_INTERVAL`    | `3600`     | Seconds between feed checks                                                                             |
+| `SENTINEL_AUDIT_INTERVAL`        | `900`      | Seconds between posture audits                                                                          |
+| `TRUST_PROXY`                    | `false`    | Use `X-Forwarded-For` for client IPs. Enable only behind a proxy you control.                           |

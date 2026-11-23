@@ -30,6 +30,9 @@ services:
       BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
       # Point-in-time recovery: streams the WAL so you can recover to any second (docs/backups.md).
       PITR_ENABLED: ${PITR_ENABLED:-false}
+      # With many servers, Sentinel's counters can live in Redis instead of Postgres (docs/deployment.md).
+      SENTINEL_STORE: ${SENTINEL_STORE:-postgres}
+      REDIS_URL: ${REDIS_URL:-}
     ports:
       - '8000:8000'
     volumes:

@@ -92,11 +92,11 @@
       "importance": "High",
       "effort": "",
       "action": "Centralized counters, atomic shared rate limits, or Redis-based coordination.",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Every Sentinel counter is shared between servers (Postgres or Redis, ~1 s sync); blocks, rules and revocations propagate instantly via LISTEN/NOTIFY. Tested with two servers on one database.",
       "phase": 1,
       "rank": 3,
-      "done_in": [],
+      "done_in": ["v0.15.0", "test/integration/coordination.test.ts", "test/unit/counters.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2262,11 +2262,11 @@
       "what": "Makes limits consistent across instances.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "partial",
-      "verified": "IP blocks are shared through the database; rate and brute-force counters are per server.",
+      "status": "done",
+      "verified": "SharedCounters with Postgres (default), Redis and memory backends; local fallback when the store fails; posture and metrics.",
       "phase": 1,
       "rank": 3,
-      "done_in": [],
+      "done_in": ["v0.15.0", "test/integration/coordination.test.ts", "test/unit/counters.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5055,11 +5055,11 @@
       "what": "Shared cache, queues and rate limits.",
       "importance": "Must-have",
       "effort": "Medium–Large",
-      "status": "open",
-      "verified": "",
+      "status": "partial",
+      "verified": "Redis supported for Sentinel’s shared counters (SENTINEL_STORE=redis), tested in CI. Not yet used for caches or queues.",
       "phase": 1,
       "rank": 3,
-      "done_in": [],
+      "done_in": ["v0.15.0", "test/integration/coordination.test.ts", "test/unit/counters.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {

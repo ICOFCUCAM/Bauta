@@ -35,6 +35,14 @@ import { Metrics } from './metrics.js';
 import { requireService, type Ctx } from './context.js';
 import { AccessService, adminTokenOf, isAdminToken, policyFor } from './admin/access.js';
 import { MemberService } from './admin/members.js';
+import { Coordinator } from './coordination.js';
+import {
+  MemoryBackend,
+  PostgresBackend,
+  RedisBackend,
+  SharedCounters,
+  type CounterBackend,
+} from './sentinel/counters.js';
 import { memberRoutes } from './admin/member-routes.js';
 import { openApiSpec } from './openapi.js';
 import { VERSION } from './version.js';
@@ -121,7 +129,22 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const schema = new SchemaCache(db);
   await schema.load();
   const warn = (m: string) => app.log.warn(m);
-  const sentinel = new Sentinel(db, cfg.sentinel, warn);
+  // Sentinel's counters are shared between servers (design 03): Postgres by default, or Redis.
+  let counterBackend: CounterBackend;
+  if (cfg.sentinel.store === 'redis') {
+    const project = decodeURIComponent(new URL(cfg.databaseUrl).pathname.slice(1)) || 'default';
+    counterBackend = await RedisBackend.connect(cfg.sentinel.redisUrl!, project, warn).catch(async (e) => {
+      await db.close();
+      throw e;
+    });
+  } else counterBackend = cfg.sentinel.store === 'memory' ? new MemoryBackend() : new PostgresBackend(db);
+  const counters = new SharedCounters(counterBackend, cfg.sentinel.syncMs, warn);
+  const sentinel = new Sentinel(db, cfg.sentinel, warn, counters);
+  const coordinator = new Coordinator(cfg.databaseUrl, db, warn, () => ({
+    store: counters.store,
+    syncError: counters.lastError?.message ?? null,
+  }));
+  sentinel.connect(coordinator);
   sentinel.onEvent = (e) => metrics.securityEvents.inc({ kind: e.kind });
   // A rejected admin token is a leaked or stale credential being tried: worth a security event.
   const access = new AccessService(db, app.log, cfg, (req, reason) =>
@@ -153,9 +176,26 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       return false;
     }
   };
+  // Revoked tokens and ended sessions are forgotten on every server at once.
+  access.broadcast = (m) => void coordinator.publish({ type: 'access', ...m });
+  coordinator.on((m) => {
+    if (m.type === 'access') access.forgetRemote(m);
+  });
+  await coordinator.start();
   await sentinel.start();
+  metrics.gauge(
+    'stopalava_sentinel_servers',
+    'Servers of this project seen in the last minute.',
+    () => coordinator.servers,
+  );
+  metrics.gauge(
+    'stopalava_sentinel_sync_failures_total',
+    'Failed syncs of the shared security counters since start.',
+    () => counters.syncFailures,
+  );
   const backups = new BackupService(cfg, db, app.log);
   const auditor = new Auditor(db, cfg, sentinel, warn);
+  auditor.coordination = { counters, coordinator };
   const pitr = new PitrService(cfg, db, app.log);
   auditor.backups = backups;
   auditor.pitr = pitr;
@@ -377,6 +417,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       await realtime.stop();
       await app.close();
       await sentinel.stop();
+      await coordinator.stop();
       await db.close();
     },
   };

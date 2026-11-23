@@ -88,6 +88,11 @@ export interface Config {
     trustProxy: boolean;
     /** IPs never rate-limited or blocked (e.g. your monitoring). */
     allowlist: string[];
+    /** Where counters are shared between servers: postgres (default), redis, or memory (one server). */
+    store: 'postgres' | 'redis' | 'memory';
+    redisUrl?: string;
+    /** How often each server sends its counts to the shared store, in milliseconds. */
+    syncMs: number;
   };
 }
 
@@ -465,6 +470,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     problems.push('BACKUP_ENCRYPTION_KEY must be at least 16 characters (use a long random passphrase)');
   }
 
+  const sentinelStore = str('SENTINEL_STORE', 'postgres').toLowerCase();
   const cfg: Config = {
     env,
     port,
@@ -529,8 +535,21 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       auditIntervalSec: int('SENTINEL_AUDIT_INTERVAL', 900, 30),
       trustProxy: bool('TRUST_PROXY', false),
       allowlist,
+      store: sentinelStore as 'postgres' | 'redis' | 'memory',
+      redisUrl: opt('REDIS_URL'),
+      syncMs: int('SENTINEL_SYNC_MS', 1000, 100, 60_000),
     },
   };
+
+  if (!['postgres', 'redis', 'memory'].includes(sentinelStore)) {
+    problems.push('SENTINEL_STORE must be postgres, redis or memory');
+  }
+  if (sentinelStore === 'redis' && !cfg.sentinel.redisUrl) {
+    problems.push('SENTINEL_STORE=redis needs REDIS_URL (e.g. redis://localhost:6379)');
+  }
+  if (cfg.sentinel.redisUrl && !/^rediss?:\/\//.test(cfg.sentinel.redisUrl)) {
+    problems.push('REDIS_URL must start with redis:// or rediss://');
+  }
 
   if (env === 'production' && !cfg.sentinel.enabled) {
     problems.push('SENTINEL_ENABLED=false is not allowed when NODE_ENV=production');

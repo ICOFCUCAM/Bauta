@@ -374,9 +374,14 @@ Source: `src/sentinel/index.ts` (runtime), `rules.ts` (rule engine), `auditor.ts
 - Per-IP limit: `SENTINEL_RATE_LIMIT_PER_MIN` (default 600). `/auth/*` endpoints get a tenth of it (minimum 10).
 - Standard `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` headers on every response, and an accurate `Retry-After`.
 - Reputation: matches, permission errors and suspicious behaviour add points to an IP. Reaching 3× the block score within 10 minutes blocks the IP for `SENTINEL_BLOCK_SECONDS` (default 15 minutes).
-- Manual blocks and unblocks (`/sentinel/v1/blocks`). Blocks are stored in Postgres and shared between servers every 30 seconds.
+- Manual blocks and unblocks (`/sentinel/v1/blocks`). Blocks are stored in Postgres and reach every server within a second (`LISTEN`/`NOTIFY`), with a 30-second resync as a safety net.
+- **Shared between servers** (`SENTINEL_STORE`: `postgres` by default, `redis`, or `memory` for a single server):
+  - Every counter (requests per minute, auth requests, password guesses per account and IP, reputation, 401s, distinct 404s) is a fixed window synced every second, so limits don't multiply with the number of servers.
+  - If the store fails, counting continues locally and catches up when it is back.
+  - Custom rules and revoked tokens and sessions also reach every server at once.
+  - The report lists the servers; the posture audit flags unshared counters and failing syncs.
 - `SENTINEL_ALLOWLIST` lists IPs that are never limited or blocked. `TRUST_PROXY=true` uses `X-Forwarded-For` (only behind a proxy that overwrites it).
-- In-memory counters have hard caps (100,000 IPs), so floods from rotating IPs can't exhaust memory. Events are written in batches every 2 seconds.
+- Counters have hard caps (200,000 active windows per server), so floods from rotating IPs can't exhaust memory. Events are written in batches every 2 seconds.
 
 ### Signed rule feed
 
@@ -616,7 +621,7 @@ Also: CodeQL scanning (`codeql.yml`), Dependabot, and a release workflow (`relea
 ### Security limitations (from `docs/security.md`)
 
 - Sentinel reduces risk but is not a guarantee. Strict RLS policies remain the main control.
-- Rate, reputation and lockout counters are kept per server. IP blocks are shared through Postgres every 30 seconds. With several servers, the effective limits grow with the number of servers.
+- With several servers, counters are shared about once a second, so a distributed attack gets at most about one second of extra requests per server.
 - Access tokens are stateless: they stay valid until they expire, even after logout or a ban. Keep `ACCESS_TOKEN_TTL` short.
 - Realtime DELETE events show the deleted row's primary key to all subscribers of that table.
 - Behind a reverse proxy, `TRUST_PROXY=true` is safe only if the proxy overwrites `X-Forwarded-For`; otherwise clients can fake their IP and dodge blocks.
@@ -662,7 +667,7 @@ Also: CodeQL scanning (`codeql.yml`), Dependabot, and a release workflow (`relea
 
 - No performance advisor (slow queries, missing indexes). Sentinel's posture audit covers security only.
 - No usage meters (API requests, storage, bandwidth, function invocations over time).
-- No multi-project organizations, team members or roles: one Studio per instance, one shared service key.
+- No multi-project organizations: one Studio per project. (Team members, roles and access tokens were added in 0.13.0 and 0.14.0.)
 - No GitHub integration or database branching.
 
 ### Data retention

@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Config } from '../config.js';
 import type { Database } from '../db/index.js';
+import type { Coordinator, CoordinationMessage } from '../coordination.js';
+import { MemoryBackend, SharedCounters } from './counters.js';
 import { compileRules, inspect, validateRule, type CompiledRule, type RuleDef, type Match } from './rules.js';
 
 export interface SecurityEvent {
@@ -16,11 +18,6 @@ export interface SecurityEvent {
   method?: string | null;
   path?: string | null;
   detail?: Record<string, unknown>;
-}
-
-interface Window {
-  start: number;
-  count: number;
 }
 
 const MINUTE = 60_000;
@@ -37,6 +34,8 @@ const MAX_EVENT_BUFFER = 5_000;
  *  - behavioural detection for tricks no signature knows yet (scanning, spraying, floods,
  *    token replay, schema probing), and
  *  - automatic, expiring IP blocks shared across instances through the database.
+ * Counters are shared between servers (SharedCounters), and blocks and rule changes reach the
+ * other servers at once through the Coordinator (design 03).
  */
 export class Sentinel {
   private coreRules: CompiledRule[] = [];
@@ -48,16 +47,13 @@ export class Sentinel {
   feedError: string | null = null;
 
   private blocks = new Map<string, { reason: string; expiresAt: number }>();
-  private rate = new Map<string, Window>();
-  private authRate = new Map<string, Window>();
-  private reputation = new Map<string, { score: number; start: number }>();
-  private loginFailures = new Map<string, number[]>();
   /** Set by the server: does this request carry a valid service-role key? */
   isTrustedAdmin?: (req: FastifyRequest) => Promise<boolean>;
   /** Optional observer, e.g. for metrics. */
   onEvent?: (e: SecurityEvent) => void;
+  /** Distinct missing paths per IP seen by this server; their count is shared. */
   private notFound = new Map<string, { start: number; paths: Set<string> }>();
-  private unauthorized = new Map<string, Window>();
+  private coordinator?: Coordinator;
   private blockedHits = new Map<string, number>();
   private events: SecurityEvent[] = [];
   private droppedEvents = 0;
@@ -67,7 +63,22 @@ export class Sentinel {
     private db: Database,
     private cfg: Config['sentinel'],
     private log: (msg: string, extra?: object) => void,
+    /** Shared between servers; in memory when not given (one server, or tests). */
+    readonly counters: SharedCounters = new SharedCounters(new MemoryBackend(), 1000),
   ) {}
+
+  /** Apply blocks and rule changes from other servers, and tell them about ours. */
+  connect(coordinator: Coordinator) {
+    this.coordinator = coordinator;
+    coordinator.on((m: CoordinationMessage) => {
+      if (m.type === 'block') this.blocks.set(m.ip, { reason: m.reason, expiresAt: m.expiresAt });
+      else if (m.type === 'unblock') this.blocks.delete(m.ip);
+      else if (m.type === 'rules')
+        void this.loadCustomRules()
+          .then(() => this.rebuildRules())
+          .catch((e) => this.log(`sentinel: reloading rules failed: ${(e as Error).message}`));
+    });
+  }
 
   // ------------------------------------------------------------------ lifecycle
 
@@ -88,6 +99,8 @@ export class Sentinel {
     this.timers.push(setInterval(() => void this.flush(), 2_000));
     this.timers.push(setInterval(() => this.prune(), MINUTE));
     this.timers.push(setInterval(() => void this.syncBlocks(), 30_000));
+    this.timers.push(setInterval(() => void this.counters.backend.cleanup().catch(() => {}), MINUTE));
+    this.counters.start();
     if (this.cfg.ruleFeedUrl) {
       void this.updateFeed();
       this.timers.push(setInterval(() => void this.updateFeed(), this.cfg.ruleFeedIntervalSec * 1000));
@@ -97,6 +110,7 @@ export class Sentinel {
 
   async stop(): Promise<void> {
     this.timers.forEach(clearInterval);
+    await this.counters.stop();
     await this.flush();
   }
 
@@ -193,6 +207,7 @@ export class Sentinel {
     );
     await this.loadCustomRules();
     this.rebuildRules();
+    void this.coordinator?.publish({ type: 'rules' });
     return def;
   }
 
@@ -200,6 +215,7 @@ export class Sentinel {
     const r = await this.db.query(`DELETE FROM sentinel.custom_rules WHERE id = $1`, [id]);
     await this.loadCustomRules();
     this.rebuildRules();
+    void this.coordinator?.publish({ type: 'rules' });
     return (r.rowCount ?? 0) > 0;
   }
 
@@ -225,6 +241,7 @@ export class Sentinel {
     this.blocks.set(ip, { reason, expiresAt });
     this.record({ ip, kind: 'ip_blocked', severity: 4, detail: { reason, seconds } });
     this.log(`sentinel: blocked ${ip} for ${seconds}s: ${reason}`);
+    void this.coordinator?.publish({ type: 'block', ip, reason, expiresAt });
     await this.db
       .query(
         `INSERT INTO sentinel.blocks (ip, reason, expires_at) VALUES ($1, $2, to_timestamp($3))
@@ -236,9 +253,11 @@ export class Sentinel {
 
   async unblock(ip: string) {
     this.blocks.delete(ip);
-    this.reputation.delete(ip);
-    for (const k of [...this.loginFailures.keys()]) if (k === `ip:${ip}`) this.loginFailures.delete(k);
+    this.counters.reset(`rep:${ip}`, REPUTATION_WINDOW);
+    this.counters.reset(`login:ip:${ip}`, LOGIN_WINDOW);
+    this.counters.reset(`rate:${ip}`, MINUTE);
     await this.db.query(`DELETE FROM sentinel.blocks WHERE ip = $1`, [ip]);
+    void this.coordinator?.publish({ type: 'unblock', ip });
   }
 
   listBlocks() {
@@ -269,42 +288,30 @@ export class Sentinel {
   /** Add suspicion to an IP; enough suspicion in a short window gets it blocked. */
   addReputation(ip: string, points: number, reason: string) {
     if (this.isAllowlisted(ip)) return;
-    const now = Date.now();
-    let r = this.reputation.get(ip);
-    if (!r || now - r.start > REPUTATION_WINDOW) r = { score: 0, start: now };
-    r.score += points;
-    this.reputation.set(ip, r);
-    if (r.score >= this.cfg.blockScore * 3 && !this.blockedReason(ip)) {
+    const { count: score } = this.counters.hit(`rep:${ip}`, REPUTATION_WINDOW, points);
+    if (score >= this.cfg.blockScore * 3 && !this.blockedReason(ip)) {
       void this.block(ip, `reputation threshold reached (last: ${reason})`);
     }
   }
 
   // ------------------------------------------------------------------ login protection
 
-  /** Returns seconds until login is allowed again, or 0. */
+  /** Returns seconds until login is allowed again, or 0. Failures count in 15-minute windows, across servers. */
   loginLockedFor(ip: string, email: string): number {
-    const now = Date.now();
     const th = this.cfg.bruteForceThreshold;
     for (const [key, limit] of [
-      [`ip:${ip}`, th * 3],
-      [`acct:${email.toLowerCase()}`, th],
+      [`login:ip:${ip}`, th * 3],
+      [`login:acct:${email.toLowerCase()}`, th],
     ] as const) {
-      const fails = (this.loginFailures.get(key) ?? []).filter((t) => now - t < LOGIN_WINDOW);
-      if (fails.length >= limit) return Math.ceil((fails[0] + LOGIN_WINDOW - now) / 1000);
+      const { count, resetMs } = this.counters.peek(key, LOGIN_WINDOW);
+      if (count >= limit) return Math.max(1, Math.ceil(resetMs / 1000));
     }
     return 0;
   }
 
   recordLoginFailure(ip: string, email: string, reqInfo: { method: string; path: string }) {
-    const now = Date.now();
-    const push = (key: string) => {
-      const arr = (this.loginFailures.get(key) ?? []).filter((t) => now - t < LOGIN_WINDOW);
-      arr.push(now);
-      this.loginFailures.set(key, arr);
-      return arr.length;
-    };
-    const ipFails = push(`ip:${ip}`);
-    const acctFails = push(`acct:${email.toLowerCase()}`);
+    const ipFails = this.counters.hit(`login:ip:${ip}`, LOGIN_WINDOW).count;
+    const acctFails = this.counters.hit(`login:acct:${email.toLowerCase()}`, LOGIN_WINDOW).count;
     this.record({ ip, kind: 'login_failed', severity: 2, ...reqInfo, detail: { email_hash: hashEmail(email) } });
     // Many accounts from one IP = credential stuffing / password spraying.
     if (ipFails >= this.cfg.bruteForceThreshold * 3) {
@@ -316,7 +323,7 @@ export class Sentinel {
   }
 
   recordLoginSuccess(email: string) {
-    this.loginFailures.delete(`acct:${email.toLowerCase()}`);
+    this.counters.reset(`login:acct:${email.toLowerCase()}`, LOGIN_WINDOW);
   }
 
   // ------------------------------------------------------------------ events
@@ -353,12 +360,7 @@ export class Sentinel {
       // Hard cap to survive floods from huge numbers of spoofed/rotating IPs.
       if (m.size > MAX_TRACKED_IPS) m.clear();
     };
-    prune(this.rate, (w) => now - w.start > MINUTE);
-    prune(this.authRate, (w) => now - w.start > MINUTE);
-    prune(this.unauthorized, (w) => now - w.start > SCAN_WINDOW);
-    prune(this.reputation, (r) => now - r.start > REPUTATION_WINDOW);
     prune(this.notFound, (n) => now - n.start > SCAN_WINDOW);
-    prune(this.loginFailures, (arr) => arr.every((t) => now - t > LOGIN_WINDOW));
     for (const [ip, b] of this.blocks) if (b.expiresAt < now) this.blocks.delete(ip);
     for (const [ip, n] of this.blockedHits) {
       if (n > 0) this.record({ ip, kind: 'blocked_requests', severity: 1, detail: { count: n } });
@@ -370,18 +372,10 @@ export class Sentinel {
     }
   }
 
-  private bump(m: Map<string, Window>, ip: string, windowMs: number): number {
-    return this.hit(m, ip, windowMs).count;
-  }
-
-  /** Count a request in a fixed window; also returns seconds until the window resets. */
-  private hit(m: Map<string, Window>, ip: string, windowMs: number): { count: number; resetSec: number } {
-    const now = Date.now();
-    let w = m.get(ip);
-    if (!w || now - w.start > windowMs) w = { start: now, count: 0 };
-    w.count++;
-    m.set(ip, w);
-    return { count: w.count, resetSec: Math.max(1, Math.ceil((w.start + windowMs - now) / 1000)) };
+  /** Count a request in a fixed, shared window; also returns seconds until the window resets. */
+  private hit(key: string, windowMs: number): { count: number; resetSec: number } {
+    const { count, resetMs } = this.counters.hit(key, windowMs);
+    return { count, resetSec: Math.max(1, Math.ceil(resetMs / 1000)) };
   }
 
   // ------------------------------------------------------------------ HTTP integration
@@ -398,7 +392,7 @@ export class Sentinel {
         return deny(reply, 403, 'Your address is temporarily blocked by Stopalava Sentinel', 'blocked');
       }
       // Standard rate-limit headers (IETF draft-ietf-httpapi-ratelimit-headers) on every response.
-      const { count: n, resetSec } = this.hit(this.rate, ip, MINUTE);
+      const { count: n, resetSec } = this.hit(`rate:${ip}`, MINUTE);
       const limit = this.cfg.rateLimitPerMin;
       reply
         .header('RateLimit-Limit', String(limit))
@@ -413,7 +407,7 @@ export class Sentinel {
         return deny(reply, 429, 'Too many requests', 'rate_limited');
       }
       if (req.url.startsWith('/auth/')) {
-        const a = this.hit(this.authRate, ip, MINUTE);
+        const a = this.hit(`auth:${ip}`, MINUTE);
         const authLimit = Math.max(10, Math.floor(limit / 10));
         if (a.count > authLimit) {
           if (a.count === authLimit + 1) {
@@ -446,21 +440,27 @@ export class Sentinel {
         const now = Date.now();
         let n = this.notFound.get(ip);
         if (!n || now - n.start > SCAN_WINDOW) n = { start: now, paths: new Set() };
-        if (n.paths.size < 1000) n.paths.add(req.url.split('?')[0]);
+        const p = req.url.split('?')[0];
+        // Each server counts the distinct paths it saw; the shared count is their sum.
+        const fresh = n.paths.size < 1000 && !n.paths.has(p);
+        if (fresh) n.paths.add(p);
         this.notFound.set(ip, n);
-        if (n.paths.size >= SCAN_DISTINCT_404) {
+        const distinct = fresh
+          ? this.counters.hit(`404:${ip}`, SCAN_WINDOW).count
+          : this.counters.peek(`404:${ip}`, SCAN_WINDOW).count;
+        if (distinct >= SCAN_DISTINCT_404 && !this.blockedReason(ip)) {
           this.record({
             ip,
             kind: 'scan_detected',
             category: 'recon',
             severity: 4,
-            detail: { distinct_404: n.paths.size },
+            detail: { distinct_404: distinct },
           });
           void this.block(ip, 'path scanning (many distinct 404s)');
         }
       } else if (status === 401) {
         // Behavioural: token guessing / replay of stolen tokens.
-        if (this.bump(this.unauthorized, ip, SCAN_WINDOW) >= 60) {
+        if (this.counters.hit(`401:${ip}`, SCAN_WINDOW).count >= 60 && !this.blockedReason(ip)) {
           this.record({ ip, kind: 'token_guessing', category: 'auth_bypass', severity: 4 });
           void this.block(ip, 'excessive unauthorized requests');
         }

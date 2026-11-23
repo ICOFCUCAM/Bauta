@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-11-23
+
+### Added
+
+- **Security limits shared between servers.** Rate limits, auth limits, password-guess lockouts, reputation and scan and token-guessing detection now count requests on every server, through Postgres (default) or Redis (`SENTINEL_STORE=redis`, `REDIS_URL`). Limits no longer multiply with the number of servers. See [design 03](docs/roadmap/designs/03-distributed-coordination.md).
+- **Instant propagation** over Postgres `LISTEN`/`NOTIFY`: IP blocks and unblocks, custom rules, and revoked access tokens and ended sessions apply on every server within a second (blocks used to take up to 30 seconds, rules a restart, revocations up to 10 seconds).
+- Server heartbeats: the threat report, Studio's Security page and `stopalava_sentinel_servers` show the servers running. `stopalava_sentinel_sync_failures_total` counts failed syncs.
+- Posture findings for per-server counters with several servers running, and for syncs failing over a minute.
+- `SENTINEL_SYNC_MS`, `SENTINEL_STORE` and `REDIS_URL` settings. CI also runs the multi-server tests against Redis.
+
+### Changed
+
+- Login lockouts use 15-minute fixed windows (they were sliding), so `Retry-After` is the time until the window ends.
+
 ## [0.14.0] - 2026-11-23
 
 ### Added

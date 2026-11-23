@@ -294,18 +294,29 @@ export class AccessService {
       [id, by.label, memberId ?? null],
     );
     if (!r.rowCount) throw new ApiError(404, 'Token not found', 'token_not_found');
-    this.cache.delete(r.rows[0].token_hash);
+    this.forget(r.rows[0].token_hash);
     return row(r.rows[0]);
   }
 
-  /** Forget a cached token or session (after revoking it), so this server rejects it at once. */
+  /** Set by the server: tells the other servers to forget too (design 03). */
+  broadcast?: (m: { tokenHash?: string; all?: boolean }) => void;
+
+  /** Forget a cached token or session (after revoking it), so every server rejects it at once. */
   forget(tokenHash: string) {
     this.cache.delete(tokenHash);
+    this.broadcast?.({ tokenHash });
   }
 
   /** Forget everything cached (after a member's role or status changes, which affects their tokens too). */
   forgetAll() {
     this.cache.clear();
+    this.broadcast?.({ all: true });
+  }
+
+  /** Apply a forget from another server. */
+  forgetRemote(m: { tokenHash?: string; all?: boolean }) {
+    if (m.all) this.cache.clear();
+    else if (m.tokenHash) this.cache.delete(m.tokenHash);
   }
 
   /**

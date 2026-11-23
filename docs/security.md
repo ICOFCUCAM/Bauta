@@ -65,7 +65,7 @@
 ## Known limitations
 
 - Sentinel reduces risk; it is not a guarantee. Strict RLS policies remain your primary control. Act on the audit's findings.
-- Rate, reputation and lockout counters are per instance. Blocks are shared through Postgres every 30 seconds.
+- With several servers, rate, reputation and lockout counters are shared about once a second (`SENTINEL_SYNC_MS`): an attacker spreading requests over N servers gets at most about one second of extra requests per server. If the shared store is unreachable, each server falls back to its own counts, and the posture audit says so.
 - Access tokens are stateless and stay valid until they expire after logout or a ban. Keep `ACCESS_TOKEN_TTL` short.
 - Realtime DELETE events reveal the deleted row's primary key to all subscribers of that table.
 - Behind a reverse proxy, set `TRUST_PROXY=true` **only** if the proxy overwrites `X-Forwarded-For`. Otherwise clients can spoof their IP and dodge blocks.

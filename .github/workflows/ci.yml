@@ -35,6 +35,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       PG_BIN_DIR: /usr/lib/postgresql/17/bin
+      TEST_REDIS_URL: redis://127.0.0.1:6379
     strategy:
       fail-fast: false
       matrix:
@@ -47,6 +48,12 @@ jobs:
         ports: ['5432:5432']
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      # Sentinel's shared counters are also tested against Redis (SENTINEL_STORE=redis).
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
