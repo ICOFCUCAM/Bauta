@@ -1072,6 +1072,27 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 204: ok('Dropped'), ...errors(404, 409) },
         }),
       },
+      '/admin/v1/migrations': {
+        get: op('Admin', 'Applied migrations (core and app), with checksums', SERVICE, {
+          responses: { 200: ok('Migrations'), ...errors(403) },
+        }),
+        post: op('Admin', 'Apply the project’s migrations, or check them with a rolled-back dry run', SERVICE, {
+          description:
+            'Used by the CLI (stopalava migration up / validate). Pending migrations apply in order, each in its own transaction; editing an applied migration is refused (409).',
+          requestBody: body({
+            type: 'object',
+            required: ['migrations'],
+            properties: {
+              migrations: {
+                type: 'array',
+                items: { type: 'object', properties: { name: { type: 'string' }, sql: { type: 'string' } } },
+              },
+              dry_run: { type: 'boolean' },
+            },
+          }),
+          responses: { 200: ok('{dry_run, applied, would_apply, unchanged}'), ...errors(400, 409, 422) },
+        }),
+      },
       '/admin/v1/sql': {
         post: op('Admin', 'Run SQL as the database owner (audited; 30s timeout; 1000-row cap per result)', SERVICE, {
           requestBody: body({

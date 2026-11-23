@@ -1,0 +1,121 @@
+# The `stopalava` CLI
+
+Develop a Stopalava project on your machine, keep its schema in migrations, and deploy to a server, from one command.
+
+```bash
+npx stopalava init        # or, in this repository: npm run cli -- init
+npx stopalava start
+```
+
+## A project
+
+`stopalava init` creates a `stopalava/` folder in your repository:
+
+| Path                          | What                                                                 | Committed |
+| ----------------------------- | -------------------------------------------------------------------- | --------- |
+| `stopalava/config.json`       | Project name and local ports (API `54321`, database `54322`)         | yes       |
+| `stopalava/migrations/`       | `NNNN_description.sql`, applied in order, once each                  | yes       |
+| `stopalava/functions/<name>/` | `index.ts` (a Deno function) and `function.json` (its settings)      | yes       |
+| `stopalava/seed.sql`          | Development data                                                     | yes       |
+| `stopalava/.env`              | Local secrets (JWT secret, database password) and any server setting | **no**    |
+| `stopalava/.data/`            | Local stored files and backups                                       | no        |
+| `stopalava/.link.json`        | The linked remote project's URL                                      | no        |
+
+`stopalava/.gitignore` keeps the private files out of git.
+
+## Local development
+
+```bash
+stopalava start
+```
+
+1. **Starts PostgreSQL** (`postgres:17-alpine`) in Docker, with its data in a Docker volume. To use your own PostgreSQL instead, put `DATABASE_URL=…` in `stopalava/.env`; no Docker is needed then.
+2. **Starts Stopalava** on `http://localhost:54321` with Studio at `/studio`, and applies your migrations. Any setting in `stopalava/.env` (`SMTP_URL`, `AUTH_GITHUB_CLIENT_ID`…) is passed on.
+3. **Loads `seed.sql`** the first time the database starts.
+4. **Deploys every function**, then **redeploys a function whenever you save it**.
+5. **Prints the URLs, the anon key and the service key.** `stopalava keys` prints them again.
+
+`Ctrl-C` stops the server; the database keeps running for a fast restart. `stopalava stop` stops it, and `stopalava stop --delete-data` deletes it. `stopalava status` shows what's running.
+
+| Command    | Does                                                                                                                                                 |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `db reset` | Recreates the local database, applies every migration, and loads `seed.sql`. Stop the stack first. Refuses on a non-local database unless `--force`. |
+| `db seed`  | Runs `seed.sql` again                                                                                                                                |
+| `db url`   | Prints the local database URL                                                                                                                        |
+
+## Migrations
+
+```bash
+stopalava migration new add_profiles     # creates stopalava/migrations/0002_add_profiles.sql
+stopalava migration list                 # applied / pending / changed
+stopalava migration up --dry-run         # prove they apply, then roll back
+stopalava migration up                   # apply
+stopalava migration diff                 # drift: what the database has that the migrations don't
+```
+
+- **Order and atomicity:** migrations apply in order, each in its own transaction, under a lock, so two servers never apply the same one twice.
+- **`--dry-run`** (also `migration validate`) runs every pending migration in one transaction on the real target database, then rolls it back. It is how you check a migration against production before applying it. Errors name the file and the line.
+- **Applied migrations can't change.** Editing an applied migration is refused (`modified after it was applied`), so environments can't silently drift apart. Add a new migration instead.
+- **`diff`** builds a scratch database from your migrations on the local PostgreSQL server and compares it with the target. It compares tables, columns, defaults, row level security, policies, indexes, constraints, views, functions, triggers, enums and extensions. It lists:
+  - what exists only in the database: changes made in Studio or the SQL editor, which should become a migration;
+  - what exists only in your migrations: not applied there yet.
+
+  It exits with code 1 when there is drift, so it can guard a CI job. Generating the migration SQL for you is planned (roadmap build order #10).
+
+## Edge Functions
+
+```bash
+stopalava functions new send-email
+stopalava functions deploy               # all, or: deploy send-email
+stopalava functions invoke send-email --data '{"to":"ada@example.com"}'
+stopalava functions logs send-email
+stopalava functions list
+```
+
+- **`function.json`** holds the function's settings: `verify_jwt`, `timeout_ms`, `memory_mb`, `allowed_hosts`, `service_key`, `warm_instances` (see [functions.md](functions.md)).
+- **`invoke`** calls the function the way an app would: with the anon key, or a user's JWT via `--jwt`. Admin credentials are never sent to function code.
+- **One file per function:** a function is `index.ts`. It may import from URLs (`npm:`, `jsr:`, `https://`), but not from other local files.
+
+Secrets for functions:
+
+```bash
+stopalava secrets set STRIPE_KEY=sk_live_… RESEND_KEY=re_…
+stopalava secrets set --env-file .env.production
+stopalava secrets list                   # names only; values are never shown
+stopalava secrets unset RESEND_KEY
+```
+
+## Working with a server
+
+Create an access token in **Studio → Access** with the permissions the job needs, then link:
+
+```bash
+stopalava link --url https://api.example.com --token stp_pat_…
+stopalava whoami --remote
+stopalava migration up --dry-run --remote
+stopalava migration up --remote
+stopalava functions deploy --remote
+```
+
+- **Where the token lives:** in your user config folder (`~/.config/stopalava/credentials.json`, readable only by you), never in the repository. `.link.json` holds only the URL. `stopalava unlink` removes both.
+- **Permissions:** commands need the permission of the endpoints they use. For example, `migration up` needs `sql:write`, `migration diff` needs `sql:read`, and `functions deploy` needs `functions:write`. A missing permission is named in the error.
+- **In CI**, skip `link` and set `STOPALAVA_URL` and `STOPALAVA_TOKEN`:
+
+```yaml
+- run: npx stopalava migration up --dry-run --remote
+- run: npx stopalava migration up --remote
+- run: npx stopalava functions deploy --remote
+  env:
+    STOPALAVA_URL: https://api.example.com
+    STOPALAVA_TOKEN: ${{ secrets.STOPALAVA_TOKEN }}
+```
+
+## Other commands
+
+| Command                               | Does                                                      |
+| ------------------------------------- | --------------------------------------------------------- |
+| `types [--out src/database.types.ts]` | TypeScript types for your tables and functions            |
+| `keys`                                | The local anon and service keys, as environment variables |
+| `version`, `help`                     |                                                           |
+
+Exit codes: `0` success, `1` failure (or drift, or problems in `migration list`), `2` usage error.

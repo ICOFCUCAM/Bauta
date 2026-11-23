@@ -1,0 +1,251 @@
+import { writeFile } from 'node:fs/promises';
+import { parseArgs } from 'node:util';
+import { Jwt } from '../auth/jwt.js';
+import { VERSION } from '../version.js';
+import {
+  deployFunctions,
+  functionLogs,
+  invokeFunction,
+  listFunctions,
+  listSecrets,
+  newFunction,
+  setSecrets,
+  unsetSecrets,
+} from './functions.js';
+import { dbReset, dbSeed, dbUrl, init, start, status, stopStack } from './local.js';
+import { diffMigrations, listMigrationStatus, migrateUp, newMigration } from './migrations.js';
+import { bold, CliError, consoleIo, dim, green, red, type Io } from './out.js';
+import { findProject, readLink, saveToken, writeLink } from './project.js';
+import { apiRequest, resolveTarget } from './target.js';
+
+const HELP = `${bold('stopalava')} ${VERSION}: develop and manage Stopalava projects
+
+${bold('Local development')}
+  init [dir] [--name n]          Create stopalava/ (config, migrations, functions, seed, .env)
+  start [--verbose]              Start the local stack: PostgreSQL (Docker or DATABASE_URL), API, Studio,
+                                 and deploy functions as you edit them
+  stop [--delete-data]           Stop the local database (and delete it)
+  status                         What is running
+  db reset [--force]             Recreate the local database, apply migrations, load seed.sql
+  db seed                        Run stopalava/seed.sql
+  db url                         Print the local database URL
+
+${bold('Migrations')}  (local stack, or the linked project with --remote)
+  migration new <description>    Create stopalava/migrations/NNNN_description.sql
+  migration list                 Applied, pending and changed migrations
+  migration up [--dry-run]       Apply pending migrations (--dry-run: check, then roll back)
+  migration validate             Same as up --dry-run
+  migration diff                 Drift: differences between the database and your migrations
+
+${bold('Edge Functions')}
+  functions new <name>           Create stopalava/functions/<name>
+  functions list                 Local and deployed functions
+  functions deploy [names...]    Deploy (all by default); settings come from function.json
+  functions invoke <name> [--data json] [--method M] [--path /x] [--header "k: v"] [--jwt token]
+  functions logs <name> [--limit n]
+  secrets list | set NAME=value... [--env-file f] | unset NAME...
+
+${bold('Remote project')}
+  link --url <url> [--token stp_pat_…]   Link this repository to a project (token: Studio → Access)
+  unlink
+  whoami                         The credential in use and its permissions
+
+${bold('Other')}
+  types [--out file]             TypeScript types for your database
+  keys                           The local anon and service keys
+  version
+
+Add ${bold('--remote')} to act on the linked project instead of the local stack.
+In CI, STOPALAVA_URL and STOPALAVA_TOKEN replace \`link\`.`;
+
+/** Run the CLI; returns the exit code. */
+export async function main(argv: string[], io: Io = consoleIo): Promise<number> {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: {
+        remote: { type: 'boolean' },
+        help: { type: 'boolean', short: 'h' },
+        force: { type: 'boolean' },
+        name: { type: 'string' },
+        verbose: { type: 'boolean' },
+        'delete-data': { type: 'boolean' },
+        'dry-run': { type: 'boolean' },
+        data: { type: 'string', short: 'd' },
+        method: { type: 'string', short: 'X' },
+        path: { type: 'string' },
+        header: { type: 'string', short: 'H', multiple: true },
+        jwt: { type: 'string' },
+        limit: { type: 'string' },
+        'env-file': { type: 'string' },
+        url: { type: 'string' },
+        token: { type: 'string' },
+        out: { type: 'string', short: 'o' },
+        'no-watch': { type: 'boolean' },
+      },
+    });
+  } catch (e) {
+    io.err(red((e as Error).message));
+    return 2;
+  }
+  const { values: o, positionals: args } = parsed;
+  const [cmd, sub, ...rest] = args;
+  if (!cmd || o.help || cmd === 'help') {
+    io.out(HELP);
+    return 0;
+  }
+  const remote = Boolean(o.remote);
+  const project = () => findProject();
+  const target = async () => resolveTarget(await project(), remote);
+  try {
+    switch (cmd) {
+      case 'version':
+        io.out(VERSION);
+        break;
+      case 'init':
+        await init(io, { dir: sub ?? '.', name: o.name, force: o.force });
+        break;
+      case 'start':
+        await start(io, { verbose: o.verbose, noWatch: o['no-watch'] });
+        break;
+      case 'stop':
+        await stopStack(io, { deleteData: o['delete-data'] });
+        break;
+      case 'status':
+        await status(io);
+        break;
+      case 'db':
+        if (sub === 'reset') await dbReset(io, { force: o.force });
+        else if (sub === 'seed') await dbSeed(io);
+        else if (sub === 'url') await dbUrl(io);
+        else throw usage('db reset | seed | url');
+        break;
+      case 'migration':
+      case 'migrations': {
+        if (sub === 'new') await newMigration(io, await project(), rest.join(' '));
+        else if (sub === 'list') {
+          const r = await listMigrationStatus(io, await target(), await project());
+          if (r && r.problems) return 1;
+        } else if (sub === 'up') await migrateUp(io, await target(), await project(), { dryRun: o['dry-run'] });
+        else if (sub === 'validate') await migrateUp(io, await target(), await project(), { dryRun: true });
+        else if (sub === 'diff') {
+          const d = await diffMigrations(io, await target(), await project());
+          if (d.extra.length || d.missing.length) return 1;
+        } else throw usage('migration new | list | up | validate | diff');
+        break;
+      }
+      case 'functions':
+      case 'function': {
+        const p = await project();
+        if (sub === 'new') await newFunction(io, p, required(rest[0], 'functions new <name>'));
+        else if (sub === 'list') await listFunctions(io, await target(), p);
+        else if (sub === 'deploy') await deployFunctions(io, await target(), p, rest);
+        else if (sub === 'invoke')
+          await invokeFunction(io, await target(), required(rest[0], 'functions invoke <name>'), {
+            data: o.data,
+            method: o.method,
+            path: o.path,
+            header: o.header,
+            jwt: o.jwt,
+          });
+        else if (sub === 'logs')
+          await functionLogs(io, await target(), required(rest[0], 'functions logs <name>'), Number(o.limit ?? 20));
+        else throw usage('functions new | list | deploy | invoke | logs');
+        break;
+      }
+      case 'secrets':
+        if (sub === 'list') await listSecrets(io, await target());
+        else if (sub === 'set') await setSecrets(io, await target(), rest, o['env-file']);
+        else if (sub === 'unset') await unsetSecrets(io, await target(), rest);
+        else throw usage('secrets list | set NAME=value | unset NAME');
+        break;
+      case 'link':
+        await link(io, required(o.url, 'link --url <url> [--token stp_pat_…]'), o.token);
+        break;
+      case 'unlink': {
+        const p = await project();
+        const l = await readLink(p);
+        if (l?.url) await saveToken(l.url, null);
+        await writeLink(p, null);
+        io.out(green('Unlinked.'));
+        break;
+      }
+      case 'whoami': {
+        const t = await target();
+        const me = await t.request<{ kind: string; label: string; permissions: string[] }>('GET', '/admin/v1/me');
+        io.out(`${bold(me.label)} on ${t.url} ${dim(`(${t.kind})`)}`);
+        io.out(dim(me.permissions.join(', ')));
+        break;
+      }
+      case 'types': {
+        const t = await target();
+        const res = await fetch(`${t.url}/rest/v1/_types`, { headers: { apikey: t.key } });
+        if (!res.ok) throw new CliError(`Generating types failed (${res.status})`);
+        const text = await res.text();
+        if (o.out) {
+          await writeFile(o.out, text);
+          io.err(green(`Wrote ${o.out}`));
+        } else io.out(text);
+        break;
+      }
+      case 'keys': {
+        const p = await project();
+        const jwt = new Jwt(required(p.env.STOPALAVA_JWT_SECRET, 'a STOPALAVA_JWT_SECRET in stopalava/.env'), 3600);
+        io.out(`STOPALAVA_URL=http://localhost:${p.config.api.port}`);
+        io.out(`STOPALAVA_ANON_KEY=${await jwt.anonKey}`);
+        io.out(`STOPALAVA_SERVICE_ROLE_KEY=${await jwt.serviceKey}`);
+        break;
+      }
+      default:
+        io.err(red(`Unknown command: ${cmd}`));
+        io.err(dim('Run `stopalava help` for the list of commands.'));
+        return 2;
+    }
+    return 0;
+  } catch (e) {
+    if (e instanceof CliError) {
+      io.err(red(`Error: ${e.message}`));
+      if (e.hint) io.err(dim(e.hint));
+      return 1;
+    }
+    io.err(red(`Unexpected error: ${(e as Error).stack ?? e}`));
+    return 1;
+  }
+}
+
+function usage(text: string) {
+  return new CliError(`Usage: stopalava ${text}`);
+}
+
+function required<T>(v: T | undefined, what: string): T {
+  if (v === undefined || v === '') throw new CliError(`Missing argument: ${what}`);
+  return v;
+}
+
+async function link(io: Io, url: string, tokenArg?: string) {
+  const p = await findProject();
+  const base = url.replace(/\/+$/, '');
+  if (!/^https?:\/\//.test(base)) throw new CliError('The URL must start with https:// (or http:// for local tests)');
+  const token = tokenArg ?? process.env.STOPALAVA_TOKEN ?? (await readTokenFromStdin());
+  if (!token)
+    throw new CliError(
+      'An access token is needed.',
+      'Create one in Studio → Access, then pass --token, set STOPALAVA_TOKEN, or pipe it in.',
+    );
+  const me = await apiRequest<{ label: string; permissions: string[] }>(base, token, 'GET', '/admin/v1/me');
+  await writeLink(p, { url: base });
+  await saveToken(base, token);
+  io.out(green(`Linked to ${base} as ${me.label}`));
+  io.out(dim(`Permissions: ${me.permissions.join(', ')}`));
+  io.out(dim('The token is stored in your user config folder, not in the repository.'));
+}
+
+/** A token piped in (`echo $TOKEN | stopalava link --url …`); never typed visibly at a terminal. */
+async function readTokenFromStdin(): Promise<string | undefined> {
+  if (process.stdin.isTTY) return undefined;
+  const chunks: Buffer[] = [];
+  for await (const c of process.stdin) chunks.push(c as Buffer);
+  return Buffer.concat(chunks).toString().trim() || undefined;
+}

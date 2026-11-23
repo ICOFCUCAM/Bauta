@@ -1828,11 +1828,11 @@
       "what": "Develop and serve functions locally with production-like behavior.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "`stopalava start` deploys functions and redeploys on save against a local server; `functions invoke` and `logs`.",
       "phase": 2,
       "rank": 4,
-      "done_in": [],
+      "done_in": ["v0.16.0", "test/integration/cli.test.ts", "test/integration/cli-docker.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4535,11 +4535,11 @@
       "what": "Manage projects, schemas, migrations, Auth, functions, storage and secrets.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "partial",
+      "verified": "CLI manages projects, migrations, schema types, functions and secrets, locally and on linked servers. Not yet: Auth users and storage commands.",
       "phase": 2,
       "rank": 4,
-      "done_in": [],
+      "done_in": ["v0.16.0", "test/integration/cli.test.ts", "test/integration/cli-docker.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4549,11 +4549,11 @@
       "what": "Start an entire Stopalava project locally.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "`stopalava start`: PostgreSQL (Docker or DATABASE_URL), API, Studio, migrations, seed, function hot-deploy.",
       "phase": 2,
       "rank": 4,
-      "done_in": [],
+      "done_in": ["v0.16.0", "test/integration/cli.test.ts", "test/integration/cli-docker.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4563,11 +4563,11 @@
       "what": "`stopalava init` configures a project.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "`stopalava init` creates config, migrations, seed, a function and a private .env with generated secrets.",
       "phase": 2,
       "rank": 4,
-      "done_in": [],
+      "done_in": ["v0.16.0", "test/integration/cli.test.ts", "test/integration/cli-docker.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4577,11 +4577,11 @@
       "what": "Recreate development DB and apply migrations.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "`stopalava db reset` recreates the local database, applies migrations and seeds; refuses non-local databases and a running stack.",
       "phase": 2,
       "rank": 4,
-      "done_in": [],
+      "done_in": ["v0.16.0", "test/integration/cli.test.ts", "test/integration/cli-docker.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4591,11 +4591,11 @@
       "what": "Load repeatable development data.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "stopalava/seed.sql, loaded on first start, by db reset and db seed.",
       "phase": 2,
       "rank": 4,
-      "done_in": [],
+      "done_in": ["v0.16.0", "test/integration/cli.test.ts", "test/integration/cli-docker.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4605,11 +4605,11 @@
       "what": "Create, diff, validate, apply and rollback migrations.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "partial",
+      "verified": "new, list, up, up --dry-run/validate (rolled-back transaction on the real target) and diff (drift report). Not yet: generated SQL from a diff, and rollback (build order #10).",
       "phase": 2,
       "rank": 4,
-      "done_in": [],
+      "done_in": ["v0.16.0", "test/integration/cli.test.ts", "test/integration/cli-docker.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4619,11 +4619,11 @@
       "what": "Create, serve, deploy and test functions.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "functions new, deploy (function.json settings), invoke, logs; secrets set/list/unset.",
       "phase": 2,
       "rank": 4,
-      "done_in": [],
+      "done_in": ["v0.16.0", "test/integration/cli.test.ts", "test/integration/cli-docker.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4661,11 +4661,11 @@
       "what": "Link local repo to remote project.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "`stopalava link --url --token` with the token kept outside the repository; --remote; STOPALAVA_URL/STOPALAVA_TOKEN for CI.",
       "phase": 2,
       "rank": 4,
-      "done_in": [],
+      "done_in": ["v0.16.0", "test/integration/cli.test.ts", "test/integration/cli-docker.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {

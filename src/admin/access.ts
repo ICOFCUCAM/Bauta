@@ -139,6 +139,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/overview' || route === '/admin/v1/schema') return read ? 'project:read' : undefined;
   // Only the public anon key: the service key is never handed out to a token (it would be an escalation).
   if (route === '/admin/v1/keys') return 'project:read';
+  // Applying migrations (even a rolled-back dry run) executes SQL as the owner.
+  if (route === '/admin/v1/migrations') return read ? 'project:read' : 'sql:write';
   if (route === '/admin/v1/sql') {
     return (body as { read_only?: unknown } | undefined)?.read_only === true ? 'sql:read' : 'sql:write';
   }

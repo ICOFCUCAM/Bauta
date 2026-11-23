@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-11-23
+
+### Added
+
+- **The `stopalava` CLI** (`bin: stopalava`). See [docs/cli.md](docs/cli.md).
+  - `init`: a `stopalava/` project folder.
+  - `start`: the whole stack locally, with PostgreSQL in Docker or your own, the seed on the first start, and functions redeployed as you save them. Also `stop`, `status`, `db reset | seed | url`.
+  - `migration new | list | up | validate | diff`: dry runs on the real target in a rolled-back transaction; drift detection between a database and the migrations.
+  - `functions new | list | deploy | invoke | logs` and `secrets list | set | unset`.
+  - `link` to a server with a scoped access token, stored outside the repository; `--remote`, or `STOPALAVA_URL` and `STOPALAVA_TOKEN` for CI. Also `types`, `keys`, `whoami`.
+- `GET/POST /admin/v1/migrations`: list applied migrations; apply the project's migrations or dry-run them.
+- Migration errors name the line that failed.
+
 ## [0.15.0] - 2026-11-23
 
 ### Added

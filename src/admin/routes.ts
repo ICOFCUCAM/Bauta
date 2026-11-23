@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
+import { applyMigrations, checksumOf, MigrationError, MIGRATION_NAME_RE } from '../db/migrate.js';
 import { PERMISSION_INFO, PERMISSIONS, ROLES, SERVICE_KEY_ACTOR, type AdminActor } from './access.js';
 import { ApiError } from '../rest/query.js';
 import { VERSION } from '../version.js';
@@ -244,5 +245,54 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
     const record = await ctx.access.revoke((req.params as { id: string }).id, actor, tokenScope(actor));
     await audit(ctx, req, await requireService(ctx, req), 'token.revoke', record.id, { name: record.name });
     return record;
+  });
+
+  // ------------------------------------------------------------------ migrations (used by the CLI)
+
+  app.get('/admin/v1/migrations', async (req) => {
+    await requireService(ctx, req);
+    const r = await db.query(
+      `SELECT source, name, checksum, applied_at FROM stopalava.schema_migrations ORDER BY source, name`,
+    );
+    return r.rows;
+  });
+
+  /**
+   * Apply the project's (app) migrations sent by the CLI: same rules as at start-up (ordered,
+   * one transaction each, applied ones must be unchanged). dry_run runs them all in a rolled-back
+   * transaction to prove they apply.
+   */
+  app.post('/admin/v1/migrations', async (req) => {
+    const admin = await requireService(ctx, req);
+    const b = (req.body ?? {}) as { migrations?: unknown; dry_run?: unknown };
+    if (!Array.isArray(b.migrations) || b.migrations.length > 1000)
+      throw new ApiError(400, 'migrations must be a list of {name, sql}');
+    const files = b.migrations.map((m: { name?: unknown; sql?: unknown }) => {
+      if (typeof m?.name !== 'string' || !MIGRATION_NAME_RE.test(m.name) || typeof m.sql !== 'string')
+        throw new ApiError(400, 'Each migration needs a name like 0001_create_todos.sql and its sql');
+      if (m.sql.length > 5_000_000) throw new ApiError(413, `${m.name} is too large`);
+      return { name: m.name, sql: m.sql, checksum: checksumOf(m.sql) };
+    });
+    if (new Set(files.map((f) => f.name)).size !== files.length) throw new ApiError(400, 'Duplicate migration names');
+    const dryRun = b.dry_run === true;
+    try {
+      const r = await applyMigrations(db.pool, [{ source: 'app', files }], { dryRun });
+      if (r.applied.length) {
+        await schema.load();
+        await audit(ctx, req, admin, 'migration.apply', null, { applied: r.applied.map((a) => a.name) });
+      }
+      return {
+        dry_run: dryRun,
+        applied: r.applied.map((a) => a.name),
+        would_apply: r.wouldApply,
+        unchanged: r.unchanged,
+      };
+    } catch (e) {
+      if (e instanceof MigrationError) {
+        const modified = /was modified after it was applied/.test(e.message);
+        throw new ApiError(modified ? 409 : 422, e.message, modified ? 'migration_modified' : 'migration_failed');
+      }
+      throw e;
+    }
   });
 }

@@ -502,12 +502,28 @@ Passkey sign-in is only built into the JavaScript client. Mobile apps using the 
 
 ## 10. Operations
 
+### CLI and local development
+
+Full guide: [cli.md](cli.md). Code: `src/cli/`.
+
+- **`stopalava init`** creates `stopalava/`: config, a sample migration with RLS, `seed.sql`, a sample function, and a private `.env` with generated secrets.
+- **`stopalava start`** runs the whole stack locally: PostgreSQL in Docker (or your own via `DATABASE_URL`), the API and Studio, migrations, the seed on the first start. Functions are deployed, then redeployed whenever you save them.
+- **`db reset`, `db seed`, `stop [--delete-data]`, `status`.**
+- **Migrations:**
+  - `new`, `list` (applied, pending, or changed after being applied), `up`.
+  - `up --dry-run` / `validate`: applies everything in a rolled-back transaction on the real target, with errors pointing at the line.
+  - `diff`: drift between the database and the migrations, across tables, columns, RLS, policies, indexes, constraints, views, functions, triggers, enums and extensions. Exits 1 on drift.
+- **Functions:** `new`, `list`, `deploy` (settings from `function.json`), `invoke` (as an app would), `logs`. **Secrets:** `list`, `set`, `unset`, `--env-file`.
+- **`link`** to a server with a scoped access token, which is stored outside the repository. `--remote` on every command, or `STOPALAVA_URL` and `STOPALAVA_TOKEN` in CI.
+- **`types`, `keys`, `whoami`.**
+- Server side: `GET/POST /admin/v1/migrations` (list; apply or dry-run).
+
 ### Configuration
 
 - All settings come from environment variables and are checked at start-up (`src/config.ts`). **Every problem is reported at once**, and the process exits with code 78.
 - Production (`NODE_ENV=production`) is stricter: a JWT secret of 32+ characters is required, Sentinel can't be turned off, email confirmation needs SMTP, and Studio is off by default.
 - Core settings: `PORT` (8000), `HOST`, `LOG_LEVEL`, `DATABASE_URL`, `DB_POOL_MAX` (20), `MIGRATIONS_DIR`, `CORS_ORIGINS` (default `*`), `SHUTDOWN_TIMEOUT` (20 s), `STORAGE_DIR`, `FUNCTIONS_DIR`. Full list in [configuration.md](configuration.md).
-- `npm run keys` (or `node dist/keys.js` in Docker) prints the anon and service keys.
+- `npm run keys` (or `node dist/keys.js` in Docker) prints the anon and service keys; `stopalava keys` does the same for a CLI project.
 
 ### Health, metrics and logs
 

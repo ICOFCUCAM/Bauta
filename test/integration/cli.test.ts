@@ -1,0 +1,290 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile, appendFile } from 'node:fs/promises';
+import { createServer as netServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import pg from 'pg';
+import { main } from '../../src/cli/index.js';
+import { start } from '../../src/cli/local.js';
+import type { Io } from '../../src/cli/out.js';
+
+/**
+ * The CLI against a real PostgreSQL (DATABASE_URL mode, so no Docker is needed): init, start with
+ * function hot-deploy, migrations (dry run, drift), secrets, linking with a scoped token, reset.
+ */
+const ADMIN_URL = process.env.TEST_ADMIN_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5432/postgres';
+const DB = 'stopalava_test_cli';
+const cwd = process.cwd();
+let dir: string;
+let port: number;
+let stopStack: (() => Promise<void>) | undefined;
+const savedEnv = { ...process.env };
+
+function capture(): Io & { lines: string[]; text: () => string } {
+  const lines: string[] = [];
+  return {
+    lines,
+    out: (l) => lines.push(l),
+    err: (l) => lines.push(l),
+    text: () => lines.join('\n').replace(/\x1b\[\d+m/g, ''),
+  };
+}
+
+async function run(...args: string[]) {
+  const io = capture();
+  const code = await main(args, io);
+  return { code, text: io.text() };
+}
+
+async function admin(sql: string) {
+  const c = new pg.Client({ connectionString: ADMIN_URL });
+  await c.connect();
+  try {
+    return await c.query(sql);
+  } finally {
+    await c.end();
+  }
+}
+
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const s = netServer().listen(0, '127.0.0.1', () => {
+      const p = (s.address() as { port: number }).port;
+      s.close(() => resolve(p));
+    });
+  });
+
+async function until(what: string, fn: () => Promise<boolean>, ms = 10_000) {
+  const end = Date.now() + ms;
+  while (!(await fn())) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+before(async () => {
+  dir = await mkdtemp(path.join(tmpdir(), 'stopalava-cli-'));
+  process.env.STOPALAVA_CONFIG_DIR = path.join(dir, '.config');
+  await admin(`DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`);
+  await admin(`CREATE DATABASE ${DB}`);
+  port = await freePort();
+  process.chdir(dir);
+});
+
+after(async () => {
+  await stopStack?.();
+  process.chdir(cwd);
+  for (const k of Object.keys(process.env)) if (!(k in savedEnv)) delete process.env[k];
+  Object.assign(process.env, savedEnv);
+  await admin(`DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`);
+  await rm(dir, { recursive: true, force: true });
+});
+
+test('help, version and unknown commands', async () => {
+  assert.match((await run('help')).text, /migration diff/);
+  assert.equal((await run('nope')).code, 2);
+  assert.equal((await run('migration', 'list')).code, 1, 'outside a project');
+  assert.match((await run('migration', 'list')).text, /stopalava init/);
+});
+
+test('init creates the project; a second init refuses, --force adds only what is missing', async () => {
+  const r = await run('init', '.', '--name', 'Demo App');
+  assert.equal(r.code, 0, r.text);
+  for (const f of [
+    'config.json',
+    'migrations/0001_create_todos.sql',
+    'seed.sql',
+    'functions/hello/index.ts',
+    '.env',
+    '.gitignore',
+  ])
+    assert.ok(existsSync(path.join(dir, 'stopalava', f)), f);
+  const cfg = JSON.parse(await readFile('stopalava/config.json', 'utf8'));
+  assert.equal(cfg.name, 'demo-app');
+  const env = await readFile('stopalava/.env', 'utf8');
+  assert.match(env, /^STOPALAVA_JWT_SECRET=[\w-]{64}$/m);
+  assert.match(await readFile('stopalava/.gitignore', 'utf8'), /\.env/);
+  assert.equal((await run('init')).code, 1);
+  await rm('stopalava/seed.sql');
+  assert.equal((await run('init', '--force')).code, 0);
+  assert.ok(existsSync('stopalava/seed.sql'));
+  assert.equal(await readFile('stopalava/.env', 'utf8'), env, 'existing files are kept');
+
+  // Use the test PostgreSQL instead of Docker, on a free port.
+  const url = new URL(ADMIN_URL);
+  url.pathname = `/${DB}`;
+  await appendFile('stopalava/.env', `DATABASE_URL=${url}\nSENTINEL_STORE=memory\n`);
+  cfg.api.port = port;
+  await writeFile('stopalava/config.json', JSON.stringify(cfg));
+  await writeFile(
+    'stopalava/seed.sql',
+    `INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-00000000000a', 'dev@example.com');\n     INSERT INTO public.todos (user_id, title) VALUES ('00000000-0000-0000-0000-00000000000a', 'Seeded todo');\n`,
+  );
+});
+
+test('start: migrations, seed, functions deployed and redeployed on change', async () => {
+  const io = capture();
+  stopStack = await start(io, { stopAfterStart: true });
+  assert.match(io.text(), /Stopalava is running: demo-app/);
+  assert.match(io.text(), /deployed hello/);
+  assert.match(io.text(), /Seeded/);
+  assert.equal((await admin(`SELECT 1`)).rowCount, 1);
+  const c = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await c.connect();
+  try {
+    assert.equal((await c.query(`SELECT title FROM public.todos`)).rows[0].title, 'Seeded todo');
+    assert.equal((await c.query(`SELECT to_regclass('public.todos') IS NOT NULL AS ok`)).rows[0].ok, true);
+  } finally {
+    await c.end();
+  }
+  const hi = await run('functions', 'invoke', 'hello', '--data', '{"name":"Ada"}');
+  assert.equal(hi.code, 0, hi.text);
+  assert.match(hi.text, /Hello, Ada!/);
+
+  // Edit the function: it is redeployed automatically.
+  await writeFile('stopalava/functions/hello/index.ts', `Deno.serve(() => Response.json({ message: 'edited' }));\n`);
+  await until('the edited function', async () => /edited/.test((await run('functions', 'invoke', 'hello')).text));
+  const list = await run('functions', 'list');
+  assert.match(list.text, /hello\s+v2\s+deployed/);
+});
+
+test('migrations: new, list, dry run (rolled back), up, and protection of applied files', async () => {
+  assert.equal((await run('migration', 'new', 'Add priority to todos')).code, 0);
+  const file = 'stopalava/migrations/0002_add_priority_to_todos.sql';
+  assert.ok(existsSync(file));
+  await appendFile(file, `ALTER TABLE public.todos ADD COLUMN priority int NOT NULL DEFAULT 0;\n`);
+  assert.match((await run('migration', 'list')).text, /0002_add_priority_to_todos\.sql\s+pending/);
+
+  const dry = await run('migration', 'up', '--dry-run');
+  assert.equal(dry.code, 0, dry.text);
+  assert.match(dry.text, /apply cleanly.*\n\s+0002_add_priority_to_todos\.sql/);
+  const col = `SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'todos' AND column_name = 'priority'`;
+  const c = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await c.connect();
+  try {
+    assert.equal((await c.query(col)).rows[0].n, 0, 'a dry run changes nothing');
+    const up = await run('migration', 'up');
+    assert.match(up.text, /applied 0002_add_priority_to_todos\.sql/);
+    assert.equal((await c.query(col)).rows[0].n, 1);
+    assert.match((await run('migration', 'list')).text, /Up to date/);
+
+    // A broken migration is reported with its line, and changes nothing.
+    await writeFile(
+      'stopalava/migrations/0003_broken.sql',
+      `CREATE TABLE public.ok_table (id int);\nSELEC nonsense;\n`,
+    );
+    const bad = await run('migration', 'validate');
+    assert.equal(bad.code, 1);
+    assert.match(bad.text, /0003_broken\.sql failed at line 2/);
+    assert.equal((await c.query(`SELECT to_regclass('public.ok_table') IS NULL AS gone`)).rows[0].gone, true);
+    await rm('stopalava/migrations/0003_broken.sql');
+
+    // Editing an applied migration is refused.
+    await appendFile(file, `-- edited later\n`);
+    const changed = await run('migration', 'list');
+    assert.equal(changed.code, 1);
+    assert.match(changed.text, /modified after it was applied/);
+    assert.match((await run('migration', 'up')).text, /409/);
+    await writeFile(file, (await readFile(file, 'utf8')).replace('-- edited later\n', ''));
+  } finally {
+    await c.end();
+  }
+});
+
+test('migration diff finds changes made outside migrations', async () => {
+  assert.match((await run('migration', 'diff')).text, /No drift/);
+  const c = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await c.connect();
+  await c.query(`ALTER TABLE public.todos ADD COLUMN notes text; CREATE INDEX todos_title_idx ON public.todos (title)`);
+  await c.end();
+  const d = await run('migration', 'diff');
+  assert.equal(d.code, 1);
+  assert.match(d.text, /\+ column public\.todos\.notes text/);
+  assert.match(d.text, /\+ index CREATE INDEX todos_title_idx/);
+  assert.doesNotMatch(d.text, /In your migrations but not/, 'everything in the migrations is applied');
+});
+
+test('secrets: set, list, unset', async () => {
+  assert.equal((await run('secrets', 'set', 'STRIPE_KEY=sk_test_1', 'OTHER=x')).code, 0);
+  const l = await run('secrets', 'list');
+  assert.match(l.text, /STRIPE_KEY/);
+  assert.doesNotMatch(l.text, /sk_test_1/, 'values are never shown');
+  assert.equal((await run('secrets', 'unset', 'OTHER')).code, 0);
+  assert.doesNotMatch((await run('secrets', 'list')).text, /OTHER/);
+});
+
+test('link to a project with a scoped token; --remote commands; insufficient permissions explained', async () => {
+  // A token as an admin would create in Studio → Access.
+  const keys = await run('keys');
+  const service = /STOPALAVA_SERVICE_ROLE_KEY=(\S+)/.exec(keys.text)![1];
+  const url = `http://127.0.0.1:${port}`;
+  const mk = async (scopes: string[]) =>
+    (
+      (await (
+        await fetch(`${url}/admin/v1/tokens`, {
+          method: 'POST',
+          headers: { apikey: service, 'content-type': 'application/json' },
+          body: JSON.stringify({ name: `ci-${scopes.length}`, scopes }),
+        })
+      ).json()) as { token: string }
+    ).token;
+  const readOnly = await mk(['project:read']);
+  const r = await run('link', '--url', url, '--token', readOnly);
+  assert.equal(r.code, 0, r.text);
+  assert.match(r.text, /Linked to/);
+  assert.ok(!(await readFile('stopalava/.link.json', 'utf8')).includes('stp_pat_'), 'no token in the repository');
+  const creds = await readFile(path.join(dir, '.config', 'credentials.json'), 'utf8');
+  assert.ok(creds.includes(readOnly));
+
+  assert.match((await run('whoami', '--remote')).text, /token:ci-1/);
+  assert.match((await run('migration', 'list', '--remote')).text, /Up to date/);
+  const denied = await run('migration', 'up', '--remote');
+  assert.equal(denied.code, 1);
+  assert.match(denied.text, /sql:write/);
+  assert.match(denied.text, /Studio → Access/);
+
+  const deployer = await mk(['functions:read', 'functions:write', 'project:read']);
+  process.env.STOPALAVA_TOKEN = deployer; // CI style: the env var wins over the stored token
+  const dep = await run('functions', 'deploy', 'hello', '--remote');
+  assert.equal(dep.code, 0, dep.text);
+  assert.match(dep.text, /deployed hello v3 → remote/);
+  delete process.env.STOPALAVA_TOKEN;
+  assert.equal((await run('unlink')).code, 0);
+  assert.equal((await run('whoami', '--remote')).code, 1);
+});
+
+test('types', async () => {
+  const t = await run('types');
+  assert.equal(t.code, 0);
+  assert.match(t.text, /todos/);
+});
+
+test('db reset refuses while the stack runs; then recreates, migrates and seeds', async () => {
+  const busy = await run('db', 'reset');
+  assert.equal(busy.code, 1);
+  assert.match(busy.text, /running/);
+  await stopStack!();
+  stopStack = undefined;
+  const r = await run('db', 'reset');
+  assert.equal(r.code, 0, r.text);
+  assert.match(r.text, /applied 2 migrations/);
+  assert.match(r.text, /Seeded/);
+  const c = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await c.connect();
+  try {
+    assert.equal((await c.query(`SELECT count(*)::int AS n FROM public.todos`)).rows[0].n, 1, 'seeded again');
+    assert.equal(
+      (
+        await c.query(
+          `SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'todos' AND column_name = 'notes'`,
+        )
+      ).rows[0].n,
+      0,
+      'changes made outside migrations are gone',
+    );
+  } finally {
+    await c.end();
+  }
+});

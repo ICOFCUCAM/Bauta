@@ -132,25 +132,26 @@ Typed and dependency-free, with automatic token refresh and realtime reconnectio
 
 ## Documentation
 
-| Guide                                              |                                                                                                           |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| [API reference](docs/api.md)                       | Every endpoint, parameter, header and error code (also as OpenAPI at `/openapi.json`)                     |
-| [Client library](packages/client/README.md)        | `@stopalava/client` for browsers, Node, Deno and Bun                                                      |
-| [Python client](clients/python/README.md)          | `stopalava` for Python 3.10+, with realtime                                                               |
-| [Dart/Flutter client](clients/dart/README.md)      | `stopalava` for Flutter (iOS, Android, web, desktop) and Dart servers                                     |
-| [Kotlin/Android client](clients/kotlin/README.md)  | `stopalava-kotlin` for Android and the JVM, with coroutines                                               |
-| [Swift client](clients/swift/README.md)            | Swift package for iOS, macOS, tvOS, watchOS and Linux                                                     |
-| [Configuration](docs/configuration.md)             | All environment variables                                                                                 |
-| [Deployment](docs/deployment.md)                   | Production checklist, database role, probes, metrics, scaling                                             |
-| [Backups](docs/backups.md)                         | Scheduled, encrypted, test-restored backups; restore; point-in-time recovery with drills                  |
-| [Team & access](docs/access.md)                    | Team members with 2FA and roles; scoped, expiring access tokens; permissions                              |
-| [Security model](docs/security.md)                 | Threats covered, Sentinel layers, tuning, known limitations                                               |
-| [Features](docs/features.md)                       | Everything Stopalava does today, with limits and defaults                                                 |
-| [Roadmap register](docs/roadmap/REGISTER.md)       | Every planned feature and its verified status, from the [external review](docs/roadmap/chatgpt-review.md) |
-| [Studio](docs/studio.md)                           | The admin dashboard                                                                                       |
-| [Edge Functions](docs/functions.md)                | Server-side functions and their sandbox                                                                   |
-| [Supabase comparison](docs/supabase-comparison.md) | What matches Supabase, what goes further, and what's missing                                              |
-| [Architecture](docs/architecture.md)               | How a request flows through the system                                                                    |
+| Guide                                              |                                                                                                            |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| [API reference](docs/api.md)                       | Every endpoint, parameter, header and error code (also as OpenAPI at `/openapi.json`)                      |
+| [Client library](packages/client/README.md)        | `@stopalava/client` for browsers, Node, Deno and Bun                                                       |
+| [Python client](clients/python/README.md)          | `stopalava` for Python 3.10+, with realtime                                                                |
+| [Dart/Flutter client](clients/dart/README.md)      | `stopalava` for Flutter (iOS, Android, web, desktop) and Dart servers                                      |
+| [Kotlin/Android client](clients/kotlin/README.md)  | `stopalava-kotlin` for Android and the JVM, with coroutines                                                |
+| [Swift client](clients/swift/README.md)            | Swift package for iOS, macOS, tvOS, watchOS and Linux                                                      |
+| [Configuration](docs/configuration.md)             | All environment variables                                                                                  |
+| [CLI](docs/cli.md)                                 | `stopalava init/start`, migrations with dry runs and drift checks, functions, secrets, linking to a server |
+| [Deployment](docs/deployment.md)                   | Production checklist, database role, probes, metrics, scaling                                              |
+| [Backups](docs/backups.md)                         | Scheduled, encrypted, test-restored backups; restore; point-in-time recovery with drills                   |
+| [Team & access](docs/access.md)                    | Team members with 2FA and roles; scoped, expiring access tokens; permissions                               |
+| [Security model](docs/security.md)                 | Threats covered, Sentinel layers, tuning, known limitations                                                |
+| [Features](docs/features.md)                       | Everything Stopalava does today, with limits and defaults                                                  |
+| [Roadmap register](docs/roadmap/REGISTER.md)       | Every planned feature and its verified status, from the [external review](docs/roadmap/chatgpt-review.md)  |
+| [Studio](docs/studio.md)                           | The admin dashboard                                                                                        |
+| [Edge Functions](docs/functions.md)                | Server-side functions and their sandbox                                                                    |
+| [Supabase comparison](docs/supabase-comparison.md) | What matches Supabase, what goes further, and what's missing                                               |
+| [Architecture](docs/architecture.md)               | How a request flows through the system                                                                     |
 
 ## Development
 

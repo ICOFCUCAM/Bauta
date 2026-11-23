@@ -36,6 +36,8 @@ jobs:
     env:
       PG_BIN_DIR: /usr/lib/postgresql/17/bin
       TEST_REDIS_URL: redis://127.0.0.1:6379
+      # The CLI's Docker-managed database (stopalava start) is tested once.
+      TEST_CLI_DOCKER: ${{ matrix.postgres == '17' && '1' || '' }}
     strategy:
       fail-fast: false
       matrix:

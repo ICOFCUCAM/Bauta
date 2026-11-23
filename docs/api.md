@@ -324,6 +324,13 @@ Events are queued inside the transaction that changed the row, so nothing is sen
 
 See [functions.md](functions.md) for the programming model and sandbox.
 
+## Migrations (`/admin/v1/migrations`)
+
+| Method & path               | Description                                                                                                                                                                                    |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /admin/v1/migrations`  | Applied migrations (core and app), with checksums (`project:read`)                                                                                                                             |
+| `POST /admin/v1/migrations` | `{migrations: [{name, sql}], dry_run?}`: apply pending app migrations, or check them in a rolled-back transaction (`sql:write`). An edited applied migration gives `409`, a failing one `422`. |
+
 ## Access (`/admin/v1/me`, `/admin/v1/tokens`)
 
 Every admin endpoint also accepts an access token (`stp_pat_…`) with the permission the route needs. See [access.md](access.md).
