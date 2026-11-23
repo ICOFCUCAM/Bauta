@@ -51,7 +51,7 @@ publishing {
                 name.set("Stopalava Kotlin client")
                 description.set("Kotlin/Android client for Stopalava: database, auth, storage, realtime and Edge Functions")
                 url.set("https://github.com/ICOFCUCAM/stopalava")
-                licenses { license { name.set("MIT") } }
+                licenses { license { name.set("Apache-2.0"); url.set("https://www.apache.org/licenses/LICENSE-2.0") } }
             }
         }
     }
