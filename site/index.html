@@ -135,93 +135,8 @@
           </div>
 
           <!-- The architecture: applications reach PostgreSQL through Sentinel; the services run on it. -->
-          <figure class="hx-arch hw-unit" aria-labelledby="hx-arch-cap">
+          <figure class="hx-arch" aria-labelledby="hx-arch-cap">
             <div class="hx-stage">
-              <svg class="hw-chassis" viewBox="0 0 700 690" aria-hidden="true" focusable="false">
-                <!-- Projection: depth (-26, -18) per unit, light from the upper left. Front face 0,108 to 712,716; bay inset 16 (34 at the bottom). -->
-                <defs>
-                  <linearGradient id="hw-front" x1="0" y1="0" x2="0" y2="1">
-                    <stop class="hw-s-front-hi" offset="0" />
-                    <stop class="hw-s-front" offset="0.5" />
-                    <stop class="hw-s-front-lo" offset="1" />
-                  </linearGradient>
-                  <linearGradient id="hw-top" x1="0" y1="1" x2="1" y2="0">
-                    <stop class="hw-s-top-hi" offset="0" />
-                    <stop class="hw-s-top" offset="1" />
-                  </linearGradient>
-                  <linearGradient id="hw-side" x1="1" y1="0" x2="0" y2="1">
-                    <stop class="hw-s-side-hi" offset="0" />
-                    <stop class="hw-s-side-lo" offset="1" />
-                  </linearGradient>
-                  <filter id="hw-brushed" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
-                    <feTurbulence type="fractalNoise" baseFrequency="0.008 0.9" numOctaves="2" seed="7" result="n" />
-                    <feColorMatrix
-                      in="n"
-                      type="matrix"
-                      values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.06 0"
-                      result="grain"
-                    />
-                    <feComposite in="grain" in2="SourceGraphic" operator="in" result="g" />
-                    <feMerge>
-                      <feMergeNode in="SourceGraphic" />
-                      <feMergeNode in="g" />
-                    </feMerge>
-                  </filter>
-                  <filter id="hw-blur-lg" x="-20%" y="-200%" width="140%" height="500%">
-                    <feGaussianBlur stdDeviation="12" />
-                  </filter>
-                  <filter id="hw-blur-sm" x="-10%" y="-200%" width="120%" height="500%">
-                    <feGaussianBlur stdDeviation="3" />
-                  </filter>
-                  <linearGradient id="hw-ao-top" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0" stop-color="#0b2a1a" stop-opacity="0.28" />
-                    <stop offset="1" stop-color="#0b2a1a" stop-opacity="0" />
-                  </linearGradient>
-                  <linearGradient id="hw-ao-left" x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0" stop-color="#0b2a1a" stop-opacity="0.18" />
-                    <stop offset="1" stop-color="#0b2a1a" stop-opacity="0" />
-                  </linearGradient>
-                </defs>
-                <rect
-                  class="hw-shadow-wide"
-                  x="-26"
-                  y="710"
-                  width="738"
-                  height="26"
-                  rx="13"
-                  filter="url(#hw-blur-lg)"
-                />
-                <rect class="hw-shadow-tight" x="10" y="713" width="692" height="8" rx="4" filter="url(#hw-blur-sm)" />
-                <path
-                  class="hw-face hw-face-side"
-                  d="M0 108L-26 90V688Q-26 698 -15.6 705.2L0 716Z"
-                  filter="url(#hw-brushed)"
-                />
-                <path
-                  class="hw-face hw-face-top"
-                  d="M0 108L-26 90H676Q686 90 696.4 97.2L707.2 108Z"
-                  filter="url(#hw-brushed)"
-                />
-                <path
-                  class="hw-face hw-face-front"
-                  d="M16 108H696Q712 108 712 124V700Q712 716 696 716H16Q0 716 0 700V124Q0 108 16 108Z"
-                  filter="url(#hw-brushed)"
-                />
-                <path
-                  class="hw-bay"
-                  d="M24 124H688Q696 124 696 132V674Q696 682 688 682H24Q16 682 16 674V132Q16 124 24 124Z"
-                />
-                <rect x="16" y="124" width="680" height="16" rx="8" fill="url(#hw-ao-top)" />
-                <rect x="16" y="124" width="14" height="558" rx="8" fill="url(#hw-ao-left)" />
-                <g class="hw-edges">
-                  <path class="hw-edge-lit" d="M0.8 700V124Q0.8 108.8 16 108.8H696" />
-                  <path class="hw-edge-shade" d="M696 108.8Q711.2 108.8 711.2 124V700Q711.2 715.2 696 715.2H16" />
-                  <path class="hw-edge-ridge" d="M16 108H696" />
-                  <path class="hw-edge-ridge-side" d="M0 124V700" />
-                  <path class="hw-bay-shade" d="M16 674V132Q16 124 24 124H688" />
-                  <path class="hw-bay-lit" d="M688 124Q696 124 696 132V674Q696 682 688 682H24" />
-                </g>
-              </svg>
               <svg class="hx-wires" viewBox="0 0 700 690" aria-hidden="true">
                 <defs>
                   <pattern id="hx-dots" width="20" height="20" patternUnits="userSpaceOnUse">
@@ -231,7 +146,7 @@
                     <stop offset="0" stop-color="#fff" stop-opacity="1" />
                     <stop offset="1" stop-color="#fff" stop-opacity="0" />
                   </radialGradient>
-                  <mask id="hx-dots-mask"><rect x="16" y="124" width="680" height="558" fill="url(#hx-fade)" /></mask>
+                  <mask id="hx-dots-mask"><rect x="0" y="108" width="700" height="582" fill="url(#hx-fade)" /></mask>
                   <linearGradient id="hx-wire-h" gradientUnits="userSpaceOnUse" x1="372" y1="0" x2="482" y2="0">
                     <stop offset="0" stop-color="#1f9a5e" />
                     <stop offset="1" stop-color="#6cc892" />
@@ -243,7 +158,7 @@
                   </linearGradient>
                 </defs>
                 <rect class="hx-boundary" x="1" y="108" width="698" height="580" rx="28" />
-                <rect class="hx-grid-dots" x="16" y="124" width="680" height="558" rx="8" mask="url(#hx-dots-mask)" />
+                <rect class="hx-grid-dots" x="1" y="108" width="698" height="580" rx="28" mask="url(#hx-dots-mask)" />
                 <path id="w-app" class="hx-wire" d="M285 74V152" />
                 <path id="w-sen" class="hx-wire" d="M285 218V282" />
                 <path id="w-1" class="hx-wire" d="M372 345H392C428 345 420 186 470 186H482" />
@@ -373,8 +288,7 @@
               Web, mobile, server and internal applications send requests through Sentinel, which inspects each one.
               They reach one PostgreSQL database, on which the platform services run: Auth for users and access, Storage
               for files, Realtime for events and presence, Edge Functions for server-side logic, and Webhooks for
-              database events. Everything is self-hosted with Docker, on your infrastructure, with your data. The
-              picture shows this as one appliance, the Stopalava Unit; the drawing itself is decorative.
+              database events. Everything is self-hosted with Docker, on your infrastructure, with your data.
             </figcaption>
           </figure>
         </div>

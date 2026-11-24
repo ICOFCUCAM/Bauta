@@ -97,22 +97,26 @@ test('homepage: tabs, menu and copy button are wired to elements that exist', ()
   }
 });
 
-test('homepage hero: the Unit stays within its performance budget', () => {
-  const start = html.indexOf('<figure class="hx-arch hw-unit"');
+test('homepage hero: the architecture stays within its performance budget', () => {
+  const start = html.indexOf('<figure class="hx-arch"');
   const end = html.indexOf('</figure>', start);
-  assert.ok(start > 0 && end > start, 'the hero Unit is on the page');
+  assert.ok(start > 0 && end > start, 'the hero architecture is on the page');
   const unit = html.slice(start, end);
   // Drawn with inline SVG and CSS only: no raster images, no external references, small enough to inline.
-  assert.doesNotMatch(unit, /<img\b|<image\b|url\(https?:|href="https?:/, 'no images or remote assets in the Unit');
+  assert.doesNotMatch(
+    unit,
+    /<img\b|<image\b|url\(https?:|href="https?:/,
+    'no images or remote assets in the hero architecture',
+  );
   const bytes = Buffer.byteLength(unit, 'utf8');
-  assert.ok(bytes < 40_000, `the Unit markup is ${bytes} bytes; the budget is 40000`);
+  assert.ok(bytes < 40_000, `the hero architecture markup is ${bytes} bytes; the budget is 40000`);
   // Filters are the expensive part of SVG rendering; keep them few.
   const filters = (unit.match(/<filter\b/g) ?? []).length;
   assert.ok(filters <= 4, `${filters} SVG filters; the budget is 4`);
 });
 
-test('homepage hero: the Unit is described in words and its drawing is decorative', () => {
-  const start = html.indexOf('<figure class="hx-arch hw-unit"');
+test('homepage hero: the architecture is described in words and its drawing is decorative', () => {
+  const start = html.indexOf('<figure class="hx-arch"');
   const unit = html.slice(start, html.indexOf('</figure>', start) + '</figure>'.length);
   assert.match(unit, /aria-labelledby="hx-arch-cap"/);
   const caption = /<figcaption id="hx-arch-cap"[^>]*>([\s\S]*?)<\/figcaption>/.exec(unit)?.[1] ?? '';
