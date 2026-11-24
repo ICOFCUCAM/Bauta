@@ -21,6 +21,7 @@ import { logsPage } from './pages/logs.js';
 import { apiPage } from './pages/api.js';
 import { functionsPage, functionPage } from './pages/functions.js';
 import { backupsPage } from './pages/backups.js';
+import { licencePage } from './pages/licence.js';
 import { accessPage } from './pages/access.js';
 import { accountPage } from './pages/account.js';
 import { acceptScreen, mfaSetupScreen, signInScreen } from './pages/signin.js';
@@ -55,6 +56,7 @@ const ROUTES = [
   { pattern: /^connect$/, nav: 'connect', render: connectPage },
   { pattern: /^assistant$/, nav: 'assistant', render: assistantPage },
   { pattern: /^access$/, nav: 'access', render: accessPage },
+  { pattern: /^licence$/, nav: 'licence', render: licencePage },
   { pattern: /^account$/, nav: 'account', render: accountPage },
 ];
 
@@ -107,6 +109,7 @@ export const NAV_GROUPS = [
     items: [
       ['api', 'API & keys', 'key', 'project:read'],
       ['access', 'Access', 'lock', 'access:manage'],
+      ['licence', 'Licence', 'shield', 'project:read'],
     ],
   },
 ];

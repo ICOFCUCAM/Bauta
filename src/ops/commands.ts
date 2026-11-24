@@ -11,6 +11,7 @@ import { diagnoseEnv, type Check } from './diagnostics.js';
  *   node dist/index.js invite-owner <email>  print a one-time invitation for the first owner
  *   node dist/index.js restore-backup <id>   replace the database with a backup, exactly (last-resort rollback)
  *   node dist/index.js copy-storage <fs|s3> <fs|s3>  copy every stored file between backends (design 05)
+ *   node dist/index.js licence <status|installation-id|activate <file|->|deactivate>  the Stopalava licence, offline
  */
 export async function runServerCommand(
   command: string,
@@ -86,6 +87,48 @@ export async function runServerCommand(
       out(`Restored ${id} in ${Math.round(r.duration_ms / 1000)} s. The replaced database is kept as ${r.previous}.`);
       return 0;
     }
+    if (command === 'licence' || command === 'license') {
+      const [sub, file] = args;
+      await db.migrate(cfg.migrationsDir);
+      const { LicenceService } = await import('../licensing/service.js');
+      const licences = new LicenceService(db, silentLog);
+      const print = (r: Awaited<ReturnType<typeof licences.report>>) => {
+        out(`Installation id: ${r.installation_id}`);
+        out(`Status:          ${r.state}${r.licence ? '' : ' (no licence activated)'}`);
+        if (r.licence) {
+          out(`Licence:         ${r.licence.id} (${r.licence.plan}, ${r.licence.edition}) for ${r.licence.licensee}`);
+          out(
+            `Valid:           ${r.licence.starts_at.slice(0, 10)} to ${r.licence.expires_at.slice(0, 10)}, grace ${r.licence.grace_days} days`,
+          );
+          out(`Updates:         ${r.updates_authorised ? 'authorised' : 'not authorised'}`);
+        }
+        for (const w of r.warnings) out(`Note: ${w}`);
+      };
+      if (!sub || sub === 'status') {
+        print(await licences.report());
+        return 0;
+      }
+      if (sub === 'installation-id') {
+        out(await licences.installationId());
+        return 0;
+      }
+      if (sub === 'activate') {
+        if (!file) {
+          err('Usage: licence activate <licence file>   (or - to read it from standard input)');
+          return 2;
+        }
+        const { readFile } = await import('node:fs/promises');
+        const text = file === '-' ? await readStdin() : await readFile(file, 'utf8');
+        print(await licences.activate(text, 'server-command'));
+        return 0;
+      }
+      if (sub === 'deactivate') {
+        print(await licences.deactivate('server-command'));
+        return 0;
+      }
+      err('Usage: licence <status|installation-id|activate <file|->|deactivate>');
+      return 2;
+    }
     if (command === 'copy-storage') {
       const [fromKind, toKind] = args;
       const kinds = ['fs', 's3'];
@@ -123,7 +166,7 @@ export async function runServerCommand(
       return 0;
     }
     err(
-      `Unknown command: ${command}. Commands: migrate, check, invite-owner <email>, restore-backup <id>, copy-storage <from> <to>, version.`,
+      `Unknown command: ${command}. Commands: migrate, check, invite-owner <email>, restore-backup <id>, copy-storage <from> <to>, licence, version.`,
     );
     return 2;
   } catch (e) {
@@ -132,6 +175,12 @@ export async function runServerCommand(
   } finally {
     await db.close();
   }
+}
+
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const c of process.stdin) chunks.push(c as Buffer);
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 const silentLog = {

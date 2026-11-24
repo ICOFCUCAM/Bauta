@@ -35,6 +35,7 @@ export const PERMISSIONS = [
   'alerts:write',
   'realtime:broadcast',
   'access:manage',
+  'licence:manage',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -65,6 +66,7 @@ export const PERMISSION_INFO: Record<Permission, string> = {
   'alerts:write': 'Manage alert rules, alert channels and log drains',
   'realtime:broadcast': 'Send server-side broadcasts',
   'access:manage': 'Create and revoke access tokens; manage members',
+  'licence:manage': 'Activate, renew and remove the Stopalava licence',
 };
 
 const all = [...PERMISSIONS];
@@ -183,6 +185,9 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/database/policies/test') return 'sql:write';
   // Branches: reading them is project:read; creating, merging and deleting change databases.
   if (route.startsWith('/admin/v1/branches')) return read ? 'project:read' : 'sql:write';
+  // Licensing: anyone who can see the project sees its licence status; changing it is separate.
+  if (route === '/admin/v1/licence' || route === '/admin/v1/licence/events')
+    return read ? 'project:read' : 'licence:manage';
   // The vault holds secrets (names are listed, values never returned); queues hold app data.
   if (route.startsWith('/admin/v1/vault')) return 'functions:secrets';
   // Auth security (design 11): signing keys and hook configuration are security settings; email

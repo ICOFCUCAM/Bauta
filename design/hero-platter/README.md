@@ -11,6 +11,7 @@ composition, which the site's three-level visual system (`854355e`) is built fro
 ![The archived platter hero](hero.webp)
 
 - `hero.webp`: how it looked at 1440 px, captured from commit `7ec0082`.
+- `drawing@2x.png`: the drawing alone at twice the resolution (1276×1258), for slides and documents.
 - `hero.html`: the hero section of `site/index.html` at that commit.
 - `site.css`: the whole stylesheet it was drawn with (the hero rules are spread through it).
 

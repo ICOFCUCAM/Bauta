@@ -1,0 +1,226 @@
+// @ts-check
+import { api } from '../api.js';
+import { confirmDialog, empty, formDialog, h, icon, pageHeader, toast, when } from '../dom.js';
+import { canSee, refresh, reportError } from '../main.js';
+
+/**
+ * Licence (BEFORE-STRIPE L1, L2, L7): this installation's identity, the licence activated on it,
+ * its status and history. Activation is offline: the licence file is verified on this server, and
+ * nothing about the installation or its data is sent anywhere. An expired or missing licence never
+ * stops the backend.
+ */
+
+const STATE = {
+  unlicensed: ['No licence', 'warn'],
+  not_yet_valid: ['Not yet valid', 'warn'],
+  active: ['Active', 'good'],
+  expiring: ['Expiring soon', 'warn'],
+  grace: ['In grace period', 'warn'],
+  expired: ['Expired', 'bad'],
+};
+
+const ACTION = {
+  activated: 'Licence activated',
+  renewed: 'Licence renewed',
+  deactivated: 'Licence removed',
+  expiring: 'Expiring within 30 days',
+  grace: 'Expired; grace period started',
+  expired: 'Grace period ended',
+};
+
+/** @param {string} text */
+function copy(text) {
+  navigator.clipboard?.writeText(text).then(
+    () => toast('Installation id copied'),
+    () => toast('Copy failed: select the id and copy it', 'error'),
+  );
+}
+
+/** @param {number|null} n */
+const limit = (n) => (n === null ? 'Unlimited' : String(n));
+/** @param {string} iso */
+const day = (iso) => new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+
+export async function licencePage() {
+  const [r, events] = await Promise.all([api.get('/admin/v1/licence'), api.get('/admin/v1/licence/events')]);
+  const manage = canSee('licence:manage');
+  const [label, tone] = STATE[/** @type {keyof typeof STATE} */ (r.state)] ?? [r.state, 'warn'];
+  const l = r.licence;
+
+  const activate = async () => {
+    const v = await formDialog(
+      l ? 'Renew or replace the licence' : 'Activate a licence',
+      [
+        {
+          name: 'licence',
+          label: 'Licence',
+          type: 'textarea',
+          required: true,
+          placeholder: '-----BEGIN STOPALAVA LICENCE-----\n…\n-----END STOPALAVA LICENCE-----',
+          hint: 'Paste the whole block from your licence file, including both marker lines. It is checked on this server; nothing is sent anywhere.',
+        },
+      ],
+      'Activate',
+    );
+    if (!v) return;
+    try {
+      const out = await api.put('/admin/v1/licence', { licence: v.licence });
+      toast(`Licence ${out.licence.id} activated (${out.licence.plan})`);
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+
+  const remove = async () => {
+    if (
+      !(await confirmDialog(
+        'Remove the licence from this installation? Your backend keeps running. Do this before moving the licence to new infrastructure.',
+        'Remove licence',
+      ))
+    )
+      return;
+    try {
+      await api.del('/admin/v1/licence');
+      toast('Licence removed');
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+
+  return h(
+    'div',
+    null,
+    pageHeader(
+      'Licence',
+      manage
+        ? [
+            h(
+              'button',
+              { class: 'primary', onclick: activate },
+              icon('upload'),
+              l ? ' Renew or replace' : ' Activate licence',
+            ),
+            l ? h('button', { class: 'ghost', onclick: remove }, 'Remove') : null,
+          ]
+        : [],
+      'Your Stopalava licence for this installation. Checked on this server: it works offline and never shares your data.',
+    ),
+    h(
+      'div',
+      { class: 'card' },
+      h(
+        'div',
+        { class: 'row-between' },
+        h('h2', null, 'Status'),
+        h('span', { class: ['badge', tone], role: 'status' }, label),
+      ),
+      ...r.warnings.map((/** @type {string} */ w) => h('p', { class: 'muted' }, w)),
+      h(
+        'dl',
+        { class: 'kv' },
+        h('dt', null, 'Installation id'),
+        h(
+          'dd',
+          null,
+          h('code', null, r.installation_id),
+          ' ',
+          h(
+            'button',
+            { class: 'ghost small', onclick: () => copy(r.installation_id), 'aria-label': 'Copy installation id' },
+            icon('copy'),
+          ),
+        ),
+        h('dt', null, 'Updates and security patches'),
+        h('dd', null, r.updates_authorised ? 'Authorised' : 'Not authorised'),
+        ...(l
+          ? [
+              ['Licensee', l.licensee],
+              ['Plan', `${l.plan[0].toUpperCase()}${l.plan.slice(1)} (${l.edition})`],
+              ['Licence id', h('code', null, l.id)],
+              ['Valid', `${day(l.starts_at)} to ${day(l.expires_at)}`],
+              ['Grace period', `${l.grace_days} days, until ${day(r.grace_ends_at)}`],
+              ['Updates covered until', day(l.updates_until)],
+              ['Activated', `${when(l.activated_at)} by ${l.activated_by}`],
+            ].flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)])
+          : []),
+      ),
+      l
+        ? null
+        : h(
+            'p',
+            { class: 'muted' },
+            'Development and evaluation need no licence. For production, send this installation id with your order: you receive a licence file to activate here, or with ',
+            h('code', null, 'node dist/index.js licence activate <file>'),
+            ' on the server.',
+          ),
+    ),
+    l
+      ? h(
+          'div',
+          { class: 'card' },
+          h('h2', null, 'Entitlements'),
+          h(
+            'dl',
+            { class: 'kv' },
+            ...[
+              ['Production installations', String(l.entitlements.production_installations)],
+              ['Projects', limit(l.entitlements.projects)],
+              ['Studio team members', limit(l.entitlements.studio_members)],
+              ['Features', l.entitlements.features.length ? l.entitlements.features.join(', ') : 'Standard'],
+              [
+                'Installations on this licence',
+                h(
+                  'span',
+                  null,
+                  ...l.installations.map((/** @type {string} */ i) => h('div', null, h('code', null, i))),
+                ),
+              ],
+            ].flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)]),
+          ),
+        )
+      : null,
+    h(
+      'div',
+      { class: 'card' },
+      h('h2', null, 'History'),
+      events.length === 0
+        ? empty('No licence activity yet.')
+        : h(
+            'div',
+            { class: 'grid-wrap' },
+            h(
+              'table',
+              { class: 'grid' },
+              h(
+                'thead',
+                null,
+                h(
+                  'tr',
+                  null,
+                  h('th', null, 'When'),
+                  h('th', null, 'What'),
+                  h('th', null, 'Licence'),
+                  h('th', null, 'By'),
+                ),
+              ),
+              h(
+                'tbody',
+                null,
+                events.map((/** @type {any} */ e) =>
+                  h(
+                    'tr',
+                    null,
+                    h('td', null, when(e.at)),
+                    h('td', null, ACTION[/** @type {keyof typeof ACTION} */ (e.action)] ?? e.action),
+                    h('td', null, e.licence_id ? h('code', null, e.licence_id) : '—'),
+                    h('td', null, e.actor),
+                  ),
+                ),
+              ),
+            ),
+          ),
+    ),
+  );
+}

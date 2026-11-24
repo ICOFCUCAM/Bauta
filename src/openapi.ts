@@ -880,6 +880,34 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(403, 404) },
         }),
       },
+      '/admin/v1/licence': {
+        get: op('Licence', 'Installation id, licence status and the active licence (project:read)', SERVICE, {
+          responses: { 200: ok('Result'), ...errors(403) },
+        }),
+        put: op(
+          'Licence',
+          'Activate or renew a licence: { licence } (licence:manage). Verified offline on this server',
+          SERVICE,
+          {
+            requestBody: json({ type: 'object', required: ['licence'], properties: { licence: { type: 'string' } } }),
+            responses: { 200: ok('Result'), ...errors(400, 403) },
+          },
+        ),
+        delete: op('Licence', 'Remove the active licence (licence:manage)', SERVICE, {
+          responses: { 200: ok('Result'), ...errors(403, 404) },
+        }),
+      },
+      '/admin/v1/licence/events': {
+        get: op(
+          'Licence',
+          'Licence history: activations, renewals, removals, grace and expiry (project:read)',
+          SERVICE,
+          {
+            parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer' } }],
+            responses: { 200: ok('Result'), ...errors(403) },
+          },
+        ),
+      },
       '/admin/v1/connect': {
         get: op('Project', 'How to connect: API URL, public key, database connection strings (no password)', SERVICE, {
           responses: { 200: ok('Result'), ...errors(403) },

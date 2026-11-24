@@ -52,6 +52,7 @@ function DOC_PAGES(): Record<string, string> {
     '/docs/backups',
     '/docs/observability',
     '/docs/access',
+    '/docs/licence',
     '/docs/security',
     '/docs/security-policy',
     '/docs/changelog',

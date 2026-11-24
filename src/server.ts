@@ -84,6 +84,8 @@ import {
   type CounterBackend,
 } from './sentinel/counters.js';
 import { memberRoutes } from './admin/member-routes.js';
+import { LicenceService } from './licensing/service.js';
+import { licenceRoutes } from './licensing/routes.js';
 import { openApiSpec } from './openapi.js';
 import { VERSION } from './version.js';
 
@@ -114,6 +116,7 @@ export interface Server {
   drains: DrainShipper;
   advisor: Advisor;
   branches: Branches;
+  licences: LicenceService;
   close(): Promise<void>;
 }
 
@@ -621,6 +624,8 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   });
   databaseRoutes(app, ctx, advisor);
   connectRoutes(app, ctx);
+  const licences = new LicenceService(db, app.log);
+  licenceRoutes(app, ctx, licences);
   snippetRoutes(app, ctx);
   aiRoutes(app, ctx, new Assistant(db, cfg.ai));
   mcpRoutes(app, ctx);
@@ -719,6 +724,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   auditor.start();
   retention.start();
   backups.start();
+  licences.start();
   pitr.start();
   lifecycle.start();
   replication?.start();
@@ -749,6 +755,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     drains,
     advisor,
     branches,
+    licences,
     async close() {
       clearInterval(housekeeping);
       revokedSessions.stop();
@@ -764,6 +771,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       await storageLog.stop();
       auditor.stop();
       backups.stop();
+      licences.stop();
       await pitr.stop();
       webhooks.stop();
       await scheduler.stop();

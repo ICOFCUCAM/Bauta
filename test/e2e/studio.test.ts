@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import { chromium, type Browser, type Page } from 'playwright';
 import type { Server } from '../../src/server.js';
 import { freshServer } from '../integration/helpers.js';
+import { generateSigningKey, signLicence } from '../../src/licensing/format.js';
+import { trustKeyForTests } from '../../src/licensing/keys.js';
 
 let s: Server;
 let base: string;
@@ -708,6 +710,40 @@ test('security center and firewall tester', async () => {
   await page.getByRole('button', { name: 'Test', exact: true }).click();
   await page.waitForSelector('.callout:has-text("would be blocked")');
   await shot('security');
+});
+
+test('licence: unlicensed with its installation id, activate a pasted licence, see entitlements and history', async () => {
+  const key = generateSigningKey();
+  trustKeyForTests('studio-e2e', key.publicKey);
+  await go('licence');
+  await page.waitForSelector('text=No licence');
+  const id = (await page.locator('dd code').first().textContent())!.trim();
+  assert.match(id, /^[0-9a-f-]{36}$/);
+  const now = Date.now();
+  const text = signLicence(
+    {
+      v: 1,
+      kid: 'studio-e2e',
+      id: 'lic_studioe2e1',
+      licensee: 'Acme Ltd',
+      plan: 'professional',
+      edition: 'self-hosted',
+      installations: [id],
+      entitlements: { production_installations: 1, projects: 5, studio_members: null, features: ['advanced_sentinel'] },
+      issued_at: new Date(now).toISOString(),
+      starts_at: new Date(now - 86_400_000).toISOString(),
+      expires_at: new Date(now + 365 * 86_400_000).toISOString(),
+      grace_days: 30,
+    },
+    key.privateKeyPem,
+  );
+  await page.getByRole('button', { name: 'Activate licence' }).click();
+  await fillDialog({ Licence: text }, 'Activate');
+  await page.waitForSelector('[role=status]:has-text("Active")');
+  await page.waitForSelector('text=Acme Ltd');
+  await page.waitForSelector('text=Professional (self-hosted)');
+  await page.waitForSelector('td:has-text("Licence activated")');
+  await shot('licence');
 });
 
 test('audit log shows Studio actions; sign-out clears the key and SQL history', async () => {

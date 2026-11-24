@@ -1375,6 +1375,7 @@ const DOC_GROUPS = [
       ['backups', 'Backups', 'docs/backups.md'],
       ['observability', 'Observability', 'docs/observability.md'],
       ['access', 'Team and access', 'docs/access.md'],
+      ['licence', 'Licence and activation', 'docs/licence.md'],
       ['security', 'Security model', 'docs/security.md'],
       ['security-policy', 'Reporting a vulnerability', 'SECURITY.md'],
     ],
