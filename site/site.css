@@ -5783,3 +5783,23 @@ h2 {
       0 0 calc(24 * var(--u)) rgb(90 230 160 / 0.3);
   }
 }
+/* Solid faces: the rounding stroke takes the face's own gradient, so no frame shows inside. */
+@container (min-width: 521px) {
+  .ft-face {
+    stroke: url(#ft-face-v);
+  }
+  .ft-top {
+    stroke: url(#ft-top);
+  }
+  .ft-plinth .ft-top {
+    stroke: url(#ft-plinth-top);
+  }
+}
+@container (min-width: 521px) {
+  .ft-shine {
+    stroke: rgb(220 255 235 / 0.35);
+    stroke-width: 2;
+    stroke-linecap: round;
+    filter: blur(1.2px);
+  }
+}
