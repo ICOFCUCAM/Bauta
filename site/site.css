@@ -4171,3 +4171,28 @@ h2 {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+/* Benefits stay one row on laptops: tighter spacing and smaller tiles between 1101 and 1400px. */
+@media (min-width: 1101px) and (max-width: 1400px) {
+  .hx-copy .hx-facts {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 0;
+  }
+  .hx-copy .hx-facts li {
+    gap: 8px;
+    padding: 0 clamp(8px, 0.9vw, 14px);
+    font-size: 0.8rem;
+    border-left: 1px solid var(--line);
+  }
+  .hx-copy .hx-facts li:first-child {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .hx-facts li > .hx-ico {
+    width: 16px;
+    height: 16px;
+    padding: 6px;
+    border-radius: 8px;
+  }
+}
