@@ -751,138 +751,318 @@ ${architecture}${caps}${code}${related}
 // --------------------------------------------------------------------------------- pricing
 
 /**
- * Plans and prices (US dollars, before tax). Every plan runs the complete platform: plans differ in
- * deployment rights, team size, support and licence terms, as in the licence draft's schedules
- * (docs/licensing/ on the licensing branch). Online checkout comes with Stripe
- * (docs/roadmap/AFTER-STRIPE.md); until then the paid plans' buttons say so instead of linking.
+ * The commercial catalogue from the owner's specification (docs/commercial/STRATEGY.md), in US
+ * dollars before tax. Annual billing is ten times the monthly price (two months free). Stopalava
+ * Buttons lead to the quick start or the self-hosting guide until Stripe checkout and a sales
+ * contact are wired (docs/roadmap/BEFORE-STRIPE.md lists everything to finish first).
  */
-const PLANS = [
+const CLOUD_PLANS = [
   {
-    id: 'developer',
-    name: 'Developer',
-    tagline: 'For individual developers and a first production app.',
-    price: '$49',
+    id: 'cloud-free',
+    name: 'Free',
+    tagline: 'For learning, testing, prototypes and evaluation.',
+    price: '$0',
     unit: 'a month',
-    note: 'or $490 a year, two months free',
-    cta: { label: 'Online checkout opens soon' },
+    note: 'Clearly defined allowances, not unlimited production',
+    cta: { label: 'Get started', href: '/docs/quick-start' },
     includes: [
-      'The complete platform: database, APIs, auth, storage, realtime, functions, webhooks, Sentinel and Studio',
-      '1 production installation',
-      'Unlimited development and test installations',
-      'Up to 3 Studio team members',
-      'Updates and security patches',
-      'Documentation and guides',
+      '1 project',
+      'Shared compute',
+      'PostgreSQL, Auth, Row Level Security, Storage, Realtime, Edge Functions and Webhooks',
+      'Basic Sentinel protection',
+      'Basic Studio',
+      'Developer documentation',
     ],
   },
   {
-    id: 'professional',
+    id: 'cloud-developer',
+    name: 'Developer',
+    tagline: 'For individual developers and small projects.',
+    price: '$19',
+    unit: 'a month',
+    note: 'or $190 a year, two months free',
+    cta: { label: 'Get started', href: '/docs/quick-start' },
+    includes: [
+      'Up to 3 projects',
+      'Larger resource allowances',
+      'Database backups',
+      'Sentinel security monitoring',
+      'API and SDK access',
+      'Functions and Webhooks',
+      'Project logs and analytics',
+      'Basic monitoring',
+      'Email support',
+    ],
+  },
+  {
+    id: 'cloud-pro',
+    name: 'Pro',
+    tagline: 'The entry point for production applications.',
+    price: '$49',
+    unit: 'a month',
+    note: 'or $490 a year, two months free',
+    featured: 'Recommended for production',
+    cta: { label: 'Get started', href: '/docs/quick-start' },
+    includes: [
+      'Up to 10 projects',
+      'Higher compute allocation',
+      'Automated backup options',
+      'Advanced Sentinel policies',
+      'Advanced observability',
+      'Higher API and Realtime quotas',
+      'Storage lifecycle management',
+      'Team collaboration',
+      'Priority support',
+    ],
+  },
+  {
+    id: 'cloud-scale',
+    name: 'Scale',
+    tagline: 'For growing SaaS companies.',
+    price: '$149',
+    unit: 'a month',
+    note: 'or $1,490 a year, two months free',
+    cta: { label: 'Get started', href: '/docs/quick-start' },
+    includes: [
+      'Up to 25 projects',
+      'Increased compute and connection limits',
+      'Advanced backup and restore options',
+      'Advanced security and audit history',
+      'Increased Realtime capacity',
+      'Increased function execution capacity',
+      'Team permissions',
+      'Performance insights',
+      'Priority technical support',
+    ],
+  },
+  {
+    id: 'cloud-business',
+    name: 'Business',
+    tagline: 'For companies operating multiple applications.',
+    price: '$399',
+    unit: 'a month',
+    note: 'or $3,990 a year, two months free',
+    cta: { label: 'Get started', href: '/docs/quick-start' },
+    includes: [
+      'Up to 50 projects',
+      'Higher resource allocations',
+      'Organisation and project RBAC',
+      'Advanced security controls',
+      'Extended audit retention',
+      'Disaster recovery options',
+      'Team management',
+      'Usage and cost intelligence',
+      'Dedicated support channel',
+    ],
+  },
+  {
+    id: 'cloud-enterprise',
+    name: 'Enterprise Cloud',
+    tagline: 'For large organisations.',
+    price: 'Custom',
+    unit: 'contract pricing',
+    note: 'Quoted for your organisation',
+    cta: { label: 'Plan your deployment', href: '/platform/self-hosting' },
+    includes: [
+      'Dedicated infrastructure',
+      'High availability',
+      'Private networking',
+      'Enterprise SSO',
+      'Advanced compliance capabilities',
+      'Custom backup and recovery',
+      'Custom resource allocations',
+      'SLA and support agreements',
+      'Custom capacity and contracts',
+    ],
+  },
+];
+
+/** Monthly allowances per Cloud plan (Free, Developer, Pro, Business). */
+const CLOUD_QUOTAS = [
+  ['Projects', '1', '3', '10', '50'],
+  ['Database storage', '500 MB', '2 GB', '10 GB', '50 GB'],
+  ['File storage', '1 GB', '10 GB', '50 GB', '250 GB'],
+  ['Egress', '5 GB', '50 GB', '250 GB', '1 TB'],
+  ['Monthly active users', '50,000', '25,000', '100,000', '500,000'],
+  ['Realtime messages', '100K', '1M', '5M', '20M'],
+  ['Edge Function invocations', '100K', '500K', '2M', '10M'],
+];
+
+const SELF_HOSTED_PLANS = [
+  {
+    id: 'sh-developer',
+    name: 'Developer',
+    tagline: 'One production installation for an individual developer.',
+    price: '$49',
+    unit: 'a month',
+    note: 'or $490 a year, two months free',
+    cta: { label: 'Get started', href: '/docs/quick-start' },
+    includes: [
+      'One production installation',
+      'One project',
+      'Docker deployment',
+      'PostgreSQL, Authentication, Storage, Realtime, Edge Functions and Webhooks',
+      'Sentinel',
+      'Studio',
+      'Standard updates',
+      'Documentation',
+    ],
+  },
+  {
+    id: 'sh-professional',
     name: 'Professional',
     tagline: 'For commercial applications in production.',
     price: '$149',
     unit: 'a month',
     note: 'or $1,490 a year, two months free',
     featured: 'Recommended for production',
-    cta: { label: 'Online checkout opens soon' },
+    cta: { label: 'Get started', href: '/docs/quick-start' },
     includes: [
-      'Everything in Developer',
-      '1 production installation, with staging and test installations',
-      'Unlimited Studio team members',
-      'Email support, with a reply within one business day',
-      'Help with upgrades',
+      'One production deployment',
+      'Up to 5 projects',
+      'Multiple environments, subject to your server capacity',
+      'Full platform functionality',
+      'Advanced Sentinel capabilities',
+      'Backup and restore tools',
+      'Monitoring and diagnostics',
+      'API and SDK access',
+      'Update management',
+      'Email technical support',
     ],
   },
   {
-    id: 'business',
+    id: 'sh-business',
     name: 'Business',
-    tagline: 'For companies running several applications.',
+    tagline: 'For organisations running several deployments.',
     price: '$399',
     unit: 'a month',
     note: 'or $3,990 a year, two months free',
-    cta: { label: 'Online checkout opens soon' },
+    cta: { label: 'Get started', href: '/docs/quick-start' },
     includes: [
-      'Everything in Professional',
-      'Up to 3 production installations',
-      'Priority email support, with a reply within four business hours',
-      'A deployment review of your setup',
+      'Up to 3 production deployments',
+      'Up to 20 projects',
+      'Team access and RBAC',
+      'Advanced audit controls',
+      'Backup and recovery management',
+      'Deployment tools',
+      'Multi-instance capabilities where supported',
+      'Extended operational monitoring',
+      'Priority support',
     ],
   },
   {
-    id: 'enterprise',
+    id: 'sh-enterprise',
     name: 'Enterprise',
-    tagline: 'For organisations with demanding requirements.',
-    price: 'From $1,500',
-    unit: 'a month, billed annually',
+    tagline: 'Contract-defined installations and support.',
+    price: 'Custom',
+    unit: 'contract pricing',
     note: 'Quoted for your deployment',
-    cta: { label: 'Sales contact opens soon' },
+    cta: { label: 'Plan your deployment', href: '/platform/self-hosting' },
     includes: [
-      'Everything in Business',
-      'Production installations by contract',
-      'High-availability and disaster-recovery deployments, with an architecture review',
-      'Priority support, 24/7 for production outages, with a one-hour response',
-      'A named support engineer',
-      'Onboarding and migration help, including from Supabase',
-      'Security review pack, optional source-code access and escrow',
-      'Custom terms, invoicing and purchase orders',
+      'Custom installation entitlements',
+      'High-availability architecture',
+      'Enterprise identity management',
+      'Dedicated support',
+      'Deployment assistance',
+      'Custom security policies',
+      'Disaster recovery architecture',
+      'Custom licensing agreements',
     ],
   },
 ];
 
-const COMPARE = [
-  ['Complete platform (every service, Sentinel, Studio)', '✓', '✓', '✓', '✓'],
-  ['Production installations', '1', '1', 'Up to 3', 'By contract'],
-  ['Development, test and staging installations', 'Unlimited', 'Unlimited', 'Unlimited', 'Unlimited'],
-  ['Studio team members', 'Up to 3', 'Unlimited', 'Unlimited', 'Unlimited'],
-  ['Updates and security patches', '✓', '✓', '✓', '✓'],
-  [
-    'Support',
-    'Documentation',
-    'Email, one business day',
-    'Priority email, four business hours',
-    '24/7 for outages, one-hour response',
-  ],
-  ['Upgrade help', '—', '✓', '✓', '✓'],
-  ['Deployment review', '—', '—', '✓', '✓'],
-  ['Named support engineer', '—', '—', '—', '✓'],
-  ['Architecture review for high availability and recovery', '—', '—', '—', '✓'],
-  ['Onboarding and migration help', '—', '—', '—', '✓'],
-  ['Security review pack, source access and escrow', '—', '—', '—', 'Optional'],
-  ['Invoicing and purchase orders', '—', '—', '—', '✓'],
+const SELF_HOSTED_TARGETS = [
+  'Ubuntu VPS',
+  'Dedicated servers',
+  'Your own physical servers',
+  'Private cloud',
+  'Hetzner',
+  'Contabo',
+  'AWS',
+  'Microsoft Azure',
+  'Google Cloud',
+];
+
+const ENTERPRISE_FEATURES = [
+  'Dedicated deployment architecture',
+  'High availability and disaster recovery',
+  'Advanced backup policies',
+  'Centralised monitoring',
+  'Advanced Sentinel security controls',
+  'Extended audit retention',
+  'Advanced organisational RBAC',
+  'Enterprise SSO',
+  'Compliance evidence',
+  'Priority technical support',
+  'Custom service-level agreements',
+  'Deployment and migration assistance',
+];
+
+const ENTERPRISE_DEPLOYMENTS = [
+  'Your own infrastructure',
+  'Private cloud',
+  'Dedicated servers',
+  'Dedicated managed infrastructure',
+  'High-availability architectures',
+  'Multiple environments and locations',
+];
+
+const SERVICES = [
+  ['Initial self-hosted installation', '$299–$999'],
+  ['Enterprise deployment', '$2,500–$15,000+'],
+  ['Database migration', '$500–$5,000+'],
+  ['Managed upgrade service', '$99–$499 a month'],
+  ['Dedicated monitoring', '$99–$499 a month'],
+  ['Additional production deployment', '$49–$149 a month'],
+  ['Premium technical support', '$199–$999 a month'],
+  ['Training and onboarding', '$500–$2,500'],
+  ['Custom integration', 'Quoted separately'],
+];
+
+const OVERAGE = [
+  ['Automatic overage', 'You turn on additional consumption and pay published rates for usage beyond your allowance.'],
+  ['Spending cap', 'You set the most you are willing to spend on additional usage each month.'],
+  ['Hard limit', 'Further consumption stops when an allowance is reached. Nothing is deleted.'],
 ];
 
 const FAQ = [
   [
-    'Can I try Stopalava for free?',
-    'Yes. Development and test installations are free on every plan: build and evaluate as long as you like. You need a licence when you go live in production.',
+    'Which should I choose: Cloud or Self-Hosted?',
+    'Choose Cloud if you would rather we run the infrastructure. Choose Self-Hosted to run Stopalava on servers you choose and pay for, with a licence from us. Enterprise covers advanced deployments of either kind.',
+  ],
+  [
+    'Do I pay Stopalava for my own servers’ usage?',
+    'No. On Self-Hosted you pay your infrastructure provider directly for compute, storage and bandwidth. Stopalava charges for the licence, deployments, updates and support, never per API request on your own infrastructure.',
+  ],
+  [
+    'What is the difference between a project and its resources?',
+    'A project is one backend. Each plan includes a number of projects and, on Cloud, a resource allowance: database and file storage, egress, active users, realtime messages, function invocations and logs. One project does not mean unlimited resources.',
+  ],
+  [
+    'What happens when I reach an allowance on Cloud?',
+    'You get alerts at 50%, 80%, 90% and 100%, and before any billable overage. You choose what happens next: automatic overage, a spending cap or a hard limit. Data is never deleted, and Sentinel’s essential protection stays on.',
   ],
   [
     'What counts as a production installation?',
-    'One Stopalava deployment that serves live users, with its replicas behind one address. Each installation runs one project.',
+    'One self-hosted Stopalava deployment that serves live users, with its replicas behind one address. Development and test installations don’t count.',
   ],
   [
-    'Do the plans have different features?',
-    'No. Every plan runs the complete platform. Plans differ in how many production installations you run, team size, support and licence terms.',
-  ],
-  [
-    'Do I pay for my servers’ usage?',
-    'No. You choose and pay your own infrastructure provider. Stopalava charges for the software licence and support, never for your compute, storage or bandwidth.',
-  ],
-  [
-    'What happens if my subscription ends?',
-    'Your backend keeps running and your data stays where it is. Updates, security patches and support stop, and running it in production again needs an active licence.',
+    'What happens if my self-hosted subscription ends?',
+    'Your backend keeps running and your data stays where it is. A licence-service outage never shuts it down. Updates, security patches and support stop until you renew.',
   ],
   [
     'Do you have access to my servers or my data?',
-    'No. Self-hosted Stopalava runs entirely on your infrastructure. Licensing never sends your data, and we have no remote access unless you grant it for a support case.',
+    'No. Self-hosted Stopalava has no hidden administrative access, and licensing never sends your application data. We access an installation only when you grant it for a support case.',
   ],
   [
     'Can I use the client libraries in my apps?',
     'Yes. The JavaScript, Python, Dart, Kotlin and Swift clients are licensed under Apache-2.0 on every plan, so you can ship them in your apps.',
   ],
   [
-    'Is there a hosted version?',
-    'Stopalava Cloud, run by us with plans from free upwards, is coming later. Today Stopalava runs on infrastructure you choose: a VPS, a dedicated server or your private cloud.',
+    'Is annual billing cheaper?',
+    'Yes. Annual subscriptions cost ten times the monthly price: two months free. Enterprise pricing is set by contract.',
   ],
-  ['Which currency are prices in?', 'US dollars, before tax. Online checkout opens soon.'],
+  ['Which currency are prices in?', 'US dollars, excluding applicable taxes.'],
 ];
 
 function renderPricing() {
@@ -893,7 +1073,7 @@ function renderPricing() {
       : `<span class="btn btn-line btn-lg price-soon" aria-disabled="true">${esc(p.cta.label)}</span>`;
     return `            <li class="price-card${p.featured ? ' is-featured' : ''}" aria-labelledby="plan-${p.id}">
               ${p.featured ? `<p class="price-flag">${esc(p.featured)}</p>` : ''}
-              <h2 id="plan-${p.id}">${esc(p.name)}</h2>
+              <h3 id="plan-${p.id}">${esc(p.name)}</h3>
               <p class="price-tagline">${esc(p.tagline)}</p>
               <p class="price-amount"><span>${esc(p.price)}</span> ${esc(p.unit)}</p>
               <p class="price-note">${esc(p.note)}</p>
@@ -903,13 +1083,30 @@ ${p.includes.map((i) => `                <li>${esc(i)}</li>`).join('\n')}
               </ul>
             </li>`;
   };
+  const head = (n, kicker, id, title, lede, badge = '') => `          <header class="section-head">
+            <p class="kicker"><span>${n}</span>${kicker}${badge}</p>
+            <h2 id="${id}">${title}</h2>
+            <p class="section-lede">${lede}</p>
+          </header>`;
+  const table = (
+    label,
+    cols,
+    rows,
+  ) => `          <div class="doc-table price-compare" tabindex="0" role="region" aria-label="${esc(label)}">
+            <table>
+              <thead><tr>${cols.map((c) => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead>
+              <tbody>
+${rows.map(([f, ...v]) => `                <tr><th scope="row">${esc(f)}</th>${v.map((x) => `<td>${esc(x)}</td>`).join('')}</tr>`).join('\n')}
+              </tbody>
+            </table>
+          </div>`;
   return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Pricing · Stopalava</title>
-    <meta name="description" content="Stopalava self-hosted plans: Developer $49, Professional $149 and Business $399 a month, Enterprise from $1,500. Every plan runs the complete platform on your infrastructure; development and test installations are free." />
+    <meta name="description" content="Stopalava pricing: Cloud from free to Business, Self-Hosted licences from $49 a month on your own infrastructure, and Enterprise from $1,500 a month. Prices in US dollars." />
     <meta name="theme-color" content="#f5f2ea" />
     <link rel="icon" href="/site/mark.svg" type="image/svg+xml" />
     <link rel="preload" href="/site/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin />
@@ -928,51 +1125,87 @@ ${p.includes.map((i) => `                <li>${esc(i)}</li>`).join('\n')}
         <div class="wrap">
           <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li aria-current="page">Pricing</li></ol></nav>
           <p class="kicker"><span>00</span>Pricing</p>
-          <h1 id="page-title">The whole platform on every plan. <em>Pay for production.</em></h1>
-          <p class="lede">Develop and test for free. When you go live, license Stopalava for your own servers: your data and your infrastructure stay yours.</p>
-          <div class="cta-row price-hero-cta"><a class="btn btn-primary btn-lg" href="/docs/quick-start">Start building for free <span aria-hidden="true">→</span></a></div>
+          <h1 id="page-title">Your backend. Your infrastructure. <em>Your control.</em></h1>
+          <p class="lede">One platform, three ways to run it: managed by us on Stopalava Cloud, licensed for your own servers with Self-Hosted, or an Enterprise deployment built around your organisation.</p>
+          <nav class="price-jump" aria-label="Pricing sections">
+            <a href="#cloud">Cloud</a><a href="#self-hosted">Self-Hosted</a><a href="#enterprise">Enterprise</a><a href="#services">Services</a>
+          </nav>
         </div>
       </section>
 
-      <section class="section price-section" aria-label="Plans">
+      <section class="section price-section" id="cloud" aria-labelledby="cloud-title">
         <div class="wrap">
-          <ul class="price-grid">
-${PLANS.map(card).join('\n')}
+${head('01', 'Stopalava Cloud', 'cloud-title', 'Managed by us. <em>You build.</em>', 'We run the infrastructure, availability, database operations, upgrades, backups and security updates. You build your application. Monthly or annual subscriptions with clear allowances.')}
+          <ul class="price-grid price-grid-3">
+${CLOUD_PLANS.map(card).join('\n')}
           </ul>
-          <div class="price-cloud">
+
+          <h3 class="price-subhead" id="cloud-allowances">Included allowances each month</h3>
+${table('Cloud allowances', ['Resource', 'Free', 'Developer', 'Pro', 'Business'], CLOUD_QUOTAS)}
+          <p class="price-fine price-left">A project is one backend; resources are measured separately, and compute, connections, execution time and backup retention are sized per plan. Scale sits between Pro and Business with larger allocations. Enterprise Cloud allowances are custom.</p>
+
+          <h3 class="price-subhead" id="cloud-usage">Usage you can see and control</h3>
+          <div class="price-usage">
             <div>
-              <p class="kicker"><span>Soon</span>Stopalava Cloud</p>
-              <p>Prefer not to run servers? A managed Stopalava, operated by us, with plans from free upwards, is coming later.</p>
+              <p>Studio shows every resource against its allowance for the current billing cycle, with history by day, project and service. Alerts arrive at <b>50%, 80%, 90% and 100%</b> of an allowance and before any billable overage. You choose what happens at a limit:</p>
             </div>
-            <a class="more" href="/platform/self-hosting">How self-hosting works</a>
+            <dl class="price-options">
+${OVERAGE.map(([t, d]) => `              <div><dt>${esc(t)}</dt><dd>${esc(d)}</dd></div>`).join('\n')}
+            </dl>
           </div>
-          <p class="price-fine">Self-hosted prices, in US dollars before tax. You run Stopalava on your own infrastructure and pay your provider directly. Online checkout opens soon.</p>
+          <p class="price-fine price-left">At a limit, data is never deleted, existing files stay available, administrative access is preserved where possible, and Sentinel’s essential protection stays on.</p>
         </div>
       </section>
 
-      <section class="section section-tint" aria-labelledby="compare-title">
+      <section class="section section-tint" id="self-hosted" aria-labelledby="sh-title">
         <div class="wrap">
-          <header class="section-head">
-            <p class="kicker"><span>01</span>Compare</p>
-            <h2 id="compare-title">What each plan includes</h2>
-          </header>
-          <div class="doc-table price-compare" tabindex="0">
-            <table>
-              <thead><tr><th scope="col">Feature</th>${PLANS.map((p) => `<th scope="col">${esc(p.name)}</th>`).join('')}</tr></thead>
-              <tbody>
-${COMPARE.map(([f, ...v]) => `                <tr><th scope="row">${esc(f)}</th>${v.map((x) => `<td>${x === '✓' ? '<span aria-label="Included">✓</span>' : x === '—' ? '<span aria-label="Not included">—</span>' : esc(x)}</td>`).join('')}</tr>`).join('\n')}
-              </tbody>
-            </table>
+${head('02', 'Stopalava Self-Hosted', 'sh-title', 'Licensed software. <em>Your servers.</em>', 'Install Stopalava on infrastructure you choose and pay for. We provide the software, installation packages, Docker deployment, licence activation, signed updates, security patches and support. You never pay us for your own compute, storage or bandwidth.')}
+          <ul class="price-grid">
+${SELF_HOSTED_PLANS.map(card).join('\n')}
+          </ul>
+          <div class="price-targets">
+            <p class="docs-group">Runs on</p>
+            <ul>
+${SELF_HOSTED_TARGETS.map((t) => `              <li>${esc(t)}</li>`).join('\n')}
+            </ul>
+            <p class="price-fine price-left">and other technically supported infrastructure. Your provider’s capacity sets your practical usage; your licence sets deployments, projects, commercial use and support.</p>
           </div>
+        </div>
+      </section>
+
+      <section class="section" id="enterprise" aria-labelledby="ent-title">
+        <div class="wrap price-enterprise">
+          <div>
+${head('03', 'Stopalava Enterprise', 'ent-title', 'For demanding organisations. <em>From $1,500 a month.</em>', 'For larger businesses, universities, financial and government institutions. Priced for your deployment’s complexity, infrastructure, capacity, security requirements and support obligations, with implementation and annual support contracts.')}
+            <a class="btn btn-primary btn-lg" href="/platform/self-hosting">Plan your deployment</a>
+          </div>
+          <div class="price-ent-lists">
+            <div>
+              <p class="docs-group">Capabilities</p>
+              <ul class="price-list">
+${ENTERPRISE_FEATURES.map((f) => `                <li>${esc(f)}</li>`).join('\n')}
+              </ul>
+            </div>
+            <div>
+              <p class="docs-group">Deploy on</p>
+              <ul class="price-list">
+${ENTERPRISE_DEPLOYMENTS.map((f) => `                <li>${esc(f)}</li>`).join('\n')}
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section-tint" id="services" aria-labelledby="svc-title">
+        <div class="wrap">
+${head('04', 'Services', 'svc-title', 'Help when you want it', 'Installation, migration, upgrades, monitoring, support and training, each with a defined scope and deliverables.')}
+${table('Services and prices', ['Service', 'Starting price'], SERVICES)}
         </div>
       </section>
 
       <section class="section" aria-labelledby="faq-title">
         <div class="wrap">
-          <header class="section-head">
-            <p class="kicker"><span>02</span>Questions</p>
-            <h2 id="faq-title">Common questions</h2>
-          </header>
+${head('05', 'Questions', 'faq-title', 'Common questions', 'Prices are in US dollars and exclude applicable taxes.')}
           <dl class="price-faq">
 ${FAQ.map(([q, a]) => `            <div><dt>${esc(q)}</dt><dd>${esc(a)}</dd></div>`).join('\n')}
           </dl>

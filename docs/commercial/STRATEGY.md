@@ -2,8 +2,8 @@
 
 Internal record of the owner's commercial specification (received 2026-11-24, "Commercial Strategy,
 Product Structure, Deployment Models, Licensing and Pricing Specification"). It is not published on
-the website. Its prices and allowances are **proposed**: the specification itself says they are not
-final until validated and approved (its section 22).
+the website. The owner asked for the whole catalogue to be published on `/pricing`; the gaps between what the
+page offers and what exists are tracked in `docs/roadmap/BEFORE-STRIPE.md`.
 
 ## 1. Decided
 

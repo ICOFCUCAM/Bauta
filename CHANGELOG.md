@@ -18,13 +18,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- **Pricing page** at `/pricing`, linked from the header and footer, following the owner's commercial specification (`docs/commercial/STRATEGY.md`):
-  - **Self-hosted plans:** Developer $49, Professional $149 and Business $399 a month. Annual billing is ten times the monthly price (two months free). Enterprise is from $1,500 a month, billed annually.
-  - **Differences between plans:** number of production installations (1, 1, up to 3, by contract), team size, support level and terms.
-  - Every plan runs the complete platform. Development and test installations are free.
-  - Stopalava Cloud is shown as coming later, without prices, because the service doesn't exist yet.
-  - The page also has a comparison table and common questions, including that customers never pay Stopalava for their own servers' usage.
-  - Checkout and sales contact are marked as opening soon until Stripe is in place.
+- **Pricing page** at `/pricing`, linked from the header and footer. It carries the owner's full commercial catalogue (`docs/commercial/STRATEGY.md`):
+  - **Stopalava Cloud:** Free $0, Developer $19, Pro $49, Scale $149 and Business $399 a month, plus Enterprise Cloud (custom), with each plan's entitlements, the monthly allowances, and usage alerts and overage choices.
+  - **Self-Hosted:** Developer $49, Professional $149 and Business $399 a month, plus Enterprise (custom), and the infrastructure it runs on.
+  - **Enterprise:** from $1,500 a month, with its capabilities and deployment options.
+  - **Services:** a price list.
+  - **Billing:** annual billing is ten times the monthly price (two months free).
+  - What must be finished before Stripe is fully configured is listed in `docs/roadmap/BEFORE-STRIPE.md`.
 - **The hard-drive platter hero is archived** in `design/hero-platter/` (markup, stylesheet, screenshot and how to bring it back), next to the stepped foundation.
 
 ### Changed

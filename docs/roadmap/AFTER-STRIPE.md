@@ -7,6 +7,8 @@ the Stripe work.
 
 This file is internal: `docs/roadmap/` is not published on the website.
 
+What must be finished **before** Stripe is fully configured is in [BEFORE-STRIPE.md](BEFORE-STRIPE.md).
+
 ## Add back
 
 | #   | Removed (where, commit)                                                                                                        | Was                                                                       | Add back as                                                                                                                                                                                                           | Needs first                                             |
