@@ -574,3 +574,33 @@ test('scheduled runs: cron validation, run now, and exactly one run per occurren
     ['function.schedule.create', 'function.schedule.run', 'function.schedule.update', 'function.schedule.delete'],
   );
 });
+
+test('shutting down lets in-flight invocations finish', async () => {
+  const s3 = await freshServer('stopalava_test_functions_shutdown', {
+    FUNCTIONS_DIR: '/tmp/stopalava-test-functions-shutdown',
+  });
+  let closed = false;
+  try {
+    const key = await s3.ctx.jwt.serviceKey;
+    const dep = await s3.app.inject({
+      method: 'PUT',
+      url: '/admin/v1/functions/slow',
+      headers: { apikey: key },
+      payload: {
+        source: `Deno.serve(async () => { await new Promise((r) => setTimeout(r, 1500)); return new Response('done'); })`,
+      },
+    });
+    assert.equal(dep.statusCode, 200, dep.body);
+    const url = await s3.app.listen({ port: 0, host: '127.0.0.1' });
+    const call = fetch(`${url}/functions/v1/slow`, { headers: { apikey: key } });
+    await new Promise((r) => setTimeout(r, 300));
+    const closing = s3.close(); // as on SIGTERM
+    closed = true;
+    const r = await call;
+    assert.equal(r.status, 200);
+    assert.equal(await r.text(), 'done');
+    await closing;
+  } finally {
+    if (!closed) await s3.close();
+  }
+});

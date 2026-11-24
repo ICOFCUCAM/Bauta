@@ -775,10 +775,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       await pitr.stop();
       webhooks.stop();
       await scheduler.stop();
+      await realtime.stop();
+      // Stop accepting requests and let the ones in flight finish, then stop what serves them:
+      // stopping the function and image workers first failed in-flight invocations with a 502.
+      await app.close();
       await functions.stop();
       images.stop();
-      await realtime.stop();
-      await app.close();
       await sentinel.stop();
       await coordinator.stop();
       await telemetry.stop();

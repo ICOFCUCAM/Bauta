@@ -113,7 +113,7 @@ readinessProbe: { httpGet: { path: /health/ready, port: 8000 }, periodSeconds: 5
 terminationGracePeriodSeconds: 30 # greater than SHUTDOWN_TIMEOUT (default 20)
 ```
 
-On `SIGTERM`, Stopalava stops accepting connections, closes realtime sockets, flushes the security events and exits. If draining takes longer than `SHUTDOWN_TIMEOUT`, it exits anyway.
+On `SIGTERM`, Stopalava stops background jobs and accepting connections, closes realtime sockets, lets requests in flight finish (including Edge Function invocations), then stops the function and image workers, flushes the security events and exits. If draining takes longer than `SHUTDOWN_TIMEOUT`, it exits anyway.
 
 ## Observability
 
