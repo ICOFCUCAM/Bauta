@@ -9681,10 +9681,16 @@ h2 {
   margin-top: 40px;
 }
 @media (min-width: 1200px) {
+  /* The drawing takes two thirds, the text one third. */
   .page-hero-grid-live {
-    grid-template-columns: minmax(0, 0.95fr) minmax(560px, 1.05fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: clamp(32px, 3.5vw, 56px);
+  }
+  .page-hero-grid-live h1 {
+    font-size: clamp(2.3rem, 3vw, 2.9rem);
   }
   .page-art.page-art-live {
+    max-width: none;
     margin-top: 0;
   }
 }
