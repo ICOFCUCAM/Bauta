@@ -117,7 +117,7 @@ When a token calls an Edge Function (for example from Studio's test panel), the 
 | `realtime:broadcast`                                 | Server-side broadcasts                                                                                                                            |
 | `access:manage`                                      | Access tokens                                                                                                                                     |
 
-No permission reveals the service key: a token that could read it could do anything. Get it on the server with `npm run keys`.
+No permission reveals the service key: a token that could read it could do anything. Get it on the server with `node dist/keys.js` (in a checkout, `npm run keys`).
 
 ## Roles
 
