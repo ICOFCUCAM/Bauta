@@ -155,3 +155,31 @@ if (spyLinks.length && 'IntersectionObserver' in window) {
     if (section) spy.observe(section);
   }
 }
+
+// Hero: the architecture leans very slightly toward a mouse pointer, and the light on the
+// database glass follows it. Mouse only, and never with reduced motion.
+const stage = document.querySelector('.hx-stage');
+if (stage && !reduceMotion && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+  let frame = 0;
+  let pending = null;
+  const apply = () => {
+    frame = 0;
+    if (!pending) return;
+    const r = stage.getBoundingClientRect();
+    const x = Math.max(-1, Math.min(1, ((pending.x - r.left) / r.width) * 2 - 1));
+    const y = Math.max(-1, Math.min(1, ((pending.y - r.top) / r.height) * 2 - 1));
+    stage.style.setProperty('--tx', x.toFixed(3));
+    stage.style.setProperty('--ty', y.toFixed(3));
+    stage.classList.add('is-tilting');
+  };
+  stage.addEventListener('pointermove', (e) => {
+    pending = { x: e.clientX, y: e.clientY };
+    if (!frame) frame = window.requestAnimationFrame(apply);
+  });
+  stage.addEventListener('pointerleave', () => {
+    pending = null;
+    stage.classList.remove('is-tilting');
+    stage.style.setProperty('--tx', '0');
+    stage.style.setProperty('--ty', '0');
+  });
+}

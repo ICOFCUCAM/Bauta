@@ -3934,3 +3934,25 @@ h2 {
     animation: none;
   }
 }
+
+/* Pointer response (site.js): a lean of at most 1.6 degrees, and the glass highlight follows. */
+.hx-stage {
+  --tx: 0;
+  --ty: 0;
+  transition: transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.hx-stage.is-tilting {
+  transform: perspective(1800px) rotateX(calc(var(--ty) * -1.2deg)) rotateY(calc(var(--tx) * 1.6deg));
+  transition-duration: 0.35s;
+}
+@container (min-width: 521px) {
+  .hx-pg::before {
+    background-position:
+      calc(var(--tx) * 18%) calc(var(--ty) * 10%),
+      0 0;
+    background-size:
+      160% 160%,
+      100% 100%;
+    transition: background-position 0.5s ease-out;
+  }
+}
