@@ -319,6 +319,24 @@ export function empty(message) {
   return h('div', { class: 'empty' }, message);
 }
 
+/**
+ * An empty state that introduces a service with its architecture illustration (the level 2 art
+ * shared with the homepage: the service, what it holds, and its link to PostgreSQL). Use it only
+ * where a page has nothing to show yet; lists with data stay plain.
+ * @param {'auth' | 'storage' | 'realtime' | 'functions' | 'webhooks'} service
+ * @param {string} message
+ * @param {Child} [action]
+ */
+export function emptyArt(service, message, action) {
+  return h(
+    'div',
+    { class: 'empty empty-art' },
+    h('img', { src: `/studio/art/feature-${service}.svg`, alt: '', width: 380, height: 240, decoding: 'async' }),
+    h('p', null, message),
+    action ?? null,
+  );
+}
+
 /** @param {Child} label @param {Child} value @param {string} [tone] */
 export function stat(label, value, tone) {
   return h(

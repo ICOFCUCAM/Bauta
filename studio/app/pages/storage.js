@@ -1,6 +1,6 @@
 // @ts-check
 import { api } from '../api.js';
-import { bytes, confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, toast, when } from '../dom.js';
+import { bytes, confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, toast, when, emptyArt } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { resumableUpload } from '../tus.js';
 import { storageTabs } from './storage-admin.js';
@@ -189,7 +189,10 @@ export async function storagePage() {
     ),
     storageTabs('buckets'),
     buckets.length === 0
-      ? empty('No buckets yet.')
+      ? emptyArt(
+          'storage',
+          'No buckets yet. Each bucket keeps its object metadata in your database, under row level security, and the bytes on disk or in S3.',
+        )
       : h(
           'div',
           { class: 'cards' },

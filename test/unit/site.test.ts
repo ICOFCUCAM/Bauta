@@ -124,3 +124,18 @@ test('homepage hero: the architecture is described in words and its drawing is d
     assert.match(caption, new RegExp(word), `the caption names ${word}`);
   for (const m of unit.matchAll(/<svg\b[^>]*>/g)) assert.match(m[0], /aria-hidden="true"/, `decorative: ${m[0]}`);
 });
+
+test('architecture art: the generated SVGs are current, and every docs diagram link resolves', async () => {
+  const { execFileSync } = await import('node:child_process');
+  // Throws (non-zero exit) if any file differs from what scripts/brand-art.mjs would write.
+  execFileSync(process.execPath, [path.join(repoRoot, 'scripts/brand-art.mjs'), '--check'], { stdio: 'pipe' });
+  const docs = path.join(repoRoot, 'docs');
+  const { readdirSync } = await import('node:fs');
+  for (const f of readdirSync(docs).filter((n) => n.endsWith('.md'))) {
+    const md = readFileSync(path.join(docs, f), 'utf8');
+    for (const m of md.matchAll(/\]\((images\/architecture\/[^)]+\.svg)\)/g))
+      assert.ok(existsSync(path.join(docs, m[1])), `${f} links a missing diagram ${m[1]}`);
+  }
+  for (const m of html.matchAll(/src="\/site\/(art\/[^"]+\.svg)"/g))
+    assert.ok(existsSync(path.join(siteDir(), m[1])), `homepage links a missing illustration ${m[1]}`);
+});

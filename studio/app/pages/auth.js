@@ -1,7 +1,7 @@
 // @ts-check
 import { api } from '../api.js';
 import { authTabs } from './auth-security.js';
-import { confirmDialog, empty, formDialog, h, icon, pageHeader, toast, when } from '../dom.js';
+import { confirmDialog, empty, formDialog, h, icon, pageHeader, toast, when, emptyArt } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
 const PER_PAGE = 50;
@@ -114,7 +114,10 @@ export async function authPage() {
       users.length === PER_PAGE ? h('a', { class: 'button secondary', href: `#/auth?page=${page + 1}` }, 'Next') : null,
     ),
     users.length === 0
-      ? empty('No users yet.')
+      ? emptyArt(
+          'auth',
+          'No users yet. Users, their sessions, linked identities and MFA factors are kept in the auth schema of your database.',
+        )
       : h(
           'div',
           { class: 'grid-wrap' },

@@ -1,5 +1,7 @@
 # Edge Functions
 
+![Edge Functions run behind Sentinel and reach PostgreSQL through the same APIs and rules as your app](images/architecture/functions.svg)
+
 Edge Functions run your own server-side TypeScript or JavaScript on Stopalava: payment webhooks, emails, calls to third-party APIs, and anything else that shouldn't run in a browser. They're written exactly like Supabase Edge Functions:
 
 ```ts

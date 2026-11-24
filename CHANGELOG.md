@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **Architecture visual system in three levels, from one generator** (`scripts/brand-art.mjs`, `npm run brand:art`):
+  - Hero: the full architecture on the homepage.
+  - Feature: one component in the hero's materials, in the homepage's Platform, Database, Sentinel and Self-hosting sections, and in the empty states of Studio's Auth, Storage, Realtime, Functions and Webhooks pages.
+  - Diagram: flat diagrams in the docs (architecture, database, Sentinel, auth, storage, realtime, functions, webhooks, self-hosting), drawn from the real request paths.
+  - A test fails if the committed artwork differs from the generator's output or a docs link breaks.
 - **Homepage hero redesigned to the benchmark design.**
   - A serif headline, "Your backend. Your infrastructure. Your control."
   - The platform drawn as a connected diagram: applications, then Sentinel, then PostgreSQL, with Auth, Storage, Realtime, Edge Functions and Webhooks inside your infrastructure.

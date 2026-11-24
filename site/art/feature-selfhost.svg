@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 240" width="380" height="240" role="img" aria-labelledby="t">
+<title id="t">The Stopalava foundation: database, services and Sentinel security on infrastructure you host yourself</title>
+<defs>
+<linearGradient id="alu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1f4f2"/><stop offset="0.55" stop-color="#e2e6e3"/><stop offset="1" stop-color="#cdd4cf"/></linearGradient>
+<radialGradient id="glass" cx="0.5" cy="0.62" r="0.62"><stop offset="0" stop-color="#25945e"/><stop offset="0.45" stop-color="#156e45"/><stop offset="0.8" stop-color="#0b472b"/><stop offset="1" stop-color="#062b1a"/></radialGradient>
+<linearGradient id="slab" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#17714a"/><stop offset="0.55" stop-color="#0e5535"/><stop offset="1" stop-color="#0a432a"/></linearGradient>
+<linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#eef3ef"/></linearGradient>
+<linearGradient id="tierTop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3cae72"/><stop offset="0.55" stop-color="#6fd99c"/><stop offset="1" stop-color="#b4f5cf"/></linearGradient>
+<linearGradient id="tierFace" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3aae73"/><stop offset="0.16" stop-color="#25894f"/><stop offset="0.7" stop-color="#176a43"/><stop offset="1" stop-color="#0f5134"/></linearGradient>
+<radialGradient id="ground" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#0b3a22" stop-opacity="0.28"/><stop offset="1" stop-color="#0b3a22" stop-opacity="0"/></radialGradient>
+<radialGradient id="flare" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#ffffff" stop-opacity="0.9"/><stop offset="0.35" stop-color="#b6ffd5" stop-opacity="0.5"/><stop offset="1" stop-color="#5df0a5" stop-opacity="0"/></radialGradient>
+<radialGradient id="wash" cx="0.6" cy="0.6" r="0.7"><stop offset="0" stop-color="#9ed9b4" stop-opacity="0.45"/><stop offset="1" stop-color="#9ed9b4" stop-opacity="0"/></radialGradient>
+<filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6"/></filter>
+<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+<ellipse cx="190" cy="140" rx="190" ry="110" fill="url(#wash)"/>
+<ellipse cx="190" cy="226" rx="180" ry="12" fill="url(#ground)"/>
+<g>
+<path d="M32 186H348L362 196H18Z" fill="url(#tierTop)" stroke="url(#tierTop)" stroke-width="6" stroke-linejoin="round"/>
+<path d="M18 196H362L370 222H10Z" fill="url(#tierFace)" stroke="url(#tierFace)" stroke-width="6" stroke-linejoin="round"/>
+<path d="M18 196H362" stroke="#e3fff0" stroke-width="2.4" stroke-linecap="round" filter="url(#glow)"/>
+<text x="190" y="213" font-family="'Instrument Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#effff5" letter-spacing="1.32" text-anchor="middle">YOUR INFRASTRUCTURE · SELF-HOSTED</text>
+</g>
+<g>
+<path d="M72 146H308L322 156H58Z" fill="url(#tierTop)" stroke="url(#tierTop)" stroke-width="6" stroke-linejoin="round"/>
+<path d="M58 156H322L328 182H52Z" fill="url(#tierFace)" stroke="url(#tierFace)" stroke-width="6" stroke-linejoin="round"/>
+<path d="M58 156H322" stroke="#e3fff0" stroke-width="2.4" stroke-linecap="round" filter="url(#glow)"/>
+<text x="190" y="173" font-family="'Instrument Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="11" font-weight="600" fill="#effff5" letter-spacing="1.32" text-anchor="middle">SENTINEL SECURITY</text>
+</g>
+<g>
+<path d="M110 106H270L284 116H96Z" fill="url(#tierTop)" stroke="url(#tierTop)" stroke-width="6" stroke-linejoin="round"/>
+<path d="M96 116H284L290 142H90Z" fill="url(#tierFace)" stroke="url(#tierFace)" stroke-width="6" stroke-linejoin="round"/>
+<path d="M96 116H284" stroke="#e3fff0" stroke-width="2.4" stroke-linecap="round" filter="url(#glow)"/>
+
+</g>
+<rect x="116" y="119" width="22" height="20" rx="5" fill="#0d5536" stroke="#c8ffe0" stroke-opacity="0.85"/><g transform="translate(120 122) scale(0.5833333333333334)" fill="none" stroke="#ffffff" stroke-width="2.7428571428571433" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5.5 5.5"/><circle cx="10.5" cy="9" r="2"/><path d="M7.2 14c.7-1.4 1.9-2.1 3.3-2.1s2.6.7 3.3 2.1"/></g><rect x="146" y="119" width="22" height="20" rx="5" fill="#0d5536" stroke="#c8ffe0" stroke-opacity="0.85"/><g transform="translate(150 122) scale(0.5833333333333334)" fill="none" stroke="#ffffff" stroke-width="2.7428571428571433" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="7.5" ry="2.8"/><path d="M4.5 6v12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V6"/><path d="M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/></g><rect x="176" y="119" width="22" height="20" rx="5" fill="#0d5536" stroke="#c8ffe0" stroke-opacity="0.85"/><g transform="translate(180 122) scale(0.5833333333333334)" fill="none" stroke="#ffffff" stroke-width="2.7428571428571433" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></g><rect x="206" y="119" width="22" height="20" rx="5" fill="#0d5536" stroke="#c8ffe0" stroke-opacity="0.85"/><g transform="translate(210 122) scale(0.5833333333333334)" fill="none" stroke="#ffffff" stroke-width="2.7428571428571433" stroke-linecap="round" stroke-linejoin="round"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 4.5l-3 15"/></g><rect x="236" y="119" width="22" height="20" rx="5" fill="#0d5536" stroke="#c8ffe0" stroke-opacity="0.85"/><g transform="translate(240 122) scale(0.5833333333333334)" fill="none" stroke="#ffffff" stroke-width="2.7428571428571433" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="6" r="2.5"/><circle cx="5.5" cy="17.5" r="2.5"/><circle cx="18.5" cy="17.5" r="2.5"/><path d="m10.8 8.2-4 7M13.2 8.2l4 7M8 17.5h8"/></g>
+<g>
+<path d="M134 80H246L252 88H128Z" fill="url(#tierTop)" stroke="url(#tierTop)" stroke-width="6" stroke-linejoin="round"/>
+<path d="M128 88H252L256 102H124Z" fill="url(#tierFace)" stroke="url(#tierFace)" stroke-width="6" stroke-linejoin="round"/>
+<path d="M128 88H252" stroke="#e3fff0" stroke-width="2.4" stroke-linecap="round" filter="url(#glow)"/>
+
+</g>
+<ellipse cx="190" cy="84" rx="48" ry="5" fill="url(#flare)"/>
+<rect x="152" y="18" width="76" height="66" rx="9" fill="url(#alu)" stroke="#8a9a92"/>
+<rect x="157" y="23" width="66" height="56" rx="6" fill="url(#glass)"/>
+<g transform="translate(179 31) scale(0.9166666666666666)" fill="none" stroke="#ecfff4" stroke-width="1.9636363636363638" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13"/><path d="M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/></g>
+<text x="190" y="70" font-family="'Instrument Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="7.5" font-weight="600" fill="#ffffff" letter-spacing="0.90" text-anchor="middle">POSTGRESQL</text>
+</svg>

@@ -1,5 +1,7 @@
 # Storage
 
+![Storage: metadata in PostgreSQL under RLS, bytes on disk or in S3](images/architecture/storage.svg)
+
 Files in buckets, with access decided by row level security (RLS) on `storage.objects`. The REST API is Supabase-compatible; there is also a resumable upload endpoint (TUS) and an S3-compatible API. Everything below is managed in Studio under **Storage**.
 
 - [Buckets](#buckets)

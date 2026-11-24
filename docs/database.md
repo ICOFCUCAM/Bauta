@@ -1,5 +1,7 @@
 # Database tools
 
+![Every API reaches PostgreSQL as the caller, inside a transaction with the caller’s role](images/architecture/database.svg)
+
 Stopalava's database tools let you see your schema, change it safely and keep migrations honest. You can use them in Studio (**Database** and the **SQL editor**), from the CLI (`stopalava schema` and `stopalava migration`) or over the admin API (`/admin/v1/database/*`). The design is in [design 08](roadmap/designs/08-database-tools.md); the source is in `src/schema/`.
 
 ## The schema as data

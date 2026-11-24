@@ -1,6 +1,19 @@
 // @ts-check
 import { api } from '../api.js';
-import { bytes, confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, replace, toast, when } from '../dom.js';
+import {
+  bytes,
+  confirmDialog,
+  dialog,
+  empty,
+  formDialog,
+  h,
+  icon,
+  pageHeader,
+  replace,
+  toast,
+  when,
+  emptyArt,
+} from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
 const TEMPLATE = `// Runs in a sandbox: no files, no env except declared secrets, and
@@ -100,7 +113,10 @@ export async function functionsPage() {
         )
       : null,
     functions.length === 0
-      ? empty('No functions yet.')
+      ? emptyArt(
+          'functions',
+          'No functions yet. Deploy one to run server-side code with versions, secrets, schedules and tests.',
+        )
       : h(
           'div',
           { class: 'grid-wrap' },

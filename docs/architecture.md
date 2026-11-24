@@ -1,5 +1,7 @@
 # Architecture
 
+![Applications reach PostgreSQL through Sentinel; Auth, Storage, Realtime, Edge Functions and Webhooks run on it, on your own infrastructure](images/architecture/overview.svg)
+
 Stopalava is a single Node.js process in front of PostgreSQL. All authorization lives in the database. The HTTP layer handles authentication, translation and defence.
 
 ```
@@ -20,6 +22,8 @@ Stopalava is a single Node.js process in front of PostgreSQL. All authorization 
 
 ## Request lifecycle
 
+![Sentinel inspects each request at onRequest, preHandler and onResponse; rejected requests never reach the database](images/architecture/sentinel.svg)
+
 1. **`onRequest`**: Sentinel checks the IP blocklist, per-IP and per-auth-endpoint rate limits, and runs the WAF over the path, query, headers, user agent and credentials. Rejected requests never reach routing or the database.
 2. **Body parsing**: JSON parsing rejects `__proto__` and `constructor.prototype` keys outright. Storage uploads use a raw-buffer parser in their own scope.
 3. **`preHandler`**: the WAF inspects the parsed body.
@@ -32,9 +36,13 @@ The REST layer introspects the exposed schema (`SchemaCache`). Every table, colu
 
 ## Realtime
 
+![Realtime: only the primary key travels through NOTIFY and each row is re-read as the subscriber, so RLS applies](images/architecture/realtime.svg)
+
 Tables opt in with `SELECT realtime.enable('public.t')`. That installs an `AFTER` row trigger which sends `pg_notify('stopalava_realtime', {schema, table, type, pk})`. Only the primary key travels through NOTIFY: this avoids the 8 KB payload limit and keeps row data out of the notification channel. One dedicated connection `LISTEN`s and reconnects with exponential backoff. For each subscriber, the row is re-read **as that subscriber** with their subscription filter applied, so RLS governs realtime exactly as it governs REST. Expired tokens are disconnected.
 
 ## Storage
+
+![Storage: metadata in storage.objects under RLS, bytes on disk or in an S3-compatible bucket](images/architecture/storage.svg)
 
 Object metadata lives in `storage.objects`, with RLS. Bytes live in an object backend (`src/storage/backends.ts`): on disk at `STORAGE_DIR/<bucket>/<object-uuid>`, or in an S3-compatible bucket at `<prefix><bucket>/<object-uuid>` (a small Signature V4 client, `src/storage/s3.ts`). User-supplied object names never become filesystem paths, which removes path traversal by construction. The file is written to a temporary name and renamed before the metadata transaction commits, so a failed write leaves no row behind. Downloads are served with `nosniff`, a sandboxing CSP, and `Content-Disposition: attachment` for any type a browser could execute.
 

@@ -409,6 +409,8 @@ Source: `src/functions/runtime.ts`, `routes.ts`, `scheduler.ts`, `cron.ts`, `mig
 
 ## 6. Database webhooks
 
+![Database webhooks: queued in the same transaction, delivered signed to your endpoint](images/architecture/webhooks.svg)
+
 Source: `src/webhooks/index.ts`, `migrations/0006_webhooks.sql`. Managed at `/webhooks/v1` with the service key.
 
 - Call an HTTP URL when rows are inserted, updated or deleted in a table.

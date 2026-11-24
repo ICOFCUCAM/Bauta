@@ -6219,3 +6219,21 @@ h2 {
     top: calc(-40 * var(--u));
   }
 }
+
+/* Level 2 architecture art in section headers: one component of the system, sized to support the
+   heading rather than compete with it. */
+.section-art {
+  display: block;
+  width: min(300px, 70%);
+  height: auto;
+  margin: 0 0 clamp(14px, 2vw, 22px) -8px;
+}
+.sentinel-section .section-art {
+  /* On the forest ground the ivory wash would read as a patch; a soft mint halo instead. */
+  filter: drop-shadow(0 0 24px rgb(90 230 160 / 0.18));
+}
+@media (max-width: 600px) {
+  .section-art {
+    width: min(240px, 80%);
+  }
+}

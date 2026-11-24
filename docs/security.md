@@ -37,6 +37,8 @@
 
 ## Sentinel detection layers
 
+![Sentinel in the request path](images/architecture/sentinel.svg)
+
 1. **Signatures.** `rules/core.json` holds 26 rules across SQL injection, XSS, traversal, command injection, SSRF, JNDI/Log4Shell, SSTI, prototype pollution, NoSQL operators, CRLF, scanner user-agents, vulnerable-software probes and JWT forgery. Before matching, inputs are normalized against evasion tricks: up to three layers of URL encoding, HTML and `\u` escapes, full-width Unicode (NFKC), null bytes and SQL inline comments. Each match adds its severity to the request's score. A score of `SENTINEL_BLOCK_SCORE` (default 5) or more is rejected with 403; lower scores are logged.
 2. **Reputation.** Every match, permission error and suspicious behaviour adds points to the source IP. Reaching 3 × `SENTINEL_BLOCK_SCORE` within 10 minutes blocks the IP for `SENTINEL_BLOCK_SECONDS`.
 3. **Behaviour.** These detectors need no signature, so they also catch techniques nobody has written a rule for yet:

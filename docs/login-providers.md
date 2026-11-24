@@ -1,5 +1,7 @@
 # Login providers
 
+![Auth requests pass Sentinel; users, sessions and identities live in the auth schema of PostgreSQL](images/architecture/auth.svg)
+
 Users can sign in with these providers. Each one is turned on by setting its client id and secret.
 
 | Provider                    | API name                        | Settings                                                                                                                                                        |

@@ -4,7 +4,7 @@
  * denials, subscriptions, broadcasts and errors, with the quotas in force.
  */
 import { api } from '../api.js';
-import { confirmDialog, empty, h, icon, pageHeader, replace, stat, toast, when } from '../dom.js';
+import { confirmDialog, empty, h, icon, pageHeader, replace, stat, toast, when, emptyArt } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
 const KIND_TONE = { join_denied: 'bad', error: 'bad', quota: 'warn', slow_consumer: 'bad', broadcast: 'accent' };
@@ -211,7 +211,10 @@ export async function realtimePage() {
         ),
     h('h2', null, `Channels (${channels.length})`),
     channels.length === 0
-      ? empty('No channels joined on this server.')
+      ? emptyArt(
+          'realtime',
+          'No channels joined on this server. Clients join channels for row changes, broadcast and presence.',
+        )
       : h(
           'ul',
           { class: 'plain' },

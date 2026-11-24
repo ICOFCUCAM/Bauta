@@ -1,5 +1,7 @@
 # Deploying to production
 
+![Self-hosting: Stopalava, Sentinel, PostgreSQL, storage, backups and Caddy on your own server with Docker](images/architecture/self-hosting.svg)
+
 ## The quick way: `stopalava deploy init`
 
 For a single server with Docker, one command writes a secure deployment. See [design 04](roadmap/designs/04-deployment-and-upgrades.md) for the reasoning.

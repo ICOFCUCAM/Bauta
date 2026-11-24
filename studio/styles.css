@@ -2979,3 +2979,19 @@ label.menu-check small {
 .acting-banner button {
   margin-left: auto;
 }
+
+/* Empty states that introduce a service with its architecture illustration. */
+.empty-art {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 28px 24px;
+}
+.empty-art img {
+  width: min(280px, 100%);
+  height: auto;
+}
+.empty-art p {
+  max-width: 52ch;
+  margin: 0;
+}

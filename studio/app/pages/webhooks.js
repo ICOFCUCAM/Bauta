@@ -1,6 +1,6 @@
 // @ts-check
 import { api } from '../api.js';
-import { confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, toast, when } from '../dom.js';
+import { confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, toast, when, emptyArt } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
 /** Show a secret once, with a copy button. @param {string} secret */
@@ -90,7 +90,10 @@ export async function webhooksPage() {
       'Signed HTTP calls when rows change. Internal network addresses are blocked.',
     ),
     hooks.length === 0
-      ? empty('No webhooks yet.')
+      ? emptyArt(
+          'webhooks',
+          'No webhooks yet. A webhook sends signed insert, update and delete events from a table to your endpoint.',
+        )
       : h(
           'div',
           { class: 'grid-wrap' },
