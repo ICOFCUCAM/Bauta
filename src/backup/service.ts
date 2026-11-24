@@ -136,7 +136,11 @@ export function run(
     if (io.stdin) {
       // If the input fails (e.g. a backup file fails decryption), stop the tool and report that error.
       pumps.push(
-        pipeline(io.stdin, child.stdin!).catch((e: Error) => {
+        pipeline(io.stdin, child.stdin!).catch((e: Error & { code?: string }) => {
+          // A tool may stop reading once it has what it needs: tar stops at the archive's
+          // end-of-data blocks, before the zero padding after them. That closes its input early,
+          // which is not an error; its exit code says whether it succeeded.
+          if (e.code === 'ERR_STREAM_PREMATURE_CLOSE' || e.code === 'EPIPE') return;
           child.kill('SIGKILL');
           throw e;
         }),
