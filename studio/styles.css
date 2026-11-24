@@ -27,7 +27,7 @@
   --panel-3: #e9e5da;
   --text: #1c201d;
   --muted: #5a5f58;
-  --faint: #8a8e86;
+  --faint: #676b63; /* at least 4.5:1 on --bg, --panel and --side-bg (WCAG AA) */
   --border: #e2ded2;
   --border-strong: #cdc7b8;
   --accent: #1d6b4f;
@@ -47,7 +47,7 @@
   --info: #31607a;
   --side-bg: #efece3;
   --side-text: #3b403c;
-  --side-muted: #737870;
+  --side-muted: #666b63; /* 4.5:1 on --side-bg */
   --side-hover: #e6e2d7;
   --side-active: #dde8de;
   --side-active-text: #11382c;
@@ -71,7 +71,7 @@
     --panel-3: #233029;
     --text: #e5e9e3;
     --muted: #a0aaa2;
-    --faint: #76817a;
+    --faint: #8d9891; /* 4.5:1 on every dark surface, --panel-3 included */
     --border: #2a352f;
     --border-strong: #3a473f;
     --accent: #5cbf91;
@@ -107,7 +107,7 @@
   --panel-3: #233029;
   --text: #e5e9e3;
   --muted: #a0aaa2;
-  --faint: #76817a;
+  --faint: #8d9891; /* 4.5:1 on every dark surface, --panel-3 included */
   --border: #2a352f;
   --border-strong: #3a473f;
   --accent: #5cbf91;
@@ -2791,7 +2791,7 @@ label.menu-check small {
   --panel-3: #1c4538;
   --text: #e8efe9;
   --muted: #a9c0b2;
-  --faint: #7f9a8b;
+  --faint: #89a495; /* 4.5:1 on this workspace's --bg, --panel and --panel-2 */
   --border: #22493c;
   --border-strong: #2f5b4b;
   --accent: #c3dc6a;

@@ -883,3 +883,67 @@ test('narrow screens: the navigation drawer works from the keyboard', async () =
   assert.ok(await page.evaluate(() => document.activeElement?.classList.contains('menu-btn')));
   await page.setViewportSize({ width: 1360, height: 860 });
 });
+
+/** Text below 4.5:1 against its actual background. A string: runs in the page as written. */
+const CONTRAST_SCRIPT = `(() => {
+  // rgb(255 255 255 / a) or color(srgb 1 1 1 / a), the form color-mix() results take.
+  const parse = (c) => {
+    const n = (c.match(/[\\d.]+/g) || []).map(Number);
+    return c.startsWith('color(') ? [n[0] * 255, n[1] * 255, n[2] * 255, n.length > 3 ? n[3] : 1] : n;
+  };
+  const lum = ([r, g, b]) => {
+    const f = (c) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  // The background the text is really drawn on: translucent layers blended over what is beneath.
+  const bgOf = (el) => {
+    const layers = [];
+    for (let e = el; e; e = e.parentElement) {
+      const c = parse(getComputedStyle(e).backgroundColor);
+      const a = c.length === 4 ? c[3] : 1;
+      if (a === 0) continue;
+      layers.push([c[0], c[1], c[2], a]);
+      if (a >= 1) break;
+    }
+    let out = getComputedStyle(document.body).colorScheme === 'dark' ? [0, 0, 0] : [255, 255, 255];
+    if (layers.length && layers[layers.length - 1][3] >= 1) out = layers.pop().slice(0, 3);
+    for (const [r, g, b, a] of layers.reverse()) out = [r * a + out[0] * (1 - a), g * a + out[1] * (1 - a), b * a + out[2] * (1 - a)];
+    return out;
+  };
+  const out = [];
+  for (const el of document.querySelectorAll('#app *')) {
+    if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+    if (el.closest('[hidden], .sr-only, [inert], button:disabled, .badge, code, pre')) continue;
+    const cs = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
+    if (cs.visibility === 'hidden' || !box.width || !box.height) continue;
+    const fg = parse(cs.color);
+    if (fg.length === 4 && fg[3] < 1) continue;
+    const a = lum(fg), b = lum(bgOf(el));
+    const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    if (ratio < 4.5) out.push(ratio.toFixed(2) + ' "' + el.textContent.trim().slice(0, 24) + '" ' + cs.color);
+  }
+  return out;
+})()`;
+
+test('text contrast is at least 4.5:1 (WCAG AA), in light and dark themes', async () => {
+  // Signs in again after earlier tests signed out.
+  await page.goto(`${base}/studio/`);
+  if (await page.locator('input[name=key]').count()) {
+    await page.getByRole('button', { name: 'Use an access token or the service key' }).click();
+    await page.fill('input[name=key]', serviceKey);
+    await page.click('button[type=submit]');
+  }
+  const low: string[] = [];
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.reload(); // no colour transitions half-way when measuring
+    for (const route of ['overview', 'tables/projects', 'sql', 'auth', 'storage', 'security', 'logs']) {
+      await go(route);
+      const found = (await page.evaluate(CONTRAST_SCRIPT)) as string[];
+      low.push(...found.map((f) => `${scheme} ${route}: ${f}`));
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  assert.deepEqual([...new Set(low)], []);
+});
