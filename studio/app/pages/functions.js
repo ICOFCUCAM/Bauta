@@ -1,6 +1,6 @@
 // @ts-check
 import { api } from '../api.js';
-import { confirmDialog, empty, formDialog, h, icon, pageHeader, replace, toast, when } from '../dom.js';
+import { bytes, confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, replace, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
 const TEMPLATE = `// Runs in a sandbox: no files, no env except declared secrets, and
@@ -401,6 +401,7 @@ export async function functionPage(params) {
       h('div', { class: 'card' }, h('h2', null, 'Recent invocations'), logPanel),
     ),
     schedulesCard(name, schedules),
+    versionsCard(name),
   );
 }
 
@@ -620,4 +621,108 @@ function logEntry(l) {
         )
       : null,
   );
+}
+
+/** Deploy history with source view and rollback (design 11). @param {string} name */
+function versionsCard(name) {
+  const body = h('div', { class: 'loading' }, 'Loading versions…');
+  const load = async () => {
+    try {
+      const versions = await api.get(`/admin/v1/functions/${encodeURIComponent(name)}/versions`);
+      replace(
+        body,
+        h(
+          'div',
+          { class: 'grid-wrap' },
+          h(
+            'table',
+            { class: 'grid' },
+            h(
+              'thead',
+              null,
+              h(
+                'tr',
+                null,
+                ['Version', 'Deployed', 'Size', 'Timeout', 'Outbound', ''].map((x) => h('th', null, x)),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              versions.map((/** @type {any} */ v) =>
+                h(
+                  'tr',
+                  null,
+                  h(
+                    'td',
+                    null,
+                    `v${v.version}`,
+                    v.current ? h('span', { class: 'badge good', style: { marginLeft: '6px' } }, 'live') : null,
+                  ),
+                  h('td', null, when(v.deployed_at)),
+                  h('td', { class: 'num' }, bytes(v.bytes)),
+                  h('td', null, `${v.settings.timeout_ms / 1000}s`),
+                  h(
+                    'td',
+                    null,
+                    v.settings.allowed_hosts
+                      ? v.settings.allowed_hosts.join(', ')
+                      : h('span', { class: 'muted' }, 'default'),
+                  ),
+                  h(
+                    'td',
+                    { class: 'row-actions' },
+                    h(
+                      'button',
+                      {
+                        class: 'ghost small',
+                        onclick: async () => {
+                          const full = await api.get(
+                            `/admin/v1/functions/${encodeURIComponent(name)}/versions/${v.version}`,
+                          );
+                          await dialog(`${name} v${v.version}`, () => h('pre', { class: 'code' }, full.source));
+                        },
+                      },
+                      'View source',
+                    ),
+                    v.current
+                      ? null
+                      : h(
+                          'button',
+                          {
+                            class: 'secondary small',
+                            onclick: async () => {
+                              if (
+                                !(await confirmDialog(
+                                  `Redeploy v${v.version} of ${name}? It becomes a new version; nothing is lost.`,
+                                  'Roll back',
+                                ))
+                              )
+                                return;
+                              try {
+                                const out = await api.post(
+                                  `/admin/v1/functions/${encodeURIComponent(name)}/versions/${v.version}/rollback`,
+                                );
+                                toast(`Rolled back: v${out.version} runs v${v.version}'s code`);
+                                await refresh();
+                              } catch (e) {
+                                reportError(e);
+                              }
+                            },
+                          },
+                          'Roll back',
+                        ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      replace(body, h('p', { class: 'muted' }, /** @type {Error} */ (e).message));
+    }
+  };
+  void load();
+  return h('section', { class: 'card', id: 'versions' }, h('h2', null, 'Versions'), body);
 }

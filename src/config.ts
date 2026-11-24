@@ -20,8 +20,14 @@ export const PROVIDER_ALIASES: Record<string, string> = {
   linkedin_oidc: 'linkedin',
 };
 
+export type SecurityProfile = 'standard' | 'public' | 'internal' | 'enterprise' | 'high-risk';
+
 export interface Config {
   env: 'development' | 'production' | 'test';
+  /** Hardened defaults for the kind of project (design 11). */
+  securityProfile: SecurityProfile;
+  /** Retention for security events and webhook history (design 11). */
+  retention: import('./ops/retention.js').RetentionConfig;
   port: number;
   host: string;
   logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
@@ -163,6 +169,8 @@ export interface Config {
     warmIdleMs: number;
     /** Run scheduled functions on this server (one server runs each due job). */
     schedulerEnabled: boolean;
+    /** Outbound access for functions without allowed_hosts: any public host, or none (design 11). */
+    defaultOutbound: 'any' | 'none';
   };
   sentinel: {
     enabled: boolean;
@@ -235,6 +243,11 @@ export interface AuthConfig {
   /** Require phone sign-ups (phone + password) to confirm the number with a code. */
   phoneConfirm: boolean;
   passkeys: PasskeyConfig;
+  /** External identity providers whose user tokens are trusted (design 11). */
+  thirdPartyIssuers: { issuer: string; jwks_url: string; audience?: string }[];
+  /** Auth hooks: a SQL function (schema.name) or an https:// endpoint each. */
+  hooks: { beforeUserCreated?: string; beforeUserLogin?: string; sendEmail?: string; secret?: string };
+  captcha?: { provider: 'hcaptcha' | 'turnstile'; secret: string; verifyUrl: string };
 }
 
 export interface BackupConfig {
@@ -360,6 +373,18 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   };
 
   const env = oneOf('NODE_ENV', 'development', ['development', 'production', 'test'] as const);
+  // Security profiles (design 11): hardened defaults by kind of project. Explicit settings still win,
+  // except that the strict profiles refuse the weakest ones in production.
+  const securityProfile = oneOf('SECURITY_PROFILE', 'standard', [
+    'standard',
+    'public',
+    'internal',
+    'enterprise',
+    'high-risk',
+  ] as const);
+  const strictProfile = securityProfile === 'enterprise' || securityProfile === 'high-risk';
+  const byProfile = <T>(fallback: T, values: Partial<Record<SecurityProfile, T>>): T =>
+    securityProfile in values ? (values[securityProfile] as T) : fallback;
 
   const databaseUrl = str('DATABASE_URL', 'postgres://postgres@127.0.0.1:5432/postgres');
   try {
@@ -393,6 +418,14 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       problems.push(`CORS_ORIGINS entry "${o}" must be * or an origin like https://app.example.com`);
     }
   }
+  if (
+    env === 'production' &&
+    corsOrigins.includes('*') &&
+    ['public', 'enterprise', 'high-risk'].includes(securityProfile)
+  )
+    problems.push(
+      `CORS_ORIGINS must list your app's origins (e.g. https://app.example.com) with SECURITY_PROFILE=${securityProfile}; * lets any website call the API from a visitor's browser`,
+    );
 
   const port = int('PORT', 8000, 1, 65535);
   const siteUrl = str('SITE_URL', 'http://localhost:3000');
@@ -432,6 +465,83 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   const accessTokenHook = opt('AUTH_HOOK_CUSTOM_ACCESS_TOKEN');
   if (accessTokenHook && !/^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/.test(accessTokenHook)) {
     problems.push('AUTH_HOOK_CUSTOM_ACCESS_TOKEN must be schema.function_name (lowercase)');
+  }
+  // Auth hooks: schema.function or an https:// endpoint (http:// only outside production).
+  const hookTarget = (name: string) => {
+    const v = opt(name);
+    if (!v) return undefined;
+    const sqlOk = /^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/.test(v);
+    const httpOk = /^https:\/\//.test(v) || (env !== 'production' && /^http:\/\//.test(v));
+    if (!sqlOk && !httpOk) problems.push(`${name} must be schema.function_name or an https:// URL`);
+    return v;
+  };
+  const hooks = {
+    beforeUserCreated: hookTarget('AUTH_HOOK_BEFORE_USER_CREATED'),
+    beforeUserLogin: hookTarget('AUTH_HOOK_BEFORE_USER_LOGIN'),
+    sendEmail: hookTarget('AUTH_HOOK_SEND_EMAIL'),
+    secret: opt('AUTH_HOOK_SECRET'),
+  };
+  if (
+    [hooks.beforeUserCreated, hooks.beforeUserLogin, hooks.sendEmail].some((h) => h && /^https?:/.test(h)) &&
+    (!hooks.secret || hooks.secret.length < 24)
+  )
+    problems.push(
+      'AUTH_HOOK_SECRET (24+ characters) is required for HTTP auth hooks; requests to them are signed with it',
+    );
+  let thirdPartyIssuers: { issuer: string; jwks_url: string; audience?: string }[] = [];
+  const tpRaw = opt('AUTH_THIRD_PARTY_ISSUERS');
+  if (tpRaw) {
+    try {
+      const parsed = JSON.parse(tpRaw);
+      if (!Array.isArray(parsed)) throw new Error('not an array');
+      thirdPartyIssuers = parsed.map((i: Record<string, unknown>) => {
+        if (typeof i.issuer !== 'string' || typeof i.jwks_url !== 'string' || !/^https?:\/\//.test(i.jwks_url))
+          throw new Error('each entry needs "issuer" and an http(s) "jwks_url"');
+        if (env === 'production' && !i.jwks_url.startsWith('https://')) throw new Error('jwks_url must be https://');
+        return {
+          issuer: i.issuer,
+          jwks_url: i.jwks_url,
+          ...(typeof i.audience === 'string' && { audience: i.audience }),
+        };
+      });
+    } catch (e) {
+      problems.push(
+        `AUTH_THIRD_PARTY_ISSUERS must be a JSON array of {"issuer", "jwks_url", "audience"?}: ${(e as Error).message}`,
+      );
+    }
+  }
+  const captchaProvider = opt('AUTH_CAPTCHA_PROVIDER');
+  let captcha: AuthConfig['captcha'];
+  if (captchaProvider) {
+    if (captchaProvider !== 'hcaptcha' && captchaProvider !== 'turnstile')
+      problems.push('AUTH_CAPTCHA_PROVIDER must be hcaptcha or turnstile');
+    const secret = opt('AUTH_CAPTCHA_SECRET');
+    if (!secret) problems.push('AUTH_CAPTCHA_SECRET is required with AUTH_CAPTCHA_PROVIDER');
+    captcha = {
+      provider: captchaProvider as 'hcaptcha' | 'turnstile',
+      secret: secret ?? '',
+      verifyUrl:
+        opt('AUTH_CAPTCHA_VERIFY_URL') ??
+        (captchaProvider === 'turnstile'
+          ? 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
+          : 'https://api.hcaptcha.com/siteverify'),
+    };
+  }
+  // Functions without allowed_hosts: no outbound calls in production unless chosen otherwise.
+  const functionsOutbound = oneOf(
+    'FUNCTIONS_DEFAULT_OUTBOUND',
+    env === 'production' || securityProfile !== 'standard' ? 'none' : 'any',
+    ['any', 'none'] as const,
+  );
+  if (env === 'production' && strictProfile) {
+    if (functionsOutbound === 'any')
+      problems.push(
+        `FUNCTIONS_DEFAULT_OUTBOUND=any is not allowed with SECURITY_PROFILE=${securityProfile}: list allowed_hosts per function`,
+      );
+    if (source.ADMIN_REQUIRE_MFA === 'false')
+      problems.push(`ADMIN_REQUIRE_MFA=false is not allowed with SECURITY_PROFILE=${securityProfile}`);
+    if (securityProfile === 'high-risk' && Number(source.ACCESS_TOKEN_TTL ?? 900) > 900)
+      problems.push('ACCESS_TOKEN_TTL can be at most 900 seconds with SECURITY_PROFILE=high-risk');
   }
   const oauth: Record<string, OAuthProviderConfig> = {};
   const providerConf = (P: string, clientId: string, secret: string | undefined): OAuthProviderConfig => ({
@@ -714,6 +824,18 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       );
   }
   const cfg: Config = {
+    securityProfile,
+    retention: {
+      securityEventDays: int(
+        'SECURITY_EVENT_RETENTION_DAYS',
+        byProfile(90, { enterprise: 365, 'high-risk': 365 }),
+        0,
+        36_500,
+      ),
+      archiveSecurityEvents: bool('SECURITY_EVENT_ARCHIVE', strictProfile),
+      webhookDeliveryDays: int('WEBHOOK_DELIVERY_RETENTION_DAYS', 30, 0, 36_500),
+      archiveDir: str('RETENTION_ARCHIVE_DIR', `${str('BACKUP_DIR', './backups').replace(/\/+$/, '')}/archive`),
+    },
     env,
     port,
     host: str('HOST', '0.0.0.0'),
@@ -722,9 +844,9 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     dbPoolMax: int('DB_POOL_MAX', 20, 1, 1000),
     migrationsDir: opt('MIGRATIONS_DIR'),
     jwtSecret,
-    adminRequireMfa: bool('ADMIN_REQUIRE_MFA', env === 'production'),
+    adminRequireMfa: bool('ADMIN_REQUIRE_MFA', env === 'production' || strictProfile),
     jwtSecretIsEphemeral: !jwtSecretRaw,
-    accessTokenTtlSec: int('ACCESS_TOKEN_TTL', 3600, 60, 86_400),
+    accessTokenTtlSec: int('ACCESS_TOKEN_TTL', byProfile(3600, { enterprise: 1800, 'high-risk': 900 }), 60, 86_400),
     refreshTokenTtlSec: int('REFRESH_TOKEN_TTL', 60 * 60 * 24 * 30, 300),
     storageDir: str('STORAGE_DIR', './storage-data'),
     storage: {
@@ -758,11 +880,17 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       sms,
       phoneConfirm: bool('AUTH_PHONE_CONFIRM', true),
       passkeys,
+      thirdPartyIssuers,
+      hooks,
+      captcha,
     },
     webhooks: {
       allowPrivateNetworks: bool('WEBHOOK_ALLOW_PRIVATE_NETWORKS', false),
     },
-    studioEnabled: bool('STUDIO_ENABLED', env !== 'production'),
+    studioEnabled: bool(
+      'STUDIO_ENABLED',
+      env !== 'production' && byProfile(true, { public: false, 'high-risk': false }),
+    ),
     homepageEnabled: bool('HOMEPAGE_ENABLED', true),
     apiSchemas,
     apiAggregates: bool('API_AGGREGATES', true),
@@ -819,13 +947,19 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       maxWarm: int('FUNCTIONS_MAX_WARM', 16, 0, 512),
       warmIdleMs: int('FUNCTIONS_WARM_IDLE_SECONDS', 600, 10, 86_400) * 1000,
       schedulerEnabled: bool('FUNCTIONS_SCHEDULER_ENABLED', true),
+      defaultOutbound: functionsOutbound,
     },
     sentinel: {
       enabled: bool('SENTINEL_ENABLED', true),
       blockScore: int('SENTINEL_BLOCK_SCORE', 5, 1, 100),
-      rateLimitPerMin: int('SENTINEL_RATE_LIMIT_PER_MIN', 600, 1),
-      bruteForceThreshold: int('SENTINEL_BRUTE_FORCE_THRESHOLD', 10, 1, 1000),
-      blockSeconds: int('SENTINEL_BLOCK_SECONDS', 900, 1),
+      rateLimitPerMin: int('SENTINEL_RATE_LIMIT_PER_MIN', byProfile(600, { 'high-risk': 300 }), 1),
+      bruteForceThreshold: int(
+        'SENTINEL_BRUTE_FORCE_THRESHOLD',
+        byProfile(10, { enterprise: 5, 'high-risk': 5 }),
+        1,
+        1000,
+      ),
+      blockSeconds: int('SENTINEL_BLOCK_SECONDS', byProfile(900, { enterprise: 1800, 'high-risk': 3600 }), 1),
       ruleFeedUrl,
       ruleFeedPublicKey,
       ruleFeedIntervalSec: int('SENTINEL_RULE_FEED_INTERVAL', 3600, 60),

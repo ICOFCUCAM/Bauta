@@ -730,7 +730,6 @@ Also: CodeQL scanning (`codeql.yml`), Dependabot, and a release workflow (`relea
 
 - Sentinel reduces risk but is not a guarantee. Strict RLS policies remain the main control.
 - With several servers, counters are shared about once a second, so a distributed attack gets at most about one second of extra requests per server.
-- Access tokens are stateless: they stay valid until they expire, even after logout or a ban. Keep `ACCESS_TOKEN_TTL` short.
 - Realtime DELETE events show the deleted row's primary key to all subscribers of that table.
 - Behind a reverse proxy, `TRUST_PROXY=true` is safe only if the proxy overwrites `X-Forwarded-For`; otherwise clients can fake their IP and dodge blocks.
 

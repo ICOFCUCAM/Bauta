@@ -114,6 +114,18 @@ The test suite deploys a function that tries 15 of these escapes and requires ev
 
 **Limits:** at most 50 outbound requests and 20 MB of responses per invocation, request bodies up to 2 MB, response bodies up to 50 MB, and `FUNCTIONS_MAX_CONCURRENCY` (default 8) simultaneous invocations per server, with excess requests queued.
 
+**Outbound default.** A function without `allowed_hosts` may call any public host only when `FUNCTIONS_DEFAULT_OUTBOUND=any`, the default outside production. In production (and with any `SECURITY_PROFILE` other than `standard`) the default is `none`: list the hosts a function needs, or it can reach only this project's own API.
+
+## Versions and rollback
+
+Every deploy, from the API, the CLI or Studio, is kept with its source and settings (the newest 50 per function). The database records them itself, so no deploy path can skip it.
+
+- `GET /admin/v1/functions/<name>/versions` lists them, newest first, marking the live one.
+- `GET /admin/v1/functions/<name>/versions/<n>` returns one with its source.
+- `POST /admin/v1/functions/<name>/versions/<n>/rollback` redeploys version `n`'s source and settings through the normal deploy, as a new version. History is never rewritten.
+
+Studio shows the versions on each function's page, with **View source** and **Roll back**.
+
 ## Observability
 
 Each invocation is logged with its status, duration, `console.*` output and every outbound request. The logs are visible in Studio and at `GET /admin/v1/functions/<name>/logs`, and kept for 7 days.

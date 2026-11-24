@@ -14,6 +14,13 @@ import { oauthRoutes } from './auth/oauth.js';
 import { WebhookWorker, webhookRoutes } from './webhooks/index.js';
 import { adminRoutes } from './admin/routes.js';
 import { studioRoutes } from './studio/serve.js';
+import { AuthHooks } from './auth/hooks.js';
+import { authSecurityRoutes } from './auth/admin-security.js';
+import { Retention } from './ops/retention.js';
+import { DriftDetector } from './sentinel/drift.js';
+import { securityConfigRoutes } from './sentinel/config-routes.js';
+import { KeyRing, RevokedSessions } from './auth/keys.js';
+import { publicUser } from './auth/users.js';
 import { siteRoutes } from './site/serve.js';
 import { FunctionRuntime } from './functions/runtime.js';
 import { functionRoutes } from './functions/routes.js';
@@ -324,8 +331,29 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     () => backups.stats.lastVerifyOk,
   );
   metrics.gauge('stopalava_backup_size_bytes', 'Size of the last completed backup.', () => backups.stats.lastSizeBytes);
+  // Signing keys, instant session revocation and trusted external issuers (design 11).
+  const keys = new KeyRing(db, cfg.jwtSecret);
+  await keys.load();
+  jwt.ring = keys;
+  keys.onChange = () => void coordinator.publish({ type: 'keys' });
+  const revokedSessions = new RevokedSessions(db, cfg.accessTokenTtlSec);
+  await revokedSessions.start();
+  jwt.revoked = revokedSessions;
+  jwt.trustIssuers(cfg.auth.thirdPartyIssuers);
+  coordinator.on((m) => {
+    if (m.type === 'keys') void keys.load().catch((e) => warn(`signing keys: reload failed: ${(e as Error).message}`));
+    else if (m.type === 'session_revoked') revokedSessions.add(m.id);
+  });
+  const hooks = new AuthHooks(db, cfg.auth);
+  const drift = new DriftDetector(db, cfg, keys);
+  auditor.drift = drift;
+  const retention = new Retention(db, cfg.retention, warn);
+  const sessionService = new SessionService(db, jwt, cfg);
+  sessionService.beforeLogin = (user, method, ip) => hooks.beforeUserLogin(publicUser(user), method, ip);
   const auth = {
-    sessions: new SessionService(db, jwt, cfg),
+    sessions: sessionService,
+    hooks,
+    keys,
     tokens: new OneTimeTokens(cfg.auth),
     mailer: new Mailer({ transport: cfg.auth.mailTransport, from: cfg.auth.mailFrom }, app.log),
     sms: new SmsSender(cfg.auth.sms, app.log, sentinel),
@@ -413,7 +441,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   app.addHook('onSend', async (_req, reply, payload) => {
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
-    reply.header('X-Frame-Options', 'DENY');
+    reply.header('X-Frame-Options', reply.getHeader('X-Frame-Options') ?? 'DENY');
     reply.header('Cache-Control', reply.getHeader('Cache-Control') ?? 'no-store');
     return payload;
   });
@@ -593,6 +621,8 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   });
   branchRoutes(app, ctx, branches);
   vaultQueueRoutes(app, ctx);
+  authSecurityRoutes(app, ctx);
+  securityConfigRoutes(app, ctx, drift, retention);
   await app.register(async (scope) => realtime.register(scope));
 
   // Metrics, alerts, drains, health.
@@ -674,6 +704,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   });
 
   auditor.start();
+  retention.start();
   backups.start();
   pitr.start();
   lifecycle.start();
@@ -707,6 +738,8 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     branches,
     async close() {
       clearInterval(housekeeping);
+      revokedSessions.stop();
+      retention.stop();
       sampler.stop();
       alerts.stop();
       advisor.stop();

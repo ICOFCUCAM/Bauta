@@ -517,6 +517,15 @@ export class FunctionRuntime {
     const toSelf = url.origin === new URL(this.ctx.cfg.auth.externalUrl).origin;
     if (!toSelf) {
       const allow = inv.fn.allowed_hosts;
+      // Without allowed_hosts, FUNCTIONS_DEFAULT_OUTBOUND decides: none (the production default) or any public host.
+      if (!allow && this.ctx.cfg.functions.defaultOutbound === 'none') {
+        return this.blocked(
+          inv,
+          record,
+          `outbound calls need allowed_hosts on this function (FUNCTIONS_DEFAULT_OUTBOUND=none); ${url.hostname} is not allowed`,
+          deny,
+        );
+      }
       if (allow && !allow.some((h) => (h.startsWith('*.') ? url.hostname.endsWith(h.slice(1)) : url.hostname === h))) {
         return this.blocked(inv, record, `host ${url.hostname} is not in this function's allowed_hosts`, deny);
       }

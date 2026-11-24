@@ -6,11 +6,13 @@ import { refresh, reportError } from '../main.js';
 const LEVEL_TONE = { critical: 'bad', high: 'bad', medium: 'warn', low: '', info: '' };
 
 export async function securityPage() {
-  const [report, audit, events, rules] = await Promise.all([
+  const [report, audit, events, rules, config, retention] = await Promise.all([
     api.get('/sentinel/v1/report', { hours: 24 }),
     api.get('/sentinel/v1/audit'),
     api.get('/sentinel/v1/events', { limit: 50, min_severity: 2 }),
     api.get('/sentinel/v1/rules'),
+    api.get('/admin/v1/security/configuration').catch(() => null),
+    api.get('/admin/v1/retention').catch(() => null),
   ]);
 
   const block = async () => {
@@ -255,6 +257,8 @@ export async function securityPage() {
         ),
       ),
     ),
+    config ? configCard(config) : null,
+    retention ? retentionCard(retention) : null,
   );
 }
 
@@ -309,6 +313,157 @@ function testerCard() {
       input,
       h('div', { class: 'toolbar' }, target, h('button', { type: 'submit', class: 'secondary' }, 'Test')),
       out,
+    ),
+  );
+}
+
+/** Security configuration and drift from the approved baseline (design 11). @param {any} c */
+function configCard(c) {
+  const approve = async () => {
+    try {
+      await api.post('/admin/v1/security/configuration/approve');
+      toast('Security configuration approved as the baseline');
+      await refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const drifted = new Set((c.drift ?? []).map((/** @type {any} */ d) => d.setting));
+  return h(
+    'section',
+    { class: 'card', id: 'configuration' },
+    h(
+      'div',
+      { class: 'row-between' },
+      h('h2', null, 'Configuration ', h('span', { class: 'badge accent' }, `profile: ${c.profile}`)),
+      h(
+        'button',
+        { class: 'secondary small', onclick: approve },
+        c.baseline ? 'Approve current settings' : 'Approve as baseline',
+      ),
+    ),
+    c.drift === null
+      ? h(
+          'div',
+          { class: 'callout' },
+          'No baseline yet. Approve the settings below to be alerted when any of them changes.',
+        )
+      : c.drift.length
+        ? h(
+            'div',
+            { class: 'callout bad' },
+            h(
+              'strong',
+              null,
+              `${c.drift.length} setting${c.drift.length === 1 ? '' : 's'} changed since ${c.baseline.approved_by} approved them (${when(c.baseline.approved_at)}).`,
+            ),
+            h(
+              'ul',
+              null,
+              c.drift.map((/** @type {any} */ d) =>
+                h(
+                  'li',
+                  null,
+                  h('code', null, d.setting),
+                  ': ',
+                  JSON.stringify(d.approved ?? null),
+                  ' → ',
+                  h('strong', null, JSON.stringify(d.current ?? null)),
+                ),
+              ),
+            ),
+          )
+        : h(
+            'div',
+            { class: 'callout good' },
+            `Matches the baseline approved by ${c.baseline.approved_by} ${when(c.baseline.approved_at)}.`,
+          ),
+    h(
+      'details',
+      null,
+      h('summary', null, 'All security settings'),
+      h(
+        'table',
+        { class: 'kv' },
+        Object.entries(c.settings).map(([k, v]) =>
+          h(
+            'tr',
+            { class: drifted.has(k) ? 'bad-text' : null },
+            h('th', null, k),
+            h('td', null, h('code', null, v === null ? '—' : String(v))),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/** Retention of security events and webhook history (design 11). @param {any} r */
+function retentionCard(r) {
+  const run = async () => {
+    try {
+      const out = await api.post('/admin/v1/retention/run');
+      toast(
+        `Retention applied: ${
+          Object.entries(out.deleted)
+            .map(([k, n]) => `${n} ${k.replace('_', ' ')}`)
+            .join(', ') || 'nothing to delete'
+        }`,
+      );
+      await refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  return h(
+    'section',
+    { class: 'card', id: 'retention' },
+    h(
+      'div',
+      { class: 'row-between' },
+      h('h2', null, 'Retention'),
+      h('button', { class: 'secondary small', onclick: run }, 'Apply now'),
+    ),
+    h(
+      'div',
+      { class: 'grid-wrap' },
+      h(
+        'table',
+        { class: 'grid' },
+        h(
+          'thead',
+          null,
+          h(
+            'tr',
+            null,
+            ['Data', 'Kept for', 'Archived first', 'Rows', 'Oldest', 'Due for deletion'].map((x) => h('th', null, x)),
+          ),
+        ),
+        h(
+          'tbody',
+          null,
+          r.policies.map((/** @type {any} */ p) =>
+            h(
+              'tr',
+              null,
+              h('td', null, p.name === 'security_events' ? 'Security events' : 'Webhook deliveries'),
+              h('td', null, p.keep_days ? `${p.keep_days} days` : 'forever'),
+              h('td', null, p.archive ? h('span', { class: 'badge good' }, 'yes') : 'no'),
+              h('td', { class: 'num' }, p.rows.toLocaleString()),
+              h('td', null, p.oldest ? when(p.oldest) : '—'),
+              h('td', { class: 'num' }, p.due_for_deletion.toLocaleString()),
+            ),
+          ),
+        ),
+      ),
+    ),
+    h(
+      'p',
+      { class: 'fine' },
+      'Applied hourly. Archived rows are written as gzip JSON lines to ',
+      h('code', null, r.archive_dir),
+      '. The audit log is append-only and never pruned.',
+      r.last_run ? ` Last run ${when(r.last_run.at)}${r.last_run.error ? `: ${r.last_run.error}` : ''}.` : '',
     ),
   );
 }

@@ -90,6 +90,8 @@ Require MFA in RLS policies with `auth.aal() = 'aal2'`. A code from a time step 
 | `POST /invite`                                | `{email, data?, redirect_to?}`: create the user and email an invitation                                                    |
 | `POST /admin/generate_link`                   | `{type, email, new_email?, redirect_to?}` → `{action_link, email_otp}` without sending email (for your own email delivery) |
 | `DELETE /admin/users/{id}/factors/{factorId}` | Remove an MFA factor (lost device)                                                                                         |
+| `GET /admin/users/{id}/sessions`              | The user's active sessions: device, IP, created and last used                                                              |
+| `DELETE /admin/users/{id}/sessions/{sid}`     | End one session; its access tokens stop working at once                                                                    |
 
 All admin actions are recorded in the audit log.
 
@@ -98,6 +100,20 @@ All admin actions are recorded in the audit log.
 A session is `{access_token, token_type, expires_in, expires_at, refresh_token, user}`. Access token claims readable in SQL with `auth.jwt()`:
 
 `sub`, `role` (`authenticated`), `email`, `session_id`, `aal` (`aal1`/`aal2`), `amr` (`[{method, timestamp}]`), `is_anonymous`, `app_metadata` (including `provider`, `providers`), and `user_metadata`. Set `AUTH_HOOK_CUSTOM_ACCESS_TOKEN=schema.fn` to add claims with a SQL function `(event jsonb) returns jsonb` that returns `{"claims": {...}}`. Protected claims (`sub`, `role`, `aal`, `session_id` and others) can't be changed by the hook.
+
+**Signing.** Tokens are HS256 with `STOPALAVA_JWT_SECRET` until you create a signing key (`POST /admin/v1/auth/signing-keys`, `{algorithm: "ES256" | "RS256"}`) and activate it (`POST /admin/v1/auth/signing-keys/{kid}/activate`). Public keys: `GET /auth/v1/.well-known/jwks.json`. Revoke a key with `.../{kid}/revoke`; go back to the shared secret with `POST /admin/v1/auth/signing-keys/deactivate`.
+
+**Third-party tokens.** With `AUTH_THIRD_PARTY_ISSUERS`, access tokens from those issuers are accepted everywhere a Stopalava token is, with role `authenticated`. `auth.uid()` returns NULL when their `sub` isn't a UUID; use `auth.jwt() ->> 'sub'` then.
+
+**Hooks.** `AUTH_HOOK_BEFORE_USER_CREATED`, `AUTH_HOOK_BEFORE_USER_LOGIN` and `AUTH_HOOK_SEND_EMAIL` take a SQL function `(event jsonb) returns jsonb` or an HTTPS URL. HTTP hooks get a JSON POST signed like Standard Webhooks: headers `webhook-id`, `webhook-timestamp` and `webhook-signature: v1,<base64 HMAC-SHA256 of "id.timestamp.body" with AUTH_HOOK_SECRET>`. Return `{"error": {"message": "...", "http_code": 403}}` to reject (the client gets `hook_rejected` with your message and status); anything else allows. A hook that fails or times out (5 s) fails the request. Events:
+
+- before-user-created: `{user: {email, phone, user_metadata}, method}`
+- before-user-login: `{user, method, ip}`
+- send-email: `{user: {id, email}, email_data: {token, token_hash, redirect_to, email_action_type, site_url, confirmation_url}}`
+
+**CAPTCHA.** With `AUTH_CAPTCHA_PROVIDER`, `POST /signup`, `POST /token?grant_type=password`, `POST /recover` and `POST /otp` need `gotrue_meta_security: {captcha_token}` (as supabase-js sends it) unless called with the service key. Errors: `captcha_failed` (400), `captcha_unavailable` (503).
+
+**Email templates.** `GET /admin/v1/auth/email-templates`, `PUT|DELETE /admin/v1/auth/email-templates/{kind}` (`signup`, `recovery`, `magiclink`, `invite`, `email_change`; `{subject, html, text_body?}`), and `POST .../{kind}/preview`. Variables use Go-template syntax as in Supabase: `{{ .ConfirmationURL }}`, `{{ .Token }}`, `{{ .TokenHash }}`, `{{ .SiteURL }}`, `{{ .Email }}`, `{{ .RedirectTo }}`, `{{ .ExpiresInMinutes }}`. Values are HTML-escaped; a template must contain the link or the code.
 
 **Password policy:** at least 8 characters, at most 256, not on the common-password list, not a single repeated character, and must not contain the email's local part.
 
@@ -116,6 +132,9 @@ A session is `{access_token, token_type, expires_in, expires_at, refresh_token, 
 | `mfa_verification_failed`              | 422    | Wrong TOTP code                                                |
 | `user_banned`                          | 403    | User is banned                                                 |
 | `token_expired` / `invalid_token`      | 401    | Bad or expired access token                                    |
+| `session_revoked`                      | 401    | The token's session was signed out, ended or banned            |
+| `hook_rejected`                        | hook's | An auth hook refused the sign-up or sign-in                    |
+| `captcha_failed`                       | 400    | Missing or unsolved CAPTCHA                                    |
 
 ## REST (`/rest/v1`)
 

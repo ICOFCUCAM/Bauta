@@ -140,6 +140,46 @@ test('table editor: data renders as text, insert, edit, filter, delete, enable R
   assert.equal(rls.rows[0].relrowsecurity, true);
 });
 
+test('table editor: import CSV, advanced AND/OR filters, foreign-key picker', async () => {
+  await s.ctx.db.query(`
+    CREATE TABLE public.crew (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text NOT NULL, role text, project_id bigint REFERENCES public.projects(id));
+    GRANT ALL ON public.crew TO service_role;
+  `);
+  await s.ctx.schema.load();
+  await go('tables/crew');
+  await page.getByRole('button', { name: 'Import' }).click();
+  await page.fill(
+    'textarea[aria-label="CSV or tab-separated rows"]',
+    'name,role,unknown_col\n"Hamilton, M.",lead,x\nJohnson,analyst,y\nVaughan,analyst,z',
+  );
+  await page.waitForSelector('dialog[open] :text("3 rows")');
+  await page.waitForSelector('dialog[open] .callout:has-text("unknown_col")');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Import' }).click();
+  await page.waitForSelector('td:has-text("Hamilton, M.")');
+  assert.equal((await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.crew`)).rows[0].n, 3);
+
+  // Advanced filters: name = Johnson OR name = Vaughan, AND role = analyst.
+  await page.getByRole('button', { name: /Conditions/ }).click();
+  await page.locator('.adv-actions').getByRole('button', { name: 'Group' }).click();
+  const group = page.locator('.adv-group');
+  await group.locator('select[aria-label="Column"]').nth(0).selectOption('name');
+  await group.locator('input[aria-label="Value"]').nth(0).fill('Johnson');
+  await group.locator('select[aria-label="Column"]').nth(1).selectOption('name');
+  await group.locator('input[aria-label="Value"]').nth(1).fill('Vaughan');
+  await page.locator('select[aria-label="Filter column"]').selectOption('role');
+  await page.fill('input[aria-label="Filter value"]', 'analyst');
+  await page.getByRole('button', { name: 'Apply filters' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('table.grid tbody tr').length === 2);
+  await group.locator('input[aria-label="Value"]').nth(1).fill('Nobody');
+  await page.getByRole('button', { name: 'Apply filters' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('table.grid tbody tr').length === 1);
+
+  // The foreign key field suggests rows of the referenced table.
+  await page.getByRole('button', { name: 'Insert row' }).click();
+  await page.waitForSelector('dialog[open] datalist#dl-project_id option[label*="Apollo"]', { state: 'attached' });
+  await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
+});
+
 test('table editor: create a table with RLS and an owner policy by default', async () => {
   await go('tables');
   await page.getByRole('button', { name: 'New table' }).click();

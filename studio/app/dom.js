@@ -181,7 +181,7 @@ export function confirmDialog(message, confirmLabel = 'Delete') {
 /**
  * A form in a dialog. Fields describe inputs; resolves with the values, or undefined if cancelled.
  * @param {string} title
- * @param {{ name: string; label: string; type?: string; value?: any; placeholder?: string; options?: string[]; required?: boolean; hint?: string; step?: string }[]} fields
+ * @param {{ name: string; label: string; type?: string; value?: any; placeholder?: string; options?: string[]; required?: boolean; hint?: string; step?: string; suggestions?: { value: string; label: string }[] }[]} fields
  * @param {string} [submitLabel]
  * @returns {Promise<Record<string, any> | undefined>}
  */
@@ -221,6 +221,7 @@ export function formDialog(title, fields, submitLabel = 'Save') {
         else
           input = h('input', {
             name: f.name,
+            list: f.suggestions?.length ? `dl-${f.name}` : undefined,
             type: f.type ?? 'text',
             value: f.type === 'checkbox' ? undefined : (f.value ?? ''),
             checked: f.type === 'checkbox' && !!f.value,
@@ -234,6 +235,14 @@ export function formDialog(title, fields, submitLabel = 'Save') {
           'label',
           { class: f.type === 'checkbox' ? 'check' : '' },
           f.type === 'checkbox' ? [input, h('span', null, f.label)] : [h('span', null, f.label), input],
+          // Suggested values, e.g. rows of a referenced table: pick one or type any value.
+          f.suggestions?.length
+            ? h(
+                'datalist',
+                { id: `dl-${f.name}` },
+                f.suggestions.map((o) => h('option', { value: o.value, label: o.label })),
+              )
+            : null,
           f.hint && h('small', null, f.hint),
         );
       }),

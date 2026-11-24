@@ -216,7 +216,10 @@ export function mfaRoutes(app: FastifyInstance, ctx: Ctx) {
         `SELECT amr FROM auth.refresh_tokens WHERE family = $1 ORDER BY id DESC LIMIT 1`,
         [c.session_id ?? null],
       );
+      // An in-place upgrade: the session continues, so this isn't recorded as a revocation.
+      await client.query(`SET LOCAL stopalava.session_upgrade = 'on'`);
       await client.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE family = $1`, [c.session_id ?? null]);
+      await client.query(`SET LOCAL stopalava.session_upgrade = 'off'`);
       const user = await findUserById(client, c.sub);
       if (!user) throw new ApiError(404, 'User not found');
       const session = await ctx.auth.sessions.issue(client, user, {

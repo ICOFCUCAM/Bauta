@@ -1,5 +1,6 @@
 // @ts-check
 import { api } from '../api.js';
+import { authTabs } from './auth-security.js';
 import { confirmDialog, empty, formDialog, h, icon, pageHeader, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
@@ -103,6 +104,7 @@ export async function authPage() {
       ],
       'Users of your project',
     ),
+    authTabs('users'),
     h(
       'div',
       { class: 'toolbar' },
@@ -137,7 +139,10 @@ export async function authPage() {
 /** @param {string[]} params */
 export async function userPage(params) {
   const id = params[0];
-  const u = await api.get(`/auth/v1/admin/users/${encodeURIComponent(id)}`);
+  const [u, sessions] = await Promise.all([
+    api.get(`/auth/v1/admin/users/${encodeURIComponent(id)}`),
+    api.get(`/auth/v1/admin/users/${encodeURIComponent(id)}/sessions`).catch(() => []),
+  ]);
   const banned = u.banned_until && new Date(u.banned_until) > new Date();
 
   const act = (/** @type {() => Promise<unknown>} */ fn, /** @type {string} */ msg) => async () => {
@@ -396,6 +401,105 @@ export async function userPage(params) {
               ),
             ),
       ),
+    ),
+    sessionsCard(id, sessions, act),
+  );
+}
+
+/** A browser and system from a user agent string, for people rather than parsers. @param {string | null} ua */
+export function describeDevice(ua) {
+  if (!ua) return 'Unknown device';
+  const browser =
+    /Edg\/(\d+)/.exec(ua)?.[0].replace('Edg/', 'Edge ') ??
+    /OPR\/(\d+)/.exec(ua)?.[0].replace('OPR/', 'Opera ') ??
+    /Firefox\/(\d+)/.exec(ua)?.[0].replace('/', ' ') ??
+    (/Chrome\/(\d+)/.exec(ua)?.[0].replace('/', ' ') ||
+      (/Version\/(\d+).*Safari/.exec(ua) ? `Safari ${/Version\/(\d+)/.exec(ua)?.[1]}` : null)) ??
+    /^(\w[\w-]*)\/[\d.]+/.exec(ua)?.[1] ??
+    'Unknown browser';
+  const os = /iPhone|iPad/.test(ua)
+    ? 'iOS'
+    : /Android/.test(ua)
+      ? 'Android'
+      : /Mac OS X/.test(ua)
+        ? 'macOS'
+        : /Windows/.test(ua)
+          ? 'Windows'
+          : /Linux/.test(ua)
+            ? 'Linux'
+            : null;
+  return os ? `${browser} on ${os}` : browser;
+}
+
+/**
+ * A user's active sessions, with device, address, assurance level and activity (AUTH-24).
+ * @param {string} id @param {any[]} sessions @param {(fn: () => Promise<unknown>, msg: string) => () => Promise<void>} act
+ */
+function sessionsCard(id, sessions, act) {
+  return h(
+    'section',
+    { class: 'card' },
+    h('h2', null, 'Sessions ', h('span', { class: 'badge' }, String(sessions.length))),
+    sessions.length === 0
+      ? h('p', { class: 'muted' }, 'No active sessions.')
+      : h(
+          'div',
+          { class: 'grid-wrap' },
+          h(
+            'table',
+            { class: 'grid' },
+            h(
+              'thead',
+              null,
+              h(
+                'tr',
+                null,
+                ['Device', 'IP address', 'Level', 'Signed in', 'Last active', 'Expires', ''].map((x) =>
+                  h('th', null, x),
+                ),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              sessions.map((x) =>
+                h(
+                  'tr',
+                  null,
+                  h('td', { title: x.user_agent ?? '' }, describeDevice(x.user_agent)),
+                  h('td', null, x.ip ? h('code', null, x.ip) : '—'),
+                  h(
+                    'td',
+                    null,
+                    h('span', { class: ['badge', x.aal === 'aal2' && 'good'] }, x.aal === 'aal2' ? 'MFA' : 'password'),
+                  ),
+                  h('td', null, when(x.created_at)),
+                  h('td', null, when(x.refreshed_at)),
+                  h('td', null, when(x.expires_at)),
+                  h(
+                    'td',
+                    { class: 'row-actions' },
+                    h(
+                      'button',
+                      {
+                        class: 'danger-ghost small',
+                        onclick: act(
+                          () => api.del(`/auth/v1/admin/users/${encodeURIComponent(id)}/sessions/${x.id}`),
+                          'Session ended',
+                        ),
+                      },
+                      'End session',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+    h(
+      'p',
+      { class: 'fine' },
+      'Ending a session signs that device out at once: its access token stops working immediately.',
     ),
   );
 }

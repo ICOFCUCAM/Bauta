@@ -173,6 +173,17 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route.startsWith('/admin/v1/branches')) return read ? 'project:read' : 'sql:write';
   // The vault holds secrets (names are listed, values never returned); queues hold app data.
   if (route.startsWith('/admin/v1/vault')) return 'functions:secrets';
+  // Auth security (design 11): signing keys and hook configuration are security settings; email
+  // templates are part of managing users. The JWKS is public by design: it holds only public keys.
+  if (route === '/auth/v1/.well-known/jwks.json') return 'open';
+  if (route.startsWith('/admin/v1/security/configuration') || route.startsWith('/admin/v1/retention'))
+    return rw('security:read', 'security:write');
+  if (route === '/admin/v1/auth/security' || route.startsWith('/admin/v1/auth/signing-keys'))
+    return rw('security:read', 'security:write');
+  // A rendered preview, fetched by Studio's preview frame with a single-use, short-lived token.
+  if (route === '/admin/v1/auth/email-templates/frame/:token') return 'open';
+  if (route.startsWith('/admin/v1/auth/email-templates'))
+    return route.endsWith('/preview') ? 'users:read' : rw('users:read', 'users:write');
   if (route.startsWith('/admin/v1/queues')) return rw('data:read', 'data:write');
   // The advisor shows query text (slow queries, long transactions), like the performance dashboards.
   if (route === '/admin/v1/database/advisor') return read ? 'metrics:read' : undefined;

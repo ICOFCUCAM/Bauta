@@ -6,6 +6,7 @@ import { overviewPage } from './pages/overview.js';
 import { tablesPage } from './pages/tables.js';
 import { SQL_STORAGE_KEYS, sqlPage } from './pages/sql.js';
 import { authPage, userPage } from './pages/auth.js';
+import { authAdminPage } from './pages/auth-security.js';
 import { storagePage, bucketPage } from './pages/storage.js';
 import { storageAdminPage } from './pages/storage-admin.js';
 import { observabilityPage } from './pages/observability.js';
@@ -32,6 +33,7 @@ const ROUTES = [
   { pattern: /^database$/, nav: 'database', render: databasePage },
   { pattern: /^database\/~([a-z]+)$/, nav: 'database', render: databasePage },
   { pattern: /^auth$/, nav: 'auth', render: authPage },
+  { pattern: /^auth\/~(security|templates)$/, nav: 'auth', render: authAdminPage },
   { pattern: /^auth\/([^/]+)$/, nav: 'auth', render: userPage },
   { pattern: /^storage$/, nav: 'storage', render: storagePage },
   { pattern: /^storage\/~([a-z0-9]+)$/, nav: 'storage', render: storageAdminPage },

@@ -62,12 +62,24 @@
 - Override a bundled rule by adding a custom rule with the **same id**: lower its `severity`, or narrow its `targets` or `pattern`. Custom rules take precedence over feed rules, which take precedence over core rules.
 - Add trusted infrastructure (monitoring, internal services) to `SENTINEL_ALLOWLIST`.
 
+## Sessions and tokens
+
+- **Instant revocation.** Signing out, ending a session, banning or deleting a user stops that session's access tokens at once, on every server: each server keeps the set of revoked sessions, updated by a database trigger and Postgres notifications. Revocations are kept for the access token lifetime.
+- **Asymmetric signing keys.** Create an ES256 or RS256 key and access tokens are signed with it instead of the shared secret. Public keys are published at `/auth/v1/.well-known/jwks.json`, so other services verify tokens without a secret. Private keys are encrypted at rest with a key derived from `STOPALAVA_JWT_SECRET`.
+- **Rotation without sign-outs.** Create a standby key (published at once), use it for signing, and revoke the previous key once its tokens have expired. Revoking a key stops every token it signed.
+- **Third-party tokens** (`AUTH_THIRD_PARTY_ISSUERS`) are verified against the issuer's JWKS and always get the `authenticated` role, whatever they claim, so an outside provider can never grant `service_role`.
+
+## Configuration drift and retention
+
+- **Profiles.** `SECURITY_PROFILE` sets hardened defaults and refuses the weakest settings in production with `enterprise` and `high-risk` ([configuration.md](configuration.md#security-profiles)).
+- **Drift.** Approve the security settings as a baseline; the posture audit then raises a high finding naming every setting that changed. Approvals are in the audit log, and the settings never include secrets.
+- **Retention.** Security events and webhook delivery history are pruned on a schedule; security events can be archived first. The audit log is never pruned.
+
 ## Known limitations
 
 - Sentinel reduces risk; it is not a guarantee. Strict RLS policies remain your primary control. Act on the audit's findings.
 - With several servers, rate, reputation and lockout counters are shared about once a second (`SENTINEL_SYNC_MS`): an attacker spreading requests over N servers gets at most about one second of extra requests per server. If the shared store is unreachable, each server falls back to its own counts, and the posture audit says so.
-- Access tokens are stateless and stay valid until they expire after logout or a ban. Keep `ACCESS_TOKEN_TTL` short.
-- Realtime DELETE events reveal the deleted row's primary key to all subscribers of that table.
+- Realtime DELETE events carry only the deleted row's primary key (row level security can't be checked on a row that no longer exists), and every subscriber of that table receives it.
 - Behind a reverse proxy, set `TRUST_PROXY=true` **only** if the proxy overwrites `X-Forwarded-For`. Otherwise clients can spoof their IP and dodge blocks.
 
 ## Reporting vulnerabilities

@@ -59,6 +59,68 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     return publicFn(fn as FunctionRow & Record<string, unknown>, true);
   });
 
+  // ------------------------------------------------------------------ version history (design 11)
+
+  /** Every deploy on record (newest 50), without sources. */
+  app.get('/admin/v1/functions/:name/versions', async (req) => {
+    await requireService(ctx, req);
+    const name = (req.params as { name: string }).name;
+    const fn = await getFn(name);
+    if (!fn) throw new ApiError(404, 'Function not found', 'function_not_found');
+    const { rows } = await db.query(
+      `SELECT version, hash, settings, deployed_at, octet_length(source) AS bytes
+         FROM stopalava.function_versions WHERE function = $1 ORDER BY version DESC`,
+      [name],
+    );
+    return rows.map((r) => ({ ...r, current: r.version === fn.version }));
+  });
+
+  app.get('/admin/v1/functions/:name/versions/:version', async (req) => {
+    await requireService(ctx, req);
+    const { name, version } = req.params as { name: string; version: string };
+    const { rows } = await db.query(
+      `SELECT version, hash, settings, deployed_at, source FROM stopalava.function_versions WHERE function = $1 AND version = $2`,
+      [name, Number(version) || 0],
+    );
+    if (!rows[0]) throw new ApiError(404, 'No such version', 'version_not_found');
+    return rows[0];
+  });
+
+  /**
+   * Roll back: redeploy an earlier version's source and settings. It goes through the normal deploy
+   * (checked and prepared like any other) and becomes a new version, so history is never rewritten.
+   */
+  app.post('/admin/v1/functions/:name/versions/:version/rollback', async (req) => {
+    const admin = await requireService(ctx, req);
+    const { name, version } = req.params as { name: string; version: string };
+    const { rows } = await db.query(
+      `SELECT source, settings FROM stopalava.function_versions WHERE function = $1 AND version = $2`,
+      [name, Number(version) || 0],
+    );
+    if (!rows[0]) throw new ApiError(404, 'No such version', 'version_not_found');
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/admin/v1/functions/${encodeURIComponent(name)}`,
+      headers: {
+        ...(req.headers.authorization && { authorization: req.headers.authorization }),
+        ...(req.headers.apikey && { apikey: req.headers.apikey as string }),
+        'content-type': 'application/json',
+      },
+      remoteAddress: req.ip,
+      payload: { source: rows[0].source, ...rows[0].settings },
+    });
+    if (res.statusCode !== 200) {
+      const err = res.json() as { message?: string; code?: string };
+      throw new ApiError(res.statusCode, err.message ?? 'Rollback failed', err.code);
+    }
+    const deployed = res.json() as { version: number };
+    await audit(ctx, req, admin, 'function.rollback', name, {
+      to_version: Number(version),
+      new_version: deployed.version,
+    });
+    return { ...deployed, rolled_back_to: Number(version) };
+  });
+
   /** Deploy (create or update). Dependencies are downloaded now; invocations never touch the network directly. */
   app.put('/admin/v1/functions/:name', async (req) => {
     const admin = await requireService(ctx, req);

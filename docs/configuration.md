@@ -4,17 +4,18 @@ All configuration is read from environment variables at startup and validated. I
 
 ## Core
 
-| Variable           | Default                                       | Description                                                                           |
-| ------------------ | --------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `NODE_ENV`         | `development`                                 | `development`, `production` or `test`. Production enforces the stricter checks below. |
-| `PORT`             | `8000`                                        |                                                                                       |
-| `HOST`             | `0.0.0.0`                                     |                                                                                       |
-| `LOG_LEVEL`        | `info`                                        | `fatal` `error` `warn` `info` `debug` `trace` `silent`                                |
-| `DATABASE_URL`     | `postgres://postgres@127.0.0.1:5432/postgres` | Use a non-superuser owner role in production                                          |
-| `DB_POOL_MAX`      | `20`                                          | Maximum database connections per instance                                             |
-| `MIGRATIONS_DIR`   | —                                             | Directory of your own `NNNN_name.sql` migrations                                      |
-| `CORS_ORIGINS`     | `*`                                           | Comma-separated origins, for example `https://app.example.com`                        |
-| `SHUTDOWN_TIMEOUT` | `20`                                          | Seconds to drain before a forced exit                                                 |
+| Variable           | Default                                       | Description                                                                                                                                            |
+| ------------------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `NODE_ENV`         | `development`                                 | `development`, `production` or `test`. Production enforces the stricter checks below.                                                                  |
+| `PORT`             | `8000`                                        |                                                                                                                                                        |
+| `HOST`             | `0.0.0.0`                                     |                                                                                                                                                        |
+| `LOG_LEVEL`        | `info`                                        | `fatal` `error` `warn` `info` `debug` `trace` `silent`                                                                                                 |
+| `DATABASE_URL`     | `postgres://postgres@127.0.0.1:5432/postgres` | Use a non-superuser owner role in production                                                                                                           |
+| `DB_POOL_MAX`      | `20`                                          | Maximum database connections per instance                                                                                                              |
+| `MIGRATIONS_DIR`   | —                                             | Directory of your own `NNNN_name.sql` migrations                                                                                                       |
+| `CORS_ORIGINS`     | `*`                                           | Comma-separated origins, for example `https://app.example.com`. `*` is refused in production with the `public`, `enterprise` and `high-risk` profiles. |
+| `SECURITY_PROFILE` | `standard`                                    | `standard`, `public`, `internal`, `enterprise` or `high-risk`: hardened defaults for the kind of project. See [Security profiles](#security-profiles). |
+| `SHUTDOWN_TIMEOUT` | `20`                                          | Seconds to drain before a forced exit                                                                                                                  |
 
 ## Auth
 
@@ -44,6 +45,13 @@ All configuration is read from environment variables at startup and validated. I
 | `AUTH_PASSKEY_RP_NAME`                                                        | `SITE_URL` host                  | Name shown in passkey prompts                                                                                                                                                                                       |
 | `AUTH_PASSKEY_ORIGINS`                                                        | `SITE_URL` origin                | Comma-separated origins allowed to use passkeys (https, or http://localhost)                                                                                                                                        |
 | `AUTH_HOOK_CUSTOM_ACCESS_TOKEN`                                               | —                                | `schema.function` that can add claims to access tokens                                                                                                                                                              |
+| `AUTH_HOOK_BEFORE_USER_CREATED`                                               | —                                | `schema.function` or an `https://` URL called before an account is created (sign-up, code sign-up, OAuth). It can reject.                                                                                           |
+| `AUTH_HOOK_BEFORE_USER_LOGIN`                                                 | —                                | Called after credentials check out and before a session starts. It can reject.                                                                                                                                      |
+| `AUTH_HOOK_SEND_EMAIL`                                                        | —                                | Deliver auth emails yourself instead of over SMTP                                                                                                                                                                   |
+| `AUTH_HOOK_SECRET`                                                            | —                                | Required (24+ characters) for HTTP hooks: requests are signed with it like Standard Webhooks                                                                                                                        |
+| `AUTH_CAPTCHA_PROVIDER` / `AUTH_CAPTCHA_SECRET`                               | —                                | `hcaptcha` or `turnstile`, and its secret key. Sign-up, password sign-in, recovery and one-time-code requests then need a solved CAPTCHA.                                                                           |
+| `AUTH_CAPTCHA_VERIFY_URL`                                                     | the provider's                   | Verification endpoint override                                                                                                                                                                                      |
+| `AUTH_THIRD_PARTY_ISSUERS`                                                    | —                                | Trust access tokens from Clerk, Auth0, Firebase and others: a JSON array of `{"issuer", "jwks_url", "audience"?}`. Their users are always `authenticated`.                                                          |
 | `AUTH_<PROVIDER>_CLIENT_ID` / `AUTH_<PROVIDER>_SECRET`                        | —                                | Enable a login provider: `APPLE`, `AZURE`, `DISCORD`, `GITHUB`, `GITLAB`, `GOOGLE`, `LINKEDIN`, `SLACK`. Apple and Microsoft have extra settings: see [login-providers.md](login-providers.md).                     |
 | `AUTH_<PROVIDER>_EXTRA_CLIENT_IDS`                                            | —                                | More client ids accepted in ID tokens for native sign-in (iOS and Android app ids)                                                                                                                                  |
 | `AUTH_<PROVIDER>_ISSUER`                                                      | provider default                 | OpenID Connect issuer override (e.g. self-hosted GitLab)                                                                                                                                                            |
@@ -176,31 +184,43 @@ See [observability.md](observability.md).
 
 ## Edge Functions
 
-| Variable                                           | Default                                    | Description                                                                                                                                  |
-| -------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BACKUP_ENABLED`                                   | `true`                                     | Scheduled backups and the backup API. See [backups.md](backups.md).                                                                          |
-| `BACKUP_SCHEDULE`                                  | `@daily`                                   | Cron (UTC) for backups, or `off`                                                                                                             |
-| `BACKUP_DIR`                                       | `./backups`                                | Where backups go: another disk or a network volume, shared by all servers                                                                    |
-| `BACKUP_RETENTION_COUNT` / `BACKUP_RETENTION_DAYS` | `7` / `30`                                 | How many backups to keep, and for how long                                                                                                   |
-| `BACKUP_VERIFY`                                    | `true`                                     | Test-restore every backup into a temporary database                                                                                          |
-| `BACKUP_ENCRYPTION_KEY`                            | —                                          | Passphrase (16+ characters) for AES-256-GCM encryption of backups. Keep a copy: without it, backups can’t be restored.                       |
-| `PG_BIN_DIR`                                       | on `PATH`                                  | Folder with `pg_dump` and `pg_restore` (at least your server’s version)                                                                      |
-| `PITR_ENABLED`                                     | `false`                                    | Point-in-time recovery: stream WAL and take base backups. The role needs `REPLICATION`. See [backups.md](backups.md#point-in-time-recovery). |
-| `PITR_REPLICATION_URL`                             | `DATABASE_URL`                             | Connection for `pg_receivewal` and `pg_basebackup`                                                                                           |
-| `PITR_SLOT`                                        | `stopalava_pitr`                           | Replication slot name                                                                                                                        |
-| `PITR_BASE_SCHEDULE`                               | `@weekly`                                  | Cron (UTC) for base backups                                                                                                                  |
-| `PITR_RETENTION_DAYS`                              | `7`                                        | How far back recovery must be possible                                                                                                       |
-| `ADMIN_REQUIRE_MFA`                                | `true` in production                       | Owners and admins must use two-factor authentication to sign in to Studio. See [access.md](access.md).                                       |
-| `STOPALAVA_RELEASE`                                | the version                                | The deployed release (image tag), reported by `/health` so upgrades know when it is running. Set by `deploy init`.                           |
-| `FUNCTIONS_DIR`                                    | `./functions-data`                         | Function code and the Deno module cache (`/data/functions` in Docker)                                                                        |
-| `FUNCTIONS_MAX_CONCURRENCY`                        | `8`                                        | Simultaneous invocations per server. Excess requests queue, up to 4× this, and then get 503.                                                 |
-| `FUNCTIONS_MAX_WARM`                               | `16`                                       | Pre-started function processes kept ready per server, across all functions (see `warm_instances`)                                            |
-| `FUNCTIONS_WARM_IDLE_SECONDS`                      | `600`                                      | Stop keeping a function warm after this long without calls                                                                                   |
-| `FUNCTIONS_SCHEDULER_ENABLED`                      | `true`                                     | Run scheduled functions on this server. Safe on every server: each run is claimed by exactly one.                                            |
-| `FUNCTIONS_IMPORT_HOSTS`                           | `jsr.io,deno.land,esm.sh,cdn.jsdelivr.net` | Hosts functions may import modules from at deploy time (`npm:` is always allowed)                                                            |
-| `DENO_PATH`                                        | bundled                                    | Use a specific Deno binary instead of the one from the `deno` npm package                                                                    |
+| Variable                                           | Default                                                         | Description                                                                                                                                                           |
+| -------------------------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BACKUP_ENABLED`                                   | `true`                                                          | Scheduled backups and the backup API. See [backups.md](backups.md).                                                                                                   |
+| `BACKUP_SCHEDULE`                                  | `@daily`                                                        | Cron (UTC) for backups, or `off`                                                                                                                                      |
+| `BACKUP_DIR`                                       | `./backups`                                                     | Where backups go: another disk or a network volume, shared by all servers                                                                                             |
+| `BACKUP_RETENTION_COUNT` / `BACKUP_RETENTION_DAYS` | `7` / `30`                                                      | How many backups to keep, and for how long                                                                                                                            |
+| `BACKUP_VERIFY`                                    | `true`                                                          | Test-restore every backup into a temporary database                                                                                                                   |
+| `BACKUP_ENCRYPTION_KEY`                            | —                                                               | Passphrase (16+ characters) for AES-256-GCM encryption of backups. Keep a copy: without it, backups can’t be restored.                                                |
+| `PG_BIN_DIR`                                       | on `PATH`                                                       | Folder with `pg_dump` and `pg_restore` (at least your server’s version)                                                                                               |
+| `PITR_ENABLED`                                     | `false`                                                         | Point-in-time recovery: stream WAL and take base backups. The role needs `REPLICATION`. See [backups.md](backups.md#point-in-time-recovery).                          |
+| `PITR_REPLICATION_URL`                             | `DATABASE_URL`                                                  | Connection for `pg_receivewal` and `pg_basebackup`                                                                                                                    |
+| `PITR_SLOT`                                        | `stopalava_pitr`                                                | Replication slot name                                                                                                                                                 |
+| `PITR_BASE_SCHEDULE`                               | `@weekly`                                                       | Cron (UTC) for base backups                                                                                                                                           |
+| `PITR_RETENTION_DAYS`                              | `7`                                                             | How far back recovery must be possible                                                                                                                                |
+| `ADMIN_REQUIRE_MFA`                                | `true` in production                                            | Owners and admins must use two-factor authentication to sign in to Studio. See [access.md](access.md).                                                                |
+| `STOPALAVA_RELEASE`                                | the version                                                     | The deployed release (image tag), reported by `/health` so upgrades know when it is running. Set by `deploy init`.                                                    |
+| `FUNCTIONS_DIR`                                    | `./functions-data`                                              | Function code and the Deno module cache (`/data/functions` in Docker)                                                                                                 |
+| `FUNCTIONS_MAX_CONCURRENCY`                        | `8`                                                             | Simultaneous invocations per server. Excess requests queue, up to 4× this, and then get 503.                                                                          |
+| `FUNCTIONS_MAX_WARM`                               | `16`                                                            | Pre-started function processes kept ready per server, across all functions (see `warm_instances`)                                                                     |
+| `FUNCTIONS_WARM_IDLE_SECONDS`                      | `600`                                                           | Stop keeping a function warm after this long without calls                                                                                                            |
+| `FUNCTIONS_SCHEDULER_ENABLED`                      | `true`                                                          | Run scheduled functions on this server. Safe on every server: each run is claimed by exactly one.                                                                     |
+| `FUNCTIONS_IMPORT_HOSTS`                           | `jsr.io,deno.land,esm.sh,cdn.jsdelivr.net`                      | Hosts functions may import modules from at deploy time (`npm:` is always allowed)                                                                                     |
+| `FUNCTIONS_DEFAULT_OUTBOUND`                       | `none` in production or with a non-standard profile, else `any` | What a function without `allowed_hosts` may call. `none`: only this project's own API. `any` is refused in production with the `enterprise` and `high-risk` profiles. |
+| `DENO_PATH`                                        | bundled                                                         | Use a specific Deno binary instead of the one from the `deno` npm package                                                                                             |
 
 `WEBHOOK_ALLOW_PRIVATE_NETWORKS` also applies to functions' outbound requests.
+
+## Retention
+
+| Variable                          | Default                                     | Description                                                                                     |
+| --------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `SECURITY_EVENT_RETENTION_DAYS`   | `90` (`365` with `enterprise`, `high-risk`) | Days to keep Sentinel's security events; `0` keeps them forever                                 |
+| `SECURITY_EVENT_ARCHIVE`          | `true` with `enterprise`, `high-risk`       | Write security events to a gzip JSON-lines archive before deleting them                         |
+| `WEBHOOK_DELIVERY_RETENTION_DAYS` | `30`                                        | Days to keep finished webhook deliveries (pending ones are always kept); `0` keeps them forever |
+| `RETENTION_ARCHIVE_DIR`           | `$BACKUP_DIR/archive`                       | Where archives are written                                                                      |
+
+Retention runs a minute after start and then hourly, deleting in batches. The audit log is append-only and is never pruned.
 
 ## Webhooks
 
@@ -226,3 +246,21 @@ See [observability.md](observability.md).
 | `SENTINEL_RULE_FEED_INTERVAL`    | `3600`     | Seconds between feed checks                                                                             |
 | `SENTINEL_AUDIT_INTERVAL`        | `900`      | Seconds between posture audits                                                                          |
 | `TRUST_PROXY`                    | `false`    | Use `X-Forwarded-For` for client IPs. Enable only behind a proxy you control.                           |
+
+## Security profiles
+
+`SECURITY_PROFILE` picks hardened defaults for the kind of project. A setting you give explicitly always wins, except that in production the `enterprise` and `high-risk` profiles refuse the weakest choices and the server won't start.
+
+| Setting                               | `standard`           | `public`      | `internal`    | `enterprise`            | `high-risk`             |
+| ------------------------------------- | -------------------- | ------------- | ------------- | ----------------------- | ----------------------- |
+| `CORS_ORIGINS=*` in production        | allowed              | refused       | allowed       | refused                 | refused                 |
+| `FUNCTIONS_DEFAULT_OUTBOUND`          | `none` in production | `none`        | `none`        | `none`, `any` refused   | `none`, `any` refused   |
+| `ADMIN_REQUIRE_MFA`                   | in production        | in production | in production | always, `false` refused | always, `false` refused |
+| `ACCESS_TOKEN_TTL`                    | 3600                 | 3600          | 3600          | 1800                    | 900, at most 900        |
+| `STUDIO_ENABLED` (outside production) | on                   | off           | on            | on                      | off                     |
+| `SENTINEL_BRUTE_FORCE_THRESHOLD`      | 10                   | 10            | 10            | 5                       | 5                       |
+| `SENTINEL_BLOCK_SECONDS`              | 900                  | 900           | 900           | 1800                    | 3600                    |
+| `SENTINEL_RATE_LIMIT_PER_MIN`         | 600                  | 600           | 600           | 600                     | 300                     |
+| Security event retention, archived    | 90 days, no          | 90 days, no   | 90 days, no   | 365 days, yes           | 365 days, yes           |
+
+Approve the running security settings as a baseline (Studio → Security → Configuration, or `POST /admin/v1/security/configuration/approve`) and the posture audit reports any later change as drift.

@@ -16,6 +16,8 @@ const OPS = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'like', 'ilike', 'is', 'in']
 const SAFE_TYPE = /^[a-z][a-z0-9_ ]*(\(\d+(,\s*\d+)?\))?(\[\])?$/i;
 const PAGE_SIZES = [25, 50, 100, 200];
 const PREFS = 'stopalava.studio.tables';
+/** Every table and view, for foreign-key lookups (DB-50). @type {TableInfo[]} */
+let allTables = [];
 
 /** @typedef {{ name: string; type: string; nullable: boolean; hasDefault: boolean }} Column */
 /** @typedef {{ name: string; table: string; columns: string[]; refTable: string; refColumns: string[] }} ForeignKey */
@@ -86,6 +88,7 @@ export async function tablesPage(params) {
   const schema = await api.get('/admin/v1/schema');
   /** @type {TableInfo[]} */
   const tables = schema.tables;
+  allTables = tables;
   const selected = tables.find((t) => t.name === params[0]) ?? null;
   const root = h('div', {
     class: ['tw', prefs().explorer === false && 'explorer-closed', !selected && 'nothing-selected'],
@@ -376,6 +379,21 @@ async function tableWorkspace(t, tables, root) {
       ? h(
           'button',
           {
+            class: 'secondary',
+            title: 'Import rows from a CSV file or pasted data',
+            onclick: () =>
+              importRows(t).then((n) => {
+                if (n) void show('Data');
+              }),
+          },
+          icon('upload'),
+          'Import',
+        )
+      : null,
+    isTable
+      ? h(
+          'button',
+          {
             onclick: () =>
               insertRow(t).then((ok) => {
                 if (ok) void show('Data');
@@ -448,6 +466,8 @@ function dataTab(t) {
     pageSize: PAGE_SIZES.includes(Number(prefs().pageSize)) ? Number(prefs().pageSize) : 50,
     order: t.primary_key[0] ? `${t.primary_key[0]}.asc` : '',
     filter: filterFromHash() ?? { col: t.columns[0]?.name ?? '', op: 'eq', value: '' },
+    /** Extra conditions and groups (DB-48). @type {{ match: 'and' | 'or'; conds: { col: string; op: string; value: string }[]; groups: { match: 'and' | 'or'; conds: { col: string; op: string; value: string }[] }[] }} */
+    adv: { match: 'and', conds: [], groups: [] },
     search: '',
     total: 0,
     /** @type {Record<string, unknown>[]} */
@@ -465,6 +485,12 @@ function dataTab(t) {
 
   /** @param {Record<string, unknown>} row */
   const keyOf = (row) => JSON.stringify(t.primary_key.map((k) => row[k]));
+  /** One condition as `column.op.value`, quoting values that contain separators. @param {{ col: string; op: string; value: string }} c */
+  const cond = (c) => {
+    const v = c.value;
+    const raw = c.op === 'in' || c.op === 'is' || !/[,()"\s]/.test(v);
+    return `${c.col}.${c.op}.${raw ? v : `"${v.replace(/"/g, '\\"')}"`}`;
+  };
 
   function query(withPaging = true) {
     /** @type {Record<string, string>} */
@@ -474,9 +500,24 @@ function dataTab(t) {
       q.offset = String(state.page * state.pageSize);
     }
     if (state.order) q.order = state.order;
-    if (state.filter.value !== '') q[state.filter.col] = `${state.filter.op}.${state.filter.value}`;
+    // Filters (DB-48): the quick condition plus any extra conditions and nested groups, matched
+    // all or any, become one logic tree; the text search is ANDed with it.
+    const conds = [state.filter, ...state.adv.conds].filter((c) => c.value !== '').map(cond);
+    const groups = state.adv.groups
+      .map((g) => ({ match: g.match, parts: g.conds.filter((c) => c.value !== '').map(cond) }))
+      .filter((g) => g.parts.length)
+      .map((g) => `${g.match}(${g.parts.join(',')})`);
+    /** @type {string[]} */
+    const top = [];
+    if (state.adv.match === 'or' && conds.length + groups.length > 1)
+      top.push(`or(${[...conds, ...groups].join(',')})`);
+    else top.push(...conds, ...groups);
     const s = state.search.replace(/[,()"\\]/g, ' ').trim();
-    if (s && textCols.length) q.or = `(${textCols.map((c) => `${c.name}.ilike.*${s}*`).join(',')})`;
+    if (s && textCols.length) top.push(`or(${textCols.map((c) => `${c.name}.ilike.*${s}*`).join(',')})`);
+    const simple = top.length === 1 && !/^(and|or)\(/.test(top[0]) ? /^([^.]+)\.(.*)$/.exec(top[0]) : null;
+    if (simple) q[simple[1]] = simple[2];
+    else if (top.length === 1) q[top[0].slice(0, top[0].indexOf('('))] = top[0].slice(top[0].indexOf('('));
+    else if (top.length) q.and = `(${top.join(',')})`;
     return q;
   }
 
@@ -997,6 +1038,186 @@ function dataTab(t) {
     }
   }
 
+  // ---------------------------------------------------------------- advanced filters (DB-48)
+  const advPanel = h('div', { class: 'adv-filters', hidden: true });
+  const advCount = h('span', { class: 'count' });
+  const newCond = () => ({ col: t.columns[0]?.name ?? '', op: 'eq', value: '' });
+  /** @param {{ col: string; op: string; value: string }} c @param {() => void} remove */
+  const condRow = (c, remove) =>
+    h(
+      'div',
+      { class: 'adv-row' },
+      h(
+        'select',
+        {
+          'aria-label': 'Column',
+          onchange: (/** @type {Event} */ e) => (c.col = /** @type {HTMLSelectElement} */ (e.target).value),
+        },
+        t.columns.map((col) => h('option', { value: col.name, selected: col.name === c.col }, col.name)),
+      ),
+      h(
+        'select',
+        {
+          'aria-label': 'Operator',
+          onchange: (/** @type {Event} */ e) => (c.op = /** @type {HTMLSelectElement} */ (e.target).value),
+        },
+        OPS.map((o) => h('option', { value: o, selected: o === c.op }, o)),
+      ),
+      h('input', {
+        'aria-label': 'Value',
+        value: c.value,
+        placeholder: 'value',
+        oninput: (/** @type {Event} */ e) => (c.value = /** @type {HTMLInputElement} */ (e.target).value),
+      }),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'ghost icon-only small',
+          'aria-label': 'Remove condition',
+          title: 'Remove',
+          onclick: remove,
+        },
+        icon('x'),
+      ),
+    );
+  /** @param {'and' | 'or'} value @param {(v: 'and' | 'or') => void} set @param {string} label */
+  const matchSelect = (value, set, label) =>
+    h(
+      'select',
+      { 'aria-label': label, onchange: (/** @type {Event} */ e) => set(/** @type {any} */ (e.target).value) },
+      h('option', { value: 'and', selected: value === 'and' }, 'all'),
+      h('option', { value: 'or', selected: value === 'or' }, 'any'),
+    );
+  function renderAdv() {
+    const n = state.adv.conds.length + state.adv.groups.reduce((m, g) => m + g.conds.length, 0);
+    replace(advCount, n ? String(n) : '');
+    replace(
+      advPanel,
+      h(
+        'div',
+        { class: 'adv-head' },
+        h('span', null, 'Rows must match '),
+        matchSelect(state.adv.match, (v) => (state.adv.match = v), 'Match all or any conditions'),
+        h('span', null, ' of the conditions, including the one above.'),
+      ),
+      state.adv.conds.map((c, i) =>
+        condRow(c, () => {
+          state.adv.conds.splice(i, 1);
+          renderAdv();
+        }),
+      ),
+      state.adv.groups.map((g, gi) =>
+        h(
+          'fieldset',
+          { class: 'adv-group' },
+          h(
+            'legend',
+            null,
+            'Group: ',
+            matchSelect(g.match, (v) => (g.match = v), 'Match all or any in this group'),
+            ' of',
+          ),
+          g.conds.map((c, i) =>
+            condRow(c, () => {
+              g.conds.splice(i, 1);
+              if (!g.conds.length) state.adv.groups.splice(gi, 1);
+              renderAdv();
+            }),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'ghost small',
+              onclick: () => {
+                g.conds.push(newCond());
+                renderAdv();
+              },
+            },
+            icon('plus'),
+            'Condition in group',
+          ),
+        ),
+      ),
+      h(
+        'div',
+        { class: 'adv-actions' },
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'secondary small',
+            onclick: () => {
+              state.adv.conds.push(newCond());
+              renderAdv();
+            },
+          },
+          icon('plus'),
+          'Condition',
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'secondary small',
+            onclick: () => {
+              state.adv.groups.push({ match: 'or', conds: [newCond(), newCond()] });
+              renderAdv();
+            },
+          },
+          icon('plus'),
+          'Group',
+        ),
+        h('span', { class: 'spacer' }),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'ghost small',
+            onclick: () => {
+              state.adv = { match: 'and', conds: [], groups: [] };
+              renderAdv();
+              state.page = 0;
+              load();
+            },
+          },
+          'Reset',
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'small',
+            onclick: () => {
+              state.filter.value = valueInput.value;
+              state.page = 0;
+              load();
+            },
+          },
+          'Apply filters',
+        ),
+      ),
+    );
+  }
+  renderAdv();
+  const advBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'secondary',
+      'aria-expanded': 'false',
+      title: 'More conditions, AND/OR and groups',
+      onclick: () => {
+        advPanel.hidden = !advPanel.hidden;
+        advBtn.setAttribute('aria-expanded', String(!advPanel.hidden));
+      },
+    },
+    icon('plus'),
+    'Conditions',
+    advCount,
+  );
+
   const toolbar = h(
     'div',
     { class: 'tw-toolbar' },
@@ -1033,6 +1254,7 @@ function dataTab(t) {
         icon('x'),
       ),
     ),
+    advBtn,
     searchInput,
     h('span', { class: 'spacer' }),
     h('div', { class: 'menu-anchor' }, colsBtn, colsMenu),
@@ -1049,7 +1271,7 @@ function dataTab(t) {
     ),
   );
   void load();
-  return h('div', { class: 'tw-data' }, toolbar, bulk, gridHost, foot);
+  return h('div', { class: 'tw-data' }, toolbar, advPanel, bulk, gridHost, foot);
 }
 
 // ---------------------------------------------------------------------------- record inspector
@@ -1244,11 +1466,56 @@ function fieldFor(c, current) {
   };
 }
 
+/**
+ * Rows of the referenced table for each single-column foreign key, to pick from (DB-50): the key
+ * and a readable label (the first text column). Read through the API, so RLS applies.
+ * @param {TableInfo} t
+ */
+async function fkSuggestions(t) {
+  /** @type {Record<string, { value: string; label: string }[]>} */
+  const out = {};
+  await Promise.all(
+    t.foreign_keys
+      .filter((f) => f.columns.length === 1 && f.refColumns.length === 1)
+      .map(async (f) => {
+        const ref = allTables.find((x) => x.name === f.refTable);
+        const label = ref?.columns.find((c) => isTextual(c) && c.name !== f.refColumns[0]);
+        try {
+          const rows = await api.get(`/rest/v1/${encodeURIComponent(f.refTable)}`, {
+            select: [f.refColumns[0], label?.name].filter(Boolean).join(','),
+            limit: '200',
+            order: `${f.refColumns[0]}.asc`,
+          });
+          out[f.columns[0]] = rows.map((/** @type {Record<string, unknown>} */ r) => ({
+            value: String(r[f.refColumns[0]]),
+            label: label ? `${r[f.refColumns[0]]} · ${r[label.name] ?? ''}` : `${f.refTable} ${r[f.refColumns[0]]}`,
+          }));
+        } catch {
+          /* no access to the referenced table: type the value instead */
+        }
+      }),
+  );
+  return out;
+}
+
+/** @param {TableInfo} t @param {Record<string, { value: string; label: string }[]>} sugg @param {Column} c @param {unknown} [current] */
+function fieldWithFk(t, sugg, c, current) {
+  const f = fieldFor(c, current);
+  const fk = t.foreign_keys.find((x) => x.columns.length === 1 && x.columns[0] === c.name);
+  if (!fk || f.type !== 'text') return f;
+  return {
+    ...f,
+    suggestions: sugg[c.name],
+    hint: `References ${fk.refTable}.${fk.refColumns[0]}${sugg[c.name]?.length ? ': pick a row or type a value' : ''}`,
+  };
+}
+
 /** @param {TableInfo} t */
 async function insertRow(t) {
+  const sugg = await fkSuggestions(t);
   const values = await formDialog(
     `Insert into ${t.name}`,
-    t.columns.map((c) => fieldFor(c)),
+    t.columns.map((c) => fieldWithFk(t, sugg, c)),
     'Insert',
   );
   if (!values) return false;
@@ -1269,7 +1536,8 @@ function pkQuery(t, row) {
 
 /** @param {TableInfo} t @param {Record<string, unknown>} row */
 async function editRow(t, row) {
-  const fields = t.columns.map((c) => fieldFor(c, row[c.name]));
+  const sugg = await fkSuggestions(t);
+  const fields = t.columns.map((c) => fieldWithFk(t, sugg, c, row[c.name]));
   const values = await formDialog(`Edit ${t.name}`, fields, 'Save');
   if (!values) return false;
   // Send only what changed: identity and generated columns can't be written,
@@ -1313,6 +1581,194 @@ async function deleteRows(t, rows) {
     reportError(e);
     return false;
   }
+}
+
+// ---------------------------------------------------------------------------- bulk import (DB-46)
+
+/**
+ * Parse CSV (RFC 4180: quoted fields, doubled quotes, newlines in quotes) or tab-separated text.
+ * @param {string} text
+ * @returns {string[][]}
+ */
+export function parseDelimited(text) {
+  const first = text.split(/\r?\n/, 1)[0] ?? '';
+  const sep =
+    first.includes('\t') && !first.includes(',') ? '\t' : first.includes(';') && !first.includes(',') ? ';' : ',';
+  /** @type {string[][]} */
+  const rows = [];
+  /** @type {string[]} */
+  let row = [];
+  let field = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else if (ch === '"') quoted = false;
+      else field += ch;
+    } else if (ch === '"' && field === '') quoted = true;
+    else if (ch === sep) {
+      row.push(field);
+      field = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(field);
+      if (row.some((v) => v !== '')) rows.push(row);
+      row = [];
+      field = '';
+    } else field += ch;
+  }
+  row.push(field);
+  if (row.some((v) => v !== '')) rows.push(row);
+  return rows;
+}
+
+const IMPORT_BATCH = 500;
+
+/** Import rows into a table; resolves with how many were inserted (0 if cancelled). @param {TableInfo} t */
+async function importRows(t) {
+  return /** @type {Promise<number>} */ (
+    dialog(`Import into ${t.name}`, (close) => {
+      const area = /** @type {HTMLTextAreaElement} */ (
+        h('textarea', {
+          rows: 8,
+          placeholder: `${t.columns.map((c) => c.name).join(',')}\n…`,
+          'aria-label': 'CSV or tab-separated rows',
+          oninput: () => preview(),
+        })
+      );
+      const file = /** @type {HTMLInputElement} */ (
+        h('input', {
+          type: 'file',
+          accept: '.csv,.tsv,.txt,text/csv,text/tab-separated-values',
+          'aria-label': 'CSV file',
+          onchange: async () => {
+            const f = file.files?.[0];
+            if (!f) return;
+            if (f.size > 20 * 1024 * 1024)
+              return reportError(
+                new Error('Files up to 20 MB can be imported here; use the SQL editor or COPY for more'),
+              );
+            area.value = await f.text();
+            preview();
+          },
+        })
+      );
+      const info = h('div', { class: 'import-preview' });
+      const go = /** @type {HTMLButtonElement} */ (
+        h('button', { type: 'button', disabled: true, onclick: () => run() }, 'Import')
+      );
+      /** @type {{ header: string[]; rows: string[][] } | null} */
+      let parsed = null;
+
+      function preview() {
+        const rows = parseDelimited(area.value);
+        if (rows.length < 2) {
+          parsed = null;
+          go.disabled = true;
+          replace(info, h('p', { class: 'fine' }, 'The first line names the columns; each following line is a row.'));
+          return;
+        }
+        const header = rows[0].map((x) => x.trim());
+        const known = header.filter((x) => t.columns.some((c) => c.name === x));
+        const unknown = header.filter((x) => x && !t.columns.some((c) => c.name === x));
+        parsed = { header, rows: rows.slice(1) };
+        go.disabled = known.length === 0;
+        replace(
+          info,
+          h(
+            'p',
+            null,
+            h('strong', null, `${parsed.rows.length.toLocaleString()} rows`),
+            ` · columns: ${known.join(', ') || 'none that match'}`,
+          ),
+          unknown.length
+            ? h('div', { class: 'callout warn' }, `Not in ${t.name}, ignored: ${unknown.join(', ')}`)
+            : null,
+          h(
+            'div',
+            { class: 'grid-wrap', style: { maxHeight: '180px' } },
+            h(
+              'table',
+              { class: 'grid compact' },
+              h(
+                'thead',
+                null,
+                h(
+                  'tr',
+                  null,
+                  header.map((x) => h('th', null, x)),
+                ),
+              ),
+              h(
+                'tbody',
+                null,
+                parsed.rows.slice(0, 5).map((r) =>
+                  h(
+                    'tr',
+                    null,
+                    header.map((_, i) => h('td', null, r[i] ?? '')),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          h(
+            'p',
+            { class: 'fine' },
+            'Empty cells use the column default. Rows are inserted in batches with your permissions; a failing batch stops the import and earlier batches stay.',
+          ),
+        );
+      }
+
+      async function run() {
+        if (!parsed) return;
+        const cols = parsed.header.map((name) => t.columns.find((c) => c.name === name) ?? null);
+        go.disabled = true;
+        let done = 0;
+        try {
+          for (let i = 0; i < parsed.rows.length; i += IMPORT_BATCH) {
+            const batch = parsed.rows.slice(i, i + IMPORT_BATCH).map((r) => {
+              /** @type {Record<string, any>} */
+              const values = {};
+              cols.forEach((c, j) => {
+                if (c) values[c.name] = r[j] ?? '';
+              });
+              return toRow(
+                cols.filter((c) => c !== null),
+                values,
+                'insert',
+              );
+            });
+            await api.request('POST', `/rest/v1/${encodeURIComponent(t.name)}`, {
+              body: batch,
+              headers: { prefer: 'return=minimal' },
+            });
+            done += batch.length;
+            replace(go, `Imported ${done.toLocaleString()}…`);
+          }
+          toast(`Imported ${done.toLocaleString()} rows into ${t.name}`);
+          close(done);
+        } catch (e) {
+          reportError(new Error(`Stopped after ${done.toLocaleString()} rows: ${/** @type {Error} */ (e).message}`));
+          replace(go, 'Import');
+          go.disabled = false;
+        }
+      }
+
+      preview();
+      return h(
+        'div',
+        { class: 'stack import-dialog' },
+        h('label', { class: 'stack' }, h('span', null, 'CSV or TSV file'), file),
+        h('label', { class: 'stack' }, h('span', null, 'Or paste rows (from a spreadsheet, CSV or TSV)'), area),
+        info,
+        h('footer', null, h('button', { type: 'button', class: 'secondary', onclick: () => close(0) }, 'Cancel'), go),
+      );
+    })
+  ).then((n) => n ?? 0);
 }
 
 // ---------------------------------------------------------------------------- structure, relationships, policies, indexes, triggers

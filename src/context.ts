@@ -32,6 +32,10 @@ export interface Ctx {
     tokens: OneTimeTokens;
     mailer: Mailer;
     sms: SmsSender;
+    /** Auth hooks, CAPTCHA and email templates (design 11). */
+    hooks: import('./auth/hooks.js').AuthHooks;
+    /** Asymmetric signing keys (design 11). */
+    keys: import('./auth/keys.js').KeyRing;
     /** Token grant handlers by grant_type (password, refresh_token, pkce, ...). */
     grants: Map<string, GrantHandler>;
   };

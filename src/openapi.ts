@@ -2238,6 +2238,127 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Logs') },
         }),
       },
+      '/admin/v1/functions/{name}/versions': {
+        get: op('Edge Functions', 'Deploy history (newest 50 versions), newest first', SERVICE, {
+          parameters: [path('name', 'Function name')],
+          responses: { 200: ok('Versions with settings, size and which one is live'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/functions/{name}/versions/{version}': {
+        get: op('Edge Functions', 'One version with its source', SERVICE, {
+          parameters: [path('name', 'Function name'), path('version', 'Version number')],
+          responses: { 200: ok('Version'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/functions/{name}/versions/{version}/rollback': {
+        post: op('Edge Functions', "Redeploy an earlier version's source and settings as a new version", SERVICE, {
+          parameters: [path('name', 'Function name'), path('version', 'Version to roll back to')],
+          responses: { 200: ok('Deployed; includes rolled_back_to'), ...errors(404, 422) },
+        }),
+      },
+      '/auth/v1/.well-known/jwks.json': {
+        get: op('Auth', 'Public keys that verify access tokens (JWKS)', NONE, { responses: { 200: ok('JWK set') } }),
+      },
+      '/admin/v1/auth/security': {
+        get: op('Auth admin', 'Signing mode, trusted issuers, hooks and CAPTCHA status', SERVICE, {
+          responses: { 200: ok('Overview') },
+        }),
+      },
+      '/admin/v1/auth/signing-keys': {
+        get: op('Auth admin', 'List signing keys (public parts only)', SERVICE, { responses: { 200: ok('Keys') } }),
+        post: op('Auth admin', 'Create a standby signing key; it is published in the JWKS at once', SERVICE, {
+          requestBody: body(
+            { type: 'object', properties: { algorithm: { type: 'string', enum: ['ES256', 'RS256'] } } },
+            false,
+          ),
+          responses: { 201: ok('Created'), ...errors(400) },
+        }),
+      },
+      '/admin/v1/auth/signing-keys/{kid}/activate': {
+        post: op('Auth admin', 'Sign new access tokens with this key', SERVICE, {
+          parameters: [path('kid', 'Key id')],
+          responses: { 200: ok('Activated'), ...errors(404, 409) },
+        }),
+      },
+      '/admin/v1/auth/signing-keys/{kid}/revoke': {
+        post: op('Auth admin', 'Revoke a key; tokens it signed stop verifying', SERVICE, {
+          parameters: [path('kid', 'Key id')],
+          responses: { 200: ok('Revoked'), ...errors(404, 409) },
+        }),
+      },
+      '/admin/v1/auth/signing-keys/deactivate': {
+        post: op('Auth admin', 'Go back to signing with the shared secret (HS256)', SERVICE, {
+          responses: { 200: ok('Deactivated') },
+        }),
+      },
+      '/admin/v1/auth/email-templates': {
+        get: op('Auth admin', 'Auth email templates and the variables they can use', SERVICE, {
+          responses: { 200: ok('Templates') },
+        }),
+      },
+      '/admin/v1/auth/email-templates/{kind}': {
+        parameters: [path('kind', 'signup, recovery, magiclink, invite or email_change')],
+        put: op('Auth admin', 'Save a custom template', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['subject', 'html'],
+            properties: { subject: { type: 'string' }, html: { type: 'string' }, text_body: { type: 'string' } },
+          }),
+          responses: { 200: ok('Saved'), ...errors(400, 404) },
+        }),
+        delete: op('Auth admin', 'Reset to the built-in template', SERVICE, { responses: { 204: ok('Reset') } }),
+      },
+      '/admin/v1/auth/email-templates/{kind}/preview': {
+        post: op('Auth admin', 'Render a template with sample values', SERVICE, {
+          parameters: [path('kind', 'Template kind')],
+          requestBody: body(
+            {
+              type: 'object',
+              properties: { subject: { type: 'string' }, html: { type: 'string' }, text_body: { type: 'string' } },
+            },
+            false,
+          ),
+          responses: { 200: ok('Rendered subject, html and text'), ...errors(400, 404) },
+        }),
+      },
+      '/admin/v1/auth/email-templates/frame/{token}': {
+        get: op('Auth admin', 'A rendered preview for a frame (single-use token from preview with frame: true)', NONE, {
+          parameters: [path('token', 'Preview token, valid once for a minute')],
+          responses: { 200: ok('HTML'), ...errors(404) },
+        }),
+      },
+      '/auth/v1/admin/users/{id}/sessions': {
+        get: op('Auth admin', "A user's active sessions with device and last use", SERVICE, {
+          parameters: [path('id', 'User id')],
+          responses: { 200: ok('Sessions'), ...errors(404) },
+        }),
+      },
+      '/auth/v1/admin/users/{id}/sessions/{sid}': {
+        delete: op('Auth admin', 'End one session; its access tokens stop working at once', SERVICE, {
+          parameters: [path('id', 'User id'), path('sid', 'Session id')],
+          responses: { 204: ok('Ended'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/security/configuration': {
+        get: op('Sentinel', 'Security profile, settings, and drift from the approved baseline', SERVICE, {
+          responses: { 200: ok('Configuration') },
+        }),
+      },
+      '/admin/v1/security/configuration/approve': {
+        post: op('Sentinel', 'Approve the running security settings as the baseline', SERVICE, {
+          responses: { 200: ok('Approved') },
+        }),
+      },
+      '/admin/v1/retention': {
+        get: op('Operations', 'Retention policies and what they would delete now', SERVICE, {
+          responses: { 200: ok('Policies') },
+        }),
+      },
+      '/admin/v1/retention/run': {
+        post: op('Operations', 'Apply retention now (archive, then delete in batches)', SERVICE, {
+          responses: { 200: ok('Rows deleted and archive files written') },
+        }),
+      },
       '/admin/v1/functions/{name}/schedules': {
         parameters: [path('name', 'Function name')],
         get: op('Edge Functions', "List a function's schedules", SERVICE, { responses: { 200: ok('Schedules') } }),

@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type pg from 'pg';
 import { audit, claimsFor, requireService, requireUser, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
+import type { EmailKind } from './hooks.js';
 import { authEmail } from './mailer.js';
 import { safeRedirect, SMS_KINDS, TOKEN_KINDS, type Target, type TokenKind, type TokenRow } from './otp.js';
 import { DUMMY_HASH, hashPassword, passwordProblem, verifyPassword } from './password.js';
@@ -39,8 +40,14 @@ const VERIFY_KINDS: Record<string, TokenKind[]> = {
 
 export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   const { db, sentinel, cfg } = ctx;
-  const { sessions, tokens, mailer, sms, grants } = ctx.auth;
+  const { sessions, tokens, mailer, sms, grants, hooks } = ctx.auth;
   const reqInfo = (req: FastifyRequest) => ({ method: req.method, path: req.url.split('?')[0] });
+
+  /**
+   * Apply session revocations on this server at once. The database records every ended session and
+   * notifies all servers (design 11); this closes the gap before that notice arrives here.
+   */
+  const sessionsEnded = () => ctx.jwt.revoked?.sync().catch(() => {});
 
   async function tx<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
     const c = await db.pool.connect();
@@ -64,7 +71,20 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     const link =
       `${cfg.auth.externalUrl}/auth/v1/verify?` +
       new URLSearchParams({ token, type: kind, redirect_to: redirect }).toString();
-    await mailer.send(authEmail(kind, to, link, code, Math.round(cfg.auth.otpTtlSec / 60)));
+    const minutes = Math.round(cfg.auth.otpTtlSec / 60);
+    const vars = {
+      ConfirmationURL: link,
+      Token: code,
+      TokenHash: token,
+      SiteURL: cfg.auth.siteUrl,
+      Email: to,
+      RedirectTo: redirect,
+      ExpiresInMinutes: minutes,
+    };
+    // The send-email hook delivers it instead (design 11); otherwise a saved template, or the built-in email.
+    const email = kind as EmailKind;
+    if (await hooks.sendEmail({ id: user.id, email: to }, email, vars)) return;
+    await mailer.send((await hooks.renderTemplate(email, to, vars)) ?? authEmail(kind, to, link, code, minutes));
   }
 
   /** Create a one-time code and text it, after the SMS-pumping checks. */
@@ -117,14 +137,16 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   // ------------------------------------------------------------------ sign up
 
   app.post('/auth/v1/signup', async (req) => {
-    await claimsFor(ctx, req); // an API key is required, like every other endpoint
+    const caller = await claimsFor(ctx, req); // an API key is required, like every other endpoint
     const body = (req.body ?? {}) as Body;
+    await hooks.verifyCaptcha(req, body, caller.role);
 
     // Anonymous sign-in: no email, phone or password.
     if (body.email === undefined && body.phone === undefined && body.password === undefined) {
       if (!cfg.auth.anonymousEnabled) {
         throw new ApiError(422, 'Anonymous sign-ins are disabled', 'anonymous_provider_disabled');
       }
+      await hooks.beforeUserCreated({ user_metadata: metadata(body.data) }, 'anonymous');
       return tx(async (c) => {
         const { rows } = await c.query<UserRow>(
           `INSERT INTO auth.users (is_anonymous, user_metadata, last_sign_in_at) VALUES (true, $1, now()) RETURNING *`,
@@ -141,6 +163,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     if (problem) throw new ApiError(422, problem, 'weak_password');
     const hash = await hashPassword(body.password as string);
     const confirm = cfg.auth.emailConfirm;
+    await hooks.beforeUserCreated({ email, user_metadata: metadata(body.data) }, 'email');
     return tx(async (c) => {
       let user: UserRow;
       try {
@@ -175,6 +198,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     if (problem) throw new ApiError(422, problem, 'weak_password');
     const hash = await hashPassword(body.password as string);
     const confirm = cfg.auth.phoneConfirm;
+    await hooks.beforeUserCreated({ phone, user_metadata: metadata(body.data) }, 'phone');
     return tx(async (c) => {
       let user: UserRow;
       try {
@@ -202,6 +226,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   // ------------------------------------------------------------------ tokens
 
   grants.set('password', async (req, body) => {
+    await hooks.verifyCaptcha(req, body, (await claimsFor(ctx, req)).role);
     const byPhone = body.phone !== undefined && body.email === undefined;
     const email = byPhone ? normPhone(body.phone) : normEmail(body.email);
     const wait = sentinel.loginLockedFor(req.ip, email);
@@ -394,8 +419,9 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
 
   // These never reveal whether an account exists.
   app.post('/auth/v1/recover', async (req) => {
-    await claimsFor(ctx, req);
+    const caller = await claimsFor(ctx, req);
     const body = (req.body ?? {}) as Body;
+    await hooks.verifyCaptcha(req, body, caller.role);
     const email = normEmail(body.email);
     const user = await findUserByEmail(db, email);
     if (user && !isBanned(user)) {
@@ -405,8 +431,9 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   app.post('/auth/v1/otp', async (req) => {
-    await claimsFor(ctx, req);
+    const caller = await claimsFor(ctx, req);
     const body = (req.body ?? {}) as Body;
+    await hooks.verifyCaptcha(req, body, caller.role);
     if (body.phone !== undefined) {
       sms.requireEnabled();
       if (body.channel !== undefined && body.channel !== 'sms') throw new ApiError(400, 'channel must be sms');
@@ -414,6 +441,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       await tx(async (c) => {
         let user = await findUserByPhone(c, phone);
         if (!user && body.create_user !== false) {
+          await hooks.beforeUserCreated({ phone, user_metadata: metadata(body.data) }, 'phone_otp');
           user = (
             await c.query(`INSERT INTO auth.users (phone, user_metadata) VALUES ($1, $2) RETURNING *`, [
               phone,
@@ -433,6 +461,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     await tx(async (c) => {
       let user = await findUserByEmail(c, email);
       if (!user && body.create_user !== false) {
+        await hooks.beforeUserCreated({ email, user_metadata: metadata(body.data) }, 'email_otp');
         user = (
           await c.query(`INSERT INTO auth.users (email, user_metadata) VALUES ($1, $2) RETURNING *`, [
             email,
@@ -580,6 +609,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     } else {
       await db.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE family = $1`, [c.session_id ?? null]);
     }
+    await sessionsEnded();
     return reply.code(204).send();
   });
 
@@ -611,6 +641,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       id,
     ]);
     if (!r.rowCount) throw new ApiError(404, 'Session not found', 'session_not_found');
+    await sessionsEnded();
     return reply.code(204).send();
   });
 
@@ -757,7 +788,10 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       vals,
     );
     if (!rows[0]) throw new ApiError(404, 'User not found');
-    if (rows[0].banned_until) await db.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE user_id = $1`, [id]);
+    if (rows[0].banned_until) {
+      await db.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE user_id = $1`, [id]);
+      await sessionsEnded();
+    }
     const action =
       body.ban_duration === undefined ? 'user.update' : body.ban_duration === 'none' ? 'user.unban' : 'user.ban';
     await audit(ctx, req, admin, action, id, {
@@ -774,6 +808,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     const { id } = req.params as { id: string };
     const r = await db.query<{ email: string }>(`DELETE FROM auth.users WHERE id = $1 RETURNING email`, [id]);
     if (!r.rowCount) throw new ApiError(404, 'User not found');
+    await sessionsEnded();
     await audit(ctx, req, admin, 'user.delete', id, { email: r.rows[0].email });
     return reply.code(204).send();
   });

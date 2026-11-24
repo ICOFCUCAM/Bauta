@@ -1,11 +1,25 @@
-import { SignJWT, jwtVerify, errors } from 'jose';
+import { SignJWT, createRemoteJWKSet, decodeJwt, decodeProtectedHeader, errors, jwtVerify } from 'jose';
 import type { Claims, Role } from '../db/index.js';
 import { ApiError } from '../rest/query.js';
+import type { KeyRing, RevokedSessions } from './keys.js';
+
+/** A trusted external issuer of user tokens (Clerk, Auth0, Firebase, Cognito, WorkOS...). */
+export interface ThirdPartyIssuer {
+  issuer: string;
+  jwks_url: string;
+  /** Required audience, if the issuer sets one. */
+  audience?: string;
+}
 
 export class Jwt {
   private key: Uint8Array;
   readonly anonKey: Promise<string>;
   readonly serviceKey: Promise<string>;
+  /** Asymmetric signing keys (design 11); without a current key, user tokens are HS256. */
+  ring?: KeyRing;
+  /** Sessions ended since their access tokens were issued. */
+  revoked?: RevokedSessions;
+  private thirdParty = new Map<string, { cfg: ThirdPartyIssuer; jwks: ReturnType<typeof createRemoteJWKSet> }>();
 
   constructor(
     secret: string,
@@ -26,17 +40,30 @@ export class Jwt {
       .sign(this.key);
   }
 
-  /** Sign a user access token. `claims.sub` becomes the subject. */
+  /** Trust user tokens from external identity providers, verified against their published keys. */
+  trustIssuers(issuers: ThirdPartyIssuer[]) {
+    this.thirdParty = new Map(
+      issuers.map((i) => [
+        i.issuer,
+        { cfg: i, jwks: createRemoteJWKSet(new URL(i.jwks_url), { cacheMaxAge: 600_000 }) },
+      ]),
+    );
+  }
+
+  /** Sign a user access token. `claims.sub` becomes the subject. Uses the current signing key, if any. */
   signClaims(claims: Record<string, unknown>) {
     const { sub, ...rest } = claims;
-    return new SignJWT(rest)
-      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+    const signer = this.ring?.signer();
+    const jwt = new SignJWT(rest)
+      .setProtectedHeader(
+        signer ? { alg: signer.algorithm, typ: 'JWT', kid: signer.kid } : { alg: 'HS256', typ: 'JWT' },
+      )
       .setIssuer('stopalava')
       .setSubject(String(sub))
       .setAudience('authenticated')
       .setIssuedAt()
-      .setExpirationTime(Math.floor(Date.now() / 1000) + this.ttlSec)
-      .sign(this.key);
+      .setExpirationTime(Math.floor(Date.now() / 1000) + this.ttlSec);
+    return signer ? jwt.sign(signer.privateKey) : jwt.sign(this.key);
   }
 
   /** Short-lived token embedded in a signed storage URL. Distinct issuer, so it can't be used as an API token. */
@@ -88,17 +115,43 @@ export class Jwt {
   }
 
   async verify(token: string): Promise<Claims> {
+    let payload: Record<string, unknown>;
     try {
-      const { payload } = await jwtVerify(token, this.key, { issuer: 'stopalava', algorithms: ['HS256'] });
-      const role = payload.role;
-      if (role !== 'anon' && role !== 'authenticated' && role !== 'service_role') {
-        throw new ApiError(401, 'Token has an invalid role', 'invalid_token');
-      }
-      return payload as unknown as Claims;
+      payload = await this.verifySignature(token);
     } catch (err) {
       if (err instanceof ApiError) throw err;
       if (err instanceof errors.JWTExpired) throw new ApiError(401, 'Token expired', 'token_expired');
       throw new ApiError(401, 'Invalid token', 'invalid_token');
     }
+    const role = payload.role;
+    if (role !== 'anon' && role !== 'authenticated' && role !== 'service_role') {
+      throw new ApiError(401, 'Token has an invalid role', 'invalid_token');
+    }
+    // Signed out, banned or deleted since this token was issued.
+    if (this.revoked?.has(payload.session_id)) throw new ApiError(401, 'Session has ended', 'session_revoked');
+    return payload as unknown as Claims;
+  }
+
+  private async verifySignature(token: string): Promise<Record<string, unknown>> {
+    const header = decodeProtectedHeader(token);
+    if (header.alg === 'HS256') {
+      return (await jwtVerify(token, this.key, { issuer: 'stopalava', algorithms: ['HS256'] })).payload;
+    }
+    const own = header.kid ? this.ring?.verifier(header.kid) : undefined;
+    if (own) {
+      return (await jwtVerify(token, own.publicKey, { issuer: 'stopalava', algorithms: [own.algorithm] })).payload;
+    }
+    // An external identity provider's token: only ever a signed-in user, never a privileged role.
+    const iss = decodeJwt(token).iss;
+    const tp = iss ? this.thirdParty.get(iss) : undefined;
+    if (!tp) throw new ApiError(401, 'Invalid token', 'invalid_token');
+    const { payload } = await jwtVerify(token, tp.jwks, {
+      issuer: tp.cfg.issuer,
+      ...(tp.cfg.audience && { audience: tp.cfg.audience }),
+      algorithms: ['RS256', 'ES256', 'EdDSA', 'PS256'],
+    });
+    if (typeof payload.sub !== 'string' || !payload.sub)
+      throw new ApiError(401, 'Token has no subject', 'invalid_token');
+    return { ...payload, role: payload.role === 'anon' ? 'anon' : 'authenticated', third_party: true };
   }
 }

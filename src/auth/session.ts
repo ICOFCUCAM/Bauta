@@ -30,6 +30,9 @@ const PROTECTED_CLAIMS = ['sub', 'aud', 'iss', 'iat', 'exp', 'role', 'session_id
  * an access token whose claims RLS policies can read through auth.jwt().
  */
 export class SessionService {
+  /** Before-user-login hook (design 11); set by the server. */
+  beforeLogin?: (user: UserRow, method: string, ip: string | undefined) => Promise<void>;
+
   constructor(
     private db: Database,
     private jwt: Jwt,
@@ -37,6 +40,8 @@ export class SessionService {
   ) {}
 
   async issue(client: DbLike, user: UserRow, opts: IssueOptions = {}) {
+    // A new sign-in (not a refresh or an in-place MFA upgrade) can be vetoed by the before-login hook.
+    if (opts.method && !opts.family && this.beforeLogin) await this.beforeLogin(user, opts.method, opts.req?.ip);
     const family = opts.family ?? randomUUID();
     const aal = opts.aal ?? 'aal1';
     const amr = [...(opts.amr ?? [])];

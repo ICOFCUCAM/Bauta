@@ -4,6 +4,7 @@ import type { Coordinator } from '../coordination.js';
 import type { SharedCounters } from './counters.js';
 import type { BackupService } from '../backup/service.js';
 import type { Config } from '../config.js';
+import type { DriftDetector } from './drift.js';
 import type { Database } from '../db/index.js';
 import type { Sentinel } from './index.js';
 
@@ -31,6 +32,8 @@ export class Auditor {
   pitr?: PitrService;
   /** Set by the server: how security counters are shared between servers. */
   coordination?: { counters: SharedCounters; coordinator: Coordinator };
+  /** Set by the server: drift from the approved security settings (design 11). */
+  drift?: DriftDetector;
   private timer?: NodeJS.Timeout;
 
   constructor(
@@ -454,6 +457,49 @@ export class Auditor {
         title: 'Rule feed update is failing',
         detail: this.sentinel.feedError,
         fix: 'Check the feed URL and key.',
+      });
+    }
+
+    // 16. Configuration drift, CORS and function egress (design 11).
+    if (this.drift) {
+      const drift = await this.drift.drift().catch(() => null);
+      if (drift === null) {
+        if (this.cfg.env === 'production')
+          f.push({
+            id: 'no-security-baseline',
+            level: 'low',
+            title: 'No approved security configuration',
+            detail: 'Without a baseline, changes to security settings between deployments go unnoticed.',
+            fix: 'Review the settings in Studio → Security → Configuration and approve them as the baseline.',
+          });
+      } else if (drift.length) {
+        f.push({
+          id: 'config-drift',
+          level: 'high',
+          title: `${drift.length} security setting${drift.length === 1 ? '' : 's'} changed since approval`,
+          detail: drift
+            .map((d) => `${d.setting}: ${JSON.stringify(d.approved ?? null)} → ${JSON.stringify(d.current ?? null)}`)
+            .join('; '),
+          fix: 'Restore the approved settings, or review the change and approve the new configuration.',
+        });
+      }
+    }
+    if (this.cfg.env === 'production' && this.cfg.corsOrigins.includes('*')) {
+      f.push({
+        id: 'cors-wildcard',
+        level: 'medium',
+        title: 'Any website can call the API from a visitor’s browser',
+        detail: 'CORS_ORIGINS is *, so scripts on any site may send requests with a signed-in user’s token.',
+        fix: 'Set CORS_ORIGINS to your app’s origins, e.g. https://app.example.com,https://admin.example.com.',
+      });
+    }
+    if (this.cfg.env === 'production' && this.cfg.functions.defaultOutbound === 'any') {
+      f.push({
+        id: 'functions-open-egress',
+        level: 'medium',
+        title: 'Edge Functions may call any public host',
+        detail: 'Functions without allowed_hosts can send data anywhere on the internet.',
+        fix: 'Set FUNCTIONS_DEFAULT_OUTBOUND=none and list allowed_hosts on the functions that need to call out.',
       });
     }
 

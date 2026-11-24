@@ -75,3 +75,57 @@ test('phone and passkey settings are validated', () => {
     }),
   );
 });
+
+test('security profiles harden defaults; strict ones refuse the weakest settings in production', () => {
+  const dev = loadConfig({});
+  assert.equal(dev.securityProfile, 'standard');
+  assert.equal(dev.functions.defaultOutbound, 'any');
+  assert.equal(dev.retention.securityEventDays, 90);
+
+  const prod = loadConfig({ NODE_ENV: 'production', STOPALAVA_JWT_SECRET: SECRET });
+  assert.equal(prod.functions.defaultOutbound, 'none', 'functions are default-deny in production');
+
+  const high = loadConfig({ SECURITY_PROFILE: 'high-risk' });
+  assert.equal(high.accessTokenTtlSec, 900);
+  assert.equal(high.sentinel.bruteForceThreshold, 5);
+  assert.equal(high.sentinel.blockSeconds, 3600);
+  assert.equal(high.adminRequireMfa, true);
+  assert.equal(high.studioEnabled, false);
+  assert.equal(high.retention.securityEventDays, 365);
+  assert.equal(high.retention.archiveSecurityEvents, true);
+  // Explicit settings still win where they're not refused.
+  assert.equal(loadConfig({ SECURITY_PROFILE: 'enterprise', ACCESS_TOKEN_TTL: '600' }).accessTokenTtlSec, 600);
+
+  const strict = { NODE_ENV: 'production', STOPALAVA_JWT_SECRET: SECRET, SECURITY_PROFILE: 'enterprise' };
+  assert.throws(() => loadConfig(strict), /CORS_ORIGINS must list your app's origins/);
+  const ok = { ...strict, CORS_ORIGINS: 'https://app.example.com' };
+  assert.equal(loadConfig(ok).corsOrigins[0], 'https://app.example.com');
+  assert.throws(
+    () => loadConfig({ ...ok, FUNCTIONS_DEFAULT_OUTBOUND: 'any' }),
+    /FUNCTIONS_DEFAULT_OUTBOUND=any is not allowed/,
+  );
+  assert.throws(() => loadConfig({ ...ok, ADMIN_REQUIRE_MFA: 'false' }), /ADMIN_REQUIRE_MFA=false is not allowed/);
+  assert.throws(
+    () => loadConfig({ ...ok, SECURITY_PROFILE: 'high-risk', ACCESS_TOKEN_TTL: '3600' }),
+    /at most 900 seconds/,
+  );
+  assert.throws(() => loadConfig({ SECURITY_PROFILE: 'paranoid' }), /SECURITY_PROFILE must be one of/);
+});
+
+test('auth hooks, trusted issuers and CAPTCHA are validated', () => {
+  assert.throws(
+    () => loadConfig({ AUTH_HOOK_BEFORE_USER_CREATED: 'not a function' }),
+    /schema.function_name or an https/,
+  );
+  assert.throws(() => loadConfig({ AUTH_HOOK_SEND_EMAIL: 'https://hooks.example.com/email' }), /AUTH_HOOK_SECRET/);
+  assert.throws(() => loadConfig({ AUTH_THIRD_PARTY_ISSUERS: '{"issuer":"x"}' }), /JSON array/);
+  assert.throws(() => loadConfig({ AUTH_CAPTCHA_PROVIDER: 'turnstile' }), /AUTH_CAPTCHA_SECRET is required/);
+  const c = loadConfig({
+    AUTH_THIRD_PARTY_ISSUERS:
+      '[{"issuer":"https://clerk.example.com","jwks_url":"https://clerk.example.com/.well-known/jwks.json"}]',
+    AUTH_CAPTCHA_PROVIDER: 'hcaptcha',
+    AUTH_CAPTCHA_SECRET: 'x',
+  });
+  assert.equal(c.auth.thirdPartyIssuers[0].issuer, 'https://clerk.example.com');
+  assert.equal(c.auth.captcha?.verifyUrl, 'https://api.hcaptcha.com/siteverify');
+});

@@ -319,6 +319,10 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
         );
       }
     } else {
+      await ctx.auth.hooks.beforeUserCreated(
+        { email: profile.email ?? null, user_metadata: { full_name: profile.name, avatar_url: profile.avatarUrl } },
+        `oauth:${providerName}`,
+      );
       user = (
         await c.query(
           `INSERT INTO auth.users (email, email_confirmed_at, user_metadata, last_sign_in_at)

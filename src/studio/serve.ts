@@ -25,6 +25,8 @@ export const STUDIO_CSP = [
   "font-src 'self'",
   "base-uri 'none'",
   "form-action 'self'",
+  // Only for the email template preview, which is served with its own narrow policy.
+  "frame-src 'self'",
   "frame-ancestors 'none'",
 ].join('; ');
 

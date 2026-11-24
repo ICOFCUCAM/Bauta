@@ -21,7 +21,9 @@ export type CoordinationMessage =
   | { type: 'block'; ip: string; reason: string; expiresAt: number }
   | { type: 'unblock'; ip: string }
   | { type: 'rules' }
-  | { type: 'access'; tokenHash?: string; all?: boolean };
+  | { type: 'access'; tokenHash?: string; all?: boolean }
+  | { type: 'keys' }
+  | { type: 'session_revoked'; id: string };
 
 type Handler = (m: CoordinationMessage) => void;
 

@@ -6,7 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-11-24
+
 ### Added
+
+- **Instant sign-out.** Signing out, ending a session, banning or deleting a user stops that session's access tokens at once, on every server (`401 session_revoked`). Before, they worked until they expired.
+- **Asymmetric signing keys.** ES256 or RS256 keys, published at `/auth/v1/.well-known/jwks.json`, with rotation that signs nobody out (create, activate, revoke the old key later). Private keys are encrypted at rest.
+- **Third-party sign-in** (`AUTH_THIRD_PARTY_ISSUERS`): accept access tokens from Clerk, Auth0, Firebase and other issuers, always as `authenticated`.
+- **Auth hooks:** before user created, before user login, and send email, as a SQL function or a signed HTTPS endpoint, with Supabase's event and error shapes.
+- **Custom auth email templates** for sign-up, magic link, recovery, invitation and email change, with Supabase-style variables and a Studio editor with live preview.
+- **CAPTCHA** (hCaptcha or Turnstile) on sign-up, password sign-in, recovery and one-time codes.
+- **User sessions in Studio:** device, browser, IP and last use, and end any session instantly. Also in the API (`GET`/`DELETE /auth/v1/admin/users/{id}/sessions`).
+- **Security profiles** (`SECURITY_PROFILE`: standard, public, internal, enterprise, high-risk) with hardened defaults; the strict ones refuse weak settings in production.
+- **Configuration drift.** Approve the security settings as a baseline; later changes appear in Studio, the API and the posture audit.
+- **Retention** of security events (with optional gzip archive) and webhook delivery history, applied hourly, with status and run-now in Studio.
+- **Function versions and rollback.** Every deploy is kept with its source and settings; roll back from the API or Studio.
+- **Table editor:** AND/OR condition groups, CSV/TSV import with preview, and foreign-key suggestions when editing rows.
 
 - **Homepage, second design pass.**
   - A full-screen hero: "Your backend. Your infrastructure. Your control."
@@ -32,6 +47,12 @@ All notable changes to this project are documented here. The format follows
   - A typed grid: columns sized by type, resizable and never wrapping, with sticky header and key columns.
   - Selection and bulk delete; column visibility; full-text search across text columns; page size; CSV export.
   - A record inspector with copy, edit, delete and links to referenced rows.
+
+### Changed
+
+- **Functions can't call outside hosts by default in production.** A function without `allowed_hosts` now reaches only this project's own API when `NODE_ENV=production` (`FUNCTIONS_DEFAULT_OUTBOUND=none`). List the hosts each function needs, or set `FUNCTIONS_DEFAULT_OUTBOUND=any` to keep the old behaviour.
+- **`CORS_ORIGINS=*` is refused in production** with the `public`, `enterprise` and `high-risk` profiles. The default `standard` profile is unchanged.
+- **`auth.uid()` returns NULL** for a token whose `sub` isn't a UUID (third-party tokens) instead of raising an error.
 
 ### Fixed
 
