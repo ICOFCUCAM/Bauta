@@ -86,6 +86,24 @@ test('deploy and invoke a Supabase-style function: method, query, body, headers,
   assert.match(logs[0].logs[0].msg, /hello called/);
 });
 
+test('Sentinel inspects text bodies sent to functions, not binary ones', async () => {
+  // An attack in a JSON body is refused before it reaches the function, as on every other route.
+  const attack = await call('hello', {
+    method: 'POST',
+    body: JSON.stringify({ q: '1 UNION SELECT password FROM auth.users --', note: '<script>alert(1)</script>' }),
+    headers: { 'content-type': 'application/json' },
+  });
+  assert.equal(attack.status, 403);
+  assert.equal((await attack.json()).error, 'waf_blocked');
+  // Binary payloads aren't text, so they aren't scanned (and a byte pattern can't be a false positive).
+  const bin = await call('hello', {
+    method: 'POST',
+    body: Buffer.from('1 UNION SELECT password FROM auth.users --'),
+    headers: { 'content-type': 'application/octet-stream' },
+  });
+  assert.notEqual(bin.status, 403);
+});
+
 test('the client invokes functions with the user token', async () => {
   await deploy(
     'whoami',

@@ -45,6 +45,18 @@ export interface RuleException {
   ip: string | null;
 }
 
+/**
+ * Raw bodies (Buffers) are inspected when they are text: Edge Functions receive JSON, forms and
+ * text unparsed. Storage uploads stay exempt (file contents, documented), and so do binary types.
+ */
+const TEXT_BODY =
+  /^(application\/(json|[\w.+-]+\+json|x-www-form-urlencoded|xml|[\w.+-]+\+xml|graphql|javascript)|text\/)/i;
+function textBody(req: FastifyRequest): string {
+  if ((req.routeOptions.url ?? '').startsWith('/storage/')) return '';
+  if (!TEXT_BODY.test(String(req.headers['content-type'] ?? ''))) return '';
+  return (req.body as Buffer).subarray(0, 64 * 1024).toString('utf8');
+}
+
 export class Sentinel {
   private coreRules: CompiledRule[] = [];
   private feedRules: CompiledRule[] = [];
@@ -589,7 +601,8 @@ export class Sentinel {
     }
     let body = '';
     if (withBody) {
-      body = typeof req.body === 'string' ? req.body : Buffer.isBuffer(req.body) ? '' : JSON.stringify(req.body);
+      body =
+        typeof req.body === 'string' ? req.body : Buffer.isBuffer(req.body) ? textBody(req) : JSON.stringify(req.body);
     }
     const all: Match[] = inspect(this.rules, {
       path: withBody ? '' : q >= 0 ? url.slice(0, q) : url,
