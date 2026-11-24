@@ -9,17 +9,17 @@
 
 **Placeholders**
 
-| Placeholder            | Meaning                                              |
-| ---------------------- | ---------------------------------------------------- |
-| `[COPYRIGHT HOLDER]`   | Full legal name of the owner (individual or company) |
-| `[REGISTERED ADDRESS]` | Registered address                                   |
-| `[COMPANY NUMBER]`     | Company registration number, if any                  |
-| `[JURISDICTION]`       | Governing law                                        |
-| `[COURTS]`             | Courts with jurisdiction                             |
-| `[CONTACT EMAIL]`      | Licensing contact                                    |
-| `[EFFECTIVE DATE]`     | Date the agreement takes effect                      |
-| `[SWITCH DATE]`        | Date of the move to proprietary licensing            |
-| `[LAST APACHE COMMIT]` | Last commit published under Apache-2.0               |
+| Placeholder            | Meaning                                   |
+| ---------------------- | ----------------------------------------- |
+| `[COPYRIGHT HOLDER]`   | **Wankong LLC** (filled in below)         |
+| `[REGISTERED ADDRESS]` | Registered address                        |
+| `[COMPANY NUMBER]`     | Company registration number, if any       |
+| `[JURISDICTION]`       | Governing law                             |
+| `[COURTS]`             | Courts with jurisdiction                  |
+| `[CONTACT EMAIL]`      | Licensing contact                         |
+| `[EFFECTIVE DATE]`     | Date the agreement takes effect           |
+| `[SWITCH DATE]`        | Date of the move to proprietary licensing |
+| `[LAST APACHE COMMIT]` | Last commit published under Apache-2.0    |
 
 ---
 
@@ -27,7 +27,7 @@
 
 ### 1. Parties and acceptance
 
-1.1 This agreement is between `[COPYRIGHT HOLDER]`, `[REGISTERED ADDRESS]`, `[COMPANY NUMBER]` ("**Licensor**"), and the person or organisation that accepts it ("**Customer**").
+1.1 This agreement is between **Wankong LLC**, a limited liability company organised under the laws of `[STATE OR COUNTRY OF ORGANISATION]`, `[REGISTERED ADDRESS]`, `[COMPANY NUMBER]` ("**Licensor**"), and the person or organisation that accepts it ("**Customer**").
 
 1.2 The Customer accepts this agreement by signing an Order, clicking to accept, or installing or using the Software. A person accepting for an organisation confirms that they are authorised to bind it.
 

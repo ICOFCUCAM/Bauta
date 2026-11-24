@@ -66,8 +66,10 @@ describes _Supabase's_ stack, which is accurate and can stay.
 
 ## 4. Open questions for the owner (needed before anything changes)
 
-1. **Copyright holder:** the exact legal name of the person or company that owns Stopalava, and
-   its registered address. These documents use `[COPYRIGHT HOLDER]` until then.
+1. **Copyright holder:** **Wankong LLC** (given by the owner on 2026-11-24). Still needed: its
+   registered address, the state or country it is organised in, and its registration number. The
+   code was committed from the `icofcucam` account, so Wankong LLC should hold a written assignment
+   of that work from its individual author (COPYRIGHT_PROVENANCE.md §4).
 2. **Jurisdiction and governing law** for the licence.
 3. **AI-assisted authorship:**
    - which Claude plan or terms the code was written under (consumer or commercial);

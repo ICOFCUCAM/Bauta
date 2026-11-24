@@ -137,11 +137,11 @@ before publishing a new licence").
 ```markdown
 # Contributing to Stopalava
 
-Stopalava is proprietary software owned by [COPYRIGHT HOLDER]. We do not accept unsolicited outside
+Stopalava is proprietary software owned by Wankong LLC. We do not accept unsolicited outside
 contributions, and pull requests from outside the team will be closed without review.
 
 Contributions from employees and contractors are made under their employment or contractor
-agreement, which assigns the work to [COPYRIGHT HOLDER].
+agreement, which assigns the work to Wankong LLC.
 
 Found a security issue? See SECURITY.md. Have feedback or a feature request? Contact [CONTACT EMAIL].
 
