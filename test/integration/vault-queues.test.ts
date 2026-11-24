@@ -134,3 +134,50 @@ test('queues: pgmq-compatible send, read with visibility timeout, pop, archive, 
   // Only the service role can use queues by default.
   await assert.rejects(q(`SET LOCAL ROLE authenticated; SELECT pgmq.list_queues()`), /permission denied/);
 });
+
+/** A read-only access token, as a member with the read_only role would use. */
+async function readOnlyToken() {
+  const r = await req('POST', '/admin/v1/tokens', {
+    name: `ro-${Math.random().toString(36).slice(2, 8)}`,
+    role: 'read_only',
+  });
+  assert.equal(r.statusCode, 201, r.body);
+  return r.json().token as string;
+}
+const as = (token: string, method: 'GET' | 'POST', url: string, payload?: object) =>
+  s.app.inject({ method, url, headers: { apikey: token }, remoteAddress: newIp(), ...(payload ? { payload } : {}) });
+
+test('sql:read can neither decrypt the vault nor read its key', async () => {
+  await req('POST', '/admin/v1/vault', { name: 'ro_probe', secret: 'sk_ro_probe_value' });
+  const t = await readOnlyToken();
+  assert.equal((await as(t, 'GET', '/admin/v1/vault')).statusCode, 403); // the vault API needs functions:secrets
+  const r = await as(t, 'POST', '/admin/v1/sql', {
+    read_only: true,
+    query: `SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'ro_probe'`,
+  });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.ok(!r.body.includes('sk_ro_probe_value'), r.body);
+  const key = await as(t, 'POST', '/admin/v1/sql', {
+    read_only: true,
+    query: `SELECT current_setting('stopalava.vault_key', true) AS k, (SELECT reset_val FROM pg_settings WHERE name = 'stopalava.vault_key') AS r`,
+  });
+  assert.ok(!key.body.includes('test-vault-key'), key.body);
+});
+
+test('sql:read: explain runs exactly one statement, inside its READ ONLY transaction', async () => {
+  await s.ctx.db.query(
+    `CREATE TABLE public.explain_victim (id int PRIMARY KEY); INSERT INTO public.explain_victim VALUES (1), (2)`,
+  );
+  const t = await readOnlyToken();
+  // The statement splitter reads this as one statement; PostgreSQL as four (E'' strings use backslash escapes).
+  const q = "SELECT E'\\'' ; COMMIT; DELETE FROM public.explain_victim; CREATE TABLE public.explain_pwned (x int) --'";
+  const r = await as(t, 'POST', '/admin/v1/database/explain', { query: q });
+  assert.equal(r.statusCode, 400, r.body);
+  assert.equal((await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.explain_victim`)).rows[0].n, 2);
+  assert.equal((await s.ctx.db.query(`SELECT to_regclass('public.explain_pwned') AS t`)).rows[0].t, null);
+  // Explain Analyze runs the query, so it needs sql:write.
+  assert.equal(
+    (await as(t, 'POST', '/admin/v1/database/explain', { query: 'select 1', analyze: true })).statusCode,
+    403,
+  );
+});

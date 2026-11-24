@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
+import { SERVICE_KEY_ACTOR } from '../admin/access.js';
 import { ApiError } from '../rest/query.js';
 import { MODES, type Assistant, type ChatTurn, type Mode } from './assistant.js';
 import { testPolicies } from './policies.js';
@@ -47,7 +48,11 @@ export function aiRoutes(app: FastifyInstance, ctx: Ctx, assistant: Assistant) {
         },
         // The policies mode needs sql:write (checked by the access policy for this route); it may
         // run setup SQL in a transaction that is always rolled back.
-        { canTestPolicies: mode === 'policies' },
+        {
+          canTestPolicies: mode === 'policies',
+          // Explain Analyze really runs the query: it needs sql:write, as on /admin/v1/database/explain.
+          canAnalyze: (req.adminActor?.permissions ?? SERVICE_KEY_ACTOR.permissions).has('sql:write'),
+        },
       );
     } catch (e) {
       const err = e as { status?: number; message: string };

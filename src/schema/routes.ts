@@ -1,3 +1,4 @@
+import type pg from 'pg';
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
 import { tlsStatus } from '../db/tls.js';
@@ -457,14 +458,16 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
     )
       throw new ApiError(400, 'Only queries (SELECT, INSERT, UPDATE, DELETE, VALUES...) can be explained');
     const analyze = b.analyze === true;
-    const c = await db.pool.connect();
+    const c = analyze ? await db.pool.connect() : await db.connectWithoutSecrets();
     try {
       await c.query(analyze ? 'BEGIN' : 'BEGIN READ ONLY');
       await c.query(`SET LOCAL statement_timeout = '30s'`);
       const opts = analyze ? 'ANALYZE, BUFFERS, VERBOSE, FORMAT JSON' : 'VERBOSE, FORMAT JSON';
       let r;
       try {
-        r = await c.query(`EXPLAIN (${opts}) ${query}`);
+        // The extended protocol accepts exactly one statement, so a query the splitter misreads
+        // (e.g. E'\'' ; COMMIT; ...) can't end the READ ONLY transaction and run more SQL.
+        r = await c.query({ text: `EXPLAIN (${opts}) ${query}`, queryMode: 'extended' } as pg.QueryConfig);
       } catch (e) {
         const err = e as { message: string; position?: string };
         throw new ApiError(
