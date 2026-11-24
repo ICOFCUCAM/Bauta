@@ -18,6 +18,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **No more links to the private repository:** the header's GitHub button and the footer's "View the source on GitHub", GitHub, Roadmap, Support, Contributing and License links are removed (they led to GitHub's 404 page now that the repository is private), and the screenshots note no longer links the capture script.
 - **Documentation on the website** at `/docs`: 26 pages generated from the repository's Markdown by `scripts/site-pages.mjs` (with a small built-in Markdown renderer, `scripts/markdown.mjs`, that never passes raw HTML through):
   - the quick start, every guide in `docs/`, the five client libraries, the security policy and the changelog;
   - a sidebar by topic (collapsible on phones) and an "On this page" list;
