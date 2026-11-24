@@ -181,3 +181,48 @@ test('provider diagnostics: endpoints, keys, credentials and scopes are checked 
 
   assert.equal((await admin('POST', '/admin/v1/auth/providers/nope/test')).statusCode, 400);
 });
+
+test('impersonation never touches credentials or the user’s own sessions; signing out ends it', async () => {
+  const signup = await s.app.inject({
+    method: 'POST',
+    url: '/auth/v1/signup',
+    headers: { apikey: anon },
+    payload: { email: 'guarded@example.com', password: 'guard my account please' },
+  });
+  const user = signup.json().user;
+  const own = signup.json().refresh_token;
+
+  // Writable: still no MFA factor, passkey, password or email change (each would outlive it).
+  const rw = await admin('POST', `/auth/v1/admin/users/${user.id}/impersonate`, {
+    reason: 'ticket 125',
+    read_only: false,
+    minutes: 5,
+  });
+  const t = rw.json().access_token;
+  for (const [method, url, body] of [
+    ['POST', '/auth/v1/factors', { factor_type: 'totp' }],
+    ['POST', '/auth/v1/passkeys/registration/options', {}],
+    ['PUT', '/auth/v1/user', { password: 'taken over passphrase' }],
+    ['PUT', '/auth/v1/user', { email: 'attacker@example.com' }],
+  ] as const) {
+    const r = await asUser(t, method, url, body);
+    assert.equal(r.statusCode, 403, `${method} ${url}`);
+    assert.equal(r.json().code, 'impersonation_credentials');
+  }
+  // Metadata edits are still allowed (and audited).
+  assert.equal((await asUser(t, 'PUT', '/auth/v1/user', { data: { plan: 'pro' } })).statusCode, 200);
+
+  // Read-only: can't sign the user out everywhere; its own sign-out ends the impersonation.
+  const ro = await admin('POST', `/auth/v1/admin/users/${user.id}/impersonate`, { reason: 'ticket 126' });
+  const rt = ro.json().access_token;
+  assert.equal((await asUser(rt, 'POST', '/auth/v1/logout?scope=global')).statusCode, 403);
+  assert.equal((await asUser(rt, 'POST', '/auth/v1/logout')).statusCode, 204);
+  assert.equal((await asUser(rt, 'GET', '/auth/v1/user')).statusCode, 401, 'the impersonation has ended');
+  const still = await s.app.inject({
+    method: 'POST',
+    url: '/auth/v1/token?grant_type=refresh_token',
+    headers: { apikey: anon },
+    payload: { refresh_token: own },
+  });
+  assert.equal(still.statusCode, 200, 'the user’s own session is untouched');
+});

@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { revokeImpersonation } from './admin-security.js';
 import type pg from 'pg';
 import { audit, claimsFor, requireService, requireUser, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
@@ -627,6 +628,21 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/auth/v1/logout', async (req, reply) => {
     const c = await requireUser(ctx, req);
     const scope = (req.query as Record<string, string>).scope ?? 'local';
+    // Acting as a user: signing out ends the impersonation, and never the user's own sessions.
+    const imp = (c as { impersonation?: { id: string } }).impersonation;
+    if (imp) {
+      if (scope !== 'local')
+        throw new ApiError(
+          403,
+          "Acting as a user can't sign the user out of their own sessions",
+          'impersonation_scope',
+        );
+      await db.query(`UPDATE auth.impersonations SET ended_at = now() WHERE id::text = $1 AND ended_at IS NULL`, [
+        imp.id,
+      ]);
+      await revokeImpersonation(ctx, imp.id, c.sub);
+      return reply.code(204).send();
+    }
     if (scope === 'global') {
       await db.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE user_id = $1`, [c.sub]);
     } else if (scope === 'others') {

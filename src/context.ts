@@ -68,6 +68,18 @@ async function resolveClaims(ctx: Ctx, req: FastifyRequest, opts: { optional?: b
   }
   const claims = await ctx.jwt.verify(token);
   const imp = (claims as { impersonation?: { id: string; read_only: boolean; by: string } }).impersonation;
+  if (imp && req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
+    // Acting as a user never creates or changes the user's credentials: an MFA factor or a passkey
+    // verified here would mint a session of its own that outlives the impersonation, and changing
+    // the password, email or phone would take the account over.
+    const path = req.url.split('?')[0];
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (
+      /^\/auth\/v1\/(factors|passkeys|user\/identities)(\/|$)/.test(path) ||
+      (path === '/auth/v1/user' && ['password', 'email', 'phone'].some((k) => body[k] !== undefined))
+    )
+      throw new ApiError(403, "Credentials can't be changed while acting as a user", 'impersonation_credentials');
+  }
   if (imp && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.url.split('?')[0] !== '/auth/v1/logout') {
     if (imp.read_only) throw new ApiError(403, 'This impersonation is read-only', 'impersonation_read_only');
     // Changes made while acting as a user are recorded against the administrator (design 12).
