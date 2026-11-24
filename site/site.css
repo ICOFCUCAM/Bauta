@@ -5911,3 +5911,20 @@ h2 {
       linear-gradient(180deg, #fbf9f4 0%, var(--cream) 60%);
   }
 }
+/* PostgreSQL lifted slightly above the plinth; its line runs on into the middle of the plinth. */
+@container (min-width: 521px) {
+  .hx-pg {
+    top: calc(236 * var(--u));
+  }
+  .hx-core-joint {
+    fill: #ffffff;
+    stroke: #3ff08f;
+    stroke-width: 2;
+    filter: drop-shadow(0 0 4px rgb(140 255 195 / 1)) drop-shadow(0 0 10px rgb(80 240 160 / 0.9));
+  }
+}
+@container (min-width: 521px) {
+  .hx-sentinel {
+    top: calc(128 * var(--u));
+  }
+}
