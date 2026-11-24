@@ -25,7 +25,7 @@ document.addEventListener('keydown', (e) => {
     toggle.focus();
   }
 });
-window.matchMedia('(min-width: 921px)').addEventListener('change', (e) => {
+window.matchMedia('(min-width: 1101px)').addEventListener('change', (e) => {
   if (e.matches) setMenu(false);
 });
 
@@ -99,4 +99,31 @@ for (const button of document.querySelectorAll('[data-copy]')) {
     }
     setTimeout(() => status && (status.textContent = ''), 3000);
   });
+}
+
+// The architecture console's Sentinel feed: rotate the sample events.
+const feed = document.querySelector('.sentinel-feed');
+if (feed && !reduceMotion) {
+  setInterval(() => {
+    if (document.hidden || !feed.firstElementChild) return;
+    feed.appendChild(feed.firstElementChild);
+  }, 2400);
+}
+
+// Highlight the section in view in the header.
+const spyLinks = [...document.querySelectorAll('[data-spy]')];
+if (spyLinks.length && 'IntersectionObserver' in window) {
+  const spy = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        for (const a of spyLinks) a.setAttribute('aria-current', String(a.dataset.spy === entry.target.id));
+      }
+    },
+    { rootMargin: '-40% 0px -55% 0px' },
+  );
+  for (const a of spyLinks) {
+    const section = document.getElementById(a.dataset.spy ?? '');
+    if (section) spy.observe(section);
+  }
 }

@@ -23,16 +23,20 @@
       <div class="wrap nav-inner">
         <a class="brand" href="/" aria-label="Stopalava home">
           <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-            <path d="M16 3 5 7.2v8.1C5 22.2 9.7 26.6 16 29c6.3-2.4 11-6.8 11-13.7V7.2z" />
-            <path d="M10.5 15.5h11M10.5 11.5h11M10.5 19.5h7" />
+            <rect class="bm-tile" width="32" height="32" rx="7" />
+            <path class="bm-layer bm-1" d="M8 10.5h16" />
+            <path class="bm-layer bm-2" d="M8 16h11" />
+            <path class="bm-layer bm-3" d="M8 21.5h16" />
+            <circle class="bm-dot" cx="23" cy="16" r="1.9" />
           </svg>
-          <span>Stopalava</span>
+          <span class="brand-word">Stopalava</span>
         </a>
         <nav class="nav-links" id="nav-menu" aria-label="Primary">
-          <a href="#platform">Platform</a>
-          <a href="#developers">Developers</a>
-          <a href="#security">Security</a>
-          <a href="#deploy">Self-hosting</a>
+          <a href="#architecture" data-spy="architecture">Architecture</a>
+          <a href="#platform" data-spy="platform">Platform</a>
+          <a href="#security" data-spy="security">Sentinel</a>
+          <a href="#developers" data-spy="developers">Developers</a>
+          <a href="#deploy" data-spy="deploy">Self-hosting</a>
           <a href="https://github.com/ICOFCUCAM/stopalava/tree/main/docs">Docs</a>
           <div class="nav-menu-actions">
             <!--studio--><a class="btn btn-quiet" href="/studio/">Sign in to Studio</a><!--/studio-->
@@ -48,7 +52,7 @@
             </svg>
           </a>
           <!--studio--><a class="btn btn-quiet nav-desktop" href="/studio/">Sign in</a><!--/studio-->
-          <a class="btn btn-primary nav-desktop" href="#start">Start building</a>
+          <a class="btn btn-primary nav-desktop" href="#start">Start building <span aria-hidden="true">→</span></a>
           <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-menu" data-nav-toggle>
             <span class="sr-only">Menu</span>
             <span class="nav-toggle-bars" aria-hidden="true"></span>
@@ -63,139 +67,212 @@
         <div class="wrap hero-grid">
           <div class="hero-copy">
             <p class="eyebrow">
-              <span class="eyebrow-dot" aria-hidden="true"></span>Open-source backend platform on PostgreSQL
+              <span class="eyebrow-rule" aria-hidden="true"></span>The backend infrastructure platform
             </p>
-            <h1 id="hero-title">Everything behind your application. <em>Under your control.</em></h1>
+            <h1 id="hero-title">
+              <span class="h1-line">Your backend.</span>
+              <span class="h1-line">Your infrastructure.</span>
+              <em class="h1-line">Your control.</em>
+            </h1>
             <p class="lede">
-              Stopalava gives you the whole backend in one platform: a PostgreSQL database with instant APIs,
-              authentication, file storage, realtime and server-side functions. <strong>Sentinel</strong> security
-              inspects every request. You run it on infrastructure you choose.
+              A complete backend on PostgreSQL: APIs, authentication, storage, realtime and functions, with
+              <strong>Sentinel</strong> security in front of every request. Run it on servers you choose, and keep your
+              data where you put it.
             </p>
             <div class="cta-row">
-              <a class="btn btn-primary btn-lg" href="#start">Start building</a>
-              <a class="btn btn-line btn-lg" href="#platform">Explore the platform</a>
+              <a class="btn btn-primary btn-lg" href="#start">Start building <span aria-hidden="true">→</span></a>
+              <a class="btn btn-line btn-lg" href="#architecture">Explore the architecture</a>
             </div>
-            <ul class="fact-strip" aria-label="Project facts">
-              <li>Apache-2.0</li>
-              <li>PostgreSQL 14–17</li>
-              <li>Self-hosted with Docker</li>
-              <li>Works with <code>supabase-js</code></li>
-            </ul>
+            <dl class="hero-facts">
+              <div>
+                <dt>License</dt>
+                <dd>Apache-2.0</dd>
+              </div>
+              <div>
+                <dt>Database</dt>
+                <dd>PostgreSQL 14–17</dd>
+              </div>
+              <div>
+                <dt>Runs on</dt>
+                <dd>Your servers</dd>
+              </div>
+              <div>
+                <dt>Clients</dt>
+                <dd>5 official SDKs</dd>
+              </div>
+            </dl>
           </div>
 
-          <figure class="hero-visual" aria-labelledby="hero-visual-cap">
-            <svg class="arch arch-wide" viewBox="0 0 560 520" role="img" aria-labelledby="hero-visual-cap">
-              <defs>
-                <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
-                  <path d="M20 0H0V20" class="g-grid" />
-                </pattern>
-              </defs>
-              <rect width="560" height="520" fill="url(#grid)" />
+          <!-- The architecture, as a layered console. Every label is a real endpoint, rule or component. -->
+          <figure class="infra" aria-labelledby="infra-cap">
+            <div class="infra-stage">
+              <div class="infra-depth infra-depth-2" aria-hidden="true"></div>
+              <div class="infra-depth infra-depth-1" aria-hidden="true"></div>
+              <div class="infra-win">
+                <div class="infra-bar">
+                  <span class="infra-mark" aria-hidden="true"></span>
+                  <span class="infra-title">Stopalava</span>
+                  <span class="infra-sep" aria-hidden="true">/</span>
+                  <span class="infra-host">your-server</span>
+                  <span class="infra-tag">Architecture</span>
+                </div>
 
-              <!-- application → Sentinel -->
-              <g class="links">
-                <path class="link flow" d="M118 130 C150 130 160 200 183 200" />
-                <path class="link flow d2" d="M118 260 H183" />
-                <path class="link flow d3" d="M118 390 C150 390 160 320 183 320" />
-                <path class="link blocked" d="M118 140 C140 150 155 162 169 166" />
-              </g>
-              <!-- Sentinel → platform -->
-              <g class="links">
-                <path class="link flow d2" d="M197 236 C250 236 270 246 318 248" />
-                <path class="link flow" d="M197 260 H314" />
-                <path class="link flow d3" d="M197 284 C250 284 270 274 318 272" />
-              </g>
-              <!-- services → core -->
-              <g class="spokes">
-                <path d="M390 138 V196" />
-                <path d="M496 202 L444 232" />
-                <path d="M496 318 L444 288" />
-                <path d="M390 382 V324" />
-                <path d="M316 318 L336 288" />
-                <path d="M316 202 L336 232" />
-              </g>
+                <div class="infra-body" aria-hidden="true">
+                  <div class="infra-boundary-label">Your infrastructure</div>
 
-              <!-- apps -->
-              <g class="app">
-                <rect x="20" y="112" width="98" height="36" rx="3" />
-                <text x="34" y="135">Web app</text>
-              </g>
-              <g class="app">
-                <rect x="20" y="242" width="98" height="36" rx="3" />
-                <text x="34" y="265">Mobile app</text>
-              </g>
-              <g class="app">
-                <rect x="20" y="372" width="98" height="36" rx="3" />
-                <text x="34" y="395">Server</text>
-              </g>
-              <text class="cap" x="20" y="94">YOUR APPS</text>
+                  <!-- Clients -->
+                  <div class="tier tier-clients">
+                    <span class="tier-k">Clients</span>
+                    <div class="tier-row">
+                      <span class="node">Web</span><span class="node">Mobile</span><span class="node">Server</span
+                      ><span class="node">Coding agents <small>MCP</small></span>
+                    </div>
+                  </div>
 
-              <!-- Sentinel -->
-              <g class="sentinel">
-                <rect x="183" y="76" width="14" height="368" rx="2" />
-                <text class="cap cap-strong" transform="translate(176 444) rotate(-90)">SENTINEL · EVERY REQUEST</text>
-                <g class="block-mark">
-                  <circle cx="176" cy="166" r="7" />
-                  <path d="M173 163l6 6M179 163l-6 6" />
-                </g>
-                <text class="cap cap-warn" x="20" y="174">blocked · sqli.union</text>
-              </g>
+                  <div class="flow">
+                    <i class="lane"></i><i class="lane"></i><i class="lane"></i> <i class="pkt p1"></i
+                    ><i class="pkt p2"></i><i class="pkt p3"></i><i class="pkt bad"></i>
+                  </div>
 
-              <!-- core -->
-              <g class="core">
-                <circle class="core-ring" cx="390" cy="260" r="76" />
-                <circle class="core-body" cx="390" cy="260" r="58" />
-                <text class="core-title" x="390" y="256" text-anchor="middle">PostgreSQL</text>
-                <text class="cap core-sub" x="390" y="274" text-anchor="middle">ROW LEVEL SECURITY</text>
-              </g>
+                  <!-- Sentinel -->
+                  <div class="tier tier-sentinel">
+                    <span class="tier-k">Sentinel</span>
+                    <div class="sentinel-steps">
+                      <span>Normalize</span><span>Score</span><span>Behaviour</span><span>Rate limit</span>
+                    </div>
+                    <ul class="sentinel-feed">
+                      <li class="f-block"><b>block</b> path-traversal</li>
+                      <li class="f-block"><b>block</b> jndi-injection</li>
+                      <li class="f-detect"><b>detect</b> sqli-union</li>
+                      <li class="f-block"><b>block</b> probe-paths</li>
+                    </ul>
+                  </div>
 
-              <!-- services -->
-              <g class="svc">
-                <rect x="324" y="104" width="132" height="34" rx="3" />
-                <text x="390" y="126" text-anchor="middle">REST · GraphQL</text>
-              </g>
-              <g class="svc">
-                <rect x="446" y="170" width="100" height="34" rx="3" />
-                <text x="496" y="192" text-anchor="middle">Auth</text>
-              </g>
-              <g class="svc">
-                <rect x="446" y="316" width="100" height="34" rx="3" />
-                <text x="496" y="338" text-anchor="middle">Storage</text>
-              </g>
-              <g class="svc">
-                <rect x="336" y="382" width="108" height="34" rx="3" />
-                <text x="390" y="404" text-anchor="middle">Realtime</text>
-              </g>
-              <g class="svc">
-                <rect x="250" y="316" width="124" height="34" rx="3" />
-                <text x="312" y="338" text-anchor="middle">Edge Functions</text>
-              </g>
-              <g class="svc">
-                <rect x="262" y="170" width="100" height="34" rx="3" />
-                <text x="312" y="192" text-anchor="middle">Webhooks</text>
-              </g>
+                  <div class="flow">
+                    <i class="lane"></i><i class="lane"></i><i class="lane"></i> <i class="pkt p1"></i
+                    ><i class="pkt p2"></i><i class="pkt p3"></i>
+                  </div>
 
-              <!-- infrastructure boundary -->
-              <rect class="boundary" x="166" y="52" width="384" height="448" rx="4" />
-              <text class="cap" x="180" y="486">YOUR INFRASTRUCTURE</text>
-            </svg>
+                  <!-- Services, with their real endpoints -->
+                  <div class="tier tier-services">
+                    <span class="tier-k">Services</span>
+                    <div class="svc-grid">
+                      <span class="svc"><b>REST</b><code>/rest/v1</code></span>
+                      <span class="svc"><b>GraphQL</b><code>/graphql/v1</code></span>
+                      <span class="svc"><b>Auth</b><code>/auth/v1</code></span>
+                      <span class="svc"><b>Storage</b><code>/storage/v1</code></span>
+                      <span class="svc"><b>Realtime</b><code>/realtime/v1</code></span>
+                      <span class="svc"><b>Edge Functions</b><code>/functions/v1</code></span>
+                    </div>
+                  </div>
 
-            <!-- Small screens: the same system, recomposed vertically -->
-            <div class="arch-stack" aria-hidden="true">
-              <div class="stack-row stack-apps"><span>Web</span><span>Mobile</span><span>Server</span></div>
-              <div class="stack-sentinel">Sentinel · every request</div>
-              <div class="stack-row stack-svcs">
-                <span>REST · GraphQL</span><span>Auth</span><span>Storage</span><span>Realtime</span
-                ><span>Functions</span><span>Webhooks</span>
+                  <div class="flow flow-short">
+                    <i class="lane"></i><i class="lane"></i><i class="lane"></i> <i class="pkt p2"></i
+                    ><i class="pkt p3"></i>
+                  </div>
+
+                  <!-- Data -->
+                  <div class="tier tier-data">
+                    <span class="tier-k">Data</span>
+                    <div class="data-row">
+                      <span class="pg">
+                        <b>PostgreSQL</b>
+                        <span class="pg-tags"><em>row level security</em><em>roles</em><em>migrations</em></span>
+                      </span>
+                      <span class="obj"><b>Objects</b><small>disk or S3</small></span>
+                      <span class="hooks"><b>Webhooks</b><small>signed, retried</small></span>
+                    </div>
+                  </div>
+
+                  <div class="infra-ops">
+                    <span>Logs &amp; traces</span><span>Alerts</span><span>Audit log</span
+                    ><span>Backups &amp; PITR</span>
+                  </div>
+                </div>
               </div>
-              <div class="stack-core">PostgreSQL <small>row level security</small></div>
             </div>
-            <figcaption id="hero-visual-cap" class="sr-only">
-              Your web, mobile and server apps reach Stopalava through Sentinel, which inspects every request and blocks
-              attacks. Behind it, the APIs, authentication, storage, realtime, functions and webhooks all sit on one
-              PostgreSQL database, where row level security applies. Everything runs inside your own infrastructure.
+            <figcaption id="infra-cap" class="sr-only">
+              The Stopalava architecture. Web, mobile, server and AI-agent clients send requests through Sentinel, which
+              normalizes, scores and rate-limits each one and blocks attacks such as path traversal and JNDI injection.
+              Allowed requests reach the REST, GraphQL, Auth, Storage, Realtime and Edge Functions services, which all
+              run on one PostgreSQL database with row level security, roles and migrations, plus object storage on disk
+              or S3 and signed webhooks. Logs, alerts, the audit log and backups cover every layer. Everything runs
+              inside your own infrastructure.
             </figcaption>
+            <p class="infra-note">
+              Request flow and Sentinel rule names are from the running product; the events shown are a sample.
+            </p>
           </figure>
+        </div>
+      </section>
+
+      <!-- 08 Architecture -->
+      <section class="section" id="architecture" aria-labelledby="arch-title">
+        <div class="wrap">
+          <header class="section-head section-head-wide">
+            <p class="kicker"><span>01</span>Architecture</p>
+            <h2 id="arch-title">One system, <em>layer by layer.</em></h2>
+            <p class="section-lede">
+              Every request takes the same path: through Sentinel, into a service, down to PostgreSQL as the signed-in
+              user. Operations surround every layer.
+            </p>
+          </header>
+
+          <div class="layers">
+            <div class="layer">
+              <span class="layer-name">Applications</span>
+              <ul class="chips">
+                <li>Web</li>
+                <li>Mobile</li>
+                <li>Servers</li>
+                <li>Coding agents (MCP)</li>
+              </ul>
+            </div>
+            <div class="layer layer-sentinel">
+              <span class="layer-name">Sentinel</span>
+              <ul class="chips">
+                <li>Normalization</li>
+                <li>Signatures</li>
+                <li>Behaviour</li>
+                <li>Rate limits</li>
+                <li>IP blocks</li>
+              </ul>
+            </div>
+            <div class="layer">
+              <span class="layer-name">Services</span>
+              <ul class="chips">
+                <li>REST</li>
+                <li>GraphQL</li>
+                <li>Auth</li>
+                <li>Storage</li>
+                <li>Realtime</li>
+                <li>Edge Functions</li>
+                <li>Webhooks</li>
+              </ul>
+            </div>
+            <div class="layer layer-data">
+              <span class="layer-name">Data</span>
+              <ul class="chips">
+                <li>PostgreSQL · row level security</li>
+                <li>Object storage · disk or S3</li>
+              </ul>
+            </div>
+            <aside class="ops-rail" aria-label="Operations">
+              <span class="layer-name">Operations</span>
+              <ul>
+                <li>Logs, traces and metrics</li>
+                <li>Alerts and log drains</li>
+                <li>Audit log</li>
+                <li>Backups and PITR</li>
+                <li>Team roles and access tokens</li>
+              </ul>
+            </aside>
+          </div>
+          <p class="layers-more">
+            <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/architecture.md"
+              >How a request flows through the system</a
+            >
+          </p>
         </div>
       </section>
 
@@ -203,7 +280,7 @@
       <section class="section" id="platform" aria-labelledby="platform-title">
         <div class="wrap">
           <header class="section-head">
-            <p class="kicker"><span>01</span>Platform</p>
+            <p class="kicker"><span>02</span>Platform</p>
             <h2 id="platform-title">Everything your application needs. <em>One backend.</em></h2>
             <p class="section-lede">
               No stitching together six services and six permission models. Every Stopalava service reads the same
@@ -400,7 +477,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
       <section class="section section-tint" id="database" aria-labelledby="db-title">
         <div class="wrap split">
           <header class="section-head">
-            <p class="kicker"><span>02</span>Database</p>
+            <p class="kicker"><span>03</span>Database</p>
             <h2 id="db-title">Your data is more than <em>a database.</em></h2>
             <p class="section-lede">
               Stopalava starts from your schema and adds nothing that hides it. Relationships become API joins, and
@@ -478,7 +555,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
       <section class="section studio-section" id="studio" aria-labelledby="studio-title">
         <div class="wrap">
           <header class="section-head section-head-wide studio-head">
-            <p class="kicker"><span>03</span>Studio</p>
+            <p class="kicker"><span>04</span>Studio</p>
             <h2 id="studio-title">One place to run it all. <em>Included.</em></h2>
             <p class="section-lede">
               Studio is the admin dashboard that ships with every server: tables and policies, SQL, users, files,
@@ -560,7 +637,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
       <section class="section sentinel-section" id="security" aria-labelledby="sec-title">
         <div class="wrap">
           <header class="section-head section-head-wide">
-            <p class="kicker kicker-sentinel"><span>04</span>Sentinel</p>
+            <p class="kicker kicker-sentinel"><span>05</span>Sentinel</p>
             <h2 id="sec-title">Security isn’t a plugin. <em>It’s in the request path.</em></h2>
             <p class="section-lede">
               Sentinel is Stopalava's built-in security layer. It inspects every request before it reaches an API,
@@ -708,7 +785,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
           </figure>
 
           <header class="section-head">
-            <p class="kicker"><span>05</span>Self-hosting</p>
+            <p class="kicker"><span>06</span>Self-hosting</p>
             <h2 id="deploy-title">Deploy where your infrastructure <em>lives.</em></h2>
             <p class="section-lede">
               Stopalava is software you run, not a service you rent. One command writes a hardened Docker Compose
@@ -731,7 +808,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
       <section class="section section-tint" id="developers" aria-labelledby="dev-title">
         <div class="wrap">
           <header class="section-head section-head-wide">
-            <p class="kicker"><span>06</span>Developers</p>
+            <p class="kicker"><span>07</span>Developers</p>
             <h2 id="dev-title">From schema to shipped app. <em>Without the friction.</em></h2>
           </header>
 
@@ -795,76 +872,6 @@ stopalava.realtime.<span class="f">subscribe</span>({ table: <span class="s">'ta
               </div>
             </div>
           </div>
-        </div>
-      </section>
-
-      <!-- 08 Architecture -->
-      <section class="section" id="architecture" aria-labelledby="arch-title">
-        <div class="wrap">
-          <header class="section-head section-head-wide">
-            <p class="kicker"><span>07</span>Architecture</p>
-            <h2 id="arch-title">One system, <em>layer by layer.</em></h2>
-            <p class="section-lede">
-              Every request takes the same path: through Sentinel, into a service, down to PostgreSQL as the signed-in
-              user. Operations surround every layer.
-            </p>
-          </header>
-
-          <div class="layers">
-            <div class="layer">
-              <span class="layer-name">Applications</span>
-              <ul class="chips">
-                <li>Web</li>
-                <li>Mobile</li>
-                <li>Servers</li>
-                <li>Coding agents (MCP)</li>
-              </ul>
-            </div>
-            <div class="layer layer-sentinel">
-              <span class="layer-name">Sentinel</span>
-              <ul class="chips">
-                <li>Normalization</li>
-                <li>Signatures</li>
-                <li>Behaviour</li>
-                <li>Rate limits</li>
-                <li>IP blocks</li>
-              </ul>
-            </div>
-            <div class="layer">
-              <span class="layer-name">Services</span>
-              <ul class="chips">
-                <li>REST</li>
-                <li>GraphQL</li>
-                <li>Auth</li>
-                <li>Storage</li>
-                <li>Realtime</li>
-                <li>Edge Functions</li>
-                <li>Webhooks</li>
-              </ul>
-            </div>
-            <div class="layer layer-data">
-              <span class="layer-name">Data</span>
-              <ul class="chips">
-                <li>PostgreSQL · row level security</li>
-                <li>Object storage · disk or S3</li>
-              </ul>
-            </div>
-            <aside class="ops-rail" aria-label="Operations">
-              <span class="layer-name">Operations</span>
-              <ul>
-                <li>Logs, traces and metrics</li>
-                <li>Alerts and log drains</li>
-                <li>Audit log</li>
-                <li>Backups and PITR</li>
-                <li>Team roles and access tokens</li>
-              </ul>
-            </aside>
-          </div>
-          <p class="layers-more">
-            <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/architecture.md"
-              >How a request flows through the system</a
-            >
-          </p>
         </div>
       </section>
 

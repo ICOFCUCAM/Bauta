@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Homepage, second design pass.**
+  - A full-screen hero: "Your backend. Your infrastructure. Your control."
+  - The architecture is the centrepiece: a layered console with the real service endpoints, Sentinel's rule names, PostgreSQL and the infrastructure boundary, and animated request flow (off with reduced motion).
+  - A new header and layered brand mark, with the section in view highlighted.
+  - A wider frame, firmer type, and the architecture section moved directly under the hero.
 - **Homepage** at `/` (`HOMEPAGE_ENABLED`, on by default): what Stopalava is, its services, Sentinel, self-hosting, the developer workflow and the architecture.
   - Every claim on the page is a shipped feature, and links go to the repository's docs.
   - Links to Studio and the status page appear only when those are turned on.
