@@ -647,8 +647,19 @@ export class FunctionRuntime {
     } catch {
       return deny((record.error = 'bad headers'));
     }
+    // Request bodies count against the same per-invocation budget as responses, and reading stops
+    // as soon as it is spent: a function could otherwise make this process buffer any amount
+    // (memory_mb limits the function's heap, not the ArrayBuffers it sends).
     const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c as Buffer);
+    for await (const c of req) {
+      inv.bytes += (c as Buffer).length;
+      if (inv.bytes > MAX_EGRESS_BYTES) {
+        // Answer first, then drop the connection (and the rest of the body) once the answer is out.
+        res.once('finish', () => req.destroy());
+        return deny((record.error = 'request size limit exceeded'));
+      }
+      chunks.push(c as Buffer);
+    }
     const body = Buffer.concat(chunks);
 
     const dest = toSelf ? new URL(url.pathname + url.search, apiBase) : url;

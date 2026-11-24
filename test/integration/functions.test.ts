@@ -174,6 +174,31 @@ test('the sandbox blocks escape attempts', async () => {
   assert.ok(events.rows[0].n >= 3);
 });
 
+test('outbound request bodies count against the egress budget and are refused past it', async () => {
+  const d = await deploy(
+    'bigpost',
+    `Deno.serve(async () => {
+       const body = new Uint8Array(25 * 1024 * 1024); // past the 20 MB per-invocation budget
+       try {
+         const r = await fetch(Deno.env.get('STOPALAVA_URL') + '/rest/v1/', { method: 'POST', body });
+         return Response.json({ status: r.status });
+       } catch (e) {
+         return Response.json({ error: String(e) });
+       }
+     });`,
+  );
+  assert.equal(d.status, 200, JSON.stringify(d.json));
+  const r = await call('bigpost');
+  assert.equal(r.status, 200);
+  const out = await r.json();
+  assert.ok(out.error || out.status === 599, JSON.stringify(out));
+  const logs = await logsFor('bigpost');
+  assert.ok(
+    logs[0].egress.some((e: { error?: string }) => e.error === 'request size limit exceeded'),
+    JSON.stringify(logs[0].egress),
+  );
+});
+
 test('functions can call this Stopalava API with the injected URL and anon key', async () => {
   await deploy(
     'notes',

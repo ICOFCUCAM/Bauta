@@ -377,7 +377,7 @@ Source: `src/functions/runtime.ts`, `routes.ts`, `scheduler.ts`, `cron.ts`, `mig
   - follows redirects one checked hop at a time, and drops `Authorization` and `Cookie` when the origin changes
   - records every outbound request in the invocation log; blocked attempts raise Sentinel events
 - Code can't load at runtime (`--cached-only`). Results are framed with a per-request secret so the function can't fake them. Crashes, `Deno.exit`, timeouts and out-of-memory stay inside the function's own process.
-- Limits per invocation: 50 outbound requests, 20 MB of outbound responses, 50 MB response body.
+- Limits per invocation: 50 outbound requests, 20 MB of outbound traffic (request and response bodies together), 50 MB response body.
 - `FUNCTIONS_MAX_CONCURRENCY` (default 8) runs at once per server; extra requests queue (up to 4×) and then get `503`.
 - The test suite deploys a function that tries 15 escapes and checks every one fails.
 
