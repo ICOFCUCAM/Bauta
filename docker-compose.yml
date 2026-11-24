@@ -17,6 +17,11 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # Every setting in .env (SITE_URL, SMTP_URL, AUTH_*...) reaches the server; the entries below
+    # take precedence (DATABASE_URL points at the db service).
+    env_file: .env
+    # Longer than SHUTDOWN_TIMEOUT (20 s), so requests in flight can finish before Docker kills it.
+    stop_grace_period: 30s
     environment:
       NODE_ENV: production
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
