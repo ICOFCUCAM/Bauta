@@ -34,6 +34,8 @@ interface Conn extends ChannelConn {
   protocol: 'stopalava' | 'phoenix';
   connectedAt: Date;
   messagesIn: number;
+  /** Closes the connection when its token expires (re-armed when the client sends a new token). */
+  expiry?: NodeJS.Timeout;
 }
 
 interface Change {
@@ -109,9 +111,13 @@ export class Realtime {
     return this.listener !== undefined && !this.stopped;
   }
 
+  private sweep?: NodeJS.Timeout;
+
   async start() {
     await this.connectListener();
     this.channels.start();
+    this.sweep = setInterval(() => this.sweepRevoked(), 30_000);
+    this.sweep.unref();
   }
 
   private async connectListener() {
@@ -168,9 +174,40 @@ export class Realtime {
 
   async stop() {
     this.stopped = true;
+    clearInterval(this.sweep);
     this.channels.stop();
     for (const c of this.conns) c.ws.close(1001, 'server shutting down');
     await this.listener?.end().catch(() => {});
+  }
+
+  /**
+   * A connection lives no longer than its token: at `exp` it is closed (4001), on broadcast and
+   * presence channels too (only database changes checked the expiry, when one was dispatched).
+   */
+  private armExpiry(conn: Conn) {
+    clearTimeout(conn.expiry);
+    const exp = Number(conn.claims.exp);
+    if (!exp) return;
+    const close = () => this.endConnection(conn, 'token_expired', 'Access token expired; reconnect with a fresh token');
+    const ms = exp * 1000 - Date.now();
+    if (ms <= 0) return close();
+    conn.expiry = setTimeout(close, Math.min(ms, 2 ** 31 - 1));
+    conn.expiry.unref();
+  }
+
+  private endConnection(conn: Conn, code: string, message: string) {
+    send(conn.ws, { type: 'error', code, message });
+    conn.ws.close(4001, code === 'token_expired' ? 'token expired' : 'session revoked');
+  }
+
+  /** Sessions that ended (sign-out, ban, deletion) since a client connected lose the connection. */
+  private sweepRevoked() {
+    const revoked = this.ctx.jwt.revoked;
+    if (!revoked) return;
+    for (const conn of this.conns) {
+      const sid = conn.claims.session_id;
+      if (typeof sid === 'string' && revoked.has(sid)) this.endConnection(conn, 'session_revoked', 'Session has ended');
+    }
   }
 
   private selectable = new Map<string, { at: number; ok: boolean }>();
@@ -356,6 +393,7 @@ export class Realtime {
       tagSocket(socket, conn.id);
       tagSocket(conn.ws, conn.id);
       this.conns.add(conn);
+      this.armExpiry(conn);
       realtimeStats.connects++;
       debugLog.add({
         conn: conn.id,
@@ -363,6 +401,7 @@ export class Realtime {
         detail: { ip: req.ip, role: claims.role, protocol: conn.protocol },
       });
       socket.on('close', (code) => {
+        clearTimeout(conn.expiry);
         this.conns.delete(conn);
         realtimeStats.disconnects++;
         debugLog.add({ conn: conn.id, kind: 'disconnect', detail: { code } });
@@ -434,8 +473,10 @@ export class Realtime {
       }
       switch (frame.event) {
         case 'phx_join': {
-          if (typeof p.access_token === 'string' && p.access_token)
+          if (typeof p.access_token === 'string' && p.access_token) {
             conn.claims = await this.ctx.jwt.verify(p.access_token);
+            this.armExpiry(conn);
+          }
           const config = (p.config ?? {}) as Record<string, any>;
           dropTopic(frame.topic);
           session.topics.set(frame.topic, { joinRef: frame.join_ref, subIds: [] });
@@ -513,8 +554,10 @@ export class Realtime {
           return;
         }
         case 'access_token': {
-          if (typeof p.access_token === 'string' && p.access_token)
+          if (typeof p.access_token === 'string' && p.access_token) {
             conn.claims = await this.ctx.jwt.verify(p.access_token);
+            this.armExpiry(conn);
+          }
           if (frame.ref) reply('ok', {});
           return;
         }

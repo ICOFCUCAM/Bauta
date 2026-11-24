@@ -92,7 +92,7 @@
 
 - Sentinel reduces risk; it is not a guarantee. Strict RLS policies remain your primary control. Act on the audit's findings.
 - With several servers, rate, reputation and lockout counters are shared about once a second (`SENTINEL_SYNC_MS`): an attacker spreading requests over N servers gets at most about one second of extra requests per server. If the shared store is unreachable, each server falls back to its own counts, and the posture audit says so.
-- Realtime DELETE events carry only the deleted row's primary key (row level security can't be checked on a row that no longer exists), and every subscriber of that table receives it.
+- Realtime DELETE events carry only the deleted row's primary key (row level security can't be checked on a row that no longer exists); only subscribers whose role may read the table receive them.
 - Behind a reverse proxy, set `TRUST_PROXY=true` **only** if the proxy overwrites `X-Forwarded-For`. Otherwise clients can spoof their IP and dodge blocks.
 
 ## Reporting vulnerabilities

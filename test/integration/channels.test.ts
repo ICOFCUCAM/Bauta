@@ -139,6 +139,26 @@ test('private channels are authorized by RLS policies on realtime.messages', asy
   o.close();
 });
 
+test('a connection ends when its token expires or its session is revoked, channels included', async () => {
+  const member = await userToken('expiring@example.com');
+  await s.ctx.db.query(`INSERT INTO public.room_members VALUES ('77', $1)`, [member.id]);
+  const short = await s.ctx.jwt.signClaims({ sub: member.id, role: 'authenticated' }, 2); // 2 seconds
+  const c = new Client(short);
+  const closed = new Promise<number>((r) => c.ws.on('close', (code) => r(code)));
+  await c.ready();
+  assert.equal((await c.reply(c.send({ type: 'join', topic: 'room:77', config: { private: true } }))).type, 'joined');
+  assert.equal(await closed, 4001);
+  assert.ok(c.inbox.some((m) => m.code === 'token_expired'));
+
+  // Signing out everywhere ends the session: the open socket is closed on the next sweep.
+  const live = await new Client(member.token).ready();
+  const closedLive = new Promise<number>((r) => live.ws.on('close', (code) => r(code)));
+  const sid = JSON.parse(Buffer.from(member.token.split('.')[1], 'base64url').toString()).session_id;
+  s.ctx.jwt.revoked!.add(sid);
+  (s.realtime as unknown as { sweepRevoked(): void }).sweepRevoked();
+  assert.equal(await closedLive, 4001);
+});
+
 test('HTTP broadcast API: service key for public topics, RLS for private ones', async () => {
   const listener = await new Client(anon).ready();
   await listener.reply(listener.send({ type: 'join', topic: 'news' }));
