@@ -126,7 +126,8 @@ test('WAL streams through the replication slot into an encrypted archive', async
     await s.pitr.tick();
     return (await readdir(path.join(DIR, 'pitr/wal'))).some((f) => /^[0-9A-F]{24}\.gz\.enc$/.test(f));
   });
-  const files = await readdir(path.join(DIR, 'pitr/wal'));
+  // A segment still being written (.tmp, renamed when complete) may be there too.
+  const files = (await readdir(path.join(DIR, 'pitr/wal'))).filter((f) => !f.endsWith('.tmp'));
   assert.ok(
     files.every((f) => f.endsWith('.gz.enc')),
     `every archived file is encrypted: ${files}`,

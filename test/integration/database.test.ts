@@ -228,8 +228,14 @@ test('size, statistics, maintenance and connections', async () => {
     (await req('POST', '/admin/v1/database/maintenance', { action: 'reindex', table: 'authors' })).statusCode,
     400,
   );
-  const stats = (await req('GET', '/admin/v1/database/statistics')).json();
-  assert.ok(stats.some((x: { name: string; last_vacuum: string | null }) => x.name === 'authors' && x.last_vacuum));
+  // Before PostgreSQL 15, the statistics collector reports a moment later.
+  let vacuumed = false;
+  for (let i = 0; i < 40 && !vacuumed; i++) {
+    const stats = (await req('GET', '/admin/v1/database/statistics')).json();
+    vacuumed = stats.some((x: { name: string; last_vacuum: string | null }) => x.name === 'authors' && x.last_vacuum);
+    if (!vacuumed) await new Promise((r) => setTimeout(r, 250));
+  }
+  assert.ok(vacuumed, 'the vacuum shows in the statistics');
 
   // A connection waiting in a transaction, cancelled and then terminated.
   const other = new pg.Client({ connectionString: s.ctx.cfg.databaseUrl, application_name: 'db-tools-test' });
