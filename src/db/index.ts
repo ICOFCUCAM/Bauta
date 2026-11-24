@@ -13,6 +13,9 @@ export interface Claims {
 export class Database {
   readonly pool: pg.Pool;
 
+  /** Observability hook: called after every query with its duration (design 07). */
+  onQuery?: (sql: string, ms: number, error?: unknown) => void;
+
   constructor(connectionString: string, max = 20) {
     this.pool = new pg.Pool({ connectionString, max, application_name: 'stopalava' });
     // An idle client losing its connection must not crash the process.
@@ -38,7 +41,7 @@ export class Database {
       await client.query(`SET LOCAL ROLE ${role}`); // role is whitelisted above
       await client.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)]);
       await client.query(`SET LOCAL statement_timeout = '15s'`);
-      const result = await fn(client);
+      const result = await fn(this.timed(client));
       await client.query('COMMIT');
       return result;
     } catch (err) {
@@ -49,8 +52,40 @@ export class Database {
     }
   }
 
-  query<R extends pg.QueryResultRow = any>(text: string, params?: unknown[]) {
-    return this.pool.query<R>(text, params);
+  async query<R extends pg.QueryResultRow = any>(text: string, params?: unknown[]): Promise<pg.QueryResult<R>> {
+    if (!this.onQuery) return this.pool.query<R>(text, params);
+    const t = performance.now();
+    try {
+      const r = await this.pool.query<R>(text, params);
+      this.onQuery(text, performance.now() - t);
+      return r;
+    } catch (e) {
+      this.onQuery(text, performance.now() - t, e);
+      throw e;
+    }
+  }
+
+  /** The client, with its queries reported to onQuery (the caller's queries inside asUser). */
+  private timed(client: pg.PoolClient): pg.PoolClient {
+    const hook = this.onQuery;
+    if (!hook) return client;
+    return new Proxy(client, {
+      get(target, prop, receiver) {
+        if (prop !== 'query') return Reflect.get(target, prop, receiver);
+        return async (...args: unknown[]) => {
+          const t = performance.now();
+          const sql = typeof args[0] === 'string' ? args[0] : String((args[0] as { text?: string })?.text ?? '');
+          try {
+            const r = await (target.query as (...a: unknown[]) => Promise<unknown>)(...args);
+            hook(sql, performance.now() - t);
+            return r;
+          } catch (e) {
+            hook(sql, performance.now() - t, e);
+            throw e;
+          }
+        };
+      },
+    });
   }
 
   close() {

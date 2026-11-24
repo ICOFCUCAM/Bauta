@@ -1,3 +1,4 @@
+import { realtimeStats } from './stats.js';
 import pg from 'pg';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
@@ -49,6 +50,13 @@ export class Realtime {
 
   get connectionCount() {
     return this.conns.size;
+  }
+
+  /** Table subscriptions open across all connections. */
+  get subscriptionCount() {
+    let n = 0;
+    for (const c of this.conns) n += c.subs.size;
+    return n;
   }
 
   get listening() {
@@ -190,8 +198,10 @@ export class Realtime {
         bucket: { tokens: 50, at: Date.now() },
       };
       this.conns.add(conn);
+      realtimeStats.connects++;
       socket.on('close', () => {
         this.conns.delete(conn);
+        realtimeStats.disconnects++;
         this.channels.disconnect(conn);
         const left = (this.perIp.get(req.ip) ?? 1) - 1;
         if (left <= 0) this.perIp.delete(req.ip);
@@ -203,6 +213,7 @@ export class Realtime {
   }
 
   private async onMessage(conn: Conn, raw: string) {
+    realtimeStats.messagesIn++;
     if (raw.length > 16_000) return send(conn.ws, { type: 'error', message: 'message too large' });
     let msg: Record<string, unknown>;
     try {
@@ -229,6 +240,7 @@ export class Realtime {
         send(conn.ws, { type: 'unsubscribed', id });
       } else if (msg.type === 'join') {
         send(conn.ws, { type: 'joined', id, ...(await this.channels.join(conn, msg)) });
+        realtimeStats.joins++;
       } else if (msg.type === 'leave') {
         this.channels.leave(conn, String(msg.topic ?? ''));
         send(conn.ws, { type: 'left', id, topic: msg.topic });
@@ -251,5 +263,7 @@ export class Realtime {
 }
 
 function send(ws: WebSocket, msg: unknown) {
+  realtimeStats.messagesOut++;
+  if ((msg as { type?: string })?.type === 'error') realtimeStats.errors++;
   if (ws.readyState === 1) ws.send(JSON.stringify(msg));
 }

@@ -261,6 +261,18 @@ The full guide is [storage.md](storage.md). Source: `src/storage/` (design 06).
 
 ---
 
+### Observability
+
+The full guide is [observability.md](observability.md). Source: `src/observability/` (design 07).
+
+- **One log for every service**: requests (status, timing, bytes, user, IP), sign-ins, security events, function invocations, webhook deliveries, alerts. Search, filter, live tail, CSV/NDJSON export.
+- **Traces** with W3C `traceparent`: database queries and Edge Functions as spans; stored for errors, slow, sampled and requested requests; waterfall in Studio.
+- **Dashboards** with time ranges and previous-period comparison: per service and route (p50/p90/p95/p99), auth, database (running and blocked queries, top statements), functions, realtime, webhooks, servers.
+- **Metrics** sampled every minute (CPU, memory, event loop, disks, pools, database, realtime) and a metrics API.
+- **Alerts**: 19 kinds of rules, incidents, channels (e-mail, signed webhook, Slack, Discord, Teams, PagerDuty).
+- **Log drains**: HTTP, Datadog, Grafana Loki, OpenTelemetry (OTLP), S3, with cursors (no gaps or duplicates).
+- **Health score**, error advisor, **performance advisor** (missing and unused indexes, slow queries, dead rows), optional **public status page**, monthly **usage report**, sanitized **support bundle**.
+
 ## 4. Realtime
 
 Source: `src/realtime/index.ts`, `src/realtime/channels.ts`, `migrations/0004_realtime_channels.sql`. WebSocket at `/realtime/v1/websocket?apikey=…` or `?access_token=…`.

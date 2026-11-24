@@ -82,6 +82,8 @@ export default tseslint.config(
           'HTMLDialogElement',
           'Event',
           'setTimeout',
+          'setInterval',
+          'clearInterval',
           'clearTimeout',
           'prompt',
           'performance',

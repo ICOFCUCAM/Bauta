@@ -1287,11 +1287,11 @@
       "what": "Signup, login, failed login, provider, MFA and account funnel reports.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Auth analytics: sign-ups, sign-ins by provider/method, failures, MFA, funnel, active users.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1727,11 +1727,11 @@
       "what": "Connections, messages, channel joins, errors and latency.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Realtime dashboard: connections, messages, joins, errors (latency of deliveries not measured).",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1924,10 +1924,10 @@
       "importance": "Must-have",
       "effort": "Medium",
       "status": "partial",
-      "verified": "Every invocation is logged with status, duration, console output and outbound requests (7 days); no aggregated charts.",
+      "verified": "Invocations, errors, durations, concurrency and cold starts. Remaining: per-invocation memory use (the configured limit is shown).",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2007,11 +2007,11 @@
       "what": "Distributed tracing across functions, database and outgoing calls.",
       "importance": "Must-have",
       "effort": "Medium–Large",
-      "status": "open",
-      "verified": "",
+      "status": "partial",
+      "verified": "Traces cover the request, database queries and the function invocation (with its outbound calls listed). Remaining: timed spans for each outbound call, and traces through background work.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2105,11 +2105,11 @@
       "what": "Success rates, latency, retry count, error codes and trends.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Success rate, p50/p95 latency, retries, error codes and trends per webhook.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2217,11 +2217,11 @@
       "what": "Track response time and failure patterns per destination.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Per destination host: response time, success rate, last success and error.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2231,11 +2231,11 @@
       "what": "Show pending, processing, failed and delayed deliveries.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "partial",
-      "verified": "Studio shows delivery history with pending, delivered and dead states.",
+      "status": "done",
+      "verified": "Queue: waiting, retrying, delayed, given up, oldest pending.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2455,11 +2455,11 @@
       "what": "Email, webhook, Slack and other integrations.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Security alerts through any channel (security_events and log_count rules): e-mail, webhook, Slack, Discord, Teams, PagerDuty.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2637,11 +2637,11 @@
       "what": "Shows operational readiness.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Health score on the Overview page, with failing checks.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2679,11 +2679,11 @@
       "what": "Shows active incidents and important warnings.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "partial",
-      "verified": "The overview has a security card (posture, events, blocked IPs).",
+      "status": "done",
+      "verified": "Firing alerts on the Overview page.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3580,11 +3580,11 @@
       "what": "Signups, logins, failures, MFA and providers.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Auth tab in Observability.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3861,10 +3861,10 @@
       "importance": "Must-have",
       "effort": "Medium",
       "status": "partial",
-      "verified": "Invocation logs exist; no charts.",
+      "verified": "Duration, errors, cold starts per function in Observability → Functions. Remaining: per-invocation memory.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3874,11 +3874,11 @@
       "what": "Follow requests through services.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Trace viewer (waterfall) from any log entry, by trace or request id.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3944,11 +3944,11 @@
       "what": "Search across API, Auth, DB, Realtime, Functions, Storage and Sentinel.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "One log for every service (requests, auth, security, functions, webhooks, system) with one search.",
       "phase": 3,
       "rank": 8,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3958,11 +3958,11 @@
       "what": "Filter by timestamp, level, service, status, request ID, user and IP.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Filters: time, service, level, event, status, request id, trace id, user, IP, text.",
       "phase": 3,
       "rank": 8,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3972,11 +3972,11 @@
       "what": "Download filtered logs.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "CSV and NDJSON export of the filtered log (audited).",
       "phase": 3,
       "rank": 8,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3986,11 +3986,11 @@
       "what": "Export to Datadog, Grafana, OTLP, S3 and custom endpoints.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Log drains: HTTP (signed NDJSON), Datadog, Grafana Loki, OTLP, S3, with cursors.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4000,11 +4000,11 @@
       "what": "API, Auth, DB, Storage, Functions and Realtime dashboards.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Dashboards for API and every service, Auth, Database, Storage, Functions, Realtime, Webhooks, Servers.",
       "phase": 3,
       "rank": 8,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4014,11 +4014,11 @@
       "what": "Compare different periods.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Time ranges (15 min to 90 days, or from/to) and comparison with the previous period.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4028,11 +4028,11 @@
       "what": "Identify service failures.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Server and client error rates per service and route, series, and the error advisor.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4042,11 +4042,11 @@
       "what": "P50, P90, P95, P99.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "partial",
-      "verified": "A request-duration histogram is exported at /metrics (Prometheus); no dashboard.",
+      "status": "done",
+      "verified": "p50/p90/p95/p99 from per-minute latency histograms, per service and route.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4056,11 +4056,11 @@
       "what": "Requests, routes, bytes and status codes.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Requests, routes, bytes in/out and status classes per service.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4070,11 +4070,11 @@
       "what": "Signup/login/failure patterns.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Sign-ups, sign-ins by method (succeeded/failed), refreshes, OAuth, MFA, funnel, DAU/WAU/MAU.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4098,11 +4098,11 @@
       "what": "Connections, channels, messages and event rates.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Connections, subscriptions, messages in/out, joins and errors per minute.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4112,11 +4112,11 @@
       "what": "Invocations, duration, concurrency, memory.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Invocations, errors, cold starts, p50/p95/max duration per function, running instances (concurrency); memory shown as the configured limit.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4126,11 +4126,11 @@
       "what": "Query count, latency, locks and connections.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Commits, cache hit rate, connections by state, lock waits, longest query, running and blocked queries, top statements.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4140,11 +4140,11 @@
       "what": "Identify elevated service errors and failures.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Health score with reasons, and an advisor for services failing more than their usual rate.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4154,11 +4154,11 @@
       "what": "Find slow queries and missing indexes.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Slow statements (pg_stat_statements), unindexed foreign keys with SQL, full scans, unused indexes, dead rows, slow routes.",
       "phase": 3,
       "rank": 11,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4168,11 +4168,11 @@
       "what": "Usage totals and resource consumption.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "partial",
-      "verified": "The overview shows users, sessions, tables, files and database size.",
+      "status": "done",
+      "verified": "Monthly usage report: requests, egress, users, database, storage, functions, webhooks, realtime peak.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4182,11 +4182,11 @@
       "what": "Notify when limits are exceeded.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Alert rules on database size, stored files, monthly active users and monthly egress.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5120,11 +5120,11 @@
       "what": "See instance counts, load and health.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Servers dashboard: every instance, up or down, load, memory, event loop, disks, pool; servers_down alerts.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5134,11 +5134,11 @@
       "what": "Monitor infrastructure.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "CPU, memory, event loop and disk sampled per server every minute, with charts and alerts.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5148,11 +5148,11 @@
       "what": "Alert on low disk space.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "disk_free_percent sampled per directory; health warns below 10%; alert rule kind.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5162,11 +5162,11 @@
       "what": "Detect saturation and idle connection buildup.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Connections by state and % of the maximum, pool waits, health check and alert rule.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5176,11 +5176,11 @@
       "what": "Alert on health, security, capacity and failures.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Alert rules (19 kinds) with incidents, evaluated every minute by one server.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5190,11 +5190,11 @@
       "what": "Email, webhook, Slack, Discord and other integrations.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Channels: e-mail, signed webhook, Slack, Discord, Microsoft Teams, PagerDuty; test sends.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5204,11 +5204,11 @@
       "what": "Report platform health and outages.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Optional public status page (/status, /status.json) with components and public incidents.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5392,11 +5392,11 @@
       "what": "Generate sanitized logs, configuration and diagnostics.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Support bundle: diagnostics, health, redacted configuration, database facts, recent warnings and errors with hashed IPs.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5602,11 +5602,11 @@
       "what": "Export logs to monitoring systems.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Log drains (see ST-OBS-04).",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5616,11 +5616,11 @@
       "what": "Programmatic access to platform metrics.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "partial",
-      "verified": "Prometheus metrics at /metrics; no JSON metrics API.",
+      "status": "done",
+      "verified": "Metrics API (/admin/v1/observability/metrics) plus Prometheus /metrics.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5898,11 +5898,11 @@
       "what": "Provides a complete operational cockpit for all backend services.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Observability section: health, logs, traces, dashboards, alerts, drains, usage, status page, support bundle.",
       "phase": 3,
       "rank": 8,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (observability)", "test/integration/observability.test.ts", "v0.21.0"],
       "source": "ChatGPT review, November 2026"
     },
     {

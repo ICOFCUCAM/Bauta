@@ -352,6 +352,57 @@ test('storage administration: usage, logs, lifecycle, access debugger, S3 keys, 
   await shot('storage-imports');
 });
 
+test('observability: health, logs with a request’s detail, dashboards, alerts, drains and usage', async () => {
+  await s.telemetry.flush();
+  await s.telemetry.flushRollups();
+  await s.sampler.sample();
+  await go('overview');
+  await page.waitForSelector('.health-card:has-text("Project health")');
+
+  await go('observability');
+  await page.waitForSelector('h2:has-text("Health")');
+  await page.waitForSelector('svg.chart .bar path');
+  await page.waitForSelector('td a:has-text("admin")');
+  await shot('observability');
+
+  await go('observability/~logs');
+  await page.waitForSelector('td code:has-text("http")');
+  await page.locator('tr.clickable').first().click();
+  await page.waitForSelector('dialog[open] pre.json');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('combobox', { name: 'All services' }).selectOption('storage');
+  await page.getByRole('button', { name: 'Filter' }).click();
+  await page.waitForFunction(() => location.hash.includes('service=storage'));
+  await page.waitForSelector('td:has-text("storage")');
+  await shot('observability-logs');
+
+  await go('observability/~api?service=admin');
+  await page.waitForSelector('td code:has-text("GET /admin/v1/overview")');
+  await go('observability/~database');
+  await page.waitForSelector('h2:has-text("Advice")');
+  await go('observability/~infrastructure');
+  await page.waitForSelector('td .badge:has-text("up")');
+
+  await go('observability/~alerts');
+  await page.getByRole('button', { name: 'New channel' }).click();
+  await fillDialog({ Name: 'ops-mail', Kind: 'email', 'E-mail addresses': 'ops@example.com' }, 'Create');
+  await page.waitForSelector('td:has-text("ops-mail")');
+  await page.getByRole('button', { name: 'New rule' }).click();
+  await fillDialog(
+    { Name: 'Disk almost full', Measure: 'disk_free_percent', 'Alert when it crosses': '10', 'Send to': 'ops-mail' },
+    'Create',
+  );
+  await page.waitForSelector('td:has-text("Disk almost full")');
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await page.waitForSelector('text=opened');
+  await shot('observability-alerts');
+
+  await go('observability/~drains');
+  await page.waitForSelector('text=No drains');
+  await go('observability/~usage');
+  await page.waitForSelector('.stat:has-text("Requests")');
+});
+
 test('webhooks: creating one shows the secret once', async () => {
   await go('webhooks');
   await page.getByRole('button', { name: 'New webhook' }).click();

@@ -6,6 +6,43 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-11-24
+
+Observability: see [docs/observability.md](docs/observability.md) and [design 07](docs/roadmap/designs/07-observability.md).
+
+### Added
+
+- **One log for every service** (`stopalava.logs`):
+  - It records requests (status, timing, bytes, user, role, IP, user agent; credentials redacted), sign-in events, security events, function invocations (including cold starts), webhook deliveries, and alerts.
+  - Written in batches, so requests pay no extra round trip.
+  - The explorer filters by time, service, level, event, status, request, trace, user, IP and text, with live tail and CSV/NDJSON export.
+- **Traces** with W3C `traceparent`:
+  - Database queries and Edge Function invocations are recorded as spans.
+  - Functions receive the trace context.
+  - Spans are kept for errors, slow requests, sampled requests and administrator requests (`X-Stopalava-Trace: 1`), and Studio shows them as a waterfall.
+- **Dashboards** with time ranges and comparison to the previous period:
+  - Overview, and each service and route, with p50/p90/p95/p99 latency.
+  - Auth: sign-ups, sign-ins by method, failures, the account funnel, active users.
+  - Database: connections, throughput, cache, locks, running and blocked queries, top statements.
+  - Functions, realtime, webhooks (success, latency and retries per destination; the queue), and servers.
+- **Request statistics** per minute with latency histograms, so dashboards stay fast over months.
+- **Metrics** sampled every minute (CPU, memory, event loop, disks, pools, database, realtime, functions), and a metrics API.
+- **Alerts:**
+  - 19 kinds of rules: errors, latency, failed sign-ins, security events, function errors, webhooks, disk, database saturation, backup age, servers down, usage limits, and log matches.
+  - Rules open and resolve incidents.
+  - Channels: e-mail, signed webhooks, Slack, Discord, Microsoft Teams, PagerDuty.
+- **Log drains** to any HTTP endpoint (signed NDJSON), Datadog, Grafana Loki, OpenTelemetry (OTLP) and S3, with cursors: no gaps or duplicates across failures and restarts.
+- **Health score** with reasons and links, an advisor for services failing more than usual, and a **performance advisor**: slow queries, unindexed foreign keys with the `CREATE INDEX` to run, full scans, unused indexes, dead rows.
+- Optional **public status page** (`STATUS_PAGE=true`).
+- Monthly **usage report**.
+- Sanitized **support bundle**: secrets redacted and IP addresses hashed.
+- **Studio:** an Observability section, plus a health card on the Overview page.
+- **Permissions:** `logs:read` (logs and traces contain user ids and IPs) and `alerts:write`.
+
+### Changed
+
+- `metrics:read` now also covers dashboards, health, usage and reading alert rules.
+
 ## [0.20.0] - 2026-11-24
 
 The storage platform: see [docs/storage.md](docs/storage.md) and [design 06](docs/roadmap/designs/06-storage-platform.md).

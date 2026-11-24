@@ -111,7 +111,9 @@ When a token calls an Edge Function (for example from Studio's test panel), the 
 | `security:read` / `security:write`                   | Threat report, events, audit / IP blocks, rules, rule feed                            |
 | `audit:read`                                         | The admin audit log                                                                   |
 | `backups:read` / `backups:write` / `backups:restore` | View / take, test and delete backups, restore points and drills / restore and recover |
-| `metrics:read`                                       | Prometheus metrics                                                                    |
+| `metrics:read`                                       | Prometheus metrics; observability dashboards, health, usage, alert rules (read)       |
+| `logs:read`                                          | Search and export logs and traces (they contain user ids and IP addresses)            |
+| `alerts:write`                                       | Alert rules, alert channels and log drains                                            |
 | `realtime:broadcast`                                 | Server-side broadcasts                                                                |
 | `access:manage`                                      | Access tokens                                                                         |
 
@@ -121,13 +123,13 @@ No permission reveals the service key: a token that could read it could do anyth
 
 Roles are ready-made sets of permissions.
 
-| Role             | Permissions                                                                                                                                                               |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `owner`, `admin` | everything                                                                                                                                                                |
-| `developer`      | `project:read`, SQL, data, `users:read`, storage, functions (with secrets), webhooks, `security:read`, `backups:read`, `audit:read`, `metrics:read`, `realtime:broadcast` |
-| `security`       | `project:read`, security, `audit:read`, `users:read`, `backups:read`, `metrics:read`                                                                                      |
-| `read_only`      | every `:read` permission                                                                                                                                                  |
-| `billing`        | `project:read`, `metrics:read`                                                                                                                                            |
+| Role             | Permissions                                                                                                                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `owner`, `admin` | everything                                                                                                                                                                                             |
+| `developer`      | `project:read`, SQL, data, `users:read`, storage, functions (with secrets), webhooks, `security:read`, `backups:read`, `audit:read`, `metrics:read`, `logs:read`, `alerts:write`, `realtime:broadcast` |
+| `security`       | `project:read`, security, `audit:read`, `users:read`, `backups:read`, `metrics:read`, `logs:read`, `alerts:write`                                                                                      |
+| `read_only`      | every `:read` permission                                                                                                                                                                               |
+| `billing`        | `project:read`, `metrics:read`                                                                                                                                                                         |
 
 ## Good practice
 

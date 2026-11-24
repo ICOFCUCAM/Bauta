@@ -197,6 +197,7 @@ export class WebhookWorker {
     const body = JSON.stringify({ ...row.event, webhook: hook.name, delivery_id: Number(row.id), timestamp });
     let status = 0;
     let error: string | null = null;
+    const started = performance.now();
     try {
       // Re-check at delivery: URLs with a literal IP never go through the DNS guard.
       try {
@@ -221,22 +222,34 @@ export class WebhookWorker {
       error = (e as Error).message.slice(0, 500);
     }
 
+    const ms = Math.round(performance.now() - started);
+    const dead = !!error && row.attempts >= MAX_ATTEMPTS;
+    this.ctx.telemetry?.log({
+      service: 'webhooks',
+      level: error ? (dead ? 'error' : 'warn') : 'info',
+      event: error ? (dead ? 'webhook.dead' : 'webhook.failed') : 'webhook.delivered',
+      status: status || null,
+      duration_ms: ms,
+      message: error ? `${hook.name}: ${error}` : `${hook.name}: delivered`,
+      data: { webhook: hook.name, delivery_id: Number(row.id), attempt: row.attempts, host: safeHost(hook.url) },
+    });
     if (!error) {
       await this.ctx.db.query(
-        `UPDATE stopalava.webhook_deliveries SET status = 'delivered', delivered_at = now(), last_status = $2, last_error = NULL
+        `UPDATE stopalava.webhook_deliveries SET status = 'delivered', delivered_at = now(), last_status = $2, last_error = NULL,
+                last_duration_ms = $3
           WHERE id = $1`,
-        [row.id, status],
+        [row.id, status, ms],
       );
       return;
     }
-    const dead = row.attempts >= MAX_ATTEMPTS;
     // 10s, 20s, 40s ... capped at 1 hour.
     const delay = Math.min(3600, 10 * 2 ** (row.attempts - 1));
     await this.ctx.db.query(
       `UPDATE stopalava.webhook_deliveries
-          SET status = $2, last_status = $3, last_error = $4, next_attempt_at = now() + make_interval(secs => $5)
+          SET status = $2, last_status = $3, last_error = $4, next_attempt_at = now() + make_interval(secs => $5),
+              last_duration_ms = $6
         WHERE id = $1`,
-      [row.id, dead ? 'dead' : 'pending', status || null, error, delay],
+      [row.id, dead ? 'dead' : 'pending', status || null, error, delay, ms],
     );
     if (/^blocked:/.test(error)) {
       this.ctx.sentinel.record({
@@ -249,6 +262,14 @@ export class WebhookWorker {
     }
   }
 }
+
+const safeHost = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return null;
+  }
+};
 
 // ---------------------------------------------------------------------------- admin API
 

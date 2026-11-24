@@ -1021,3 +1021,99 @@ button.small {
 .chart .bar:focus {
   outline: none;
 }
+
+/* ---------------------------------------------------------------- observability */
+
+ul.checks,
+ul.advice {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+ul.checks li {
+  padding: 4px 0;
+}
+ul.checks li.ok > span:first-child,
+.good-text {
+  color: var(--good);
+}
+ul.checks li.warn > span:first-child,
+.warn-text {
+  color: var(--warn);
+}
+ul.checks li.fail > span:first-child {
+  color: var(--bad);
+}
+ul.advice li {
+  border-left: 3px solid var(--border);
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  background: var(--panel);
+}
+ul.advice li.warn {
+  border-left-color: var(--warn);
+}
+ul.advice code {
+  overflow-wrap: anywhere;
+}
+.stat small {
+  display: block;
+  margin-top: 2px;
+}
+td.truncate {
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+tr.clickable {
+  cursor: pointer;
+}
+tr.clickable:hover,
+tr.clickable:focus {
+  background: var(--accent-soft);
+  outline: none;
+}
+pre.json {
+  max-height: 60vh;
+  overflow: auto;
+  font-size: 12px;
+}
+.toolbar.filters a.button.small {
+  padding: 4px 10px;
+}
+ol.waterfall {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  min-width: min(720px, 80vw);
+}
+ol.waterfall li {
+  display: grid;
+  grid-template-columns: minmax(160px, 2fr) 3fr 70px;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.span-track {
+  position: relative;
+  height: 10px;
+  background: var(--accent-soft);
+  border-radius: 3px;
+}
+.span-bar {
+  position: absolute;
+  top: 0;
+  height: 10px;
+  background: var(--chart);
+  border-radius: 3px;
+}
+.span-bar.bad {
+  background: var(--bad);
+}
+.span-ms {
+  text-align: right;
+  color: var(--muted);
+}

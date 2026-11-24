@@ -7,6 +7,7 @@ import { sqlPage } from './pages/sql.js';
 import { authPage, userPage } from './pages/auth.js';
 import { storagePage, bucketPage } from './pages/storage.js';
 import { storageAdminPage } from './pages/storage-admin.js';
+import { observabilityPage } from './pages/observability.js';
 import { webhooksPage, webhookPage } from './pages/webhooks.js';
 import { securityPage } from './pages/security.js';
 import { logsPage } from './pages/logs.js';
@@ -36,6 +37,8 @@ const ROUTES = [
   { pattern: /^backups$/, nav: 'backups', render: backupsPage },
   { pattern: /^security$/, nav: 'security', render: securityPage },
   { pattern: /^logs$/, nav: 'logs', render: logsPage },
+  { pattern: /^observability$/, nav: 'observability', render: observabilityPage },
+  { pattern: /^observability\/~([a-z]+)$/, nav: 'observability', render: observabilityPage },
   { pattern: /^api$/, nav: 'api', render: apiPage },
   { pattern: /^access$/, nav: 'access', render: accessPage },
   { pattern: /^account$/, nav: 'account', render: accountPage },
@@ -52,6 +55,7 @@ const NAV = [
   ['webhooks', 'Webhooks', 'hook', 'webhooks:read'],
   ['backups', 'Backups', 'archive', 'backups:read'],
   ['security', 'Security', 'shield', 'security:read'],
+  ['observability', 'Observability', 'chart', 'metrics:read'],
   ['logs', 'Audit log', 'list', 'audit:read'],
   ['api', 'API & keys', 'key', 'project:read'],
   ['access', 'Access', 'lock', 'access:manage'],

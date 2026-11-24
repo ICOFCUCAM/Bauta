@@ -24,6 +24,8 @@ export interface Ctx {
   sentinel: Sentinel;
   auditor: Auditor;
   metrics: Metrics;
+  /** The unified log, request statistics and traces (design 07). */
+  telemetry?: import('./observability/telemetry.js').Telemetry;
   log: FastifyBaseLogger;
   auth: {
     sessions: SessionService;

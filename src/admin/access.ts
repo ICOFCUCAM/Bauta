@@ -30,6 +30,8 @@ export const PERMISSIONS = [
   'backups:write',
   'backups:restore',
   'metrics:read',
+  'logs:read',
+  'alerts:write',
   'realtime:broadcast',
   'access:manage',
 ] as const;
@@ -56,7 +58,9 @@ export const PERMISSION_INFO: Record<Permission, string> = {
   'backups:read': 'View backups and point-in-time recovery',
   'backups:write': 'Take, test and delete backups; restore points and drills',
   'backups:restore': 'Restore backups and prepare recoveries',
-  'metrics:read': 'Prometheus metrics',
+  'metrics:read': 'Metrics and dashboards (Prometheus, analytics, health, usage)',
+  'logs:read': 'Search and export logs and traces (they include user ids and IP addresses)',
+  'alerts:write': 'Manage alert rules, alert channels and log drains',
   'realtime:broadcast': 'Send server-side broadcasts',
   'access:manage': 'Create and revoke access tokens; manage members',
 };
@@ -84,6 +88,8 @@ export const ROLES = {
     'backups:read',
     'audit:read',
     'metrics:read',
+    'logs:read',
+    'alerts:write',
     'realtime:broadcast',
   ],
   security: [
@@ -94,6 +100,8 @@ export const ROLES = {
     'users:read',
     'backups:read',
     'metrics:read',
+    'logs:read',
+    'alerts:write',
   ],
   read_only: reads,
   billing: ['project:read', 'metrics:read'],
@@ -188,6 +196,14 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route.startsWith('/sentinel/v1/')) return rw('security:read', 'security:write');
   if (route.startsWith('/webhooks/v1/')) return rw('webhooks:read', 'webhooks:write');
   if (route === '/metrics') return 'metrics:read';
+  // Observability (design 07).
+  if (route.startsWith('/admin/v1/logs') || route.startsWith('/admin/v1/traces')) return 'logs:read';
+  if (route === '/admin/v1/support-bundle') return 'security:read';
+  if (route.startsWith('/admin/v1/alerts') || route.startsWith('/admin/v1/log-drains'))
+    return read ? 'metrics:read' : 'alerts:write';
+  if (route.startsWith('/admin/v1/observability') || route === '/admin/v1/health' || route === '/admin/v1/usage')
+    return read ? 'metrics:read' : undefined;
+  if (route === '/status' || route === '/status.json') return 'open';
   if (route === '/realtime/v1/api/broadcast') return 'realtime:broadcast';
   if (route === '/realtime/v1/websocket') return 'deny';
   return undefined;

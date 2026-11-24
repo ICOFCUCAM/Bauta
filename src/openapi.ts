@@ -68,6 +68,10 @@ export function openApiSpec(): Record<string, unknown> {
       { name: 'Studio' },
       { name: 'Sentinel' },
       { name: 'Operations' },
+      {
+        name: 'Observability',
+        description: 'Logs, traces, dashboards, alerts, log drains, health and usage (design 07).',
+      },
     ],
     paths: {
       // ------------------------------------------------------------------ auth
@@ -688,6 +692,306 @@ export function openApiSpec(): Record<string, unknown> {
       '/rest/v1/_types': {
         get: op('REST', 'TypeScript types for the exposed schema', SERVICE, {
           responses: { 200: ok('TypeScript source (text/plain)') },
+        }),
+      },
+
+      // ------------------------------------------------------------------ observability (design 07)
+      '/admin/v1/logs': {
+        get: op('Observability', 'Search every service’s log (logs:read)', SERVICE, {
+          parameters: [
+            'since',
+            'until',
+            'service',
+            'level',
+            'event',
+            'status',
+            'request_id',
+            'trace_id',
+            'user_id',
+            'ip',
+            'q',
+            'before_id',
+            'after_id',
+            'limit',
+          ].map((q) => query(q, `Filter: ${q}`)),
+          responses: { 200: ok('Entries, newest first (oldest first with after_id)'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/logs/histogram': {
+        get: op('Observability', 'Log entries per level over time (logs:read)', SERVICE, {
+          parameters: [
+            query('range', '15m, 1h, 6h, 24h, 7d, 30d or 90d'),
+            query('from', 'Start (ISO date)'),
+            query('to', 'End (ISO date)'),
+          ],
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/logs/export': {
+        get: op('Observability', 'Download the filtered log as CSV or NDJSON (logs:read)', SERVICE, {
+          parameters: [
+            ...[
+              'since',
+              'until',
+              'service',
+              'level',
+              'event',
+              'status',
+              'request_id',
+              'trace_id',
+              'user_id',
+              'ip',
+              'q',
+              'before_id',
+              'after_id',
+              'limit',
+            ].map((q) => query(q, `Filter: ${q}`)),
+            query('format', 'csv or ndjson'),
+          ],
+          responses: { 200: ok('CSV or NDJSON'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/traces/{id}': {
+        get: op('Observability', 'A trace (spans and log entries) by trace id or request id (logs:read)', SERVICE, {
+          parameters: [path('id', 'Trace id (32 hex) or request id')],
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/observability/overview': {
+        get: op(
+          'Observability',
+          'Requests, errors and latency percentiles per service, with the previous period',
+          SERVICE,
+          {
+            parameters: [
+              query('range', '15m, 1h, 6h, 24h, 7d, 30d or 90d'),
+              query('from', 'Start (ISO date)'),
+              query('to', 'End (ISO date)'),
+            ],
+            responses: { 200: ok('Result'), ...errors(400, 403) },
+          },
+        ),
+      },
+      '/admin/v1/observability/services/{service}': {
+        get: op('Observability', 'One service: series, routes with p50–p99, status codes', SERVICE, {
+          parameters: [
+            path('service', 'api, auth, storage, realtime, functions, admin, security, webhooks, system'),
+            ...[
+              query('range', '15m, 1h, 6h, 24h, 7d, 30d or 90d'),
+              query('from', 'Start (ISO date)'),
+              query('to', 'End (ISO date)'),
+            ],
+          ],
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/observability/auth': {
+        get: op('Observability', 'Sign-ups, sign-ins by method, failures, MFA, account funnel, active users', SERVICE, {
+          parameters: [
+            query('range', '15m, 1h, 6h, 24h, 7d, 30d or 90d'),
+            query('from', 'Start (ISO date)'),
+            query('to', 'End (ISO date)'),
+          ],
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/observability/database': {
+        get: op(
+          'Observability',
+          'Connections, throughput, cache, locks, running and blocked queries, top statements',
+          SERVICE,
+          {
+            parameters: [
+              query('range', '15m, 1h, 6h, 24h, 7d, 30d or 90d'),
+              query('from', 'Start (ISO date)'),
+              query('to', 'End (ISO date)'),
+            ],
+            responses: { 200: ok('Result'), ...errors(400, 403) },
+          },
+        ),
+      },
+      '/admin/v1/observability/functions': {
+        get: op('Observability', 'Invocations, errors, durations, cold starts per function', SERVICE, {
+          parameters: [
+            query('range', '15m, 1h, 6h, 24h, 7d, 30d or 90d'),
+            query('from', 'Start (ISO date)'),
+            query('to', 'End (ISO date)'),
+          ],
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/observability/realtime': {
+        get: op('Observability', 'Connections, subscriptions and message rates', SERVICE, {
+          parameters: [
+            query('range', '15m, 1h, 6h, 24h, 7d, 30d or 90d'),
+            query('from', 'Start (ISO date)'),
+            query('to', 'End (ISO date)'),
+          ],
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/observability/webhooks': {
+        get: op('Observability', 'Delivery success, latency and retries per destination; the queue', SERVICE, {
+          parameters: [
+            query('range', '15m, 1h, 6h, 24h, 7d, 30d or 90d'),
+            query('from', 'Start (ISO date)'),
+            query('to', 'End (ISO date)'),
+          ],
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/observability/infrastructure': {
+        get: op('Observability', 'Servers: CPU, memory, event loop, disks, pools', SERVICE, {
+          parameters: [
+            query('range', '15m, 1h, 6h, 24h, 7d, 30d or 90d'),
+            query('from', 'Start (ISO date)'),
+            query('to', 'End (ISO date)'),
+          ],
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/observability/performance': {
+        get: op(
+          'Observability',
+          'Database performance advice (slow queries, missing and unused indexes, dead rows)',
+          SERVICE,
+          { parameters: [], responses: { 200: ok('Result'), ...errors(400, 403) } },
+        ),
+      },
+      '/admin/v1/observability/metrics': {
+        get: op('Observability', 'Metrics API: list metrics, or one as a time series', SERVICE, {
+          parameters: [
+            query('name', 'Metric name (omit to list)'),
+            query('agg', 'avg, max or sum'),
+            query('by_node', 'true: one series per server'),
+            query('labels', 'JSON label filter'),
+            ...[
+              query('range', '15m, 1h, 6h, 24h, 7d, 30d or 90d'),
+              query('from', 'Start (ISO date)'),
+              query('to', 'End (ISO date)'),
+            ],
+          ],
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/health': {
+        get: op('Observability', 'Health score (0–100), checks, firing alerts and unusual error rates', SERVICE, {
+          parameters: [],
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/usage': {
+        get: op(
+          'Observability',
+          'Usage for a month (requests, egress, storage, database, active users, functions)',
+          SERVICE,
+          { parameters: [query('month', 'YYYY-MM')], responses: { 200: ok('Result'), ...errors(400, 403) } },
+        ),
+      },
+      '/admin/v1/support-bundle': {
+        get: op(
+          'Observability',
+          'A sanitized .tar.gz of diagnostics, health, configuration and recent errors (security:read)',
+          SERVICE,
+          { responses: { 200: ok('application/gzip') } },
+        ),
+      },
+      '/admin/v1/alerts/kinds': {
+        get: op('Observability', 'Alert rule kinds and channel kinds', SERVICE, {
+          parameters: [],
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/alerts/rules': {
+        get: op('Observability', 'Alert rules, with any firing incident', SERVICE, {
+          parameters: [],
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+        post: op('Observability', 'Create an alert rule (alerts:write)', SERVICE, {
+          requestBody: body({ type: 'object', required: ['name', 'kind', 'threshold'] }),
+          responses: { 200: ok('The rule'), ...errors(400) },
+        }),
+      },
+      '/admin/v1/alerts/rules/{id}': {
+        put: op('Observability', 'Change an alert rule', SERVICE, {
+          parameters: [path('id', 'Rule id')],
+          responses: { 200: ok('The rule'), ...errors(400, 404) },
+        }),
+        delete: op('Observability', 'Delete an alert rule', SERVICE, {
+          parameters: [path('id', 'Rule id')],
+          responses: { 204: ok('Deleted'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/alerts/evaluate': {
+        post: op('Observability', 'Check every rule now', SERVICE, {
+          responses: { 200: ok('Incidents opened and resolved') },
+        }),
+      },
+      '/admin/v1/alerts/incidents': {
+        get: op('Observability', 'Incidents, newest first', SERVICE, {
+          parameters: [query('open', 'true: only firing')],
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/alerts/channels': {
+        get: op('Observability', 'Alert channels (targets are never returned)', SERVICE, {
+          parameters: [],
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+        post: op(
+          'Observability',
+          'Create a channel: email, webhook (signed), slack, discord, teams or pagerduty',
+          SERVICE,
+          {
+            requestBody: body({ type: 'object', required: ['name', 'kind', 'target'] }),
+            responses: { 200: ok('The channel (and a webhook signing secret, once)'), ...errors(400) },
+          },
+        ),
+      },
+      '/admin/v1/alerts/channels/{id}': {
+        delete: op('Observability', 'Delete a channel', SERVICE, {
+          parameters: [path('id', 'Channel id')],
+          responses: { 204: ok('Deleted'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/alerts/channels/{id}/test': {
+        post: op('Observability', 'Send a test message', SERVICE, {
+          parameters: [path('id', 'Channel id')],
+          responses: { 200: ok('Sent'), ...errors(404, 502) },
+        }),
+      },
+      '/admin/v1/log-drains': {
+        get: op('Observability', 'Log drains, with how far behind each is', SERVICE, {
+          parameters: [],
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+        post: op('Observability', 'Create a log drain: http, datadog, loki, otlp or s3 (alerts:write)', SERVICE, {
+          requestBody: body({ type: 'object', required: ['name', 'kind'] }),
+          responses: { 200: ok('The drain'), ...errors(400) },
+        }),
+      },
+      '/admin/v1/log-drains/{id}': {
+        put: op('Observability', 'Change a drain (name, secret, config, services, min_level, enabled)', SERVICE, {
+          parameters: [path('id', 'Drain id')],
+          responses: { 200: ok('The drain'), ...errors(400, 404) },
+        }),
+        delete: op('Observability', 'Delete a drain', SERVICE, {
+          parameters: [path('id', 'Drain id')],
+          responses: { 204: ok('Deleted'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/log-drains/{id}/test': {
+        post: op('Observability', 'Send a test entry', SERVICE, {
+          parameters: [path('id', 'Drain id')],
+          responses: { 200: ok('Sent'), ...errors(404, 502) },
+        }),
+      },
+      '/status': {
+        get: op('Observability', 'Public status page (STATUS_PAGE=true)', NONE, { responses: { 200: ok('HTML') } }),
+      },
+      '/status.json': {
+        get: op('Observability', 'Public status as JSON (STATUS_PAGE=true)', NONE, {
+          responses: { 200: ok('Components and public incidents') },
         }),
       },
 

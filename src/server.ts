@@ -44,6 +44,12 @@ import { CdnPurger, LifecycleRunner, ReplicationWorker, replicaBackend } from '.
 import { StorageLog } from './storage/logs.js';
 import { Importer } from './storage/import.js';
 import { guardedFetch } from './storage/outbound.js';
+import { Telemetry } from './observability/telemetry.js';
+import { MetricsSampler } from './observability/sampler.js';
+import { AlertEngine } from './observability/alerts.js';
+import { DrainShipper } from './observability/drains.js';
+import { observabilityRoutes } from './observability/routes.js';
+import { diagnose } from './ops/diagnostics.js';
 import { storageAdminRoutes } from './storage/admin.js';
 import { BucketCors } from './storage/cors.js';
 import { MediaTools } from './images/video.js';
@@ -82,6 +88,10 @@ export interface Server {
   cdn: CdnPurger;
   storageLog: StorageLog;
   importer: Importer;
+  telemetry: Telemetry;
+  sampler: MetricsSampler;
+  alerts: AlertEngine;
+  drains: DrainShipper;
   close(): Promise<void>;
 }
 
@@ -294,6 +304,28 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   };
   const ctx: Ctx = { cfg, db, jwt, schema, sentinel, auditor, metrics, log: app.log, auth, access };
 
+  // Observability (design 07): the unified log, request statistics and traces. Its hooks come
+  // first, so every request (refused ones included) is logged, and its trace covers every hook.
+  const telemetry = new Telemetry(db, cfg.observability, warn);
+  ctx.telemetry = telemetry;
+  db.onQuery = (sql, ms, err) => telemetry.query(sql, ms, err);
+  app.addHook('onRequest', async (req, reply) => telemetry.beginRequest(req, reply));
+  app.addHook('onResponse', async (req, reply) => telemetry.endRequest(req, reply));
+  const onSecurityEvent = sentinel.onEvent;
+  sentinel.onEvent = (e) => {
+    onSecurityEvent?.(e);
+    telemetry.log({
+      service: 'security',
+      level: e.severity >= 4 ? 'warn' : 'info',
+      event: `security.${e.kind}`,
+      ip: e.ip === '-' ? null : e.ip,
+      method: e.method ?? null,
+      path: e.path?.slice(0, 500) ?? null,
+      message: [e.kind, e.category, e.rule_id].filter(Boolean).join(' '),
+      data: { severity: e.severity, ...(e.detail ?? {}) },
+    });
+  };
+
   // Admin access tokens: every request is checked against one route policy, and anything without a rule is denied.
   app.addHook('preHandler', async (req) => {
     const token = adminTokenOf(req);
@@ -414,7 +446,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     release: process.env.STOPALAVA_RELEASE || VERSION,
   }));
   app.get('/health/live', async () => ({ status: 'ok' }));
-  app.get('/health/ready', async (_req, reply) => {
+  const readiness = async () => {
     const checks: Record<string, boolean> = { database: false, realtime: realtime.listening };
     try {
       await db.query('SELECT 1');
@@ -422,6 +454,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     } catch {
       /* reported below */
     }
+    return checks;
+  };
+  app.get('/health/ready', async (_req, reply) => {
+    const checks = await readiness();
     const ready = Object.values(checks).every(Boolean);
     return reply.code(ready ? 200 : 503).send({ status: ready ? 'ok' : 'unavailable', checks });
   });
@@ -469,6 +505,82 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   sentinelRoutes(app, ctx);
   await app.register(async (scope) => realtime.register(scope));
 
+  // Metrics, alerts, drains, health.
+  const outbound = guardedFetch(cfg.webhooks.allowPrivateNetworks, cfg.env === 'production');
+  const sampler = new MetricsSampler(
+    db,
+    {
+      nodeId: coordinator.nodeId,
+      dirs: { storage: cfg.storageDir, ...(cfg.backups.enabled ? { backups: cfg.backups.dir } : {}) },
+      realtime: () => ({ connections: realtime.connectionCount, subscriptions: realtime.subscriptionCount }),
+      functions: () => ({ instances: functions.instanceCount }),
+    },
+    warn,
+  );
+  const alerts = new AlertEngine(db, cfg.jwtSecret, {
+    mailer: auth.mailer,
+    fetch: outbound,
+    log: (e) => telemetry.log({ service: 'system', ...e }),
+    lastBackupAt: () => auditor.backups?.stats.lastSuccessAt ?? null,
+    pagerDutyUrl: cfg.observability.pagerDutyUrl,
+    siteUrl: cfg.auth.externalUrl,
+  });
+  const drains = new DrainShipper(db, cfg.jwtSecret, outbound, warn, {
+    allowPrivate: cfg.webhooks.allowPrivateNetworks,
+    production: cfg.env === 'production',
+    settleSeconds: cfg.observability.drainSettleSeconds,
+  });
+  let diagnosticsCache: { at: number; value: Awaited<ReturnType<typeof diagnose>> } | undefined;
+  const cachedDiagnostics = async () => {
+    if (!diagnosticsCache || Date.now() - diagnosticsCache.at > 10 * 60_000)
+      diagnosticsCache = { at: Date.now(), value: await diagnose(cfg) };
+    return diagnosticsCache.value;
+  };
+  observabilityRoutes(app, ctx, {
+    alerts,
+    drains,
+    nodeId: coordinator.nodeId,
+    allowPrivate: cfg.webhooks.allowPrivateNetworks,
+    ready: readiness,
+    diagnostics: cachedDiagnostics,
+    health: {
+      findings: () => auditor.lastFindings,
+      backups: () => ({
+        enabled: cfg.backups.enabled && cfg.backups.schedule !== null,
+        lastSuccessAt: auditor.backups?.stats.lastSuccessAt ?? null,
+        lastVerifyStatus: auditor.backups?.stats.lastVerifyStatus ?? null,
+      }),
+      diagnostics: cachedDiagnostics,
+    },
+  });
+  // Retention: old log rows, spans, statistics and samples, hourly.
+  const housekeeping = setInterval(() => {
+    const o = cfg.observability;
+    void (async () => {
+      await db.query(`DELETE FROM stopalava.logs WHERE at < now() - make_interval(days => $1)`, [o.logRetentionDays]);
+      await db.query(`DELETE FROM stopalava.spans WHERE start_at < now() - make_interval(days => $1)`, [
+        o.logRetentionDays,
+      ]);
+      await db.query(`DELETE FROM stopalava.request_stats WHERE minute < now() - make_interval(days => $1)`, [
+        o.metricsRetentionDays,
+      ]);
+      await db.query(`DELETE FROM stopalava.metric_points WHERE at < now() - make_interval(days => $1)`, [
+        o.metricsRetentionDays,
+      ]);
+    })().catch((e) => warn(`observability retention: ${(e as Error).message}`));
+  }, 3_600_000);
+  housekeeping.unref();
+  telemetry.start();
+  sampler.start();
+  alerts.start();
+  drains.start();
+  telemetry.log({
+    service: 'system',
+    event: 'system.start',
+    message: `Stopalava ${VERSION} started on ${coordinator.nodeId}`,
+    data: { version: VERSION, node: coordinator.nodeId },
+  });
+
   auditor.start();
   backups.start();
   pitr.start();
@@ -495,7 +607,15 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     cdn,
     storageLog,
     importer,
+    telemetry,
+    sampler,
+    alerts,
+    drains,
     async close() {
+      clearInterval(housekeeping);
+      sampler.stop();
+      alerts.stop();
+      drains.stop();
       await lifecycle.stop();
       replication?.stop();
       cdn.stop();
@@ -511,6 +631,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       await app.close();
       await sentinel.stop();
       await coordinator.stop();
+      await telemetry.stop();
       await db.close();
     },
   };

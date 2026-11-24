@@ -104,6 +104,22 @@ It copies every file listed in the database (current files and previous versions
 
 **Backups** include the bucket's files, streamed into the backup's `storage.tar`, so a backup is complete even if the bucket is lost. An in-place restore puts the bucket back exactly as it was in the backup: missing files are uploaded and files added since are deleted (the safety backup taken first keeps them). A restore into a new database writes the files to a new local folder; to use them from a bucket, run `copy-storage fs s3` with `STORAGE_DIR` pointing at that folder and a new `S3_PREFIX`.
 
+## Observability
+
+| Variable                   | Default                   | Description                                                           |
+| -------------------------- | ------------------------- | --------------------------------------------------------------------- |
+| `LOG_REQUESTS`             | `true`                    | Log every request in the unified log (statistics are kept either way) |
+| `LOG_IPS`                  | `true`                    | Record IP addresses in the log                                        |
+| `LOG_RETENTION_DAYS`       | `7`                       | How long log entries and traces are kept                              |
+| `METRICS_RETENTION_DAYS`   | `90`                      | How long request statistics and metric samples are kept               |
+| `TRACE_SAMPLE_RATE`        | `0.01`                    | Fraction (0–1) of ordinary requests whose trace is stored             |
+| `TRACE_SLOW_MS`            | `1000`                    | Requests at least this slow have their trace stored                   |
+| `STATUS_PAGE`              | `false`                   | Serve a public status page at `/status` and `/status.json`            |
+| `PAGERDUTY_EVENTS_URL`     | PagerDuty's Events API v2 | Where PagerDuty alert channels send events                            |
+| `LOG_DRAIN_SETTLE_SECONDS` | `5`                       | Log drains send entries once they are this old                        |
+
+See [observability.md](observability.md).
+
 ## Studio
 
 | Variable         | Default                                        | Description                                                                                                              |

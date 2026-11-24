@@ -1,0 +1,1757 @@
+// @ts-check
+import { api } from '../api.js';
+import { barChart } from '../charts.js';
+import { bytes, confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, stat, toast, when } from '../dom.js';
+import { refresh, reportError } from '../main.js';
+
+/** Observability (design 07): health, logs, traces, dashboards, alerts, drains and usage. */
+
+const TABS = [
+  ['overview', 'Overview'],
+  ['logs', 'Logs'],
+  ['api', 'API & services'],
+  ['auth', 'Auth'],
+  ['database', 'Database'],
+  ['functions', 'Functions'],
+  ['realtime', 'Realtime'],
+  ['webhooks', 'Webhooks'],
+  ['infrastructure', 'Servers'],
+  ['alerts', 'Alerts'],
+  ['drains', 'Log drains'],
+  ['usage', 'Usage'],
+];
+const RANGES = ['15m', '1h', '6h', '24h', '7d', '30d'];
+
+const query = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
+const tabLink = (/** @type {string} */ id, /** @type {Record<string, string>} */ q = {}) => {
+  const n = new URLSearchParams(q);
+  return `#/observability/~${id}${n.toString() ? `?${n}` : ''}`;
+};
+
+function tabs(/** @type {string} */ active) {
+  return h(
+    'nav',
+    { class: 'tabs', 'aria-label': 'Observability sections' },
+    TABS.map(([id, label]) =>
+      h(
+        'a',
+        { href: tabLink(id), class: id === active ? 'active' : '', 'aria-current': id === active ? 'page' : undefined },
+        label,
+      ),
+    ),
+  );
+}
+
+/** The time range picker (keeps the other query parameters). */
+function rangePicker(/** @type {string} */ tab, /** @type {string} */ current) {
+  return h(
+    'div',
+    { class: 'toolbar filters', role: 'group', 'aria-label': 'Time range' },
+    RANGES.map((r) =>
+      h(
+        'a',
+        {
+          class: ['button', r === current ? '' : 'secondary', 'small'],
+          href: tabLink(tab, { ...Object.fromEntries(query()), range: r }),
+          'aria-pressed': r === current ? 'true' : 'false',
+        },
+        r,
+      ),
+    ),
+  );
+}
+
+const pct = (/** @type {number} */ v) => `${(v * 100).toFixed(v < 0.01 && v > 0 ? 2 : 1)}%`;
+const ms = (/** @type {number | null} */ v) => (v === null || v === undefined ? '—' : `${v} ms`);
+const time = (/** @type {string} */ t, /** @type {string} */ range) =>
+  ['7d', '30d'].includes(range)
+    ? new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit' })
+    : new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+
+/** "+12% vs previous period" (lower is better for errors and latency). */
+function delta(/** @type {number} */ now, /** @type {number} */ before, lowerIsBetter = false) {
+  if (!before) return null;
+  const d = (now - before) / before;
+  if (Math.abs(d) < 0.005) return h('small', { class: 'muted' }, 'same as the previous period');
+  const better = lowerIsBetter ? d < 0 : d > 0;
+  return h(
+    'small',
+    { class: better ? 'good-text' : 'warn-text' },
+    `${d > 0 ? '+' : ''}${(d * 100).toFixed(0)}% vs the previous period`,
+  );
+}
+
+function statDelta(
+  /** @type {string} */ label,
+  /** @type {string} */ value,
+  /** @type {any} */ d,
+  /** @type {string | undefined} */ tone = undefined,
+) {
+  const el = stat(label, value, tone);
+  if (d) el.append(d);
+  return el;
+}
+
+export async function observabilityPage(/** @type {string[]} */ params) {
+  const section = params[0] ?? 'overview';
+  const pages = /** @type {Record<string, () => Promise<HTMLElement>>} */ ({
+    overview,
+    logs,
+    api: services,
+    auth,
+    database,
+    functions,
+    realtime,
+    webhooks,
+    infrastructure,
+    alerts,
+    drains,
+    usage,
+  });
+  const page = pages[section];
+  if (!page) return h('div', null, empty('Unknown section.'));
+  return page();
+}
+
+// ---------------------------------------------------------------------------- overview
+
+async function overview() {
+  const range = query().get('range') ?? '24h';
+  const [health, ov] = await Promise.all([
+    api.get('/admin/v1/health'),
+    api.get('/admin/v1/observability/overview', { range }),
+  ]);
+  const t = ov.totals;
+  const p = ov.previous;
+  const icons = { ok: '✓', warn: '!', fail: '✗' };
+  return h(
+    'div',
+    null,
+    pageHeader('Observability', null, 'How every service is doing, and why'),
+    tabs('overview'),
+    h(
+      'div',
+      { class: 'split' },
+      h(
+        'div',
+        { class: 'card' },
+        h(
+          'h2',
+          null,
+          'Health ',
+          h(
+            'span',
+            { class: ['badge', health.score >= 90 ? 'good' : health.score >= 70 ? 'warn' : 'bad'] },
+            `${health.score} / 100`,
+          ),
+        ),
+        h(
+          'ul',
+          { class: 'checks' },
+          health.checks.map((/** @type {any} */ c) =>
+            h(
+              'li',
+              { class: c.status },
+              h('span', { 'aria-hidden': 'true' }, icons[/** @type {'ok'} */ (c.status)], ' '),
+              c.link ? h('a', { href: c.link }, c.title) : c.title,
+              c.detail ? h('small', { class: 'muted' }, ` ${c.detail}`) : null,
+            ),
+          ),
+        ),
+      ),
+      h(
+        'div',
+        { class: 'card' },
+        h('h2', null, 'Alerts'),
+        health.incidents.length
+          ? h(
+              'ul',
+              null,
+              health.incidents.map((/** @type {any} */ i) =>
+                h(
+                  'li',
+                  null,
+                  h('span', { class: ['badge', i.severity === 'critical' ? 'bad' : 'warn'] }, i.severity),
+                  ' ',
+                  i.message,
+                  h('small', { class: 'muted' }, ` since ${when(i.started_at)}`),
+                ),
+              ),
+            )
+          : h('p', { class: 'muted' }, 'No alerts firing.'),
+        health.advice.length
+          ? [
+              h('h3', null, 'Unusual errors'),
+              h(
+                'ul',
+                null,
+                health.advice.map((/** @type {any} */ a) => h('li', null, a.message)),
+              ),
+            ]
+          : null,
+      ),
+    ),
+    rangePicker('overview', range),
+    h(
+      'div',
+      { class: 'stats' },
+      statDelta('Requests', t.requests.toLocaleString(), delta(t.requests, p.requests)),
+      statDelta(
+        'Server errors',
+        pct(t.error_rate),
+        delta(t.error_rate, p.error_rate, true),
+        t.error_rate > 0.01 ? 'warn' : undefined,
+      ),
+      statDelta('p50 latency', ms(t.latency.p50), delta(t.latency.p50, p.latency.p50, true)),
+      statDelta('p95 latency', ms(t.latency.p95), delta(t.latency.p95, p.latency.p95, true)),
+      statDelta('p99 latency', ms(t.latency.p99), delta(t.latency.p99, p.latency.p99, true)),
+      statDelta('Data out', bytes(t.bytes_out), delta(t.bytes_out, p.bytes_out)),
+    ),
+    h(
+      'div',
+      { class: 'chart-grid' },
+      barChart(
+        'Requests',
+        ov.series.map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.requests })),
+        (n) => n.toLocaleString(),
+      ),
+      barChart(
+        'Server errors',
+        ov.series.map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.errors })),
+        (n) => n.toLocaleString(),
+      ),
+      barChart(
+        'p95 latency (ms)',
+        ov.series.map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.p95 ?? 0 })),
+        (n) => `${n} ms`,
+      ),
+    ),
+    h('h2', null, 'By service'),
+    serviceTable(ov.services, range),
+  );
+}
+
+function serviceTable(/** @type {any[]} */ rows, /** @type {string} */ range) {
+  if (!rows.length) return empty('No requests in this period.');
+  return h(
+    'div',
+    { class: 'grid-wrap' },
+    h(
+      'table',
+      { class: 'grid' },
+      h(
+        'thead',
+        null,
+        h(
+          'tr',
+          null,
+          ['Service', 'Requests', 'Server errors', 'Client errors', 'p50', 'p95', 'p99', 'Data out'].map((x) =>
+            h('th', null, x),
+          ),
+        ),
+      ),
+      h(
+        'tbody',
+        null,
+        rows.map((s) =>
+          h(
+            'tr',
+            null,
+            h('td', null, h('a', { href: tabLink('api', { service: s.service, range }) }, s.service)),
+            h('td', null, s.requests.toLocaleString()),
+            h(
+              'td',
+              null,
+              h(
+                'span',
+                { class: ['badge', s.error_rate > 0.05 ? 'bad' : s.error_rate > 0.01 ? 'warn' : 'good'] },
+                pct(s.error_rate),
+              ),
+            ),
+            h('td', null, pct(s.client_error_rate)),
+            h('td', null, ms(s.latency.p50)),
+            h('td', null, ms(s.latency.p95)),
+            h('td', null, ms(s.latency.p99)),
+            h('td', null, bytes(s.bytes_out)),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------- logs
+
+const SERVICES = ['api', 'auth', 'storage', 'realtime', 'functions', 'admin', 'security', 'webhooks', 'system'];
+
+async function logs() {
+  const q = query();
+  const range = q.get('range') ?? '24h';
+  const filters = Object.fromEntries(
+    ['service', 'level', 'status', 'q', 'request_id', 'user_id', 'ip', 'event'].map((k) => [k, q.get(k) ?? '']),
+  );
+  const sinceMs = { '15m': 9e5, '1h': 36e5, '6h': 216e5, '24h': 864e5, '7d': 6048e5, '30d': 2592e6 }[range] ?? 864e5;
+  const since = new Date(Date.now() - sinceMs).toISOString();
+  let rows = await api.get('/admin/v1/logs', { ...filters, since, limit: 200 });
+
+  /** @type {Record<string, HTMLInputElement | HTMLSelectElement>} */
+  const inputs = {};
+  const input = (/** @type {string} */ k, /** @type {string} */ label, /** @type {string} */ ph) =>
+    (inputs[k] = /** @type {HTMLInputElement} */ (
+      h('input', { name: k, placeholder: ph, value: filters[k], 'aria-label': label })
+    ));
+  const select = (/** @type {string} */ k, /** @type {string} */ label, /** @type {string[]} */ options) =>
+    (inputs[k] = /** @type {HTMLSelectElement} */ (
+      h(
+        'select',
+        { name: k, 'aria-label': label },
+        h('option', { value: '' }, label),
+        options.map((o) => h('option', { value: o, selected: o === filters[k] }, o)),
+      )
+    ));
+  const apply = (/** @type {Event} */ e) => {
+    e.preventDefault();
+    const n = { range };
+    for (const [k, el] of Object.entries(inputs)) if (el.value) Object.assign(n, { [k]: el.value });
+    location.hash = tabLink('logs', n);
+  };
+
+  const body = h('tbody');
+  const levelTone = { error: 'bad', warn: 'warn', info: 'good', debug: '' };
+  const row = (/** @type {any} */ r) =>
+    h(
+      'tr',
+      {
+        class: 'clickable',
+        tabindex: 0,
+        onclick: () => detail(r),
+        onkeydown: (/** @type {KeyboardEvent} */ e) => e.key === 'Enter' && detail(r),
+      },
+      h('td', null, new Date(r.at).toLocaleString()),
+      h('td', null, h('span', { class: ['badge', levelTone[/** @type {'info'} */ (r.level)]] }, r.level)),
+      h('td', null, r.service),
+      h('td', null, h('code', null, r.event)),
+      h('td', { class: 'truncate' }, r.method ? `${r.method} ` : '', r.path ?? r.message ?? ''),
+      h('td', null, r.status ?? ''),
+      h('td', null, r.duration_ms === null ? '' : `${r.duration_ms} ms`),
+      h('td', null, r.user_id ? h('code', null, r.user_id.slice(0, 8)) : (r.role ?? '')),
+    );
+  const render = () => body.replaceChildren(...rows.map(row));
+  render();
+
+  // Live tail: new entries every 2 seconds, while this page is open.
+  let timer = /** @type {ReturnType<typeof setInterval> | undefined} */ (undefined);
+  const live = /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox', 'aria-label': 'Live tail' }));
+  live.onchange = () => {
+    if (timer) clearInterval(timer);
+    timer = undefined;
+    if (!live.checked) return;
+    timer = setInterval(async () => {
+      if (!document.body.contains(body)) return clearInterval(timer);
+      try {
+        const newest = rows[0]?.id ?? 0;
+        const fresh = await api.get('/admin/v1/logs', { ...filters, after_id: newest, limit: 200 });
+        if (fresh.length) {
+          rows = [...fresh.reverse(), ...rows].slice(0, 1000);
+          render();
+        }
+      } catch {
+        /* keep trying */
+      }
+    }, 2000);
+  };
+  const older = async () => {
+    const last = rows[rows.length - 1];
+    if (!last) return;
+    const more = await api.get('/admin/v1/logs', { ...filters, since, before_id: last.id, limit: 200 });
+    rows = [...rows, ...more];
+    render();
+    if (more.length < 200) moreBtn.remove();
+  };
+  const moreBtn = h('button', { class: 'secondary', onclick: older }, 'Load older');
+  const download = async (/** @type {'csv' | 'ndjson'} */ format) => {
+    try {
+      const blob = await api.request('GET', '/admin/v1/logs/export', {
+        query: { ...filters, since, format },
+        as: 'blob',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = h('a', { href: url, download: `stopalava-logs.${format}` });
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (e) {
+      reportError(e);
+    }
+  };
+
+  return h(
+    'div',
+    null,
+    pageHeader(
+      'Observability',
+      [
+        h('button', { class: 'secondary', onclick: () => download('csv') }, icon('download'), 'CSV'),
+        h('button', { class: 'secondary', onclick: () => download('ndjson') }, 'NDJSON'),
+      ],
+      'Every service’s log in one place',
+    ),
+    tabs('logs'),
+    rangePicker('logs', range),
+    h(
+      'form',
+      { class: 'toolbar filters wrap', onsubmit: apply },
+      select('service', 'All services', SERVICES),
+      select('level', 'Any level', ['info', 'warn', 'error']),
+      input('status', 'Status', 'status: 500, 4xx'),
+      input('q', 'Search', 'search path, message, data'),
+      input('event', 'Event', 'event: auth.*'),
+      input('request_id', 'Request id', 'request id'),
+      input('user_id', 'User id', 'user id'),
+      input('ip', 'IP address', 'IP'),
+      h('button', { type: 'submit' }, 'Filter'),
+      h('label', { class: 'check' }, live, h('span', null, 'Live')),
+    ),
+    rows.length === 0
+      ? empty('Nothing matches in this period.')
+      : [
+          h(
+            'div',
+            { class: 'grid-wrap' },
+            h(
+              'table',
+              { class: 'grid compact' },
+              h(
+                'thead',
+                null,
+                h(
+                  'tr',
+                  null,
+                  ['Time', 'Level', 'Service', 'Event', 'Request', 'Status', 'Duration', 'Who'].map((x) =>
+                    h('th', null, x),
+                  ),
+                ),
+              ),
+              body,
+            ),
+          ),
+          rows.length >= 200 ? moreBtn : null,
+        ],
+  );
+}
+
+async function detail(/** @type {any} */ r) {
+  await dialog(`${r.service} · ${r.event}`, (close) =>
+    h(
+      'div',
+      { class: 'form' },
+      h('pre', { class: 'json' }, JSON.stringify(r, null, 2)),
+      h(
+        'footer',
+        null,
+        r.request_id || r.trace_id
+          ? h(
+              'button',
+              {
+                onclick: () => {
+                  close(undefined);
+                  void traceDialog(r.trace_id ?? r.request_id);
+                },
+              },
+              'Open trace',
+            )
+          : null,
+        r.request_id
+          ? h(
+              'a',
+              {
+                class: 'button secondary',
+                href: tabLink('logs', { request_id: r.request_id }),
+                onclick: () => close(undefined),
+              },
+              'All entries of this request',
+            )
+          : null,
+      ),
+    ),
+  );
+}
+
+/** A trace as a waterfall: each span placed and sized by its start and duration. */
+export async function traceDialog(/** @type {string} */ id) {
+  let t;
+  try {
+    t = await api.get(`/admin/v1/traces/${encodeURIComponent(id)}`);
+  } catch (e) {
+    return reportError(e);
+  }
+  const spans = t.spans;
+  const start = Math.min(...spans.map((/** @type {any} */ s) => Date.parse(s.start_at)));
+  const end = Math.max(...spans.map((/** @type {any} */ s) => Date.parse(s.start_at) + s.duration_ms));
+  const total = Math.max(1, end - start);
+  /** @type {Map<string | null, any[]>} */
+  const children = new Map();
+  for (const s of spans) children.set(s.parent_id, [...(children.get(s.parent_id) ?? []), s]);
+  /** @type {any[]} */
+  const ordered = [];
+  const walk = (/** @type {string | null} */ parent, /** @type {number} */ depth) => {
+    for (const s of children.get(parent) ?? []) {
+      ordered.push({ ...s, depth });
+      walk(s.span_id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  // Spans whose parent is outside this trace (e.g. a function's) are shown at the top level.
+  for (const s of spans) if (!ordered.some((o) => o.span_id === s.span_id)) ordered.push({ ...s, depth: 0 });
+  await dialog(`Trace ${t.trace_id ?? id}`, () =>
+    h(
+      'div',
+      { class: 'trace' },
+      spans.length
+        ? h(
+            'ol',
+            { class: 'waterfall' },
+            ordered.map((s) =>
+              h(
+                'li',
+                { title: JSON.stringify(s.attrs) },
+                h(
+                  'span',
+                  { class: 'span-name', style: `padding-left:${s.depth * 14}px` },
+                  s.name,
+                  h('small', { class: 'muted' }, ` ${s.service}`),
+                ),
+                h(
+                  'span',
+                  { class: 'span-track' },
+                  h('span', {
+                    class: ['span-bar', s.status === 'error' ? 'bad' : ''],
+                    style: `left:${(((Date.parse(s.start_at) - start) / total) * 100).toFixed(2)}%;width:${Math.max(0.5, (s.duration_ms / total) * 100).toFixed(2)}%`,
+                  }),
+                ),
+                h('span', { class: 'span-ms' }, `${Math.round(s.duration_ms * 10) / 10} ms`),
+              ),
+            ),
+          )
+        : h(
+            'p',
+            { class: 'muted' },
+            'No spans were recorded for this request (fast, successful requests are sampled). Its log entries:',
+          ),
+      h('h3', null, 'Log entries'),
+      h(
+        'ul',
+        null,
+        t.logs.map((/** @type {any} */ l) =>
+          h('li', null, h('code', null, l.event), ' ', l.service, ' ', l.status ?? '', ' ', l.message ?? l.path ?? ''),
+        ),
+      ),
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------- services
+
+async function services() {
+  const q = query();
+  const range = q.get('range') ?? '24h';
+  const service = q.get('service') ?? 'api';
+  const d = await api.get(`/admin/v1/observability/services/${encodeURIComponent(service)}`, { range });
+  const t = d.totals;
+  return h(
+    'div',
+    null,
+    pageHeader('Observability', null, 'Traffic, errors and latency per route'),
+    tabs('api'),
+    h(
+      'div',
+      { class: 'toolbar filters' },
+      h(
+        'select',
+        {
+          'aria-label': 'Service',
+          onchange: (/** @type {any} */ e) => (location.hash = tabLink('api', { range, service: e.target.value })),
+        },
+        SERVICES.map((s) => h('option', { value: s, selected: s === service }, s)),
+      ),
+    ),
+    rangePicker('api', range),
+    h(
+      'div',
+      { class: 'stats' },
+      statDelta('Requests', t.requests.toLocaleString(), delta(t.requests, d.previous.requests)),
+      statDelta('Server errors', pct(t.error_rate), delta(t.error_rate, d.previous.error_rate, true)),
+      stat('p50', ms(t.latency.p50)),
+      stat('p90', ms(t.latency.p90)),
+      stat('p95', ms(t.latency.p95)),
+      stat('p99', ms(t.latency.p99)),
+      stat('Data in', bytes(t.bytes_in)),
+      stat('Data out', bytes(t.bytes_out)),
+    ),
+    h(
+      'div',
+      { class: 'chart-grid' },
+      barChart(
+        'Requests',
+        d.series.map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.requests })),
+        (n) => n.toLocaleString(),
+      ),
+      barChart(
+        'Server errors',
+        d.series.map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.errors })),
+        (n) => n.toLocaleString(),
+      ),
+      barChart(
+        'p95 latency (ms)',
+        d.series.map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.p95 ?? 0 })),
+        (n) => `${n} ms`,
+      ),
+    ),
+    h('h2', null, 'Routes'),
+    d.routes.length
+      ? h(
+          'div',
+          { class: 'grid-wrap' },
+          h(
+            'table',
+            { class: 'grid compact' },
+            h(
+              'thead',
+              null,
+              h(
+                'tr',
+                null,
+                ['Route', 'Requests', 'Errors', 'p50', 'p90', 'p95', 'p99', 'Data out'].map((x) => h('th', null, x)),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              d.routes.map((/** @type {any} */ r) =>
+                h(
+                  'tr',
+                  null,
+                  h('td', null, h('code', null, `${r.method} ${r.route}`)),
+                  h('td', null, r.requests.toLocaleString()),
+                  h(
+                    'td',
+                    null,
+                    r.errors ? h('span', { class: 'badge bad' }, `${r.errors} (${pct(r.error_rate)})`) : '0',
+                  ),
+                  h('td', null, ms(r.p50)),
+                  h('td', null, ms(r.p90)),
+                  h('td', null, ms(r.p95)),
+                  h('td', null, ms(r.p99)),
+                  h('td', null, bytes(r.bytes_out)),
+                ),
+              ),
+            ),
+          ),
+        )
+      : empty('No requests in this period.'),
+    h(
+      'p',
+      null,
+      d.statuses.map((/** @type {any} */ s) =>
+        h('span', { class: 'badge' }, `${s.class}: ${s.requests.toLocaleString()}`),
+      ),
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------- auth
+
+async function auth() {
+  const range = query().get('range') ?? '7d';
+  const a = await api.get('/admin/v1/observability/auth', { range });
+  return h(
+    'div',
+    null,
+    pageHeader('Observability', null, 'Sign-ups, sign-ins and failures'),
+    tabs('auth'),
+    rangePicker('auth', range),
+    h(
+      'div',
+      { class: 'stats' },
+      stat('Sign-ups', a.signups.succeeded.toLocaleString()),
+      stat('Failed sign-ins', a.failed_logins.toLocaleString(), a.failed_logins ? 'warn' : undefined),
+      stat('Token refreshes', a.refreshes.toLocaleString()),
+      stat('MFA verified', a.mfa.verified.toLocaleString()),
+      stat('Daily active', a.active.dau.toLocaleString()),
+      stat('Monthly active', a.active.mau.toLocaleString()),
+    ),
+    barChart(
+      'Sign-ups',
+      a.series.map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.signups })),
+      (n) => n.toLocaleString(),
+    ),
+    h(
+      'div',
+      { class: 'split' },
+      h(
+        'div',
+        null,
+        h('h2', null, 'Sign-ins by method'),
+        a.logins.length
+          ? h(
+              'table',
+              { class: 'grid compact' },
+              h(
+                'thead',
+                null,
+                h(
+                  'tr',
+                  null,
+                  ['Method', 'Succeeded', 'Failed'].map((x) => h('th', null, x)),
+                ),
+              ),
+              h(
+                'tbody',
+                null,
+                a.logins.map((/** @type {any} */ l) =>
+                  h(
+                    'tr',
+                    null,
+                    h('td', null, l.method),
+                    h('td', null, l.succeeded),
+                    h('td', null, l.failed ? h('span', { class: 'badge warn' }, l.failed) : '0'),
+                  ),
+                ),
+              ),
+            )
+          : empty('No sign-ins in this period.'),
+      ),
+      h(
+        'div',
+        null,
+        h('h2', null, 'New accounts in this period'),
+        h(
+          'table',
+          { class: 'kv' },
+          h(
+            'tbody',
+            null,
+            [
+              ['Signed up', a.funnel.signed_up],
+              ['Confirmed', a.funnel.confirmed],
+              ['Signed in', a.funnel.signed_in],
+              ['Set up MFA', a.funnel.with_mfa],
+            ].map(([k, v]) => h('tr', null, h('th', null, k), h('td', null, String(v)))),
+          ),
+        ),
+        h('h2', null, 'Users by provider'),
+        h(
+          'table',
+          { class: 'kv' },
+          h(
+            'tbody',
+            null,
+            a.providers.map((/** @type {any} */ p) =>
+              h('tr', null, h('th', null, p.provider), h('td', null, String(p.users))),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------- database
+
+async function database() {
+  const range = query().get('range') ?? '24h';
+  const [d, perf] = await Promise.all([
+    api.get('/admin/v1/observability/database', { range }),
+    api.get('/admin/v1/observability/performance'),
+  ]);
+  const series = (/** @type {string} */ name, /** @type {string} */ title, /** @type {(n: number) => string} */ fmt) =>
+    barChart(
+      title,
+      (d.series[name] ?? []).map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.value })),
+      fmt,
+    );
+  return h(
+    'div',
+    null,
+    pageHeader('Observability', null, 'Connections, throughput, locks and slow queries'),
+    tabs('database'),
+    rangePicker('database', range),
+    h(
+      'div',
+      { class: 'chart-grid' },
+      series('db_connections_total', 'Connections', (n) => String(Math.round(n))),
+      series('db_commits_per_min', 'Commits per minute', (n) => String(Math.round(n))),
+      series('db_cache_hit_percent', 'Cache hit rate (%)', (n) => `${n}%`),
+      series('db_lock_waits', 'Queries waiting for locks', (n) => String(Math.round(n))),
+      series('db_longest_query_seconds', 'Longest running query (s)', (n) => `${n} s`),
+      series('db_size_bytes', 'Database size', bytes),
+    ),
+    h('h2', null, 'Advice'),
+    perf.items.length
+      ? h(
+          'ul',
+          { class: 'advice' },
+          perf.items.map((/** @type {any} */ i) =>
+            h(
+              'li',
+              { class: i.level },
+              h('strong', null, i.title),
+              i.detail ? h('p', { class: 'muted' }, i.detail) : null,
+              i.sql
+                ? h(
+                    'div',
+                    { class: 'row-between' },
+                    h('code', null, i.sql),
+                    h(
+                      'button',
+                      {
+                        class: 'ghost small',
+                        onclick: () => navigator.clipboard.writeText(i.sql).then(() => toast('Copied')),
+                      },
+                      'Copy',
+                    ),
+                  )
+                : null,
+            ),
+          ),
+        )
+      : h('p', { class: 'muted' }, 'Nothing to improve right now.'),
+    h('h2', null, 'Running now'),
+    d.active.length
+      ? h(
+          'table',
+          { class: 'grid compact' },
+          h(
+            'thead',
+            null,
+            h(
+              'tr',
+              null,
+              ['PID', 'State', 'Waiting on', 'Seconds', 'Query'].map((x) => h('th', null, x)),
+            ),
+          ),
+          h(
+            'tbody',
+            null,
+            d.active.map((/** @type {any} */ a) =>
+              h(
+                'tr',
+                null,
+                h('td', null, a.pid),
+                h('td', null, a.state),
+                h('td', null, a.wait_event_type ? `${a.wait_event_type}: ${a.wait_event}` : ''),
+                h('td', null, a.seconds),
+                h('td', { class: 'truncate' }, h('code', null, a.query)),
+              ),
+            ),
+          ),
+        )
+      : h('p', { class: 'muted' }, 'No other queries running.'),
+    d.blocking.length
+      ? [
+          h('h2', null, 'Blocked queries'),
+          h(
+            'table',
+            { class: 'grid compact' },
+            h(
+              'thead',
+              null,
+              h(
+                'tr',
+                null,
+                ['Blocked', 'Waiting', 'Blocked by'].map((x) => h('th', null, x)),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              d.blocking.map((/** @type {any} */ b) =>
+                h(
+                  'tr',
+                  null,
+                  h('td', null, h('code', null, b.blocked_query)),
+                  h('td', null, `${b.waiting_seconds} s`),
+                  h('td', null, h('code', null, b.blocking_query)),
+                ),
+              ),
+            ),
+          ),
+        ]
+      : null,
+    h('h2', null, 'Top statements'),
+    d.statements.available
+      ? h(
+          'table',
+          { class: 'grid compact' },
+          h(
+            'thead',
+            null,
+            h(
+              'tr',
+              null,
+              ['Query', 'Calls', 'Mean', 'Total', 'Cache hit'].map((x) => h('th', null, x)),
+            ),
+          ),
+          h(
+            'tbody',
+            null,
+            d.statements.rows.map((/** @type {any} */ s) =>
+              h(
+                'tr',
+                null,
+                h('td', { class: 'truncate' }, h('code', null, s.query)),
+                h('td', null, s.calls),
+                h('td', null, `${s.mean_ms} ms`),
+                h('td', null, `${s.total_ms} ms`),
+                h('td', null, s.cache_hit_percent === null ? '—' : `${s.cache_hit_percent}%`),
+              ),
+            ),
+          ),
+        )
+      : h('p', { class: 'muted' }, 'Install the pg_stat_statements extension to see them.'),
+  );
+}
+
+// ---------------------------------------------------------------------------- functions, realtime, webhooks, servers
+
+async function functions() {
+  const range = query().get('range') ?? '24h';
+  const f = await api.get('/admin/v1/observability/functions', { range });
+  return h(
+    'div',
+    null,
+    pageHeader('Observability', null, 'Invocations, errors, durations and cold starts'),
+    tabs('functions'),
+    rangePicker('functions', range),
+    h(
+      'div',
+      { class: 'chart-grid' },
+      barChart(
+        'Invocations',
+        f.series.map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.invocations })),
+        (n) => n.toLocaleString(),
+      ),
+      barChart(
+        'Errors',
+        f.series.map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.errors })),
+        (n) => n.toLocaleString(),
+      ),
+      barChart(
+        'Running instances (max)',
+        f.concurrency.map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.value })),
+        (n) => String(n),
+      ),
+    ),
+    f.functions.length
+      ? h(
+          'table',
+          { class: 'grid' },
+          h(
+            'thead',
+            null,
+            h(
+              'tr',
+              null,
+              ['Function', 'Invocations', 'Errors', 'Cold starts', 'p50', 'p95', 'Slowest', 'Memory limit'].map((x) =>
+                h('th', null, x),
+              ),
+            ),
+          ),
+          h(
+            'tbody',
+            null,
+            f.functions.map((/** @type {any} */ x) =>
+              h(
+                'tr',
+                null,
+                h('td', null, h('a', { href: `#/functions/${encodeURIComponent(x.function)}` }, x.function)),
+                h('td', null, x.invocations),
+                h('td', null, x.errors ? h('span', { class: 'badge bad' }, x.errors) : '0'),
+                h('td', null, x.cold_starts),
+                h('td', null, ms(x.p50_ms)),
+                h('td', null, ms(x.p95_ms)),
+                h('td', null, ms(x.max_ms)),
+                h('td', null, `${x.memory_mb} MB`),
+              ),
+            ),
+          ),
+        )
+      : empty('No functions yet.'),
+  );
+}
+
+async function realtime() {
+  const range = query().get('range') ?? '24h';
+  const r = await api.get('/admin/v1/observability/realtime', { range });
+  const c = (/** @type {string} */ name, /** @type {string} */ title) =>
+    barChart(
+      title,
+      (r.series[name] ?? []).map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.value })),
+      (n) => String(n),
+    );
+  return h(
+    'div',
+    null,
+    pageHeader('Observability', null, 'Connections, channels and message rates'),
+    tabs('realtime'),
+    rangePicker('realtime', range),
+    h(
+      'div',
+      { class: 'chart-grid' },
+      c('realtime_connections', 'Connections'),
+      c('realtime_subscriptions', 'Table subscriptions'),
+      c('realtime_messages_in_per_min', 'Messages received per minute'),
+      c('realtime_messages_out_per_min', 'Messages sent per minute'),
+      c('realtime_joins_per_min', 'Channel joins per minute'),
+      c('realtime_errors_per_min', 'Errors per minute'),
+    ),
+  );
+}
+
+async function webhooks() {
+  const range = query().get('range') ?? '24h';
+  const w = await api.get('/admin/v1/observability/webhooks', { range });
+  return h(
+    'div',
+    null,
+    pageHeader('Observability', null, 'Delivery success, latency and the queue'),
+    tabs('webhooks'),
+    rangePicker('webhooks', range),
+    h(
+      'div',
+      { class: 'stats' },
+      stat('Waiting', String(w.queue.waiting)),
+      stat('Retrying', String(w.queue.retrying), w.queue.retrying ? 'warn' : undefined),
+      stat('Delayed', String(w.queue.delayed)),
+      stat('Given up', String(w.queue.dead), w.queue.dead ? 'bad' : undefined),
+      stat('Oldest pending', w.queue.oldest_pending ? when(w.queue.oldest_pending) : '—'),
+    ),
+    barChart(
+      'Deliveries',
+      w.series.map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.deliveries })),
+      (n) => n.toLocaleString(),
+    ),
+    h('h2', null, 'Destinations'),
+    w.destinations.length
+      ? h(
+          'table',
+          { class: 'grid' },
+          h(
+            'thead',
+            null,
+            h(
+              'tr',
+              null,
+              ['Webhook', 'Host', 'Deliveries', 'Success', 'Retried', 'p50', 'p95', 'Last success', 'Last error'].map(
+                (x) => h('th', null, x),
+              ),
+            ),
+          ),
+          h(
+            'tbody',
+            null,
+            w.destinations.map((/** @type {any} */ d) =>
+              h(
+                'tr',
+                null,
+                h('td', null, d.name),
+                h('td', null, h('code', null, d.host ?? '')),
+                h('td', null, d.deliveries),
+                h(
+                  'td',
+                  null,
+                  d.success_rate === null
+                    ? '—'
+                    : h(
+                        'span',
+                        { class: ['badge', d.success_rate < 0.9 ? 'bad' : d.success_rate < 0.99 ? 'warn' : 'good'] },
+                        pct(d.success_rate),
+                      ),
+                ),
+                h('td', null, d.retried),
+                h('td', null, ms(d.p50_ms)),
+                h('td', null, ms(d.p95_ms)),
+                h('td', null, d.last_success_at ? when(d.last_success_at) : '—'),
+                h('td', { class: 'truncate' }, d.last_error ?? ''),
+              ),
+            ),
+          ),
+        )
+      : empty('No webhooks.'),
+    w.error_codes.length
+      ? [
+          h('h2', null, 'Errors'),
+          h(
+            'p',
+            null,
+            w.error_codes.map((/** @type {any} */ c) =>
+              h('span', { class: 'badge warn' }, `${c.code}: ${c.deliveries}`),
+            ),
+          ),
+        ]
+      : null,
+  );
+}
+
+async function infrastructure() {
+  const range = query().get('range') ?? '24h';
+  const d = await api.get('/admin/v1/observability/infrastructure', { range });
+  /** @type {Map<string, Record<string, number>>} */
+  const latest = new Map();
+  for (const p of d.latest) {
+    const key = p.labels?.dir ? `${p.name}:${p.labels.dir}` : p.name;
+    latest.set(p.node, { ...(latest.get(p.node) ?? {}), [key]: p.value });
+  }
+  const c = (/** @type {string} */ name, /** @type {string} */ title, /** @type {(n: number) => string} */ fmt) => {
+    // Highest value across servers at each point (the busiest server).
+    /** @type {Map<string, number>} */
+    const by = new Map();
+    for (const x of d.series[name] ?? []) by.set(x.t, Math.max(by.get(x.t) ?? -Infinity, x.value));
+    return barChart(
+      title,
+      [...by].map(([t, v]) => ({ label: time(t, range), value: v })),
+      fmt,
+    );
+  };
+  return h(
+    'div',
+    null,
+    pageHeader('Observability', null, 'Each server’s load, memory and disks'),
+    tabs('infrastructure'),
+    h(
+      'table',
+      { class: 'grid' },
+      h(
+        'thead',
+        null,
+        h(
+          'tr',
+          null,
+          [
+            'Server',
+            'Version',
+            'Up since',
+            'Last seen',
+            'CPU',
+            'Memory',
+            'Event loop p99',
+            'Disk free (files)',
+            'Pool waiting',
+          ].map((x) => h('th', null, x)),
+        ),
+      ),
+      h(
+        'tbody',
+        null,
+        d.nodes.map((/** @type {any} */ n) => {
+          const m = latest.get(n.id) ?? {};
+          return h(
+            'tr',
+            null,
+            h(
+              'td',
+              null,
+              h('span', { class: ['badge', n.alive ? 'good' : 'bad'] }, n.alive ? 'up' : 'down'),
+              ' ',
+              n.hostname,
+            ),
+            h('td', null, n.version),
+            h('td', null, when(n.started_at)),
+            h('td', null, when(n.last_seen)),
+            h('td', null, m.process_cpu_percent === undefined ? '—' : `${Math.round(m.process_cpu_percent)}%`),
+            h('td', null, m.process_memory_rss_bytes === undefined ? '—' : bytes(m.process_memory_rss_bytes)),
+            h(
+              'td',
+              null,
+              m.event_loop_delay_p99_ms === undefined ? '—' : `${Math.round(m.event_loop_delay_p99_ms)} ms`,
+            ),
+            h(
+              'td',
+              null,
+              m['disk_free_percent:storage'] === undefined ? '—' : `${Math.round(m['disk_free_percent:storage'])}%`,
+            ),
+            h('td', null, m.db_pool_waiting === undefined ? '—' : String(m.db_pool_waiting)),
+          );
+        }),
+      ),
+    ),
+    rangePicker('infrastructure', range),
+    h(
+      'div',
+      { class: 'chart-grid' },
+      c('process_cpu_percent', 'CPU (busiest server, %)', (n) => `${Math.round(n)}%`),
+      c('process_memory_rss_bytes', 'Memory (largest server)', bytes),
+      c('event_loop_delay_p99_ms', 'Event loop delay p99 (ms)', (n) => `${n} ms`),
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------- alerts
+
+async function alerts() {
+  const [rules, channels, incidents, kinds] = await Promise.all([
+    api.get('/admin/v1/alerts/rules'),
+    api.get('/admin/v1/alerts/channels'),
+    api.get('/admin/v1/alerts/incidents'),
+    api.get('/admin/v1/alerts/kinds'),
+  ]);
+  const channelNames = new Map(channels.map((/** @type {any} */ c) => [c.id, c.name]));
+  const ruleForm = async (/** @type {any} */ r) => {
+    const kindOptions = Object.keys(kinds.rules);
+    const v = await formDialog(
+      r ? `Rule ${r.name}` : 'New alert rule',
+      [
+        { name: 'name', label: 'Name', required: true, value: r?.name ?? '', placeholder: 'API errors' },
+        { name: 'kind', label: 'Measure', type: 'select', options: kindOptions, value: r?.kind ?? 'error_rate' },
+        {
+          name: 'threshold',
+          label: 'Alert when it crosses (above, or below for free disk space)',
+          type: 'number',
+          required: true,
+          value: r?.threshold ?? 5,
+          step: 'any',
+        },
+        { name: 'window_min', label: 'Over the last … minutes', type: 'number', value: r?.window_min ?? 5 },
+        {
+          name: 'service',
+          label: 'Only this service (error rate, latency, log count)',
+          value: r?.params?.service ?? '',
+        },
+        {
+          name: 'severity',
+          label: 'Severity',
+          type: 'select',
+          options: ['warning', 'critical', 'info'],
+          value: r?.severity ?? 'warning',
+        },
+        {
+          name: 'channels',
+          label: `Send to (comma-separated channel names: ${channels.map((/** @type {any} */ c) => c.name).join(', ') || 'create one first'})`,
+          value: (r?.channels ?? [])
+            .map((/** @type {string} */ id) => channelNames.get(id))
+            .filter(Boolean)
+            .join(', '),
+        },
+        {
+          name: 'public',
+          label: 'Show on the public status page while it fires',
+          type: 'checkbox',
+          value: r?.public ?? false,
+        },
+        { name: 'enabled', label: 'Enabled', type: 'checkbox', value: r?.enabled ?? true },
+      ],
+      r ? 'Save' : 'Create',
+    );
+    if (!v) return;
+    const ids = v.channels
+      .split(',')
+      .map((/** @type {string} */ x) => x.trim())
+      .filter(Boolean)
+      .map((/** @type {string} */ name) => channels.find((/** @type {any} */ c) => c.name === name)?.id)
+      .filter(Boolean);
+    const body = {
+      name: v.name,
+      kind: v.kind,
+      threshold: Number(v.threshold),
+      window_min: Number(v.window_min) || 5,
+      severity: v.severity,
+      channels: ids,
+      public: v.public,
+      enabled: v.enabled,
+      params: v.service ? { service: v.service } : {},
+    };
+    try {
+      if (r) await api.put(`/admin/v1/alerts/rules/${r.id}`, body);
+      else await api.post('/admin/v1/alerts/rules', body);
+      toast('Rule saved');
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const channelForm = async () => {
+    const v = await formDialog(
+      'New alert channel',
+      [
+        { name: 'name', label: 'Name', required: true, placeholder: 'on-call' },
+        { name: 'kind', label: 'Kind', type: 'select', options: kinds.channels, value: 'email' },
+        { name: 'target', label: 'E-mail addresses, webhook URL, or PagerDuty integration key', required: true },
+      ],
+      'Create',
+    );
+    if (!v) return;
+    try {
+      const c = await api.post('/admin/v1/alerts/channels', v);
+      if (c.signing_secret)
+        await dialog('Webhook signing secret', () =>
+          h(
+            'div',
+            { class: 'form' },
+            h('p', null, 'Messages are signed with this secret (X-Stopalava-Signature). It is shown once.'),
+            h('pre', { class: 'secret' }, c.signing_secret),
+          ),
+        );
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const open = incidents.filter((/** @type {any} */ i) => !i.resolved_at);
+  return h(
+    'div',
+    null,
+    pageHeader(
+      'Observability',
+      [
+        h(
+          'button',
+          {
+            class: 'secondary',
+            onclick: async () => {
+              try {
+                const r = await api.post('/admin/v1/alerts/evaluate');
+                toast(`${r.opened.length} opened, ${r.resolved.length} resolved`);
+                refresh();
+              } catch (e) {
+                reportError(e);
+              }
+            },
+          },
+          icon('refresh'),
+          'Check now',
+        ),
+        h('button', { class: 'secondary', onclick: channelForm }, 'New channel'),
+        h('button', { onclick: () => ruleForm(null) }, icon('plus'), 'New rule'),
+      ],
+      'Rules are checked every minute; incidents are sent to their channels',
+    ),
+    tabs('alerts'),
+    h('h2', null, `Firing (${open.length})`),
+    open.length
+      ? h(
+          'ul',
+          null,
+          open.map((/** @type {any} */ i) =>
+            h(
+              'li',
+              null,
+              h('span', { class: ['badge', i.severity === 'critical' ? 'bad' : 'warn'] }, i.severity),
+              ' ',
+              i.message,
+              h('small', { class: 'muted' }, ` since ${when(i.started_at)}`),
+            ),
+          ),
+        )
+      : h('p', { class: 'muted' }, 'Nothing is firing.'),
+    h('h2', null, 'Rules'),
+    rules.length
+      ? h(
+          'table',
+          { class: 'grid' },
+          h(
+            'thead',
+            null,
+            h(
+              'tr',
+              null,
+              ['Rule', 'Measure', 'Threshold', 'Now', 'Channels', ''].map((x) => h('th', null, x)),
+            ),
+          ),
+          h(
+            'tbody',
+            null,
+            rules.map((/** @type {any} */ r) =>
+              h(
+                'tr',
+                null,
+                h(
+                  'td',
+                  null,
+                  r.incident
+                    ? h('span', { class: 'badge bad' }, 'firing')
+                    : r.enabled
+                      ? h('span', { class: 'badge good' }, 'ok')
+                      : h('span', { class: 'badge' }, 'off'),
+                  ' ',
+                  r.name,
+                ),
+                h(
+                  'td',
+                  null,
+                  kinds.rules[r.kind]?.label ?? r.kind,
+                  h('small', { class: 'muted' }, ` over ${r.window_min} min`),
+                ),
+                h('td', null, `${kinds.rules[r.kind]?.direction === 'below' ? '<' : '>'} ${r.threshold}`),
+                h('td', null, r.last_value === null ? '—' : String(Math.round(r.last_value * 100) / 100)),
+                h(
+                  'td',
+                  null,
+                  r.channels
+                    .map((/** @type {string} */ id) => channelNames.get(id))
+                    .filter(Boolean)
+                    .join(', ') || '—',
+                ),
+                h(
+                  'td',
+                  { class: 'row-actions' },
+                  h('button', { class: 'ghost', onclick: () => ruleForm(r) }, icon('edit'), 'Edit'),
+                  h(
+                    'button',
+                    {
+                      class: 'ghost icon-only',
+                      title: 'Delete',
+                      'aria-label': `Delete rule ${r.name}`,
+                      onclick: async () => {
+                        if (!(await confirmDialog(`Delete rule "${r.name}"?`))) return;
+                        try {
+                          await api.del(`/admin/v1/alerts/rules/${r.id}`);
+                          refresh();
+                        } catch (e) {
+                          reportError(e);
+                        }
+                      },
+                    },
+                    icon('trash'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )
+      : empty('No rules. Start with server errors above 5%, free disk space below 10%, or failed sign-ins.'),
+    h('h2', null, 'Channels'),
+    channels.length
+      ? h(
+          'table',
+          { class: 'grid' },
+          h(
+            'thead',
+            null,
+            h(
+              'tr',
+              null,
+              ['Channel', 'Kind', 'Last sent', 'Last error', ''].map((x) => h('th', null, x)),
+            ),
+          ),
+          h(
+            'tbody',
+            null,
+            channels.map((/** @type {any} */ c) =>
+              h(
+                'tr',
+                null,
+                h('td', null, c.name),
+                h('td', null, c.kind),
+                h('td', null, c.last_sent_at ? when(c.last_sent_at) : 'never'),
+                h('td', { class: 'truncate' }, c.last_error ?? ''),
+                h(
+                  'td',
+                  { class: 'row-actions' },
+                  h(
+                    'button',
+                    {
+                      class: 'ghost',
+                      onclick: async () => {
+                        try {
+                          await api.post(`/admin/v1/alerts/channels/${c.id}/test`);
+                          toast('Test sent');
+                          refresh();
+                        } catch (e) {
+                          reportError(e);
+                        }
+                      },
+                    },
+                    'Send a test',
+                  ),
+                  h(
+                    'button',
+                    {
+                      class: 'ghost icon-only',
+                      title: 'Delete',
+                      'aria-label': `Delete channel ${c.name}`,
+                      onclick: async () => {
+                        if (!(await confirmDialog(`Delete channel "${c.name}"?`))) return;
+                        try {
+                          await api.del(`/admin/v1/alerts/channels/${c.id}`);
+                          refresh();
+                        } catch (e) {
+                          reportError(e);
+                        }
+                      },
+                    },
+                    icon('trash'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )
+      : empty('No channels. Alerts can go to e-mail, a signed webhook, Slack, Discord, Microsoft Teams or PagerDuty.'),
+    h('h2', null, 'History'),
+    incidents.length
+      ? h(
+          'table',
+          { class: 'grid compact' },
+          h(
+            'thead',
+            null,
+            h(
+              'tr',
+              null,
+              ['Started', 'Resolved', 'Severity', 'What'].map((x) => h('th', null, x)),
+            ),
+          ),
+          h(
+            'tbody',
+            null,
+            incidents
+              .slice(0, 50)
+              .map((/** @type {any} */ i) =>
+                h(
+                  'tr',
+                  null,
+                  h('td', null, when(i.started_at)),
+                  h('td', null, i.resolved_at ? when(i.resolved_at) : 'ongoing'),
+                  h('td', null, i.severity),
+                  h('td', null, i.message),
+                ),
+              ),
+          ),
+        )
+      : h('p', { class: 'muted' }, 'No incidents yet.'),
+  );
+}
+
+// ---------------------------------------------------------------------------- drains
+
+async function drains() {
+  const list = await api.get('/admin/v1/log-drains');
+  const create = async () => {
+    const v = await formDialog(
+      'New log drain',
+      [
+        { name: 'name', label: 'Name', required: true, placeholder: 'grafana' },
+        {
+          name: 'kind',
+          label: 'Destination',
+          type: 'select',
+          options: ['http', 'datadog', 'loki', 'otlp', 's3'],
+          value: 'http',
+        },
+        {
+          name: 'url',
+          label: 'URL (HTTP endpoint, Loki or OTLP base URL; S3 endpoint)',
+          placeholder: 'https://logs.example.com/ingest',
+        },
+        { name: 'site', label: 'Datadog site', placeholder: 'datadoghq.com' },
+        { name: 'bucket', label: 'S3 bucket' },
+        { name: 'access_key_id', label: 'S3 access key id / Loki username' },
+        { name: 'secret', label: 'Secret (token, API key, or S3 secret key)', type: 'password' },
+        { name: 'services', label: 'Only these services, comma-separated (empty = all)', placeholder: 'api, auth' },
+        {
+          name: 'min_level',
+          label: 'Minimum level',
+          type: 'select',
+          options: ['info', 'warn', 'error', 'debug'],
+          value: 'info',
+        },
+      ],
+      'Create',
+    );
+    if (!v) return;
+    /** @type {Record<string, string>} */
+    const config = {};
+    if (v.kind === 's3') Object.assign(config, { endpoint: v.url, bucket: v.bucket, access_key_id: v.access_key_id });
+    else if (v.kind === 'datadog') Object.assign(config, v.site ? { site: v.site } : {}, v.url ? { url: v.url } : {});
+    else
+      Object.assign(config, { url: v.url }, v.kind === 'loki' && v.access_key_id ? { username: v.access_key_id } : {});
+    try {
+      await api.post('/admin/v1/log-drains', {
+        name: v.name,
+        kind: v.kind,
+        config,
+        secret: v.secret || undefined,
+        min_level: v.min_level,
+        services: v.services.trim() ? v.services.split(',').map((/** @type {string} */ s) => s.trim()) : null,
+      });
+      toast('Drain created; it ships entries from now on');
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  return h(
+    'div',
+    null,
+    pageHeader(
+      'Observability',
+      h('button', { onclick: create }, icon('plus'), 'New drain'),
+      'Ship the log to Datadog, Grafana Loki, an OpenTelemetry collector, S3 or any HTTP endpoint',
+    ),
+    tabs('drains'),
+    list.length
+      ? h(
+          'table',
+          { class: 'grid' },
+          h(
+            'thead',
+            null,
+            h(
+              'tr',
+              null,
+              ['Drain', 'Destination', 'Sends', 'Shipped', 'Behind', 'Last shipped', 'Last error', ''].map((x) =>
+                h('th', null, x),
+              ),
+            ),
+          ),
+          h(
+            'tbody',
+            null,
+            list.map((/** @type {any} */ d) =>
+              h(
+                'tr',
+                null,
+                h('td', null, d.enabled ? '' : h('span', { class: 'badge' }, 'off '), d.name),
+                h(
+                  'td',
+                  null,
+                  d.kind,
+                  h('small', { class: 'muted' }, ` ${d.config.url ?? d.config.endpoint ?? d.config.site ?? ''}`),
+                ),
+                h('td', null, `${d.services ? d.services.join(', ') : 'all services'}, ${d.min_level}+`),
+                h('td', null, Number(d.shipped).toLocaleString()),
+                h('td', null, d.behind ? h('span', { class: 'badge warn' }, String(d.behind)) : '0'),
+                h('td', null, d.last_shipped_at ? when(d.last_shipped_at) : 'never'),
+                h('td', { class: 'truncate' }, d.last_error ?? ''),
+                h(
+                  'td',
+                  { class: 'row-actions' },
+                  h(
+                    'button',
+                    {
+                      class: 'ghost',
+                      onclick: async () => {
+                        try {
+                          await api.post(`/admin/v1/log-drains/${d.id}/test`);
+                          toast('Test entry sent');
+                        } catch (e) {
+                          reportError(e);
+                        }
+                      },
+                    },
+                    'Send a test',
+                  ),
+                  h(
+                    'button',
+                    {
+                      class: 'ghost',
+                      onclick: async () => {
+                        try {
+                          await api.put(`/admin/v1/log-drains/${d.id}`, { enabled: !d.enabled });
+                          refresh();
+                        } catch (e) {
+                          reportError(e);
+                        }
+                      },
+                    },
+                    d.enabled ? 'Pause' : 'Resume',
+                  ),
+                  h(
+                    'button',
+                    {
+                      class: 'ghost icon-only',
+                      title: 'Delete',
+                      'aria-label': `Delete drain ${d.name}`,
+                      onclick: async () => {
+                        if (!(await confirmDialog(`Delete drain "${d.name}"?`))) return;
+                        try {
+                          await api.del(`/admin/v1/log-drains/${d.id}`);
+                          refresh();
+                        } catch (e) {
+                          reportError(e);
+                        }
+                      },
+                    },
+                    icon('trash'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )
+      : empty(
+          'No drains. Entries are kept here for LOG_RETENTION_DAYS (7 by default); a drain keeps them as long as you like elsewhere.',
+        ),
+  );
+}
+
+// ---------------------------------------------------------------------------- usage
+
+async function usage() {
+  const month = query().get('month') ?? new Date().toISOString().slice(0, 7);
+  const u = await api.get('/admin/v1/usage', { month });
+  const bundle = async () => {
+    try {
+      const blob = await api.request('GET', '/admin/v1/support-bundle', { as: 'blob' });
+      const url = URL.createObjectURL(blob);
+      const a = h('a', { href: url, download: `stopalava-support-${new Date().toISOString().slice(0, 10)}.tar.gz` });
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const d = new Date();
+    d.setUTCDate(1);
+    d.setUTCMonth(d.getUTCMonth() - i);
+    return d.toISOString().slice(0, 7);
+  });
+  return h(
+    'div',
+    null,
+    pageHeader(
+      'Observability',
+      api.can('security:read')
+        ? h('button', { class: 'secondary', onclick: bundle }, icon('download'), 'Support bundle')
+        : null,
+      'What the project used this month',
+    ),
+    tabs('usage'),
+    h(
+      'div',
+      { class: 'toolbar filters' },
+      h(
+        'select',
+        {
+          'aria-label': 'Month',
+          onchange: (/** @type {any} */ e) => (location.hash = tabLink('usage', { month: e.target.value })),
+        },
+        months.map((m) => h('option', { value: m, selected: m === month }, m)),
+      ),
+    ),
+    h(
+      'div',
+      { class: 'stats' },
+      stat('Requests', u.requests.toLocaleString()),
+      stat('Data out', bytes(u.egress_bytes)),
+      stat('Data in', bytes(u.ingress_bytes)),
+      stat('Monthly active users', u.monthly_active_users.toLocaleString()),
+      stat('New users', u.new_users.toLocaleString()),
+      stat('Database', bytes(u.database_bytes)),
+      stat('Stored files', `${bytes(u.storage_bytes)} (${Number(u.storage_objects).toLocaleString()})`),
+      stat('Function invocations', u.function_invocations.toLocaleString()),
+      stat('Function time', `${u.function_seconds.toLocaleString()} s`),
+      stat('Webhook deliveries', u.webhook_deliveries.toLocaleString()),
+      stat('Peak realtime connections', String(u.realtime_peak_connections)),
+    ),
+    h(
+      'p',
+      { class: 'muted' },
+      'To be told when usage passes a limit, create an alert rule on database size, stored files, monthly active users or data out.',
+    ),
+  );
+}

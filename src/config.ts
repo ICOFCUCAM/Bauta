@@ -102,6 +102,20 @@ export interface Config {
     maxInputBytes: number;
   };
   backups: BackupConfig;
+  /** Logs, metrics, traces and alerts (design 07). */
+  observability: {
+    logRequests: boolean;
+    logIps: boolean;
+    logRetentionDays: number;
+    metricsRetentionDays: number;
+    traceSampleRate: number;
+    traceSlowMs: number;
+    /** Serve the public status page at /status. */
+    statusPage: boolean;
+    pagerDutyUrl: string;
+    /** Log drains only send entries at least this old (commit ordering). */
+    drainSettleSeconds: number;
+  };
   functions: {
     /** Where function code and the Deno module cache live. */
     dir: string;
@@ -702,6 +716,21 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       maxInputBytes: int('IMAGE_MAX_INPUT_BYTES', 25 * 1024 * 1024, 1024, 200 * 1024 * 1024),
     },
     backups,
+    observability: {
+      logRequests: bool('LOG_REQUESTS', true),
+      logIps: bool('LOG_IPS', true),
+      logRetentionDays: int('LOG_RETENTION_DAYS', 7, 1, 3650),
+      metricsRetentionDays: int('METRICS_RETENTION_DAYS', 90, 1, 3650),
+      traceSampleRate: (() => {
+        const v = Number(str('TRACE_SAMPLE_RATE', '0.01'));
+        if (!(v >= 0 && v <= 1)) problems.push('TRACE_SAMPLE_RATE must be between 0 and 1');
+        return v >= 0 && v <= 1 ? v : 0.01;
+      })(),
+      traceSlowMs: int('TRACE_SLOW_MS', 1000, 1),
+      statusPage: bool('STATUS_PAGE', false),
+      pagerDutyUrl: str('PAGERDUTY_EVENTS_URL', 'https://events.pagerduty.com/v2/enqueue'),
+      drainSettleSeconds: int('LOG_DRAIN_SETTLE_SECONDS', 5, 0, 600),
+    },
     functions: {
       dir: str('FUNCTIONS_DIR', './functions-data'),
       maxConcurrency: int('FUNCTIONS_MAX_CONCURRENCY', 8, 1, 256),

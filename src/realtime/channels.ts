@@ -1,3 +1,4 @@
+import { realtimeStats } from './stats.js';
 import { randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import type { Ctx } from '../context.js';
@@ -334,5 +335,6 @@ export class Channels {
 }
 
 function send(ws: WebSocket, msg: unknown) {
+  realtimeStats.messagesOut++;
   if (ws.readyState === 1) ws.send(JSON.stringify(msg));
 }

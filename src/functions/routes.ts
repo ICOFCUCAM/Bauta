@@ -306,14 +306,59 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
 
   function writeLog(
     fn: FunctionRow,
-    entry: { method: string; path: string; status: number; trigger: string; requestId: string },
+    entry: {
+      method: string;
+      path: string;
+      status: number;
+      trigger: string;
+      requestId: string;
+      trace?: { traceId: string; spanId: string; parentId: string | null; start: number };
+    },
     o: InvokeOutcome,
   ) {
+    const failed = !!o.error || entry.status >= 500;
+    ctx.telemetry?.log({
+      service: 'functions',
+      level: failed ? 'error' : 'info',
+      event: 'function.invoke',
+      request_id: entry.requestId,
+      trace_id: entry.trace?.traceId ?? null,
+      method: entry.method,
+      path: entry.path.slice(0, 500),
+      status: entry.status,
+      duration_ms: o.durationMs,
+      message: o.error ? `${fn.name}: ${o.error}` : fn.name,
+      data: {
+        function: fn.name,
+        version: fn.version,
+        trigger: entry.trigger,
+        cold_start: !o.warm,
+        logs: o.logs.length,
+        egress: o.egress.length,
+      },
+    });
+    if (entry.trace)
+      ctx.telemetry?.addDetachedSpan(entry.trace.traceId, {
+        span_id: entry.trace.spanId,
+        parent_id: entry.trace.parentId,
+        name: `function ${fn.name}`,
+        service: 'functions',
+        start: entry.trace.start,
+        duration_ms: o.durationMs,
+        status: failed ? 'error' : 'ok',
+        attrs: {
+          version: fn.version,
+          status: entry.status,
+          cold_start: !o.warm,
+          ...(o.error ? { error: o.error } : {}),
+          egress: o.egress.slice(0, 20),
+        },
+      });
     void db
       .query(
         `INSERT INTO stopalava.function_logs
-           (function, version, method, path, status, duration_ms, logs, egress, error, request_id, trigger)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+           (function, version, method, path, status, duration_ms, logs, egress, error, request_id, trigger, cold_start, trace_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
         [
           fn.name,
           fn.version,
@@ -326,6 +371,8 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
           o.error ?? null,
           entry.requestId,
           entry.trigger,
+          !o.warm,
+          entry.trace?.traceId ?? null,
         ],
       )
       .catch((e) => ctx.log.warn({ err: e }, 'failed to write function log'));
@@ -369,6 +416,15 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
         ? []
         : (Array.isArray(v) ? v : [v ?? '']).map((x) => [k, String(x)] as [string, string]),
     );
+    // The function continues this request's trace (W3C traceparent) from its own span.
+    const trace = ctx.telemetry?.current();
+    const spanId = ctx.telemetry?.newSpanId();
+    const traceparent = spanId ? ctx.telemetry?.childTraceparent(spanId) : undefined;
+    if (traceparent) {
+      for (let i = headers.length - 1; i >= 0; i--) if (headers[i][0] === 'traceparent') headers.splice(i, 1);
+      headers.push(['traceparent', traceparent]);
+    }
+    const started = performance.now();
     const body = Buffer.isBuffer(req.body) ? req.body : undefined;
     const result = await runtime.invoke(
       fn,
@@ -378,7 +434,15 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     void result.done.then((o) =>
       writeLog(
         fn,
-        { method: req.method, path: url.pathname, status: result.status, trigger: 'http', requestId: req.id },
+        {
+          method: req.method,
+          path: url.pathname,
+          status: result.status,
+          trigger: 'http',
+          requestId: req.id,
+          trace:
+            trace && spanId ? { traceId: trace.traceId, spanId, parentId: trace.spanId, start: started } : undefined,
+        },
         o,
       ),
     );

@@ -158,6 +158,11 @@ export class FunctionRuntime {
     this.denoDir = path.resolve(opts.dir, 'deno');
   }
 
+  /** Function processes running now (warm instances and requests in progress). */
+  get instanceCount() {
+    return this.instances.size;
+  }
+
   get available() {
     return this.deno !== null;
   }

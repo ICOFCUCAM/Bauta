@@ -74,6 +74,7 @@ const ICONS = {
   chevron: 'M9 6l6 6-6 6',
   bolt: 'M13 2 4 14h7l-1 8 9-12h-7z',
   archive: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4',
+  chart: 'M4 20V10M10 20V4M16 20v-7M21 20H3',
 };
 
 /** @param {keyof typeof ICONS} name */

@@ -3,7 +3,10 @@ import { api } from '../api.js';
 import { bytes, h, pageHeader, stat, when } from '../dom.js';
 
 export async function overviewPage() {
-  const o = await api.get('/admin/v1/overview');
+  const [o, health] = await Promise.all([
+    api.get('/admin/v1/overview'),
+    api.can('metrics:read') ? api.get('/admin/v1/health').catch(() => null) : null,
+  ]);
   const f = o.security.findings;
   const postureTone = f.critical || f.high ? 'bad' : f.medium ? 'warn' : 'good';
   const postureText = f.critical
@@ -18,6 +21,59 @@ export async function overviewPage() {
     'div',
     null,
     pageHeader('Overview', null, `Stopalava ${o.version} · ${o.env} · PostgreSQL ${o.database.version}`),
+    health
+      ? h(
+          'section',
+          { class: 'card health-card' },
+          h(
+            'div',
+            { class: 'row-between' },
+            h(
+              'h2',
+              null,
+              'Project health ',
+              h(
+                'span',
+                { class: ['badge', health.score >= 90 ? 'good' : health.score >= 70 ? 'warn' : 'bad'] },
+                `${health.score} / 100`,
+              ),
+            ),
+            h('a', { href: '#/observability' }, 'Observability →'),
+          ),
+          health.incidents.length
+            ? h(
+                'ul',
+                null,
+                health.incidents.map((/** @type {any} */ i) =>
+                  h(
+                    'li',
+                    null,
+                    h('span', { class: ['badge', i.severity === 'critical' ? 'bad' : 'warn'] }, i.severity),
+                    ' ',
+                    i.message,
+                  ),
+                ),
+              )
+            : null,
+          h(
+            'ul',
+            { class: 'checks' },
+            health.checks
+              .filter((/** @type {any} */ c) => c.status !== 'ok')
+              .map((/** @type {any} */ c) =>
+                h(
+                  'li',
+                  { class: c.status },
+                  h('span', { 'aria-hidden': 'true' }, c.status === 'fail' ? '✗ ' : '! '),
+                  c.link ? h('a', { href: c.link }, c.title) : c.title,
+                ),
+              ),
+          ),
+          health.checks.every((/** @type {any} */ c) => c.status === 'ok')
+            ? h('p', { class: 'muted' }, 'Everything checks out.')
+            : null,
+        )
+      : null,
     h(
       'section',
       { class: 'stats' },
