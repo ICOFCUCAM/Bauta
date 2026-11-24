@@ -290,6 +290,14 @@ test('per-bucket CORS narrows which sites may use a bucket from a browser', asyn
   assert.equal(r.headers['access-control-allow-origin'], undefined);
   r = await req('OPTIONS', url, { origin: 'https://evil.example', 'access-control-request-method': 'GET' });
   assert.equal(r.headers['access-control-allow-origin'], undefined);
+  // Percent-encoding the path reaches the same bucket, so the same rule applies.
+  for (const encoded of [
+    '/%73torage/v1/object/public/app-files/x.txt',
+    '/storage/v1/object/public/%61pp-files/x.txt',
+  ]) {
+    r = await req('GET', encoded, { origin: 'https://evil.example' });
+    assert.equal(r.headers['access-control-allow-origin'], undefined, encoded);
+  }
   // Other buckets follow CORS_ORIGINS.
   r = await req('GET', '/storage/v1/object/public/media/clip.bin', { origin: 'https://evil.example' });
   assert.equal(r.headers['access-control-allow-origin'], '*');

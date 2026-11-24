@@ -510,7 +510,9 @@ export class Sentinel {
         reply.header('Retry-After', String(resetSec));
         return deny(reply, 429, 'Too many requests', 'rate_limited');
       }
-      if (req.url.startsWith('/auth/')) {
+      // The route, not the raw URL: the router decodes the path, so /%61uth/v1/token reaches the
+      // same handler as /auth/v1/token and must get the same, stricter limit.
+      if ((req.routeOptions.url ?? '').startsWith('/auth/')) {
         const a = this.hit(`auth:${ip}`, MINUTE);
         const authLimit = Math.max(10, Math.floor(limit / 10));
         if (a.count > authLimit) {
@@ -530,7 +532,7 @@ export class Sentinel {
       if (this.isAllowlisted(req.ip) || req.body === undefined || req.body === null) return;
       // Admin APIs legitimately carry SQL, attack samples and rule patterns in bodies. Skip body
       // inspection there, but only for requests that prove they hold the service-role key.
-      if (/^\/(sentinel|admin)\/v1\//.test(req.url) && (await this.isTrustedAdmin?.(req))) return;
+      if (/^\/(sentinel|admin)\/v1\//.test(req.routeOptions.url ?? '') && (await this.isTrustedAdmin?.(req))) return;
       return this.waf(req, reply, true);
     });
 

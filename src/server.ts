@@ -71,7 +71,7 @@ import { branchRoutes } from './branches/routes.js';
 import { vaultQueueRoutes } from './admin/vault-queues.js';
 import { diagnose } from './ops/diagnostics.js';
 import { storageAdminRoutes } from './storage/admin.js';
-import { BucketCors } from './storage/cors.js';
+import { BucketCors, decodedPath } from './storage/cors.js';
 import { MediaTools } from './images/video.js';
 import { Presets } from './images/routes.js';
 import path from 'node:path';
@@ -449,7 +449,8 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   app.addHook('onRequest', async (req, reply) => {
     const origin = req.headers.origin;
     // Buckets can narrow which sites may use their files from a browser (cors_origins).
-    if (origin && req.url.startsWith('/storage/v1/')) {
+    // The decoded path (preflights have no route, and the router decodes /%73torage/... too).
+    if (origin && decodedPath(req.url).startsWith('/storage/v1/')) {
       const allowed = await bucketCors.allows(req.url, origin);
       if (allowed === false) reply.removeHeader('Access-Control-Allow-Origin');
       else if (allowed === true) reply.header('Access-Control-Allow-Origin', origin).header('Vary', 'Origin');

@@ -555,6 +555,21 @@ test('sentinel: rate limiting', async () => {
   assert.ok(pre.headers['x-request-id']);
 });
 
+test('sentinel: the stricter /auth limit applies however the path is encoded', async () => {
+  const ip = newIp();
+  const limit = Math.max(10, Math.floor(s.ctx.cfg.sentinel.rateLimitPerMin / 10));
+  const statuses: number[] = [];
+  for (let i = 0; i <= limit; i++) {
+    const r = await s.app.inject({
+      url: i % 2 ? '/%61uth/v1/settings' : '/auth/v1/settings',
+      remoteAddress: ip,
+      headers: { apikey: anon },
+    });
+    statuses.push(r.statusCode);
+  }
+  assert.equal(statuses.at(-1), 429, statuses.join(','));
+});
+
 test('sentinel: custom rules, unsafe rules rejected, dry-run test endpoint', async () => {
   const ip = newIp();
   const h = { apikey: service };
