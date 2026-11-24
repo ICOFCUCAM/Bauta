@@ -4130,3 +4130,44 @@ h2 {
     radial-gradient(640px 420px at 8% 18%, rgb(195 220 106 / 0.12), transparent 70%),
     linear-gradient(180deg, #fbf9f4 0%, var(--cream) 60%);
 }
+
+/* PostgreSQL's mark as an object: three stacked glass discs with light on them. */
+.hx-pg .hx-db {
+  stroke: none;
+  overflow: visible;
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.3)) drop-shadow(0 0 8px rgb(160 255 200 / 0.25));
+}
+.hx-db-body {
+  fill: url(#hx-db-side);
+  stroke: rgb(255 255 255 / 0.6);
+  stroke-width: 0.6;
+}
+.hx-db-top {
+  fill: url(#hx-db-top);
+}
+.hx-db-rim {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1;
+}
+.hx-sentinel .hx-shield {
+  stroke: none;
+  overflow: visible;
+  filter: drop-shadow(0 1.5px 1.5px rgb(0 0 0 / 0.3));
+}
+.hx-shield-face {
+  fill: url(#hx-shield-face);
+}
+.hx-shield-ridge {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.9);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+}
+.hx-shield-check {
+  fill: none;
+  stroke: #0d6038;
+  stroke-width: 3.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
