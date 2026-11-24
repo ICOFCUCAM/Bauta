@@ -5803,3 +5803,111 @@ h2 {
     filter: blur(1.2px);
   }
 }
+
+/* ======================================================================
+   Closing the gaps with the benchmark: luminous glossy tops, neon rims,
+   light pouring out under PostgreSQL, glints, neon cables, bare service
+   icons, a brighter Sentinel rim and a fuller green field.
+   ====================================================================== */
+@container (min-width: 521px) {
+  .ft-edge {
+    stroke: #e3fff0;
+    stroke-width: 3;
+    filter: drop-shadow(0 0 3px rgb(140 255 195 / 1)) drop-shadow(0 0 9px rgb(80 240 160 / 0.8));
+    transform: translateY(-2px);
+  }
+  .ft-shine {
+    stroke: rgb(255 255 255 / 0.55);
+  }
+  .ft-burst {
+    fill: url(#ft-burst);
+    filter: blur(3px);
+  }
+  .ft-burst-core {
+    fill: #ffffff;
+    filter: blur(2px) drop-shadow(0 0 8px rgb(140 255 195 / 1));
+  }
+  .ft-contact {
+    fill: rgb(3 35 18 / 0.4);
+  }
+  .ft-glint {
+    fill: #ffffff;
+    filter: drop-shadow(0 0 4px rgb(160 255 205 / 1)) drop-shadow(0 0 10px rgb(80 240 160 / 0.9));
+  }
+  .ft-tile {
+    fill: url(#ft-tile);
+    stroke: rgb(200 255 225 / 0.9);
+    filter: drop-shadow(0 0 6px rgb(90 230 160 / 0.45));
+  }
+  .ft-ico {
+    stroke: #ffffff;
+  }
+  /* PostgreSQL's light spills onto the plinth. */
+  .hx-pg {
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 0 0 1px rgb(255 255 255 / 0.85),
+      inset 0 0 0 2px rgb(120 132 126 / 0.18),
+      inset 0 calc(-14 * var(--u)) calc(18 * var(--u)) calc(-10 * var(--u)) rgb(40 55 48 / 0.18),
+      0 0 0 1px rgb(110 122 116 / 0.55),
+      0 calc(2 * var(--u)) calc(3 * var(--u)) 0 rgb(3 30 16 / 0.45),
+      0 0 calc(30 * var(--u)) rgb(90 240 160 / 0.5);
+  }
+
+  /* Neon cables. */
+  .hx-wire {
+    stroke: #3ff08f;
+    stroke-width: 3;
+  }
+  .hx-wires > .hx-wire {
+    filter: drop-shadow(0 0 3px rgb(90 255 160 / 0.95)) drop-shadow(0 0 8px rgb(60 230 140 / 0.6));
+  }
+  .hx-cables path {
+    stroke: rgb(80 240 150 / 0.22);
+  }
+  .hx-joints circle {
+    fill: #c9ffe0;
+    stroke: #3ff08f;
+    filter: drop-shadow(0 0 4px rgb(90 255 160 / 0.9));
+  }
+
+  /* Service and application cards: larger bare icons, no tiles. */
+  .hx-svc .hx-ico,
+  .hx-apps .hx-ico {
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    width: calc(34 * var(--u));
+    height: calc(34 * var(--u));
+    stroke: #0d6038;
+    stroke-width: 1.8;
+  }
+  .hx-apps .hx-ico {
+    width: calc(40 * var(--u));
+    height: calc(40 * var(--u));
+  }
+
+  /* Sentinel: a brighter mint rim. */
+  .hx-sentinel {
+    box-shadow:
+      inset 0 1px 0 rgb(220 255 235 / 0.6),
+      inset 0 -2px 0 rgb(0 0 0 / 0.25),
+      inset 0 0 calc(16 * var(--u)) rgb(0 0 0 / 0.2),
+      0 0 0 calc(1.5 * var(--u)) rgb(160 255 205 / 0.95),
+      0 0 calc(10 * var(--u)) rgb(110 250 180 / 0.8),
+      0 0 calc(26 * var(--u)) rgb(80 230 160 / 0.45),
+      0 calc(5 * var(--u)) 0 #0a3a24,
+      calc(6 * var(--u)) calc(24 * var(--u)) calc(34 * var(--u)) calc(-10 * var(--u)) rgb(5 40 24 / 0.45);
+  }
+}
+/* A fuller green field across the right half, deepening toward the lower right. */
+@media (min-width: 1101px) {
+  .hx {
+    background:
+      radial-gradient(70% 95% at 88% 70%, rgb(90 195 135 / 0.55), transparent 70%),
+      radial-gradient(45% 60% at 92% 98%, rgb(50 170 110 / 0.45), transparent 70%),
+      radial-gradient(55% 70% at 72% 40%, rgb(170 230 195 / 0.45), transparent 75%),
+      radial-gradient(640px 420px at 8% 18%, rgb(195 220 106 / 0.08), transparent 70%),
+      linear-gradient(180deg, #fbf9f4 0%, var(--cream) 60%);
+  }
+}
