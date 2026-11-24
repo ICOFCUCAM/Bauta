@@ -85,7 +85,11 @@ export async function startFakeS3(bucket = 'stopalava-test'): Promise<FakeS3> {
         return send(
           200,
           `<?xml version="1.0"?><ListBucketResult>${page
-            .map((k) => `<Contents><Key>${xml(k)}</Key><Size>${objects.get(k)!.body.length}</Size></Contents>`)
+            .map(
+              (k) =>
+                // As S3 does for single-part uploads: the ETag is the MD5 of the contents.
+                `<Contents><Key>${xml(k)}</Key><Size>${objects.get(k)!.body.length}</Size><ETag>&quot;${createHash('md5').update(objects.get(k)!.body).digest('hex')}&quot;</ETag></Contents>`,
+            )
             .join('')}<IsTruncated>${truncated}</IsTruncated>${
             truncated ? `<NextContinuationToken>${xml(page.at(-1)!)}</NextContinuationToken>` : ''
           }</ListBucketResult>`,

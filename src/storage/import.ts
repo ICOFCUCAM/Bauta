@@ -138,7 +138,7 @@ export class Importer {
       for await (const f of this.files(source, p)) {
         p.current = `${f.bucket}/${f.name}`;
         try {
-          if (await this.unchanged(f.bucket, f.name, f.size)) p.skipped++;
+          if (await this.unchanged(f.bucket, f.name, f.size, f.md5, source.upsert ?? false)) p.skipped++;
           else {
             const body = await f.body();
             const row = await this.engine.write({
@@ -161,6 +161,8 @@ export class Importer {
             p.failed++;
             if (p.errors.length < 50) p.errors.push(`${f.bucket}/${f.name}: ${(e as Error).message}`);
           }
+        } finally {
+          await f.discard?.();
         }
         await save();
       }
@@ -179,15 +181,27 @@ export class Importer {
     return p;
   }
 
-  /** Is the file already there with that size? (Re-runs skip what was copied.) */
-  private async unchanged(bucket: string, name: string, size?: number) {
+  /**
+   * Is the file already there with the same contents? (Re-runs skip what was copied.) The same MD5
+   * when the source gives one; otherwise the same size, except with upsert, where a changed file of
+   * the same size must not be left stale: it is copied again.
+   */
+  private async unchanged(
+    bucket: string,
+    name: string,
+    size: number | undefined,
+    md5: string | undefined,
+    upsert: boolean,
+  ) {
     if (size === undefined) return false;
-    const r = await this.db.query(`SELECT 1 FROM storage.objects WHERE bucket_id = $1 AND name = $2 AND size = $3`, [
-      bucket,
-      name,
-      size,
-    ]);
-    return !!r.rowCount;
+    const r = await this.db.query<{ md5: string | null }>(
+      `SELECT md5 FROM storage.objects WHERE bucket_id = $1 AND name = $2 AND size = $3`,
+      [bucket, name, size],
+    );
+    if (!r.rowCount) return false;
+    const stored = r.rows[0].md5;
+    if (md5 && stored) return md5 === stored;
+    return !upsert;
   }
 
   private async *files(
@@ -200,6 +214,10 @@ export class Importer {
     mime: string;
     cacheControl: string | null;
     body: () => Promise<AsyncIterable<Buffer>>;
+    /** The source's MD5 of the contents, when it says (an S3 ETag of a single-part upload). */
+    md5?: string;
+    /** Releases a download that was not (fully) read: called after every file. */
+    discard?: () => Promise<void>;
   }> {
     const download = async (url: string, headers: Record<string, string> = {}) => {
       const res = await this.fetch(url, { headers });
@@ -222,13 +240,20 @@ export class Importer {
         }
         const r = res;
         const len = Number(r.headers.get('content-length'));
+        let stream: Readable | undefined;
         yield {
           bucket: s.bucket,
           name: f.name,
           size: Number.isSafeInteger(len) && len > 0 ? len : undefined,
           mime: safeMime(r.headers.get('content-type')),
           cacheControl: null,
-          body: async () => Readable.fromWeb(r.body! as import('node:stream/web').ReadableStream),
+          body: async () => (stream = Readable.fromWeb(r.body! as import('node:stream/web').ReadableStream)),
+          // A skipped or refused file never reads its response: close it rather than leave the
+          // socket open until it times out (thousands of them on a large re-run).
+          discard: async () => {
+            if (stream) stream.destroy();
+            else await r.body?.cancel().catch(() => {});
+          },
         };
       }
       return;
@@ -258,6 +283,8 @@ export class Importer {
           bucket: s.target_bucket,
           name,
           size: o.size,
+          // A multipart ETag ("...-3") isn't an MD5 of the contents.
+          ...(o.etag && /^[0-9a-f]{32}$/i.test(o.etag) && { md5: o.etag.toLowerCase() }),
           mime: guessMime(o.key),
           cacheControl: null,
           body: async () => {

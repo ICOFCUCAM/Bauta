@@ -263,6 +263,12 @@ test('imports from URLs (with redirects) and from an S3 bucket; credentials are 
   job = await waitJob((await req('POST', '/admin/v1/storage/imports', body)).json().id);
   assert.equal(job.progress.files, 0);
   assert.equal(job.progress.skipped, 2);
+  // With upsert, a file changed at the source is copied again, even when its size didn't change.
+  fake.objects.set('photos/one.jpg', { body: Buffer.from('jpg-9'), type: 'image/jpeg' });
+  job = await waitJob((await req('POST', '/admin/v1/storage/imports', { ...body, upsert: true })).json().id);
+  assert.equal(job.progress.files, 1, JSON.stringify(job.progress));
+  assert.equal(job.progress.skipped, 1);
+  assert.equal((await req('GET', '/storage/v1/object/imported/from-s3/one.jpg')).body, 'jpg-9');
 });
 
 test('imports refuse private addresses unless allowed', async () => {
