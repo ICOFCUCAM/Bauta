@@ -137,6 +137,34 @@
           <!-- The architecture: applications reach PostgreSQL through Sentinel; the services run on it. -->
           <figure class="hx-arch" aria-labelledby="hx-arch-cap">
             <div class="hx-stage">
+              <svg class="hw-chassis" viewBox="0 0 700 690" aria-hidden="true" focusable="false">
+                <!-- Projection: depth (-26, -18) per unit, light from the upper left. Front face 0,108 to 712,716; bay inset 16 (34 at the bottom). -->
+                <defs>
+                  <linearGradient id="hw-front" x1="0" y1="0" x2="0" y2="1">
+                    <stop class="hw-s-front-hi" offset="0" />
+                    <stop class="hw-s-front" offset="0.5" />
+                    <stop class="hw-s-front-lo" offset="1" />
+                  </linearGradient>
+                  <linearGradient id="hw-top" x1="0" y1="1" x2="1" y2="0">
+                    <stop class="hw-s-top-hi" offset="0" />
+                    <stop class="hw-s-top" offset="1" />
+                  </linearGradient>
+                  <linearGradient id="hw-side" x1="1" y1="0" x2="0" y2="1">
+                    <stop class="hw-s-side-hi" offset="0" />
+                    <stop class="hw-s-side-lo" offset="1" />
+                  </linearGradient>
+                </defs>
+                <path class="hw-face hw-face-side" d="M0 124V700Q0 716 -10.4 708.8L-26 698V99.6Q-26 90 -16.4 90Z" />
+                <path class="hw-face hw-face-top" d="M16 108H696Q712 108 699.0 99.0L686 90H-16.4Q-26 90 -13.0 101.0Z" />
+                <path
+                  class="hw-face hw-face-front"
+                  d="M16 108H696Q712 108 712 124V700Q712 716 696 716H16Q0 716 0 700V124Q0 108 16 108Z"
+                />
+                <path
+                  class="hw-bay"
+                  d="M24 124H688Q696 124 696 132V674Q696 682 688 682H24Q16 682 16 674V132Q16 124 24 124Z"
+                />
+              </svg>
               <svg class="hx-wires" viewBox="0 0 700 690" aria-hidden="true">
                 <defs>
                   <pattern id="hx-dots" width="20" height="20" patternUnits="userSpaceOnUse">

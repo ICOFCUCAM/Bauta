@@ -3509,3 +3509,52 @@ h2 {
   --hw-light-x: -0.6;
   --hw-light-y: -0.8;
 }
+
+/* The chassis layer: drawn on the same 700 x 690 grid as the architecture, behind it. */
+.hw-chassis {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.hw-s-front-hi {
+  stop-color: var(--hw-front-hi);
+}
+.hw-s-front {
+  stop-color: var(--hw-front);
+}
+.hw-s-front-lo {
+  stop-color: var(--hw-front-lo);
+}
+.hw-s-top-hi {
+  stop-color: var(--hw-top-hi);
+}
+.hw-s-top {
+  stop-color: var(--hw-top);
+}
+.hw-s-side-hi {
+  stop-color: var(--hw-side-hi);
+}
+.hw-s-side-lo {
+  stop-color: var(--hw-side-lo);
+}
+.hw-face-front {
+  fill: url(#hw-front);
+}
+.hw-face-top {
+  fill: url(#hw-top);
+}
+.hw-face-side {
+  fill: url(#hw-side);
+}
+.hw-bay {
+  fill: var(--hw-bay);
+}
+/* Phones get their own front-elevation unit later; until then they keep the flat diagram. */
+@container (max-width: 520px) {
+  .hw-chassis {
+    display: none;
+  }
+}
