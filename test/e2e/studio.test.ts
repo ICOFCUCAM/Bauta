@@ -105,6 +105,24 @@ test('sign-in rejects a wrong key and accepts the service key', async () => {
   await shot('overview');
 });
 
+test('a server error on reload keeps the session and offers to retry', async () => {
+  await page.route('**/admin/v1/me', (r) =>
+    r.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: '{"error":"unavailable","message":"Database is restarting"}',
+    }),
+  );
+  await page.reload();
+  await page.waitForSelector("text=Can't reach Stopalava");
+  // The browser logs the 503 itself; that one is expected.
+  problems.splice(0, problems.length, ...problems.filter((p) => !/status of 503/.test(p)));
+  assert.ok(await page.evaluate(() => Object.keys(sessionStorage).length > 0), 'the key was kept');
+  await page.unroute('**/admin/v1/me');
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await page.waitForSelector('.page-header h1');
+});
+
 test('table editor: data renders as text, insert, edit, filter, delete, enable RLS', async () => {
   await go('tables/projects');
   await page.waitForSelector('table.grid tbody tr');

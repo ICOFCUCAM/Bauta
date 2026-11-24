@@ -573,12 +573,52 @@ window.addEventListener('hashchange', () => {
 if (openInvite()) {
   // Joining: nothing else to load.
 } else if (api.load()) {
-  signedIn().catch(() => {
-    api.clear();
-    loginScreen();
-  });
+  resume();
 } else {
   loginScreen();
+}
+
+/**
+ * Resume a stored session. Only a refused credential (401/403) signs out; a server that can't be
+ * reached or answers with an error keeps the key and offers to retry, instead of erasing it.
+ */
+function resume() {
+  signedIn().catch((/** @type {{ status?: number, message?: string }} */ e) => {
+    if (e.status === 401 || e.status === 403) {
+      api.clear();
+      loginScreen();
+      return;
+    }
+    replace(
+      root,
+      h(
+        'main',
+        { class: 'login' },
+        h(
+          'div',
+          { class: 'card', role: 'alert' },
+          h('h1', null, "Can't reach Stopalava"),
+          h('p', { class: 'muted' }, e.message ?? 'The server did not answer.'),
+          h(
+            'div',
+            { class: 'toolbar' },
+            h('button', { onclick: resume }, 'Retry'),
+            h(
+              'button',
+              {
+                class: 'secondary',
+                onclick: () => {
+                  api.clear();
+                  loginScreen();
+                },
+              },
+              'Sign in again',
+            ),
+          ),
+        ),
+      ),
+    );
+  });
 }
 
 /** The "acting as a user" banner (design 12), shown above every page while an impersonation is active. */
