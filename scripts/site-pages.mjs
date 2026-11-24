@@ -26,6 +26,13 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DOCS = '/docs';
 const home = readFileSync(path.join(root, 'site/index.html'), 'utf8');
 // The four-tier architecture drawing for /platform (the archived homepage hero, scoped as hf-*).
+// The live platter drawing for /platform/self-hosting (the archived homepage hero, scoped as hp-*).
+const platterFigure = readFileSync(path.join(root, 'scripts/site-platter.html'), 'utf8')
+  .replace(/^<!--[\s\S]*?-->\n/, '')
+  .trimEnd()
+  .split('\n')
+  .map((line) => (line ? `          ${line}` : line))
+  .join('\n');
 const architectureFigure = readFileSync(path.join(root, 'scripts/site-architecture.html'), 'utf8')
   .replace(/^<!--[\s\S]*?-->\n/, '')
   .trimEnd()
@@ -64,7 +71,7 @@ const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, 
  *   how: { h2: string, lede: string, diagram: string, caption: string },
  *   caps: Cap[], code?: { label: string, h2: string, lede: string, html: string },
  *   facts?: [string, string][],
- *   heroImage?: { src: string, width: number, height: number, alt: string },
+ *   heroLive?: boolean,
  * }} Page
  */
 
@@ -532,13 +539,8 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
     lede: 'One command writes a secure deployment for a single server with Docker. Nothing leaves your infrastructure unless you configure it to.',
     art: 'feature-selfhost',
     artW: 380,
-    // The page's main image: the platter drawing (design/hero-platter/), Stopalava on your own infrastructure.
-    heroImage: {
-      src: '/site/art/selfhost-platter.webp',
-      width: 638,
-      height: 629,
-      alt: 'Stopalava on your own infrastructure: web, mobile, server and internal applications send requests through Sentinel, which inspects each one, to PostgreSQL; Auth, Storage, Realtime, Edge Functions and Webhooks run on it, all self-hosted with Docker, with your data and under your control',
-    },
+    // The page's main visual: the live platter drawing (design/hero-platter/), Stopalava on your own infrastructure.
+    heroLive: true,
     docs: `${DOCS}/deployment`,
     docsLabel: 'Read the deployment guide',
     how: {
@@ -712,7 +714,7 @@ ${serviceCards(p.slug)}
 
     <main id="main">
       <section class="page-hero" aria-labelledby="page-title">
-        <div class="wrap page-hero-grid">
+        <div class="wrap page-hero-grid${p.heroLive ? ' page-hero-grid-live' : ''}">
           <div class="page-hero-copy">
             <nav class="crumbs" aria-label="Breadcrumb"><ol>${crumbs}</ol></nav>
             <p class="kicker"><span>${isOverview ? '00' : '01'}</span>${p.kicker}</p>
@@ -724,10 +726,10 @@ ${serviceCards(p.slug)}
             </div>
           </div>
           ${
-            p.heroImage
-              ? `<figure class="page-art page-art-image">
-            <img src="${p.heroImage.src}" width="${p.heroImage.width}" height="${p.heroImage.height}" alt="${esc(p.heroImage.alt)}" fetchpriority="high" decoding="async" />
-          </figure>`
+            p.heroLive
+              ? `<div class="page-art page-art-live">
+${platterFigure}
+          </div>`
               : `<figure class="page-art">
             <img src="/site/art/${p.art}.svg" width="${p.artW}" height="240" alt="${artTitle(p.art)}" decoding="async" />
           </figure>`

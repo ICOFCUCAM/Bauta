@@ -176,7 +176,13 @@
 <h2 id="unreleased">[Unreleased]</h2>
 <h3 id="added">Added</h3>
 <ul>
-<li><strong>The hard-drive platter drawing is the Self-hosting page's main image</strong> (<code>/platform/self-hosting</code>), beside &quot;Your infrastructure. Your data.&quot;: applications, Sentinel and PostgreSQL with the five services on the platter labelled <em>Your infrastructure: self-hosted, Docker, your data, your control</em>. It is a WebP image (87 KB) with a full text description, its edges fade into the page, and on phones it follows the headline.</li>
+<li><strong>The live hard-drive platter drawing is on the Self-hosting page</strong> (<code>/platform/self-hosting</code>), beside &quot;Your infrastructure. Your data.&quot;:
+<ul>
+<li><strong>What it is:</strong> the working drawing from the former homepage hero, not a picture. Its disc spins slowly, light travels along the wires, the read/write arm rests on the tracks, and it leans toward the pointer.</li>
+<li><strong>Where it sits:</strong> beside the headline on wide screens and under it on smaller ones. Phones get the drawing's own stacked layout.</li>
+<li><strong>Accessibility:</strong> all motion is decorative and stops for visitors who ask for reduced motion.</li>
+<li><strong>Implementation:</strong> its code is the archived hero (<code>design/hero-platter/</code>), scoped as <code>hp-*</code> in <code>scripts/site-platter.html</code> and <code>site/site.css</code>.</li>
+</ul></li>
 <li><strong>Licensing</strong> (<code>docs/licence.md</code>, published at <code>/docs/licence</code>):
 <ul>
 <li><strong>Licence files:</strong> self-hosted licences are signed files (Ed25519) that each installation verifies itself. Activation works offline, sends nothing anywhere and gives no one access.</li>
