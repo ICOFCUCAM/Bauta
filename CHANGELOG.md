@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows
   - The platform drawn as a connected diagram: applications, then Sentinel, then PostgreSQL, with Auth, Storage, Realtime, Edge Functions and Webhooks inside your infrastructure.
   - A header with Platform and Developers menus.
   - A shield brand mark matching Studio.
+  - A sculpted forest landscape that sweeps diagonally from the ivory copy side, with organic glass foundation layers under a luminous PostgreSQL block.
+  - The four benefits stay one row with dividers at every width, phones included.
   - The diagram stacks on phones, and its moving request pulses stop with reduced motion.
   - The new font, DM Serif Display (SIL OFL), is bundled, so the page still makes no third-party requests.
 

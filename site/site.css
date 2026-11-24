@@ -4235,3 +4235,481 @@ h2 {
     padding-right: clamp(0px, 1.5vw, 28px);
   }
 }
+
+/* ======================================================================
+   Hero, measured against the benchmark at 1586 x 992: muted sage
+   environment, a larger diagram, solid pedestals, 3D blocks.
+   ====================================================================== */
+
+/* Proportions: a larger diagram nearer the right edge; the copy a little higher and smaller. */
+@media (min-width: 1101px) {
+  .hx > .wrap {
+    max-width: 1560px;
+  }
+  .hx-grid {
+    grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr);
+    gap: clamp(24px, 2.5vw, 48px);
+  }
+  .hx {
+    padding-top: calc(64px + clamp(20px, 3vw, 44px));
+    padding-bottom: clamp(36px, 4vw, 64px);
+  }
+  .hx-arch {
+    padding-right: 0;
+  }
+}
+.hx-title {
+  font-size: clamp(2.8rem, 4.6vw, 5.4rem);
+}
+
+/* Sage environment details. */
+.hx-hatch path {
+  fill: none;
+  stroke: rgb(110 150 115 / 0.35);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.hx-contours path {
+  stroke: rgb(235 245 232 / 0.22);
+}
+
+/* Pedestals: solid, soft, rounded sage surfaces with real thickness; no outlines. */
+.hx-plates {
+  filter: drop-shadow(0 20px 28px rgb(20 50 32 / 0.35));
+}
+.hx-tier .hx-tier-lip {
+  stroke: rgb(255 255 255 / 0.22);
+  stroke-width: 1.4;
+  filter: none;
+}
+.hx-tier .hx-tier-top {
+  stroke: rgb(255 255 255 / 0.18);
+  stroke-width: 1;
+}
+.hx-tier-base .hx-tier-top {
+  fill: #7a9e80;
+}
+.hx-tier-base .hx-tier-front {
+  fill: #557f60;
+}
+.hx-tier-3 .hx-tier-top {
+  fill: #6d9474;
+}
+.hx-tier-3 .hx-tier-front {
+  fill: #4a7556;
+}
+.hx-tier-2 .hx-tier-top {
+  fill: #5f8a68;
+}
+.hx-tier-2 .hx-tier-front {
+  fill: #3f6a4c;
+}
+/* The database's own slab: mint and softly lit. */
+.hx-tier-1 .hx-tier-top {
+  fill: #7fcf98;
+  stroke: rgb(220 255 230 / 0.7);
+}
+.hx-tier-1 .hx-tier-front {
+  fill: #4fae73;
+}
+.hx-tier-1 {
+  filter: drop-shadow(0 0 10px rgb(140 240 175 / 0.55));
+}
+
+/* Sentinel and PostgreSQL: solid blocks with a lit mint underside. */
+.hx-sentinel {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.08), transparent 50%), linear-gradient(180deg, #0f4d32 0%, #0b3f29 100%);
+  border: calc(1.5 * var(--u)) solid rgb(170 235 195 / 0.75);
+  box-shadow:
+    0 calc(5 * var(--u)) 0 #46a56b,
+    0 calc(5 * var(--u)) calc(14 * var(--u)) rgb(110 220 150 / 0.45),
+    0 calc(18 * var(--u)) calc(30 * var(--u)) calc(-8 * var(--u)) rgb(10 40 24 / 0.5);
+}
+.hx-pg {
+  border: calc(2 * var(--u)) solid rgb(170 240 200 / 0.85);
+  background:
+    radial-gradient(80% 45% at 50% 0%, rgb(255 255 255 / 0.12), transparent 65%),
+    linear-gradient(180deg, #0f5034 0%, #0a3f28 100%);
+  box-shadow:
+    0 calc(8 * var(--u)) 0 #4fb478,
+    0 0 calc(18 * var(--u)) rgb(130 235 170 / 0.5),
+    0 calc(10 * var(--u)) calc(34 * var(--u)) rgb(100 220 150 / 0.4),
+    inset 0 calc(1.5 * var(--u)) 0 rgb(255 255 255 / 0.18),
+    0 calc(26 * var(--u)) calc(44 * var(--u)) calc(-10 * var(--u)) rgb(10 40 24 / 0.55);
+}
+
+/* Cards and chips as in the design. */
+.hx-apps,
+.hx-svc {
+  background: linear-gradient(180deg, #f6f3ea, #ece8dc);
+  border: 1px solid rgb(255 255 255 / 0.85);
+  box-shadow:
+    0 calc(3 * var(--u)) 0 rgb(205 214 196 / 0.9),
+    0 calc(14 * var(--u)) calc(26 * var(--u)) calc(-12 * var(--u)) rgb(15 40 25 / 0.45);
+}
+.hx-chips li {
+  background: rgb(80 120 90 / 0.55);
+  color: #f2f7ef;
+  box-shadow: inset 0 0 0 1px rgb(220 240 222 / 0.45);
+  backdrop-filter: none;
+}
+.hx-infra-label {
+  text-shadow: none;
+}
+.hx-wire,
+#w-app,
+#w-sen,
+#w-infra {
+  stroke: #e9fbef;
+  stroke-width: 2.2;
+}
+.hx-wires > path,
+.hx-joints {
+  filter: drop-shadow(0 0 4px rgb(170 255 205 / 0.7));
+}
+.hx-joints circle {
+  fill: #e9fff1;
+  stroke: rgb(150 240 185 / 0.45);
+  stroke-width: 4;
+}
+
+/* Header over the sage environment. */
+@media (min-width: 1101px) {
+  .nav:not(.is-scrolled) .nav-actions .btn-primary {
+    background: #0e4a30;
+  }
+}
+
+/* Tablets and phones: the same sage environment. */
+@media (max-width: 1100px) {
+  .hx-arch {
+    background:
+      radial-gradient(70% 45% at 55% 60%, rgb(207 233 211 / 0.35), transparent 70%),
+      radial-gradient(120% 50% at 100% 100%, rgb(244 240 228 / 0.85), transparent 55%),
+      linear-gradient(165deg, #2a5a40 0%, #4d7a5d 45%, #7d9f82 100%);
+  }
+  .hx-arch::before {
+    background: linear-gradient(90deg, rgb(244 240 228 / 0.9), rgb(223 232 214 / 0.7) 50%, rgb(158 192 162 / 0.5));
+    border-top: 1px solid rgb(255 255 255 / 0.6);
+  }
+  .hx-arch::after {
+    background: linear-gradient(90deg, rgb(223 230 214 / 0.5), rgb(110 150 122 / 0.3));
+    border-bottom: 1px solid rgb(255 255 255 / 0.35);
+  }
+}
+/* Measured correction: diagram ~10% smaller and lower; copy higher; lighter, graded pedestals. */
+@media (min-width: 1101px) {
+  .hx-grid {
+    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+    align-items: start;
+  }
+  .hx-copy {
+    padding-top: clamp(40px, 6.5vh, 76px);
+  }
+  .hx-arch {
+    padding-top: clamp(16px, 3vh, 36px);
+  }
+}
+.hx-title {
+  font-size: clamp(2.8rem, 4.75vw, 5.5rem);
+}
+.hx-tier .hx-tier-top {
+  fill: url(#hx-ped-top);
+  stroke: rgb(255 255 255 / 0.3);
+}
+.hx-tier .hx-tier-front {
+  fill: url(#hx-ped-front);
+}
+.hx-tier-base .hx-tier-top {
+  fill: url(#hx-base-top);
+}
+.hx-tier-1 .hx-tier-top {
+  fill: #86d6a0;
+}
+.hx-tier-1 .hx-tier-front {
+  fill: #55b77a;
+}
+.hx-tier .hx-tier-lip {
+  stroke: rgb(255 255 255 / 0.35);
+}
+.hx-chips li {
+  background: rgb(70 110 80 / 0.6);
+}
+.hx-infra-label {
+  color: #f6faf3;
+}
+@media (min-width: 1101px) {
+  .hx-copy {
+    padding-top: clamp(12px, 2.5vh, 40px);
+  }
+}
+.hx-title {
+  font-size: clamp(2.8rem, 4.95vw, 5.7rem);
+}
+@media (min-width: 1101px) {
+  .hx-grid {
+    grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);
+  }
+  .hx-copy {
+    padding-top: clamp(20px, 3.5vh, 48px);
+  }
+  .hx-lede {
+    margin-top: clamp(28px, 3vw, 48px);
+  }
+  .hx-cta {
+    margin-top: clamp(32px, 3.4vw, 56px);
+  }
+  .hx-facts {
+    margin-top: clamp(48px, 5.6vw, 92px);
+  }
+}
+@media (min-width: 1101px) {
+  .hx-arch {
+    padding-top: 0;
+    margin-top: clamp(-36px, -2.5vh, -12px);
+  }
+}
+.hx-pg {
+  box-shadow:
+    0 calc(8 * var(--u)) 0 #4fb478,
+    0 0 calc(18 * var(--u)) rgb(130 235 170 / 0.6),
+    0 0 calc(48 * var(--u)) rgb(110 230 160 / 0.5),
+    0 calc(10 * var(--u)) calc(34 * var(--u)) rgb(100 220 150 / 0.45),
+    inset 0 calc(1.5 * var(--u)) 0 rgb(255 255 255 / 0.18),
+    0 calc(26 * var(--u)) calc(44 * var(--u)) calc(-10 * var(--u)) rgb(10 40 24 / 0.5);
+}
+/* Pin both columns to measured offsets instead of centring them. */
+@media (min-width: 1101px) {
+  .hx {
+    align-items: flex-start;
+  }
+  .hx-copy {
+    padding-top: clamp(40px, 6.4vh, 76px);
+  }
+  .hx-arch {
+    margin-top: clamp(10px, 2.7vh, 34px);
+  }
+}
+
+/* Benchmark pass: deep forest environment, glass pedestal, benchmark positions. */
+.hx-hatch path {
+  stroke: rgb(200 235 205 / 0.28);
+}
+.hx-contours path {
+  fill: none;
+  stroke: rgb(170 245 195 / 0.5);
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+.hx-contours path:first-child {
+  stroke: rgb(170 255 200 / 0.75);
+  filter: drop-shadow(0 0 3px rgb(140 240 180 / 0.8));
+}
+@container (min-width: 521px) {
+  .hx-sentinel {
+    left: calc(154 * var(--u));
+    top: calc(128 * var(--u));
+    width: calc(262 * var(--u));
+    height: calc(68 * var(--u));
+  }
+  .hx-pg {
+    left: calc(182 * var(--u));
+    top: calc(262 * var(--u));
+    width: calc(206 * var(--u));
+    height: calc(192 * var(--u));
+  }
+  .hx-svc-1 {
+    top: calc(143 * var(--u));
+  }
+  .hx-svc-2 {
+    top: calc(220 * var(--u));
+  }
+  .hx-svc-3 {
+    top: calc(297 * var(--u));
+  }
+  .hx-svc-4 {
+    top: calc(374 * var(--u));
+  }
+  .hx-svc-5 {
+    top: calc(451 * var(--u));
+  }
+  .hx-infra {
+    top: calc(562 * var(--u));
+    gap: calc(8 * var(--u));
+  }
+}
+/* Glass tiers: translucent tops with a lit rim, deeper glossy fronts. */
+.hx-plates {
+  filter: drop-shadow(0 24px 30px rgb(2 20 10 / 0.45));
+}
+.hx-tier .hx-tier-top {
+  stroke: rgb(220 255 230 / 0.45);
+  stroke-width: 1.2;
+}
+.hx-tier .hx-tier-lip {
+  stroke: rgb(220 255 232 / 0.55);
+}
+.hx-tier-base .hx-tier-top {
+  fill: url(#hx-glass-top);
+}
+.hx-tier-base .hx-tier-front {
+  fill: url(#hx-glass-front);
+}
+.hx-tier-3 .hx-tier-top {
+  fill: rgb(120 180 135 / 0.45);
+}
+.hx-tier-3 .hx-tier-front {
+  fill: rgb(40 100 62 / 0.75);
+}
+.hx-tier-2 .hx-tier-top {
+  fill: rgb(110 175 128 / 0.55);
+}
+.hx-tier-2 .hx-tier-front {
+  fill: rgb(35 95 58 / 0.85);
+}
+@media (min-width: 1101px) {
+  .hx-copy {
+    padding-top: clamp(30px, 5vh, 60px);
+  }
+  .hx-lede {
+    margin-top: clamp(24px, 2.6vw, 42px);
+  }
+  .hx-cta {
+    margin-top: clamp(28px, 3vw, 50px);
+  }
+  .hx-facts {
+    margin-top: clamp(40px, 4.6vw, 76px);
+  }
+}
+@container (min-width: 521px) {
+  .hx-infra {
+    top: calc(570 * var(--u));
+  }
+}
+@media (min-width: 1101px) {
+  .hx-copy {
+    padding-top: clamp(36px, 5.8vh, 68px);
+  }
+  .hx-lede {
+    margin-top: clamp(28px, 3.2vw, 52px);
+  }
+  .hx-cta {
+    margin-top: clamp(34px, 3.9vw, 64px);
+  }
+}
+.hx-pg {
+  background:
+    radial-gradient(80% 50% at 50% 0%, rgb(255 255 255 / 0.14), transparent 65%),
+    linear-gradient(180deg, #1c6e45 0%, #0f4c30 100%);
+  box-shadow:
+    0 calc(8 * var(--u)) 0 #5cc485,
+    0 0 calc(22 * var(--u)) rgb(140 245 180 / 0.6),
+    0 calc(10 * var(--u)) calc(40 * var(--u)) rgb(110 230 160 / 0.45),
+    inset 0 calc(1.5 * var(--u)) 0 rgb(255 255 255 / 0.2),
+    0 calc(26 * var(--u)) calc(44 * var(--u)) calc(-10 * var(--u)) rgb(5 30 16 / 0.6);
+}
+.hx-sentinel {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.1), transparent 50%), linear-gradient(180deg, #155f3c 0%, #0d4429 100%);
+}
+/* Organic layers: each with its own rim light and tone. */
+.hx-tier .hx-tier-top {
+  stroke: rgb(225 255 235 / 0.55);
+  stroke-width: 1.3;
+}
+.hx-tier-2 {
+  filter: drop-shadow(0 10px 14px rgb(3 25 12 / 0.45));
+}
+.hx-tier-3 {
+  filter: drop-shadow(0 6px 10px rgb(3 25 12 / 0.35));
+}
+/* PostgreSQL: luminous centrepiece with an illuminated rim. */
+.hx-pg {
+  border: calc(2.5 * var(--u)) solid #9ef0bf;
+  background:
+    radial-gradient(90% 55% at 50% 0%, rgb(255 255 255 / 0.16), transparent 65%),
+    linear-gradient(180deg, #1f7a4c 0%, #0f5433 55%, #0a3f26 100%);
+  box-shadow:
+    0 0 0 calc(4 * var(--u)) rgb(120 230 165 / 0.18),
+    0 calc(9 * var(--u)) 0 #5cc485,
+    0 0 calc(26 * var(--u)) rgb(140 245 180 / 0.6),
+    0 calc(12 * var(--u)) calc(44 * var(--u)) rgb(110 230 160 / 0.45),
+    inset 0 calc(2 * var(--u)) 0 rgb(255 255 255 / 0.22),
+    0 calc(30 * var(--u)) calc(50 * var(--u)) calc(-8 * var(--u)) rgb(3 25 12 / 0.7);
+}
+/* Sentinel: brighter emerald perimeter and depth. */
+.hx-sentinel {
+  border: calc(2 * var(--u)) solid #8fe8b3;
+  box-shadow:
+    0 0 0 calc(3 * var(--u)) rgb(120 230 165 / 0.16),
+    0 calc(6 * var(--u)) 0 #4fb478,
+    0 0 calc(18 * var(--u)) rgb(130 240 175 / 0.5),
+    0 calc(20 * var(--u)) calc(32 * var(--u)) calc(-8 * var(--u)) rgb(3 25 12 / 0.6);
+}
+#w-app,
+#w-sen,
+#w-infra {
+  stroke: #d8ffe6;
+  stroke-width: 2.6;
+}
+.hx-contours path:not(:first-child) {
+  stroke: rgb(225 245 225 / 0.3);
+}
+/* Phones: the four benefits stay one horizontal row, icon over label, with separators. */
+@media (max-width: 600px) {
+  .hx-copy .hx-facts {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+  }
+  .hx-copy .hx-facts li {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 6px;
+    padding: 0 4px;
+    font-size: 0.72rem;
+    line-height: 1.25;
+    border-left: 1px solid rgb(15 40 28 / 0.14);
+  }
+  .hx-copy .hx-facts li:first-child {
+    border-left: 0;
+  }
+  .hx-copy .hx-facts li > .hx-ico {
+    width: 20px;
+    height: 20px;
+  }
+}
+/* Tablets and phones: the benchmark's diagonal forest, no arcs. */
+@media (max-width: 1100px) {
+  .hx-arch {
+    clip-path: polygon(0 clamp(56px, 12vw, 120px), 100% 0, 100% 100%, 0 100%);
+    background:
+      radial-gradient(55% 35% at 50% 52%, rgb(46 138 85 / 0.55), transparent 70%),
+      linear-gradient(200deg, #04220f 0%, #0f3a23 35%, #2a6243 70%, #6d9c78 100%);
+  }
+  .hx-arch::before,
+  .hx-arch::after {
+    border-radius: 0;
+    border: 0;
+    left: -20%;
+    right: -20%;
+  }
+  .hx-arch::after {
+    top: 0;
+    height: 46%;
+    background: linear-gradient(160deg, rgb(190 220 192 / 0.35), rgb(90 150 108 / 0.12) 45%, transparent 70%);
+    clip-path: polygon(0 30%, 100% 0, 100% 14%, 0 70%);
+    transform: none;
+  }
+  .hx-arch::before {
+    bottom: 0;
+    height: 30%;
+    background:
+      repeating-linear-gradient(160deg, rgb(200 235 205 / 0.16) 0 1px, transparent 1px 9px),
+      linear-gradient(160deg, #3f7a50, #8dbf95);
+    clip-path: polygon(0 100%, 100% 25%, 100% 100%);
+    transform: none;
+  }
+}
