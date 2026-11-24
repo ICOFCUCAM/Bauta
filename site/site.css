@@ -3481,3 +3481,31 @@ h2 {
 .hx-facts li span {
   white-space: nowrap;
 }
+
+/* ======================================================================
+   The Stopalava Unit: the hero architecture as one physical appliance.
+   ====================================================================== */
+
+/* Design tokens: anodised forest green, machined aluminium, status mint, one light from the upper left. */
+.hx-arch {
+  --hw-front-hi: #24684a;
+  --hw-front: #1a573a;
+  --hw-front-lo: #12432c;
+  --hw-top-hi: #6aa784;
+  --hw-top: #3f8460;
+  --hw-side-hi: #1d5e40;
+  --hw-side-lo: #0c3522;
+  --hw-alu-hi: #eef2ee;
+  --hw-alu: #b9c6bd;
+  --hw-alu-lo: #5b6b61;
+  --hw-bay: #eef2ec;
+  --hw-led: #8ff0b6;
+  --hw-glass: rgb(200 240 215 / 0.18);
+  --hw-edge-lit: rgb(205 248 222 / 0.75);
+  --hw-edge-shade: rgb(4 24 14 / 0.55);
+  --hw-engrave: rgb(3 22 12 / 0.55);
+  --hw-engrave-lit: rgb(190 240 210 / 0.35);
+  /* The light comes from the upper left; every highlight and shadow follows it. */
+  --hw-light-x: -0.6;
+  --hw-light-y: -0.8;
+}
