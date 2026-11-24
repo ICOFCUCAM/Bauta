@@ -9394,12 +9394,6 @@ h2 {
     border-radius: 50%;
     background:
       radial-gradient(circle at 50% 50%, #3b4a43 0 9%, transparent 10%),
-      radial-gradient(circle at 50% 22%, #6f7d76 0 3.5%, transparent 4.5%),
-      radial-gradient(circle at 50% 78%, #6f7d76 0 3.5%, transparent 4.5%),
-      radial-gradient(circle at 26% 36%, #6f7d76 0 3.5%, transparent 4.5%),
-      radial-gradient(circle at 74% 36%, #6f7d76 0 3.5%, transparent 4.5%),
-      radial-gradient(circle at 26% 64%, #6f7d76 0 3.5%, transparent 4.5%),
-      radial-gradient(circle at 74% 64%, #6f7d76 0 3.5%, transparent 4.5%),
       conic-gradient(from 105deg, #ffffff, #aab6b0, #ffffff, #93a09a, #ffffff, #aab6b0, #ffffff, #93a09a, #ffffff);
     box-shadow:
       inset 0 0 0 calc(3 * var(--u)) rgb(255 255 255 / 0.9),
@@ -9541,8 +9535,11 @@ h2 {
 }
 @media (prefers-reduced-motion: no-preference) {
   @container (min-width: 381px) {
-    .hp-platter-tracks {
-      animation: hp-spin 48s linear infinite;
+    /* The disc turns: its tracks, sector marks and the clamp screws on the hub. The lighting
+       (the hub's sheen, the platter's reflections) stays still, as on a real drive. */
+    .hp-platter-tracks,
+    .hp-hub-screws {
+      animation: hp-spin 14s linear infinite;
     }
   }
 }
@@ -9560,6 +9557,41 @@ h2 {
       ),
       url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 600'%3E%3Cg fill='none' stroke='%23324a3e' stroke-opacity='0.07' stroke-width='0.8'%3E%3Ccircle cx='300' cy='300' r='70.0'/%3E%3Ccircle cx='300' cy='300' r='73.2'/%3E%3Ccircle cx='300' cy='300' r='76.4'/%3E%3Ccircle cx='300' cy='300' r='79.6'/%3E%3Ccircle cx='300' cy='300' r='82.8'/%3E%3Ccircle cx='300' cy='300' r='86.0'/%3E%3Ccircle cx='300' cy='300' r='89.2'/%3E%3Ccircle cx='300' cy='300' r='92.4'/%3E%3Ccircle cx='300' cy='300' r='95.6'/%3E%3Ccircle cx='300' cy='300' r='98.8'/%3E%3Ccircle cx='300' cy='300' r='102.0'/%3E%3Ccircle cx='300' cy='300' r='105.2'/%3E%3Ccircle cx='300' cy='300' r='108.4'/%3E%3Ccircle cx='300' cy='300' r='111.6'/%3E%3Ccircle cx='300' cy='300' r='114.8'/%3E%3Ccircle cx='300' cy='300' r='118.0'/%3E%3Ccircle cx='300' cy='300' r='121.2'/%3E%3Ccircle cx='300' cy='300' r='124.4'/%3E%3Ccircle cx='300' cy='300' r='127.6'/%3E%3Ccircle cx='300' cy='300' r='130.8'/%3E%3Ccircle cx='300' cy='300' r='134.0'/%3E%3Ccircle cx='300' cy='300' r='137.2'/%3E%3Ccircle cx='300' cy='300' r='140.4'/%3E%3Ccircle cx='300' cy='300' r='143.6'/%3E%3Ccircle cx='300' cy='300' r='146.8'/%3E%3Ccircle cx='300' cy='300' r='150.0'/%3E%3Ccircle cx='300' cy='300' r='153.2'/%3E%3Ccircle cx='300' cy='300' r='156.4'/%3E%3Ccircle cx='300' cy='300' r='159.6'/%3E%3Ccircle cx='300' cy='300' r='162.8'/%3E%3Ccircle cx='300' cy='300' r='166.0'/%3E%3Ccircle cx='300' cy='300' r='169.2'/%3E%3Ccircle cx='300' cy='300' r='172.4'/%3E%3Ccircle cx='300' cy='300' r='175.6'/%3E%3Ccircle cx='300' cy='300' r='178.8'/%3E%3Ccircle cx='300' cy='300' r='182.0'/%3E%3Ccircle cx='300' cy='300' r='185.2'/%3E%3Ccircle cx='300' cy='300' r='188.4'/%3E%3Ccircle cx='300' cy='300' r='191.6'/%3E%3Ccircle cx='300' cy='300' r='194.8'/%3E%3Ccircle cx='300' cy='300' r='198.0'/%3E%3Ccircle cx='300' cy='300' r='201.2'/%3E%3Ccircle cx='300' cy='300' r='204.4'/%3E%3Ccircle cx='300' cy='300' r='207.6'/%3E%3Ccircle cx='300' cy='300' r='210.8'/%3E%3Ccircle cx='300' cy='300' r='214.0'/%3E%3Ccircle cx='300' cy='300' r='217.2'/%3E%3Ccircle cx='300' cy='300' r='220.4'/%3E%3Ccircle cx='300' cy='300' r='223.6'/%3E%3Ccircle cx='300' cy='300' r='226.8'/%3E%3Ccircle cx='300' cy='300' r='230.0'/%3E%3Ccircle cx='300' cy='300' r='233.2'/%3E%3Ccircle cx='300' cy='300' r='236.4'/%3E%3Ccircle cx='300' cy='300' r='239.6'/%3E%3Ccircle cx='300' cy='300' r='242.8'/%3E%3Ccircle cx='300' cy='300' r='246.0'/%3E%3Ccircle cx='300' cy='300' r='249.2'/%3E%3Ccircle cx='300' cy='300' r='252.4'/%3E%3Ccircle cx='300' cy='300' r='255.6'/%3E%3Ccircle cx='300' cy='300' r='258.8'/%3E%3Ccircle cx='300' cy='300' r='262.0'/%3E%3Ccircle cx='300' cy='300' r='265.2'/%3E%3Ccircle cx='300' cy='300' r='268.4'/%3E%3Ccircle cx='300' cy='300' r='271.6'/%3E%3Ccircle cx='300' cy='300' r='274.8'/%3E%3Ccircle cx='300' cy='300' r='278.0'/%3E%3Ccircle cx='300' cy='300' r='281.2'/%3E%3Ccircle cx='300' cy='300' r='284.4'/%3E%3Ccircle cx='300' cy='300' r='287.6'/%3E%3Ccircle cx='300' cy='300' r='290.8'/%3E%3C/g%3E%3C/svg%3E")
         center / 100% 100%;
+  }
+}
+@container (min-width: 381px) {
+  .hp-hub-screws {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 50% 22%, #6f7d76 0 3.5%, transparent 4.5%),
+      radial-gradient(circle at 50% 78%, #6f7d76 0 3.5%, transparent 4.5%),
+      radial-gradient(circle at 26% 36%, #6f7d76 0 3.5%, transparent 4.5%),
+      radial-gradient(circle at 74% 36%, #6f7d76 0 3.5%, transparent 4.5%),
+      radial-gradient(circle at 26% 64%, #6f7d76 0 3.5%, transparent 4.5%),
+      radial-gradient(circle at 74% 64%, #6f7d76 0 3.5%, transparent 4.5%);
+  }
+  /* Sector marks on the disc, so its turning can be seen. */
+  .hp-platter-tracks::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: conic-gradient(
+      from 0deg,
+      transparent 0 34deg,
+      rgb(255 255 255 / 0.8) 40deg,
+      transparent 47deg 154deg,
+      rgb(40 60 50 / 0.22) 160deg,
+      transparent 167deg 214deg,
+      rgb(255 255 255 / 0.7) 220deg,
+      transparent 227deg 334deg,
+      rgb(40 60 50 / 0.2) 340deg,
+      transparent 347deg
+    );
+    -webkit-mask: radial-gradient(circle, transparent 0 26%, #000 27% 91%, transparent 92%);
+    mask: radial-gradient(circle, transparent 0 26%, #000 27% 91%, transparent 92%);
   }
 }
 @container (min-width: 381px) {
