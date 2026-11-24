@@ -4642,3 +4642,19 @@ h2 {
   position: relative;
   z-index: 2;
 }
+/* A round platform: a disc lying flat, with concentric machined rings around the database. */
+@container (min-width: 521px) {
+  .hx-plate {
+    transform-origin: 50% 99%;
+    transform: rotateX(68deg) scale(1.4, 1.75);
+  }
+}
+.hx-rings ellipse {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.85);
+  stroke-width: 1.4;
+  filter: drop-shadow(0 -1px 0 rgb(15 70 40 / 0.14));
+}
+.hx-rings ellipse:nth-child(3) {
+  stroke: rgb(120 220 160 / 0.55);
+}
