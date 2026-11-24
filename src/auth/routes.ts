@@ -510,13 +510,16 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
           if (user && !user.phone_confirmed_at && !isBanned(user)) await sendSmsCode(c, user, 'sms', phone, req);
         } else {
           const pending = await c.query(
-            `SELECT user_id FROM auth.one_time_tokens WHERE phone = $1 AND kind = 'phone_change' ORDER BY created_at DESC LIMIT 1`,
+            // Only a change still pending (an unused, unexpired code): never one the user abandoned
+            // or replaced, which anyone could otherwise revive for that number.
+            `SELECT user_id FROM auth.one_time_tokens WHERE phone = $1 AND kind = 'phone_change'
+                AND used_at IS NULL AND expires_at > now() ORDER BY created_at DESC LIMIT 1`,
             [phone],
           );
           const user = pending.rows[0] && (await findUserById(c, pending.rows[0].user_id));
           if (user) await sendSmsCode(c, user, 'phone_change', phone, req);
         }
-      });
+      }).catch(swallowRateLimit); // a per-user limit would reveal that the account exists
       return {};
     }
     const email = normEmail(body.email);
@@ -525,14 +528,16 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     }
     if (type === 'signup') {
       const user = await findUserByEmail(db, email);
-      if (user && !user.email_confirmed_at) await sendTokenEmail(db, user, 'signup', email, body.redirect_to);
+      if (user && !user.email_confirmed_at)
+        await sendTokenEmail(db, user, 'signup', email, body.redirect_to).catch(swallowRateLimit);
     } else {
       const pending = await db.query(
-        `SELECT user_id FROM auth.one_time_tokens WHERE email = $1 AND kind = 'email_change' ORDER BY created_at DESC LIMIT 1`,
+        `SELECT user_id FROM auth.one_time_tokens WHERE email = $1 AND kind = 'email_change'
+            AND used_at IS NULL AND expires_at > now() ORDER BY created_at DESC LIMIT 1`,
         [email],
       );
       const user = pending.rows[0] && (await findUserById(db, pending.rows[0].user_id));
-      if (user) await sendTokenEmail(db, user, 'email_change', email, body.redirect_to);
+      if (user) await sendTokenEmail(db, user, 'email_change', email, body.redirect_to).catch(swallowRateLimit);
     }
     return {};
   });
@@ -818,7 +823,9 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       vals,
     );
     if (!rows[0]) throw new ApiError(404, 'User not found');
-    if (rows[0].banned_until) {
+    // Only when the user is banned now: an expired ban leaves banned_until set, and any later edit
+    // (metadata only, even) used to sign the user out everywhere.
+    if (isBanned(rows[0])) {
       await db.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE user_id = $1`, [id]);
       await sessionsEnded();
     }

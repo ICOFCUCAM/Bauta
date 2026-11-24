@@ -309,3 +309,53 @@ test('admin invite and generate_link', async () => {
   const forbidden = await post('/auth/v1/invite', { email: 'x@example.com' });
   assert.equal(forbidden.statusCode, 403);
 });
+
+test('resend never revives an abandoned email change; editing a user whose ban expired keeps their sessions', async () => {
+  const { hashPassword } = await import('../../src/auth/password.js');
+  await s.ctx.db.query(`INSERT INTO auth.users (email, password_hash, email_confirmed_at) VALUES ($1, $2, now())`, [
+    'resender@example.com',
+    await hashPassword(PW),
+  ]);
+  const login = await post('/auth/v1/token?grant_type=password', { email: 'resender@example.com', password: PW });
+  const auth = { authorization: `Bearer ${login.json().access_token}` };
+  const put = (payload: object) =>
+    s.app.inject({
+      method: 'PUT',
+      url: '/auth/v1/user',
+      payload,
+      remoteAddress: newIp(),
+      headers: { apikey: anon, ...auth },
+    });
+  // A typo, then the right address: the typo's change is replaced.
+  assert.equal((await put({ email: 'resendr@example.com' })).statusCode, 200);
+  assert.equal((await put({ email: 'resender2@example.com' })).statusCode, 200);
+  const before = s.ctx.auth.mailer.outbox.length;
+  // The owner of the typo address asks for a resend: nothing is sent, nothing can be confirmed.
+  assert.equal((await post('/auth/v1/resend', { type: 'email_change', email: 'resendr@example.com' })).statusCode, 200);
+  assert.equal(s.ctx.auth.mailer.outbox.length, before);
+  // The pending change can still be resent.
+  assert.equal(
+    (await post('/auth/v1/resend', { type: 'email_change', email: 'resender2@example.com' })).statusCode,
+    200,
+  );
+  assert.equal(s.ctx.auth.mailer.outbox.length, before + 1);
+
+  // A ban that has expired: an admin's metadata-only edit must not sign the user out.
+  await s.ctx.db.query(
+    `UPDATE auth.users SET banned_until = now() - interval '1 day' WHERE email = 'resender@example.com'`,
+  );
+  const fresh = await post('/auth/v1/token?grant_type=password', { email: 'resender@example.com', password: PW });
+  assert.equal(fresh.statusCode, 200, fresh.body);
+  const upd = await s.app.inject({
+    method: 'PUT',
+    url: `/auth/v1/admin/users/${fresh.json().user.id}`,
+    payload: { user_metadata: { note: 'edited' } },
+    remoteAddress: newIp(),
+    headers: { apikey: service },
+  });
+  assert.equal(upd.statusCode, 200, upd.body);
+  const refreshed = await post('/auth/v1/token?grant_type=refresh_token', {
+    refresh_token: fresh.json().refresh_token,
+  });
+  assert.equal(refreshed.statusCode, 200, refreshed.body);
+});
