@@ -102,6 +102,7 @@ test('app migrations run after core migrations and are recorded', async () => {
     { source: 'core', name: '0012_access_tokens.sql' },
     { source: 'core', name: '0013_admin_members.sql' },
     { source: 'core', name: '0014_sentinel_coordination.sql' },
+    { source: 'core', name: '0015_storage_platform.sql' },
     { source: 'app', name: '0001_notes.sql' },
   ]);
   const t = await s.ctx.db.query(`SELECT to_regclass('public.notes') IS NOT NULL AS exists`);

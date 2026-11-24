@@ -285,6 +285,10 @@ export class StorageEngine {
     } catch (e) {
       await this.store.delete(b.id, id).catch(() => {});
       if (e instanceof ApiError) throw e;
+      // An overwrite of a name the caller can't see: the row exists but RLS hides it. Answer as a
+      // refused overwrite, not "already exists", which would reveal the hidden file.
+      if (input.upsert && (e as { code?: string }).code === '23505')
+        throw new ApiError(403, 'Not allowed to overwrite this object', 'forbidden');
       storageError(e);
     }
     const old = replaced as ObjectRow | undefined;
