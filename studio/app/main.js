@@ -395,20 +395,41 @@ function shell() {
     ),
   );
   const crumbs = h('nav', { class: 'crumbs-bar', 'aria-label': 'Breadcrumb', id: 'crumbs' });
+  // The drawer on narrow screens: out of the tab order (inert) while closed; opening it moves focus
+  // into it, and Escape, the backdrop or choosing a page closes it.
+  const narrow = window.matchMedia('(max-width: 860px)');
+  const menuBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'ghost icon-only menu-btn',
+      'aria-label': 'Open navigation',
+      'aria-controls': 'sidebar',
+      'aria-expanded': 'false',
+      onclick: () => setNav(true),
+    },
+    icon('menu'),
+  );
+  const syncNav = () => {
+    const open = layout.classList.contains('nav-open');
+    nav.inert = narrow.matches && !open;
+    menuBtn.setAttribute('aria-expanded', String(narrow.matches && open));
+  };
+  /** @param {boolean} open @param {boolean} [refocus] */
+  const setNav = (open, refocus = false) => {
+    layout.classList.toggle('nav-open', open);
+    syncNav();
+    if (open) /** @type {HTMLElement | null} */ (nav.querySelector('a, button'))?.focus();
+    else if (refocus) menuBtn.focus();
+  };
+  narrow.addEventListener('change', syncNav);
+  layout.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && layout.classList.contains('nav-open') && narrow.matches) setNav(false, true);
+  });
   const topbar = h(
     'header',
     { class: 'topbar' },
-    h(
-      'button',
-      {
-        type: 'button',
-        class: 'ghost icon-only menu-btn',
-        'aria-label': 'Open navigation',
-        'aria-controls': 'sidebar',
-        onclick: () => layout.classList.add('nav-open'),
-      },
-      icon('menu'),
-    ),
+    menuBtn,
     crumbs,
     h(
       'button',
@@ -442,12 +463,13 @@ function shell() {
     ),
   );
   layout.addEventListener('click', (e) => {
-    if (e.target === layout) layout.classList.remove('nav-open');
+    if (e.target === layout) setNav(false, true);
   });
   nav.addEventListener('click', (e) => {
-    if (/** @type {HTMLElement} */ (e.target).closest('a')) layout.classList.remove('nav-open');
+    if (/** @type {HTMLElement} */ (e.target).closest('a')) setNav(false);
   });
   append(layout, [nav, h('div', { class: 'main-col' }, topbar, content)]);
+  syncNav();
   replace(root, layout);
 
   // The server's environment and version, for the project block (best effort).

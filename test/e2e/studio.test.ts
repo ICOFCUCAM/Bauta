@@ -821,3 +821,29 @@ test('audit log shows Studio actions; sign-out clears the key and SQL history', 
   }));
   assert.deepEqual(stored, { key: null, history: null });
 });
+
+test('narrow screens: the navigation drawer works from the keyboard', async () => {
+  // Signs in again after the previous test signed out.
+  await page.goto(`${base}/studio/`);
+  await page.getByRole('button', { name: 'Use an access token or the service key' }).click();
+  await page.fill('input[name=key]', serviceKey);
+  await page.click('button[type=submit]');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await go('overview');
+  const menu = page.getByRole('button', { name: 'Open navigation' });
+  assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+  // Closed: Tab never lands on the hidden sidebar's links.
+  await page.focus('body');
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('Tab');
+    const inSidebar = await page.evaluate(() => !!document.activeElement?.closest('#sidebar'));
+    assert.equal(inSidebar, false);
+  }
+  await menu.click();
+  assert.equal(await menu.getAttribute('aria-expanded'), 'true');
+  assert.ok(await page.evaluate(() => !!document.activeElement?.closest('#sidebar')), 'focus moved into the drawer');
+  await page.keyboard.press('Escape');
+  assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+  assert.ok(await page.evaluate(() => document.activeElement?.classList.contains('menu-btn')));
+  await page.setViewportSize({ width: 1360, height: 860 });
+});
