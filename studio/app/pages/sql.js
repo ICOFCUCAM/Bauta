@@ -1,7 +1,19 @@
 // @ts-check
 import { api } from '../api.js';
 import { barChart } from '../charts.js';
-import { cell, confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, replace, toast } from '../dom.js';
+import {
+  cell,
+  codeEditorKeys,
+  confirmDialog,
+  dialog,
+  empty,
+  formDialog,
+  h,
+  icon,
+  pageHeader,
+  replace,
+  toast,
+} from '../dom.js';
 import { reportError } from '../main.js';
 
 /**
@@ -367,11 +379,8 @@ export async function sqlPage() {
       e.preventDefault();
       void saveQuery();
     }
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      editor.setRangeText('  ', editor.selectionStart, editor.selectionEnd, 'end');
-    }
   });
+  codeEditorKeys(editor);
 
   /** Insert text at the caret (from the schema sidebar). @param {string} text */
   const insert = (text) => {

@@ -2,6 +2,7 @@
 import { api } from '../api.js';
 import {
   bytes,
+  codeEditorKeys,
   confirmDialog,
   dialog,
   empty,
@@ -299,12 +300,7 @@ export async function functionPage(params) {
   const editor = /** @type {HTMLTextAreaElement} */ (
     h('textarea', { class: 'sql-editor', spellcheck: 'false', 'aria-label': 'Function source' }, fn.source)
   );
-  editor.addEventListener('keydown', (e) => {
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      editor.setRangeText('  ', editor.selectionStart, editor.selectionEnd, 'end');
-    }
-  });
+  codeEditorKeys(editor);
   const status = h('span', { class: 'muted' }, `v${fn.version}`);
 
   const deploy = async () => {

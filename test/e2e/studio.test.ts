@@ -262,6 +262,19 @@ test('SQL editor: results, errors with line numbers, read-only mode', async () =
   await page.waitForSelector('.callout.bad:has-text("read-only")');
   await page.locator('label.check', { hasText: 'Read-only' }).locator('input').uncheck();
 
+  // Tab indents (never replacing a selection); Escape then Tab leaves the editor (no keyboard trap).
+  await page.fill('textarea.sql-editor', 'select 1');
+  await page.focus('textarea.sql-editor');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.inputValue('textarea.sql-editor'), 'select 1  ');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  assert.notEqual(await page.evaluate(() => document.activeElement?.className), 'sql-editor');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  assert.notEqual(await page.evaluate(() => document.activeElement?.className), 'sql-editor');
+
   // "Explain" opens the plan page with this query.
   await page.fill('textarea.sql-editor', 'SELECT name FROM public.projects WHERE budget > 10;');
   await page.getByRole('link', { name: 'Explain' }).click();

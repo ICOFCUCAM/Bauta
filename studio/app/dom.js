@@ -261,6 +261,54 @@ export function formDialog(title, fields, submitLabel = 'Save') {
 // ---------------------------------------------------------------------------- formatting
 
 /** @param {unknown} v */
+/**
+ * Keyboard behaviour for code editors (textareas): Tab indents (two spaces at the caret, or every
+ * selected line, never replacing a selection), Shift+Tab is left to the browser, and Escape then
+ * Tab leaves the editor, so keyboard users are never trapped (WCAG 2.1.2). Adds a hint for
+ * screen readers.
+ * @param {HTMLTextAreaElement} editor
+ */
+export function codeEditorKeys(editor) {
+  let leave = false;
+  const hint = h(
+    'span',
+    { class: 'sr-only', id: `${editor.id || 'editor'}-keys-${Math.random().toString(36).slice(2, 8)}` },
+    'Tab indents. Press Escape, then Tab, to move to the next control.',
+  );
+  // Placed next to the editor once it is in the page.
+  const place = () => {
+    if (!hint.isConnected && editor.parentNode) editor.after(hint);
+  };
+  place();
+  editor.addEventListener('focus', place);
+  editor.setAttribute('aria-describedby', hint.id);
+  editor.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      leave = true;
+      return;
+    }
+    if (e.key !== 'Tab' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) {
+      if (e.key !== 'Shift') leave = false;
+      return;
+    }
+    if (leave) {
+      leave = false;
+      return; // the browser moves focus
+    }
+    e.preventDefault();
+    const { selectionStart: start, selectionEnd: end, value } = editor;
+    if (start === end) {
+      editor.setRangeText('  ', start, end, 'end');
+    } else {
+      // Indent each selected line.
+      const from = value.lastIndexOf('\n', start - 1) + 1;
+      const block = value.slice(from, end).replace(/^/gm, '  ');
+      editor.setRangeText(block, from, end, 'select');
+    }
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
 export function cell(v) {
   if (v === null || v === undefined) return h('span', { class: 'null' }, 'NULL');
   if (typeof v === 'boolean') return h('span', { class: ['bool', v ? 'true' : 'false'] }, String(v));
