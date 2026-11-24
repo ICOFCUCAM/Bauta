@@ -138,7 +138,27 @@
           <figure class="hx-arch" aria-labelledby="hx-arch-cap">
             <div class="hx-stage">
               <svg class="hx-wires" viewBox="0 0 700 690" aria-hidden="true">
+                <defs>
+                  <pattern id="hx-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+                    <circle cx="2" cy="2" r="1.1" />
+                  </pattern>
+                  <radialGradient id="hx-fade" cx="0.42" cy="0.45" r="0.7">
+                    <stop offset="0" stop-color="#fff" stop-opacity="1" />
+                    <stop offset="1" stop-color="#fff" stop-opacity="0" />
+                  </radialGradient>
+                  <mask id="hx-dots-mask"><rect x="0" y="108" width="700" height="582" fill="url(#hx-fade)" /></mask>
+                  <linearGradient id="hx-wire-h" gradientUnits="userSpaceOnUse" x1="372" y1="0" x2="482" y2="0">
+                    <stop offset="0" stop-color="#1f9a5e" />
+                    <stop offset="1" stop-color="#6cc892" />
+                  </linearGradient>
+                  <linearGradient id="hx-wire-v" gradientUnits="userSpaceOnUse" x1="0" y1="70" x2="0" y2="560">
+                    <stop offset="0" stop-color="#6cc892" />
+                    <stop offset="0.5" stop-color="#1f9a5e" />
+                    <stop offset="1" stop-color="#6cc892" />
+                  </linearGradient>
+                </defs>
                 <rect class="hx-boundary" x="1" y="108" width="698" height="580" rx="28" />
+                <rect class="hx-grid-dots" x="1" y="108" width="698" height="580" rx="28" mask="url(#hx-dots-mask)" />
                 <path id="w-app" class="hx-wire" d="M285 74V152" />
                 <path id="w-sen" class="hx-wire" d="M285 218V282" />
                 <path id="w-1" class="hx-wire" d="M372 345H392C428 345 420 186 470 186H482" />

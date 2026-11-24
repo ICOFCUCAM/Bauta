@@ -3108,3 +3108,376 @@ h2 {
     padding: 8px 14px;
   }
 }
+
+/* ======================================================================
+   Hero, premium pass: depth, light and motion, all CSS and inline SVG.
+   ====================================================================== */
+
+/* Header: frosted once the page scrolls. */
+.nav {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  transition:
+    background-color 0.2s,
+    box-shadow 0.2s,
+    border-color 0.2s;
+}
+.nav.is-scrolled {
+  background: rgb(248 245 238 / 0.78);
+  backdrop-filter: saturate(1.4) blur(14px);
+  -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  box-shadow: 0 10px 30px -24px rgb(16 40 28 / 0.45);
+}
+
+/* Atmosphere: two soft lights and a hairline horizon. */
+.hx {
+  padding-bottom: clamp(80px, 7vw, 112px);
+  background:
+    radial-gradient(760px 460px at 82% 42%, rgb(31 154 94 / 0.11), transparent 70%),
+    radial-gradient(640px 420px at 8% 18%, rgb(195 220 106 / 0.12), transparent 70%),
+    linear-gradient(180deg, #fbf9f4 0%, var(--cream) 60%);
+}
+
+/* Headline: the last line carries the brand green as light, not paint. */
+.hx-title {
+  color: #0b1711;
+  text-wrap: balance;
+}
+.hx-title em {
+  background: linear-gradient(100deg, #0a4a2e 0%, #13804f 55%, #2aa66a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  padding-right: 0.08em; /* the italic overhang stays inside the gradient */
+}
+.hx-pill {
+  background: linear-gradient(180deg, #eaf4ec, #e0efe4);
+  box-shadow:
+    inset 0 0 0 1px rgb(15 107 66 / 0.1),
+    0 1px 2px rgb(16 40 28 / 0.05);
+}
+.hx-dot {
+  position: relative;
+}
+.hx-dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1.5px solid rgb(15 107 66 / 0.35);
+  animation: hx-ping 2.4s ease-out infinite;
+}
+@keyframes hx-ping {
+  0% {
+    transform: scale(0.6);
+    opacity: 1;
+  }
+  80%,
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+/* Buttons: weight, light and a small arrow motion. */
+.hx-cta .btn,
+.nav-actions .btn-primary {
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease,
+    background 0.18s ease,
+    border-color 0.18s ease;
+}
+.hx-cta .btn-primary {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.18),
+    0 10px 24px -10px rgb(11 81 50 / 0.65),
+    0 2px 4px rgb(11 81 50 / 0.15);
+}
+.hx-cta .btn:hover {
+  transform: translateY(-1px);
+}
+.hx-cta .btn-primary span,
+.nav-actions .btn-primary span {
+  display: inline-block;
+  transition: transform 0.18s ease;
+}
+.hx-cta .btn-primary:hover span,
+.nav-actions .btn-primary:hover span {
+  transform: translateX(3px);
+}
+.hx-cta .btn-line {
+  background: #fff;
+  border-color: #d9d3c4;
+  box-shadow: 0 1px 2px rgb(16 40 28 / 0.06);
+}
+.hx-cta .btn-line:hover {
+  border-color: var(--g);
+  color: var(--g-deep);
+  box-shadow: 0 8px 20px -12px rgb(16 40 28 / 0.35);
+}
+.hx-cta .btn:focus-visible,
+.nav-actions .btn:focus-visible {
+  outline: 3px solid rgb(31 154 94 / 0.45);
+  outline-offset: 3px;
+}
+
+/* Facts: icons on soft tiles. */
+.hx-facts li > .hx-ico {
+  box-sizing: content-box;
+  width: 20px;
+  height: 20px;
+  padding: 8px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow:
+    inset 0 0 0 1px rgb(15 107 66 / 0.12),
+    0 4px 10px -6px rgb(16 40 28 / 0.25);
+}
+
+/* Diagram: a textured boundary, glowing wires, cards with a fine edge. */
+.hx-boundary {
+  fill: rgb(255 255 255 / 0.42);
+  stroke: #bfd3c5;
+}
+.hx-grid-dots {
+  fill: url(#hx-dots);
+}
+#hx-dots circle {
+  fill: #b9d2c1;
+}
+.hx-wire {
+  stroke: url(#hx-wire-h);
+  stroke-width: 2.6;
+  transition:
+    stroke-width 0.2s,
+    opacity 0.2s;
+}
+#w-app,
+#w-sen,
+#w-infra {
+  stroke: url(#hx-wire-v);
+}
+.hx-wires > path,
+.hx-joints {
+  filter: drop-shadow(0 0 3px rgb(31 154 94 / 0.28));
+}
+.hx-joints circle {
+  fill: #2aa66a;
+}
+.hx-apps,
+.hx-svc {
+  background: linear-gradient(180deg, #ffffff 0%, #fbfdfb 100%);
+  border: 1px solid rgb(15 107 66 / 0.12);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.9) inset,
+    0 1px 2px rgb(16 40 28 / 0.05),
+    0 calc(14 * var(--u)) calc(30 * var(--u)) calc(-18 * var(--u)) rgb(16 40 28 / 0.35);
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+}
+.hx-svc .hx-ico,
+.hx-apps .hx-ico {
+  box-sizing: content-box;
+  padding: calc(7 * var(--u));
+  border-radius: calc(10 * var(--u));
+  background: var(--g-soft);
+}
+.hx-svc:hover,
+.hx-apps:hover {
+  transform: translateY(calc(-2 * var(--u)));
+  border-color: rgb(15 107 66 / 0.35);
+  box-shadow:
+    0 1px 2px rgb(16 40 28 / 0.05),
+    0 calc(18 * var(--u)) calc(36 * var(--u)) calc(-16 * var(--u)) rgb(16 40 28 / 0.4);
+}
+.hx-sentinel {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.12), transparent 50%), linear-gradient(180deg, #13794a, #0a4a2e);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.2),
+    0 calc(14 * var(--u)) calc(30 * var(--u)) calc(-14 * var(--u)) rgb(11 81 50 / 0.7);
+}
+.hx-pg {
+  background:
+    radial-gradient(90% 60% at 50% 0%, rgb(255 255 255 / 0.22), transparent 60%),
+    radial-gradient(120% 90% at 50% 20%, #22a565 0%, #0f6b42 55%, #0a4a2e 100%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.3),
+    inset 0 calc(-10 * var(--u)) calc(24 * var(--u)) rgb(0 0 0 / 0.18),
+    0 0 0 calc(7 * var(--u)) rgb(31 154 94 / 0.12),
+    0 calc(22 * var(--u)) calc(44 * var(--u)) calc(-12 * var(--u)) rgb(11 81 50 / 0.6);
+}
+.hx-pg::before {
+  content: '';
+  position: absolute;
+  inset: calc(-22 * var(--u));
+  z-index: -1;
+  border-radius: calc(36 * var(--u));
+  background: radial-gradient(closest-side, rgb(31 154 94 / 0.28), transparent);
+  animation: hx-breathe 4.8s ease-in-out infinite;
+}
+@keyframes hx-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+.hx-chips li {
+  background: #fff;
+  box-shadow:
+    inset 0 0 0 1px rgb(15 107 66 / 0.14),
+    0 4px 10px -8px rgb(16 40 28 / 0.4);
+}
+
+.hx-stage {
+  isolation: isolate;
+}
+
+/* Hovering a part lights its path through the platform. */
+.hx-stage:has(.hx-svc:hover) .hx-wire,
+.hx-stage:has(.hx-sentinel:hover) .hx-wire,
+.hx-stage:has(.hx-apps:hover) .hx-wire {
+  opacity: 0.35;
+}
+.hx-stage:has(.hx-svc-1:hover) :is(#w-app, #w-sen, #w-1),
+.hx-stage:has(.hx-svc-2:hover) :is(#w-app, #w-sen, #w-1, #w-2),
+.hx-stage:has(.hx-svc-3:hover) :is(#w-app, #w-sen, #w-3),
+.hx-stage:has(.hx-svc-4:hover) :is(#w-app, #w-sen, #w-4),
+.hx-stage:has(.hx-svc-5:hover) :is(#w-app, #w-sen, #w-4, #w-5),
+.hx-stage:has(.hx-apps:hover) :is(#w-app, #w-sen),
+.hx-stage:has(.hx-sentinel:hover) :is(#w-app, #w-sen) {
+  opacity: 1;
+  stroke-width: 4;
+}
+
+/* Entrance: copy, then the platform assembling from the top. */
+@media (prefers-reduced-motion: no-preference) {
+  .hx-copy > *,
+  .hx-apps,
+  .hx-sentinel,
+  .hx-pg,
+  .hx-svc,
+  .hx-infra,
+  .hx-wires {
+    animation: hx-rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+  .hx-copy > :nth-child(1) {
+    animation-delay: 0.02s;
+  }
+  .hx-copy > :nth-child(2) {
+    animation-delay: 0.08s;
+  }
+  .hx-copy > :nth-child(3) {
+    animation-delay: 0.16s;
+  }
+  .hx-copy > :nth-child(4) {
+    animation-delay: 0.22s;
+  }
+  .hx-copy > :nth-child(5) {
+    animation-delay: 0.28s;
+  }
+  .hx-wires {
+    animation-name: hx-fade-in;
+    animation-duration: 1s;
+    animation-delay: 0.2s;
+  }
+  .hx-apps {
+    animation-delay: 0.18s;
+  }
+  .hx-sentinel {
+    animation-delay: 0.28s;
+  }
+  .hx-pg {
+    animation-delay: 0.38s;
+  }
+  .hx-svc-1 {
+    animation-delay: 0.48s;
+  }
+  .hx-svc-2 {
+    animation-delay: 0.54s;
+  }
+  .hx-svc-3 {
+    animation-delay: 0.6s;
+  }
+  .hx-svc-4 {
+    animation-delay: 0.66s;
+  }
+  .hx-svc-5 {
+    animation-delay: 0.72s;
+  }
+  .hx-infra {
+    animation-delay: 0.8s;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-dot::after,
+  .hx-pg::before {
+    animation: none;
+  }
+}
+@keyframes hx-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes hx-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.hx-svc {
+  gap: calc(11 * var(--u));
+  padding: 0 calc(12 * var(--u));
+}
+.hx-svc .hx-ico {
+  width: calc(22 * var(--u));
+  height: calc(22 * var(--u));
+  padding: calc(6 * var(--u));
+  border-radius: calc(9 * var(--u));
+}
+.hx-svc b,
+.hx-svc small,
+.hx-apps b,
+.hx-apps small {
+  white-space: nowrap;
+}
+.hx-svc small {
+  letter-spacing: 0.06em;
+}
+@container (max-width: 520px) {
+  .hx-svc b,
+  .hx-svc small {
+    white-space: normal;
+  }
+}
+@media (min-width: 1101px) and (max-width: 1400px) {
+  .hx-copy .hx-facts {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+    gap: 16px 40px;
+  }
+  .hx-copy .hx-facts li {
+    padding: 0;
+    border-left: 0;
+  }
+}
+.hx-facts li span {
+  white-space: nowrap;
+}
