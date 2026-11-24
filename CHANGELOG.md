@@ -18,6 +18,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **Homepage hero: proportion and balance pass.**
+  - The architecture is 87% of its previous size, scaled as one drawing, so the headline leads and the drawing has room at the edges.
+  - The foundation is more compact: the base is 12% narrower and the tiers 13% shorter, with dimmer rims.
+  - PostgreSQL's frame is deep forest green with emerald edges instead of silver, on desktop and mobile.
+  - The green field behind the drawing is about 40% quieter, and Sentinel and the lines lose their neon halos.
+  - Service cards are one size with lighter shadows.
+  - On tablets, the Applications card no longer touches the feature row.
 - **Architecture visual system in three levels, from one generator** (`scripts/brand-art.mjs`, `npm run brand:art`):
   - Hero: the full architecture on the homepage.
   - Feature: one component in the hero's materials, in the homepage's Platform, Database, Sentinel and Self-hosting sections, and in the empty states of Studio's Auth, Storage, Realtime, Functions and Webhooks pages.

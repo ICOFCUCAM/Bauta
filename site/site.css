@@ -6461,3 +6461,124 @@ h2 {
   outline: 2px solid var(--emerald);
   outline-offset: 3px;
 }
+
+/* ---------- Hero balance pass: a smaller, calmer architecture so the headline leads ----------
+   The whole drawing scales from its container (--u), so narrowing .hx-arch shrinks every part
+   together and keeps their relationships. */
+@media (min-width: 1101px) {
+  .hx-arch {
+    width: 87%;
+    justify-self: center;
+  }
+  /* The right-hand field, about 40% quieter: ambient light behind the drawing, no flood. */
+  .hx {
+    background:
+      radial-gradient(60% 80% at 86% 66%, rgb(90 195 135 / 0.3), transparent 70%),
+      radial-gradient(40% 50% at 88% 96%, rgb(50 170 110 / 0.22), transparent 70%),
+      radial-gradient(50% 65% at 72% 42%, rgb(170 230 195 / 0.3), transparent 75%),
+      radial-gradient(640px 420px at 8% 18%, rgb(195 220 106 / 0.08), transparent 70%),
+      linear-gradient(180deg, #fbf9f4 0%, var(--cream) 60%);
+  }
+}
+@media (max-width: 1100px) {
+  .hx-arch {
+    max-width: 592px;
+  }
+}
+
+@container (min-width: 521px) {
+  /* PostgreSQL: a deep forest body with emerald edges instead of a silver frame. */
+  .hx-pg {
+    background:
+      radial-gradient(120% 90% at 30% 0%, rgb(255 255 255 / 0.1), transparent 55%),
+      linear-gradient(180deg, #1e6a46 0%, #145036 55%, #0d3826 100%);
+    box-shadow:
+      inset 0 1px 0 rgb(185 245 210 / 0.5),
+      inset 0 0 0 1px rgb(80 190 130 / 0.5),
+      inset 0 calc(-12 * var(--u)) calc(16 * var(--u)) calc(-10 * var(--u)) rgb(0 0 0 / 0.35),
+      0 0 0 1px rgb(8 48 29 / 0.55),
+      0 calc(2 * var(--u)) calc(3 * var(--u)) rgb(3 30 16 / 0.35),
+      0 calc(20 * var(--u)) calc(34 * var(--u)) calc(-14 * var(--u)) rgb(5 40 24 / 0.4),
+      0 0 calc(20 * var(--u)) rgb(60 200 130 / 0.16);
+  }
+  .hx-pg::before {
+    box-shadow:
+      inset 0 calc(2 * var(--u)) calc(5 * var(--u)) rgb(0 0 0 / 0.45),
+      inset 0 0 0 1px rgb(0 0 0 / 0.35),
+      inset 0 0 calc(18 * var(--u)) rgb(0 0 0 / 0.28),
+      0 0 0 1px rgb(70 185 125 / 0.55),
+      0 1px 0 1px rgb(160 235 195 / 0.22);
+  }
+
+  /* Sentinel keeps its mint rim, without the neon halo. */
+  .hx-sentinel {
+    box-shadow:
+      inset 0 1px 0 rgb(220 255 235 / 0.5),
+      inset 0 -2px 0 rgb(0 0 0 / 0.25),
+      inset 0 0 calc(16 * var(--u)) rgb(0 0 0 / 0.2),
+      0 0 0 calc(1.2 * var(--u)) rgb(150 245 195 / 0.75),
+      0 0 calc(12 * var(--u)) rgb(90 230 160 / 0.22),
+      0 calc(5 * var(--u)) 0 #0a3a24,
+      calc(6 * var(--u)) calc(22 * var(--u)) calc(30 * var(--u)) calc(-12 * var(--u)) rgb(5 40 24 / 0.38);
+  }
+
+  /* Services: one size, lighter shadows, so they support PostgreSQL rather than compete. */
+  .hx-svc {
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 -1px 0 rgb(15 60 35 / 0.05),
+      0 0 0 1px rgb(15 70 40 / 0.09),
+      0 calc(2 * var(--u)) 0 rgb(15 60 35 / 0.07),
+      calc(4 * var(--u)) calc(14 * var(--u)) calc(24 * var(--u)) calc(-10 * var(--u)) rgb(16 40 28 / 0.18);
+  }
+
+  /* Foundation rims: lit, not neon. */
+  .ft-edge {
+    stroke-width: 2.4;
+    filter: drop-shadow(0 0 2px rgb(140 255 195 / 0.5));
+  }
+  .ft-hot {
+    fill: rgb(235 255 242 / 0.6);
+    filter: blur(2px);
+  }
+  .ft-hot-core {
+    r: 2.2px;
+    filter: drop-shadow(0 0 4px rgb(140 255 195 / 0.6));
+  }
+  #w-app,
+  #w-sen,
+  #w-core {
+    filter: drop-shadow(0 0 2px rgb(60 230 140 / 0.55));
+  }
+  .hx-line-hot path {
+    filter: drop-shadow(0 0 2px rgb(160 255 205 / 0.8)) drop-shadow(0 0 5px rgb(80 240 160 / 0.4));
+  }
+}
+/* Stacked (tablet): Applications sits above the stage's box, so leave room for it under the
+   feature row. */
+@media (max-width: 1100px) {
+  @container (min-width: 521px) {
+    .hx-stage {
+      margin-top: calc(64 * var(--u));
+    }
+  }
+}
+@container (max-width: 520px) {
+  .hx-pg {
+    background:
+      radial-gradient(120% 90% at 30% 0%, rgb(255 255 255 / 0.1), transparent 55%),
+      linear-gradient(180deg, #1e6a46 0%, #145036 55%, #0d3826 100%);
+    box-shadow:
+      inset 0 1px 0 rgb(185 245 210 / 0.5),
+      inset 0 0 0 1px rgb(80 190 130 / 0.5),
+      0 0 0 1px rgb(8 48 29 / 0.55),
+      0 2px 3px rgb(3 30 16 / 0.3),
+      0 14px 24px -12px rgb(5 40 24 / 0.35);
+  }
+  .hx-pg::before {
+    box-shadow:
+      inset 0 2px 5px rgb(0 0 0 / 0.4),
+      inset 0 0 0 1px rgb(0 0 0 / 0.3),
+      0 0 0 1px rgb(70 185 125 / 0.55);
+  }
+}
