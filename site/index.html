@@ -170,10 +170,32 @@
                   <filter id="hx-cable-blur" x="-10%" y="-10%" width="120%" height="120%">
                     <feGaussianBlur stdDeviation="2.2" />
                   </filter>
+                  <radialGradient id="hx-keylight" cx="0.18" cy="0.06" r="0.95">
+                    <stop offset="0" stop-color="#ffffff" stop-opacity="0.7" />
+                    <stop offset="0.55" stop-color="#ffffff" stop-opacity="0.12" />
+                    <stop offset="1" stop-color="#eef4ef" stop-opacity="0.2" />
+                  </radialGradient>
+                  <radialGradient id="hx-cast" cx="0.5" cy="0.5" r="0.5">
+                    <stop offset="0" stop-color="#21a463" stop-opacity="0.2" />
+                    <stop offset="1" stop-color="#21a463" stop-opacity="0" />
+                  </radialGradient>
+                  <filter id="hx-grain" x="0" y="0" width="100%" height="100%">
+                    <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="3" />
+                    <feColorMatrix values="0 0 0 0 0.1  0 0 0 0 0.25  0 0 0 0 0.16  0 0 0 0.09 0" />
+                    <feComposite in2="SourceGraphic" operator="in" />
+                  </filter>
+                  <filter id="hx-shadow-soft" x="-30%" y="-200%" width="160%" height="500%">
+                    <feGaussianBlur stdDeviation="7" />
+                  </filter>
                 </defs>
+                <rect class="hx-tray-side" x="1" y="114" width="698" height="580" rx="28" />
                 <rect class="hx-boundary" x="1" y="108" width="698" height="580" rx="28" />
                 <rect class="hx-tray-edge" x="2.5" y="109.5" width="695" height="577" rx="26.5" />
+                <rect class="hx-tray-light" x="1" y="108" width="698" height="580" rx="28" />
+                <rect class="hx-tray-grain" x="1" y="108" width="698" height="580" rx="28" filter="url(#hx-grain)" />
                 <rect class="hx-grid-dots" x="1" y="108" width="698" height="580" rx="28" mask="url(#hx-dots-mask)" />
+                <ellipse class="hx-pg-cast" cx="285" cy="382" rx="170" ry="140" />
+                <ellipse class="hx-pg-contact" cx="291" cy="470" rx="92" ry="11" filter="url(#hx-shadow-soft)" />
                 <g class="hx-cable-shadow" filter="url(#hx-cable-blur)">
                   <path d="M285 74V152" />
                   <path d="M285 218V282" />
@@ -185,6 +207,16 @@
                   <path d="M285 458V560" />
                 </g>
                 <g class="hx-cables">
+                  <path d="M285 74V152" />
+                  <path d="M285 218V282" />
+                  <path d="M372 345H392C428 345 420 186 470 186H482" />
+                  <path d="M392 345C428 345 420 266 470 266H482" />
+                  <path d="M372 375H392C430 375 430 346 470 346H482" />
+                  <path d="M372 405H392C428 405 420 426 470 426H482" />
+                  <path d="M392 405C428 405 420 506 470 506H482" />
+                  <path d="M285 458V560" />
+                </g>
+                <g class="hx-cable-hi">
                   <path d="M285 74V152" />
                   <path d="M285 218V282" />
                   <path d="M372 345H392C428 345 420 186 470 186H482" />
