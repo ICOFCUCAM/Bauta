@@ -4623,3 +4623,12 @@ h2 {
     display: none;
   }
 }
+/* Really flat: a tabletop seen from a low angle. */
+@container (min-width: 521px) {
+  .hx-stage {
+    perspective: 1100px;
+  }
+  .hx-plate {
+    transform: rotateX(70deg) scale(1.1, 2.65);
+  }
+}
