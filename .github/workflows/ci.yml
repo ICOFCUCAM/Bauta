@@ -70,8 +70,11 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - name: Wait for the S3 service
-        run: for i in $(seq 60); do curl -fsS -o /dev/null http://127.0.0.1:9090/stopalava-test && exit 0; sleep 2; done; exit 1
+      - name: Wait for the S3 service and create the test bucket
+        run: |
+          for i in $(seq 60); do curl -sS -o /dev/null http://127.0.0.1:9090/ && break; sleep 2; done
+          curl -sS -X PUT -o /dev/null -w '%{http_code}\n' http://127.0.0.1:9090/stopalava-test
+          curl -fsS -o /dev/null http://127.0.0.1:9090/stopalava-test
       - name: Install PostgreSQL tools (17 client for backups; same-version server binaries for recovery drills)
         run: |
           sudo apt-get install -y --no-install-recommends postgresql-common
