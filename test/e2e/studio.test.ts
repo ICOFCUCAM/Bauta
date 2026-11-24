@@ -682,6 +682,24 @@ test('edge functions: create, edit, deploy, invoke, see logs', async () => {
   );
   await page.getByRole('button', { name: 'Deploy' }).click();
   await page.waitForSelector('text=v2 deployed');
+
+  // Settings never deploy an undeployed draft, and "New function" never replaces a live one.
+  await page.fill('textarea[aria-label="Function source"]', '// a draft, not deployed');
+  await page.locator('#content').getByRole('button', { name: 'Settings' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Save' }).click();
+  await page.waitForSelector('text=undeployed edits are still in the editor');
+  assert.equal(await page.inputValue('textarea[aria-label="Function source"]'), '// a draft, not deployed');
+  const live = (await s.ctx.db.query(`SELECT source FROM stopalava.functions WHERE name = 'greet'`)).rows[0].source;
+  assert.match(live, /hello: name/);
+  await go('functions');
+  await page.getByRole('button', { name: 'New function' }).click();
+  await fillDialog({ Name: 'greet' }, 'Create');
+  await page.waitForSelector('text=already exists');
+  assert.match(
+    (await s.ctx.db.query(`SELECT source FROM stopalava.functions WHERE name = 'greet'`)).rows[0].source,
+    /hello: name/,
+  );
+  await page.waitForSelector('h1:has-text("greet")');
   await page.getByRole('button', { name: 'Invoke' }).click();
   await page.waitForSelector('.callout.good:has-text("200")');
   await page.waitForSelector('pre:has-text("Ada")');
