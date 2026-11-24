@@ -116,14 +116,24 @@ export class Realtime {
 
   private async connectListener() {
     const client = new pg.Client({ connectionString: this.ctx.cfg.databaseUrl });
+    let up = false;
     client.on('error', (e) => this.ctx.log.warn(`realtime: listener error: ${e.message}`));
     client.on('end', () => {
       if (this.listener === client) this.listener = undefined;
-      if (!this.stopped) this.scheduleReconnect(1);
+      // Only a listener that was up starts a reconnect chain here. pg also emits 'end' when the
+      // connection attempt itself fails, and that attempt is retried by its caller: reconnecting
+      // from both places doubled the chains on every failure during an outage, each chain then
+      // keeping its own LISTEN connection (every event delivered N times, sockets leaked).
+      if (up && !this.stopped) this.scheduleReconnect(1);
     });
-    await client.connect();
-    await client.query('LISTEN stopalava_realtime');
-    await client.query('LISTEN stopalava_broadcast');
+    try {
+      await client.connect();
+      await client.query('LISTEN stopalava_realtime');
+      await client.query('LISTEN stopalava_broadcast');
+    } catch (e) {
+      await client.end().catch(() => {});
+      throw e;
+    }
     client.on('notification', (n) => {
       if (!n.payload) return;
       if (n.channel === 'stopalava_broadcast') return this.channels.onNotify(n.payload);
@@ -133,7 +143,15 @@ export class Realtime {
         /* ignore malformed */
       }
     });
+    if (this.stopped) {
+      await client.end().catch(() => {});
+      return;
+    }
+    const previous = this.listener;
     this.listener = client;
+    up = true;
+    // Never two listeners at once.
+    if (previous && previous !== client) await previous.end().catch(() => {});
   }
 
   /** Reconnect with exponential backoff (1s .. 30s) until the database is back. */
