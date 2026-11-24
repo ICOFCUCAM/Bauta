@@ -4081,3 +4081,34 @@ h2 {
     background: radial-gradient(55% 45% at 50% 58%, rgb(31 154 94 / 0.07), transparent 72%);
   }
 }
+
+/* Hover: a service's own path carries light quickly; the rest of the scene recedes a little. */
+.hx-comet-7 {
+  animation-delay: 2s;
+  animation-duration: 3.8s;
+}
+.hx-apps,
+.hx-svc,
+.hx-sentinel,
+.hx-pg {
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease,
+    opacity 0.25s ease,
+    filter 0.25s ease;
+}
+.hx-stage:has(.hx-svc:hover) .hx-svc:not(:hover) {
+  opacity: 0.62;
+  filter: saturate(0.7);
+}
+.hx-stage:has(.hx-svc-1:hover) :is(.hx-comet-0, .hx-comet-1, .hx-comet-2),
+.hx-stage:has(.hx-svc-2:hover) :is(.hx-comet-0, .hx-comet-1, .hx-comet-7),
+.hx-stage:has(.hx-svc-3:hover) :is(.hx-comet-0, .hx-comet-1, .hx-comet-3),
+.hx-stage:has(.hx-svc-4:hover) :is(.hx-comet-0, .hx-comet-1, .hx-comet-4),
+.hx-stage:has(.hx-svc-5:hover) :is(.hx-comet-0, .hx-comet-1, .hx-comet-5) {
+  animation-duration: 1.3s;
+  animation-delay: 0s;
+}
+.hx-stage:has(.hx-svc:hover) .hx-comet:not(:is(.hx-comet-0, .hx-comet-1)) {
+  stroke-width: 2.4;
+}
