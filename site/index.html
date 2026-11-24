@@ -144,12 +144,6 @@
                     <stop offset="0.6" stop-color="#7fe0a8" />
                     <stop offset="1" stop-color="#c8fadc" />
                   </linearGradient>
-                  <radialGradient id="ft-burst" cx="0.5" cy="0.5" r="0.5">
-                    <stop offset="0" stop-color="#e8fff2" stop-opacity="0.75" />
-                    <stop offset="0.3" stop-color="#9ef5c6" stop-opacity="0.45" />
-                    <stop offset="0.65" stop-color="#5de6a0" stop-opacity="0.18" />
-                    <stop offset="1" stop-color="#5de6a0" stop-opacity="0" />
-                  </radialGradient>
                   <linearGradient id="ft-top" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0" stop-color="#3cae72" />
                     <stop offset="0.55" stop-color="#6fd99c" />
@@ -203,7 +197,21 @@
                   <path class="ft-shade" d="M-41 626H611L625 676H-55Z" />
                   <path class="ft-lip" d="M-47 674.5H617" />
                   <path class="ft-ao" d="M-5 600H575L585 619.5H-15Z" />
-                  <path class="ft-edge" d="M-41 626H611" />
+                  <linearGradient id="ft-edge-base" gradientUnits="userSpaceOnUse" x1="-41" y1="0" x2="611" y2="0">
+                    <stop offset="0" stop-color="#7ff0b0" stop-opacity="0.25" />
+                    <stop offset="0.14" stop-color="#9ff5c4" stop-opacity="0.55" />
+                    <stop offset="0.30" stop-color="#ffffff" stop-opacity="1" />
+                    <stop offset="0.46" stop-color="#9ff5c4" stop-opacity="0.55" />
+                    <stop offset="0.72" stop-color="#9ff5c4" stop-opacity="0.55" />
+                    <stop offset="0.88" stop-color="#ffffff" stop-opacity="1" />
+                    <stop offset="1.00" stop-color="#9ff5c4" stop-opacity="0.55" />
+                    <stop offset="1" stop-color="#7ff0b0" stop-opacity="0.25" />
+                  </linearGradient>
+                  <path class="ft-edge" stroke="url(#ft-edge-base)" d="M-41 626H611" />
+                  <ellipse class="ft-hot" cx="154.6" cy="626" rx="22" ry="2.6" />
+                  <circle class="ft-hot-core" cx="154.6" cy="626" r="2.4" />
+                  <ellipse class="ft-hot" cx="532.8" cy="626" rx="22" ry="2.6" />
+                  <circle class="ft-hot-core" cx="532.8" cy="626" r="2.4" />
                   <path class="ft-shine" d="M65.9 613H347.6" />
                   <g class="ft-ico" transform="translate(73 639) scale(1)">
                     <path d="M12 3 3 7.5l9 4.5 9-4.5z" />
@@ -221,7 +229,16 @@
                   <path class="ft-shade" d="M35 566H535L547 604H23Z" />
                   <path class="ft-lip" d="M31 602.5H539" />
                   <path class="ft-ao" d="M67 540H503L513 559.5H57Z" />
-                  <path class="ft-edge" d="M35 566H535" />
+                  <linearGradient id="ft-edge-sec" gradientUnits="userSpaceOnUse" x1="35" y1="0" x2="535" y2="0">
+                    <stop offset="0" stop-color="#7ff0b0" stop-opacity="0.25" />
+                    <stop offset="0.56" stop-color="#9ff5c4" stop-opacity="0.55" />
+                    <stop offset="0.72" stop-color="#ffffff" stop-opacity="1" />
+                    <stop offset="0.88" stop-color="#9ff5c4" stop-opacity="0.55" />
+                    <stop offset="1" stop-color="#7ff0b0" stop-opacity="0.25" />
+                  </linearGradient>
+                  <path class="ft-edge" stroke="url(#ft-edge-sec)" d="M35 566H535" />
+                  <ellipse class="ft-hot" cx="395" cy="566" rx="22" ry="2.6" />
+                  <circle class="ft-hot-core" cx="395" cy="566" r="2.4" />
                   <path class="ft-shine" d="M117.7 553H332.8" />
                   <g class="ft-ico" transform="translate(173 574) scale(0.92)">
                     <path d="M12 3 4.5 6v5.6c0 4.6 3.1 7.9 7.5 9.4 4.4-1.5 7.5-4.8 7.5-9.4V6z" />
@@ -236,7 +253,21 @@
                   <path class="ft-shade" d="M101 506H469L479 544H91Z" />
                   <path class="ft-lip" d="M99 542.5H471" />
                   <path class="ft-ao" d="M129 480H441L451 499.5H119Z" />
-                  <path class="ft-edge" d="M101 506H469" />
+                  <linearGradient id="ft-edge-svc" gradientUnits="userSpaceOnUse" x1="101" y1="0" x2="469" y2="0">
+                    <stop offset="0" stop-color="#7ff0b0" stop-opacity="0.25" />
+                    <stop offset="0.06" stop-color="#9ff5c4" stop-opacity="0.55" />
+                    <stop offset="0.22" stop-color="#ffffff" stop-opacity="1" />
+                    <stop offset="0.38" stop-color="#9ff5c4" stop-opacity="0.55" />
+                    <stop offset="0.64" stop-color="#9ff5c4" stop-opacity="0.55" />
+                    <stop offset="0.80" stop-color="#ffffff" stop-opacity="1" />
+                    <stop offset="0.96" stop-color="#9ff5c4" stop-opacity="0.55" />
+                    <stop offset="1" stop-color="#7ff0b0" stop-opacity="0.25" />
+                  </linearGradient>
+                  <path class="ft-edge" stroke="url(#ft-edge-svc)" d="M101 506H469" />
+                  <ellipse class="ft-hot" cx="182" cy="506" rx="22" ry="2.6" />
+                  <circle class="ft-hot-core" cx="182" cy="506" r="2.4" />
+                  <ellipse class="ft-hot" cx="395.4" cy="506" rx="22" ry="2.6" />
+                  <circle class="ft-hot-core" cx="395.4" cy="506" r="2.4" />
                   <path class="ft-shine" d="M162.5 493H320" />
                   <rect class="ft-tile" x="146" y="506" width="38" height="38" rx="9" />
                   <path class="ft-tile-hi" d="M153 544H177" />
@@ -278,14 +309,18 @@
                   <path class="ft-face" d="M149 470H421L427 484H143Z" />
                   <path class="ft-shade" d="M149 470H421L427 484H143Z" />
                   <path class="ft-lip" d="M151 482.5H419" />
-                  <path class="ft-edge" d="M149 470H421" />
+                  <linearGradient id="ft-edge-plinth" gradientUnits="userSpaceOnUse" x1="149" y1="0" x2="421" y2="0">
+                    <stop offset="0" stop-color="#7ff0b0" stop-opacity="0.25" />
+                    <stop offset="0.34" stop-color="#9ff5c4" stop-opacity="0.55" />
+                    <stop offset="0.50" stop-color="#ffffff" stop-opacity="1" />
+                    <stop offset="0.66" stop-color="#9ff5c4" stop-opacity="0.55" />
+                    <stop offset="1" stop-color="#7ff0b0" stop-opacity="0.25" />
+                  </linearGradient>
+                  <path class="ft-edge" stroke="url(#ft-edge-plinth)" d="M149 470H421" />
+                  <ellipse class="ft-hot" cx="285" cy="470" rx="22" ry="2.6" />
+                  <circle class="ft-hot-core" cx="285" cy="470" r="2.4" />
                   <path class="ft-shine" d="M194 457H311" />
                 </g>
-                <circle class="ft-glint" cx="475" cy="566" r="3" />
-                <circle class="ft-glint" cx="45" cy="566" r="3" />
-                <circle class="ft-glint" cx="590" cy="626" r="3" />
-                <circle class="ft-glint" cx="175" cy="506" r="3" />
-                <circle class="ft-glint" cx="435" cy="506" r="3" />
               </svg>
               <svg class="hx-wires" viewBox="0 0 700 690" aria-hidden="true">
                 <defs>
@@ -378,6 +413,11 @@
                 <g class="hx-ports">
                   <ellipse class="hx-grommet" cx="285" cy="109" rx="9" ry="4.5" />
                   <ellipse class="hx-grommet-hole" cx="285" cy="109.4" rx="4.4" ry="2" />
+                </g>
+                <g class="hx-line-hot">
+                  <path d="M285 88V94" />
+                  <path d="M285 206V212" />
+                  <path d="M285 436V441" />
                 </g>
                 <g class="hx-joints">
                   <circle class="hx-core-joint" cx="285" cy="451" r="3.5" />

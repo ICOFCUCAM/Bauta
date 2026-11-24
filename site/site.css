@@ -6138,3 +6138,75 @@ h2 {
     opacity: 0.35;
   }
 }
+
+/* Sections of light along the green lines (benchmark): each rim is dim toward its ends with bright
+   hot sections and a small flare; each connector brightens where it meets a block. */
+@container (min-width: 521px) {
+  .ft-edge {
+    stroke-width: 3;
+    filter: drop-shadow(0 0 3px rgb(140 255 195 / 0.85));
+  }
+  .ft-hot {
+    fill: rgb(220 255 235 / 0.75);
+    filter: blur(2.5px);
+  }
+  .ft-hot-core {
+    fill: #ffffff;
+    filter: drop-shadow(0 0 3px #fff) drop-shadow(0 0 8px rgb(120 255 180 / 0.95));
+  }
+  .ft-glint {
+    display: none;
+  }
+  .hx-line-hot path {
+    fill: none;
+    stroke: #f2fff7;
+    stroke-width: 3.2;
+    stroke-linecap: round;
+    filter: drop-shadow(0 0 3px rgb(160 255 205 / 1)) drop-shadow(0 0 7px rgb(80 240 160 / 0.8));
+  }
+}
+@container (min-width: 521px) {
+  .ft-plinth .ft-edge {
+    stroke: url(#ft-edge-plinth);
+  }
+  .ft-svc .ft-edge {
+    stroke: url(#ft-edge-svc);
+  }
+  .ft-sec .ft-edge {
+    stroke: url(#ft-edge-sec);
+  }
+  .ft-base .ft-edge {
+    stroke: url(#ft-edge-base);
+  }
+  .ft-hot {
+    fill: rgb(235 255 242 / 0.95);
+    filter: blur(2px) drop-shadow(0 0 6px rgb(120 255 180 / 0.9));
+  }
+  .ft-hot-core {
+    r: 3.2px;
+  }
+  .hx-line-hot path {
+    stroke-width: 3.6;
+  }
+}
+@container (min-width: 521px) {
+  #w-app,
+  #w-sen,
+  #w-core {
+    stroke: #22c86c;
+    stroke-width: 3.4;
+    filter: drop-shadow(0 0 3px rgb(60 230 140 / 0.9));
+  }
+  .hx-line-hot path {
+    stroke: #c8ffde;
+    stroke-width: 3.6;
+    filter: drop-shadow(0 0 2px #ffffff) drop-shadow(0 0 6px rgb(60 240 150 / 1))
+      drop-shadow(0 0 12px rgb(60 230 140 / 0.8));
+  }
+}
+@container (min-width: 521px) {
+  .hx-line-hot path {
+    stroke: #f4fff8;
+    stroke-width: 4;
+  }
+}
