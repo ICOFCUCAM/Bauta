@@ -4028,3 +4028,56 @@ h2 {
     0 2px 0 #e1e8e2,
     1px 8px 14px -8px rgb(16 40 28 / 0.35);
 }
+
+/* Power-on: the cables draw from the source outward, then their jackets and connectors light. */
+@media (prefers-reduced-motion: no-preference) {
+  .hx-wire {
+    stroke-dasharray: 100;
+    animation: hx-draw 0.9s cubic-bezier(0.55, 0, 0.25, 1) backwards;
+  }
+  #w-app {
+    animation-delay: 0.45s;
+  }
+  #w-sen {
+    animation-delay: 0.75s;
+  }
+  #w-1,
+  #w-2,
+  #w-3,
+  #w-4,
+  #w-5 {
+    animation-delay: 1.05s;
+  }
+  #w-infra {
+    animation-delay: 1.15s;
+  }
+  .hx-cables,
+  .hx-cable-shadow,
+  .hx-cable-hi,
+  .hx-joints {
+    animation: hx-light-on 0.6s ease-out 1.6s backwards;
+  }
+  .hx-comets {
+    animation: hx-light-on 0.4s ease-out 2.1s backwards;
+  }
+}
+@keyframes hx-draw {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes hx-light-on {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A faint emerald ambience behind the tray separates the scene from the page. */
+@container (min-width: 521px) {
+  .hx-stage {
+    background: radial-gradient(55% 45% at 50% 58%, rgb(31 154 94 / 0.07), transparent 72%);
+  }
+}
