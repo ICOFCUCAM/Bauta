@@ -4,6 +4,7 @@
  * (Your own tables are described dynamically by GET /rest/v1/ with the service key.)
  */
 import { VERSION } from './version.js';
+import { SITE_PAGES } from './site/serve.js';
 
 type Op = Record<string, unknown>;
 
@@ -2833,6 +2834,16 @@ export function openApiSpec(): Record<string, unknown> {
       '/': {
         get: op('Studio', 'Homepage (when HOMEPAGE_ENABLED)', NONE, { responses: { 200: ok('HTML'), ...errors(404) } }),
       },
+      ...Object.fromEntries(
+        Object.keys(SITE_PAGES).map((route) => [
+          route,
+          {
+            get: op('Studio', 'Website page (when HOMEPAGE_ENABLED)', NONE, {
+              responses: { 200: ok('HTML'), ...errors(404) },
+            }),
+          },
+        ]),
+      ),
       '/site/{path}': {
         get: op('Studio', 'Homepage static assets', NONE, {
           parameters: [path('path', 'Asset path')],
