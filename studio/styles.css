@@ -2995,3 +2995,35 @@ label.menu-check small {
   max-width: 52ch;
   margin: 0;
 }
+
+/* ---------------------------------------------------------------- narrow screens */
+
+/* Long badges (warnings like "off: set BACKUP_ENCRYPTION_KEY") wrap rather than run off a phone
+   screen; short ones stay on one line. */
+.badge {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* Key/value tables: laid out as tables (.kv is a grid for definition lists, which made a table one
+   max-content grid cell), with values (code included) wrapping inside their cell. */
+table.kv {
+  display: table;
+  table-layout: fixed;
+}
+table.kv td,
+table.kv td code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  table.kv th {
+    width: 40%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+/* Grid columns may shrink below their content's width (long paths, keys), so it wraps inside. */
+.split > * {
+  min-width: 0;
+}

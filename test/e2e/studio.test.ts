@@ -947,3 +947,52 @@ test('text contrast is at least 4.5:1 (WCAG AA), in light and dark themes', asyn
   await page.emulateMedia({ colorScheme: 'light' });
   assert.deepEqual([...new Set(low)], []);
 });
+
+/** Visible elements that run past the right edge of the screen (outside any scroll container). */
+const OVERFLOW_SCRIPT = `(() => {
+  const w = document.documentElement.clientWidth;
+  const out = [];
+  for (const el of document.querySelectorAll('#content *')) {
+    const r = el.getBoundingClientRect();
+    if (!r.width || r.right <= w + 1) continue;
+    let scrolls = false;
+    for (let p = el.parentElement; p && p.id !== 'content'; p = p.parentElement) {
+      const o = getComputedStyle(p).overflowX;
+      if (o === 'auto' || o === 'scroll') { scrolls = true; break; }
+    }
+    if (scrolls || el.closest('[hidden], .sr-only, dialog:not([open])')) continue;
+    out.push(el.tagName.toLowerCase() + '.' + String(el.className).split(' ')[0] + ' right=' + Math.round(r.right) + ' "' + (el.textContent || '').trim().slice(0, 30) + '"');
+  }
+  return out;
+})()`;
+
+test('narrow screens: no page runs past the right edge at 390px', async () => {
+  await page.goto(`${base}/studio/`);
+  if (await page.locator('input[name=key]').count()) {
+    await page.getByRole('button', { name: 'Use an access token or the service key' }).click();
+    await page.fill('input[name=key]', serviceKey);
+    await page.click('button[type=submit]');
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  const wide: string[] = [];
+  for (const route of [
+    'overview',
+    'connect',
+    'storage',
+    'storage/~s3',
+    'backups',
+    'security',
+    'logs',
+    'api',
+    'auth',
+    'functions',
+    'webhooks',
+  ]) {
+    await go(route);
+    const found = (await page.evaluate(OVERFLOW_SCRIPT)) as string[];
+    // Report the outermost element only (its children overflow with it).
+    wide.push(...found.slice(0, 3).map((f) => `${route}: ${f}`));
+  }
+  await page.setViewportSize({ width: 1360, height: 860 });
+  assert.deepEqual(wide, []);
+});
