@@ -576,7 +576,12 @@ function dataTab(t) {
   function renderGrid() {
     const cols = visibleColumns();
     if (state.rows.length === 0) {
-      const filtered = state.filter.value !== '' || state.search;
+      // Any filter at all, advanced conditions and groups included.
+      const filtered =
+        state.filter.value !== '' ||
+        state.search ||
+        state.adv.conds.some((c) => c.value !== '') ||
+        state.adv.groups.some((g) => g.conds.some((c) => c.value !== ''));
       replace(
         gridHost,
         h(
@@ -1423,6 +1428,16 @@ function inspectRow(t, row, _cols, reload) {
 
 // ---------------------------------------------------------------------------- row forms
 
+/** The message of what `fn` throws, if it throws. @param {() => unknown} fn @returns {string | undefined} */
+function problemWith(fn) {
+  try {
+    fn();
+    return undefined;
+  } catch (e) {
+    return /** @type {Error} */ (e).message;
+  }
+}
+
 /**
  * Turn form strings into typed values. Blank means "default" on insert and NULL on update (for nullable columns).
  * @param {Column[]} columns @param {Record<string, any>} values @param {'insert' | 'update'} mode
@@ -1433,7 +1448,13 @@ function toRow(columns, values, mode) {
   for (const c of columns) {
     const v = values[c.name];
     if (v === '' || v === undefined) {
-      if (mode === 'update' && c.nullable) row[c.name] = null;
+      if (mode === 'update' && v === '') {
+        // Cleared while editing: NULL when allowed; an empty string for required text; otherwise
+        // say what is wrong (sending nothing gave the server's cryptic "Empty update body").
+        if (c.nullable) row[c.name] = null;
+        else if (/^(text|character varying|varchar|character|char|citext|name)\b/.test(c.type)) row[c.name] = '';
+        else throw new Error(`"${c.name}" is required`);
+      }
       continue;
     }
     if (c.type === 'boolean') row[c.name] = v === 'null' ? null : v === 'true';
@@ -1526,6 +1547,7 @@ async function insertRow(t) {
     `Insert into ${t.name}`,
     t.columns.map((c) => fieldWithFk(t, sugg, c)),
     'Insert',
+    { validate: (v) => problemWith(() => toRow(t.columns, v, 'insert')) },
   );
   if (!values) return false;
   try {
@@ -1547,11 +1569,14 @@ function pkQuery(t, row) {
 async function editRow(t, row) {
   const sugg = await fkSuggestions(t);
   const fields = t.columns.map((c) => fieldWithFk(t, sugg, c, row[c.name]));
-  const values = await formDialog(`Edit ${t.name}`, fields, 'Save');
+  const changedIn = (/** @type {Record<string, any>} */ v) => t.columns.filter((c, i) => v[c.name] !== fields[i].value);
+  const values = await formDialog(`Edit ${t.name}`, fields, 'Save', {
+    validate: (v) => problemWith(() => toRow(changedIn(v), v, 'update')),
+  });
   if (!values) return false;
   // Send only what changed: identity and generated columns can't be written,
   // and untouched values shouldn't be rewritten.
-  const changed = t.columns.filter((c, i) => values[c.name] !== fields[i].value);
+  const changed = changedIn(values);
   if (changed.length === 0) return false;
   try {
     await api.request('PATCH', `/rest/v1/${encodeURIComponent(t.name)}`, {

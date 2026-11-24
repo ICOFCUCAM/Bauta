@@ -131,8 +131,12 @@ test('table editor: data renders as text, insert, edit, filter, delete, enable R
   assert.equal(await page.locator('table.grid img').count(), 0);
   await shot('table-editor');
 
+  // Invalid JSON is caught in the form, which stays open with what was typed.
   await page.getByRole('button', { name: 'Insert row' }).click();
-  await fillDialog({ 'name ·': 'Mercury', 'budget ·': '500', 'meta ·': '{"owner":"katherine"}' }, 'Insert');
+  await fillDialog({ 'name ·': 'Mercury', 'budget ·': '500', 'meta ·': '{"owner": katherine}' }, 'Insert');
+  await page.waitForSelector('dialog[open] [role=alert]:has-text("must be valid JSON")');
+  assert.equal(await page.locator('dialog[open] input[name=name]').inputValue(), 'Mercury');
+  await fillDialog({ 'meta ·': '{"owner":"katherine"}' }, 'Insert');
   await page.waitForSelector('td:has-text("Mercury")');
 
   const row = page.locator('tr', { hasText: 'Mercury' });
@@ -142,6 +146,14 @@ test('table editor: data renders as text, insert, edit, filter, delete, enable R
 
   await page.locator('select[aria-label="Filter column"]').selectOption('name');
   await page.locator('select[aria-label="Operator"]').selectOption('ilike');
+  await page.fill('input[aria-label="Filter value"]', '*merc*');
+  await page.getByRole('button', { name: 'Filter' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('table.grid tbody tr').length === 1);
+
+  // A filter that matches nothing says so, rather than calling the table empty.
+  await page.fill('input[aria-label="Filter value"]', '*zzz-no-match*');
+  await page.getByRole('button', { name: 'Filter' }).click();
+  await page.waitForSelector('text=Nothing matches the filter or search.');
   await page.fill('input[aria-label="Filter value"]', '*merc*');
   await page.getByRole('button', { name: 'Filter' }).click();
   await page.waitForFunction(() => document.querySelectorAll('table.grid tbody tr').length === 1);
@@ -189,6 +201,15 @@ test('table editor: import CSV, advanced AND/OR filters, foreign-key picker', as
   await page.getByRole('button', { name: 'Apply filters' }).click();
   await page.waitForFunction(() => document.querySelectorAll('table.grid tbody tr').length === 2);
   await group.locator('input[aria-label="Value"]').nth(1).fill('Nobody');
+  await page.getByRole('button', { name: 'Apply filters' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('table.grid tbody tr').length === 1);
+  // Conditions alone that match nothing: the table isn't "empty".
+  await page.fill('input[aria-label="Filter value"]', '');
+  await group.locator('input[aria-label="Value"]').nth(0).fill('Nobody');
+  await page.getByRole('button', { name: 'Apply filters' }).click();
+  await page.waitForSelector('text=Nothing matches the filter or search.');
+  await group.locator('input[aria-label="Value"]').nth(0).fill('Johnson');
+  await page.fill('input[aria-label="Filter value"]', 'analyst');
   await page.getByRole('button', { name: 'Apply filters' }).click();
   await page.waitForFunction(() => document.querySelectorAll('table.grid tbody tr').length === 1);
 

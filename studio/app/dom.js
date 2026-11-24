@@ -183,12 +183,15 @@ export function confirmDialog(message, confirmLabel = 'Delete') {
  * @param {string} title
  * @param {{ name: string; label: string; type?: string; value?: any; placeholder?: string; options?: string[]; required?: boolean; hint?: string; step?: string; suggestions?: { value: string; label: string }[] }[]} fields
  * @param {string} [submitLabel]
+ * @param {{ validate?: (values: Record<string, any>) => string | undefined }} [opts] a message keeps the dialog open
  * @returns {Promise<Record<string, any> | undefined>}
  */
-export function formDialog(title, fields, submitLabel = 'Save') {
+export function formDialog(title, fields, submitLabel = 'Save', opts = {}) {
   return dialog(title, (close) => {
     /** @type {Record<string, HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>} */
     const inputs = {};
+    // Problems found before closing are shown here, so nothing typed is lost.
+    const problem = h('p', { class: 'callout bad', role: 'alert', hidden: true });
     const form = h(
       'form',
       {
@@ -200,6 +203,12 @@ export function formDialog(title, fields, submitLabel = 'Save') {
           for (const f of fields) {
             const el = inputs[f.name];
             out[f.name] = f.type === 'checkbox' ? /** @type {HTMLInputElement} */ (el).checked : el.value;
+          }
+          const message = opts.validate?.(out);
+          if (message) {
+            replace(problem, message);
+            problem.hidden = false;
+            return;
           }
           close(out);
         },
@@ -246,6 +255,7 @@ export function formDialog(title, fields, submitLabel = 'Save') {
           f.hint && h('small', null, f.hint),
         );
       }),
+      problem,
       h(
         'footer',
         null,
