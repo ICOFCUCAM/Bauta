@@ -96,3 +96,34 @@ test('transform parameters are bounded', () => {
     assert.throws(() => parseTransform(bad), JSON.stringify(bad));
   }
 });
+
+test('media jobs are limited; a copy that fails leaves no temporary file behind', async () => {
+  const { MediaTools } = await import('../../src/images/video.js');
+  const { PassThrough } = await import('node:stream');
+  const { mkdtemp, readdir } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const dir = await mkdtemp(`${tmpdir()}/media-`);
+  const tools = new MediaTools('/nonexistent/ffmpeg', dir, 1e9);
+  (tools as unknown as { isAvailable: () => Promise<boolean> }).isAvailable = async () => true;
+  const streams: InstanceType<typeof PassThrough>[] = [];
+  const hang = async () => {
+    const s = new PassThrough();
+    s.write('partial bytes');
+    streams.push(s);
+    return s;
+  };
+  // Two run, sixteen wait; the next one is refused instead of starting another copy.
+  const jobs = Array.from({ length: MediaTools.MAX_JOBS + MediaTools.MAX_WAITING }, () =>
+    tools.probe(hang, 10).catch((e: Error) => e),
+  );
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(streams.length, MediaTools.MAX_JOBS, 'only two copies started');
+  await assert.rejects(tools.probe(hang, 10), (e: { status?: number }) => e.status === 503);
+  // Every source fails mid-copy: each job ends, and no partial copy is left on disk.
+  const fail = setInterval(() => {
+    for (const s of streams.splice(0)) s.destroy(new Error('source went away'));
+  }, 5);
+  await Promise.all(jobs);
+  clearInterval(fail);
+  assert.deepEqual(await readdir(dir), []);
+});

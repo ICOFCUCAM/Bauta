@@ -50,11 +50,37 @@ function run(
 
 export class MediaTools {
   private available?: boolean;
+  /** At most this many media jobs (a temporary copy plus ffmpeg) at once; a few more may wait. */
+  static readonly MAX_JOBS = 2;
+  static readonly MAX_WAITING = 16;
+  private active = 0;
+  private waiting: (() => void)[] = [];
+
   constructor(
     private ffmpeg: string,
     private tmpDir: string,
     private maxBytes: number,
   ) {}
+
+  /**
+   * Run one media job when a slot is free. Without a limit, every uncached thumbnail request copied
+   * up to the maximum media size to disk and started ffmpeg, and anyone could ask for many on a
+   * public video by varying its parameters.
+   */
+  private async slot<T>(job: () => Promise<T>): Promise<T> {
+    if (this.active >= MediaTools.MAX_JOBS) {
+      if (this.waiting.length >= MediaTools.MAX_WAITING)
+        throw new ApiError(503, 'Media processing is busy; try again shortly', 'media_saturated');
+      await new Promise<void>((resolve) => this.waiting.push(resolve));
+    }
+    this.active++;
+    try {
+      return await job();
+    } finally {
+      this.active--;
+      this.waiting.shift()?.();
+    }
+  }
 
   private get ffprobe() {
     return this.ffmpeg.replace(/ffmpeg(\.exe)?$/, 'ffprobe$1');
@@ -83,7 +109,12 @@ export class MediaTools {
     if (!s) throw new ApiError(404, 'The object’s contents are missing from storage', 'not_found');
     await mkdir(this.tmpDir, { recursive: true, mode: 0o700 });
     const file = path.join(this.tmpDir, `${randomUUID()}.media`);
-    await pipeline(s, createWriteStream(file, { mode: 0o600 }));
+    try {
+      await pipeline(s, createWriteStream(file, { mode: 0o600 }));
+    } catch (e) {
+      await rm(file, { force: true }); // a partial copy must not stay behind
+      throw e;
+    }
     return { file, done: () => rm(file, { force: true }) };
   }
 
@@ -92,7 +123,11 @@ export class MediaTools {
   }
 
   /** A PNG frame at `time` seconds (or the first frame, for shorter videos). */
-  async frame(load: () => Promise<Readable | null>, size: number, time: number): Promise<Buffer> {
+  frame(load: () => Promise<Readable | null>, size: number, time: number): Promise<Buffer> {
+    return this.slot(() => this.frameNow(load, size, time));
+  }
+
+  private async frameNow(load: () => Promise<Readable | null>, size: number, time: number): Promise<Buffer> {
     const { file, done } = await this.copy(load, size);
     try {
       for (const t of time > 0 ? [time, 0] : [0]) {
@@ -127,7 +162,11 @@ export class MediaTools {
   }
 
   /** Duration, dimensions and codecs. */
-  async probe(load: () => Promise<Readable | null>, size: number) {
+  probe(load: () => Promise<Readable | null>, size: number) {
+    return this.slot(() => this.probeNow(load, size));
+  }
+
+  private async probeNow(load: () => Promise<Readable | null>, size: number) {
     const { file, done } = await this.copy(load, size);
     try {
       const r = await run(this.ffprobe, [
