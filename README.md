@@ -2,7 +2,7 @@
 
 # Stopalava
 
-**The open-source backend on PostgreSQL that defends itself.**
+**The backend on PostgreSQL that defends itself.**
 
 REST API · Auth · Realtime · Storage · Row Level Security · **Sentinel**: a built-in, self-updating security layer
 

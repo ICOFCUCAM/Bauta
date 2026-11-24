@@ -18,6 +18,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **Homepage hero: back to the framed-card design** (from commit `e49298e`): applications, Sentinel and PostgreSQL in a card with the five services and "your infrastructure". The stepped-foundation hero that replaced it is kept in `design/hero-foundation/` (markup, stylesheet, screenshot and how to restore it).
+- **Stopalava is no longer described as open source** on the website, in the README or in the package description.
+
 - **Homepage hero: proportion and balance pass.**
   - The architecture is 87% of its previous size, scaled as one drawing, so the headline leads and the drawing has room at the edges.
   - The foundation is more compact: the base is 12% narrower and the tiers 13% shorter, with dimmer rims.
