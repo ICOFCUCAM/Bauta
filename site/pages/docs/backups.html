@@ -170,7 +170,7 @@ BACKUP_ENCRYPTION_KEY=&lt;a long random passphrase&gt;</code></pre>
 <tr><td><code>PG_BIN_DIR</code></td><td>on <code>PATH</code></td><td>Folder with <code>pg_dump</code> and <code>pg_restore</code>. They must be at least as new as your PostgreSQL server. The Docker image includes version 17, which works for PostgreSQL 14 to 17.</td></tr>
 </tbody>
 </table></div>
-<p>Retention never deletes the newest backup, or the newest one that passed its restore test.</p>
+<p>Retention never deletes the newest backup, or the newest one that passed its restore test. Safety backups (taken just before an in-place restore or an upgrade) are not counted in <code>BACKUP_RETENTION_COUNT</code>, so they never push out a backup you may want to restore; they expire after <code>BACKUP_RETENTION_DAYS</code>.</p>
 <h2 id="what-is-in-a-backup">What is in a backup</h2>
 <ul>
 <li><strong>The whole database:</strong> your tables, users and sessions, storage metadata, Edge Functions and their secrets (which stay encrypted), webhooks, schedules, security state and the audit log. It is taken from a single consistent snapshot, so the backup is coherent even while the app keeps writing.</li>

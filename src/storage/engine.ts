@@ -82,6 +82,11 @@ export interface WriteInput {
   owner?: string | null;
   /** Largest accepted size for this path (defaults to MAX_UPLOAD_BYTES). */
   maxBytes?: number;
+  /**
+   * Compare-and-swap for signed upload URLs: the write happens only if the object's current id is
+   * this one (null: only if there is no object). Checked under the per-name lock.
+   */
+  replaces?: string | null;
 }
 
 const MIME_RE = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/;
@@ -238,6 +243,8 @@ export class StorageEngine {
         ).rows[0];
         if (existing && !input.upsert)
           throw new ApiError(409, 'Object already exists (send x-upsert: true to overwrite)', 'duplicate');
+        if (input.replaces !== undefined && (existing?.id ?? null) !== input.replaces)
+          throw new ApiError(409, 'The object changed after this upload URL was signed', 'conflict');
         const uploader = input.owner !== undefined ? input.owner : ((input.claims.sub as string | undefined) ?? null);
         const quota = (
           await q.query<{ r: string | null }>(`SELECT storage.check_quota($1, $2, $3, $4, $5) AS r`, [
@@ -356,27 +363,61 @@ export class StorageEngine {
   /** Rename an object, optionally into another bucket. */
   async move(claims: Claims, from: string, src: string, to: string, dst: string): Promise<ObjectRow> {
     const [fb, tb] = await Promise.all([this.bucket(from), this.bucket(to)]);
+    if (from !== to) {
+      // Into another bucket: its rules apply as they would to an upload or a copy.
+      const source = await this.db.asUser(
+        claims,
+        async (q) =>
+          (await q.query<ObjectRow>(`SELECT * FROM storage.objects WHERE bucket_id = $1 AND name = $2`, [from, src]))
+            .rows[0],
+      );
+      if (!source) throw new ApiError(404, 'Object not found', 'not_found');
+      this.checkUpload(tb, source.mime_type, Number(source.size), Number.MAX_SAFE_INTEGER);
+      // Plain contents moving into a bucket that encrypts are re-encoded (a copy), then the
+      // original is removed; if it can't be, the copy is undone.
+      if (source.encryption === null && this.encrypts(tb)) {
+        const copied = await this.copy(claims, from, src, to, dst);
+        const removed = await this.remove(claims, from, [src]).catch(async (e) => {
+          await this.remove({ role: 'service_role' }, to, [dst]).catch(() => {});
+          throw e;
+        });
+        if (!removed.length) {
+          await this.remove({ role: 'service_role' }, to, [dst]).catch(() => {});
+          throw new ApiError(403, 'Not allowed to remove the original object', 'forbidden');
+        }
+        return copied;
+      }
+    }
     let row: ObjectRow;
     try {
       row = await this.db.asUser(claims, async (q) => {
+        if (from !== to) {
+          // Checked before the row moves in: the stats trigger counts it once it has.
+          const src0 = (
+            await q.query<ObjectRow>(`SELECT owner, size FROM storage.objects WHERE bucket_id = $1 AND name = $2`, [
+              from,
+              src,
+            ])
+          ).rows[0];
+          if (src0) {
+            const quota = (
+              await q.query<{ r: string | null }>(`SELECT storage.check_quota($1, $2, $3, 0, true) AS r`, [
+                to,
+                src0.owner,
+                src0.size,
+              ])
+            ).rows[0].r;
+            if (quota) throw new ApiError(413, quota, 'quota_exceeded');
+          }
+        }
         const r = await q.query<ObjectRow>(
           `UPDATE storage.objects SET bucket_id = $3, name = $4, updated_at = now()
             WHERE bucket_id = $1 AND name = $2 RETURNING *`,
           [from, src, to, dst],
         );
         if (!r.rows[0]) throw new ApiError(404, 'Object not found', 'not_found');
-        if (from !== to) {
-          const quota = (
-            await q.query<{ r: string | null }>(`SELECT storage.check_quota($1, $2, $3, 0, true) AS r`, [
-              to,
-              r.rows[0].owner,
-              r.rows[0].size,
-            ])
-          ).rows[0].r;
-          if (quota) throw new ApiError(413, quota, 'quota_exceeded');
-          // Copy inside the transaction; delete the original only after commit.
-          await this.store.copy(from, r.rows[0].id, to, r.rows[0].id);
-        }
+        // Copy the stored file inside the transaction; delete the original only after commit.
+        if (from !== to) await this.store.copy(from, r.rows[0].id, to, r.rows[0].id);
         return r.rows[0];
       });
     } catch (e) {

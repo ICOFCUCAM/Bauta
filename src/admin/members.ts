@@ -104,7 +104,12 @@ export class MemberService {
       .toLowerCase();
     if (!EMAIL_RE.test(email)) throw new ApiError(400, 'A valid email is required', 'invalid_email');
     const role = this.checkRole(roleIn);
-    this.guardOwner(by, role);
+    // Re-inviting replaces a pending invitation's role and link: only owners may touch an owner's.
+    const pending = await this.db.query<{ role: RoleName }>(
+      `SELECT role FROM stopalava.admin_members WHERE email = $1 AND status = 'invited'`,
+      [email],
+    );
+    this.guardOwner(by, role, pending.rows[0]?.role);
     const token = `stp_inv_${randomBytes(32).toString('base64url')}`;
     const r = await this.db.query(
       `INSERT INTO stopalava.admin_members (email, role, invited_by, invite_token_hash, invite_expires_at)

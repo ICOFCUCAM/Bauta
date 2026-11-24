@@ -1,6 +1,6 @@
 // @ts-check
 import { api } from '../api.js';
-import { h, icon, pageHeader, replace, toast } from '../dom.js';
+import { h, icon, pageHeader, replace, copyText } from '../dom.js';
 
 /**
  * Connect (design 09): from "I have a project" to a running app. Pick a framework or language;
@@ -10,12 +10,7 @@ import { h, icon, pageHeader, replace, toast } from '../dom.js';
  */
 
 /** @param {string} text */
-function copy(text) {
-  navigator.clipboard?.writeText(text).then(
-    () => toast('Copied'),
-    () => toast('Copy failed', 'error'),
-  );
-}
+const copy = (text) => void copyText(text);
 
 /** A code block with a copy button. @param {string} label @param {string} text */
 function block(label, text) {

@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { decryptStream, deriveKey, encryptStream, MAGIC } from '../../src/backup/crypto.js';
+import { pgEnvFromUrl } from '../../src/backup/service.js';
 
 async function through(data: Buffer, t: NodeJS.ReadWriteStream, chunk = 1000): Promise<Buffer> {
   const parts: Buffer[] = [];
@@ -67,4 +68,20 @@ test('restoring into an older server drops only unsupported settings from the sc
   assert.ok(old.indexOf('SET transaction_timeout') > old.indexOf('COPY public.t'));
   assert.ok(old.includes('SET statement_timeout = 0;') && old.includes('\\restrict abc'));
   assert.equal(await filter(17), script);
+});
+
+test('PostgreSQL tools get the TLS settings of the URL, and HOME for libpq defaults', () => {
+  const env = pgEnvFromUrl(
+    'postgres://app:p%40ss@db.example.com:6543/main?sslmode=verify-full&sslrootcert=/etc/ca.pem&sslcert=/etc/c.pem&sslkey=/etc/k.pem',
+    { appName: 'stopalava-backup' },
+  );
+  assert.equal(env.PGHOST, 'db.example.com');
+  assert.equal(env.PGPORT, '6543');
+  assert.equal(env.PGPASSWORD, 'p@ss');
+  assert.equal(env.PGSSLMODE, 'verify-full');
+  assert.equal(env.PGSSLROOTCERT, '/etc/ca.pem');
+  assert.equal(env.PGSSLCERT, '/etc/c.pem');
+  assert.equal(env.PGSSLKEY, '/etc/k.pem');
+  assert.equal(env.HOME, process.env.HOME);
+  assert.equal(pgEnvFromUrl('postgres://u@h/d', { appName: 'x' }).PGSSLROOTCERT, undefined);
 });

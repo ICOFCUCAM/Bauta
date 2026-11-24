@@ -208,11 +208,13 @@ export class ImageService {
       /* not cached */
     }
 
-    const input = await load();
-    if (!input) throw new ApiError(404, 'The object’s contents are missing from storage', 'not_found');
+    // Take a worker slot before reading the original: loading first let any number of requests
+    // hold an original (up to IMAGE_MAX_INPUT_BYTES each) in memory at once, past the queue limit.
     const w = await this.acquire();
     let r: JobResult;
     try {
+      const input = await load();
+      if (!input) throw new ApiError(404, 'The object’s contents are missing from storage', 'not_found');
       r = await w.run({ id: ++this.seq, input, ...params, maxPixels: this.opts.maxPixels });
     } finally {
       this.release(w);

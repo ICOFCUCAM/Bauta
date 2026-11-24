@@ -193,7 +193,7 @@
 <li><code>GET /rest/v1/{table}</code>: read rows. <code>HEAD</code> returns only the count.</li>
 <li><code>POST</code>: insert one row or an array of rows. Upserts use <code>Prefer: resolution=merge-duplicates</code> or <code>ignore-duplicates</code>, plus an optional <code>?on_conflict=col1,col2</code>.</li>
 <li><code>PATCH</code> / <code>DELETE</code>: update or delete rows. <strong>Requests with no filter are refused</strong>, which prevents accidental changes to a whole table.</li>
-<li><code>GET</code> or <code>POST /rest/v1/rpc/{function}</code>: call SQL functions (RPC). Arguments are typed bind parameters.</li>
+<li><code>GET</code> or <code>POST /rest/v1/rpc/{function}</code>: call SQL functions (RPC). Arguments are typed bind parameters. <code>GET</code> calls run in a read-only transaction, as in PostgREST, so a function that writes must be called with <code>POST</code> (<code>405</code> otherwise).</li>
 <li><code>GET /rest/v1/</code> (service key only): lists exposed tables, columns and functions. It is hidden from public keys so attackers don't get a map of the schema.</li>
 <li><code>GET /rest/v1/_types</code> (service key): generated TypeScript types for your schema. <code>npm run gen:types</code> writes them to a file.</li>
 </ul>
@@ -467,7 +467,7 @@
 <li>Turn on per table with <code>SELECT realtime.enable('public.todos')</code>, or from Studio.</li>
 <li>Subscribe to <code>INSERT</code>, <code>UPDATE</code> and <code>DELETE</code> events, with the same filters as the REST API.</li>
 <li><strong>RLS applies to every event:</strong> only the primary key travels through Postgres <code>NOTIFY</code>, and each row is re-read as the subscriber before it is sent. This also avoids the 8 KB <code>NOTIFY</code> limit.</li>
-<li>DELETE events carry only the primary key.</li>
+<li>DELETE events carry only the primary key, and reach only subscribers whose role may read the table (RLS can't be applied to a deleted row; filters don't apply to DELETE events, as in Supabase).</li>
 <li>Connections with an expired token are closed (code 4001).</li>
 <li>One <code>LISTEN</code> connection per server, which reconnects with exponential backoff.</li>
 </ul>
@@ -521,7 +521,7 @@
 <li>records every outbound request in the invocation log; blocked attempts raise Sentinel events</li>
 </ul></li>
 <li>Code can't load at runtime (<code>--cached-only</code>). Results are framed with a per-request secret so the function can't fake them. Crashes, <code>Deno.exit</code>, timeouts and out-of-memory stay inside the function's own process.</li>
-<li>Limits per invocation: 50 outbound requests, 20 MB of outbound responses, 50 MB response body.</li>
+<li>Limits per invocation: 50 outbound requests, 20 MB of outbound traffic (request and response bodies together), 50 MB response body.</li>
 <li><code>FUNCTIONS_MAX_CONCURRENCY</code> (default 8) runs at once per server; extra requests queue (up to 4×) and then get <code>503</code>.</li>
 <li>The test suite deploys a function that tries 15 escapes and checks every one fails.</li>
 </ul>
@@ -868,7 +868,7 @@
 <ul>
 <li>Sentinel reduces risk but is not a guarantee. Strict RLS policies remain the main control.</li>
 <li>With several servers, counters are shared about once a second, so a distributed attack gets at most about one second of extra requests per server.</li>
-<li>Realtime DELETE events show the deleted row's primary key to all subscribers of that table.</li>
+<li>Realtime DELETE events show the deleted row's primary key to every subscriber of that table whose role may read it (RLS can't be checked on a row that no longer exists).</li>
 <li>Behind a reverse proxy, <code>TRUST_PROXY=true</code> is safe only if the proxy overwrites <code>X-Forwarded-For</code>; otherwise clients can fake their IP and dodge blocks.</li>
 </ul>
 <h3 id="edge-function-limitations-from-docsfunctionsmd">Edge Function limitations (from <code>docs/functions.md</code>)</h3>

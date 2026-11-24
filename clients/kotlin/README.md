@@ -2,7 +2,12 @@
 
 The Kotlin client for [Stopalava](https://github.com/ICOFCUCAM/stopalava): database queries, auth, storage, realtime and Edge Functions. Runs on Android (API 26+) and any JVM 17+. Built on OkHttp, kotlinx.coroutines and kotlinx.serialization; every network call is a `suspend` function.
 
+Not yet on Maven Central. Build it into your local Maven repository from a clone of the repository (`cd clients/kotlin && gradle publishToMavenLocal`), then:
+
 ```kotlin
+repositories {
+    mavenLocal()
+}
 dependencies {
     implementation("io.github.icofcucam:stopalava-kotlin:0.10.0")
 }

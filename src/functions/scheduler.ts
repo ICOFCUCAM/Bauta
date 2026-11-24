@@ -67,7 +67,10 @@ export class FunctionScheduler {
           ORDER BY next_run_at LIMIT $1 FOR UPDATE SKIP LOCKED`,
         [BATCH],
       );
-      const now = new Date();
+      // The database's clock, as for "due" above: computing the next run from this server's clock,
+      // when it runs behind the database's, could give back the occurrence just claimed, which the
+      // next tick would then run again.
+      const now = (await client.query<{ t: Date }>(`SELECT now() AS t`)).rows[0].t;
       const claimed: ScheduleRow[] = [];
       for (const s of rows) {
         let next: Date | null = null;

@@ -1,6 +1,6 @@
 # Studio
 
-Studio is Stopalava's built-in admin dashboard. Open `http://localhost:8000/studio/` and sign in with your project's `service_role` key (`npm run keys`).
+Studio is Stopalava's built-in admin dashboard. Open `http://localhost:8000/studio/` and sign in with your project's `service_role` key (`node dist/keys.js` on the server, or `npm run keys` in a checkout).
 
 ![Studio's table editor showing the rows of a tasks table, with filters, row actions and its RLS status](images/studio/table-editor.png)
 

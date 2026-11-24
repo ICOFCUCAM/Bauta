@@ -308,14 +308,19 @@ export class S3Client {
   }
 
   /** Every key under a prefix (ListObjectsV2, following continuation tokens). */
-  async *list(prefix: string): AsyncGenerator<{ key: string; size: number }> {
+  async *list(prefix: string): AsyncGenerator<{ key: string; size: number; etag?: string }> {
     let token: string | undefined;
     do {
       const query: Record<string, string> = { 'list-type': '2', prefix, 'max-keys': '1000' };
       if (token) query['continuation-token'] = token;
       const xml = await (await this.send('GET', '', { query })).text();
       for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
-        yield { key: xmlDecode(xmlValue(m[1], 'Key') ?? ''), size: Number(xmlValue(m[1], 'Size') ?? 0) };
+        const etag = xmlDecode(xmlValue(m[1], 'ETag') ?? '').replace(/"/g, '');
+        yield {
+          key: xmlDecode(xmlValue(m[1], 'Key') ?? ''),
+          size: Number(xmlValue(m[1], 'Size') ?? 0),
+          ...(etag && { etag }),
+        };
       }
       token =
         xmlValue(xml, 'IsTruncated') === 'true' ? xmlDecode(xmlValue(xml, 'NextContinuationToken') ?? '') : undefined;

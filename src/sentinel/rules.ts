@@ -79,13 +79,11 @@ export function normalize(input: string): string {
   let s = input.length > MAX_INSPECT ? input.slice(0, MAX_INSPECT) : input;
   for (let i = 0; i < 3; i++) {
     if (!/%[0-9a-f]{2}|\+/i.test(s)) break;
-    try {
-      const d = decodeURIComponent(s.replace(/\+/g, ' '));
-      if (d === s) break;
-      s = d;
-    } catch {
-      break;
-    }
+    // Each run of %XX is decoded on its own: one malformed sequence anywhere in the field (a
+    // "100%" in a body, a stray &z=%25) must not stop the rest from being decoded.
+    const d = s.replace(/\+/g, ' ').replace(/(?:%[0-9a-f]{2})+/gi, decodeRun);
+    if (d === s) break;
+    s = d;
   }
   s = s
     .normalize('NFKC') // full-width ＜ｓｃｒｉｐｔ＞ -> <script>
@@ -100,6 +98,15 @@ export function normalize(input: string): string {
     .replace(/\/\*[\s\S]*?\*\//g, ' ') // SQL inline comments used as whitespace
     .toLowerCase();
   return s;
+}
+
+/** A run of %XX: as UTF-8 when it is valid UTF-8, otherwise byte by byte. */
+function decodeRun(run: string): string {
+  try {
+    return decodeURIComponent(run);
+  } catch {
+    return run.replace(/%([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
+  }
 }
 
 function safeChar(code: number): string {

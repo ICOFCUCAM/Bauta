@@ -210,8 +210,11 @@ test('Microsoft: an unverified email claim cannot take over an existing account 
     tid: '11111111-1111-1111-1111-111111111111',
     email: 'victim@contoso.example',
   });
-  assert.equal(evil.fragment.get('error'), 'email_exists');
-  assert.equal(evil.fragment.get('access_token'), null);
+  // It signs in to an account of its own, which doesn't hold the address and isn't the victim's.
+  assert.equal(evil.fragment.get('error'), null, evil.fragment.get('error_description') ?? '');
+  const evilClaims = claimsOf(evil.fragment.get('access_token')!);
+  assert.notEqual(evilClaims.sub, r.json().id);
+  assert.notEqual(evilClaims.email, 'victim@contoso.example');
 
   // When Microsoft says the domain owner verified the address (xms_edov), linking is safe.
   const ok = await signIn('azure', {
@@ -223,6 +226,28 @@ test('Microsoft: an unverified email claim cannot take over an existing account 
   assert.equal(ok.fragment.get('error'), null, ok.fragment.get('error_description') ?? '');
   const c = claimsOf(ok.fragment.get('access_token')!);
   assert.deepEqual(c.app_metadata.providers, ['email', 'azure']);
+});
+
+test('an unverified provider email never becomes the account email (pre-hijack by OAuth)', async () => {
+  // An attacker's provider asserts the victim's address without verifying it.
+  const evil = await signIn('microsoft', {
+    sub: 'prehijack-sub',
+    tid: '33333333-3333-3333-3333-333333333333',
+    email: 'later@contoso.example',
+  });
+  const atk = claimsOf(evil.fragment.get('access_token')!).sub;
+  const row = (await s.ctx.db.query(`SELECT email FROM auth.users WHERE id = $1`, [atk])).rows[0];
+  assert.equal(row.email, null);
+  // The real owner can still sign up with the address, and gets an account of their own.
+  const up = await s.app.inject({
+    method: 'POST',
+    url: '/auth/v1/signup',
+    payload: { email: 'later@contoso.example', password: 'owner passphrase 123' },
+    remoteAddress: newIp(),
+    headers: { apikey: await s.ctx.jwt.anonKey },
+  });
+  assert.equal(up.statusCode, 200, up.body);
+  assert.notEqual(up.json().user.id, atk);
 });
 
 test('provider aliases (slack_oidc) and settings', async () => {

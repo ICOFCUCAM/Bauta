@@ -1,7 +1,20 @@
 // @ts-check
 import { api } from '../api.js';
 import { barChart } from '../charts.js';
-import { bytes, confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, stat, toast, when } from '../dom.js';
+import {
+  bytes,
+  confirmDialog,
+  dialog,
+  empty,
+  formDialog,
+  h,
+  icon,
+  pageHeader,
+  stat,
+  toast,
+  when,
+  copyText,
+} from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
 /** Observability (design 07): health, logs, traces, dashboards, alerts, drains and usage. */
@@ -807,7 +820,7 @@ async function database() {
                       'button',
                       {
                         class: 'ghost small',
-                        onclick: () => navigator.clipboard.writeText(i.sql).then(() => toast('Copied')),
+                        onclick: () => void copyText(i.sql),
                       },
                       'Copy',
                     ),

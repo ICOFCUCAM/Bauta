@@ -12,6 +12,8 @@ export interface Claims {
 
 export class Database {
   readonly pool: pg.Pool;
+  private readonly connectionString: string;
+  private plain?: pg.Pool;
 
   /** Observability hook: called after every query with its duration (design 07). */
   onQuery?: (sql: string, ms: number, error?: unknown) => void;
@@ -21,6 +23,7 @@ export class Database {
    * only in Stopalava's sessions, never in the database or its backups.
    */
   constructor(connectionString: string, max = 20, settings: Record<string, string> = {}) {
+    this.connectionString = connectionString;
     const options = Object.entries(settings)
       .map(([k, v]) => `-c ${k}=${v.replace(/[\\ ]/g, (m) => `\\${m}`)}`)
       .join(' ');
@@ -40,11 +43,11 @@ export class Database {
    * Run `fn` inside a transaction that impersonates the request's role and
    * exposes its JWT claims to SQL (auth.uid(), auth.jwt()), so RLS applies.
    */
-  async asUser<T>(claims: Claims, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+  async asUser<T>(claims: Claims, fn: (c: pg.PoolClient) => Promise<T>, opts: { readOnly?: boolean } = {}): Promise<T> {
     const role: Role = ['anon', 'authenticated', 'service_role'].includes(claims.role) ? claims.role : 'anon';
     const client = await this.pool.connect();
     try {
-      await client.query('BEGIN');
+      await client.query(opts.readOnly ? 'BEGIN READ ONLY' : 'BEGIN');
       await client.query(`SET LOCAL ROLE ${role}`); // role is whitelisted above
       await client.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)]);
       await client.query(`SET LOCAL statement_timeout = '15s'`);
@@ -95,7 +98,25 @@ export class Database {
     });
   }
 
-  close() {
+  /**
+   * A connection without the start-up `settings` (no vault key), for SQL typed by people who may
+   * only read: the vault's values can't be decrypted on it, whatever the query does. A small pool,
+   * created on first use.
+   */
+  connectWithoutSecrets(): Promise<pg.PoolClient> {
+    if (!this.plain) {
+      this.plain = new pg.Pool({
+        connectionString: this.connectionString,
+        max: 4,
+        application_name: 'stopalava-readonly',
+      });
+      this.plain.on('error', () => {});
+    }
+    return this.plain.connect();
+  }
+
+  async close() {
+    await this.plain?.end();
     return this.pool.end();
   }
 }

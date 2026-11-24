@@ -2,6 +2,7 @@
 import { api } from '../api.js';
 import {
   bytes,
+  codeEditorKeys,
   confirmDialog,
   dialog,
   empty,
@@ -13,6 +14,7 @@ import {
   toast,
   when,
   emptyArt,
+  copyText,
 } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
@@ -45,8 +47,17 @@ export async function functionsPage() {
       'Create',
     );
     if (!v) return;
+    const path = `/admin/v1/functions/${encodeURIComponent(v.name)}`;
     try {
-      await api.put(`/admin/v1/functions/${encodeURIComponent(v.name)}`, { source: TEMPLATE });
+      // Deploying is an upsert: never replace a live function with the template.
+      const { functions } = /** @type {{ functions: { name: string }[] }} */ (await api.get('/admin/v1/functions'));
+      const exists = functions.some((f) => f.name === v.name);
+      if (exists) {
+        toast(`A function named ${v.name} already exists; opened it instead`, 'error');
+        location.hash = `#/functions/${encodeURIComponent(v.name)}`;
+        return;
+      }
+      await api.put(path, { source: TEMPLATE });
       toast(`Function ${v.name} deployed`);
       location.hash = `#/functions/${encodeURIComponent(v.name)}`;
     } catch (e) {
@@ -290,18 +301,15 @@ export async function functionPage(params) {
   const editor = /** @type {HTMLTextAreaElement} */ (
     h('textarea', { class: 'sql-editor', spellcheck: 'false', 'aria-label': 'Function source' }, fn.source)
   );
-  editor.addEventListener('keydown', (e) => {
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      editor.setRangeText('  ', editor.selectionStart, editor.selectionEnd, 'end');
-    }
-  });
+  codeEditorKeys(editor);
   const status = h('span', { class: 'muted' }, `v${fn.version}`);
 
   const deploy = async () => {
     replace(status, 'Deploying…');
     try {
-      const r = await api.put(`/admin/v1/functions/${encodeURIComponent(name)}`, { source: editor.value });
+      const source = editor.value;
+      const r = await api.put(`/admin/v1/functions/${encodeURIComponent(name)}`, { source });
+      fn.source = source; // what is live now (Settings redeploys exactly this)
       replace(status, `v${r.version} deployed`);
       toast(`Deployed v${r.version}`);
     } catch (e) {
@@ -350,8 +358,10 @@ export async function functionPage(params) {
       .map((/** @type {string} */ s) => s.trim())
       .filter(Boolean);
     try {
+      // The deployed code, not the editor's draft: saving settings must not deploy unsaved edits.
+      const draft = editor.value !== fn.source;
       await api.put(`/admin/v1/functions/${encodeURIComponent(name)}`, {
-        source: editor.value,
+        source: fn.source,
         verify_jwt: v.verify_jwt,
         timeout_ms: Math.round(Number(v.timeout) * 1000),
         memory_mb: Number(v.memory),
@@ -359,8 +369,21 @@ export async function functionPage(params) {
         allowed_hosts: hosts.length ? hosts : null,
         service_key: v.service_key,
       });
-      toast('Settings saved');
-      refresh();
+      if (draft) {
+        // Keep the draft in the editor (re-rendering the page would discard it).
+        Object.assign(fn, {
+          verify_jwt: v.verify_jwt,
+          timeout_ms: Math.round(Number(v.timeout) * 1000),
+          memory_mb: Number(v.memory),
+          warm_instances: Number(v.warm || 0),
+          allowed_hosts: hosts.length ? hosts : null,
+          service_key: v.service_key,
+        });
+        toast('Settings saved; your undeployed edits are still in the editor');
+      } else {
+        toast('Settings saved');
+        refresh();
+      }
     } catch (e) {
       reportError(e);
     }
@@ -930,7 +953,7 @@ function previewsCard(name) {
                       'button',
                       {
                         class: 'ghost small',
-                        onclick: () => navigator.clipboard?.writeText(p.id).then(() => toast('Preview id copied')),
+                        onclick: () => void copyText(p.id, 'Preview id copied'),
                       },
                       'Copy id',
                     ),

@@ -74,6 +74,43 @@ test('signup requires email confirmation by link; password sign-in waits for it'
   assert.equal(ok.statusCode, 200);
 });
 
+test('pre-hijacking: a password set before the owner proved the email stops working', async () => {
+  // Someone signs up with another person's address and a password of their choosing...
+  const atk = 'attacker chosen passphrase';
+  const up = await post('/auth/v1/signup', { email: 'victim@example.com', password: atk });
+  assert.equal(up.statusCode, 200, up.body);
+  // ...and later the real owner signs in with an email code.
+  assert.equal((await post('/auth/v1/otp', { email: 'victim@example.com' })).statusCode, 200);
+  const v = await post('/auth/v1/verify', {
+    type: 'email',
+    email: 'victim@example.com',
+    token: codeOf('victim@example.com'),
+  });
+  assert.equal(v.statusCode, 200, v.body);
+  assert.ok(v.json().access_token);
+  const login = await post('/auth/v1/token?grant_type=password', { email: 'victim@example.com', password: atk });
+  assert.equal(login.statusCode, 400, login.body);
+  assert.equal(login.json().error, 'invalid_credentials');
+  // The owner's own session works, and they can set a password of their own.
+  const set = await s.app.inject({
+    method: 'PUT',
+    url: '/auth/v1/user',
+    payload: { password: 'the real owner passphrase' },
+    remoteAddress: newIp(),
+    headers: { apikey: anon, authorization: `Bearer ${v.json().access_token}` },
+  });
+  assert.equal(set.statusCode, 200, set.body);
+
+  // A signup confirmation keeps the password: the person confirming chose it.
+  await post('/auth/v1/signup', { email: 'keeper@example.com', password: PW });
+  const link = linkOf('keeper@example.com');
+  assert.equal((await s.app.inject({ url: link.pathname + link.search, remoteAddress: newIp() })).statusCode, 303);
+  assert.equal(
+    (await post('/auth/v1/token?grant_type=password', { email: 'keeper@example.com', password: PW })).statusCode,
+    200,
+  );
+});
+
 test('custom access token hook adds claims but cannot escalate the role', async () => {
   const r = await post('/auth/v1/token?grant_type=password', { email: 'uma@example.com', password: PW });
   const claims = claimsOf(r.json().access_token);
@@ -104,6 +141,26 @@ test('a code is burned after five wrong guesses', async () => {
   }
   const late = await post('/auth/v1/verify', { type: 'email', email: 'wes@example.com', token: code });
   assert.equal(late.json().error, 'otp_expired');
+});
+
+test('the five-guess limit on a code holds under concurrent guesses', async () => {
+  assert.equal((await post('/auth/v1/otp', { email: 'racer@example.com' })).statusCode, 200);
+  const code = codeOf('racer@example.com');
+  const wrong = String((Number(code) + 1) % 1_000_000).padStart(6, '0');
+  // Twelve wrong guesses at once: each is counted, and the code burns at the fifth.
+  const rs = await Promise.all(
+    Array.from({ length: 12 }, () =>
+      post('/auth/v1/verify', { type: 'email', email: 'racer@example.com', token: wrong }),
+    ),
+  );
+  assert.ok(rs.every((r) => r.statusCode !== 200));
+  const row = (
+    await s.ctx.db.query(`SELECT attempts, used_at FROM auth.one_time_tokens WHERE email = 'racer@example.com'`)
+  ).rows[0];
+  assert.equal(row.attempts, 5);
+  assert.ok(row.used_at, 'the code was burned');
+  const late = await post('/auth/v1/verify', { type: 'email', email: 'racer@example.com', token: code });
+  assert.notEqual(late.statusCode, 200);
 });
 
 test('password recovery never reveals whether an account exists', async () => {
@@ -251,4 +308,54 @@ test('admin invite and generate_link', async () => {
 
   const forbidden = await post('/auth/v1/invite', { email: 'x@example.com' });
   assert.equal(forbidden.statusCode, 403);
+});
+
+test('resend never revives an abandoned email change; editing a user whose ban expired keeps their sessions', async () => {
+  const { hashPassword } = await import('../../src/auth/password.js');
+  await s.ctx.db.query(`INSERT INTO auth.users (email, password_hash, email_confirmed_at) VALUES ($1, $2, now())`, [
+    'resender@example.com',
+    await hashPassword(PW),
+  ]);
+  const login = await post('/auth/v1/token?grant_type=password', { email: 'resender@example.com', password: PW });
+  const auth = { authorization: `Bearer ${login.json().access_token}` };
+  const put = (payload: object) =>
+    s.app.inject({
+      method: 'PUT',
+      url: '/auth/v1/user',
+      payload,
+      remoteAddress: newIp(),
+      headers: { apikey: anon, ...auth },
+    });
+  // A typo, then the right address: the typo's change is replaced.
+  assert.equal((await put({ email: 'resendr@example.com' })).statusCode, 200);
+  assert.equal((await put({ email: 'resender2@example.com' })).statusCode, 200);
+  const before = s.ctx.auth.mailer.outbox.length;
+  // The owner of the typo address asks for a resend: nothing is sent, nothing can be confirmed.
+  assert.equal((await post('/auth/v1/resend', { type: 'email_change', email: 'resendr@example.com' })).statusCode, 200);
+  assert.equal(s.ctx.auth.mailer.outbox.length, before);
+  // The pending change can still be resent.
+  assert.equal(
+    (await post('/auth/v1/resend', { type: 'email_change', email: 'resender2@example.com' })).statusCode,
+    200,
+  );
+  assert.equal(s.ctx.auth.mailer.outbox.length, before + 1);
+
+  // A ban that has expired: an admin's metadata-only edit must not sign the user out.
+  await s.ctx.db.query(
+    `UPDATE auth.users SET banned_until = now() - interval '1 day' WHERE email = 'resender@example.com'`,
+  );
+  const fresh = await post('/auth/v1/token?grant_type=password', { email: 'resender@example.com', password: PW });
+  assert.equal(fresh.statusCode, 200, fresh.body);
+  const upd = await s.app.inject({
+    method: 'PUT',
+    url: `/auth/v1/admin/users/${fresh.json().user.id}`,
+    payload: { user_metadata: { note: 'edited' } },
+    remoteAddress: newIp(),
+    headers: { apikey: service },
+  });
+  assert.equal(upd.statusCode, 200, upd.body);
+  const refreshed = await post('/auth/v1/token?grant_type=refresh_token', {
+    refresh_token: fresh.json().refresh_token,
+  });
+  assert.equal(refreshed.statusCode, 200, refreshed.body);
 });

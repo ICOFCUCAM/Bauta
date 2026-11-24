@@ -45,7 +45,9 @@ before(async () => {
 after(async () => {
   await s.close();
   delete process.env.BACKUP_ENCRYPTION_KEY;
-  const admin = new pg.Client({ connectionString: 'postgres://postgres@127.0.0.1:5432/postgres' });
+  const admin = new pg.Client({
+    connectionString: process.env.TEST_ADMIN_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5432/postgres',
+  });
   await admin.connect();
   const dbs = await admin.query(
     `SELECT datname FROM pg_database WHERE datname LIKE '${DB}_restore_%' OR datname LIKE 'stopalava_verify_%' OR datname = 'restored_copy'`,
@@ -111,7 +113,9 @@ test('restore into a new database leaves the running project untouched', async (
     storageDir: `${STORAGE}-copy`,
   });
   assert.equal(r.database, 'restored_copy');
-  const c = new pg.Client({ connectionString: 'postgres://postgres@127.0.0.1:5432/restored_copy' });
+  const copyUrl = new URL(process.env.TEST_ADMIN_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5432/postgres');
+  copyUrl.pathname = '/restored_copy';
+  const c = new pg.Client({ connectionString: copyUrl.toString() });
   await c.connect();
   assert.equal((await c.query(`SELECT count(*)::int AS n FROM public.orders`)).rows[0].n, 250);
   const users = await c.query(`SELECT count(*)::int AS n FROM storage.objects`);
@@ -222,7 +226,18 @@ test('retention keeps the newest backups and never the newest verified one; sche
   const newestVerified = left.find((b) => b.verification?.status === 'passed');
   assert.ok(newestVerified, 'the newest verified backup survives pruning');
   assert.ok(removed.length > 0);
-  assert.ok(left.length <= 3);
+  // Two by the count, plus the newest verified one; safety backups don't count.
+  assert.ok(left.filter((b) => b.kind !== 'safety').length <= 3);
+
+  // A safety backup (taken just before an in-place restore) never pushes a real backup out: the
+  // oldest kept backup may be the one about to be restored.
+  const real = async () => (await s.backups.list()).filter((b) => b.kind !== 'safety').map((b) => b.id);
+  const kept = await real();
+  const safety = await s.backups.create('safety', { verify: false });
+  assert.deepEqual(await real(), kept);
+  await s.backups.prune();
+  assert.deepEqual(await real(), kept);
+  await s.backups.remove(safety.id);
   cfg.retentionCount = 7;
 
   // Scheduling: two "servers" (service instances) tick at the same moment; one backup is made.
@@ -235,6 +250,31 @@ test('retention keeps the newest backups and never the newest verified one; sche
   assert.equal([a, b].filter(Boolean).length, 1, 'exactly one scheduled backup');
   assert.equal((await s.backups.list()).filter((x) => x.kind === 'scheduled').length, 1);
   cfg.schedule = null;
+});
+
+test('a backup left running by a stopped server is marked failed and pruned with its files', async () => {
+  const { mkdir, writeFile } = await import('node:fs/promises');
+  const { existsSync } = await import('node:fs');
+  const id = '20200101T000000Z-dead00';
+  const folder = path.join(s.ctx.cfg.backups.dir, id);
+  await mkdir(folder, { recursive: true });
+  await writeFile(
+    path.join(folder, 'status.json'),
+    JSON.stringify({ id, kind: 'manual', state: 'running', started_at: '2020-01-01T00:00:00.000Z', restores: [] }),
+  );
+  await writeFile(path.join(folder, 'database.dump.part'), 'partial');
+  const real = (await s.backups.list()).filter((b) => b.id !== id).map((b) => b.id);
+  const count = s.ctx.cfg.backups.retentionCount;
+  s.ctx.cfg.backups.retentionCount = 100; // only the interrupted one may go
+  const removed = await s.backups.prune();
+  s.ctx.cfg.backups.retentionCount = count;
+  assert.ok(removed.includes(id), 'the interrupted backup was pruned');
+  assert.equal(existsSync(folder), false, 'with its partial files');
+  for (const r of real)
+    assert.ok(
+      (await s.backups.list()).some((b) => b.id === r),
+      `${r} kept`,
+    );
 });
 
 test('Sentinel flags missing schedules, failed restore tests and unencrypted backups', async () => {

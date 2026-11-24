@@ -127,7 +127,9 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
     if (query.length > MAX_SQL_LENGTH) throw new ApiError(413, `query exceeds ${MAX_SQL_LENGTH} characters`);
     const readOnly = body.read_only === true;
 
-    const client = await db.pool.connect();
+    // Read-only SQL runs on a connection without the vault key, so `sql:read` can't decrypt the
+    // vault (whose API needs functions:secrets).
+    const client = readOnly ? await db.connectWithoutSecrets() : await db.pool.connect();
     const started = performance.now();
     try {
       await client.query(readOnly ? 'BEGIN READ ONLY' : 'BEGIN');

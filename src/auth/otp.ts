@@ -21,6 +21,8 @@ export interface TokenRow {
   email: string | null;
   phone: string | null;
   redirect_to: string | null;
+  /** 'signin' for codes sent by /otp (sign-in), null otherwise. */
+  purpose: 'signin' | null;
 }
 
 /**
@@ -32,8 +34,18 @@ export interface TokenRow {
 export class OneTimeTokens {
   constructor(private cfg: AuthConfig) {}
 
-  async create(db: DbLike, userId: string, kind: TokenKind, target: Target, redirectTo?: string | null) {
+  async create(
+    db: DbLike,
+    userId: string,
+    kind: TokenKind,
+    target: Target,
+    redirectTo?: string | null,
+    purpose: 'signin' | null = null,
+  ) {
     const sms = target.phone !== undefined;
+    // One request per user and kind at a time (inside the caller's transaction): the interval
+    // check below reads, then inserts, and concurrent requests would otherwise all pass it.
+    await db.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`otp:${userId}:${kind}`]);
     const interval = sms ? this.cfg.sms.rateLimitSec : this.cfg.emailRateLimitSec;
     if (interval > 0) {
       const recent = await db.query(
@@ -56,8 +68,8 @@ export class OneTimeTokens {
     const token = randomBytes(32).toString('base64url');
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     await db.query(
-      `INSERT INTO auth.one_time_tokens (user_id, kind, token_hash, code_hash, email, phone, redirect_to, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8))`,
+      `INSERT INTO auth.one_time_tokens (user_id, kind, token_hash, code_hash, email, phone, redirect_to, expires_at, purpose)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8), $9)`,
       [
         userId,
         kind,
@@ -67,6 +79,7 @@ export class OneTimeTokens {
         target.phone ?? null,
         redirectTo ?? null,
         sms ? this.cfg.sms.otpTtlSec : this.cfg.otpTtlSec,
+        purpose,
       ],
     );
     return { token, code };
@@ -78,20 +91,25 @@ export class OneTimeTokens {
       `UPDATE auth.one_time_tokens SET used_at = now()
         WHERE token_hash = $1 AND kind = ANY($2) AND used_at IS NULL AND expires_at > now()
           AND NOT kind = ANY('{sms,phone_change}')
-        RETURNING id, user_id, kind, email, phone, redirect_to`,
+        RETURNING id, user_id, kind, email, phone, redirect_to, purpose`,
       [sha256(token), kinds],
     );
     if (!r.rowCount) throw new ApiError(403, 'Email link is invalid or has expired', 'otp_expired');
     return r.rows[0];
   }
 
-  /** Consume a 6-digit code sent to an email address or phone. Wrong guesses count against the token. */
+  /**
+   * Consume a 6-digit code sent to an email address or phone. Wrong guesses count against the
+   * token; the row is locked, so concurrent guesses are counted one after another and the limit
+   * of MAX_CODE_ATTEMPTS holds (the caller runs this in a transaction).
+   */
   async consumeCode(db: DbLike, target: Target, code: string, kinds: TokenKind[]): Promise<TokenRow> {
     const byPhone = target.phone !== undefined;
     const r = await db.query(
-      `SELECT id, user_id, kind, email, phone, redirect_to, code_hash, attempts FROM auth.one_time_tokens
+      `SELECT id, user_id, kind, email, phone, redirect_to, purpose, code_hash, attempts FROM auth.one_time_tokens
         WHERE ${byPhone ? 'phone' : 'email'} = $1 AND kind = ANY($2) AND used_at IS NULL AND expires_at > now()
-        ORDER BY created_at DESC LIMIT 1`,
+        ORDER BY created_at DESC LIMIT 1
+        FOR UPDATE`,
       [byPhone ? target.phone : target.email, kinds],
     );
     const row = r.rows[0];

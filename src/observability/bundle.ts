@@ -14,7 +14,7 @@ import { VERSION } from '../version.js';
  */
 
 const SECRET_KEY =
-  /secret|password|passphrase|token|apikey|api_key|privatekey|private_key|credential|encryptionkey|localkeys|^key$|keys$|sealed/i;
+  /secret|password|passphrase|token|apikey|api_key|privatekey|private_key|credential|encryptionkey|localkeys|key$|keys$|sealed/i;
 
 /** A deep copy of `v` with secrets replaced. */
 export function sanitize(v: unknown, key = ''): unknown {

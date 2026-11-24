@@ -82,6 +82,19 @@ export function s3Routes(app: FastifyInstance, ctx: Ctx, engine: StorageEngine, 
     if (service !== 's3' || amzDate.slice(0, 8) !== date)
       throw new S3ApiError(403, 'AuthorizationHeaderMalformed', 'The credential scope is invalid');
     if (!signedHeaders.includes('host')) throw new S3ApiError(403, 'AccessDenied', 'The host header must be signed');
+    // As on AWS, every x-amz-* header must be signed: otherwise whoever holds a presigned PUT
+    // could add x-amz-copy-source and copy any object the key can read to that destination, or
+    // add x-amz-bypass-governance-retention to a presigned DELETE. (A presigned URL's payload is
+    // UNSIGNED-PAYLOAD, so its x-amz-content-sha256 may go unsigned.)
+    const unsigned = Object.keys(req.headers).filter(
+      (h) => h.startsWith('x-amz-') && !signedHeaders.includes(h) && !(presigned && h === 'x-amz-content-sha256'),
+    );
+    if (unsigned.length)
+      throw new S3ApiError(
+        403,
+        'AccessDenied',
+        `There were headers present in the request which were not signed: ${unsigned.join(', ')}`,
+      );
 
     // Who is it, and which secret signs for them?
     const sessionToken = presigned ? q.get('X-Amz-Security-Token') : (req.headers['x-amz-security-token'] as string);

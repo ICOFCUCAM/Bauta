@@ -471,6 +471,16 @@ test('sentinel: WAF blocks attacks, logs them, and auto-blocks repeat offenders'
   const clean = await s.app.inject({ url: '/health', remoteAddress: ip });
   assert.equal(clean.statusCode, 403);
   assert.equal(clean.json().error, 'blocked');
+  // Preflight requests are no way around a block (they were answered before Sentinel ran).
+  for (const url of ['/rest/v1/todos', '/storage/v1/object/docs/x.txt']) {
+    const pre = await s.app.inject({
+      method: 'OPTIONS',
+      url,
+      remoteAddress: ip,
+      headers: { origin: 'https://app.example.com', 'access-control-request-method': 'GET' },
+    });
+    assert.equal(pre.statusCode, 403, url);
+  }
 
   const blocks = await s.app.inject({
     url: '/sentinel/v1/blocks',
@@ -534,6 +544,41 @@ test('sentinel: rate limiting', async () => {
   let status = 0;
   for (let i = 0; i <= limit; i++) status = (await s.app.inject({ url: '/health', remoteAddress: ip })).statusCode;
   assert.equal(status, 429);
+  // Preflights count too, and a refused one still carries CORS headers so the browser can read it.
+  const pre = await s.app.inject({
+    method: 'OPTIONS',
+    url: '/rest/v1/todos',
+    remoteAddress: ip,
+    headers: { origin: 'https://app.example.com', 'access-control-request-method': 'GET' },
+  });
+  assert.equal(pre.statusCode, 429);
+  assert.ok(pre.headers['x-request-id']);
+});
+
+test('sentinel: security events never store credentials from the URL', async () => {
+  const ip = newIp();
+  const limit = s.ctx.cfg.sentinel.rateLimitPerMin;
+  for (let i = 0; i <= limit; i++)
+    await s.app.inject({ url: '/storage/v1/object/sign/docs/x.png?token=SIGNED.JWT.SECRET', remoteAddress: ip });
+  await s.ctx.sentinel.flush();
+  const rows = (await s.ctx.db.query(`SELECT path FROM sentinel.events WHERE ip = $1`, [ip])).rows;
+  assert.ok(rows.length > 0, 'the rate limit was recorded');
+  for (const r of rows) assert.ok(!String(r.path).includes('SIGNED.JWT.SECRET'), r.path);
+});
+
+test('sentinel: the stricter /auth limit applies however the path is encoded', async () => {
+  const ip = newIp();
+  const limit = Math.max(10, Math.floor(s.ctx.cfg.sentinel.rateLimitPerMin / 10));
+  const statuses: number[] = [];
+  for (let i = 0; i <= limit; i++) {
+    const r = await s.app.inject({
+      url: i % 2 ? '/%61uth/v1/settings' : '/auth/v1/settings',
+      remoteAddress: ip,
+      headers: { apikey: anon },
+    });
+    statuses.push(r.statusCode);
+  }
+  assert.equal(statuses.at(-1), 429, statuses.join(','));
 });
 
 test('sentinel: custom rules, unsafe rules rejected, dry-run test endpoint', async () => {
@@ -605,4 +650,37 @@ test('sentinel: posture audit finds misconfigurations and report recommends fixe
     headers: { apikey: anon },
   });
   assert.equal(forbidden.statusCode, 403);
+});
+
+test('rpc: GET runs read-only (as PostgREST): a function that writes needs POST', async () => {
+  await s.ctx.db.query(`
+    CREATE TABLE public.rpc_log (id serial PRIMARY KEY, note text);
+    CREATE FUNCTION public.log_note(note text) RETURNS int LANGUAGE sql AS
+      $$ INSERT INTO public.rpc_log (note) VALUES (note) RETURNING id $$;
+    GRANT ALL ON public.rpc_log TO service_role;
+    GRANT USAGE ON SEQUENCE public.rpc_log_id_seq TO service_role;
+  `);
+  await s.ctx.schema.load();
+  const viaGet = await s.app.inject({
+    url: '/rest/v1/rpc/log_note?note=from-get',
+    remoteAddress: newIp(),
+    headers: { apikey: service },
+  });
+  assert.equal(viaGet.statusCode, 405, viaGet.body);
+  assert.equal((await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.rpc_log`)).rows[0].n, 0);
+  const viaPost = await s.app.inject({
+    method: 'POST',
+    url: '/rest/v1/rpc/log_note',
+    remoteAddress: newIp(),
+    headers: { apikey: service },
+    payload: { note: 'from-post' },
+  });
+  assert.equal(viaPost.statusCode, 200, viaPost.body);
+  // Reading functions still work with GET.
+  const add = await s.app.inject({
+    url: '/rest/v1/rpc/add?a=1&b=2',
+    remoteAddress: newIp(),
+    headers: { apikey: service },
+  });
+  assert.equal(add.json(), 3);
 });

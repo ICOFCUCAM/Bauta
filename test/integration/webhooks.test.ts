@@ -313,3 +313,59 @@ test('payload preview shows exactly what is sent; test events reach the endpoint
   );
   assert.equal(queued.rows[0].n, 0, 'test events are not queued or retried');
 });
+
+test('a receiver that answers with a huge body or trickles bytes never wedges the worker', async () => {
+  const big = createHttp((req, res) => {
+    req.resume();
+    req.on('end', () => res.end(Buffer.alloc(200 * 1024, 'x')));
+  });
+  // Headers at once, then a byte every 200 ms forever: only an overall deadline stops it.
+  const trickle = createHttp((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(200);
+      const t = setInterval(() => res.write('.'), 200);
+      res.on('close', () => clearInterval(t));
+    });
+  });
+  for (const srv of [big, trickle]) await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  const urlOf = (srv: HttpServer) => `http://127.0.0.1:${(srv.address() as { port: number }).port}/hook`;
+  try {
+    await s.ctx.db.query(`CREATE TABLE public.big_events (id serial PRIMARY KEY, v int)`);
+    await s.ctx.schema.load();
+    for (const [name, srv] of [
+      ['huge-body', big],
+      ['trickle', trickle],
+    ] as const) {
+      const c = await admin('POST', '/webhooks/v1/hooks', {
+        name,
+        table: 'big_events',
+        events: ['INSERT'],
+        url: urlOf(srv),
+        timeout_ms: 1000,
+      });
+      assert.equal(c.statusCode, 200, c.body);
+    }
+    await s.ctx.db.query(`INSERT INTO public.big_events (v) VALUES (1)`);
+    const outcome = await Promise.race([
+      drain().then(() => 'done'),
+      new Promise((r) => setTimeout(() => r('hung'), 8000)),
+    ]);
+    assert.equal(outcome, 'done');
+    const rows = (
+      await s.ctx.db.query(
+        `SELECT w.name, d.status, d.last_error FROM stopalava.webhook_deliveries d
+           JOIN stopalava.webhooks w ON w.id = d.webhook_id WHERE w.name IN ('huge-body', 'trickle') ORDER BY w.name`,
+      )
+    ).rows;
+    assert.deepEqual(rows, [
+      { name: 'huge-body', status: 'delivered', last_error: null },
+      { name: 'trickle', status: 'pending', last_error: 'timeout' },
+    ]);
+    // The worker is free for the next tick.
+    assert.equal(typeof (await s.webhooks.tick()), 'number');
+  } finally {
+    big.close();
+    trickle.close();
+  }
+});

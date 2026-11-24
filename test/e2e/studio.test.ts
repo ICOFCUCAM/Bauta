@@ -20,7 +20,11 @@ const problems: string[] = [];
 const SHOTS = process.env.STUDIO_SCREENSHOTS;
 
 before(async () => {
-  s = await freshServer('stopalava_test_studio', { FUNCTIONS_DIR: '/tmp/stopalava-test-functions-studio' });
+  // Every request comes from 127.0.0.1: without this the run trips Sentinel's per-IP rate limit.
+  s = await freshServer('stopalava_test_studio', {
+    FUNCTIONS_DIR: '/tmp/stopalava-test-functions-studio',
+    SENTINEL_ALLOWLIST: '127.0.0.1',
+  });
   await s.ctx.db.query(`
     CREATE TABLE public.projects (
       id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -107,6 +111,24 @@ test('sign-in rejects a wrong key and accepts the service key', async () => {
   await shot('overview');
 });
 
+test('a server error on reload keeps the session and offers to retry', async () => {
+  await page.route('**/admin/v1/me', (r) =>
+    r.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: '{"error":"unavailable","message":"Database is restarting"}',
+    }),
+  );
+  await page.reload();
+  await page.waitForSelector("text=Can't reach Stopalava");
+  // The browser logs the 503 itself; that one is expected.
+  problems.splice(0, problems.length, ...problems.filter((p) => !/status of 503/.test(p)));
+  assert.ok(await page.evaluate(() => Object.keys(sessionStorage).length > 0), 'the key was kept');
+  await page.unroute('**/admin/v1/me');
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await page.waitForSelector('.page-header h1');
+});
+
 test('table editor: data renders as text, insert, edit, filter, delete, enable RLS', async () => {
   await go('tables/projects');
   await page.waitForSelector('table.grid tbody tr');
@@ -115,8 +137,12 @@ test('table editor: data renders as text, insert, edit, filter, delete, enable R
   assert.equal(await page.locator('table.grid img').count(), 0);
   await shot('table-editor');
 
+  // Invalid JSON is caught in the form, which stays open with what was typed.
   await page.getByRole('button', { name: 'Insert row' }).click();
-  await fillDialog({ 'name ·': 'Mercury', 'budget ·': '500', 'meta ·': '{"owner":"katherine"}' }, 'Insert');
+  await fillDialog({ 'name ·': 'Mercury', 'budget ·': '500', 'meta ·': '{"owner": katherine}' }, 'Insert');
+  await page.waitForSelector('dialog[open] [role=alert]:has-text("must be valid JSON")');
+  assert.equal(await page.locator('dialog[open] input[name=name]').inputValue(), 'Mercury');
+  await fillDialog({ 'meta ·': '{"owner":"katherine"}' }, 'Insert');
   await page.waitForSelector('td:has-text("Mercury")');
 
   const row = page.locator('tr', { hasText: 'Mercury' });
@@ -126,6 +152,14 @@ test('table editor: data renders as text, insert, edit, filter, delete, enable R
 
   await page.locator('select[aria-label="Filter column"]').selectOption('name');
   await page.locator('select[aria-label="Operator"]').selectOption('ilike');
+  await page.fill('input[aria-label="Filter value"]', '*merc*');
+  await page.getByRole('button', { name: 'Filter' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('table.grid tbody tr').length === 1);
+
+  // A filter that matches nothing says so, rather than calling the table empty.
+  await page.fill('input[aria-label="Filter value"]', '*zzz-no-match*');
+  await page.getByRole('button', { name: 'Filter' }).click();
+  await page.waitForSelector('text=Nothing matches the filter or search.');
   await page.fill('input[aria-label="Filter value"]', '*merc*');
   await page.getByRole('button', { name: 'Filter' }).click();
   await page.waitForFunction(() => document.querySelectorAll('table.grid tbody tr').length === 1);
@@ -173,6 +207,15 @@ test('table editor: import CSV, advanced AND/OR filters, foreign-key picker', as
   await page.getByRole('button', { name: 'Apply filters' }).click();
   await page.waitForFunction(() => document.querySelectorAll('table.grid tbody tr').length === 2);
   await group.locator('input[aria-label="Value"]').nth(1).fill('Nobody');
+  await page.getByRole('button', { name: 'Apply filters' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('table.grid tbody tr').length === 1);
+  // Conditions alone that match nothing: the table isn't "empty".
+  await page.fill('input[aria-label="Filter value"]', '');
+  await group.locator('input[aria-label="Value"]').nth(0).fill('Nobody');
+  await page.getByRole('button', { name: 'Apply filters' }).click();
+  await page.waitForSelector('text=Nothing matches the filter or search.');
+  await group.locator('input[aria-label="Value"]').nth(0).fill('Johnson');
+  await page.fill('input[aria-label="Filter value"]', 'analyst');
   await page.getByRole('button', { name: 'Apply filters' }).click();
   await page.waitForFunction(() => document.querySelectorAll('table.grid tbody tr').length === 1);
 
@@ -263,9 +306,57 @@ test('SQL editor: results, errors with line numbers, read-only mode', async () =
   await page.getByRole('button', { name: 'Run' }).click();
   await page.waitForSelector('.callout.bad:has-text("read-only")');
   await page.locator('label.check', { hasText: 'Read-only' }).locator('input').uncheck();
+
+  // Tab indents (never replacing a selection); Escape then Tab leaves the editor (no keyboard trap).
+  await page.fill('textarea.sql-editor', 'select 1');
+  await page.focus('textarea.sql-editor');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.inputValue('textarea.sql-editor'), 'select 1  ');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  assert.notEqual(await page.evaluate(() => document.activeElement?.className), 'sql-editor');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  assert.notEqual(await page.evaluate(() => document.activeElement?.className), 'sql-editor');
+
+  // "Explain" opens the plan page with this query.
+  await page.fill('textarea.sql-editor', 'SELECT name FROM public.projects WHERE budget > 10;');
+  await page.getByRole('link', { name: 'Explain' }).click();
+  await page.waitForSelector('textarea[aria-label="Query to explain"]');
+  assert.equal(
+    await page.inputValue('textarea[aria-label="Query to explain"]'),
+    'SELECT name FROM public.projects WHERE budget > 10',
+  );
+});
+
+test('command palette: Enter runs the chosen command only, never the button that had focus', async () => {
+  await go('sql');
+  await page.fill('textarea.sql-editor', "INSERT INTO public.projects (name) VALUES ('via-palette')");
+  await page.getByRole('button', { name: 'Run', exact: true }).focus();
+  await page.keyboard.press('Control+k');
+  await page.waitForSelector('dialog.cmdk[open]');
+  await page.waitForTimeout(300);
+  await page.keyboard.type('Overview');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => location.hash.startsWith('#/overview'));
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(1000);
+  const n = (await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.projects WHERE name = 'via-palette'`)).rows[0]
+    .n;
+  assert.equal(n, 0, 'the SQL editor’s Run button was not activated');
 });
 
 test('authentication: create, ban and unban a user', async () => {
+  // Search covers every user, not just the page shown.
+  await s.ctx.db.query(
+    `INSERT INTO auth.users (email) SELECT 'many' || g || '@search.example' FROM generate_series(1, 60) g`,
+  );
+  await go('auth');
+  await page.fill('input[aria-label="Search users"]', 'many58@');
+  await page.waitForSelector('a:has-text("many58@search.example")');
+  await page.fill('input[aria-label="Search users"]', '');
+  await s.ctx.db.query(`DELETE FROM auth.users WHERE email LIKE 'many%@search.example'`);
   await go('auth');
   await page.getByRole('button', { name: 'Create user' }).click();
   await fillDialog({ Email: 'studio.user@example.com', 'Password (optional': 'a studio passphrase' }, 'Create');
@@ -294,6 +385,11 @@ test('authentication: create, ban and unban a user', async () => {
   await page.waitForSelector('h1:has-text("+14155550199")');
   await page.waitForSelector('li:has(.badge:has-text("phone"))');
   await page.waitForSelector('h2:has-text("Passkeys")');
+  // Deleting goes back to the list (no request for the deleted user: the run fails on any 404).
+  await page.locator('#content').getByRole('button', { name: 'Delete' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Delete' }).click();
+  await page.waitForFunction(() => location.hash === '#/auth');
+  await page.waitForLoadState('networkidle');
 });
 
 test('storage: create a bucket, upload into a folder, navigate, delete', async () => {
@@ -654,6 +750,10 @@ test('webhooks: creating one shows the secret once', async () => {
   await page.waitForSelector('td:has-text("projects-sync")');
   await page.getByRole('link', { name: 'projects-sync' }).click();
   await page.waitForSelector('text=Recent deliveries');
+  await page.locator('#content').getByRole('button', { name: 'Delete' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Delete' }).click();
+  await page.waitForFunction(() => location.hash === '#/webhooks');
+  await page.waitForLoadState('networkidle');
 });
 
 test('edge functions: create, edit, deploy, invoke, see logs', async () => {
@@ -667,6 +767,24 @@ test('edge functions: create, edit, deploy, invoke, see logs', async () => {
   );
   await page.getByRole('button', { name: 'Deploy' }).click();
   await page.waitForSelector('text=v2 deployed');
+
+  // Settings never deploy an undeployed draft, and "New function" never replaces a live one.
+  await page.fill('textarea[aria-label="Function source"]', '// a draft, not deployed');
+  await page.locator('#content').getByRole('button', { name: 'Settings' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Save' }).click();
+  await page.waitForSelector('text=undeployed edits are still in the editor');
+  assert.equal(await page.inputValue('textarea[aria-label="Function source"]'), '// a draft, not deployed');
+  const live = (await s.ctx.db.query(`SELECT source FROM stopalava.functions WHERE name = 'greet'`)).rows[0].source;
+  assert.match(live, /hello: name/);
+  await go('functions');
+  await page.getByRole('button', { name: 'New function' }).click();
+  await fillDialog({ Name: 'greet' }, 'Create');
+  await page.waitForSelector('text=already exists');
+  assert.match(
+    (await s.ctx.db.query(`SELECT source FROM stopalava.functions WHERE name = 'greet'`)).rows[0].source,
+    /hello: name/,
+  );
+  await page.waitForSelector('h1:has-text("greet")');
   await page.getByRole('button', { name: 'Invoke' }).click();
   await page.waitForSelector('.callout.good:has-text("200")');
   await page.waitForSelector('pre:has-text("Ada")');
@@ -710,6 +828,12 @@ test('security center and firewall tester', async () => {
   await page.getByRole('button', { name: 'Test', exact: true }).click();
   await page.waitForSelector('.callout:has-text("would be blocked")');
   await shot('security');
+  // Applying retention deletes history: it asks first, and Cancel deletes nothing.
+  const before = (await s.ctx.db.query(`SELECT count(*)::int AS n FROM sentinel.events`)).rows[0].n;
+  await page.locator('#retention').getByRole('button', { name: 'Apply now' }).click();
+  await page.waitForSelector('dialog[open]:has-text("cannot be undone")');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
+  assert.equal((await s.ctx.db.query(`SELECT count(*)::int AS n FROM sentinel.events`)).rows[0].n, before);
 });
 
 test('licence: unlicensed with its installation id, activate a pasted licence, see entitlements and history', async () => {
@@ -751,6 +875,19 @@ test('audit log shows Studio actions; sign-out clears the key and SQL history', 
   await page.waitForSelector('.badge:has-text("sql.execute")');
   await go('api');
   await page.waitForSelector('code.key');
+  // Without any way to write the clipboard (plain http on a LAN address, permission refused),
+  // Copy shows the text selected to copy by hand, instead of failing silently.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    document.execCommand = () => false;
+  });
+  await page.getByRole('button', { name: 'Copy', exact: true }).first().click();
+  await page.waitForSelector('dialog[open] textarea[aria-label="Text to copy"]');
+  assert.equal(
+    await page.locator('dialog[open] textarea[aria-label="Text to copy"]').inputValue(),
+    await page.evaluate(() => location.origin),
+  );
+  await page.locator('dialog[open]').getByRole('button', { name: 'Done' }).click();
   await page.locator('.account-btn').click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
   await page.waitForSelector('input[name=email]');
@@ -759,4 +896,143 @@ test('audit log shows Studio actions; sign-out clears the key and SQL history', 
     history: localStorage.getItem('stopalava.studio.sql.history'),
   }));
   assert.deepEqual(stored, { key: null, history: null });
+});
+
+test('narrow screens: the navigation drawer works from the keyboard', async () => {
+  // Signs in again after the previous test signed out.
+  await page.goto(`${base}/studio/`);
+  await page.getByRole('button', { name: 'Use an access token or the service key' }).click();
+  await page.fill('input[name=key]', serviceKey);
+  await page.click('button[type=submit]');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await go('overview');
+  const menu = page.getByRole('button', { name: 'Open navigation' });
+  assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+  // Closed: Tab never lands on the hidden sidebar's links.
+  await page.focus('body');
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('Tab');
+    const inSidebar = await page.evaluate(() => !!document.activeElement?.closest('#sidebar'));
+    assert.equal(inSidebar, false);
+  }
+  await menu.click();
+  assert.equal(await menu.getAttribute('aria-expanded'), 'true');
+  assert.ok(await page.evaluate(() => !!document.activeElement?.closest('#sidebar')), 'focus moved into the drawer');
+  await page.keyboard.press('Escape');
+  assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+  assert.ok(await page.evaluate(() => document.activeElement?.classList.contains('menu-btn')));
+  await page.setViewportSize({ width: 1360, height: 860 });
+});
+
+/** Text below 4.5:1 against its actual background. A string: runs in the page as written. */
+const CONTRAST_SCRIPT = `(() => {
+  // rgb(255 255 255 / a) or color(srgb 1 1 1 / a), the form color-mix() results take.
+  const parse = (c) => {
+    const n = (c.match(/[\\d.]+/g) || []).map(Number);
+    return c.startsWith('color(') ? [n[0] * 255, n[1] * 255, n[2] * 255, n.length > 3 ? n[3] : 1] : n;
+  };
+  const lum = ([r, g, b]) => {
+    const f = (c) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  // The background the text is really drawn on: translucent layers blended over what is beneath.
+  const bgOf = (el) => {
+    const layers = [];
+    for (let e = el; e; e = e.parentElement) {
+      const c = parse(getComputedStyle(e).backgroundColor);
+      const a = c.length === 4 ? c[3] : 1;
+      if (a === 0) continue;
+      layers.push([c[0], c[1], c[2], a]);
+      if (a >= 1) break;
+    }
+    let out = getComputedStyle(document.body).colorScheme === 'dark' ? [0, 0, 0] : [255, 255, 255];
+    if (layers.length && layers[layers.length - 1][3] >= 1) out = layers.pop().slice(0, 3);
+    for (const [r, g, b, a] of layers.reverse()) out = [r * a + out[0] * (1 - a), g * a + out[1] * (1 - a), b * a + out[2] * (1 - a)];
+    return out;
+  };
+  const out = [];
+  for (const el of document.querySelectorAll('#app *')) {
+    if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+    if (el.closest('[hidden], .sr-only, [inert], button:disabled, .badge, code, pre')) continue;
+    const cs = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
+    if (cs.visibility === 'hidden' || !box.width || !box.height) continue;
+    const fg = parse(cs.color);
+    if (fg.length === 4 && fg[3] < 1) continue;
+    const a = lum(fg), b = lum(bgOf(el));
+    const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    if (ratio < 4.5) out.push(ratio.toFixed(2) + ' "' + el.textContent.trim().slice(0, 24) + '" ' + cs.color);
+  }
+  return out;
+})()`;
+
+test('text contrast is at least 4.5:1 (WCAG AA), in light and dark themes', async () => {
+  // Signs in again after earlier tests signed out.
+  await page.goto(`${base}/studio/`);
+  if (await page.locator('input[name=key]').count()) {
+    await page.getByRole('button', { name: 'Use an access token or the service key' }).click();
+    await page.fill('input[name=key]', serviceKey);
+    await page.click('button[type=submit]');
+  }
+  const low: string[] = [];
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.reload(); // no colour transitions half-way when measuring
+    for (const route of ['overview', 'tables/projects', 'sql', 'auth', 'storage', 'security', 'logs']) {
+      await go(route);
+      const found = (await page.evaluate(CONTRAST_SCRIPT)) as string[];
+      low.push(...found.map((f) => `${scheme} ${route}: ${f}`));
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  assert.deepEqual([...new Set(low)], []);
+});
+
+/** Visible elements that run past the right edge of the screen (outside any scroll container). */
+const OVERFLOW_SCRIPT = `(() => {
+  const w = document.documentElement.clientWidth;
+  const out = [];
+  for (const el of document.querySelectorAll('#content *')) {
+    const r = el.getBoundingClientRect();
+    if (!r.width || r.right <= w + 1) continue;
+    let scrolls = false;
+    for (let p = el.parentElement; p && p.id !== 'content'; p = p.parentElement) {
+      const o = getComputedStyle(p).overflowX;
+      if (o === 'auto' || o === 'scroll') { scrolls = true; break; }
+    }
+    if (scrolls || el.closest('[hidden], .sr-only, dialog:not([open])')) continue;
+    out.push(el.tagName.toLowerCase() + '.' + String(el.className).split(' ')[0] + ' right=' + Math.round(r.right) + ' "' + (el.textContent || '').trim().slice(0, 30) + '"');
+  }
+  return out;
+})()`;
+
+test('narrow screens: no page runs past the right edge at 390px', async () => {
+  await page.goto(`${base}/studio/`);
+  if (await page.locator('input[name=key]').count()) {
+    await page.getByRole('button', { name: 'Use an access token or the service key' }).click();
+    await page.fill('input[name=key]', serviceKey);
+    await page.click('button[type=submit]');
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  const wide: string[] = [];
+  for (const route of [
+    'overview',
+    'connect',
+    'storage',
+    'storage/~s3',
+    'backups',
+    'security',
+    'logs',
+    'api',
+    'auth',
+    'functions',
+    'webhooks',
+  ]) {
+    await go(route);
+    const found = (await page.evaluate(OVERFLOW_SCRIPT)) as string[];
+    // Report the outermost element only (its children overflow with it).
+    wide.push(...found.slice(0, 3).map((f) => `${route}: ${f}`));
+  }
+  await page.setViewportSize({ width: 1360, height: 860 });
+  assert.deepEqual(wide, []);
 });

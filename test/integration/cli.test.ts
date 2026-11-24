@@ -89,6 +89,12 @@ test('help, version and unknown commands', async () => {
   assert.equal((await run('nope')).code, 2);
   assert.equal((await run('migration', 'list')).code, 1, 'outside a project');
   assert.match((await run('migration', 'list')).text, /stopalava init/);
+  // --version and -v, as with most tools; after a command --version keeps its own meaning.
+  for (const flag of ['--version', '-v']) {
+    const v = await run(flag);
+    assert.equal(v.code, 0, v.text);
+    assert.match(v.text, /^\d+\.\d+\.\d+/);
+  }
 });
 
 test('init creates the project; a second init refuses, --force adds only what is missing', async () => {

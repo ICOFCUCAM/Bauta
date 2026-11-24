@@ -7,6 +7,8 @@ storage-data/
 packages/*/dist/
 e2e-screenshots/
 functions-data/
+# Default BACKUP_DIR: full database dumps (password hashes included) and stored files.
+backups/
 # Client libraries
 clients/python/.venv/
 __pycache__/

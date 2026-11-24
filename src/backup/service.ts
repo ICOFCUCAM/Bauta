@@ -103,8 +103,21 @@ export function pgEnvFromUrl(url: string, opts: { database?: string; appName: st
     PGCONNECT_TIMEOUT: '10',
   };
   if (u.password) env.PGPASSWORD = decodeURIComponent(u.password);
-  const ssl = u.searchParams.get('sslmode');
-  if (ssl) env.PGSSLMODE = ssl;
+  // TLS: the tools are libpq, which reads these from the environment. Without the CA file, a URL
+  // with sslmode=verify-full (as the docs recommend) works for the server (node-pg reads the URL)
+  // but fails for every backup, restore test and WAL stream.
+  for (const [param, name] of [
+    ['sslmode', 'PGSSLMODE'],
+    ['sslrootcert', 'PGSSLROOTCERT'],
+    ['sslcert', 'PGSSLCERT'],
+    ['sslkey', 'PGSSLKEY'],
+    ['sslcrl', 'PGSSLCRL'],
+  ] as const) {
+    const v = u.searchParams.get(param);
+    if (v) env[name] = v;
+  }
+  // libpq's defaults (~/.postgresql/root.crt, ~/.pgpass) live in HOME.
+  if (process.env.HOME) env.HOME = process.env.HOME;
   // A socket directory given as ?host=/path.
   const host = u.searchParams.get('host');
   if (host) env.PGHOST = host;
@@ -384,7 +397,9 @@ export class BackupService {
       await this.verify(id).catch((e) => this.log.error({ err: e, id }, 'backup verification failed to run'));
     }
     if (info.state === 'completed' && this.offsite && kind !== 'safety') await this.copyOffsite(id);
-    await this.prune().catch((e) => this.log.warn({ err: e }, 'backup pruning failed'));
+    // A safety backup is taken just before an in-place restore or an upgrade: pruning then could
+    // delete the very backup about to be restored (when it is the oldest one kept).
+    if (kind !== 'safety') await this.prune().catch((e) => this.log.warn({ err: e }, 'backup pruning failed'));
     return this.get(id);
   }
 
@@ -953,7 +968,9 @@ export class BackupService {
    * what undoing an upgrade needs. The replaced database is kept as `<name>_before_<time>`.
    * Run only while no server uses the database (the `restore-backup` server command).
    */
-  async replaceDatabase(id: string): Promise<{ database: string; previous: string; duration_ms: number }> {
+  async replaceDatabase(
+    id: string,
+  ): Promise<{ database: string; previous: string; duration_ms: number; errors: number; first_errors: string }> {
     // No advisory lock: it would hold a connection to the very database being swapped out.
     if (this.current) throw new ApiError(409, 'Another backup, verification or restore is running', 'backup_busy');
     this.current = { op: 'restore', id, started_at: new Date().toISOString() };
@@ -972,8 +989,9 @@ export class BackupService {
         await this.db.query(`DROP DATABASE IF EXISTS "${fresh}" WITH (FORCE)`).catch(() => {});
         throw new Error(`The restore failed and changed nothing: ${firstErrors(r.stderr)}`);
       }
-      // Renaming needs a connection to another database, and nobody connected to these two.
-      const admin = new pg.Client(this.clientConfig('postgres'));
+      // Renaming needs a connection to another database, and nobody connected to these two. When
+      // the project's database is itself called postgres (the default), that is template1.
+      const admin = new pg.Client(this.clientConfig(name === 'postgres' ? 'template1' : 'postgres'));
       await admin.connect();
       try {
         await admin.query(
@@ -989,7 +1007,13 @@ export class BackupService {
         await admin.end().catch(() => {});
       }
       await this.swapStorage(id, manifest, stamp);
-      return { database: name, previous, duration_ms: Date.now() - started };
+      return {
+        database: name,
+        previous,
+        duration_ms: Date.now() - started,
+        errors: r.errors,
+        first_errors: r.errors ? firstErrors(r.stderr) : '',
+      };
     } finally {
       this.current = null;
     }
@@ -1002,14 +1026,50 @@ export class BackupService {
     await this.offsite?.remove(id).catch((e) => this.log.warn({ err: e, id }, 'off-site copy not removed'));
   }
 
-  /** Keep the newest BACKUP_RETENTION_COUNT backups within BACKUP_RETENTION_DAYS; never the newest verified one. */
+  /**
+   * Backups left "running" by a server that stopped mid-way (a crash, SIGKILL) are marked failed.
+   * A backup is running only while its server holds the backup lock: if this server can take the
+   * lock, nothing is running anywhere. Failed backups are then pruned with their partial files.
+   */
+  async recoverInterrupted(): Promise<string[]> {
+    const running = (await this.list()).filter((b) => b.state === 'running');
+    if (!running.length) return [];
+    const client = await this.db.pool.connect();
+    try {
+      const got = (await client.query(`SELECT pg_try_advisory_lock($1) AS ok`, [LOCK_KEY])).rows[0].ok;
+      if (!got) return []; // something is running now, here or on another server
+      try {
+        for (const b of running) {
+          await this.writeStatus({
+            ...(await this.readStatus(b.id)),
+            state: 'failed',
+            error: 'Interrupted: the server stopped while this backup was running',
+          });
+        }
+      } finally {
+        await client.query(`SELECT pg_advisory_unlock($1)`, [LOCK_KEY]).catch(() => {});
+      }
+      this.log.warn({ ids: running.map((b) => b.id) }, 'backups interrupted by a stopped server were marked failed');
+      return running.map((b) => b.id);
+    } finally {
+      client.release();
+    }
+  }
+
+  /**
+   * Keep the newest BACKUP_RETENTION_COUNT backups within BACKUP_RETENTION_DAYS; never the newest
+   * verified one. Safety backups (before a restore or an upgrade) don't take a place in the count,
+   * so they never push a real backup out; they expire by age like the others.
+   */
   async prune(): Promise<string[]> {
+    await this.recoverInterrupted();
     const all = (await this.list()).filter((b) => b.state !== 'running');
     const newestVerified = all.find((b) => b.verification?.status === 'passed')?.id;
+    const counted = all.filter((b) => b.kind !== 'safety');
     const cutoff = Date.now() - this.cfg.backups.retentionDays * 86_400_000;
     const removed: string[] = [];
-    all.forEach((b, index) => {
-      const tooMany = index >= this.cfg.backups.retentionCount;
+    all.forEach((b) => {
+      const tooMany = b.kind !== 'safety' && counted.indexOf(b) >= this.cfg.backups.retentionCount;
       const tooOld = Date.parse(b.started_at) < cutoff;
       if ((tooMany || tooOld || b.state === 'failed') && b.id !== newestVerified && b.id !== all[0]?.id)
         removed.push(b.id);
@@ -1047,6 +1107,7 @@ export class BackupService {
   }
 
   start() {
+    void this.recoverInterrupted().catch((e) => this.log.warn({ err: e }, 'checking for interrupted backups failed'));
     void this.refreshStats();
     if (!this.cfg.backups.enabled) return;
     this.timer = setInterval(() => void this.tick(), 60_000);

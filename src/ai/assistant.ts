@@ -260,7 +260,7 @@ export class Assistant {
     turns: ChatTurn[],
     mode: Mode,
     context: { sql?: string; table?: string } = {},
-    opts: { canTestPolicies: boolean },
+    opts: { canTestPolicies: boolean; canAnalyze?: boolean },
   ): Promise<ChatResult> {
     if (!this.client) throw new ApiError(501, 'AI is not configured: set AI_API_KEY', 'ai_disabled');
     if (!MODES.includes(mode)) throw new ApiError(400, `mode must be one of ${MODES.join(', ')}`);
@@ -365,7 +365,7 @@ export class Assistant {
     name: string,
     input: Record<string, unknown>,
     result: ChatResult,
-    opts: { canTestPolicies: boolean },
+    opts: { canTestPolicies: boolean; canAnalyze?: boolean },
   ): Promise<string> {
     const str = (k: string) => {
       const v = input[k];
@@ -393,7 +393,11 @@ export class Assistant {
         if (splitStatements(sql).length !== 1) throw new Error('Run one statement at a time');
         if (!READ_ONLY_KIND.test(stripComments(sql).trim()))
           throw new Error('Only read-only statements (SELECT, WITH, SHOW, VALUES, EXPLAIN)');
-        const r = await this.readOnly(async (c) => c.query({ text: sql, rowMode: 'array' }));
+        // Extended protocol: one statement only, so an injected COMMIT can't end the READ ONLY
+        // transaction (and with it SET LOCAL ROLE), whatever the splitter made of the text.
+        const r = await this.readOnly(async (c) =>
+          c.query({ text: sql, rowMode: 'array', queryMode: 'extended' } as pg.QueryConfig),
+        );
         const cols = r.fields.map((f) => f.name);
         const rows = r.rows as unknown[][];
         if (!this.cfg.allowData)
@@ -418,13 +422,20 @@ export class Assistant {
           )
         )
           throw new Error('Only queries (SELECT, INSERT, UPDATE, DELETE, VALUES) can be explained');
+        if (input.analyze === true && opts.canAnalyze === false)
+          throw new Error(
+            'Explain Analyze runs the query, which needs the sql:write permission; explain without analyze',
+          );
         const analyzeIt = input.analyze === true;
-        const c = await this.db.pool.connect();
+        const c = await this.db.connectWithoutSecrets();
         try {
           await c.query(analyzeIt ? 'BEGIN' : 'BEGIN READ ONLY');
           await c.query(`SET LOCAL statement_timeout = '10s'`);
           await c.query('SET LOCAL ROLE service_role');
-          const r = await c.query(`EXPLAIN (${analyzeIt ? 'ANALYZE, BUFFERS, ' : ''}FORMAT JSON) ${sql}`);
+          const r = await c.query({
+            text: `EXPLAIN (${analyzeIt ? 'ANALYZE, BUFFERS, ' : ''}FORMAT JSON) ${sql}`,
+            queryMode: 'extended',
+          } as pg.QueryConfig);
           const plan = (r.rows[0]['QUERY PLAN'] as Record<string, unknown>[])[0];
           return JSON.stringify({
             insights: planInsights(plan, analyzeIt),
@@ -483,7 +494,8 @@ export class Assistant {
   }
 
   private async readOnly<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
-    const c = await this.db.pool.connect();
+    // No vault key on this connection: service_role may read vault.decrypted_secrets.
+    const c = await this.db.connectWithoutSecrets();
     try {
       await c.query('BEGIN READ ONLY');
       await c.query(`SET LOCAL statement_timeout = '5s'`);

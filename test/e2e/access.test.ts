@@ -91,3 +91,18 @@ test('create a read-only token in Studio, sign in with it, and see only what it 
   const audit = await s.ctx.db.query(`SELECT actor FROM stopalava.audit_log WHERE action = 'token.create'`);
   assert.equal(audit.rows[0].actor, 'service_role');
 });
+
+test('a token that may read rows but not the schema is not offered the table editor', async () => {
+  const r = await s.app.inject({
+    method: 'POST',
+    url: '/admin/v1/tokens',
+    headers: { apikey: await s.ctx.jwt.serviceKey },
+    payload: { name: 'rows-only', scopes: ['data:read'] },
+  });
+  assert.equal(r.statusCode, 201, r.body);
+  await page.locator('.account-btn').click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await signIn(r.json().token);
+  const nav = await page.locator('[data-nav]').evaluateAll((els) => els.map((e) => e.getAttribute('data-nav')));
+  assert.ok(!nav.includes('tables'), `the table editor needs project:read too; nav: ${nav.join(',')}`);
+});

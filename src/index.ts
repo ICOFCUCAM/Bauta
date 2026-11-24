@@ -26,7 +26,8 @@ if (cfg.jwtSecretIsEphemeral) {
   log.warn('STOPALAVA_JWT_SECRET is not set: using a random secret. API keys will change on restart.');
 }
 log.info(`anon key: ${await server.ctx.jwt.anonKey}`);
-log.info('service_role key: run "npm run keys" to print it (keep it secret)');
+// From a checkout: npm run keys. In the Docker image (no sources, no tsx): node dist/keys.js.
+log.info('service_role key: run "node dist/keys.js" (or "npm run keys" in a checkout) to print it (keep it secret)');
 
 await server.app.listen({ port: cfg.port, host: cfg.host });
 log.info(`Stopalava ${VERSION} ready (${cfg.env})`);

@@ -175,7 +175,7 @@ ssh you@server 'cd deploy &amp;&amp; docker compose exec stopalava node dist/ind
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Where</th><th>Command</th></tr></thead>
 <tbody>
-<tr><td>On the server, even when Stopalava won't start</td><td><code>docker compose exec stopalava node dist/index.js check</code></td></tr>
+<tr><td>On the server, even when Stopalava won't start</td><td><code>docker compose run --rm stopalava node dist/index.js check</code> (<code>exec</code> needs it running)</td></tr>
 <tr><td>From your machine, against a running server</td><td><code>stopalava doctor --remote</code> (after <code>stopalava link</code>; the token needs <code>security:read</code>)</td></tr>
 <tr><td>A settings file, before the first start</td><td><code>stopalava doctor --env-file deploy/stopalava.env</code></td></tr>
 </tbody>
@@ -224,13 +224,13 @@ stopalava upgrade --rollback --restore-data   # ...and restore its safety backup
 <h2 id="docker-compose">Docker Compose</h2>
 <pre class="code"><code class="language-bash">cp .env.example .env     # fill in secrets
 docker compose up -d
-docker compose exec stopalava wget -qO- localhost:8000/health/ready</code></pre>
+docker compose exec stopalava node -e &quot;fetch('http://127.0.0.1:8000/health/ready').then(async r =&gt; console.log(r.status, await r.text()))&quot;</code></pre>
 <p>The container runs as a non-root user with a read-only root filesystem and <code>no-new-privileges</code>.</p>
 <h2 id="kubernetes-probes">Kubernetes probes</h2>
 <pre class="code"><code class="language-yaml">livenessProbe: { httpGet: { path: /health/live, port: 8000 }, periodSeconds: 10 }
 readinessProbe: { httpGet: { path: /health/ready, port: 8000 }, periodSeconds: 5 }
 terminationGracePeriodSeconds: 30 # greater than SHUTDOWN_TIMEOUT (default 20)</code></pre>
-<p>On <code>SIGTERM</code>, Stopalava stops accepting connections, closes realtime sockets, flushes the security events and exits. If draining takes longer than <code>SHUTDOWN_TIMEOUT</code>, it exits anyway.</p>
+<p>On <code>SIGTERM</code>, Stopalava stops background jobs and accepting connections, closes realtime sockets, lets requests in flight finish (including Edge Function invocations), then stops the function and image workers, flushes the security events and exits. If draining takes longer than <code>SHUTDOWN_TIMEOUT</code>, it exits anyway.</p>
 <h2 id="observability">Observability</h2>
 <ul>
 <li><p><strong>Logs</strong>: JSON (pino) on stdout, one line per request, with <code>reqId</code>, method, redacted URL, IP, status and latency. Credentials are redacted.</p></li>

@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { revokeImpersonation } from './admin-security.js';
 import type pg from 'pg';
 import { audit, claimsFor, requireService, requireUser, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
@@ -88,11 +89,17 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   }
 
   /** Create a one-time code and text it, after the SMS-pumping checks. */
-  async function sendSmsCode(c: DbLike, user: UserRow, kind: TokenKind, phone: string, req: FastifyRequest) {
-    await sms.check(c, phone, req.ip);
-    const { code } = await tokens.create(c, user.id, kind, { phone });
+  async function sendSmsCode(
+    c: DbLike,
+    user: UserRow,
+    kind: TokenKind,
+    phone: string,
+    req: FastifyRequest,
+    purpose: 'signin' | null = null,
+  ) {
+    const { code } = await tokens.create(c, user.id, kind, { phone }, null, purpose);
+    await sms.reserve(db.pool, phone, req.ip, kind);
     await sms.send({ to: phone, body: sms.message(code), code, kind });
-    await sms.record(c, phone, req.ip, kind);
   }
 
   /** Full user details: identities, MFA factors and passkeys included. */
@@ -300,6 +307,17 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
 
   // ------------------------------------------------------------------ email verification
 
+  /**
+   * Account pre-hijacking: someone signs up with another person's email or phone and a password
+   * of their choosing, and the account waits unconfirmed. When the real owner later proves the
+   * address by magic link, recovery or SMS code, the pre-set password must not keep working:
+   * drop it and end every session (the owner can set a password once signed in).
+   */
+  async function discardUnprovenCredentials(c: DbLike, userId: string) {
+    await c.query(`UPDATE auth.users SET password_hash = NULL, updated_at = now() WHERE id = $1`, [userId]);
+    await c.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE user_id = $1 AND NOT revoked`, [userId]);
+  }
+
   /** Apply the effect of a verified token and start a session. */
   async function completeVerification(c: DbLike, tok: TokenRow, req: FastifyRequest) {
     let user = await findUserById(c, tok.user_id);
@@ -316,6 +334,8 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         )
       ).rows[0] as UserRow;
     } else if (tok.kind === 'sms') {
+      // An SMS sign-in code (not a sign-up confirmation) that first proves the phone.
+      if (!user.phone_confirmed_at && tok.purpose === 'signin') await discardUnprovenCredentials(c, user.id);
       user = (
         await c.query(
           `UPDATE auth.users SET phone_confirmed_at = coalesce(phone_confirmed_at, now()), last_sign_in_at = now(),
@@ -334,6 +354,10 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         )
       ).rows[0] as UserRow;
     } else {
+      // A magic link or recovery code that is the first proof of owning this address: whatever
+      // password was set before (an unconfirmed sign-up) was set by someone who didn't prove it.
+      if (!user.email_confirmed_at && (tok.kind === 'magiclink' || tok.kind === 'recovery'))
+        await discardUnprovenCredentials(c, user.id);
       user = (
         await c.query(
           `UPDATE auth.users SET email_confirmed_at = coalesce(email_confirmed_at, now()), last_sign_in_at = now(),
@@ -449,7 +473,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
             ])
           ).rows[0] as UserRow;
         }
-        if (user && !isBanned(user)) await sendSmsCode(c, user, 'sms', phone, req);
+        if (user && !isBanned(user)) await sendSmsCode(c, user, 'sms', phone, req, 'signin');
       }).catch((e) => {
         // When accounts aren't auto-created, the per-number limit would reveal which numbers have one.
         if (body.create_user === false && e instanceof ApiError && e.code === 'over_sms_send_rate_limit') return;
@@ -487,13 +511,16 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
           if (user && !user.phone_confirmed_at && !isBanned(user)) await sendSmsCode(c, user, 'sms', phone, req);
         } else {
           const pending = await c.query(
-            `SELECT user_id FROM auth.one_time_tokens WHERE phone = $1 AND kind = 'phone_change' ORDER BY created_at DESC LIMIT 1`,
+            // Only a change still pending (an unused, unexpired code): never one the user abandoned
+            // or replaced, which anyone could otherwise revive for that number.
+            `SELECT user_id FROM auth.one_time_tokens WHERE phone = $1 AND kind = 'phone_change'
+                AND used_at IS NULL AND expires_at > now() ORDER BY created_at DESC LIMIT 1`,
             [phone],
           );
           const user = pending.rows[0] && (await findUserById(c, pending.rows[0].user_id));
           if (user) await sendSmsCode(c, user, 'phone_change', phone, req);
         }
-      });
+      }).catch(swallowRateLimit); // a per-user limit would reveal that the account exists
       return {};
     }
     const email = normEmail(body.email);
@@ -502,14 +529,16 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     }
     if (type === 'signup') {
       const user = await findUserByEmail(db, email);
-      if (user && !user.email_confirmed_at) await sendTokenEmail(db, user, 'signup', email, body.redirect_to);
+      if (user && !user.email_confirmed_at)
+        await sendTokenEmail(db, user, 'signup', email, body.redirect_to).catch(swallowRateLimit);
     } else {
       const pending = await db.query(
-        `SELECT user_id FROM auth.one_time_tokens WHERE email = $1 AND kind = 'email_change' ORDER BY created_at DESC LIMIT 1`,
+        `SELECT user_id FROM auth.one_time_tokens WHERE email = $1 AND kind = 'email_change'
+            AND used_at IS NULL AND expires_at > now() ORDER BY created_at DESC LIMIT 1`,
         [email],
       );
       const user = pending.rows[0] && (await findUserById(db, pending.rows[0].user_id));
-      if (user) await sendTokenEmail(db, user, 'email_change', email, body.redirect_to);
+      if (user) await sendTokenEmail(db, user, 'email_change', email, body.redirect_to).catch(swallowRateLimit);
     }
     return {};
   });
@@ -599,6 +628,21 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/auth/v1/logout', async (req, reply) => {
     const c = await requireUser(ctx, req);
     const scope = (req.query as Record<string, string>).scope ?? 'local';
+    // Acting as a user: signing out ends the impersonation, and never the user's own sessions.
+    const imp = (c as { impersonation?: { id: string } }).impersonation;
+    if (imp) {
+      if (scope !== 'local')
+        throw new ApiError(
+          403,
+          "Acting as a user can't sign the user out of their own sessions",
+          'impersonation_scope',
+        );
+      await db.query(`UPDATE auth.impersonations SET ended_at = now() WHERE id::text = $1 AND ended_at IS NULL`, [
+        imp.id,
+      ]);
+      await revokeImpersonation(ctx, imp.id, c.sub);
+      return reply.code(204).send();
+    }
     if (scope === 'global') {
       await db.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE user_id = $1`, [c.sub]);
     } else if (scope === 'others') {
@@ -652,10 +696,17 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     const q = req.query as Record<string, string>;
     const perPage = Math.min(Math.max(Number(q.per_page) || 50, 1), 1000);
     const page = Math.max(Number(q.page) || 1, 1);
-    const { rows } = await db.query<UserRow>(`SELECT * FROM auth.users ORDER BY created_at LIMIT $1 OFFSET $2`, [
-      perPage,
-      (page - 1) * perPage,
-    ]);
+    // filter (as in Supabase Auth): part of an email or phone, or the start of an id; across all
+    // users, not just one page.
+    const filter = typeof q.filter === 'string' ? q.filter.trim().slice(0, 200) : '';
+    const like = `%${filter.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+    const { rows } = await db.query<UserRow>(
+      filter
+        ? `SELECT * FROM auth.users WHERE email ILIKE $3 OR phone LIKE $3 OR id::text LIKE $4
+            ORDER BY created_at LIMIT $1 OFFSET $2`
+        : `SELECT * FROM auth.users ORDER BY created_at LIMIT $1 OFFSET $2`,
+      filter ? [perPage, (page - 1) * perPage, like, like.slice(1)] : [perPage, (page - 1) * perPage],
+    );
     return { users: rows.map((u) => publicUser(u)) };
   });
 
@@ -788,7 +839,9 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       vals,
     );
     if (!rows[0]) throw new ApiError(404, 'User not found');
-    if (rows[0].banned_until) {
+    // Only when the user is banned now: an expired ban leaves banned_until set, and any later edit
+    // (metadata only, even) used to sign the user out everywhere.
+    if (isBanned(rows[0])) {
       await db.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE user_id = $1`, [id]);
       await sessionsEnded();
     }

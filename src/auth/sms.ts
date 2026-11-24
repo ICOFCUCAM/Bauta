@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import type pg from 'pg';
 import type { FastifyBaseLogger } from 'fastify';
 import type { SmsConfig } from '../config.js';
 import { ApiError } from '../rest/query.js';
@@ -147,6 +148,28 @@ export class SmsSender {
         this.log.error('SMS hourly limit reached (AUTH_SMS_MAX_PER_HOUR): possible SMS pumping attack');
       }
       throw new ApiError(429, 'SMS sending is temporarily paused. Try again later.', 'over_sms_send_rate_limit');
+    }
+  }
+
+  /**
+   * Check the limits and record the message as one step, under a lock, committed before anything
+   * is sent: checking (a count) and recording separately let concurrent requests all pass the
+   * caps (15 parallel requests sent 15 SMS with a per-IP cap of 3). The lock is held only for
+   * these two queries, never while a provider is called.
+   */
+  async reserve(pool: pg.Pool, phone: string, ip: string, kind: string) {
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query(`SELECT pg_advisory_xact_lock(hashtext('stopalava:sms'))`);
+      await this.check(c, phone, ip);
+      await this.record(c, phone, ip, kind);
+      await c.query('COMMIT');
+    } catch (e) {
+      await c.query('ROLLBACK').catch(() => {});
+      throw e;
+    } finally {
+      c.release();
     }
   }
 

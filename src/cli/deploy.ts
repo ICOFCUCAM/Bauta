@@ -54,6 +54,8 @@ services:
   stopalava:
     image: ${IMAGE}:\${STOPALAVA_VERSION:?}
     restart: unless-stopped
+    # Longer than SHUTDOWN_TIMEOUT (20 s), so requests in flight can finish before Docker kills it.
+    stop_grace_period: 30s
     env_file: stopalava.env
     environment:
       # Reported by /health, so an upgrade knows when the new release is the one running.

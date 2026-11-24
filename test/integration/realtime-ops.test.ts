@@ -156,3 +156,26 @@ test('load test: 300 clients on one channel all receive every broadcast', async 
   assert.equal(r.delivery_rate, 100, JSON.stringify(r));
   assert.ok(r.latency_ms.p95 < 2000, `p95 latency ${r.latency_ms.p95} ms`);
 });
+
+test('after a database outage the listener comes back once: one LISTEN connection, no duplicates', async () => {
+  const rt = s.realtime as unknown as { listener?: { end(): Promise<void> } };
+  const listeners = async () =>
+    (
+      await s.ctx.db.query(
+        `SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND query = 'LISTEN stopalava_broadcast'`,
+      )
+    ).rows[0].n;
+  assert.equal(await listeners(), 1);
+  const url = s.ctx.cfg.databaseUrl;
+  // The database "goes away": reconnect attempts fail for a few rounds.
+  (s.ctx.cfg as { databaseUrl: string }).databaseUrl = 'postgres://postgres@127.0.0.1:1/none';
+  await rt.listener!.end();
+  await new Promise((r) => setTimeout(r, 4500)); // attempts at ~1 s and ~3 s fail
+  (s.ctx.cfg as { databaseUrl: string }).databaseUrl = url;
+  const end = Date.now() + 15_000;
+  while (!s.realtime.listening && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+  assert.ok(s.realtime.listening, 'the listener reconnected');
+  await new Promise((r) => setTimeout(r, 9000)); // any duplicate chains would have connected by now
+  assert.equal(await listeners(), 1);
+});

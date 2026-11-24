@@ -34,6 +34,8 @@ interface Conn extends ChannelConn {
   protocol: 'stopalava' | 'phoenix';
   connectedAt: Date;
   messagesIn: number;
+  /** Closes the connection when its token expires (re-armed when the client sends a new token). */
+  expiry?: NodeJS.Timeout;
 }
 
 interface Change {
@@ -109,21 +111,35 @@ export class Realtime {
     return this.listener !== undefined && !this.stopped;
   }
 
+  private sweep?: NodeJS.Timeout;
+
   async start() {
     await this.connectListener();
     this.channels.start();
+    this.sweep = setInterval(() => this.sweepRevoked(), 30_000);
+    this.sweep.unref();
   }
 
   private async connectListener() {
     const client = new pg.Client({ connectionString: this.ctx.cfg.databaseUrl });
+    let up = false;
     client.on('error', (e) => this.ctx.log.warn(`realtime: listener error: ${e.message}`));
     client.on('end', () => {
       if (this.listener === client) this.listener = undefined;
-      if (!this.stopped) this.scheduleReconnect(1);
+      // Only a listener that was up starts a reconnect chain here. pg also emits 'end' when the
+      // connection attempt itself fails, and that attempt is retried by its caller: reconnecting
+      // from both places doubled the chains on every failure during an outage, each chain then
+      // keeping its own LISTEN connection (every event delivered N times, sockets leaked).
+      if (up && !this.stopped) this.scheduleReconnect(1);
     });
-    await client.connect();
-    await client.query('LISTEN stopalava_realtime');
-    await client.query('LISTEN stopalava_broadcast');
+    try {
+      await client.connect();
+      await client.query('LISTEN stopalava_realtime');
+      await client.query('LISTEN stopalava_broadcast');
+    } catch (e) {
+      await client.end().catch(() => {});
+      throw e;
+    }
     client.on('notification', (n) => {
       if (!n.payload) return;
       if (n.channel === 'stopalava_broadcast') return this.channels.onNotify(n.payload);
@@ -133,7 +149,15 @@ export class Realtime {
         /* ignore malformed */
       }
     });
+    if (this.stopped) {
+      await client.end().catch(() => {});
+      return;
+    }
+    const previous = this.listener;
     this.listener = client;
+    up = true;
+    // Never two listeners at once.
+    if (previous && previous !== client) await previous.end().catch(() => {});
   }
 
   /** Reconnect with exponential backoff (1s .. 30s) until the database is back. */
@@ -150,9 +174,60 @@ export class Realtime {
 
   async stop() {
     this.stopped = true;
+    clearInterval(this.sweep);
     this.channels.stop();
     for (const c of this.conns) c.ws.close(1001, 'server shutting down');
     await this.listener?.end().catch(() => {});
+  }
+
+  /**
+   * A connection lives no longer than its token: at `exp` it is closed (4001), on broadcast and
+   * presence channels too (only database changes checked the expiry, when one was dispatched).
+   */
+  private armExpiry(conn: Conn) {
+    clearTimeout(conn.expiry);
+    const exp = Number(conn.claims.exp);
+    if (!exp) return;
+    const close = () => this.endConnection(conn, 'token_expired', 'Access token expired; reconnect with a fresh token');
+    const ms = exp * 1000 - Date.now();
+    if (ms <= 0) return close();
+    conn.expiry = setTimeout(close, Math.min(ms, 2 ** 31 - 1));
+    conn.expiry.unref();
+  }
+
+  private endConnection(conn: Conn, code: string, message: string) {
+    send(conn.ws, { type: 'error', code, message });
+    conn.ws.close(4001, code === 'token_expired' ? 'token expired' : 'session revoked');
+  }
+
+  /** Sessions that ended (sign-out, ban, deletion) since a client connected lose the connection. */
+  private sweepRevoked() {
+    const revoked = this.ctx.jwt.revoked;
+    if (!revoked) return;
+    for (const conn of this.conns) {
+      const sid = conn.claims.session_id;
+      if (typeof sid === 'string' && revoked.has(sid)) this.endConnection(conn, 'session_revoked', 'Session has ended');
+    }
+  }
+
+  private selectable = new Map<string, { at: number; ok: boolean }>();
+
+  /** May `role` SELECT from public.`table`? Cached for 10 seconds per role and table. */
+  private async canSelect(role: string, table: string): Promise<boolean> {
+    if (!['anon', 'authenticated', 'service_role'].includes(role)) return false;
+    const key = `${role}\0${table}`;
+    const hit = this.selectable.get(key);
+    if (hit && Date.now() - hit.at < 10_000) return hit.ok;
+    const ok = await this.ctx.db
+      .query<{ ok: boolean }>(`SELECT has_table_privilege($1, format('public.%I', $2::text), 'SELECT') AS ok`, [
+        role,
+        table,
+      ])
+      .then((r) => r.rows[0]?.ok === true)
+      .catch(() => false);
+    if (this.selectable.size > 10_000) this.selectable.clear();
+    this.selectable.set(key, { at: Date.now(), ok });
+    return ok;
   }
 
   private async dispatch(change: Change) {
@@ -174,7 +249,10 @@ export class Realtime {
         if ((sub.table !== '*' && sub.table !== change.table) || !(sub.events.has('*') || sub.events.has(change.type)))
           continue;
         if (change.type === 'DELETE') {
-          send(conn.ws, { type: 'change', id: sub.id, table: change.table, event: 'DELETE', old: change.pk });
+          // The row is gone, so RLS can't be applied: only its primary key is sent, and only to
+          // roles allowed to read the table at all.
+          if (await this.canSelect(String(conn.claims.role), change.table))
+            send(conn.ws, { type: 'change', id: sub.id, table: change.table, event: 'DELETE', old: change.pk });
           continue;
         }
         try {
@@ -315,6 +393,7 @@ export class Realtime {
       tagSocket(socket, conn.id);
       tagSocket(conn.ws, conn.id);
       this.conns.add(conn);
+      this.armExpiry(conn);
       realtimeStats.connects++;
       debugLog.add({
         conn: conn.id,
@@ -322,6 +401,7 @@ export class Realtime {
         detail: { ip: req.ip, role: claims.role, protocol: conn.protocol },
       });
       socket.on('close', (code) => {
+        clearTimeout(conn.expiry);
         this.conns.delete(conn);
         realtimeStats.disconnects++;
         debugLog.add({ conn: conn.id, kind: 'disconnect', detail: { code } });
@@ -393,8 +473,10 @@ export class Realtime {
       }
       switch (frame.event) {
         case 'phx_join': {
-          if (typeof p.access_token === 'string' && p.access_token)
+          if (typeof p.access_token === 'string' && p.access_token) {
             conn.claims = await this.ctx.jwt.verify(p.access_token);
+            this.armExpiry(conn);
+          }
           const config = (p.config ?? {}) as Record<string, any>;
           dropTopic(frame.topic);
           session.topics.set(frame.topic, { joinRef: frame.join_ref, subIds: [] });
@@ -472,8 +554,10 @@ export class Realtime {
           return;
         }
         case 'access_token': {
-          if (typeof p.access_token === 'string' && p.access_token)
+          if (typeof p.access_token === 'string' && p.access_token) {
             conn.claims = await this.ctx.jwt.verify(p.access_token);
+            this.armExpiry(conn);
+          }
           if (frame.ref) reply('ok', {});
           return;
         }

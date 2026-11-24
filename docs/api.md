@@ -82,7 +82,7 @@ Require MFA in RLS policies with `auth.aal() = 'aal2'`. A code from a time step 
 
 | Method & path                                                       | Description                                                                                                                |
 | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `GET /admin/users?page=&per_page=`                                  | List users                                                                                                                 |
+| `GET /admin/users?page=&per_page=&filter=`                          | List users; `filter` searches all users by part of the email or phone, or the start of the id                              |
 | `GET /admin/users/{id}`                                             | One user, with identities and factors                                                                                      |
 | `POST /admin/users`                                                 | `{email, password?, email_confirm?, user_metadata?, app_metadata?}`                                                        |
 | `PUT /admin/users/{id}`                                             | `{user_metadata?, app_metadata?, email_confirm?, ban_duration?: seconds \| "none"}`. Banning revokes sessions.             |
@@ -103,7 +103,7 @@ A session is `{access_token, token_type, expires_in, expires_at, refresh_token, 
 
 `sub`, `role` (`authenticated`), `email`, `session_id`, `aal` (`aal1`/`aal2`), `amr` (`[{method, timestamp}]`), `is_anonymous`, `app_metadata` (including `provider`, `providers`), and `user_metadata`. Set `AUTH_HOOK_CUSTOM_ACCESS_TOKEN=schema.fn` to add claims with a SQL function `(event jsonb) returns jsonb` that returns `{"claims": {...}}`. Protected claims (`sub`, `role`, `aal`, `session_id` and others) can't be changed by the hook.
 
-**Impersonation** needs the `users:impersonate` permission (owners and admins). The token has no refresh token, lasts at most an hour (and no longer than `ACCESS_TOKEN_TTL`), and carries an `impersonation` claim `{id, by, reason, read_only}`. A read-only token is refused for anything but reads (`403 impersonation_read_only`); with `read_only: false`, every change made with it is written to the audit log against the administrator. Ending it revokes the token on every server. Banned users can't be impersonated.
+**Impersonation** needs the `users:impersonate` permission (owners and admins). The token has no refresh token, lasts at most an hour (and no longer than `ACCESS_TOKEN_TTL`), and carries an `impersonation` claim `{id, by, reason, read_only}`. A read-only token is refused for anything but reads (`403 impersonation_read_only`); with `read_only: false`, every change made with it is written to the audit log against the administrator. Credentials are never touched while acting as a user: MFA factors, passkeys, linked identities and the password, email or phone are refused (`403 impersonation_credentials`). Ending it (from the admin API, or by signing out with the token; `scope=global` and `others` are refused) revokes the token on every server. Banned users can't be impersonated.
 
 **Login providers:** `GET /admin/v1/auth/providers` lists them with the redirect URI to register; `POST /admin/v1/auth/providers/{name}/test` checks one without signing anyone in (see [login-providers.md](login-providers.md#testing-a-provider)).
 
@@ -144,16 +144,16 @@ A session is `{access_token, token_type, expires_in, expires_at, refresh_token, 
 
 ## REST (`/rest/v1`)
 
-| Method & path               | Description                                     |
-| --------------------------- | ----------------------------------------------- |
-| `GET /{table}`              | Read rows                                       |
-| `HEAD /{table}`             | Count only, in `Content-Range: */N`             |
-| `POST /{table}`             | Insert one object or an array of up to 1000     |
-| `PATCH /{table}?filters`    | Update matching rows. **A filter is required.** |
-| `DELETE /{table}?filters`   | Delete matching rows. **A filter is required.** |
-| `POST\|GET /rpc/{function}` | Call a SQL function with named arguments        |
-| `GET /`                     | Schema description (service key)                |
-| `POST /_reload`             | Reload the schema cache (service key)           |
+| Method & path               | Description                                                                                                                        |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /{table}`              | Read rows                                                                                                                          |
+| `HEAD /{table}`             | Count only, in `Content-Range: */N`                                                                                                |
+| `POST /{table}`             | Insert one object or an array of up to 1000                                                                                        |
+| `PATCH /{table}?filters`    | Update matching rows. **A filter is required.**                                                                                    |
+| `DELETE /{table}?filters`   | Delete matching rows. **A filter is required.**                                                                                    |
+| `POST\|GET /rpc/{function}` | Call a SQL function with named arguments. `GET` runs read-only (as in PostgREST): a function that writes answers `405`, use `POST` |
+| `GET /`                     | Schema description (service key)                                                                                                   |
+| `POST /_reload`             | Reload the schema cache (service key)                                                                                              |
 
 **Query parameters**
 
@@ -307,25 +307,25 @@ mutation {
 
 ## Storage (`/storage/v1`)
 
-| Method & path                                    | Auth     | Description                                                                                                                |
-| ------------------------------------------------ | -------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `POST /bucket`                                   | service  | `{id, public?, file_size_limit?, allowed_mime_types?: ["image/*"]}`                                                        |
-| `GET /bucket`                                    | key/user | Buckets visible to the caller                                                                                              |
-| `DELETE /bucket/{id}`                            | service  | Bucket must be empty                                                                                                       |
-| `POST /object/{bucket}/{path}`                   | key/user | Upload the raw body. `Content-Type` is stored. `x-upsert: true` overwrites.                                                |
-| `PUT /object/{bucket}/{path}`                    | key/user | Upload or replace                                                                                                          |
-| `GET /object/{bucket}/{path}`                    | key/user | Download, subject to RLS                                                                                                   |
-| `GET /object/public/{bucket}/{path}`             | none     | Download from a public bucket                                                                                              |
-| `POST /object/sign/{bucket}/{path}`              | key/user | `{expiresIn}` (1 s – 7 days) → `{signedURL}`. Caller must be able to read the object.                                      |
-| `GET /object/sign/{bucket}/{path}?token=`        | none     | Download through a signed URL                                                                                              |
-| `DELETE /object/{bucket}/{path}`                 | key/user | Delete, subject to RLS                                                                                                     |
-| `POST /object/list/{bucket}`                     | key/user | `{prefix?, limit?, offset?}`                                                                                               |
-| `PUT /bucket/{id}`                               | service  | `{public?, file_size_limit?, allowed_mime_types?}`                                                                         |
-| `GET /object/info/{bucket}/{path}`               | key/user | Metadata, subject to RLS                                                                                                   |
-| `POST /object/move`                              | key/user | `{bucketId, sourceKey, destinationKey, destinationBucket?}`                                                                |
-| `POST /object/copy`                              | key/user | `{bucketId, sourceKey, destinationKey, destinationBucket?}`                                                                |
-| `POST /object/upload/sign/{bucket}/{path}`       | key/user | → `{url, token}`: a signed upload URL valid 2 hours. Permission is checked now (RLS); `x-upsert: true` allows overwriting. |
-| `PUT /object/upload/sign/{bucket}/{path}?token=` | none     | Upload through a signed upload URL; the object is owned by whoever signed it                                               |
+| Method & path                                    | Auth     | Description                                                                                                                                                                                                                       |
+| ------------------------------------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /bucket`                                   | service  | `{id, public?, file_size_limit?, allowed_mime_types?: ["image/*"]}`                                                                                                                                                               |
+| `GET /bucket`                                    | key/user | Buckets visible to the caller                                                                                                                                                                                                     |
+| `DELETE /bucket/{id}`                            | service  | Bucket must be empty                                                                                                                                                                                                              |
+| `POST /object/{bucket}/{path}`                   | key/user | Upload the raw body. `Content-Type` is stored. `x-upsert: true` overwrites.                                                                                                                                                       |
+| `PUT /object/{bucket}/{path}`                    | key/user | Upload or replace                                                                                                                                                                                                                 |
+| `GET /object/{bucket}/{path}`                    | key/user | Download, subject to RLS                                                                                                                                                                                                          |
+| `GET /object/public/{bucket}/{path}`             | none     | Download from a public bucket                                                                                                                                                                                                     |
+| `POST /object/sign/{bucket}/{path}`              | key/user | `{expiresIn}` (1 s – 7 days) → `{signedURL}`. Caller must be able to read the object.                                                                                                                                             |
+| `GET /object/sign/{bucket}/{path}?token=`        | none     | Download through a signed URL                                                                                                                                                                                                     |
+| `DELETE /object/{bucket}/{path}`                 | key/user | Delete, subject to RLS                                                                                                                                                                                                            |
+| `POST /object/list/{bucket}`                     | key/user | `{prefix?, limit?, offset?}`                                                                                                                                                                                                      |
+| `PUT /bucket/{id}`                               | service  | `{public?, file_size_limit?, allowed_mime_types?}`                                                                                                                                                                                |
+| `GET /object/info/{bucket}/{path}`               | key/user | Metadata, subject to RLS                                                                                                                                                                                                          |
+| `POST /object/move`                              | key/user | `{bucketId, sourceKey, destinationKey, destinationBucket?}`                                                                                                                                                                       |
+| `POST /object/copy`                              | key/user | `{bucketId, sourceKey, destinationKey, destinationBucket?}`                                                                                                                                                                       |
+| `POST /object/upload/sign/{bucket}/{path}`       | key/user | → `{url, token}`: a signed upload URL valid 2 hours, for one upload. Permission is checked now (RLS); with `x-upsert: true` the signer must also be allowed to update the existing object, and the URL replaces only that object. |
+| `PUT /object/upload/sign/{bucket}/{path}?token=` | none     | Upload through a signed upload URL; the object is owned by whoever signed it                                                                                                                                                      |
 
 Uploads may set `cache-control` (served on public objects). Add `?download` or `?download=name.ext` to any download URL to force a download with that filename.
 

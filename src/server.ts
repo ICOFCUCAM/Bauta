@@ -53,7 +53,7 @@ import { CdnPurger, LifecycleRunner, ReplicationWorker, replicaBackend } from '.
 import { StorageLog } from './storage/logs.js';
 import { Importer } from './storage/import.js';
 import { guardedFetch } from './storage/outbound.js';
-import { Telemetry } from './observability/telemetry.js';
+import { redact, Telemetry } from './observability/telemetry.js';
 import { MetricsSampler } from './observability/sampler.js';
 import { AlertEngine } from './observability/alerts.js';
 import { DrainShipper } from './observability/drains.js';
@@ -71,7 +71,7 @@ import { branchRoutes } from './branches/routes.js';
 import { vaultQueueRoutes } from './admin/vault-queues.js';
 import { diagnose } from './ops/diagnostics.js';
 import { storageAdminRoutes } from './storage/admin.js';
-import { BucketCors } from './storage/cors.js';
+import { BucketCors, decodedPath } from './storage/cors.js';
 import { MediaTools } from './images/video.js';
 import { Presets } from './images/routes.js';
 import path from 'node:path';
@@ -125,6 +125,8 @@ function pgStatus(code: string): [number, string] | undefined {
   // Retention locks on stored files (storage.enforce_retention).
   if (code === 'SL423') return [423, 'The object is locked by its retention settings'];
   if (code === '42501') return [403, 'Permission denied (row level security or missing grant)'];
+  // A function that writes, called with GET (which runs read-only, as in PostgREST): use POST.
+  if (code === '25006') return [405, 'This function changes data: call it with POST'];
   if (code === '23505') return [409, 'Duplicate key'];
   if (code === '23503') return [409, 'Foreign key violation'];
   if (code === '23502') return [400, 'A required column is missing'];
@@ -153,9 +155,8 @@ const POSTGREST_CODES: Record<string, string> = {
   range_not_satisfiable: 'PGRST103',
 };
 
-/** Query parameters that carry credentials and must never reach the logs. */
-const SECRET_PARAMS = /([?&](?:apikey|access_token|token|refresh_token)=)[^&]*/gi;
-export const redactUrl = (url: string) => url.replace(SECRET_PARAMS, '$1[REDACTED]');
+/** Credentials in query parameters never reach the logs (the same list as the request log's). */
+export const redactUrl = redact;
 
 const REQUEST_ID_RE = /^[A-Za-z0-9._-]{8,128}$/;
 
@@ -421,16 +422,41 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     else if (origin && cfg.corsOrigins.includes(origin)) {
       reply.header('Access-Control-Allow-Origin', origin).header('Vary', 'Origin');
     }
-    // Buckets can narrow which sites may use their files from a browser (cors_origins).
-    if (origin && req.url.startsWith('/storage/v1/')) {
-      const allowed = await bucketCors.allows(req.url, origin);
-      if (allowed === false) reply.removeHeader('Access-Control-Allow-Origin');
-      else if (allowed === true) reply.header('Access-Control-Allow-Origin', origin).header('Vary', 'Origin');
-    }
     reply.header(
       'Access-Control-Expose-Headers',
       'Content-Range, Content-Length, Accept-Ranges, ETag, Last-Modified, Location, X-Request-Id, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, Retry-After, Upload-Offset, Upload-Length, Upload-Expires, Tus-Resumable, Tus-Version, Tus-Extension, Tus-Max-Size',
     );
+  });
+
+  app.addHook('onSend', async (_req, reply, payload) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Referrer-Policy', 'no-referrer');
+    reply.header('X-Frame-Options', reply.getHeader('X-Frame-Options') ?? 'DENY');
+    reply.header('Cache-Control', reply.getHeader('Cache-Control') ?? 'no-store');
+    return payload;
+  });
+
+  app.addHook('onResponse', async (req, reply) => {
+    // Use the route pattern, not the raw URL, so metric cardinality stays bounded.
+    const route = req.routeOptions.url ?? 'unmatched';
+    metrics.httpRequests.inc({ method: req.method, route, status: String(reply.statusCode) });
+    metrics.httpDuration.observe({ route }, reply.elapsedTime / 1000);
+    if (cfg.storage.accessLog) storageLog.record(req, reply);
+  });
+
+  sentinel.register(app);
+
+  // After Sentinel's checks (IP blocks, rate limits, URL rules), so that preflight requests and the
+  // per-bucket CORS lookup (a database query) are not a way around them.
+  app.addHook('onRequest', async (req, reply) => {
+    const origin = req.headers.origin;
+    // Buckets can narrow which sites may use their files from a browser (cors_origins).
+    // The decoded path (preflights have no route, and the router decodes /%73torage/... too).
+    if (origin && decodedPath(req.url).startsWith('/storage/v1/')) {
+      const allowed = await bucketCors.allows(req.url, origin);
+      if (allowed === false) reply.removeHeader('Access-Control-Allow-Origin');
+      else if (allowed === true) reply.header('Access-Control-Allow-Origin', origin).header('Vary', 'Origin');
+    }
     // During an in-place restore only health checks, Studio and the backup API answer.
     if (backups.maintenance && !/^\/(health|studio|admin\/v1\/backups)/.test(req.url)) {
       return reply
@@ -451,24 +477,6 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       return reply.code(204).send();
     }
   });
-
-  app.addHook('onSend', async (_req, reply, payload) => {
-    reply.header('X-Content-Type-Options', 'nosniff');
-    reply.header('Referrer-Policy', 'no-referrer');
-    reply.header('X-Frame-Options', reply.getHeader('X-Frame-Options') ?? 'DENY');
-    reply.header('Cache-Control', reply.getHeader('Cache-Control') ?? 'no-store');
-    return payload;
-  });
-
-  app.addHook('onResponse', async (req, reply) => {
-    // Use the route pattern, not the raw URL, so metric cardinality stays bounded.
-    const route = req.routeOptions.url ?? 'unmatched';
-    metrics.httpRequests.inc({ method: req.method, route, status: String(reply.statusCode) });
-    metrics.httpDuration.observe({ route }, reply.elapsedTime / 1000);
-    if (cfg.storage.accessLog) storageLog.record(req, reply);
-  });
-
-  sentinel.register(app);
 
   // An empty body with Content-Type: application/json is accepted as no body (Supabase's client
   // sends that, e.g. on sign-out); anything else goes through Fastify's safe JSON parser.
@@ -775,10 +783,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       await pitr.stop();
       webhooks.stop();
       await scheduler.stop();
+      await realtime.stop();
+      // Stop accepting requests and let the ones in flight finish, then stop what serves them:
+      // stopping the function and image workers first failed in-flight invocations with a 502.
+      await app.close();
       await functions.stop();
       images.stop();
-      await realtime.stop();
-      await app.close();
       await sentinel.stop();
       await coordinator.stop();
       await telemetry.stop();

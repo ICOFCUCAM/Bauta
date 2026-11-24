@@ -151,7 +151,11 @@
             </ol>
           </nav>
 <p>The Kotlin client for Stopalava: database queries, auth, storage, realtime and Edge Functions. Runs on Android (API 26+) and any JVM 17+. Built on OkHttp, kotlinx.coroutines and kotlinx.serialization; every network call is a <code>suspend</code> function.</p>
-<pre class="code"><code class="language-kotlin">dependencies {
+<p>Not yet on Maven Central. Build it into your local Maven repository from a clone of the repository (<code>cd clients/kotlin &amp;&amp; gradle publishToMavenLocal</code>), then:</p>
+<pre class="code"><code class="language-kotlin">repositories {
+    mavenLocal()
+}
+dependencies {
     implementation(&quot;io.github.icofcucam:stopalava-kotlin:0.10.0&quot;)
 }</code></pre>
 <h2 id="quick-start">Quick start</h2>

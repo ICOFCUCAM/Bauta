@@ -154,7 +154,9 @@
           </nav>
 <p>The official JavaScript/TypeScript client for Stopalava.</p>
 <p>It has no dependencies, is fully typed, and runs in browsers, Node.js 20+, Deno and Bun. Calls resolve to <code>{ data, error }</code> and never throw for API errors.</p>
-<pre class="code"><code class="language-bash">npm install @stopalava/client</code></pre>
+<p>Not yet on npm (<code>npm install @stopalava/client</code> will work once it is published). Until then, build a package from a clone of the repository and install that:</p>
+<pre class="code"><code class="language-bash">npm pack ./packages/client          # writes stopalava-client-&lt;version&gt;.tgz
+npm install ./stopalava-client-*.tgz</code></pre>
 <p>It ships as an ES module and as CommonJS (<code>require('@stopalava/client')</code>), with type declarations for both.</p>
 <pre class="code"><code class="language-ts">import { createClient } from '@stopalava/client';
 

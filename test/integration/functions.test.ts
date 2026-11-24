@@ -86,6 +86,24 @@ test('deploy and invoke a Supabase-style function: method, query, body, headers,
   assert.match(logs[0].logs[0].msg, /hello called/);
 });
 
+test('Sentinel inspects text bodies sent to functions, not binary ones', async () => {
+  // An attack in a JSON body is refused before it reaches the function, as on every other route.
+  const attack = await call('hello', {
+    method: 'POST',
+    body: JSON.stringify({ q: '1 UNION SELECT password FROM auth.users --', note: '<script>alert(1)</script>' }),
+    headers: { 'content-type': 'application/json' },
+  });
+  assert.equal(attack.status, 403);
+  assert.equal((await attack.json()).error, 'waf_blocked');
+  // Binary payloads aren't text, so they aren't scanned (and a byte pattern can't be a false positive).
+  const bin = await call('hello', {
+    method: 'POST',
+    body: Buffer.from('1 UNION SELECT password FROM auth.users --'),
+    headers: { 'content-type': 'application/octet-stream' },
+  });
+  assert.notEqual(bin.status, 403);
+});
+
 test('the client invokes functions with the user token', async () => {
   await deploy(
     'whoami',
@@ -154,6 +172,31 @@ test('the sandbox blocks escape attempts', async () => {
     `SELECT count(*)::int AS n FROM sentinel.events WHERE kind = 'function_egress_blocked'`,
   );
   assert.ok(events.rows[0].n >= 3);
+});
+
+test('outbound request bodies count against the egress budget and are refused past it', async () => {
+  const d = await deploy(
+    'bigpost',
+    `Deno.serve(async () => {
+       const body = new Uint8Array(25 * 1024 * 1024); // past the 20 MB per-invocation budget
+       try {
+         const r = await fetch(Deno.env.get('STOPALAVA_URL') + '/rest/v1/', { method: 'POST', body });
+         return Response.json({ status: r.status });
+       } catch (e) {
+         return Response.json({ error: String(e) });
+       }
+     });`,
+  );
+  assert.equal(d.status, 200, JSON.stringify(d.json));
+  const r = await call('bigpost');
+  assert.equal(r.status, 200);
+  const out = await r.json();
+  assert.ok(out.error || out.status === 599, JSON.stringify(out));
+  const logs = await logsFor('bigpost');
+  assert.ok(
+    logs[0].egress.some((e: { error?: string }) => e.error === 'request size limit exceeded'),
+    JSON.stringify(logs[0].egress),
+  );
 });
 
 test('functions can call this Stopalava API with the injected URL and anon key', async () => {
@@ -530,4 +573,59 @@ test('scheduled runs: cron validation, run now, and exactly one run per occurren
     audit.rows.map((r) => r.action),
     ['function.schedule.create', 'function.schedule.run', 'function.schedule.update', 'function.schedule.delete'],
   );
+});
+
+test('shutting down lets in-flight invocations finish', async () => {
+  const s3 = await freshServer('stopalava_test_functions_shutdown', {
+    FUNCTIONS_DIR: '/tmp/stopalava-test-functions-shutdown',
+  });
+  let closed = false;
+  try {
+    const key = await s3.ctx.jwt.serviceKey;
+    const dep = await s3.app.inject({
+      method: 'PUT',
+      url: '/admin/v1/functions/slow',
+      headers: { apikey: key },
+      payload: {
+        source: `Deno.serve(async () => { await new Promise((r) => setTimeout(r, 1500)); return new Response('done'); })`,
+      },
+    });
+    assert.equal(dep.statusCode, 200, dep.body);
+    const url = await s3.app.listen({ port: 0, host: '127.0.0.1' });
+    const call = fetch(`${url}/functions/v1/slow`, { headers: { apikey: key } });
+    await new Promise((r) => setTimeout(r, 300));
+    const closing = s3.close(); // as on SIGTERM
+    closed = true;
+    const r = await call;
+    assert.equal(r.status, 200);
+    assert.equal(await r.text(), 'done');
+    await closing;
+  } finally {
+    if (!closed) await s3.close();
+  }
+});
+
+test('schedules run once per occurrence even when this server’s clock is behind the database’s', async () => {
+  await deploy('ticker', `Deno.serve(() => new Response('ok'))`);
+  await s.ctx.db.query(
+    `INSERT INTO stopalava.function_schedules (function, name, cron, next_run_at)
+     VALUES ('ticker', 'every-minute', '* * * * *', date_trunc('minute', now()))`,
+  );
+  const { FunctionScheduler } = await import('../../src/functions/scheduler.js');
+  let runs = 0;
+  const sched = new FunctionScheduler(s.ctx, async () => {
+    runs++;
+    return { status: 200 };
+  });
+  const { mock } = await import('node:test');
+  // This server's clock is two minutes behind the database's.
+  mock.timers.enable({ apis: ['Date'], now: Date.now() - 120_000 });
+  try {
+    await sched.tick();
+    await sched.tick();
+  } finally {
+    mock.timers.reset();
+    await sched.stop();
+  }
+  assert.equal(runs, 1);
 });

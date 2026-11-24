@@ -11,6 +11,22 @@ import { findUserById, isBanned } from './users.js';
  * Auth security administration (design 11): signing keys and their public JWKS, email templates,
  * an overview of hooks and trusted issuers, and a user's sessions.
  */
+/**
+ * Revoke an impersonation everywhere: its access token (by session id, on every server) and any
+ * refresh token ever issued in its session family.
+ */
+export async function revokeImpersonation(ctx: Ctx, id: string, userId: string) {
+  await ctx.db.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE family::text = $1 AND NOT revoked`, [id]);
+  await ctx.db.query(
+    `INSERT INTO auth.session_revocations (session_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+    [id, userId],
+  );
+  await ctx.db.query(`SELECT pg_notify('stopalava_coordination', $1)`, [
+    JSON.stringify({ type: 'session_revoked', id, from: 'database' }),
+  ]);
+  await ctx.jwt.revoked?.sync();
+}
+
 export function authSecurityRoutes(app: FastifyInstance, ctx: Ctx) {
   const { db, cfg } = ctx;
   const { keys, hooks } = ctx.auth;
@@ -307,14 +323,7 @@ export function authSecurityRoutes(app: FastifyInstance, ctx: Ctx) {
       [id],
     );
     if (!rows[0]) throw new ApiError(404, 'No active impersonation with that id');
-    await db.query(
-      `INSERT INTO auth.session_revocations (session_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-      [id, rows[0].user_id],
-    );
-    await db.query(`SELECT pg_notify('stopalava_coordination', $1)`, [
-      JSON.stringify({ type: 'session_revoked', id, from: 'database' }),
-    ]);
-    await ctx.jwt.revoked?.sync();
+    await revokeImpersonation(ctx, id, rows[0].user_id);
     await audit(ctx, req, c, 'auth.impersonation.end', rows[0].user_id, { impersonation: id });
     return { ended: id };
   });

@@ -2,9 +2,14 @@
 
 The Dart client for [Stopalava](https://github.com/ICOFCUCAM/stopalava): database queries, auth, storage, realtime and Edge Functions. Pure Dart, so it works in Flutter apps (iOS, Android, web, desktop) and on the server.
 
+Not yet on pub.dev. Depend on it from the repository:
+
 ```yaml
 dependencies:
-  stopalava: ^0.10.0
+  stopalava:
+    git:
+      url: https://github.com/ICOFCUCAM/stopalava
+      path: clients/dart
 ```
 
 ## Quick start

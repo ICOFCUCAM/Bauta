@@ -167,7 +167,8 @@
 <tr><td>Credential leakage in logs</td><td>Authorization, apikey and cookie headers and token query parameters are redacted</td></tr>
 <tr><td>Probing, scanning and floods</td><td>Sentinel: signatures, behaviour detection, rate limits, automatic expiring blocks</td></tr>
 <tr><td>Account takeover with stolen passwords</td><td>TOTP MFA (<code>aal2</code>) usable in RLS; secrets encrypted at rest (AES-256-GCM); code replay and guessing limits; factor changes need <code>aal2</code></td></tr>
-<tr><td>OAuth account takeover by pre-registering a victim's email</td><td>OAuth logins link to an existing account by email only when both sides proved ownership of the address</td></tr>
+<tr><td>OAuth account takeover by pre-registering a victim's email</td><td>OAuth logins link to an existing account by email only when both sides proved ownership of the address; an address the provider didn't verify is kept on the identity only, never as the account's email</td></tr>
+<tr><td>Account pre-hijacking: signing up with a victim's email or phone and a chosen password</td><td>When a magic link, recovery code or SMS sign-in code first proves the address, any password set before that is discarded and every session ends</td></tr>
 <tr><td>Email-link abuse (open redirects, token theft, enumeration)</td><td>Redirects limited to <code>SITE_URL</code> and an allow-list; single-use, expiring, hashed tokens; codes burned after 5 wrong guesses; recovery and OTP endpoints never reveal whether an account exists; per-user email rate limit</td></tr>
 <tr><td>Forged or injected ID tokens; &quot;nOAuth&quot; email spoofing via Microsoft</td><td>ID tokens verified against the provider's published keys (asymmetric algorithms only), issuer, audience, <code>azp</code>, expiry and a per-sign-in nonce; native ID tokens are single-use; Microsoft work emails trusted only with <code>xms_edov</code>. See <a href="/docs/login-providers">login-providers.md</a>.</td></tr>
 <tr><td>OAuth CSRF and code interception</td><td>Single-use expiring <code>state</code>; PKCE between Stopalava and the provider and between the app and Stopalava; auth codes burn on first use</td></tr>
@@ -241,7 +242,7 @@
 <ul>
 <li>Sentinel reduces risk; it is not a guarantee. Strict RLS policies remain your primary control. Act on the audit's findings.</li>
 <li>With several servers, rate, reputation and lockout counters are shared about once a second (<code>SENTINEL_SYNC_MS</code>): an attacker spreading requests over N servers gets at most about one second of extra requests per server. If the shared store is unreachable, each server falls back to its own counts, and the posture audit says so.</li>
-<li>Realtime DELETE events carry only the deleted row's primary key (row level security can't be checked on a row that no longer exists), and every subscriber of that table receives it.</li>
+<li>Realtime DELETE events carry only the deleted row's primary key (row level security can't be checked on a row that no longer exists); only subscribers whose role may read the table receive them.</li>
 <li>Behind a reverse proxy, set <code>TRUST_PROXY=true</code> <strong>only</strong> if the proxy overwrites <code>X-Forwarded-For</code>. Otherwise clients can spoof their IP and dodge blocks.</li>
 </ul>
 <h2 id="reporting-vulnerabilities">Reporting vulnerabilities</h2>

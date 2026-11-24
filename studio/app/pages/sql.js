@@ -1,7 +1,20 @@
 // @ts-check
 import { api } from '../api.js';
 import { barChart } from '../charts.js';
-import { cell, confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, replace, toast } from '../dom.js';
+import {
+  cell,
+  codeEditorKeys,
+  confirmDialog,
+  dialog,
+  empty,
+  formDialog,
+  h,
+  icon,
+  pageHeader,
+  replace,
+  toast,
+  copyText,
+} from '../dom.js';
 import { reportError } from '../main.js';
 
 /**
@@ -367,11 +380,8 @@ export async function sqlPage() {
       e.preventDefault();
       void saveQuery();
     }
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      editor.setRangeText('  ', editor.selectionStart, editor.selectionEnd, 'end');
-    }
   });
+  codeEditorKeys(editor);
 
   /** Insert text at the caret (from the schema sidebar). @param {string} text */
   const insert = (text) => {
@@ -545,7 +555,7 @@ export async function sqlPage() {
                 'button',
                 {
                   class: 'secondary',
-                  onclick: () => navigator.clipboard?.writeText(link).then(() => toast('Link copied')),
+                  onclick: () => void copyText(link, 'Link copied'),
                 },
                 'Copy link',
               )
@@ -631,10 +641,17 @@ export async function sqlPage() {
   // ------------------------------------------------------------------ schema sidebar
 
   async function loadSchema() {
+    let failed = '';
     try {
       tables = (await api.get('/admin/v1/database/snapshot')).tables;
-    } catch {
+    } catch (e) {
       tables = [];
+      // Say so: "No tables yet" would be wrong when the schema simply couldn't be read.
+      failed = /** @type {Error} */ (e).message ?? String(e);
+    }
+    if (failed) {
+      replace(schemaList, h('p', { class: 'muted fine', role: 'alert' }, `Couldn't load the schema: ${failed}`));
+      return;
     }
     replace(
       schemaList,
@@ -764,7 +781,9 @@ export async function sqlPage() {
               {
                 class: 'button secondary',
                 href: '#/database/~explain',
-                onclick: () => {
+                // The link's own navigation would replace this hash with the bare href, losing the query.
+                onclick: (/** @type {Event} */ e) => {
+                  e.preventDefault();
                   location.hash = `#/database/~explain?${new URLSearchParams({ query: editor.value.trim().replace(/;\s*$/, '') })}`;
                 },
               },

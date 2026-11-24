@@ -2,8 +2,10 @@
 
 The Python client for [Stopalava](https://github.com/ICOFCUCAM/stopalava): database queries, auth, storage, realtime and Edge Functions.
 
+Not yet on PyPI. Install it from the repository:
+
 ```bash
-pip install stopalava
+pip install "stopalava @ git+https://github.com/ICOFCUCAM/stopalava#subdirectory=clients/python"
 ```
 
 Python 3.10+. Dependencies: `httpx` and `websockets`.

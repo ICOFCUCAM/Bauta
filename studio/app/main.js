@@ -76,7 +76,8 @@ export const NAV_GROUPS = [
     id: 'database',
     label: 'Database',
     items: [
-      ['tables', 'Table editor', 'table', 'data:read'],
+      // The table editor reads the schema (project:read) as well as the rows (data:read).
+      ['tables', 'Table editor', 'table', 'data:read&project:read'],
       ['sql', 'SQL editor', 'code', 'sql:read'],
       ['database', 'Database', 'database', 'project:read'],
       ['assistant', 'Assistant', 'spark', 'sql:read'],
@@ -125,9 +126,12 @@ async function loadMe() {
   return NAV.find(([, , , p]) => canSee(p))?.[0] ?? 'overview';
 }
 
-/** Members always see Access: they manage their own tokens there. @param {string} permission */
+/**
+ * May the signed-in credential use a page? `a&b` needs both permissions. Members always see
+ * Access: they manage their own tokens there. @param {string} permission
+ */
 export function canSee(permission) {
-  return api.can(permission) || (permission === 'access:manage' && api.me?.kind === 'member');
+  return permission.split('&').every((p) => api.can(p) || (p === 'access:manage' && api.me?.kind === 'member'));
 }
 
 const root = /** @type {HTMLElement} */ (document.getElementById('app'));
@@ -394,20 +398,41 @@ function shell() {
     ),
   );
   const crumbs = h('nav', { class: 'crumbs-bar', 'aria-label': 'Breadcrumb', id: 'crumbs' });
+  // The drawer on narrow screens: out of the tab order (inert) while closed; opening it moves focus
+  // into it, and Escape, the backdrop or choosing a page closes it.
+  const narrow = window.matchMedia('(max-width: 860px)');
+  const menuBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'ghost icon-only menu-btn',
+      'aria-label': 'Open navigation',
+      'aria-controls': 'sidebar',
+      'aria-expanded': 'false',
+      onclick: () => setNav(true),
+    },
+    icon('menu'),
+  );
+  const syncNav = () => {
+    const open = layout.classList.contains('nav-open');
+    nav.inert = narrow.matches && !open;
+    menuBtn.setAttribute('aria-expanded', String(narrow.matches && open));
+  };
+  /** @param {boolean} open @param {boolean} [refocus] */
+  const setNav = (open, refocus = false) => {
+    layout.classList.toggle('nav-open', open);
+    syncNav();
+    if (open) /** @type {HTMLElement | null} */ (nav.querySelector('a, button'))?.focus();
+    else if (refocus) menuBtn.focus();
+  };
+  narrow.addEventListener('change', syncNav);
+  layout.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && layout.classList.contains('nav-open') && narrow.matches) setNav(false, true);
+  });
   const topbar = h(
     'header',
     { class: 'topbar' },
-    h(
-      'button',
-      {
-        type: 'button',
-        class: 'ghost icon-only menu-btn',
-        'aria-label': 'Open navigation',
-        'aria-controls': 'sidebar',
-        onclick: () => layout.classList.add('nav-open'),
-      },
-      icon('menu'),
-    ),
+    menuBtn,
     crumbs,
     h(
       'button',
@@ -441,12 +466,13 @@ function shell() {
     ),
   );
   layout.addEventListener('click', (e) => {
-    if (e.target === layout) layout.classList.remove('nav-open');
+    if (e.target === layout) setNav(false, true);
   });
   nav.addEventListener('click', (e) => {
-    if (/** @type {HTMLElement} */ (e.target).closest('a')) layout.classList.remove('nav-open');
+    if (/** @type {HTMLElement} */ (e.target).closest('a')) setNav(false);
   });
   append(layout, [nav, h('div', { class: 'main-col' }, topbar, content)]);
+  syncNav();
   replace(root, layout);
 
   // The server's environment and version, for the project block (best effort).
@@ -576,12 +602,52 @@ window.addEventListener('hashchange', () => {
 if (openInvite()) {
   // Joining: nothing else to load.
 } else if (api.load()) {
-  signedIn().catch(() => {
-    api.clear();
-    loginScreen();
-  });
+  resume();
 } else {
   loginScreen();
+}
+
+/**
+ * Resume a stored session. Only a refused credential (401/403) signs out; a server that can't be
+ * reached or answers with an error keeps the key and offers to retry, instead of erasing it.
+ */
+function resume() {
+  signedIn().catch((/** @type {{ status?: number, message?: string }} */ e) => {
+    if (e.status === 401 || e.status === 403) {
+      api.clear();
+      loginScreen();
+      return;
+    }
+    replace(
+      root,
+      h(
+        'main',
+        { class: 'login' },
+        h(
+          'div',
+          { class: 'card', role: 'alert' },
+          h('h1', null, "Can't reach Stopalava"),
+          h('p', { class: 'muted' }, e.message ?? 'The server did not answer.'),
+          h(
+            'div',
+            { class: 'toolbar' },
+            h('button', { onclick: resume }, 'Retry'),
+            h(
+              'button',
+              {
+                class: 'secondary',
+                onclick: () => {
+                  api.clear();
+                  loginScreen();
+                },
+              },
+              'Sign in again',
+            ),
+          ),
+        ),
+      ),
+    );
+  });
 }
 
 /** The "acting as a user" banner (design 12), shown above every page while an impersonation is active. */

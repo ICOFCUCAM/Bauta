@@ -43,7 +43,7 @@ Source: `src/rest/routes.ts`, `src/rest/query.ts`, `src/rest/embed.ts`, `src/res
 - `GET /rest/v1/{table}`: read rows. `HEAD` returns only the count.
 - `POST`: insert one row or an array of rows. Upserts use `Prefer: resolution=merge-duplicates` or `ignore-duplicates`, plus an optional `?on_conflict=col1,col2`.
 - `PATCH` / `DELETE`: update or delete rows. **Requests with no filter are refused**, which prevents accidental changes to a whole table.
-- `GET` or `POST /rest/v1/rpc/{function}`: call SQL functions (RPC). Arguments are typed bind parameters.
+- `GET` or `POST /rest/v1/rpc/{function}`: call SQL functions (RPC). Arguments are typed bind parameters. `GET` calls run in a read-only transaction, as in PostgREST, so a function that writes must be called with `POST` (`405` otherwise).
 - `GET /rest/v1/` (service key only): lists exposed tables, columns and functions. It is hidden from public keys so attackers don't get a map of the schema.
 - `GET /rest/v1/_types` (service key): generated TypeScript types for your schema. `npm run gen:types` writes them to a file.
 
@@ -323,7 +323,7 @@ Source: `src/realtime/index.ts`, `src/realtime/channels.ts`, `migrations/0004_re
 - Turn on per table with `SELECT realtime.enable('public.todos')`, or from Studio.
 - Subscribe to `INSERT`, `UPDATE` and `DELETE` events, with the same filters as the REST API.
 - **RLS applies to every event:** only the primary key travels through Postgres `NOTIFY`, and each row is re-read as the subscriber before it is sent. This also avoids the 8 KB `NOTIFY` limit.
-- DELETE events carry only the primary key.
+- DELETE events carry only the primary key, and reach only subscribers whose role may read the table (RLS can't be applied to a deleted row; filters don't apply to DELETE events, as in Supabase).
 - Connections with an expired token are closed (code 4001).
 - One `LISTEN` connection per server, which reconnects with exponential backoff.
 
@@ -377,7 +377,7 @@ Source: `src/functions/runtime.ts`, `routes.ts`, `scheduler.ts`, `cron.ts`, `mig
   - follows redirects one checked hop at a time, and drops `Authorization` and `Cookie` when the origin changes
   - records every outbound request in the invocation log; blocked attempts raise Sentinel events
 - Code can't load at runtime (`--cached-only`). Results are framed with a per-request secret so the function can't fake them. Crashes, `Deno.exit`, timeouts and out-of-memory stay inside the function's own process.
-- Limits per invocation: 50 outbound requests, 20 MB of outbound responses, 50 MB response body.
+- Limits per invocation: 50 outbound requests, 20 MB of outbound traffic (request and response bodies together), 50 MB response body.
 - `FUNCTIONS_MAX_CONCURRENCY` (default 8) runs at once per server; extra requests queue (up to 4×) and then get `503`.
 - The test suite deploys a function that tries 15 escapes and checks every one fails.
 
@@ -732,7 +732,7 @@ Also: CodeQL scanning (`codeql.yml`), Dependabot, and a release workflow (`relea
 
 - Sentinel reduces risk but is not a guarantee. Strict RLS policies remain the main control.
 - With several servers, counters are shared about once a second, so a distributed attack gets at most about one second of extra requests per server.
-- Realtime DELETE events show the deleted row's primary key to all subscribers of that table.
+- Realtime DELETE events show the deleted row's primary key to every subscriber of that table whose role may read it (RLS can't be checked on a row that no longer exists).
 - Behind a reverse proxy, `TRUST_PROXY=true` is safe only if the proxy overwrites `X-Forwarded-For`; otherwise clients can fake their IP and dodge blocks.
 
 ### Edge Function limitations (from `docs/functions.md`)

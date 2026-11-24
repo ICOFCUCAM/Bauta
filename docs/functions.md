@@ -114,7 +114,7 @@ Every invocation runs in **its own Deno process with no permissions**, which is 
 
 The test suite deploys a function that tries 15 of these escapes and requires every one to fail (`test/integration/functions.test.ts`).
 
-**Limits:** at most 50 outbound requests and 20 MB of responses per invocation, request bodies up to 2 MB, response bodies up to 50 MB, and `FUNCTIONS_MAX_CONCURRENCY` (default 8) simultaneous invocations per server, with excess requests queued.
+**Limits:** at most 50 outbound requests and 20 MB of outbound traffic (request and response bodies together) per invocation, request bodies up to 2 MB, response bodies up to 50 MB, and `FUNCTIONS_MAX_CONCURRENCY` (default 8) simultaneous invocations per server, with excess requests queued.
 
 **Outbound default.** A function without `allowed_hosts` may call any public host only when `FUNCTIONS_DEFAULT_OUTBOUND=any`, the default outside production. In production (and with any `SECURITY_PROFILE` other than `standard`) the default is `none`: list the hosts a function needs, or it can reach only this project's own API.
 

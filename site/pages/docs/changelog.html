@@ -269,6 +269,20 @@
 <li>The new font, DM Serif Display (SIL OFL), is bundled, so the page still makes no third-party requests.</li>
 </ul></li>
 </ul>
+<h3 id="security">Security</h3>
+<ul>
+<li><strong>Platform-wide audit:</strong> 63 defects were fixed: 2 P0, 10 P1, 28 P2 and 23 P3. Each one has a test that fails without its fix. The details, what was and wasn't verified, and the open items are in docs/audit/2026-11-platform-remediation.md. The most serious fixes:
+<ul>
+<li>Signed upload URLs with <code>x-upsert</code> can no longer overwrite other users' objects.</li>
+<li>Read-only SQL can no longer be escaped into writes.</li>
+<li>Unsigned <code>x-amz-*</code> headers are refused on presigned S3 requests.</li>
+<li>Account pre-hijacking through a pre-set password or an unverified provider email is closed.</li>
+<li>Impersonation can no longer change the user's credentials.</li>
+<li>Fixes to Sentinel decoding, preflight requests and the <code>/auth</code> limit.</li>
+<li>Realtime DELETE events go only to roles that can read the table, and connections close when their token expires.</li>
+</ul></li>
+<li><strong>Migration <code>0030_token_purpose</code></strong> adds a <code>purpose</code> column to one-time tokens. It is additive and needs no downtime.</li>
+</ul>
 <h2 id="0260---2026-11-24">[0.26.0] - 2026-11-24</h2>
 <h3 id="added-2">Added</h3>
 <ul>
@@ -707,7 +721,7 @@
 <li>Members create and revoke their own access tokens, limited to their role.</li>
 <li>Posture finding for owners and admins without two-factor authentication.</li>
 </ul>
-<h3 id="security">Security</h3>
+<h3 id="security-1">Security</h3>
 <ul>
 <li>Member sessions are hashed, end after 1 hour idle or 12 hours, and are revocable. A password change ends the other sessions. Sign-in has account and IP lockout. TOTP codes are single-use, with an attempt limit.</li>
 <li>Only owners manage owners, nobody can change their own role, and the last active owner is protected. Role changes, disabling and removal take effect at once on sessions and on the member's tokens.</li>
@@ -722,7 +736,7 @@
 <li>Studio: sign in with an access token, navigation follows its permissions, a &quot;Not allowed&quot; page instead of signing out on <code>403</code>, and an <strong>Access</strong> page.</li>
 <li>Posture findings for unused tokens and tokens with every permission. Sentinel events for rejected tokens.</li>
 </ul>
-<h3 id="security-1">Security</h3>
+<h3 id="security-2">Security</h3>
 <ul>
 <li>A token can't create a token with more permissions than its own, and no permission reveals the service key.</li>
 <li>Admin tokens are never forwarded to Edge Function code.</li>
@@ -768,7 +782,7 @@
 <li><strong>Native sign-in with an ID token</strong> (<code>signInWithIdToken</code>, <code>grant_type=id_token</code>) for Sign in with Apple on iOS, Google on Android or One Tap, and every OpenID Connect provider. Extra app client ids with <code>AUTH_&lt;PROVIDER&gt;_EXTRA_CLIENT_IDS</code>.</li>
 <li>Sign in with Apple's client secret is generated and renewed automatically from the signing key, and the first-time name Apple sends is saved.</li>
 </ul>
-<h3 id="security-2">Security</h3>
+<h3 id="security-3">Security</h3>
 <ul>
 <li>OpenID Connect identities come only from signed ID tokens: checked against the provider's published keys (asymmetric algorithms only), issuer, audience, <code>azp</code> and expiry, and bound to each sign-in by a random nonce.</li>
 <li>ID tokens used for native sign-in work once; replays and rejected tokens raise Sentinel events (category <code>oidc</code>) with threat-report advice.</li>
@@ -782,7 +796,7 @@
 <li><code>GET /auth/v1/settings</code> lists the enabled sign-in methods (Supabase-compatible).</li>
 <li>Studio shows phone numbers and passkeys, creates phone users, and lets admins remove lost passkeys.</li>
 </ul>
-<h3 id="security-3">Security</h3>
+<h3 id="security-4">Security</h3>
 <ul>
 <li><strong>SMS-pumping (toll fraud) protection</strong>: optional country allow-list; per-number, per-IP and global hourly limits; detection of requests to ranges of consecutive numbers, even when spread over many IPs; Sentinel <code>sms_pumping</code> events, threat-report advice and posture checks. Phone numbers in the SMS log are hashed.</li>
 <li>Passkeys are checked for origin and domain (phishing resistance), require user verification, use single-use challenges, and detect cloned authenticators by their signature counter. Changing passkeys on an account that has a passkey or MFA needs an <code>aal2</code> session, and the owner is emailed when a passkey is added.</li>
@@ -794,7 +808,7 @@
 <li><strong>Streaming responses</strong>: function output reaches the caller chunk by chunk (Server-Sent Events, progress, AI-style text). Response bodies can be up to 50 MB, and <code>timeout_ms</code> can be up to 150 s. The Studio test panel shows output as it streams.</li>
 <li><strong>Scheduled runs</strong>: cron schedules per function (<code>/admin/v1/functions/{name}/schedules</code>), with run now, pause and last status. Each run is claimed in the database so exactly one server runs it, and missed runs happen once. Studio has a Schedules section, and logs mark scheduled runs.</li>
 </ul>
-<h3 id="security-4">Security</h3>
+<h3 id="security-5">Security</h3>
 <ul>
 <li>Warm processes are single-use, so no state can pass between requests or users. Tests check that module state never carries over and that a warm process can't read the request meant for it ahead of time.</li>
 <li><code>x-stopalava-*</code> request headers from callers are dropped, so functions can trust <code>x-stopalava-schedule</code>.</li>
@@ -805,7 +819,7 @@
 <ul>
 <li><strong>Image transformations</strong>: <code>/storage/v1/render/image/{public,authenticated,sign}/...</code> with <code>width</code>, <code>height</code>, <code>resize</code>, <code>quality</code> and <code>format</code> (WebP, AVIF, JPEG, PNG). Results are cached on disk with ETags. Signed URLs can carry transforms. Client support: <code>getPublicUrl</code>, <code>download</code> and <code>createSignedUrl</code> accept <code>{ transform }</code>. Studio file browser has image previews.</li>
 </ul>
-<h3 id="security-5">Security</h3>
+<h3 id="security-6">Security</h3>
 <ul>
 <li>Sources are checked by file signature before any decoder runs (JPEG, PNG, GIF, WebP and AVIF only; no SVG, HEIC or TIFF).</li>
 <li>Decoding happens in separate worker processes that are respawned after a crash or timeout, so a malicious image can't take down the API.</li>
@@ -846,7 +860,7 @@
 <li>Admin API behind Studio: <code>/admin/v1/overview</code>, <code>/admin/v1/schema</code>, <code>/admin/v1/sql</code>, <code>/admin/v1/keys</code>.</li>
 <li>Studio browser tests (Playwright, Chromium) in CI. They fail on any console error, CSP violation or injected dialog.</li>
 </ul>
-<h3 id="security-6">Security</h3>
+<h3 id="security-7">Security</h3>
 <ul>
 <li>Studio is served with a strict Content-Security-Policy (no inline script, no eval, no framing), never builds HTML from strings (enforced by lint rules and browser tests), keeps the key in tab session storage only, and is off by default in production (<code>STUDIO_ENABLED</code>).</li>
 <li>The SQL endpoint is audited per query, has a 30s timeout and a row cap. Read-only mode can't be escaped with <code>COMMIT</code> or <code>SET</code>.</li>

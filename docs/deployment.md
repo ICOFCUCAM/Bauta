@@ -26,11 +26,11 @@ CI deploys exactly this (with `--domain localhost`), checks HTTPS and the diagno
 
 ## Diagnostics
 
-| Where                                          | Command                                                                               |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------- |
-| On the server, even when Stopalava won't start | `docker compose exec stopalava node dist/index.js check`                              |
-| From your machine, against a running server    | `stopalava doctor --remote` (after `stopalava link`; the token needs `security:read`) |
-| A settings file, before the first start        | `stopalava doctor --env-file deploy/stopalava.env`                                    |
+| Where                                          | Command                                                                                |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------- |
+| On the server, even when Stopalava won't start | `docker compose run --rm stopalava node dist/index.js check` (`exec` needs it running) |
+| From your machine, against a running server    | `stopalava doctor --remote` (after `stopalava link`; the token needs `security:read`)  |
+| A settings file, before the first start        | `stopalava doctor --env-file deploy/stopalava.env`                                     |
 
 It checks the configuration, the database (reachability, version, superuser, roles, `CREATEDB`, PITR readiness, connections, clock skew), migrations, HTTPS, the JWT secret, writable folders and free disk space, `pg_dump`, the Deno runtime, SMTP and Redis. Every failure comes with the exact fix, and the exit code is 1 if anything fails.
 
@@ -100,7 +100,7 @@ Never edit a migration that has been applied; add a new one. The server refuses 
 ```bash
 cp .env.example .env     # fill in secrets
 docker compose up -d
-docker compose exec stopalava wget -qO- localhost:8000/health/ready
+docker compose exec stopalava node -e "fetch('http://127.0.0.1:8000/health/ready').then(async r => console.log(r.status, await r.text()))"
 ```
 
 The container runs as a non-root user with a read-only root filesystem and `no-new-privileges`.
@@ -113,7 +113,7 @@ readinessProbe: { httpGet: { path: /health/ready, port: 8000 }, periodSeconds: 5
 terminationGracePeriodSeconds: 30 # greater than SHUTDOWN_TIMEOUT (default 20)
 ```
 
-On `SIGTERM`, Stopalava stops accepting connections, closes realtime sockets, flushes the security events and exits. If draining takes longer than `SHUTDOWN_TIMEOUT`, it exits anyway.
+On `SIGTERM`, Stopalava stops background jobs and accepting connections, closes realtime sockets, lets requests in flight finish (including Edge Function invocations), then stops the function and image workers, flushes the security events and exits. If draining takes longer than `SHUTDOWN_TIMEOUT`, it exits anyway.
 
 ## Observability
 

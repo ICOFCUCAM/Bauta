@@ -8,6 +8,7 @@ import type { Database } from '../db/index.js';
 import type { Coordinator, CoordinationMessage } from '../coordination.js';
 import { MemoryBackend, SharedCounters } from './counters.js';
 import { compileRules, inspect, validateRule, type CompiledRule, type RuleDef, type Match } from './rules.js';
+import { redact } from '../observability/telemetry.js';
 
 export interface SecurityEvent {
   ip: string;
@@ -43,6 +44,33 @@ export interface RuleException {
   ruleId: string;
   pathPrefix: string | null;
   ip: string | null;
+}
+
+/**
+ * Raw bodies (Buffers) are inspected when they are text: Edge Functions receive JSON, forms and
+ * text unparsed. Storage uploads stay exempt (file contents, documented), and so do binary types.
+ */
+const TEXT_BODY =
+  /^(application\/(json|[\w.+-]+\+json|x-www-form-urlencoded|xml|[\w.+-]+\+xml|graphql|javascript)|text\/)/i;
+function textBody(req: FastifyRequest): string {
+  if ((req.routeOptions.url ?? '').startsWith('/storage/')) return '';
+  if (!TEXT_BODY.test(String(req.headers['content-type'] ?? ''))) return '';
+  return (req.body as Buffer).subarray(0, 64 * 1024).toString('utf8');
+}
+
+/** Compare feed versions part by part, numerically where both parts are numbers (2026.11.02 > 2026.9.30). */
+export function compareVersions(a: string, b: string): number {
+  const pa = a.split(/[.\-+]/);
+  const pb = b.split(/[.\-+]/);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] ?? '';
+    const y = pb[i] ?? '';
+    const nx = /^\d+$/.test(x) ? Number(x) : NaN;
+    const ny = /^\d+$/.test(y) ? Number(y) : NaN;
+    const c = !Number.isNaN(nx) && !Number.isNaN(ny) ? nx - ny : x < y ? -1 : x > y ? 1 : 0;
+    if (c) return Math.sign(c);
+  }
+  return 0;
 }
 
 export class Sentinel {
@@ -250,7 +278,11 @@ export class Sentinel {
       if (!url) throw new Error('SENTINEL_RULE_FEED_URL is not set');
       if (!this.cfg.ruleFeedPublicKey)
         throw new Error('SENTINEL_RULE_FEED_PUBLIC_KEY is required to trust a rule feed');
-      if (!url.startsWith('https://') && !/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url)) {
+      // Parsed, not matched as text: http://localhost:1@evil.example/ is a request to evil.example.
+      const target = new URL(url);
+      const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname);
+      if (target.username || target.password) throw new Error('Rule feed URL must not contain credentials');
+      if (target.protocol !== 'https:' && !(target.protocol === 'http:' && loopback)) {
         throw new Error('Rule feed must use https');
       }
       const res = await fetch(url, { signal: AbortSignal.timeout(10_000), redirect: 'error' });
@@ -266,6 +298,14 @@ export class Sentinel {
       }
       const parsed = JSON.parse(payload);
       if (typeof parsed.version !== 'string') throw new Error('feed payload missing version');
+      // A validly signed but older feed is a rollback: replaying it would remove newer signatures
+      // or weaken rules redefined since. Feeds may also carry a signed expiry.
+      if (this.feedVersion && compareVersions(parsed.version, this.feedVersion) < 0)
+        throw new Error(
+          `feed version ${parsed.version} is older than the installed ${this.feedVersion} (rollback refused)`,
+        );
+      if (parsed.expires_at !== undefined && !(Date.parse(String(parsed.expires_at)) > Date.now()))
+        throw new Error('feed has expired (expires_at)');
       if (parsed.version === this.feedVersion) {
         this.feedError = null;
         await this.saveFeedHealth(true);
@@ -433,6 +473,9 @@ export class Sentinel {
   // ------------------------------------------------------------------ events
 
   record(e: SecurityEvent) {
+    // Security events are stored, shown in Studio and shipped to log drains: never with the
+    // credentials a URL may carry (signed URL tokens, apikey=, X-Amz-Signature...).
+    if (e.path) e = { ...e, path: redact(e.path) };
     if (this.events.length >= MAX_EVENT_BUFFER) {
       this.events.shift();
       this.droppedEvents++;
@@ -510,7 +553,9 @@ export class Sentinel {
         reply.header('Retry-After', String(resetSec));
         return deny(reply, 429, 'Too many requests', 'rate_limited');
       }
-      if (req.url.startsWith('/auth/')) {
+      // The route, not the raw URL: the router decodes the path, so /%61uth/v1/token reaches the
+      // same handler as /auth/v1/token and must get the same, stricter limit.
+      if ((req.routeOptions.url ?? '').startsWith('/auth/')) {
         const a = this.hit(`auth:${ip}`, MINUTE);
         const authLimit = Math.max(10, Math.floor(limit / 10));
         if (a.count > authLimit) {
@@ -530,7 +575,7 @@ export class Sentinel {
       if (this.isAllowlisted(req.ip) || req.body === undefined || req.body === null) return;
       // Admin APIs legitimately carry SQL, attack samples and rule patterns in bodies. Skip body
       // inspection there, but only for requests that prove they hold the service-role key.
-      if (/^\/(sentinel|admin)\/v1\//.test(req.url) && (await this.isTrustedAdmin?.(req))) return;
+      if (/^\/(sentinel|admin)\/v1\//.test(req.routeOptions.url ?? '') && (await this.isTrustedAdmin?.(req))) return;
       return this.waf(req, reply, true);
     });
 
@@ -587,7 +632,8 @@ export class Sentinel {
     }
     let body = '';
     if (withBody) {
-      body = typeof req.body === 'string' ? req.body : Buffer.isBuffer(req.body) ? '' : JSON.stringify(req.body);
+      body =
+        typeof req.body === 'string' ? req.body : Buffer.isBuffer(req.body) ? textBody(req) : JSON.stringify(req.body);
     }
     const all: Match[] = inspect(this.rules, {
       path: withBody ? '' : q >= 0 ? url.slice(0, q) : url,

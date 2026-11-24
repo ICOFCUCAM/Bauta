@@ -109,6 +109,17 @@ test('phone + password sign-up is confirmed by SMS before password sign-in works
   assert.equal(dup.json().error, 'user_already_exists');
 });
 
+test('pre-hijacking: a password set before the owner signed in by SMS stops working', async () => {
+  const atk = 'attacker chosen passphrase';
+  assert.equal((await post('/auth/v1/signup', { phone: '+447700900555', password: atk })).statusCode, 200);
+  // The real owner of the number signs in with an SMS code (not the sign-up confirmation).
+  assert.equal((await post('/auth/v1/otp', { phone: '+447700900555' })).statusCode, 200);
+  const v = await post('/auth/v1/verify', { phone: '+447700900555', token: codeFor('+447700900555'), type: 'sms' });
+  assert.equal(v.statusCode, 200, v.body);
+  const login = await post('/auth/v1/token?grant_type=password', { phone: '+447700900555', password: atk });
+  assert.equal(login.json().error, 'invalid_credentials');
+});
+
 test('changing the phone number requires a code sent to the new number', async () => {
   await post('/auth/v1/otp', { phone: '+14155550102' });
   const token = (
@@ -175,6 +186,19 @@ test('SMS pumping: requests to a range of consecutive numbers are cut off, even 
   const ev = await s.ctx.db.query(`SELECT * FROM sentinel.events WHERE kind = 'sms_pumping_range'`);
   assert.equal(ev.rowCount, 1);
   assert.equal(ev.rows[0].category, 'sms_pumping');
+});
+
+test('SMS caps hold under concurrent requests', async () => {
+  Object.assign(sms(), { maxPerIpPerHour: 3 });
+  const ip = newIp();
+  const before = s.ctx.auth.sms.outbox.length;
+  // Fifteen numbers in different ranges, all at once from one IP.
+  const rs = await Promise.all(
+    Array.from({ length: 15 }, (_, i) => post('/auth/v1/otp', { phone: `+1212${i}5${i}5${i}5${i}` }, { ip })),
+  );
+  const sent = s.ctx.auth.sms.outbox.length - before;
+  assert.equal(sent, 3, rs.map((r) => r.statusCode).join(','));
+  assert.equal(rs.filter((r) => r.statusCode === 429).length, 12);
 });
 
 test('SMS pumping: one IP asking for many numbers is flagged, then capped', async () => {

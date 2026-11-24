@@ -230,7 +230,7 @@
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Method &amp; path</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td><code>GET /admin/users?page=&amp;per_page=</code></td><td>List users</td></tr>
+<tr><td><code>GET /admin/users?page=&amp;per_page=&amp;filter=</code></td><td>List users; <code>filter</code> searches all users by part of the email or phone, or the start of the id</td></tr>
 <tr><td><code>GET /admin/users/{id}</code></td><td>One user, with identities and factors</td></tr>
 <tr><td><code>POST /admin/users</code></td><td><code>{email, password?, email_confirm?, user_metadata?, app_metadata?}</code></td></tr>
 <tr><td><code>PUT /admin/users/{id}</code></td><td><code>{user_metadata?, app_metadata?, email_confirm?, ban_duration?: seconds | &quot;none&quot;}</code>. Banning revokes sessions.</td></tr>
@@ -248,7 +248,7 @@
 <h3 id="tokens-and-claims">Tokens and claims</h3>
 <p>A session is <code>{access_token, token_type, expires_in, expires_at, refresh_token, user}</code>. Access token claims readable in SQL with <code>auth.jwt()</code>:</p>
 <p><code>sub</code>, <code>role</code> (<code>authenticated</code>), <code>email</code>, <code>session_id</code>, <code>aal</code> (<code>aal1</code>/<code>aal2</code>), <code>amr</code> (<code>[{method, timestamp}]</code>), <code>is_anonymous</code>, <code>app_metadata</code> (including <code>provider</code>, <code>providers</code>), and <code>user_metadata</code>. Set <code>AUTH_HOOK_CUSTOM_ACCESS_TOKEN=schema.fn</code> to add claims with a SQL function <code>(event jsonb) returns jsonb</code> that returns <code>{&quot;claims&quot;: {...}}</code>. Protected claims (<code>sub</code>, <code>role</code>, <code>aal</code>, <code>session_id</code> and others) can't be changed by the hook.</p>
-<p><strong>Impersonation</strong> needs the <code>users:impersonate</code> permission (owners and admins). The token has no refresh token, lasts at most an hour (and no longer than <code>ACCESS_TOKEN_TTL</code>), and carries an <code>impersonation</code> claim <code>{id, by, reason, read_only}</code>. A read-only token is refused for anything but reads (<code>403 impersonation_read_only</code>); with <code>read_only: false</code>, every change made with it is written to the audit log against the administrator. Ending it revokes the token on every server. Banned users can't be impersonated.</p>
+<p><strong>Impersonation</strong> needs the <code>users:impersonate</code> permission (owners and admins). The token has no refresh token, lasts at most an hour (and no longer than <code>ACCESS_TOKEN_TTL</code>), and carries an <code>impersonation</code> claim <code>{id, by, reason, read_only}</code>. A read-only token is refused for anything but reads (<code>403 impersonation_read_only</code>); with <code>read_only: false</code>, every change made with it is written to the audit log against the administrator. Credentials are never touched while acting as a user: MFA factors, passkeys, linked identities and the password, email or phone are refused (<code>403 impersonation_credentials</code>). Ending it (from the admin API, or by signing out with the token; <code>scope=global</code> and <code>others</code> are refused) revokes the token on every server. Banned users can't be impersonated.</p>
 <p><strong>Login providers:</strong> <code>GET /admin/v1/auth/providers</code> lists them with the redirect URI to register; <code>POST /admin/v1/auth/providers/{name}/test</code> checks one without signing anyone in (see <a href="/docs/login-providers#testing-a-provider">login-providers.md</a>).</p>
 <p><strong>Signing.</strong> Tokens are HS256 with <code>STOPALAVA_JWT_SECRET</code> until you create a signing key (<code>POST /admin/v1/auth/signing-keys</code>, <code>{algorithm: &quot;ES256&quot; | &quot;RS256&quot;}</code>) and activate it (<code>POST /admin/v1/auth/signing-keys/{kid}/activate</code>). Public keys: <code>GET /auth/v1/.well-known/jwks.json</code>. Revoke a key with <code>.../{kid}/revoke</code>; go back to the shared secret with <code>POST /admin/v1/auth/signing-keys/deactivate</code>.</p>
 <p><strong>Third-party tokens.</strong> With <code>AUTH_THIRD_PARTY_ISSUERS</code>, access tokens from those issuers are accepted everywhere a Stopalava token is, with role <code>authenticated</code>. <code>auth.uid()</code> returns NULL when their <code>sub</code> isn't a UUID; use <code>auth.jwt() -&gt;&gt; 'sub'</code> then.</p>
@@ -290,7 +290,7 @@
 <tr><td><code>POST /{table}</code></td><td>Insert one object or an array of up to 1000</td></tr>
 <tr><td><code>PATCH /{table}?filters</code></td><td>Update matching rows. <strong>A filter is required.</strong></td></tr>
 <tr><td><code>DELETE /{table}?filters</code></td><td>Delete matching rows. <strong>A filter is required.</strong></td></tr>
-<tr><td><code>POST|GET /rpc/{function}</code></td><td>Call a SQL function with named arguments</td></tr>
+<tr><td><code>POST|GET /rpc/{function}</code></td><td>Call a SQL function with named arguments. <code>GET</code> runs read-only (as in PostgREST): a function that writes answers <code>405</code>, use <code>POST</code></td></tr>
 <tr><td><code>GET /</code></td><td>Schema description (service key)</td></tr>
 <tr><td><code>POST /_reload</code></td><td>Reload the schema cache (service key)</td></tr>
 </tbody>
@@ -445,7 +445,7 @@ mutation {
 <tr><td><code>GET /object/info/{bucket}/{path}</code></td><td>key/user</td><td>Metadata, subject to RLS</td></tr>
 <tr><td><code>POST /object/move</code></td><td>key/user</td><td><code>{bucketId, sourceKey, destinationKey, destinationBucket?}</code></td></tr>
 <tr><td><code>POST /object/copy</code></td><td>key/user</td><td><code>{bucketId, sourceKey, destinationKey, destinationBucket?}</code></td></tr>
-<tr><td><code>POST /object/upload/sign/{bucket}/{path}</code></td><td>key/user</td><td>→ <code>{url, token}</code>: a signed upload URL valid 2 hours. Permission is checked now (RLS); <code>x-upsert: true</code> allows overwriting.</td></tr>
+<tr><td><code>POST /object/upload/sign/{bucket}/{path}</code></td><td>key/user</td><td>→ <code>{url, token}</code>: a signed upload URL valid 2 hours, for one upload. Permission is checked now (RLS); with <code>x-upsert: true</code> the signer must also be allowed to update the existing object, and the URL replaces only that object.</td></tr>
 <tr><td><code>PUT /object/upload/sign/{bucket}/{path}?token=</code></td><td>none</td><td>Upload through a signed upload URL; the object is owned by whoever signed it</td></tr>
 </tbody>
 </table></div>
