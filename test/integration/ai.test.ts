@@ -1,0 +1,301 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer, type IncomingMessage, type Server as HttpServer } from 'node:http';
+import type { Server } from '../../src/server.js';
+import { freshServer, newIp } from './helpers.js';
+import { describeSchema } from '../../src/ai/assistant.js';
+import { snapshot } from '../../src/schema/catalog.js';
+
+/**
+ * AI assistants (design 10), against a fake Messages API that replays scripted model turns and
+ * records what Stopalava sent: the tool loop, the tools' results, the data policy, proposals, the
+ * policy tester, and the request shape (model, effort, caching, fallbacks).
+ */
+const DB = 'stopalava_test_ai';
+let s: Server;
+let service: string;
+let fake: HttpServer;
+let script: object[] = [];
+const seen: { body: Record<string, unknown>; headers: IncomingMessage['headers'] }[] = [];
+
+const turn = (content: object[], stop_reason = 'tool_use') => ({
+  id: `msg_${Math.random().toString(36).slice(2)}`,
+  type: 'message',
+  role: 'assistant',
+  model: 'claude-opus-5-5',
+  content,
+  stop_reason,
+  stop_sequence: null,
+  usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 50, cache_creation_input_tokens: 0 },
+});
+const use = (name: string, input: object) => ({
+  type: 'tool_use',
+  id: `toolu_${Math.random().toString(36).slice(2)}`,
+  name,
+  input,
+});
+const text = (t: string) => ({ type: 'text', text: t });
+
+before(async () => {
+  fake = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (d) => (raw += d));
+    req.on('end', () => {
+      const body = JSON.parse(raw);
+      seen.push({ body, headers: req.headers });
+      const next = script.shift();
+      res.writeHead(200, { 'content-type': 'application/json', 'request-id': 'req_test' });
+      res.end(JSON.stringify(next ?? turn([text('done')], 'end_turn')));
+    });
+  });
+  await new Promise<void>((r) => fake.listen(0, '127.0.0.1', () => r()));
+  const port = (fake.address() as { port: number }).port;
+  s = await freshServer(DB, {
+    AI_API_KEY: 'sk-test-not-real',
+    AI_BASE_URL: `http://127.0.0.1:${port}`,
+    AI_EFFORT: 'high',
+  });
+  service = await s.ctx.jwt.serviceKey;
+  await s.ctx.db.query(`
+    CREATE TABLE public.notes (id int PRIMARY KEY, owner uuid NOT NULL, body text);
+    COMMENT ON TABLE public.notes IS 'Private notes';
+    INSERT INTO public.notes VALUES (1, '00000000-0000-0000-0000-000000000001', 'secret body'),
+                                    (2, '00000000-0000-0000-0000-000000000002', 'other');
+    GRANT SELECT, INSERT, UPDATE, DELETE ON public.notes TO authenticated, anon;
+  `);
+});
+
+after(async () => {
+  await s.close();
+  fake.close();
+});
+
+const chat = (payload: object, key = service) =>
+  s.app.inject({ method: 'POST', url: '/admin/v1/ai/chat', headers: { apikey: key }, payload, remoteAddress: newIp() });
+
+test('describeSchema is compact and complete', async () => {
+  const d = describeSchema(await snapshot(s.ctx.db.pool));
+  assert.match(d, /TABLE public\.notes -- Private notes \(~\d+ rows; RLS OFF\)/);
+  assert.match(d, / {2}owner uuid NOT NULL/);
+  assert.match(d, /CONSTRAINT notes_pkey PRIMARY KEY \(id\)/);
+});
+
+test('the tool loop: schema, a read-only query without row values, a proposal', async () => {
+  seen.length = 0;
+  script = [
+    turn([text('Let me look.'), use('get_schema', {})]),
+    turn([use('run_query', { sql: 'select body from public.notes' })]),
+    turn([use('run_query', { sql: 'delete from public.notes' })]),
+    turn([
+      use('propose_change', {
+        title: 'Protect notes',
+        sql: 'ALTER TABLE public.notes ENABLE ROW LEVEL SECURITY;',
+        explanation: 'Anyone can read every note.',
+      }),
+    ]),
+    turn([text('Turn on RLS for **notes**.')], 'end_turn'),
+  ];
+  const r = await chat({
+    messages: [{ role: 'user', content: 'Is my data safe?' }],
+    mode: 'security',
+    context: { table: 'public.notes' },
+  });
+  assert.equal(r.statusCode, 200, r.body);
+  const j = r.json();
+  assert.equal(j.reply, 'Let me look.\n\nTurn on RLS for **notes**.');
+  assert.deepEqual(j.proposals, [
+    {
+      title: 'Protect notes',
+      sql: 'ALTER TABLE public.notes ENABLE ROW LEVEL SECURITY;',
+      explanation: 'Anyone can read every note.',
+    },
+  ]);
+  assert.deepEqual(
+    j.tools.map((t: { name: string; is_error: boolean }) => [t.name, t.is_error]),
+    [
+      ['get_schema', false],
+      ['run_query', false],
+      ['run_query', true],
+      ['propose_change', false],
+    ],
+  );
+  assert.equal(j.usage.input_tokens, 500);
+
+  // The request shape.
+  const first = seen[0].body as Record<string, any>;
+  assert.equal(first.model, 'claude-opus-5-5');
+  assert.equal(first.max_tokens, 16000);
+  assert.deepEqual(first.output_config, { effort: 'high' });
+  assert.deepEqual(first.cache_control, { type: 'ephemeral' });
+  assert.equal(first.fallbacks, 'default');
+  assert.match(String(seen[0].headers['anthropic-beta']), /server-side-fallback-2026-07-01/);
+  assert.equal(first.thinking, undefined, 'thinking is left to the model default (adaptive)');
+  assert.equal(first.tool_choice, undefined);
+  assert.match(first.system, /Review row level security/);
+  assert.match(first.system, /does not share row values/);
+  assert.ok(
+    !first.tools.some((t: { name: string }) => t.name === 'test_policies'),
+    'no policy tests outside policies mode',
+  );
+  assert.match(first.messages[0].content, /looking at the table public\.notes/);
+
+  // Tool results went back, one message per turn; row values were withheld.
+  const results = (i: number) => (seen[i].body as any).messages.at(-1).content;
+  assert.match(results(1)[0].content, /TABLE public\.notes/);
+  const q = JSON.parse(results(2)[0].content);
+  assert.deepEqual(q, { columns: ['body'], row_count: 2, note: 'row values are not shared' });
+  assert.ok(!JSON.stringify(seen).includes('secret body'), 'no row value ever reached the model');
+  assert.equal(results(3)[0].is_error, true);
+  assert.match(results(3)[0].content, /read-only/);
+  assert.match(results(4)[0].content, /Proposed to the administrator/);
+  // Nothing changed.
+  assert.equal((await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.notes`)).rows[0].n, 2);
+  const auditRow = (
+    await s.ctx.db.query(
+      `SELECT target, detail FROM stopalava.audit_log WHERE action = 'ai.chat' ORDER BY id DESC LIMIT 1`,
+    )
+  ).rows[0];
+  assert.equal(auditRow.target, 'security');
+  assert.deepEqual(auditRow.detail.proposals, ['Protect notes']);
+});
+
+test('read-only queries run as service_role: no internal schema, no server files', async () => {
+  script = [
+    turn([use('run_query', { sql: 'select * from stopalava.access_tokens' })]),
+    turn([use('run_query', { sql: "select pg_read_file('/etc/passwd')" })]),
+    turn([use('explain_query', { sql: 'select * from public.notes where owner = gen_random_uuid()', analyze: true })]),
+    turn([text('ok')], 'end_turn'),
+  ];
+  seen.length = 0;
+  const r = (await chat({ messages: [{ role: 'user', content: 'x' }], mode: 'optimize' })).json();
+  assert.deepEqual(
+    r.tools.map((t: { is_error: boolean }) => t.is_error),
+    [true, true, false],
+  );
+  const res = (i: number) => (seen[i].body as any).messages.at(-1).content[0].content;
+  assert.match(res(1), /permission denied/);
+  assert.match(res(2), /permission denied/);
+  assert.match(res(3), /Seq Scan on notes/);
+});
+
+test('policies mode: test_policies proves policies in a rolled-back transaction', async () => {
+  const setup = `ALTER TABLE public.notes ENABLE ROW LEVEL SECURITY;
+CREATE POLICY own ON public.notes FOR SELECT TO authenticated USING (owner = auth.uid());`;
+  script = [
+    turn([
+      use('test_policies', {
+        setup,
+        cases: [
+          {
+            name: 'owner sees own',
+            role: 'authenticated',
+            user_id: '00000000-0000-0000-0000-000000000001',
+            sql: 'select * from public.notes',
+            expect: '1 rows',
+          },
+          { name: 'anon sees nothing', role: 'anon', sql: 'select * from public.notes', expect: '0 rows' },
+          {
+            name: 'no writes',
+            role: 'authenticated',
+            user_id: '00000000-0000-0000-0000-000000000001',
+            sql: 'delete from public.notes',
+            expect: '0 rows',
+          },
+        ],
+      }),
+    ]),
+    turn([text('All cases pass.')], 'end_turn'),
+  ];
+  seen.length = 0;
+  const r = await chat({ messages: [{ role: 'user', content: 'Users see only their notes' }], mode: 'policies' });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.ok((seen[0].body as any).tools.some((t: { name: string }) => t.name === 'test_policies'));
+  const out = JSON.parse((seen[1].body as any).messages.at(-1).content[0].content);
+  assert.equal(out.setup_ok, true);
+  assert.deepEqual(
+    out.cases.map((c: { rows: number; matched: boolean }) => [c.rows, c.matched]),
+    [
+      [1, true],
+      [0, true],
+      [0, true],
+    ],
+  );
+  // Rolled back: RLS still off, no policy.
+  const rel = (await s.ctx.db.query(`SELECT relrowsecurity FROM pg_class WHERE oid = 'public.notes'::regclass`))
+    .rows[0];
+  assert.equal(rel.relrowsecurity, false);
+  assert.equal(
+    (await s.ctx.db.query(`SELECT count(*)::int AS n FROM pg_policy WHERE polrelid = 'public.notes'::regclass`)).rows[0]
+      .n,
+    0,
+  );
+});
+
+test('the policy tester endpoint refuses setup that could escape the transaction', async () => {
+  const call = (body: object) =>
+    s.app.inject({
+      method: 'POST',
+      url: '/admin/v1/database/policies/test',
+      headers: { apikey: service },
+      payload: body,
+      remoteAddress: newIp(),
+    });
+  const cases = [{ name: 'x', role: 'anon', sql: 'select 1' }];
+  for (const bad of [
+    'COMMIT',
+    "COPY notes TO PROGRAM 'id'",
+    'CREATE EXTENSION dblink',
+    'ALTER SYSTEM SET work_mem = 1',
+    'DROP TABLE public.notes',
+    'VACUUM',
+  ])
+    assert.equal((await call({ setup: bad, cases })).statusCode, 400, bad);
+  assert.equal((await call({ setup: '', cases: [{ name: 'x', role: 'postgres', sql: 'select 1' }] })).statusCode, 400);
+  assert.equal(
+    (await call({ setup: '', cases: [{ name: 'x', role: 'anon', sql: 'drop table public.notes' }] })).statusCode,
+    400,
+  );
+  const ok = await call({
+    setup: "INSERT INTO public.notes VALUES (3, gen_random_uuid(), 'tmp')",
+    cases: [{ name: 'count', role: 'service_role', sql: 'select * from public.notes', expect: '3 rows' }],
+  });
+  assert.equal(ok.statusCode, 200, ok.body);
+  assert.equal(ok.json().cases[0].matched, true);
+  assert.equal((await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.notes`)).rows[0].n, 2, 'rolled back');
+});
+
+test('permissions, validation, refusals, provider errors, and when AI is off', async () => {
+  const tok = async (scopes: string[]) =>
+    (
+      await s.app.inject({
+        method: 'POST',
+        url: '/admin/v1/tokens',
+        headers: { apikey: service },
+        payload: { name: `t${Math.random()}`, scopes },
+        remoteAddress: newIp(),
+      })
+    ).json().token;
+  const reader = await tok(['sql:read']);
+  script = [turn([text('hi')], 'end_turn')];
+  assert.equal((await chat({ messages: [{ role: 'user', content: 'x' }] }, reader)).statusCode, 200);
+  assert.equal((await chat({ messages: [{ role: 'user', content: 'x' }], mode: 'policies' }, reader)).statusCode, 403);
+  assert.equal((await chat({ messages: [{ role: 'user', content: 'x' }] }, await tok(['data:read']))).statusCode, 403);
+  assert.equal((await chat({ messages: [] })).statusCode, 400);
+  assert.equal((await chat({ messages: [{ role: 'assistant', content: 'x' }] })).statusCode, 400);
+  assert.equal((await chat({ messages: [{ role: 'user', content: 'x' }], mode: 'nope' })).statusCode, 400);
+
+  script = [{ ...turn([], 'refusal'), stop_details: { type: 'refusal', category: 'cyber', explanation: '' } }];
+  const refused = (await chat({ messages: [{ role: 'user', content: 'x' }] })).json();
+  assert.match(refused.reply, /declined to continue \(cyber\)/);
+
+  const info = await s.app.inject({
+    method: 'GET',
+    url: '/admin/v1/ai',
+    headers: { apikey: service },
+    remoteAddress: newIp(),
+  });
+  assert.deepEqual(
+    { enabled: info.json().enabled, model: info.json().model, allow_data: info.json().allow_data },
+    { enabled: true, model: 'claude-opus-5-5', allow_data: false },
+  );
+});

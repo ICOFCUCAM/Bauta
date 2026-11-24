@@ -23,7 +23,7 @@ export interface Finding {
   object?: string;
 }
 
-const PLATFORM = `('auth', 'storage', 'realtime', 'stopalava', 'sentinel', 'pg_catalog', 'information_schema', 'extensions')`;
+const PLATFORM = `('auth', 'storage', 'realtime', 'stopalava', 'sentinel', 'vault', 'pgmq', 'pgmq_public', 'pg_catalog', 'information_schema', 'extensions')`;
 const USER_NS = `n.nspname NOT IN ${PLATFORM} AND n.nspname NOT LIKE 'pg\\_%'`;
 
 const bytes = (n: number) =>

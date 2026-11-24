@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-23",
+  "updated": "2026-11-24",
   "baseline_version": "0.10.0",
   "statuses": {
     "open": "Not started",
@@ -302,11 +302,11 @@
       "what": "Provides auto-generated GraphQL queries, mutations and relationships.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "GraphQL collections, relationships, node(nodeId) and mutations with atMost.",
       "phase": 3,
       "rank": 14,
-      "done_in": [],
+      "done_in": ["test/integration/graphql.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -559,11 +559,11 @@
       "what": "Isolated database environments for feature work.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Vault: encrypted secrets, key only on Stopalava connections; Studio Vault tab.",
       "phase": 5,
       "rank": 15,
-      "done_in": [],
+      "done_in": ["test/integration/vault-queues.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -573,11 +573,11 @@
       "what": "Merge branch changes and detect conflicts.",
       "importance": "Nice-to-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "pgmq-compatible queues and pgmq_public; Studio Queues tab.",
       "phase": 5,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/vault-queues.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2852,11 +2852,11 @@
       "what": "Configure AI tools safely.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Connect page: MCP setup with a read-only token and client configurations.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3473,11 +3473,11 @@
       "what": "Generate, explain and optimize SQL.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "\"Ask AI\" in the SQL editor sends the query to the assistant.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4537,11 +4537,11 @@
       "what": "Create development/preview/staging environments.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "partial",
+      "verified": "Branches tab in Studio (create, diff, merge, delete). Not yet: per-branch API server.",
       "phase": 5,
       "rank": 15,
-      "done_in": [],
+      "done_in": ["test/integration/branches.test.ts", "test/e2e/studio.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4551,11 +4551,11 @@
       "what": "Automatically expire unused preview environments.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Studio Database: Vault and Queues tabs.",
       "phase": 5,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4705,11 +4705,11 @@
       "what": "Automated deployments and migration pipelines.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Project templates todo, blog, team, chat with RLS, passing the advisor.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/templates.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4719,11 +4719,11 @@
       "what": "Automated deployments.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Framework starters for Next.js, React, Vue, SvelteKit, Node, Flutter, Python.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/templates.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4761,11 +4761,11 @@
       "what": "Allow AI agents to inspect and manage Stopalava.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "MCP server at /mcp (Streamable HTTP) with schema, SQL, migrations, advisors, logs and types tools.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/mcp.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4775,11 +4775,11 @@
       "what": "Restrict MCP tools to read-only, scoped or approved operations.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "MCP calls use the caller token, scopes and audit; writes need MCP_ALLOW_WRITES.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/mcp.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4803,11 +4803,11 @@
       "what": "Next.js, React, Vue, Svelte, Flutter, mobile and server examples.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "stopalava ci github|gitlab pipelines: dry run, drift, apply, deploy.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/templates.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4817,11 +4817,11 @@
       "what": "Preconfigured backend templates for common application types.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "--preview-branches: a database branch per pull request.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/templates.test.ts", "test/integration/branches.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4845,11 +4845,11 @@
       "what": "A guided path from account to running app.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "SSR helpers createServerClient/createBrowserClient with chunked cookies.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["packages/client test", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5411,11 +5411,11 @@
       "what": "Store secrets encrypted in PostgreSQL and access them through controlled database functions.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "supabase-js runs unchanged against Stopalava in CI (auth, database, storage, realtime).",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/supabase-compat.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5439,11 +5439,11 @@
       "what": "Durable PostgreSQL-backed queues.",
       "importance": "Must-have",
       "effort": "Medium–Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "stopalava compat scans a Supabase project; Moving from Supabase guide.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/unit/compat.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5481,11 +5481,11 @@
       "what": "Explain queries, generate SQL, investigate performance and schema.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Studio Assistant, Ask mode: answers from the real schema, statistics and plans.",
       "phase": 4,
       "rank": 13,
-      "done_in": [],
+      "done_in": ["test/integration/ai.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5495,11 +5495,11 @@
       "what": "Generate schema, constraints, policies and migration drafts.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "SQL mode writes, explains and fixes queries; Ask AI from the SQL editor.",
       "phase": 4,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/ai.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5509,11 +5509,11 @@
       "what": "Analyze RLS and suggest fixes.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Security review mode: RLS, exposed tables, SECURITY DEFINER, broad grants, ordered by risk.",
       "phase": 4,
       "rank": 13,
-      "done_in": [],
+      "done_in": ["test/integration/ai.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5523,11 +5523,11 @@
       "what": "Generate documentation from schema and functions.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Policy builder proves policies with the rolled-back policy tester before proposing them.",
       "phase": 4,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/ai.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5537,11 +5537,11 @@
       "what": "Suggest indexes and query improvements.",
       "importance": "Nice-to-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Schema design, documentation and performance modes; changes are proposals reviewed in Studio.",
       "phase": 4,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/ai.test.ts", "test/e2e/studio.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5691,11 +5691,11 @@
       "what": "Simplify auth integration across server-side frameworks.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Supabase realtime Phoenix protocol and supabase_realtime publication.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/supabase-compat.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5705,11 +5705,11 @@
       "what": "Provide coding agents with instructions, recipes and safe workflows.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "pg_graphql-shaped GraphQL at /graphql/v1 under RLS.",
       "phase": 4,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/graphql.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5792,11 +5792,11 @@
       "what": "An AI assistant that understands the actual Stopalava database and can help developers operate it.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "AI changes go only through propose_change and the review dialog; tools are read-only.",
       "phase": 4,
       "rank": 13,
-      "done_in": [],
+      "done_in": ["test/integration/ai.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5806,11 +5806,11 @@
       "what": "Automatically generates RLS policies from natural-language requirements and tests them.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "POST /admin/v1/database/policies/test runs cases as anon/authenticated/service_role in a rolled-back transaction.",
       "phase": 4,
       "rank": 13,
-      "done_in": [],
+      "done_in": ["test/integration/ai.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5875,11 +5875,11 @@
       "what": "Creates isolated backend environments for every feature, developer, AI agent or pull request.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "partial",
+      "verified": "Branches as separate databases with three-way diff and merge as a migration. Not yet: a separate API server per branch.",
       "phase": 4,
       "rank": 15,
-      "done_in": [],
+      "done_in": ["test/integration/branches.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -6006,11 +6006,11 @@
       "what": "Provides automated compatibility verification for Supabase applications migrating to Stopalava.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Vault values never echoed or logged; sent as parameters.",
       "phase": 3,
       "rank": 14,
-      "done_in": [],
+      "done_in": ["test/integration/vault-queues.test.ts", "v0.24.0"],
       "source": "ChatGPT review, November 2026"
     },
     {

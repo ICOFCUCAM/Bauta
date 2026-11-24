@@ -517,6 +517,38 @@ test('connect page, getting started checklist and infrastructure, database advis
   await shot('database-advisor');
 });
 
+test('assistant setup, MCP setup, branches, vault and queues', async () => {
+  // Without AI_API_KEY the assistant explains how to turn it on.
+  await go('assistant');
+  await page.waitForSelector('h2:has-text("The assistant is not set up")');
+
+  await go('connect');
+  await page.waitForSelector('h2:has-text("AI agents (MCP)")');
+  await page.waitForSelector('pre.code:has-text("claude mcp add --transport http")');
+  await page.getByRole('button', { name: 'Create a read-only token' }).click();
+  await page.waitForSelector('pre.code:has-text("export STOPALAVA_MCP_TOKEN=stp_pat_")');
+
+  await go('database/~vault');
+  await page.getByRole('button', { name: 'New secret' }).click();
+  await fillDialog({ Name: 'e2e_key', Value: 'very-secret-value', Description: 'For tests' }, 'Save');
+  await page.waitForSelector('td code:has-text("e2e_key")');
+  assert.equal(await page.locator('text=very-secret-value').count(), 0, 'values are never shown');
+
+  await go('database/~queues');
+  await page.getByRole('button', { name: 'New queue' }).click();
+  await fillDialog({ Name: 'e2e_jobs' }, 'Create');
+  await page.waitForSelector('td a:has-text("e2e_jobs")');
+  await page.locator('tr', { hasText: 'e2e_jobs' }).getByRole('button', { name: 'Send' }).click();
+  await fillDialog({ 'Message (JSON)': '{"job": 1}' }, 'Send');
+  await page.locator('td a:has-text("e2e_jobs")').click();
+  await page.waitForSelector('h2:has-text("e2e_jobs: waiting messages")');
+  await page.waitForSelector('td code.json:has-text("job")');
+
+  await go('database/~branches');
+  await page.waitForSelector('text=A branch is a separate copy of the database');
+  await shot('database-branches');
+});
+
 test('webhooks: creating one shows the secret once', async () => {
   await go('webhooks');
   await page.getByRole('button', { name: 'New webhook' }).click();

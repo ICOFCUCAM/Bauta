@@ -1,3 +1,4 @@
+import { FRAMEWORK_STARTERS, PROJECT_TEMPLATES } from './templates.js';
 import { spawn } from 'node:child_process';
 import { existsSync, watch } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -46,9 +47,21 @@ Deno.serve(async (req) => {
 });
 `;
 
-export async function init(io: Io, opts: { dir: string; name?: string; force?: boolean }) {
+export async function init(
+  io: Io,
+  opts: { dir: string; name?: string; force?: boolean; template?: string; framework?: string },
+) {
   const root = path.resolve(opts.dir);
   const pdir = path.join(root, DIR);
+  const template = opts.template ? PROJECT_TEMPLATES[opts.template] : undefined;
+  if (opts.template && !template)
+    throw new CliError(`Unknown template ${opts.template}`, `Templates: ${Object.keys(PROJECT_TEMPLATES).join(', ')}`);
+  const framework = opts.framework ? FRAMEWORK_STARTERS[opts.framework] : undefined;
+  if (opts.framework && !framework)
+    throw new CliError(
+      `Unknown framework ${opts.framework}`,
+      `Frameworks: ${Object.keys(FRAMEWORK_STARTERS).join(', ')}`,
+    );
   if (existsSync(path.join(pdir, 'config.json')) && !opts.force)
     throw new CliError(
       `${pdir} already exists.`,
@@ -68,8 +81,10 @@ export async function init(io: Io, opts: { dir: string; name?: string; force?: b
   };
   const files: [string, string, number?][] = [
     ['config.json', `${JSON.stringify(config, null, 2)}\n`],
-    ['migrations/0001_create_todos.sql', SAMPLE_MIGRATION],
-    ['seed.sql', SAMPLE_SEED],
+    template
+      ? [`migrations/${template.migration[0]}`, template.migration[1]]
+      : ['migrations/0001_create_todos.sql', SAMPLE_MIGRATION],
+    ['seed.sql', template ? template.seed : SAMPLE_SEED],
     ['functions/hello/index.ts', SAMPLE_FUNCTION],
     ['functions/hello/function.json', `${JSON.stringify({ verify_jwt: true }, null, 2)}\n`],
     [
@@ -95,10 +110,31 @@ export async function init(io: Io, opts: { dir: string; name?: string; force?: b
     await writeFile(f, content, mode ? { mode } : undefined);
     created.push(`${DIR}/${rel}`);
   }
-  io.out(green(`Created a Stopalava project "${name}" in ${pdir}`));
+  // The app's own client file and environment example, in its framework's conventions.
+  for (const [rel, content] of framework?.files ?? []) {
+    const f = path.join(root, rel);
+    if (existsSync(f)) continue;
+    await mkdir(path.dirname(f), { recursive: true });
+    await writeFile(f, content(`http://localhost:${config.api.port}`));
+    created.push(rel);
+  }
+  io.out(
+    green(`Created a Stopalava project "${name}" in ${pdir}${template ? ` from the ${opts.template} template` : ''}`),
+  );
   for (const c of created) io.out(dim(`  + ${c}`));
   io.out('');
-  io.out(`Next: ${bold('stopalava start')} (needs Docker, or DATABASE_URL in ${DIR}/.env)`);
+  io.out(bold('Next steps'));
+  io.out(
+    `  1. ${bold('stopalava start')}  ${dim(`(needs Docker, or DATABASE_URL in ${DIR}/.env)`)}: the API, Studio and your migrations`,
+  );
+  if (framework) io.out(`  2. ${framework.next}`);
+  else io.out(`  2. Connect your app: Studio → Connect shows the code for your framework`);
+  io.out(
+    `  3. Change the schema with ${bold('stopalava migration new <description>')}, or in Studio then ${bold('stopalava migration pull')}`,
+  );
+  io.out(
+    `  4. Deploy: ${bold('stopalava link --url <server>')}, then ${bold('stopalava migration up --remote')} (or ${bold('stopalava ci github')})`,
+  );
 }
 
 // ---------------------------------------------------------------------------- docker

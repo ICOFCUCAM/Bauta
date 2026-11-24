@@ -4,10 +4,18 @@ import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import type { Ctx } from '../context.js';
 import type { Claims } from '../db/index.js';
-import { ApiError, Params, qualified, whereClause } from '../rest/query.js';
+import { API_TYPES, ApiError, Params, qualified, whereClause } from '../rest/query.js';
 import { ident } from '../db/index.js';
 import { randomUUID } from 'node:crypto';
 import { requireService, claimsFor } from '../context.js';
+import {
+  channelName,
+  PhoenixCodec,
+  phoenixFacade,
+  parseChangeFilter,
+  type PhoenixFrame,
+  type PhoenixSession,
+} from './phoenix.js';
 import { Channels, type ChannelConn } from './channels.js';
 
 interface Subscription {
@@ -125,7 +133,8 @@ export class Realtime {
         continue;
       }
       for (const sub of conn.subs.values()) {
-        if (sub.table !== change.table || !(sub.events.has('*') || sub.events.has(change.type))) continue;
+        if ((sub.table !== '*' && sub.table !== change.table) || !(sub.events.has('*') || sub.events.has(change.type)))
+          continue;
         if (change.type === 'DELETE') {
           send(conn.ws, { type: 'change', id: sub.id, table: change.table, event: 'DELETE', old: change.pk });
           continue;
@@ -136,7 +145,10 @@ export class Realtime {
           if (pkConds.length === 0) continue; // tables need a primary key for realtime
           const filter = whereClause(t, sub.filter, p);
           const sql = `SELECT * FROM ${qualified(t)} WHERE ${pkConds.join(' AND ')}${filter ? ' AND ' + filter.replace(/^ WHERE /, '') : ''}`;
-          const rows = await this.ctx.db.asUser(conn.claims, async (c) => (await c.query(sql, p.values)).rows);
+          const rows = await this.ctx.db.asUser(
+            conn.claims,
+            async (c) => (await c.query({ text: sql, values: p.values, types: API_TYPES })).rows,
+          );
           if (rows.length)
             send(conn.ws, { type: 'change', id: sub.id, table: change.table, event: change.type, record: rows[0] });
         } catch {
@@ -188,9 +200,14 @@ export class Realtime {
         return;
       }
       this.perIp.set(req.ip, n);
+      // Supabase's client (realtime-js) speaks Phoenix channels and says so with vsn (design 10).
+      const vsn = q.vsn === '2.0.0' ? '2.0.0' : q.vsn ? '1.0.0' : undefined;
+      const session: PhoenixSession | undefined = vsn
+        ? { codec: new PhoenixCodec(vsn), topics: new Map(), subTopic: new Map(), nextSubId: 0 }
+        : undefined;
       const conn: Conn = {
         id: randomUUID(),
-        ws: socket,
+        ws: session ? phoenixFacade(socket, session, this.ctx.schema) : socket,
         claims,
         ip: req.ip,
         subs: new Map(),
@@ -207,9 +224,143 @@ export class Realtime {
         if (left <= 0) this.perIp.delete(req.ip);
         else this.perIp.set(req.ip, left);
       });
+      if (session) {
+        socket.on('message', (raw, isBinary) => void this.onPhoenix(conn, socket, session, raw as Buffer, isBinary));
+        return;
+      }
       socket.on('message', (raw) => void this.onMessage(conn, raw.toString()));
       send(socket, { type: 'connected', role: claims.role });
     });
+  }
+
+  /** One Phoenix frame from a Supabase client (design 10). */
+  private async onPhoenix(conn: Conn, socket: WebSocket, session: PhoenixSession, raw: Buffer, isBinary: boolean) {
+    realtimeStats.messagesIn++;
+    if (raw.length > 64_000) return;
+    let f: PhoenixFrame | undefined;
+    try {
+      f = session.codec.decode(raw, isBinary);
+    } catch {
+      return;
+    }
+    if (!f) return;
+    const frame = f;
+    const write = (x: PhoenixFrame) => {
+      realtimeStats.messagesOut++;
+      if (socket.readyState === 1) socket.send(session.codec.encode(x));
+    };
+    const reply = (status: 'ok' | 'error', response: Record<string, unknown>) => {
+      if (status === 'error') realtimeStats.errors++;
+      write({
+        join_ref: frame.join_ref,
+        ref: frame.ref,
+        topic: frame.topic,
+        event: 'phx_reply',
+        payload: { status, response },
+      });
+    };
+    const name = channelName(frame.topic);
+    const p = frame.payload as Record<string, any>;
+    const dropTopic = (topic: string) => {
+      const t = session.topics.get(topic);
+      if (!t) return;
+      for (const id of t.subIds) {
+        conn.subs.delete(id);
+        session.subTopic.delete(id);
+      }
+      session.topics.delete(topic);
+      this.channels.leave(conn, channelName(topic));
+    };
+    try {
+      if (frame.topic === 'phoenix') {
+        if (frame.event === 'heartbeat') reply('ok', {});
+        return;
+      }
+      switch (frame.event) {
+        case 'phx_join': {
+          if (typeof p.access_token === 'string' && p.access_token)
+            conn.claims = await this.ctx.jwt.verify(p.access_token);
+          const config = (p.config ?? {}) as Record<string, any>;
+          dropTopic(frame.topic);
+          session.topics.set(frame.topic, { joinRef: frame.join_ref, subIds: [] });
+          try {
+            await this.channels.join(conn, {
+              topic: name,
+              config: { private: config.private === true, broadcast: config.broadcast, presence: config.presence },
+            });
+            realtimeStats.joins++;
+            const wanted = Array.isArray(config.postgres_changes)
+              ? (config.postgres_changes as Record<string, unknown>[])
+              : [];
+            const response = [];
+            for (const pc of wanted) {
+              if (conn.subs.size >= MAX_SUBS_PER_CONN) throw new ApiError(400, 'too many subscriptions');
+              const schemaName = typeof pc.schema === 'string' && pc.schema !== '*' ? pc.schema : 'public';
+              if (schemaName !== 'public') throw new ApiError(400, 'Changes are available for the public schema');
+              const table = typeof pc.table === 'string' && pc.table && pc.table !== '*' ? pc.table : '*';
+              const filter = parseChangeFilter(pc.filter);
+              if (table !== '*') {
+                const t = await this.ctx.schema.table(table);
+                if (!t) throw new ApiError(404, `unknown table ${table}`);
+                whereClause(t, filter, new Params());
+              }
+              const id = String(++session.nextSubId);
+              conn.subs.set(id, { id, table, events: new Set([String(pc.event ?? '*').toUpperCase()]), filter });
+              session.subTopic.set(id, frame.topic);
+              session.topics.get(frame.topic)!.subIds.push(id);
+              response.push({ id: Number(id), event: pc.event, schema: pc.schema, table: pc.table, filter: pc.filter });
+            }
+            reply('ok', { postgres_changes: response });
+            if (wanted.length)
+              write({
+                join_ref: frame.join_ref,
+                ref: null,
+                topic: frame.topic,
+                event: 'system',
+                payload: {
+                  status: 'ok',
+                  message: 'Subscribed to PostgreSQL',
+                  extension: 'postgres_changes',
+                  channel: name,
+                },
+              });
+          } catch (e) {
+            dropTopic(frame.topic);
+            reply('error', { reason: (e as Error).message });
+          }
+          return;
+        }
+        case 'broadcast': {
+          await this.channels.broadcast(conn, { topic: name, event: p.event, payload: p.payload });
+          if (frame.ref) reply('ok', {});
+          return;
+        }
+        case 'presence': {
+          const join = conn.joins.get(name);
+          if (p.event === 'untrack') {
+            if (join) await this.channels.untrack(conn, join);
+          } else await this.channels.track(conn, { topic: name, payload: p.payload });
+          reply('ok', {});
+          return;
+        }
+        case 'access_token': {
+          if (typeof p.access_token === 'string' && p.access_token)
+            conn.claims = await this.ctx.jwt.verify(p.access_token);
+          if (frame.ref) reply('ok', {});
+          return;
+        }
+        case 'phx_leave': {
+          dropTopic(frame.topic);
+          reply('ok', {});
+          write({ join_ref: frame.join_ref, ref: null, topic: frame.topic, event: 'phx_close', payload: {} });
+          return;
+        }
+        default:
+          reply('error', { reason: `unknown event ${frame.event}` });
+      }
+    } catch (e) {
+      reply('error', { reason: (e as Error).message });
+    }
   }
 
   private async onMessage(conn: Conn, raw: string) {

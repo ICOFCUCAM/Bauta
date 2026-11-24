@@ -135,6 +135,28 @@ const unsubscribe = stopalava.realtime.subscribe<Todo>(
 
 The client connects on the first subscription, reconnects with backoff, re-subscribes, and uses a fresh token on each reconnect. Row-level security applies to every event.
 
+## Server-side rendering
+
+Keep the session in cookies, so the server (Next.js, SvelteKit, Remix, Astro, Express…) and the browser share one signed-in user:
+
+```ts
+import { createServerClient, createBrowserClient } from '@stopalava/client';
+
+// Server: a route handler, server component or action (Next.js shown).
+const cookieStore = await cookies();
+const stopalava = createServerClient(URL, PUBLIC_KEY, {
+  cookies: {
+    getAll: () => cookieStore.getAll(),
+    setAll: (list) => list.forEach(({ name, value, options }) => cookieStore.set(name, value, options)),
+  },
+});
+
+// Browser: the session lives in document.cookie, so the server sees it too.
+const browser = createBrowserClient(URL, PUBLIC_KEY);
+```
+
+Large sessions are split across several cookies (`name.0`, `name.1`, …). `serializeCookie(name, value, options)` builds a `Set-Cookie` header for frameworks without a cookie API.
+
 ## Errors
 
 ```ts

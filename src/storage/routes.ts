@@ -1,3 +1,11 @@
+import { parseFormUpload } from './multipart.js';
+
+/**
+ * Supabase's storage client builds full URLs by prefixing /storage/v1 itself, so it gets paths
+ * relative to it (design 10); Stopalava's clients get the full path, as documented.
+ */
+const forClient = (req: { headers: Record<string, unknown> }, path: string) =>
+  /^supabase-/.test(String(req.headers['x-client-info'] ?? '')) ? path.replace(/^\/storage\/v1/, '') : path;
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { audit, claimsFor, requireService, type Ctx } from '../context.js';
@@ -138,7 +146,10 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
 
   app.get('/storage/v1/bucket', async (req) => {
     const claims = await claimsFor(ctx, req);
-    return db.asUser(claims, async (c) => (await c.query(`SELECT * FROM storage.buckets ORDER BY id`)).rows);
+    return db.asUser(
+      claims,
+      async (c) => (await c.query(`SELECT *, id AS name FROM storage.buckets ORDER BY id`)).rows,
+    );
   });
 
   app.get('/storage/v1/bucket/:id', async (req) => {
@@ -146,7 +157,7 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
     const id = bucketId((req.params as { id: string }).id);
     const row = await db.asUser(
       claims,
-      async (c) => (await c.query(`SELECT * FROM storage.buckets WHERE id = $1`, [id])).rows[0],
+      async (c) => (await c.query(`SELECT *, id AS name FROM storage.buckets WHERE id = $1`, [id])).rows[0],
     );
     if (!row) throw new ApiError(404, 'Bucket not found', 'not_found');
     return row;
@@ -227,16 +238,37 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
       return data;
     };
 
+    /** The upload: the raw body, or the file of a multipart form (Supabase's client sends one). */
+    const content = (req: FastifyRequest) => {
+      const type = String(req.headers['content-type'] ?? '');
+      if (/^multipart\/form-data/i.test(type)) {
+        const form = parseFormUpload(body(req), type);
+        if (!form) throw new ApiError(400, 'The form has no file', 'empty');
+        if (!form.data.length) throw new ApiError(400, 'Empty upload', 'empty');
+        return {
+          data: form.data,
+          mime: normalizeMime(form.mime),
+          cacheControl: validateCacheControl(form.cacheControl ?? req.headers['cache-control']),
+        };
+      }
+      return {
+        data: body(req),
+        mime: normalizeMime(req.headers['content-type']),
+        cacheControl: validateCacheControl(req.headers['cache-control']),
+      };
+    };
+
     const upload = async (req: FastifyRequest, reply: FastifyReply, mode: 'create' | 'update') => {
       const claims = await claimsFor(ctx, req);
       const params = req.params as { bucket: string; '*': string };
+      const c = content(req);
       const row = await engine.write({
         claims,
         bucket: bucketId(params.bucket),
         name: objectName(params['*']),
-        body: body(req),
-        mime: normalizeMime(req.headers['content-type']),
-        cacheControl: validateCacheControl(req.headers['cache-control']),
+        body: c.data,
+        mime: c.mime,
+        cacheControl: c.cacheControl,
         upsert: mode === 'update' || req.headers['x-upsert'] === 'true',
       });
       return send(reply, row);
@@ -252,13 +284,14 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
         bucket,
         name,
       );
+      const c = content(req);
       const row = await engine.write({
         claims: { role: 'service_role' },
         bucket,
         name,
-        body: body(req),
-        mime: normalizeMime(req.headers['content-type']),
-        cacheControl: validateCacheControl(req.headers['cache-control']),
+        body: c.data,
+        mime: c.mime,
+        cacheControl: c.cacheControl,
         upsert: grant.upsert,
         owner: grant.owner,
       });
@@ -366,7 +399,10 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
     const token = await jwt.signStorageUrl(bucket, name, expiresIn, transform as Record<string, unknown> | undefined);
     const kind = transform ? 'render/image/sign' : 'object/sign';
     return {
-      signedURL: `/storage/v1/${kind}/${bucket}/${name.split('/').map(encodeURIComponent).join('/')}?token=${token}`,
+      signedURL: forClient(
+        req,
+        `/storage/v1/${kind}/${bucket}/${name.split('/').map(encodeURIComponent).join('/')}?token=${token}`,
+      ),
       expiresAt: new Date(Date.now() + expiresIn * 1000).toISOString(),
     };
   });
@@ -398,7 +434,10 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
           ? {
               path: name,
               error: null,
-              signedURL: `/storage/v1/object/sign/${bucket}/${name.split('/').map(encodeURIComponent).join('/')}?token=${await jwt.signStorageUrl(bucket, name, expiresIn)}`,
+              signedURL: forClient(
+                req,
+                `/storage/v1/object/sign/${bucket}/${name.split('/').map(encodeURIComponent).join('/')}?token=${await jwt.signStorageUrl(bucket, name, expiresIn)}`,
+              ),
             }
           : { path: name, error: 'Object not found', signedURL: null },
       ),
@@ -518,7 +557,10 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
     const upsert = req.headers['x-upsert'] === 'true';
     await probeInsert(db, claims, bucket, name, upsert);
     const token = await jwt.signUploadToken(bucket, name, claims.sub ?? null, upsert);
-    const url = `/storage/v1/object/upload/sign/${bucket}/${name.split('/').map(encodeURIComponent).join('/')}?token=${token}`;
+    const url = forClient(
+      req,
+      `/storage/v1/object/upload/sign/${bucket}/${name.split('/').map(encodeURIComponent).join('/')}?token=${token}`,
+    );
     return { url, signedUrl: url, token, path: name };
   });
 
@@ -533,7 +575,15 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
     const claims = await claimsFor(ctx, req);
     const bucket = bucketId((req.params as { bucket: string }).bucket);
     const b = (req.body ?? {}) as Record<string, unknown>;
-    const prefix = typeof b.prefix === 'string' ? b.prefix : '';
+    // Supabase's client expects one folder level, names relative to the folder, and a metadata
+    // object per file (design 10); it says who it is in X-Client-Info.
+    const supabase = /^supabase-/.test(String(req.headers['x-client-info'] ?? '')) && b.delimiter === undefined;
+    let prefix = typeof b.prefix === 'string' ? b.prefix : '';
+    if (supabase) {
+      prefix = prefix.replace(/^\/+/, '');
+      if (prefix && !prefix.endsWith('/')) prefix += '/';
+      b.delimiter = '/';
+    }
     const limit = Math.min(Math.max(Number(b.limit) || 100, 1), 1000);
     const offset = Math.max(Number(b.offset) || 0, 0);
     const sort = (b.sortBy ?? {}) as { column?: unknown; order?: unknown };
@@ -578,6 +628,24 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
         SELECT * FROM entries ORDER BY folder DESC, ${column === 'name' ? 'name' : `${column} ${order} NULLS LAST, name`} ${column === 'name' ? order : ''}
         LIMIT ${limit} OFFSET ${offset}`;
       const rows = await db.asUser(claims, async (c) => (await c.query(sql, vals)).rows);
+      if (supabase)
+        return rows.map((r) => ({
+          name: r.name,
+          id: r.id,
+          created_at: r.created_at,
+          updated_at: r.updated_at,
+          last_accessed_at: r.updated_at,
+          metadata: r.folder
+            ? null
+            : {
+                size: Number(r.size),
+                mimetype: r.mime_type,
+                eTag: `"${r.sha256}"`,
+                lastModified: r.updated_at,
+                contentLength: Number(r.size),
+                httpStatusCode: 200,
+              },
+        }));
       return rows.map((r) => ({ ...r, size: r.size === null ? null : Number(r.size) }));
     }
     return db.asUser(claims, async (c) =>

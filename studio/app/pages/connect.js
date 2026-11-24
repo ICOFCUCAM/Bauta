@@ -1,6 +1,6 @@
 // @ts-check
 import { api } from '../api.js';
-import { h, icon, pageHeader, toast } from '../dom.js';
+import { h, icon, pageHeader, replace, toast } from '../dom.js';
 
 /**
  * Connect (design 09): from "I have a project" to a running app. Pick a framework or language;
@@ -319,6 +319,56 @@ auth, storage, realtime and Edge Functions.
 `;
 }
 
+/**
+ * MCP client configurations for the Stopalava MCP server (design 10). The token goes in an
+ * environment variable, so configuration files can be committed without it.
+ * @param {string} url the API URL
+ */
+export function mcpConfigs(url) {
+  const endpoint = `${url}/mcp`;
+  return {
+    'Claude Code': {
+      note: 'Run in your project; Claude Code reads STOPALAVA_MCP_TOKEN from your environment.',
+      file: 'terminal',
+      text: `claude mcp add --transport http --scope project stopalava ${endpoint} --header "Authorization: Bearer \${STOPALAVA_MCP_TOKEN}"`,
+    },
+    Cursor: {
+      note: 'Cursor expands ${env:...} from your environment.',
+      file: '.cursor/mcp.json',
+      text: JSON.stringify(
+        {
+          mcpServers: { stopalava: { url: endpoint, headers: { Authorization: 'Bearer ${env:STOPALAVA_MCP_TOKEN}' } } },
+        },
+        null,
+        2,
+      ),
+    },
+    'VS Code': {
+      note: 'VS Code asks for the token once and stores it securely.',
+      file: '.vscode/mcp.json',
+      text: JSON.stringify(
+        {
+          inputs: [{ type: 'promptString', id: 'stopalava-token', description: 'Stopalava MCP token', password: true }],
+          servers: {
+            stopalava: { type: 'http', url: endpoint, headers: { Authorization: 'Bearer ${input:stopalava-token}' } },
+          },
+        },
+        null,
+        2,
+      ),
+    },
+    'Other clients': {
+      note: 'Any client that speaks MCP over Streamable HTTP; for stdio-only clients, bridge with mcp-remote.',
+      file: 'settings',
+      text: `URL:     ${endpoint}
+Header:  Authorization: Bearer <token>
+
+# stdio bridge:
+npx mcp-remote ${endpoint} --header "Authorization: Bearer \${STOPALAVA_MCP_TOKEN}"`,
+    },
+  };
+}
+
 export async function connectPage() {
   const c = await api.get('/admin/v1/connect');
   const q = new URLSearchParams(location.hash.split('?')[1] ?? '');
@@ -370,6 +420,37 @@ export async function connectPage() {
     ),
   );
 
+  const mcpTokenOut = h('div', { 'aria-live': 'polite' });
+  const mcpTokenButton = h(
+    'button',
+    {
+      class: 'secondary small',
+      onclick: async () => {
+        try {
+          const t = await api.post('/admin/v1/tokens', {
+            name: `mcp-agent-${new Date().toISOString().slice(0, 10)}`,
+            scopes: ['project:read', 'sql:read', 'metrics:read', 'logs:read'],
+            expires_in_days: 90,
+          });
+          replace(
+            mcpTokenOut,
+            block('Read-only MCP token (shown once; expires in 90 days)', `export STOPALAVA_MCP_TOKEN=${t.token}`),
+          );
+        } catch (e) {
+          replace(
+            mcpTokenOut,
+            h(
+              'p',
+              { class: 'error-text' },
+              /** @type {Error} */ (e).message,
+              '. Ask an administrator, or create a token in Access.',
+            ),
+          );
+        }
+      },
+    },
+    'Create a read-only token',
+  );
   const envTabs = ['Local', 'Staging', 'Production'];
   return h(
     'div',
@@ -466,6 +547,42 @@ export async function connectPage() {
               ? `# stopalava start prints these\nSTOPALAVA_URL=http://localhost:54321\nSTOPALAVA_ANON_KEY=<from stopalava status>`
               : `STOPALAVA_URL=${name === 'Production' ? c.api_url : '<your staging server URL>'}\nSTOPALAVA_ANON_KEY=${name === 'Production' ? c.anon_key : '<staging anon key>'}`,
           ),
+        ),
+      ),
+    ),
+    h(
+      'section',
+      { class: 'card mcp-setup' },
+      h('h2', null, 'AI agents (MCP)'),
+      h(
+        'p',
+        { class: 'muted' },
+        'Let coding agents (Claude Code, Cursor, VS Code...) read your schema, run read-only SQL, explain queries, read the advisor and logs, and generate types, through Stopalava’s MCP server. Each agent uses its own access token, so it can do only what the token allows, and everything it does is in the audit log.',
+      ),
+      h(
+        'ol',
+        null,
+        h(
+          'li',
+          null,
+          'Create a token for the agent. Read-only is recommended; database changes over MCP also need MCP_ALLOW_WRITES=true on the server and a token with sql:write. ',
+          mcpTokenButton,
+          mcpTokenOut,
+        ),
+        h(
+          'li',
+          null,
+          'Put it in your environment: ',
+          h('code', null, 'export STOPALAVA_MCP_TOKEN=stp_pat_…'),
+          ' (never commit it).',
+        ),
+        h('li', null, 'Add the server to your agent:'),
+      ),
+      h(
+        'div',
+        { class: 'grid compact' },
+        Object.entries(mcpConfigs(c.api_url)).map(([name, x]) =>
+          h('div', null, h('strong', null, name), h('p', { class: 'fine muted' }, x.note), block(x.file, x.text)),
         ),
       ),
     ),

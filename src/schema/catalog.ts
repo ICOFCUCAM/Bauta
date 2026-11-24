@@ -17,6 +17,9 @@ export const PLATFORM_SCHEMAS = [
   'realtime',
   'stopalava',
   'sentinel',
+  'vault',
+  'pgmq',
+  'pgmq_public',
   'pg_toast',
 ];
 

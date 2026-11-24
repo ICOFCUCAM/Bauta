@@ -946,6 +946,173 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(403, 404) },
         }),
       },
+      '/admin/v1/ai': {
+        get: op('AI', 'Whether AI assistants are configured, the model and the data policy', SERVICE, {
+          responses: { 200: ok('Result'), ...errors(403) },
+        }),
+      },
+      '/admin/v1/ai/chat': {
+        post: op(
+          'AI',
+          'Ask the database assistant (modes: assistant, sql, security, policies, schema, docs, optimize)',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              properties: {
+                messages: {
+                  type: 'array',
+                  items: { type: 'object', properties: { role: { type: 'string' }, content: { type: 'string' } } },
+                },
+                mode: { type: 'string' },
+                context: { type: 'object', properties: { sql: { type: 'string' }, table: { type: 'string' } } },
+              },
+            }),
+            responses: { 200: ok('Reply, proposals, tools used'), ...errors(400, 403, 413, 429, 501, 502) },
+          },
+        ),
+      },
+      '/admin/v1/database/policies/test': {
+        post: op('Database', 'Test row level security policies in a rolled-back transaction', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            properties: { setup: { type: 'string' }, cases: { type: 'array', items: { type: 'object' } } },
+          }),
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/mcp': {
+        post: op('AI', 'The MCP server (Streamable HTTP, JSON-RPC): tools and prompts for AI coding agents', SERVICE, {
+          requestBody: body({ type: 'object' }),
+          responses: { 200: ok('JSON-RPC response'), 202: ok('Notification accepted'), ...errors(401, 403, 404) },
+        }),
+        get: op('AI', 'Not used: answers 405 (no server-to-client stream)', SERVICE, {
+          responses: { 405: ok('Not allowed') },
+        }),
+        delete: op('AI', 'Not used: answers 405 (no sessions)', SERVICE, { responses: { 405: ok('Not allowed') } }),
+      },
+      '/graphql/v1': {
+        post: op(
+          'GraphQL',
+          'GraphQL queries and mutations over the exposed schema (pg_graphql-shaped; RLS applies)',
+          KEY,
+          {
+            requestBody: body({
+              type: 'object',
+              properties: {
+                query: { type: 'string' },
+                variables: { type: 'object' },
+                operationName: { type: 'string' },
+              },
+            }),
+            responses: { 200: ok('GraphQL result (data and/or errors)'), ...errors(400, 401, 404, 413) },
+          },
+        ),
+      },
+      '/admin/v1/branches': {
+        get: op('Branches', 'Database branches with size, expiry and connection string (no password)', SERVICE, {
+          responses: { 200: ok('Result'), ...errors(403) },
+        }),
+        post: op(
+          'Branches',
+          'Create a branch: a copy of the schema (and optionally app data) in a new database',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              properties: { name: { type: 'string' }, with_data: { type: 'boolean' }, hours: { type: 'integer' } },
+            }),
+            responses: { 201: ok('Created'), ...errors(400, 403, 409) },
+          },
+        ),
+      },
+      '/admin/v1/branches/{name}/diff': {
+        get: op(
+          'Branches',
+          'Changes on the branch and on main since branching, conflicts, and the merge migration',
+          SERVICE,
+          {
+            parameters: [path('name', 'Branch name')],
+            responses: { 200: ok('Result'), ...errors(403, 404) },
+          },
+        ),
+      },
+      '/admin/v1/branches/{name}/merge': {
+        post: op('Branches', 'Apply the branch’s changes to main as a recorded migration', SERVICE, {
+          parameters: [path('name', 'Branch name')],
+          requestBody: body({
+            type: 'object',
+            properties: { migration_name: { type: 'string' }, allow_danger: { type: 'boolean' } },
+          }),
+          responses: { 200: ok('Result'), ...errors(400, 403, 404, 409) },
+        }),
+      },
+      '/admin/v1/branches/{name}': {
+        delete: op('Branches', 'Delete a branch and its database', SERVICE, {
+          parameters: [path('name', 'Branch name')],
+          responses: { 204: ok('Deleted'), ...errors(403, 404) },
+        }),
+      },
+      '/admin/v1/vault': {
+        get: op('Vault', 'Vault secrets: names and descriptions (values are never returned)', SERVICE, {
+          responses: { 200: ok('Result'), ...errors(403, 501) },
+        }),
+        post: op('Vault', 'Store a secret, encrypted', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            properties: { name: { type: 'string' }, secret: { type: 'string' }, description: { type: 'string' } },
+          }),
+          responses: { 201: ok('Created'), ...errors(400, 403, 409, 413, 501) },
+        }),
+      },
+      '/admin/v1/vault/{id}': {
+        patch: op('Vault', 'Change a secret or its description', SERVICE, {
+          parameters: [path('id', 'Secret id')],
+          requestBody: body({
+            type: 'object',
+            properties: { secret: { type: 'string' }, description: { type: 'string' } },
+          }),
+          responses: { 200: ok('Result'), ...errors(400, 403, 404, 501) },
+        }),
+        delete: op('Vault', 'Delete a secret', SERVICE, {
+          parameters: [path('id', 'Secret id')],
+          responses: { 204: ok('Deleted'), ...errors(403, 404, 501) },
+        }),
+      },
+      '/admin/v1/queues': {
+        get: op('Queues', 'Queues with their metrics', SERVICE, {
+          responses: { 200: ok('Result'), ...errors(403, 501) },
+        }),
+        post: op('Queues', 'Create a queue', SERVICE, {
+          requestBody: body({ type: 'object', properties: { name: { type: 'string' } } }),
+          responses: { 201: ok('Created'), ...errors(400, 403, 501) },
+        }),
+      },
+      '/admin/v1/queues/{name}/messages': {
+        get: op('Queues', 'Peek at waiting messages (does not change them)', SERVICE, {
+          parameters: [path('name', 'Queue'), query('limit', 'At most 200')],
+          responses: { 200: ok('Result'), ...errors(403, 404, 501) },
+        }),
+      },
+      '/admin/v1/queues/{name}/send': {
+        post: op('Queues', 'Send a message', SERVICE, {
+          parameters: [path('name', 'Queue')],
+          requestBody: body({ type: 'object', properties: { message: {}, delay: { type: 'integer' } } }),
+          responses: { 200: ok('Result'), ...errors(403, 404, 501) },
+        }),
+      },
+      '/admin/v1/queues/{name}/purge': {
+        post: op('Queues', 'Delete every waiting message', SERVICE, {
+          parameters: [path('name', 'Queue')],
+          responses: { 200: ok('Result'), ...errors(403, 404, 501) },
+        }),
+      },
+      '/admin/v1/queues/{name}': {
+        delete: op('Queues', 'Drop a queue and its messages', SERVICE, {
+          parameters: [path('name', 'Queue')],
+          responses: { 204: ok('Deleted'), ...errors(403, 404, 501) },
+        }),
+      },
       // ------------------------------------------------------------------ observability (design 07)
       '/admin/v1/logs': {
         get: op('Observability', 'Search every service’s log (logs:read)', SERVICE, {

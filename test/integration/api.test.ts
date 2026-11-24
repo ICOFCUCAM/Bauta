@@ -258,7 +258,7 @@ test('rest: CRUD with filters, ordering and RLS isolation between users', async 
     headers: asCarol,
     payload: {},
   });
-  assert.equal(cnt.json(), '0');
+  assert.equal(cnt.json(), 0, 'bigint as a JSON number, as PostgREST');
 });
 
 test('rest: upsert on the primary key (regression: primary keys were loaded as a string)', async () => {

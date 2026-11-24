@@ -47,6 +47,8 @@ export class SchemaCache {
    * with Accept-Profile (reads) or Content-Profile (writes). Loaded together with this one.
    */
   profiles = new Map<string, SchemaCache>();
+  /** Increases each time the schema is (re)loaded: derived artefacts (GraphQL) rebuild on change. */
+  version = 0;
   private loadedAt = 0;
   private loading?: Promise<void>;
 
@@ -184,6 +186,7 @@ export class SchemaCache {
     this.enums = new Map(enums.rows.map((r) => [r.name, r.labels]));
     this.functions = functions;
     this.loadedAt = Date.now();
+    this.version++;
   }
 
   /** Look up a table, reloading once (at most every 2s) if it is unknown — e.g. created after boot. */

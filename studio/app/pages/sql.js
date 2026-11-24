@@ -772,6 +772,18 @@ export async function sqlPage() {
             ),
             templates,
             h('button', { class: 'ghost', onclick: historyDialog }, 'History'),
+            api.can('sql:read')
+              ? h(
+                  'a',
+                  {
+                    class: 'button ghost',
+                    href: '#/assistant?mode=sql',
+                    onclick: () => persist(),
+                    title: 'Ask the assistant about this query',
+                  },
+                  'Ask AI',
+                )
+              : null,
             h('span', { class: 'spacer' }),
             status,
           ),

@@ -6,6 +6,58 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-11-24
+
+AI assistants, MCP, GraphQL, branches, vault and queues, and Supabase compatibility: see [design 10](docs/roadmap/designs/10-ai-graphql-branches.md).
+
+### Added
+
+- **AI assistant (Studio → Assistant, `/admin/v1/ai/chat`):** Claude, grounded in the real schema, statistics and plans. See [ai.md](docs/ai.md).
+  - Modes: questions, SQL, security review, policy builder, schema design, documentation, performance.
+  - Read-only tools; changes come back as proposals that go through Studio's review dialog.
+  - Row values are never sent unless `AI_ALLOW_DATA=true`.
+  - At most 60 requests an hour per person; each one is audited.
+  - "Ask AI" from the SQL editor.
+- **Policy tester (`POST /admin/v1/database/policies/test`):** runs setup SQL and test cases as `anon`, `authenticated` or `service_role` in a transaction that is always rolled back, and checks expectations. The policy builder uses it to prove its policies.
+- **MCP server (`/mcp`)** for AI coding agents (Claude Code, Cursor, VS Code):
+  - tools for schema, SQL, plans, migrations, advisors, logs, types and config, plus four recipe prompts;
+  - every call goes through the caller's token, scopes and audit;
+  - writes are off unless `MCP_ALLOW_WRITES`;
+  - setup with a read-only token from Studio → Connect.
+- **GraphQL API (`/graphql/v1`)**, shaped like pg_graphql:
+  - collections with filters, ordering and cursors, relationships, `node(nodeId)`;
+  - mutations with `atMost`, all or nothing per request;
+  - runs under RLS.
+- **Database branches** (`stopalava branch`, Studio → Database → Branches, `/admin/v1/branches`):
+  - copies of the schema, optionally with app data;
+  - three-way diff with conflict detection;
+  - merge as a recorded migration written to the repository;
+  - expiry and limits (`BRANCH_MAX`, `BRANCH_DEFAULT_HOURS`).
+- **Vault:** encrypted secrets readable from SQL on Stopalava's connections only (`vault.create_secret`, `vault.decrypted_secrets`; `VAULT_KEY`). Managed in Studio → Database → Vault.
+- **Queues:** pgmq's SQL API (`pgmq.create`, `send`, `read`, `pop`, `archive`, `delete`, `metrics`) and `pgmq_public` for clients. Managed in Studio → Database → Queues.
+- **Supabase compatibility:**
+  - CI runs `@supabase/supabase-js` against Stopalava: auth, queries, RPC, storage, auth admin, broadcast, database changes;
+  - realtime speaks Supabase's Phoenix protocol;
+  - the `supabase_realtime` publication enables the change feed;
+  - `storage.foldername()`, `filename()` and `extension()` work in policies;
+  - multipart form uploads.
+- **`stopalava compat`:** scans a Supabase project and reports how each feature it uses works on Stopalava.
+- **Templates and starters:**
+  - `stopalava init --template todo|blog|team|chat` creates projects with RLS and seed data;
+  - `--framework nextjs|react|vue|sveltekit|node|flutter|python` writes the client file and example env;
+  - `stopalava templates` lists both.
+- **CI pipelines:** `stopalava ci github|gitlab [--preview-branches]`.
+- **Client:** server-side rendering helpers `createServerClient`, `createBrowserClient`, `cookieStorage` and `serializeCookie`.
+
+### Changed
+
+- **Numbers:** REST and the realtime change feed return `bigint` and `numeric` values as JSON numbers, as PostgREST does. Integers beyond 2^53 stay strings. Code that compared these values as strings must compare numbers.
+- **Error bodies** also carry PostgREST's `code` (SQLSTATE or `PGRST…`), `details` and `hint`.
+- **Empty JSON bodies** are accepted.
+- **Requests from Supabase clients** (`X-Client-Info: supabase-…`) get Supabase's storage listing semantics (one level, relative names, `metadata`) and signed URLs relative to `/storage/v1`. Other clients are unchanged.
+- **Buckets** include a `name` field.
+- **Migrations:** `0020` to `0022` add branches, the vault, queues, the `supabase_realtime` publication and the storage helpers.
+
 ## [0.23.0] - 2026-11-24
 
 Database insight, connecting apps, and the SQL workspace: see [design 09](docs/roadmap/designs/09-insight-connect-workspace.md).

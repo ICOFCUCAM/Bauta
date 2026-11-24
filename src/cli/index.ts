@@ -25,6 +25,9 @@ import {
   schemaExport,
 } from './migrations.js';
 import { authStatus, usersCommand } from './users.js';
+import { branchCommand } from './branches.js';
+import { compatCommand } from './compat.js';
+import { ciInit, templatesList } from './ci.js';
 import { bold, CliError, consoleIo, dim, green, red, yellow, type Io } from './out.js';
 import { findProject, readLink, saveToken, writeLink } from './project.js';
 import { apiRequest, resolveTarget } from './target.js';
@@ -53,6 +56,21 @@ ${bold('Migrations')}  (local stack, or the linked project with --remote)
   migration drift                The same, as changes with their risk (what migration pull writes)
   migration pull <description>   Write changes made in Studio or SQL as a migration (+ down)
   migration generate <desc>      Write a migration from stopalava/schema/*.sql (declarative)
+
+${bold('Branches')}  (isolated copies of the database)
+  branch list                    Branches, their size and expiry
+  branch create <name> [--with-data] [--hours n]   Copy the schema (and app data) into a branch
+  branch diff <name>             What changed on the branch and on main, and conflicts
+  branch merge <name> <description> [--allow-danger]   Apply the branch's changes to main as a migration
+  branch delete <name> --yes
+
+${bold('Templates and CI')}
+  init --template <app> --framework <fw>   Start from a template (stopalava templates lists them)
+  templates                      Project templates and framework starters
+  ci github|gitlab [--preview-branches]   A pipeline: check migrations on PRs, deploy on merge
+
+${bold('Moving from Supabase')}
+  compat [dir] [--json]          Which Supabase features a project uses, and how each works here
 
 ${bold('Users and auth')}
   users list [search] [--json]   Users, with their status and last sign-in
@@ -118,6 +136,10 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         'delete-data': { type: 'boolean' },
         'dry-run': { type: 'boolean' },
         'allow-danger': { type: 'boolean' },
+        'with-data': { type: 'boolean' },
+        template: { type: 'string' },
+        framework: { type: 'string' },
+        'preview-branches': { type: 'boolean' },
         password: { type: 'string' },
         confirm: { type: 'boolean' },
         hours: { type: 'string' },
@@ -170,7 +192,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         io.out(VERSION);
         break;
       case 'init':
-        await init(io, { dir: sub ?? '.', name: o.name, force: o.force });
+        await init(io, { dir: sub ?? '.', name: o.name, force: o.force, template: o.template, framework: o.framework });
         break;
       case 'start':
         await start(io, { verbose: o.verbose, noWatch: o['no-watch'] });
@@ -230,6 +252,26 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
           type: o.type,
         });
         break;
+      case 'branch':
+      case 'branches':
+        await branchCommand(io, await target(), project, sub, rest, {
+          'with-data': o['with-data'],
+          hours: o.hours,
+          yes: o.yes,
+          'allow-danger': o['allow-danger'],
+        });
+        break;
+      case 'templates':
+        templatesList(io);
+        break;
+      case 'ci':
+        await ciInit(io, await project(), sub, { previewBranches: o['preview-branches'], force: o.force });
+        break;
+      case 'compat': {
+        const r = await compatCommand(io, sub ?? '.', { json: o.json });
+        if (r.findings.some((f) => f.rule.status === 'unsupported')) return 1;
+        break;
+      }
       case 'auth':
         if (sub === 'status' || sub === undefined) await authStatus(io, await target());
         else throw usage('auth status');

@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { claimsFor, requireService, type Ctx } from '../context.js';
 import { ident } from '../db/index.js';
 import type { Claims } from '../db/index.js';
-import { ApiError, Params, insertSql, qualified, updateSet, whereClause } from './query.js';
+import { API_TYPES, ApiError, Params, insertSql, qualified, updateSet, whereClause } from './query.js';
 import { planRead, topLevelQuery } from './embed.js';
 import { generateTypes } from './typegen.js';
 import type { SchemaCache, Table } from './schema.js';
@@ -142,7 +142,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     // The count reuses the same select (and therefore the same bind parameters), without paging.
     const countSql = `SELECT count(*) AS n FROM (SELECT ${plan.select} FROM ${from}${where}${plan.group}) AS counted`;
     return db.asUser(claims, async (c) => {
-      const r = await c.query(sql, p.values);
+      const r = await c.query({ text: sql, values: p.values, types: API_TYPES });
       const total = withCount ? Number((await c.query(countSql, p.values)).rows[0].n) : undefined;
       return { rows: r.rows, columns: r.fields.map((f) => f.name), total };
     });
@@ -208,7 +208,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     });
     const representation = pref.return === 'representation';
     const sql = representation ? returning(cache, t, q, p, insert) : insert;
-    const result = await db.asUser(claims, (c) => c.query(sql, p.values));
+    const result = await db.asUser(claims, (c) => c.query({ text: sql, values: p.values, types: API_TYPES }));
     if (representation)
       return respond(
         req,
@@ -234,7 +234,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     const update = `UPDATE ${qualified(t)} SET ${updateSet(t, body, p)}${whereClause(t, top, p)}`;
     const representation = prefer(req).return === 'representation';
     const sql = representation ? returning(cache, t, q, p, update) : update;
-    const result = await db.asUser(claims, (c) => c.query(sql, p.values));
+    const result = await db.asUser(claims, (c) => c.query({ text: sql, values: p.values, types: API_TYPES }));
     if (representation) return respond(req, reply, result.rows);
     return reply.code(204).send();
   });
@@ -251,7 +251,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     const del = `DELETE FROM ${qualified(t)}${whereClause(t, top, p)}`;
     const representation = prefer(req).return === 'representation';
     const sql = representation ? returning(cache, t, q, p, del) : del;
-    const result = await db.asUser(claims, (c) => c.query(sql, p.values));
+    const result = await db.asUser(claims, (c) => c.query({ text: sql, values: p.values, types: API_TYPES }));
     if (representation) return respond(req, reply, result.rows);
     return reply.code(204).send();
   });
@@ -275,7 +275,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     });
     // a.type comes from pg's format_type() for this function, not from the request.
     const sql = `SELECT * FROM ${ident(fn.schema)}.${ident(fn.name)}(${named.join(', ')})`;
-    const result = await db.asUser(claims, (c) => c.query(sql, p.values));
+    const result = await db.asUser(claims, (c) => c.query({ text: sql, values: p.values, types: API_TYPES }));
     // Scalar functions come back as a single column named after the function.
     if (!fn.returnsSet && result.rows.length === 1 && result.fields.length === 1 && result.fields[0].name === fn.name) {
       return reply.type('application/json').send(JSON.stringify(result.rows[0][fn.name]));

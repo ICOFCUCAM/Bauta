@@ -53,6 +53,13 @@ import { databaseRoutes } from './schema/routes.js';
 import { Advisor } from './schema/advisor.js';
 import { connectRoutes } from './admin/connect.js';
 import { snippetRoutes } from './admin/snippets.js';
+import { Assistant } from './ai/assistant.js';
+import { aiRoutes } from './ai/routes.js';
+import { mcpRoutes } from './mcp/server.js';
+import { graphqlRoutes } from './graphql/routes.js';
+import { Branches } from './branches/service.js';
+import { branchRoutes } from './branches/routes.js';
+import { vaultQueueRoutes } from './admin/vault-queues.js';
 import { diagnose } from './ops/diagnostics.js';
 import { storageAdminRoutes } from './storage/admin.js';
 import { BucketCors } from './storage/cors.js';
@@ -97,6 +104,7 @@ export interface Server {
   alerts: AlertEngine;
   drains: DrainShipper;
   advisor: Advisor;
+  branches: Branches;
   close(): Promise<void>;
 }
 
@@ -118,6 +126,20 @@ function pgStatus(code: string): [number, string] | undefined {
   if (code?.startsWith('P0')) return [400, 'Raised by database function'];
   return undefined;
 }
+
+/** PostgREST's error codes for the equivalent Stopalava errors, for Supabase clients (design 10). */
+const POSTGREST_CODES: Record<string, string> = {
+  not_single: 'PGRST116',
+  unknown_relation: 'PGRST205',
+  unknown_function: 'PGRST202',
+  unknown_relationship: 'PGRST200',
+  ambiguous_relationship: 'PGRST201',
+  unknown_column: '42703',
+  unknown_schema: 'PGRST106',
+  missing_filter: '21000',
+  invalid_range: 'PGRST103',
+  range_not_satisfiable: 'PGRST103',
+};
 
 /** Query parameters that carry credentials and must never reach the logs. */
 const SECRET_PARAMS = /([?&](?:apikey|access_token|token|refresh_token)=)[^&]*/gi;
@@ -158,7 +180,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     for (const m of [r.method].flat()) routes.push(`${m} ${r.url}`);
   });
 
-  const db = new Database(cfg.databaseUrl, cfg.dbPoolMax);
+  const db = new Database(cfg.databaseUrl, cfg.dbPoolMax, { 'stopalava.vault_key': cfg.vaultKey });
   const applied = await db.migrate(cfg.migrationsDir);
   for (const m of applied) app.log.info(`applied migration ${m.source}/${m.name}`);
 
@@ -405,20 +427,49 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
 
   sentinel.register(app);
 
-  app.setErrorHandler((err: Error & { code?: string; statusCode?: number }, req, reply) => {
-    const send = (status: number, error: string, message: string) =>
-      reply.code(status).send({ error, message, request_id: req.id });
-    if (err instanceof ApiError) return send(err.status, err.code, err.message);
-    const mapped = err.code ? pgStatus(err.code) : undefined;
-    if (mapped) {
-      // Repeated permission errors look like someone probing RLS boundaries.
-      if (mapped[0] === 403) sentinel.addReputation(req.ip, 1, 'permission denied');
-      return send(mapped[0], `pg_${err.code}`, mapped[1]);
-    }
-    if (err.statusCode && err.statusCode < 500) return send(err.statusCode, err.code ?? 'bad_request', err.message);
-    req.log.error({ err }, 'unhandled error');
-    return send(500, 'internal_error', 'Internal server error');
+  // An empty body with Content-Type: application/json is accepted as no body (Supabase's client
+  // sends that, e.g. on sign-out); anything else goes through Fastify's safe JSON parser.
+  const defaultJson = app.getDefaultJsonParser('error', 'error');
+  app.removeContentTypeParser('application/json');
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
+    if (body === '' || (typeof body === 'string' && !body.trim())) return done(null, undefined);
+    defaultJson(req, String(body), done);
   });
+
+  app.setErrorHandler(
+    (err: Error & { code?: string; statusCode?: number; detail?: string; hint?: string }, req, reply) => {
+      // Errors carry PostgREST's fields too (code, details, hint), so Supabase clients and apps that
+      // check error.code (23505, PGRST116, ...) behave the same (design 10).
+      const send = (
+        status: number,
+        error: string,
+        message: string,
+        extra: { code?: string; details?: string | null; hint?: string | null } = {},
+      ) =>
+        reply.code(status).send({
+          error,
+          message,
+          code: extra.code ?? POSTGREST_CODES[error] ?? error,
+          details: extra.details ?? null,
+          hint: extra.hint ?? null,
+          request_id: req.id,
+        });
+      if (err instanceof ApiError) return send(err.status, err.code, err.message);
+      const mapped = err.code ? pgStatus(err.code) : undefined;
+      if (mapped) {
+        // Repeated permission errors look like someone probing RLS boundaries.
+        if (mapped[0] === 403) sentinel.addReputation(req.ip, 1, 'permission denied');
+        return send(mapped[0], `pg_${err.code}`, mapped[1], {
+          code: err.code,
+          details: err.detail ?? err.message,
+          hint: err.hint ?? null,
+        });
+      }
+      if (err.statusCode && err.statusCode < 500) return send(err.statusCode, err.code ?? 'bad_request', err.message);
+      req.log.error({ err }, 'unhandled error');
+      return send(500, 'internal_error', 'Internal server error');
+    },
+  );
 
   app.setNotFoundHandler((req, reply) =>
     reply.code(404).send({ error: 'not_found', message: 'Not found', request_id: req.id }),
@@ -528,6 +579,18 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   databaseRoutes(app, ctx, advisor);
   connectRoutes(app, ctx);
   snippetRoutes(app, ctx);
+  aiRoutes(app, ctx, new Assistant(db, cfg.ai));
+  mcpRoutes(app, ctx);
+  graphqlRoutes(app, ctx);
+  const branches = new Branches(db, {
+    databaseUrl: cfg.databaseUrl,
+    pgBinDir: cfg.backups.pgBinDir,
+    max: cfg.branches.max,
+    defaultHours: cfg.branches.defaultHours,
+    log: warn,
+  });
+  branchRoutes(app, ctx, branches);
+  vaultQueueRoutes(app, ctx);
   await app.register(async (scope) => realtime.register(scope));
 
   // Metrics, alerts, drains, health.
@@ -600,6 +663,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   alerts.start();
   drains.start();
   advisor.start();
+  branches.start();
   telemetry.log({
     service: 'system',
     event: 'system.start',
@@ -638,11 +702,13 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     alerts,
     drains,
     advisor,
+    branches,
     async close() {
       clearInterval(housekeeping);
       sampler.stop();
       alerts.stop();
       advisor.stop();
+      branches.stop();
       drains.stop();
       await lifecycle.stop();
       replication?.stop();

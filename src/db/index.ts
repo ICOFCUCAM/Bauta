@@ -16,8 +16,15 @@ export class Database {
   /** Observability hook: called after every query with its duration (design 07). */
   onQuery?: (sql: string, ms: number, error?: unknown) => void;
 
-  constructor(connectionString: string, max = 20) {
-    this.pool = new pg.Pool({ connectionString, max, application_name: 'stopalava' });
+  /**
+   * `settings` are set on every connection at start-up (e.g. the vault key, design 10): they live
+   * only in Stopalava's sessions, never in the database or its backups.
+   */
+  constructor(connectionString: string, max = 20, settings: Record<string, string> = {}) {
+    const options = Object.entries(settings)
+      .map(([k, v]) => `-c ${k}=${v.replace(/[\\ ]/g, (m) => `\\${m}`)}`)
+      .join(' ');
+    this.pool = new pg.Pool({ connectionString, max, application_name: 'stopalava', ...(options ? { options } : {}) });
     // An idle client losing its connection must not crash the process.
     this.pool.on('error', () => {});
   }

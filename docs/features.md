@@ -278,6 +278,30 @@ The full guide is [database.md](database.md). Source: `src/schema/` (design 08).
 
 ---
 
+### AI, GraphQL, branches and Supabase compatibility
+
+Guides: [ai.md](ai.md), [api.md](api.md#graphql-graphqlv1), [database.md](database.md#branches), [supabase-comparison.md](supabase-comparison.md). Design 10.
+
+- **AI assistant** (Claude), grounded in the real database:
+  - modes: questions, SQL, security review, schema design, documentation and performance;
+  - a policy builder that proves its RLS policies with test cases;
+  - read-only tools; changes come back as proposals; row values stay private unless allowed.
+- **MCP server** for coding agents (Claude Code, Cursor, VS Code), with scoped tokens, audit, and writes off by default.
+- **GraphQL** at `/graphql/v1`, shaped like pg_graphql, under RLS.
+- **Database branches:** copies of the database, merged back as migrations with conflict detection, per-PR branches from CI.
+- **Vault and queues:** encrypted secrets readable from SQL on Stopalava's connections; pgmq-compatible queues.
+- **Supabase compatibility:**
+  - `@supabase/supabase-js` works unchanged: auth, queries, RPC, storage, realtime (Phoenix protocol, database changes through the `supabase_realtime` publication);
+  - PostgREST error codes;
+  - `stopalava compat` scans a Supabase project.
+- **Templates, starters, CI and SSR:**
+  - project templates (todo, blog, team, chat) with RLS;
+  - framework starters;
+  - GitHub and GitLab pipelines;
+  - server-side rendering helpers (`createServerClient`, cookies).
+
+---
+
 ### Observability
 
 The full guide is [observability.md](observability.md). Source: `src/observability/` (design 07).

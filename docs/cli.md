@@ -79,6 +79,46 @@ stopalava schema export --format mermaid --out schema.mmd   # markdown, mermaid,
 - **Dangerous migrations:** `migration up` refuses a pending migration that drops data, disables row level security or adds an unsafe `SECURITY DEFINER` function, and tells you why. Use `--allow-danger` once you have reviewed it.
 - **`-- stopalava:no-transaction`** as the first line runs a migration statement by statement, outside a transaction. Use it for `CREATE INDEX CONCURRENTLY`. See [database.md](database.md#statements-that-cant-run-in-a-transaction).
 
+## Branches
+
+```bash
+stopalava branch create feature-x [--with-data] [--hours 72]   # a copy of the database (schema; data optional)
+stopalava branch list
+stopalava branch diff feature-x            # changes on the branch, on main meanwhile, conflicts
+stopalava branch merge feature-x add_tags  # apply to main as a migration; writes stopalava/migrations/NNNN_add_tags.sql
+stopalava branch delete feature-x --yes
+```
+
+See [database.md](database.md#branches).
+
+## Templates, CI and moving from Supabase
+
+```bash
+stopalava templates                                   # project templates and framework starters
+stopalava init my-app --template team --framework nextjs
+stopalava ci github --preview-branches               # .github/workflows/stopalava.yml
+stopalava ci gitlab                                   # .gitlab-ci.yml
+stopalava compat ../my-supabase-app                   # which Supabase features it uses, and how each works here
+```
+
+- **Project templates** come with row level security, indexed foreign keys and seed data:
+  - `todo`: private lists;
+  - `blog`: public posts and comments;
+  - `team`: multi-tenant teams with roles;
+  - `chat`: rooms with live messages.
+
+  The advisor reports no security problem in any of them, which the test suite checks.
+
+- **Framework starters** write the client file and an example environment file, using the framework's public prefix: `nextjs`, `react`, `vue`, `sveltekit`, `node`, `flutter`, `python`.
+- **CI pipelines** run on every pull request and on merge to the main branch:
+  - **pull requests:** check migrations against the real database (dry run) and for drift;
+  - **merges:** apply migrations and deploy Edge Functions;
+  - **preview branches** (with `--preview-branches`): each pull request gets a database branch, deleted when it closes.
+
+  They read `STOPALAVA_URL` and `STOPALAVA_TOKEN` from CI secrets.
+
+- **`compat`** exits with 1 when the project uses something Stopalava doesn't support, so it can gate a migration plan.
+
 ## Users and auth
 
 ```bash

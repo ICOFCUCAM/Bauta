@@ -160,6 +160,19 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // connected and what they run, sql:read; anything that runs SQL or changes the database, sql:write.
   if (route === '/admin/v1/database/check' || route === '/admin/v1/database/diff') return 'project:read';
   if (route === '/admin/v1/database/connections') return 'sql:read';
+  // AI assistants (design 10): they read the schema and run read-only queries; the policies mode
+  // also runs setup SQL in a rolled-back transaction, and so does the policy tester.
+  if (route === '/admin/v1/ai') return read ? 'project:read' : undefined;
+  // MCP: each tool call is an internal request checked against the caller's own permissions.
+  if (route === '/mcp') return 'open';
+  if (route === '/admin/v1/ai/chat')
+    return (body as { mode?: unknown } | undefined)?.mode === 'policies' ? 'sql:write' : 'sql:read';
+  if (route === '/admin/v1/database/policies/test') return 'sql:write';
+  // Branches: reading them is project:read; creating, merging and deleting change databases.
+  if (route.startsWith('/admin/v1/branches')) return read ? 'project:read' : 'sql:write';
+  // The vault holds secrets (names are listed, values never returned); queues hold app data.
+  if (route.startsWith('/admin/v1/vault')) return 'functions:secrets';
+  if (route.startsWith('/admin/v1/queues')) return rw('data:read', 'data:write');
   // The advisor shows query text (slow queries, long transactions), like the performance dashboards.
   if (route === '/admin/v1/database/advisor') return read ? 'metrics:read' : undefined;
   if (route === '/admin/v1/database/explain')
@@ -185,6 +198,11 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route.startsWith('/functions/v1/')) return 'functions:write';
 
   if (route === '/rest/v1/' || route === '/rest/v1/_types') return 'project:read';
+  // GraphQL: a token needs data:write to run mutations, data:read otherwise.
+  if (route === '/graphql/v1')
+    return /\bmutation\b/.test(String((body as { query?: unknown } | undefined)?.query ?? ''))
+      ? 'data:write'
+      : 'data:read';
   if (route === '/rest/v1/_reload') return 'data:write';
   if (route.startsWith('/rest/v1/rpc/')) return 'data:write';
   if (route.startsWith('/rest/v1/')) return rw('data:read', 'data:write');

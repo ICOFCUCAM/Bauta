@@ -1,3 +1,4 @@
+import pg from 'pg';
 import { ident } from '../db/index.js';
 import type { Table } from './schema.js';
 
@@ -245,3 +246,27 @@ function toParam(table: Table, column: string, v: unknown): unknown {
   if (v !== null && typeof v === 'object' && !(v instanceof Date)) return JSON.stringify(v);
   return v;
 }
+
+/**
+ * How the REST API (and the change feed) returns numbers: bigint and numeric as JSON numbers, as
+ * PostgREST does, so Supabase apps comparing ids or amounts behave the same (design 10). Values
+ * beyond what a JSON number holds exactly stay strings rather than silently losing digits.
+ */
+const toNumber = (v: string) => {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return v;
+  // Integers only when exact (beyond 2^53 they stay strings); decimals as a JSON parser reads them.
+  if (/^-?\d+$/.test(v)) return Number.isSafeInteger(n) ? n : v;
+  return n;
+};
+const arrayOf = (parse: (v: string) => unknown) => (v: string) =>
+  ((pg.types.getTypeParser as (oid: number) => (v: string) => unknown)(1009)(v) as (string | null)[] | null)?.map(
+    (x) => (x === null ? null : parse(x)),
+  );
+export const API_TYPES = {
+  getTypeParser(oid: number, format?: 'text' | 'binary') {
+    if (oid === 20 || oid === 1700) return toNumber; // int8, numeric
+    if (oid === 1016 || oid === 1231) return arrayOf(toNumber); // int8[], numeric[]
+    return pg.types.getTypeParser(oid, format as 'text');
+  },
+} as unknown as pg.CustomTypesConfig;

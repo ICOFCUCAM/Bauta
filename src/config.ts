@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
 import { parseCron } from './functions/cron.js';
 
@@ -105,6 +105,26 @@ export interface Config {
     poolerUrl?: string;
     poolerMode: 'transaction' | 'session';
   };
+  /** AI assistants (design 10): off unless an API key is configured. */
+  ai: {
+    apiKey?: string;
+    baseUrl?: string;
+    model: string;
+    effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+    /** Whether the assistant may see row values (query results); otherwise schema, plans and counts only. */
+    allowData: boolean;
+    /** Server-side refusal fallbacks (on supported models). */
+    fallbacks: boolean;
+    maxToolRounds: number;
+  };
+  /** The vault's encryption key (design 10): VAULT_KEY, or derived from the JWT secret. */
+  vaultKey: string;
+  /** Database branches (design 10). */
+  branches: { max: number; defaultHours: number };
+  /** The GraphQL API (design 10). */
+  graphql: { enabled: boolean; introspection: boolean };
+  /** The MCP server for AI agents (design 10). */
+  mcp: { enabled: boolean; allowWrites: boolean };
   /** The database advisor's autopilot (design 09). */
   advisor: { intervalMinutes: number; autoAnalyze: boolean };
   images: {
@@ -351,6 +371,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   }
 
   const jwtSecretRaw = opt('STOPALAVA_JWT_SECRET');
+  const jwtSecret = jwtSecretRaw ?? randomBytes(48).toString('base64url');
   if (jwtSecretRaw && jwtSecretRaw.length < 32) problems.push('STOPALAVA_JWT_SECRET must be at least 32 characters');
   if (!jwtSecretRaw && env === 'production') {
     problems.push('STOPALAVA_JWT_SECRET is required when NODE_ENV=production (generate one: openssl rand -base64 48)');
@@ -390,7 +411,17 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     problems.push('AUTH_EMAIL_CONFIRM=true needs SMTP_URL in production (emails would only be logged)');
   }
   const apiSchemas = list('API_SCHEMAS', ['public']);
-  const PLATFORM = ['auth', 'storage', 'realtime', 'stopalava', 'sentinel', 'pg_catalog', 'information_schema'];
+  const PLATFORM = [
+    'auth',
+    'storage',
+    'realtime',
+    'stopalava',
+    'sentinel',
+    'vault',
+    'pgmq',
+    'pg_catalog',
+    'information_schema',
+  ];
   for (const s of apiSchemas) {
     if (!/^[a-z_][a-z0-9_]*$/.test(s)) problems.push(`API_SCHEMAS: "${s}" is not a valid schema name (lowercase)`);
     if (PLATFORM.includes(s) || s.startsWith('pg_'))
@@ -689,7 +720,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     databaseUrl,
     dbPoolMax: int('DB_POOL_MAX', 20, 1, 1000),
     migrationsDir: opt('MIGRATIONS_DIR'),
-    jwtSecret: jwtSecretRaw ?? randomBytes(48).toString('base64url'),
+    jwtSecret,
     adminRequireMfa: bool('ADMIN_REQUIRE_MFA', env === 'production'),
     jwtSecretIsEphemeral: !jwtSecretRaw,
     accessTokenTtlSec: int('ACCESS_TOKEN_TTL', 3600, 60, 86_400),
@@ -740,6 +771,19 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       poolerUrl: opt('DATABASE_POOLER_URL'),
       poolerMode: oneOf('DATABASE_POOLER_MODE', 'transaction', ['transaction', 'session'] as const),
     },
+    ai: {
+      apiKey: opt('AI_API_KEY') ?? opt('ANTHROPIC_API_KEY'),
+      baseUrl: opt('AI_BASE_URL'),
+      model: str('AI_MODEL', 'claude-opus-5-5'),
+      effort: oneOf('AI_EFFORT', 'medium', ['low', 'medium', 'high', 'xhigh', 'max'] as const),
+      allowData: bool('AI_ALLOW_DATA', false),
+      fallbacks: bool('AI_FALLBACKS', true),
+      maxToolRounds: int('AI_MAX_TOOL_ROUNDS', 12, 1, 50),
+    },
+    vaultKey: opt('VAULT_KEY') ?? createHmac('sha256', jwtSecret).update('stopalava-vault').digest('hex'),
+    branches: { max: int('BRANCH_MAX', 10, 0, 100), defaultHours: int('BRANCH_DEFAULT_HOURS', 72, 0, 2160) },
+    graphql: { enabled: bool('GRAPHQL_ENABLED', true), introspection: bool('GRAPHQL_INTROSPECTION', true) },
+    mcp: { enabled: bool('MCP_ENABLED', true), allowWrites: bool('MCP_ALLOW_WRITES', false) },
     advisor: {
       intervalMinutes: int('ADVISOR_INTERVAL_MINUTES', 60, 0, 10_080),
       autoAnalyze: bool('ADVISOR_AUTO_ANALYZE', false),

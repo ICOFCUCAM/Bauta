@@ -111,6 +111,25 @@ It copies every file listed in the database (current files and previous versions
 | `API_SCHEMAS`    | `public` | Schemas the REST API exposes, comma-separated; the first is the default, others by `Accept-Profile` |
 | `API_AGGREGATES` | `true`   | `count()`, `sum()`, `avg()`, `min()`, `max()` in `select`                                           |
 
+## AI, MCP, GraphQL, branches, vault
+
+| Variable                | Default             | Meaning                                                                             |
+| ----------------------- | ------------------- | ----------------------------------------------------------------------------------- |
+| `AI_API_KEY`            |                     | Anthropic API key for the assistant (or `ANTHROPIC_API_KEY`); without it, AI is off |
+| `AI_MODEL`              | `claude-opus-5-5`   | The assistant's model                                                               |
+| `AI_EFFORT`             | `medium`            | `low` to `max`                                                                      |
+| `AI_ALLOW_DATA`         | `false`             | Let the assistant see row values (otherwise schema, plans and counts only)          |
+| `AI_FALLBACKS`          | `true`              | Retry declined requests on a fallback model                                         |
+| `AI_MAX_TOOL_ROUNDS`    | `12`                | Tool calls per answer                                                               |
+| `AI_BASE_URL`           |                     | Another Messages API endpoint                                                       |
+| `MCP_ENABLED`           | `true`              | The MCP server at `/mcp`                                                            |
+| `MCP_ALLOW_WRITES`      | `false`             | Let MCP agents change the database (with a `sql:write` token)                       |
+| `GRAPHQL_ENABLED`       | `true`              | The GraphQL API at `/graphql/v1`                                                    |
+| `GRAPHQL_INTROSPECTION` | `true`              | Allow GraphQL introspection                                                         |
+| `BRANCH_MAX`            | `10`                | Branches at once                                                                    |
+| `BRANCH_DEFAULT_HOURS`  | `72`                | Branch lifetime (`0`: never expire)                                                 |
+| `VAULT_KEY`             | from the JWT secret | The vault's encryption key: set it, and back it up                                  |
+
 ## Database advisor and Connect
 
 | Variable                   | Default               | Meaning                                                                              |

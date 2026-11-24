@@ -156,6 +156,8 @@ A session is `{access_token, token_type, expires_in, expires_at, refresh_token, 
 | `Accept-Profile: schema`                    | Read from another exposed schema (`API_SCHEMAS`)                     |
 | `Content-Profile: schema`                   | Write to (and call functions in) another exposed schema              |
 
+**Errors** carry PostgREST's fields as well as Stopalava's: `code` (the PostgreSQL SQLSTATE, such as `23505`, or PostgREST's code, such as `PGRST116` when `.single()` finds no row), `details`, `hint`, `message` and `error`. **Numbers**: `bigint` and `numeric` values come back as JSON numbers, as in PostgREST. Integers beyond 2^53 stay strings, so no digit is lost.
+
 **Database errors** map to HTTP like this: RLS or a missing grant → 403, unique violation → 409, foreign key → 409, not-null / check / bad value → 400, statement timeout (15 s) → 504.
 
 ### Embedding related rows
@@ -207,6 +209,76 @@ The response names the schema in `Content-Profile`. An unexposed schema answers 
 ### Generated types
 
 `GET /rest/v1/_types` (service key) returns TypeScript types for your schema (`Database`, `Tables<'name'>`, `TablesInsert`, `TablesUpdate`, `Enums`), or run `npm run gen:types -- src/database.types.ts`. Pass the type to the client: `createClient<Database>(url, key)`.
+
+## GraphQL (`/graphql/v1`)
+
+`POST /graphql/v1 {query, variables, operationName}` with the same keys as REST (`apikey`, `Authorization: Bearer <user token>`). Every table and view of the default schema becomes a collection, shaped like pg_graphql (Supabase's GraphQL API), so existing queries work:
+
+```graphql
+query {
+  postsCollection(
+    filter: { published: { eq: true }, or: [{ title: { ilike: "%engine%" } }] }
+    orderBy: [{ created_at: DescNullsLast }]
+    first: 10
+    after: $cursor
+  ) {
+    totalCount
+    edges {
+      cursor
+      node {
+        nodeId
+        id
+        title
+        author {
+          name
+        }
+        commentsCollection(first: 3) {
+          edges {
+            node {
+              body
+            }
+          }
+        }
+      }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+mutation {
+  insertIntopostsCollection(objects: [{ title: "Hello" }]) {
+    affectedCount
+    records {
+      id
+    }
+  }
+  updatepostsCollection(set: { title: "Hi" }, filter: { id: { eq: 1 } }) {
+    affectedCount
+  }
+  deleteFrompostsCollection(filter: { id: { eq: 1 } }, atMost: 1) {
+    affectedCount
+  }
+}
+```
+
+- **Filters:**
+  - `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `in` and `is: NULL | NOT_NULL`;
+  - on text also `like`, `ilike` and `startsWith`;
+  - combined with `and`, `or` and `not`.
+- **Ordering:** `orderBy` with `AscNullsFirst` … `DescNullsLast`. Rows are always ordered by the primary key last, so pages are stable.
+- **Relationships:** foreign keys become fields. To-one relations are named after the referenced table; to-many relations are `<table>Collection`. To-one lookups are batched per request.
+- **Global ids:** `nodeId` on rows with a primary key, and `node(nodeId:)` to fetch any of them.
+- **Types:** `bigint` and `numeric` are strings (`BigInt`, `BigFloat`), and JSON is a string, as in pg_graphql.
+- **Mutations are all or nothing:** a request runs in one transaction as the caller, and RLS applies to every table it touches. An error, or more rows affected than `atMost` (default 1), rolls back every mutation in the request.
+- **Limits:**
+  - `first` defaults to 30 and goes up to 1000;
+  - queries nest at most 12 levels;
+  - introspection is on unless `GRAPHQL_INTROSPECTION=false`;
+  - `GRAPHQL_ENABLED=false` turns the API off.
+- **Access tokens:** need `data:read`, or `data:write` for mutations.
+- **Not supported:** subscriptions (use Realtime), and functions as fields.
 
 ## Storage (`/storage/v1`)
 

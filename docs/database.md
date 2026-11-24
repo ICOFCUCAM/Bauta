@@ -215,12 +215,73 @@ Studio → Database → **Advisor** (`GET /admin/v1/database/advisor`) lists wha
 - **Results.** Download them as CSV or JSON, or _Chart_ a numeric column against a label column.
 - **Safety.** Destructive statements need a confirmation. _Explain_ opens the query in the plan viewer.
 
+## Branches
+
+A branch is a separate database on the same server, holding a copy of the schema. You use it for feature work, previews, tests and AI agents, so experiments never touch the main database.
+
+**Create one:**
+
+- **Where:** `stopalava branch create feature-x` (or Studio → Database → Branches, or `POST /admin/v1/branches {name, with_data, hours}`).
+- **What's copied:**
+  - grants, policies and the migration history are copied with the schema;
+  - with `with_data`, the app's data is copied too, but never the platform's: users, keys, sessions, audit and storage records.
+- **Connecting:** the branch's connection string is listed (without the password), for an ORM, psql or a second Stopalava server.
+- **Requirements:** `pg_dump` and `psql` (`PG_BIN_DIR`), and a role allowed to create databases.
+
+**Compare and merge:**
+
+- `stopalava branch diff feature-x` lists what changed on the branch since it was created, what changed on main meanwhile, and the **conflicts**: objects changed on both sides. Identical changes on both sides are not conflicts.
+- `stopalava branch merge feature-x add_tags` applies the branch's changes to main as an ordinary, recorded migration, refused while there are conflicts. It writes the migration (and its `.down.sql`) into `stopalava/migrations`, so the repository stays the source of truth.
+- Merges that drop data need `--allow-danger`.
+- After a merge, the branch keeps comparing from the merge point.
+
+**Expiry and limits:**
+
+- Branches expire after `BRANCH_DEFAULT_HOURS` (72) unless created with `--hours 0`.
+- Merged branches are removed a day after merging.
+- `BRANCH_MAX` (10) limits how many exist at once.
+- `stopalava ci github --preview-branches` gives every pull request its own branch, deleted when it closes.
+
+**Not included:** a branch is a database, not a separate Stopalava server. To run the API against a branch, point a Stopalava instance's `DATABASE_URL` at it.
+
+## Vault
+
+Use the vault for secrets that SQL needs, such as API keys used by functions and triggers. They're stored encrypted in `vault.secrets` (pgcrypto).
+
+- **Reading:** `SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'stripe_key'` works only on Stopalava's own connections, which carry the key (`VAULT_KEY`) as a session setting. Backups, replicas and direct connections see ciphertext only.
+- **Managing:** use Studio → Database → Vault, or `/admin/v1/vault`. Values are sent as parameters, so they never appear in SQL text, the audit log or query statistics, and they're never shown again. `vault.create_secret(secret, name, description)` and `vault.update_secret(...)` work for the service role in SQL. In the SQL editor, the query text (and so the value) is recorded in the audit log, so prefer Studio's form.
+- **Keep the key safe:** set `VAULT_KEY` and back it up. Without it, the vault's key is derived from `STOPALAVA_JWT_SECRET`, so rotating that secret would make existing secrets unreadable.
+- **Requires pgcrypto:** a PostgreSQL contrib extension available nearly everywhere. Without it, the vault isn't created.
+
+## Queues
+
+Durable queues in PostgreSQL with pgmq's SQL API, so code written for Supabase Queues works:
+
+```sql
+SELECT pgmq.create('emails');
+SELECT * FROM pgmq.send('emails', '{"to": "ada@example.com"}');      -- msg_id
+SELECT * FROM pgmq.read('emails', 30, 10);   -- up to 10 messages, hidden from other readers for 30 s
+SELECT pgmq.archive('emails', 1);            -- or pgmq.delete('emails', 1) once handled
+SELECT * FROM pgmq.pop('emails');            -- read and delete
+SELECT * FROM pgmq.metrics('emails');
+```
+
+- **Many workers:** concurrent readers never get the same message (`FOR UPDATE SKIP LOCKED`).
+- **Delayed messages:** `pgmq.send(queue, msg, delay)`.
+- **From clients:** the `pgmq_public` functions (`send`, `read`, `pop`, `archive`, `delete`) are what Supabase's clients call. Add `pgmq_public` to `API_SCHEMAS` and grant EXECUTE to the roles that may use queues; only the service role can by default.
+- **In Studio:** Database → Queues shows queue lengths and ages, peeks at messages, and sends, purges and drops.
+- **Real pgmq:** if the pgmq extension is installed, Stopalava's queues aren't created and the extension is used.
+
 ## Permissions
 
-| Action                                                                                  | Permission     |
-| --------------------------------------------------------------------------------------- | -------------- |
-| Snapshot, export, diff, check, object listings, size, statistics                        | `project:read` |
-| Connections, explain without analyze                                                    | `sql:read`     |
-| Preview, explain analyze, comments, maintenance, cancel/terminate, migrations, rollback | `sql:write`    |
+| Action                                                                                  | Permission                 |
+| --------------------------------------------------------------------------------------- | -------------------------- |
+| Snapshot, export, diff, check, object listings, size, statistics                        | `project:read`             |
+| Connections, explain without analyze                                                    | `sql:read`                 |
+| Preview, explain analyze, comments, maintenance, cancel/terminate, migrations, rollback | `sql:write`                |
+| Branches: list and diff                                                                 | `project:read`             |
+| Branches: create, merge, delete                                                         | `sql:write`                |
+| Vault                                                                                   | `functions:secrets`        |
+| Queues: read / change                                                                   | `data:read` / `data:write` |
 
 Previews, explain analyze, maintenance, comments, cancellations and rollbacks are recorded in the audit log.

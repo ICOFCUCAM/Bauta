@@ -85,3 +85,11 @@ export class StopalavaClient<DB = any> {
     return this.realtime.channel(topic, options);
   }
 }
+export {
+  cookieStorage,
+  createBrowserClient,
+  createServerClient,
+  serializeCookie,
+  type CookieMethods,
+  type CookieOptions,
+} from './ssr.js';

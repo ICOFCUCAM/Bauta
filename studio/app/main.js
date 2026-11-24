@@ -10,6 +10,7 @@ import { storageAdminPage } from './pages/storage-admin.js';
 import { observabilityPage } from './pages/observability.js';
 import { databasePage } from './pages/database.js';
 import { connectPage } from './pages/connect.js';
+import { assistantPage } from './pages/assistant.js';
 import { webhooksPage, webhookPage } from './pages/webhooks.js';
 import { securityPage } from './pages/security.js';
 import { logsPage } from './pages/logs.js';
@@ -45,6 +46,7 @@ const ROUTES = [
   { pattern: /^observability\/~([a-z]+)$/, nav: 'observability', render: observabilityPage },
   { pattern: /^api$/, nav: 'api', render: apiPage },
   { pattern: /^connect$/, nav: 'connect', render: connectPage },
+  { pattern: /^assistant$/, nav: 'assistant', render: assistantPage },
   { pattern: /^access$/, nav: 'access', render: accessPage },
   { pattern: /^account$/, nav: 'account', render: accountPage },
 ];
@@ -56,6 +58,7 @@ const NAV = [
   ['tables', 'Table editor', 'table', 'data:read'],
   ['sql', 'SQL editor', 'code', 'sql:read'],
   ['database', 'Database', 'database', 'project:read'],
+  ['assistant', 'Assistant', 'spark', 'sql:read'],
   ['auth', 'Authentication', 'users', 'users:read'],
   ['storage', 'Storage', 'folder', 'storage:read'],
   ['functions', 'Edge Functions', 'bolt', 'functions:read'],
@@ -134,6 +137,7 @@ function shell() {
           // SQL drafts and history may contain sensitive queries: don't leave them behind.
           try {
             for (const k of SQL_STORAGE_KEYS) localStorage.removeItem(k);
+            sessionStorage.removeItem('stopalava.studio.assistant');
           } catch {
             /* ignore */
           }

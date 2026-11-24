@@ -1,6 +1,13 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createClient, type SessionStorage, type StopalavaClient } from '../../packages/client/src/index.js';
+import {
+  createClient,
+  createServerClient,
+  cookieStorage,
+  serializeCookie,
+  type SessionStorage,
+  type StopalavaClient,
+} from '../../packages/client/src/index.js';
 import type { Server } from '../../src/server.js';
 import { freshServer } from './helpers.js';
 
@@ -157,8 +164,8 @@ test('query builder: insert, filters, order, range, count, single, update, upser
   assert.equal(del.error, null);
   assert.equal(del.status, 204);
 
-  const count = await c.rpc<string>('note_count');
-  assert.equal(count.data, '2');
+  const count = await c.rpc<number>('note_count');
+  assert.equal(count.data, 2);
 
   // Another user sees none of it (RLS).
   const other = await signedIn('max@example.com');
@@ -430,4 +437,49 @@ test('client: phone sign-in with an SMS code, and passkeys through a pluggable p
   } finally {
     s.ctx.cfg.auth.sms.provider = 'none';
   }
+});
+
+test('server-side rendering: the session lives in cookies, shared between requests', async () => {
+  // A cookie jar standing in for the browser: each "request" reads it, each "response" writes it.
+  const jar = new Map<string, string>();
+  const request = () => ({
+    getAll: () => [...jar].map(([name, value]) => ({ name, value })),
+    setAll: (list: { name: string; value: string; options: { maxAge?: number } }[]) => {
+      for (const c of list) {
+        if (c.options.maxAge === 0) jar.delete(c.name);
+        else jar.set(c.name, c.value);
+      }
+    },
+  });
+  const first = createServerClient(url, anonKey, { cookies: request(), autoRefreshToken: false });
+  const up = await first.auth.signUp({ email: 'ssr@example.com', password: 'client test passphrase' });
+  assert.equal(up.error, null);
+  assert.ok(
+    [...jar.keys()].some((k) => k.startsWith('stopalava-session')),
+    'the session is in a cookie',
+  );
+  assert.ok(
+    [...jar.values()].every((v) => /^[A-Za-z0-9_.-]+$/.test(v)),
+    'cookie-safe values',
+  );
+
+  // The next request (a new client, as on a server) sees the same user.
+  const next = createServerClient(url, anonKey, { cookies: request(), autoRefreshToken: false });
+  const me = await next.auth.getUser();
+  assert.equal(me.data?.email, 'ssr@example.com');
+  assert.equal((await next.auth.signOut()).error, null);
+  assert.equal(jar.size, 0, 'sign-out clears the cookies');
+
+  // Large values are split into chunks and read back whole.
+  const big = 'x'.repeat(9000);
+  const store = cookieStorage(request());
+  await store.setItem('k', big);
+  assert.ok(jar.has('k.0') && jar.has('k.2') && !jar.has('k'));
+  assert.equal(await store.getItem('k'), big);
+  await store.setItem('k', 'small');
+  assert.deepEqual([...jar.keys()], ['k'], 'old chunks are removed');
+  assert.equal(
+    serializeCookie('a', 'b', { maxAge: 0, sameSite: 'lax', httpOnly: true }),
+    'a=b; Path=/; Max-Age=0; SameSite=Lax; HttpOnly',
+  );
 });

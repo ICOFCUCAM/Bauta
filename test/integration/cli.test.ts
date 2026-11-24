@@ -371,6 +371,36 @@ test('types', async () => {
   assert.match(t.text, /todos/);
 });
 
+test(
+  'branches: create, change, diff, merge into a migration file, delete',
+  { skip: !process.env.PG_BIN_DIR && 'PG_BIN_DIR not set' },
+  async () => {
+    const created = await run('branch', 'create', 'cli-feature', '--hours', '2');
+    assert.equal(created.code, 0, created.text);
+    assert.match(created.text, /branch cli-feature created \(schema only\)/);
+    const u = new URL(process.env.DATABASE_URL!);
+    u.pathname = `${u.pathname}_branch_cli_feature`;
+    const c = new pg.Client({ connectionString: u.toString() });
+    await c.connect();
+    await c.query(`ALTER TABLE public.todos ADD COLUMN due date`);
+    await c.end();
+    const diff = await run('branch', 'diff', 'cli-feature');
+    assert.match(diff.text, /add column public\.todos\.due/);
+    const merged = await run('branch', 'merge', 'cli-feature', 'add due dates');
+    assert.equal(merged.code, 0, merged.text);
+    assert.match(merged.text, /merged cli-feature into main as 0003_add_due_dates\.sql/);
+    assert.match(await readFile('stopalava/migrations/0003_add_due_dates.sql', 'utf8'), /ADD COLUMN "due" date/);
+    assert.match((await run('migration', 'list')).text, /Up to date/);
+    assert.match((await run('branch', 'list')).text, /merged as 0003_add_due_dates\.sql/);
+    assert.match((await run('branch', 'delete', 'cli-feature')).text, /--yes/);
+    assert.match((await run('branch', 'delete', 'cli-feature', '--yes')).text, /deleted cli-feature/);
+    // Undo for the tests that follow (db reset expects the original migrations).
+    assert.equal((await run('migration', 'down', '--yes')).code, 0);
+    await rm('stopalava/migrations/0003_add_due_dates.sql');
+    await rm('stopalava/migrations/0003_add_due_dates.down.sql');
+  },
+);
+
 test('db reset refuses while the stack runs; then recreates, migrates and seeds', async () => {
   const busy = await run('db', 'reset');
   assert.equal(busy.code, 1);
