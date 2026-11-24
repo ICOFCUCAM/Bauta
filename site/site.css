@@ -4717,8 +4717,9 @@ h2 {
     background:
       repeating-radial-gradient(
         circle,
-        rgb(40 55 48 / 0) 0 calc(2.2 * var(--u)),
-        rgb(40 55 48 / 0.07) calc(2.2 * var(--u)) calc(3 * var(--u))
+        rgb(40 55 48 / 0) 0 calc(4.5 * var(--u)),
+        rgb(40 55 48 / 0.045) calc(5.5 * var(--u)),
+        rgb(40 55 48 / 0) calc(6.5 * var(--u))
       ),
       radial-gradient(circle, transparent 0 24%, rgb(30 45 38 / 0.06) 25% 92%, transparent 93%);
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.6);
@@ -4786,5 +4787,139 @@ h2 {
     border-radius: 50%;
     background: radial-gradient(closest-side, rgb(40 190 115 / 0.28), transparent);
     pointer-events: none;
+  }
+}
+
+/* Platter, refined: its centre sits just in front of PostgreSQL, so the database's line runs
+   straight down into the spindle; a read/write arm, a slow spin and edge shading. */
+@container (min-width: 521px) {
+  .hx-platter {
+    --r: 312;
+    --cx: 289;
+    --cy: 508;
+  }
+  /* Edge shading: the brightest light gathers in the middle. */
+  .hx-platter::before {
+    background:
+      radial-gradient(34% 22% at 30% 24%, rgb(255 255 255 / 0.85), transparent 70%),
+      radial-gradient(30% 20% at 72% 78%, rgb(255 255 255 / 0.55), transparent 70%),
+      radial-gradient(circle, transparent 55%, rgb(40 55 48 / 0.2) 100%);
+  }
+  /* The spindle cap where the line lands: a lit socket in the middle of the disc. */
+  .hx-spindle-cap {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: calc(34 * var(--u));
+    height: calc(34 * var(--u));
+    margin: calc(-17 * var(--u)) 0 0 calc(-17 * var(--u));
+    border-radius: 50%;
+    background: radial-gradient(circle at 50% 45%, #e6fff0 0 18%, #3fd486 32%, #128a4c 62%, #0b4a2c 100%);
+    box-shadow:
+      0 0 0 calc(3 * var(--u)) #e9eeeb,
+      0 0 0 calc(4 * var(--u)) rgb(90 105 98 / 0.5),
+      0 0 calc(22 * var(--u)) calc(4 * var(--u)) rgb(60 220 140 / 0.7);
+    z-index: 1;
+  }
+  /* Slow spin: the tracks turn; the reflection on the metal stays where the light is. */
+  .hx-platter-tracks {
+    background:
+      repeating-conic-gradient(
+        from 0deg,
+        rgb(255 255 255 / 0.05) 0 2deg,
+        rgb(40 55 48 / 0.04) 2deg 5deg,
+        transparent 5deg 9deg
+      ),
+      repeating-radial-gradient(
+        circle,
+        rgb(40 55 48 / 0) 0 calc(4.5 * var(--u)),
+        rgb(40 55 48 / 0.045) calc(5.5 * var(--u)),
+        rgb(40 55 48 / 0) calc(6.5 * var(--u))
+      ),
+      radial-gradient(circle, transparent 0 24%, rgb(30 45 38 / 0.06) 25% 92%, transparent 93%);
+  }
+
+  /* The read/write arm: a pivot at the front right, a tapered silver beam, a head on the tracks. */
+  .hx-arm {
+    position: absolute;
+    left: 99%;
+    top: 64%;
+    width: 0;
+    height: 0;
+    z-index: 2;
+  }
+  .hx-arm-pivot {
+    position: absolute;
+    width: calc(86 * var(--u));
+    height: calc(86 * var(--u));
+    left: calc(-43 * var(--u));
+    top: calc(-43 * var(--u));
+    border-radius: 50%;
+    background:
+      radial-gradient(circle, #3b4a43 0 12%, #c9d2cd 13% 22%, transparent 23%),
+      conic-gradient(from 105deg, #ffffff, #a9b5af, #ffffff, #8f9c95, #ffffff, #a9b5af, #ffffff, #8f9c95, #ffffff);
+    box-shadow:
+      inset 0 0 0 calc(2 * var(--u)) rgb(255 255 255 / 0.9),
+      0 0 0 1px rgb(90 105 98 / 0.5),
+      0 calc(8 * var(--u)) 0 #8f9c95,
+      0 calc(14 * var(--u)) calc(18 * var(--u)) rgb(16 40 28 / 0.35);
+  }
+  .hx-arm-beam {
+    position: absolute;
+    left: 0;
+    top: calc(-14 * var(--u));
+    width: calc(236 * var(--u));
+    height: calc(26 * var(--u));
+    transform-origin: 0 50%;
+    transform: rotate(-148deg);
+    background: linear-gradient(180deg, #ffffff 0%, #d7dedb 45%, #9eaba4 100%);
+    clip-path: polygon(0 0, 100% 30%, 100% 70%, 0 100%);
+    border-radius: 0 calc(6 * var(--u)) calc(6 * var(--u)) 0;
+    filter: drop-shadow(0 calc(6 * var(--u)) calc(4 * var(--u)) rgb(16 40 28 / 0.3));
+  }
+  .hx-arm-head {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: calc(22 * var(--u));
+    height: calc(14 * var(--u));
+    border-radius: calc(3 * var(--u));
+    background: linear-gradient(180deg, #e9eeeb 0 30%, #44534b 31% 100%);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.35),
+      0 0 calc(8 * var(--u)) rgb(60 220 140 / 0.55);
+    transform: rotate(-148deg) translateX(calc(226 * var(--u))) translateY(calc(-7 * var(--u)));
+    transform-origin: 0 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @container (min-width: 521px) {
+    .hx-platter-tracks {
+      animation: hx-spin 48s linear infinite;
+    }
+  }
+}
+@keyframes hx-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* Tracks drawn as vector rings (CSS repeating gradients alias into radial moiré on a tilted
+   surface), plus a few soft patches that show the platter turning. */
+@container (min-width: 521px) {
+  .hx-platter-tracks {
+    background:
+      conic-gradient(
+        from 0deg,
+        rgb(255 255 255 / 0.08) 0deg,
+        transparent 50deg 150deg,
+        rgb(40 55 48 / 0.05) 190deg,
+        transparent 240deg 300deg,
+        rgb(255 255 255 / 0.05) 330deg,
+        rgb(255 255 255 / 0.08) 360deg
+      ),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 600'%3E%3Cg fill='none' stroke='%23324a3e' stroke-opacity='0.07' stroke-width='0.8'%3E%3Ccircle cx='300' cy='300' r='70.0'/%3E%3Ccircle cx='300' cy='300' r='73.2'/%3E%3Ccircle cx='300' cy='300' r='76.4'/%3E%3Ccircle cx='300' cy='300' r='79.6'/%3E%3Ccircle cx='300' cy='300' r='82.8'/%3E%3Ccircle cx='300' cy='300' r='86.0'/%3E%3Ccircle cx='300' cy='300' r='89.2'/%3E%3Ccircle cx='300' cy='300' r='92.4'/%3E%3Ccircle cx='300' cy='300' r='95.6'/%3E%3Ccircle cx='300' cy='300' r='98.8'/%3E%3Ccircle cx='300' cy='300' r='102.0'/%3E%3Ccircle cx='300' cy='300' r='105.2'/%3E%3Ccircle cx='300' cy='300' r='108.4'/%3E%3Ccircle cx='300' cy='300' r='111.6'/%3E%3Ccircle cx='300' cy='300' r='114.8'/%3E%3Ccircle cx='300' cy='300' r='118.0'/%3E%3Ccircle cx='300' cy='300' r='121.2'/%3E%3Ccircle cx='300' cy='300' r='124.4'/%3E%3Ccircle cx='300' cy='300' r='127.6'/%3E%3Ccircle cx='300' cy='300' r='130.8'/%3E%3Ccircle cx='300' cy='300' r='134.0'/%3E%3Ccircle cx='300' cy='300' r='137.2'/%3E%3Ccircle cx='300' cy='300' r='140.4'/%3E%3Ccircle cx='300' cy='300' r='143.6'/%3E%3Ccircle cx='300' cy='300' r='146.8'/%3E%3Ccircle cx='300' cy='300' r='150.0'/%3E%3Ccircle cx='300' cy='300' r='153.2'/%3E%3Ccircle cx='300' cy='300' r='156.4'/%3E%3Ccircle cx='300' cy='300' r='159.6'/%3E%3Ccircle cx='300' cy='300' r='162.8'/%3E%3Ccircle cx='300' cy='300' r='166.0'/%3E%3Ccircle cx='300' cy='300' r='169.2'/%3E%3Ccircle cx='300' cy='300' r='172.4'/%3E%3Ccircle cx='300' cy='300' r='175.6'/%3E%3Ccircle cx='300' cy='300' r='178.8'/%3E%3Ccircle cx='300' cy='300' r='182.0'/%3E%3Ccircle cx='300' cy='300' r='185.2'/%3E%3Ccircle cx='300' cy='300' r='188.4'/%3E%3Ccircle cx='300' cy='300' r='191.6'/%3E%3Ccircle cx='300' cy='300' r='194.8'/%3E%3Ccircle cx='300' cy='300' r='198.0'/%3E%3Ccircle cx='300' cy='300' r='201.2'/%3E%3Ccircle cx='300' cy='300' r='204.4'/%3E%3Ccircle cx='300' cy='300' r='207.6'/%3E%3Ccircle cx='300' cy='300' r='210.8'/%3E%3Ccircle cx='300' cy='300' r='214.0'/%3E%3Ccircle cx='300' cy='300' r='217.2'/%3E%3Ccircle cx='300' cy='300' r='220.4'/%3E%3Ccircle cx='300' cy='300' r='223.6'/%3E%3Ccircle cx='300' cy='300' r='226.8'/%3E%3Ccircle cx='300' cy='300' r='230.0'/%3E%3Ccircle cx='300' cy='300' r='233.2'/%3E%3Ccircle cx='300' cy='300' r='236.4'/%3E%3Ccircle cx='300' cy='300' r='239.6'/%3E%3Ccircle cx='300' cy='300' r='242.8'/%3E%3Ccircle cx='300' cy='300' r='246.0'/%3E%3Ccircle cx='300' cy='300' r='249.2'/%3E%3Ccircle cx='300' cy='300' r='252.4'/%3E%3Ccircle cx='300' cy='300' r='255.6'/%3E%3Ccircle cx='300' cy='300' r='258.8'/%3E%3Ccircle cx='300' cy='300' r='262.0'/%3E%3Ccircle cx='300' cy='300' r='265.2'/%3E%3Ccircle cx='300' cy='300' r='268.4'/%3E%3Ccircle cx='300' cy='300' r='271.6'/%3E%3Ccircle cx='300' cy='300' r='274.8'/%3E%3Ccircle cx='300' cy='300' r='278.0'/%3E%3Ccircle cx='300' cy='300' r='281.2'/%3E%3Ccircle cx='300' cy='300' r='284.4'/%3E%3Ccircle cx='300' cy='300' r='287.6'/%3E%3Ccircle cx='300' cy='300' r='290.8'/%3E%3C/g%3E%3C/svg%3E")
+        center / 100% 100%;
   }
 }
