@@ -240,6 +240,10 @@ test('realtime: postgres_changes through the supabase_realtime publication, with
   await other.auth.signInWithPassword({ email: 'other@example.com', password: 'Correct-Horse-Battery-9' });
   await other.from('todos').insert({ title: 'not yours' });
   await c.from('todos').update({ done: true }).eq('id', ins.data!.id);
+  // Changed rows are re-read as the subscriber (so RLS applies); wait for the UPDATE before deleting
+  // the row, or the re-read can find it already gone.
+  const updated = Date.now() + 5000;
+  while (events.length < 2 && Date.now() < updated) await new Promise((r) => setTimeout(r, 50));
   await c.from('todos').delete().eq('id', ins.data!.id);
   const deadline = Date.now() + 5000;
   while (events.length < 3 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
