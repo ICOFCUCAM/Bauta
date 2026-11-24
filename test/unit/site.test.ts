@@ -96,3 +96,17 @@ test('homepage: tabs, menu and copy button are wired to elements that exist', ()
     assert.ok(src && existsSync(path.join(siteDir(), src)), `missing image ${src}`);
   }
 });
+
+test('homepage hero: the Unit stays within its performance budget', () => {
+  const start = html.indexOf('<figure class="hx-arch hw-unit"');
+  const end = html.indexOf('</figure>', start);
+  assert.ok(start > 0 && end > start, 'the hero Unit is on the page');
+  const unit = html.slice(start, end);
+  // Drawn with inline SVG and CSS only: no raster images, no external references, small enough to inline.
+  assert.doesNotMatch(unit, /<img\b|<image\b|url\(https?:|href="https?:/, 'no images or remote assets in the Unit');
+  const bytes = Buffer.byteLength(unit, 'utf8');
+  assert.ok(bytes < 40_000, `the Unit markup is ${bytes} bytes; the budget is 40000`);
+  // Filters are the expensive part of SVG rendering; keep them few.
+  const filters = (unit.match(/<filter\b/g) ?? []).length;
+  assert.ok(filters <= 4, `${filters} SVG filters; the budget is 4`);
+});
