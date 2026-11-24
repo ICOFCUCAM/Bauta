@@ -256,3 +256,38 @@ test('posture: owners and admins without two-factor authentication are flagged',
   const ids = (await s.ctx.auditor.audit()).map((f) => f.id);
   assert.ok(ids.includes('members-without-mfa'), 'admin@example.com has no MFA');
 });
+
+test('a password alone (MFA pending) can’t see or end sessions; only owners touch an owner’s invitation', async () => {
+  // A member with MFA set up: signing in with the password alone leaves the session pending.
+  const { session: first } = await join('grace@example.com', 'admin');
+  const enroll = json(await call('POST', '/admin/v1/me/mfa', first));
+  const v = await call('POST', '/admin/v1/me/mfa/verify', first, {
+    code: totp(base32Decode(enroll.secret), currentStep()),
+  });
+  assert.equal(v.statusCode, 200, v.body);
+  const pending = json(
+    await call('POST', '/admin/v1/session', undefined, { email: 'grace@example.com', password: PASSWORD }),
+  );
+  assert.equal(pending.mfa, 'pending');
+  const list = await call('GET', '/admin/v1/me/sessions', pending.access_token);
+  assert.equal(list.statusCode, 403, list.body);
+  assert.equal(json(list).code, 'mfa_required');
+  const end = await call(
+    'DELETE',
+    `/admin/v1/me/sessions/${'0'.repeat(8)}-0000-0000-0000-${'0'.repeat(12)}`,
+    pending.access_token,
+  );
+  assert.equal(end.statusCode, 403);
+
+  // An owner invitation is pending; an admin may not rewrite it (role, or a fresh link for that email).
+  const inv = await call('POST', '/admin/v1/members', service, { email: 'next-owner@example.com', role: 'owner' });
+  assert.equal(inv.statusCode, 201, inv.body);
+  const adminToken = json(await call('POST', '/admin/v1/tokens', service, { name: 'manager', role: 'admin' })).token;
+  const hijack = await call('POST', '/admin/v1/members', adminToken, {
+    email: 'next-owner@example.com',
+    role: 'read_only',
+  });
+  assert.equal(hijack.statusCode, 403, hijack.body);
+  const still = await s.ctx.db.query(`SELECT role FROM stopalava.admin_members WHERE email = 'next-owner@example.com'`);
+  assert.equal(still.rows[0].role, 'owner');
+});

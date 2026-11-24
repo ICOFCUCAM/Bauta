@@ -73,13 +73,20 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx, members: MemberServ
     return reply.code(204).send();
   });
 
+  /** Seeing or ending sessions needs a fully signed-in session: a password alone (MFA pending) isn't enough. */
+  const signedIn = async (req: FastifyRequest) => {
+    const m = await memberOf(req);
+    if (m.member.mfa !== 'ok') throw new ApiError(403, 'Finish signing in (two-factor code) first', 'mfa_required');
+    return m;
+  };
+
   app.get('/admin/v1/me/sessions', async (req) => {
-    const { member } = await memberOf(req);
+    const { member } = await signedIn(req);
     return (await members.sessions(member.id)).map((s) => ({ ...s, current: s.id === member.sessionId }));
   });
 
   app.delete('/admin/v1/me/sessions/:id', async (req, reply) => {
-    const { actor, member } = await memberOf(req);
+    const { actor, member } = await signedIn(req);
     const id = (req.params as { id: string }).id;
     if (!/^[0-9a-f-]{36}$/.test(id)) throw new ApiError(404, 'Session not found', 'session_not_found');
     if (!(await members.revokeSessions(member.id, undefined, id)))
