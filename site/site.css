@@ -5697,3 +5697,9 @@ h2 {
     stroke: #3aa96d;
   }
 }
+/* PostgreSQL set back onto the plinth's top surface: a clear strip of the surface in front of it. */
+@container (min-width: 521px) {
+  .hx-pg {
+    top: calc(252 * var(--u));
+  }
+}
