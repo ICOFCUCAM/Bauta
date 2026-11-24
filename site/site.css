@@ -3558,3 +3558,15 @@ h2 {
     display: none;
   }
 }
+/* The architecture sits in the Unit's recessed bay: the bay replaces the dashed boundary. */
+@container (min-width: 521px) {
+  .hw-unit .hx-boundary {
+    display: none;
+  }
+  .hw-unit .hx-stage {
+    isolation: isolate;
+  }
+  .hw-unit .hw-chassis {
+    z-index: -1;
+  }
+}
