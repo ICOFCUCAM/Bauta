@@ -8,6 +8,7 @@ import type { Database } from '../db/index.js';
 import type { Coordinator, CoordinationMessage } from '../coordination.js';
 import { MemoryBackend, SharedCounters } from './counters.js';
 import { compileRules, inspect, validateRule, type CompiledRule, type RuleDef, type Match } from './rules.js';
+import { redact } from '../observability/telemetry.js';
 
 export interface SecurityEvent {
   ip: string;
@@ -445,6 +446,9 @@ export class Sentinel {
   // ------------------------------------------------------------------ events
 
   record(e: SecurityEvent) {
+    // Security events are stored, shown in Studio and shipped to log drains: never with the
+    // credentials a URL may carry (signed URL tokens, apikey=, X-Amz-Signature...).
+    if (e.path) e = { ...e, path: redact(e.path) };
     if (this.events.length >= MAX_EVENT_BUFFER) {
       this.events.shift();
       this.droppedEvents++;

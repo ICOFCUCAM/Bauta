@@ -57,9 +57,26 @@ test('insert handles arrays, json and upsert', () => {
 test('credentials in URLs are redacted from logs', () => {
   assert.equal(
     redactUrl('/realtime/v1/websocket?apikey=eyJabc&access_token=eyJdef&x=1'),
-    '/realtime/v1/websocket?apikey=[REDACTED]&access_token=[REDACTED]&x=1',
+    '/realtime/v1/websocket?apikey=[redacted]&access_token=[redacted]&x=1',
   );
-  assert.equal(redactUrl('/storage/v1/object/sign/b/f?token=abc'), '/storage/v1/object/sign/b/f?token=[REDACTED]');
+  assert.equal(redactUrl('/storage/v1/object/sign/b/f?token=abc'), '/storage/v1/object/sign/b/f?token=[redacted]');
+  // S3 presigned URLs and OAuth codes were missing from the request log's list.
+  assert.equal(
+    redactUrl('/storage/v1/s3/b/k?X-Amz-Credential=AK%2F1&X-Amz-Signature=abc123&code=xyz'),
+    '/storage/v1/s3/b/k?X-Amz-Credential=[redacted]&X-Amz-Signature=[redacted]&code=[redacted]',
+  );
+});
+
+test('the support bundle redacts every key-like setting, including the vault key', async () => {
+  const { sanitize } = await import('../../src/observability/bundle.js');
+  const out = sanitize({ vaultKey: 'VAULTKEY-PLAINTEXT', jwtSecret: 's', keyId: 'kid-1', port: 8000 }) as Record<
+    string,
+    unknown
+  >;
+  assert.equal(out.vaultKey, '[redacted]');
+  assert.equal(out.jwtSecret, '[redacted]');
+  assert.equal(out.keyId, 'kid-1');
+  assert.equal(out.port, 8000);
 });
 
 test('select trees parse columns, aliases, casts, JSON paths and nested embeds', () => {

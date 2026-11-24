@@ -555,6 +555,17 @@ test('sentinel: rate limiting', async () => {
   assert.ok(pre.headers['x-request-id']);
 });
 
+test('sentinel: security events never store credentials from the URL', async () => {
+  const ip = newIp();
+  const limit = s.ctx.cfg.sentinel.rateLimitPerMin;
+  for (let i = 0; i <= limit; i++)
+    await s.app.inject({ url: '/storage/v1/object/sign/docs/x.png?token=SIGNED.JWT.SECRET', remoteAddress: ip });
+  await s.ctx.sentinel.flush();
+  const rows = (await s.ctx.db.query(`SELECT path FROM sentinel.events WHERE ip = $1`, [ip])).rows;
+  assert.ok(rows.length > 0, 'the rate limit was recorded');
+  for (const r of rows) assert.ok(!String(r.path).includes('SIGNED.JWT.SECRET'), r.path);
+});
+
 test('sentinel: the stricter /auth limit applies however the path is encoded', async () => {
   const ip = newIp();
   const limit = Math.max(10, Math.floor(s.ctx.cfg.sentinel.rateLimitPerMin / 10));

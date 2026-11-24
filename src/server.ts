@@ -53,7 +53,7 @@ import { CdnPurger, LifecycleRunner, ReplicationWorker, replicaBackend } from '.
 import { StorageLog } from './storage/logs.js';
 import { Importer } from './storage/import.js';
 import { guardedFetch } from './storage/outbound.js';
-import { Telemetry } from './observability/telemetry.js';
+import { redact, Telemetry } from './observability/telemetry.js';
 import { MetricsSampler } from './observability/sampler.js';
 import { AlertEngine } from './observability/alerts.js';
 import { DrainShipper } from './observability/drains.js';
@@ -152,9 +152,8 @@ const POSTGREST_CODES: Record<string, string> = {
   range_not_satisfiable: 'PGRST103',
 };
 
-/** Query parameters that carry credentials and must never reach the logs. */
-const SECRET_PARAMS = /([?&](?:apikey|access_token|token|refresh_token)=)[^&]*/gi;
-export const redactUrl = (url: string) => url.replace(SECRET_PARAMS, '$1[REDACTED]');
+/** Credentials in query parameters never reach the logs (the same list as the request log's). */
+export const redactUrl = redact;
 
 const REQUEST_ID_RE = /^[A-Za-z0-9._-]{8,128}$/;
 
