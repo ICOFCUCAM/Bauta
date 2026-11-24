@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import Fastify from 'fastify';
-import { renderHomepage, siteDir, siteRoutes, SITE_CSP } from '../../src/site/serve.js';
+import { renderHomepage, siteDir, siteRoutes, SITE_CSP, SITE_PAGES } from '../../src/site/serve.js';
 import { VERSION } from '../../src/version.js';
 
 const html = readFileSync(path.join(siteDir(), 'index.html'), 'utf8');
@@ -57,13 +57,17 @@ test('homepage: assets have the right types, and nothing outside the site folder
   await a.close();
 });
 
-test('homepage: every link goes somewhere that exists', () => {
-  const page = renderHomepage(html, { studio: true, statusPage: true });
+const homeIds = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+
+/** Every href on a page must lead somewhere that exists: an id, a site file, a route or a repo file. */
+function checkLinks(source: string, where: string) {
+  const page = renderHomepage(source, { studio: true, statusPage: true });
   const hrefs = [...page.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
   const ids = new Set([...page.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
-  const local = new Set(['/', '/studio/', '/status', '/openapi.json']);
+  const local = new Set(['/', '/studio/', '/status', '/openapi.json', ...Object.keys(SITE_PAGES)]);
   for (const href of hrefs) {
-    if (href.startsWith('#')) assert.ok(ids.has(href.slice(1)), `no element with id ${href}`);
+    if (href.startsWith('#')) assert.ok(ids.has(href.slice(1)), `${where}: no element with id ${href}`);
+    else if (href.startsWith('/#')) assert.ok(homeIds.has(href.slice(2)), `${where}: homepage has no id ${href}`);
     else if (href.startsWith('/site/')) assert.ok(existsSync(path.join(siteDir(), href.slice(6))), href);
     else if (href.startsWith('/')) assert.ok(local.has(href), `unknown local link ${href}`);
     else if (href.startsWith(`${REPO}/blob/main/`) || href.startsWith(`${REPO}/tree/main/`)) {
@@ -80,9 +84,11 @@ test('homepage: every link goes somewhere that exists', () => {
           .replace(/\s+/g, '-'),
       );
       assert.ok(slugs.includes(anchor), `README has no #${anchor}`);
-    } else assert.ok([REPO, `${REPO}/issues`].includes(href), `unexpected external link ${href}`);
+    } else assert.ok([REPO, `${REPO}/issues`].includes(href), `${where}: unexpected external link ${href}`);
   }
-});
+}
+
+test('homepage: every link goes somewhere that exists', () => checkLinks(html, 'homepage'));
 
 test('homepage: tabs, menu and copy button are wired to elements that exist', () => {
   for (const m of html.matchAll(/aria-controls="([^"]+)"/g)) assert.match(html, new RegExp(`id="${m[1]}"`));
@@ -138,4 +144,28 @@ test('architecture art: the generated SVGs are current, and every docs diagram l
   }
   for (const m of html.matchAll(/src="\/site\/(art\/[^"]+\.svg)"/g))
     assert.ok(existsSync(path.join(siteDir(), m[1])), `homepage links a missing illustration ${m[1]}`);
+});
+
+test('inner pages: generated, served with the site CSP, linked and illustrated with files that exist', async () => {
+  const { execFileSync } = await import('node:child_process');
+  // Throws (non-zero exit) if any page differs from what scripts/site-pages.mjs would write.
+  execFileSync(process.execPath, [path.join(repoRoot, 'scripts/site-pages.mjs'), '--check'], { stdio: 'pipe' });
+  const a = await app({ studio: false, statusPage: false });
+  for (const [route, slug] of Object.entries(SITE_PAGES)) {
+    const source = readFileSync(path.join(siteDir(), 'pages', `${slug}.html`), 'utf8');
+    checkLinks(source, route);
+    for (const m of source.matchAll(/src="\/site\/([^"]+)"/g))
+      assert.ok(existsSync(path.join(siteDir(), m[1])), `${route} uses a missing file ${m[1]}`);
+    // No inline styles or scripts: the CSP would block them.
+    assert.doesNotMatch(source, /\sstyle=|<script(?![^>]*\ssrc=)/, `${route} has inline style or script`);
+    assert.equal((source.match(/<h1[\s>]/g) ?? []).length, 1, `${route} needs exactly one h1`);
+    for (const img of source.matchAll(/<img\b[^>]*>/g))
+      assert.match(img[0], /\salt="[^"]{12,}"/, `${route}: ${img[0]}`);
+    const res = await a.inject({ method: 'GET', url: route });
+    assert.equal(res.statusCode, 200, route);
+    assert.equal(res.headers['content-security-policy'], SITE_CSP);
+    assert.match(res.body, /aria-current="page"/, `${route} marks itself in the navigation`);
+    assert.doesNotMatch(res.body, /href="\/studio\/"/, `${route} links Studio while it is off`);
+  }
+  await a.close();
 });

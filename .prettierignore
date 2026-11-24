@@ -10,3 +10,4 @@ clients/swift/.build/
 clients/kotlin/.gradle/
 clients/kotlin/build/
 clients/swift/.build/
+site/pages/

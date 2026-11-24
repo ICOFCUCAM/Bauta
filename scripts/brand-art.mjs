@@ -7,7 +7,8 @@
  *   Level 2 (feature)  – one component lifted out of the system, in the hero's materials, for
  *                        section headers: site/art/feature-*.svg
  *   Level 3 (diagram)  – flat, static diagrams in the same layout and colours, for the docs:
- *                        docs/images/architecture/*.svg
+ *                        docs/images/architecture/*.svg, and site/art/diagram-*.svg for the
+ *                        website's inner pages
  *
  * The files are self-contained SVG (no scripts, no external fonts or images), so they work in an
  * <img>, on GitHub and offline.
@@ -502,6 +503,8 @@ const outputs = [
     LEVEL2[`feature-${n}`](),
   ]),
   ...Object.entries(LEVEL3).map(([n, f]) => [path.join(root, 'docs/images/architecture', `${n}.svg`), f()]),
+  // The website's inner pages show the same diagrams (the site serves only its own folder).
+  ...Object.entries(LEVEL3).map(([n, f]) => [path.join(root, 'site/art', `diagram-${n}.svg`), f()]),
 ];
 const check = process.argv.includes('--check');
 let stale = 0;

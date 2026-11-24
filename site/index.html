@@ -34,12 +34,13 @@
               Platform <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
             </button>
             <div class="nav-panel" id="drop-platform">
-              <a href="#architecture" data-spy="architecture"><b>Architecture</b><small>How a request flows</small></a>
-              <a href="#platform" data-spy="platform"
-                ><b>Services</b><small>Auth, storage, realtime, functions</small></a
-              >
-              <a href="#database"><b>Database &amp; APIs</b><small>PostgreSQL, REST and GraphQL</small></a>
-              <a href="#studio"><b>Studio</b><small>The control panel</small></a>
+              <a href="/platform"><b>Overview</b><small>How a request flows</small></a>
+              <a href="/platform/database"><b>Database &amp; APIs</b><small>PostgreSQL, REST and GraphQL</small></a>
+              <a href="/platform/auth"><b>Authentication</b><small>Users, sessions, MFA, passkeys</small></a>
+              <a href="/platform/storage"><b>Storage</b><small>Files under the same rules</small></a>
+              <a href="/platform/realtime"><b>Realtime</b><small>Changes, broadcast, presence</small></a>
+              <a href="/platform/functions"><b>Edge Functions</b><small>Sandboxed TypeScript</small></a>
+              <a href="/platform/webhooks"><b>Webhooks</b><small>Signed calls on row changes</small></a>
             </div>
           </div>
           <div class="nav-drop" data-drop>
@@ -59,8 +60,8 @@
               >
             </div>
           </div>
-          <a href="#security" data-spy="security">Security</a>
-          <a href="#deploy" data-spy="deploy">Self-hosting</a>
+          <a href="/platform/sentinel">Security</a>
+          <a href="/platform/self-hosting">Self-hosting</a>
           <a href="https://github.com/ICOFCUCAM/stopalava/tree/main/docs">Docs</a>
           <div class="nav-menu-actions">
             <!--studio--><a class="btn btn-quiet" href="/studio/">Sign in to Studio</a><!--/studio-->
@@ -1453,12 +1454,15 @@ docker compose up -d</code></pre>
         <nav aria-label="Platform">
           <h2>Platform</h2>
           <ul>
-            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/database.md">Database</a></li>
-            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/login-providers.md">Auth</a></li>
-            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/storage.md">Storage</a></li>
-            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/api.md">Realtime</a></li>
-            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/functions.md">Functions</a></li>
-            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/security.md">Sentinel</a></li>
+            <li><a href="/platform">Overview</a></li>
+            <li><a href="/platform/database">Database</a></li>
+            <li><a href="/platform/auth">Auth</a></li>
+            <li><a href="/platform/storage">Storage</a></li>
+            <li><a href="/platform/realtime">Realtime</a></li>
+            <li><a href="/platform/functions">Functions</a></li>
+            <li><a href="/platform/webhooks">Webhooks</a></li>
+            <li><a href="/platform/sentinel">Sentinel</a></li>
+            <li><a href="/platform/self-hosting">Self-hosting</a></li>
           </ul>
         </nav>
         <nav aria-label="Developers">
