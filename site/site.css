@@ -5673,3 +5673,27 @@ h2 {
       0 0 calc(26 * var(--u)) rgb(90 230 160 / 0.4);
   }
 }
+/* PostgreSQL stands in the middle of the plinth's top surface: the surface extends past it on every
+   side, and its shadow falls on that surface. */
+@container (min-width: 521px) {
+  .hx-pg {
+    height: calc(200 * var(--u));
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 0 0 1px rgb(255 255 255 / 0.85),
+      inset 0 0 0 2px rgb(120 132 126 / 0.18),
+      inset 0 calc(-14 * var(--u)) calc(18 * var(--u)) calc(-10 * var(--u)) rgb(40 55 48 / 0.18),
+      0 0 0 1px rgb(110 122 116 / 0.55),
+      0 calc(4 * var(--u)) 0 -1px #b4bdb8,
+      0 calc(4 * var(--u)) 0 0 rgb(90 102 96 / 0.55),
+      0 0 calc(24 * var(--u)) rgb(90 230 160 / 0.3);
+  }
+  .ft-contact {
+    fill: rgb(3 35 18 / 0.55);
+    filter: blur(3px);
+  }
+  .ft-plinth .ft-top {
+    fill: url(#ft-plinth-top);
+    stroke: #3aa96d;
+  }
+}
