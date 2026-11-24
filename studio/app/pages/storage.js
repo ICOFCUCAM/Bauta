@@ -1,6 +1,19 @@
 // @ts-check
 import { api } from '../api.js';
-import { bytes, confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, toast, when, emptyArt } from '../dom.js';
+import {
+  bytes,
+  confirmDialog,
+  dialog,
+  empty,
+  formDialog,
+  h,
+  icon,
+  pageHeader,
+  toast,
+  when,
+  emptyArt,
+  copyText,
+} from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { resumableUpload } from '../tus.js';
 import { storageTabs } from './storage-admin.js';
@@ -499,7 +512,7 @@ export async function bucketPage(params) {
             'footer',
             null,
             h('a', { class: 'button secondary', href: url, target: '_blank', rel: 'noopener noreferrer' }, 'Test it'),
-            h('button', { onclick: () => navigator.clipboard.writeText(url).then(() => toast('Copied')) }, 'Copy'),
+            h('button', { onclick: () => void copyText(url) }, 'Copy'),
           ),
         ),
       );

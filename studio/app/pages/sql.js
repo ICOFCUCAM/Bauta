@@ -13,6 +13,7 @@ import {
   pageHeader,
   replace,
   toast,
+  copyText,
 } from '../dom.js';
 import { reportError } from '../main.js';
 
@@ -554,7 +555,7 @@ export async function sqlPage() {
                 'button',
                 {
                   class: 'secondary',
-                  onclick: () => navigator.clipboard?.writeText(link).then(() => toast('Link copied')),
+                  onclick: () => void copyText(link, 'Link copied'),
                 },
                 'Copy link',
               )

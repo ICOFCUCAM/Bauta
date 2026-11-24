@@ -1,15 +1,10 @@
 // @ts-check
 import { api } from '../api.js';
-import { confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, toast, when } from '../dom.js';
+import { confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, toast, when, copyText } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
 /** @param {string} text */
-function copy(text) {
-  navigator.clipboard?.writeText(text).then(
-    () => toast('Copied'),
-    () => toast('Copy failed', 'error'),
-  );
-}
+const copy = (text) => void copyText(text);
 
 /**
  * Access tokens: scoped, expiring credentials for people and automation (design 02).

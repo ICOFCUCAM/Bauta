@@ -14,6 +14,7 @@ import {
   toast,
   when,
   emptyArt,
+  copyText,
 } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
@@ -952,7 +953,7 @@ function previewsCard(name) {
                       'button',
                       {
                         class: 'ghost small',
-                        onclick: () => navigator.clipboard?.writeText(p.id).then(() => toast('Preview id copied')),
+                        onclick: () => void copyText(p.id, 'Preview id copied'),
                       },
                       'Copy id',
                     ),

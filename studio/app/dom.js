@@ -309,6 +309,57 @@ export function codeEditorKeys(editor) {
   });
 }
 
+/**
+ * Copy text and say whether it worked. The Clipboard API is missing over plain http (a LAN address)
+ * and can be refused; then the older copy command is tried, and as a last resort the text is shown
+ * selected in a read-only field, to copy by hand. Never throws.
+ * @param {string} text @param {string} [what] what was copied, for the message
+ * @returns {Promise<boolean>}
+ */
+export async function copyText(text, what = 'Copied') {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(what);
+    return true;
+  } catch {
+    /* fall through */
+  }
+  const ta = /** @type {HTMLTextAreaElement} */ (
+    h('textarea', { readonly: '', class: 'sr-only', 'aria-hidden': 'true' }, text)
+  );
+  document.body.append(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  ta.remove();
+  if (ok) {
+    toast(what);
+    return true;
+  }
+  await dialog('Copy this text', (close) => {
+    const field = /** @type {HTMLTextAreaElement} */ (
+      h(
+        'textarea',
+        { readonly: '', class: 'code', rows: Math.min(8, text.split('\n').length + 1), 'aria-label': 'Text to copy' },
+        text,
+      )
+    );
+    setTimeout(() => field.select());
+    return h(
+      'div',
+      null,
+      h('p', { class: 'muted' }, 'This browser did not allow copying. Select the text and copy it yourself.'),
+      field,
+      h('footer', null, h('button', { onclick: () => close(undefined) }, 'Done')),
+    );
+  });
+  return false;
+}
+
 export function cell(v) {
   if (v === null || v === undefined) return h('span', { class: 'null' }, 'NULL');
   if (typeof v === 'boolean') return h('span', { class: ['bool', v ? 'true' : 'false'] }, String(v));

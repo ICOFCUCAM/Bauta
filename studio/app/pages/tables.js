@@ -9,7 +9,7 @@
  */
 import { api } from '../api.js';
 import { invalidatePaletteTables } from '../cmdk.js';
-import { cell, confirmDialog, dialog, empty, formDialog, h, icon, qi, replace, toast } from '../dom.js';
+import { cell, confirmDialog, dialog, empty, formDialog, h, icon, qi, replace, toast, copyText } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
 const OPS = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'like', 'ilike', 'is', 'in'];
@@ -881,8 +881,10 @@ function dataTab(t) {
         {
           class: 'secondary small',
           onclick: async () => {
-            await navigator.clipboard.writeText(JSON.stringify([...state.selected.values()], null, 2));
-            toast(`Copied ${n} ${n === 1 ? 'row' : 'rows'} as JSON`);
+            await copyText(
+              JSON.stringify([...state.selected.values()], null, 2),
+              `Copied ${n} ${n === 1 ? 'row' : 'rows'} as JSON`,
+            );
           },
         },
         icon('copy'),
@@ -1298,8 +1300,7 @@ function inspectRow(t, row, _cols, reload) {
   const pk = t.primary_key.map((k) => `${k} = ${row[k]}`).join(', ');
   /** @param {string} text @param {string} what */
   const copy = async (text, what) => {
-    await navigator.clipboard.writeText(text);
-    toast(`Copied ${what}`);
+    await copyText(text, `Copied ${what}`);
   };
   const fields = t.columns.map((c) => {
     const v = row[c.name];

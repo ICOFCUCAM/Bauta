@@ -1,15 +1,10 @@
 // @ts-check
 import { api } from '../api.js';
-import { h, icon, pageHeader, toast } from '../dom.js';
+import { h, icon, pageHeader, copyText } from '../dom.js';
 import { reportError } from '../main.js';
 
 /** @param {string} text */
-function copy(text) {
-  navigator.clipboard?.writeText(text).then(
-    () => toast('Copied'),
-    () => toast('Copy failed', 'error'),
-  );
-}
+const copy = (text) => void copyText(text);
 
 export async function apiPage() {
   const origin = location.origin;

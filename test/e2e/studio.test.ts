@@ -799,6 +799,19 @@ test('audit log shows Studio actions; sign-out clears the key and SQL history', 
   await page.waitForSelector('.badge:has-text("sql.execute")');
   await go('api');
   await page.waitForSelector('code.key');
+  // Without any way to write the clipboard (plain http on a LAN address, permission refused),
+  // Copy shows the text selected to copy by hand, instead of failing silently.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    document.execCommand = () => false;
+  });
+  await page.getByRole('button', { name: 'Copy', exact: true }).first().click();
+  await page.waitForSelector('dialog[open] textarea[aria-label="Text to copy"]');
+  assert.equal(
+    await page.locator('dialog[open] textarea[aria-label="Text to copy"]').inputValue(),
+    await page.evaluate(() => location.origin),
+  );
+  await page.locator('dialog[open]').getByRole('button', { name: 'Done' }).click();
   await page.locator('.account-btn').click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
   await page.waitForSelector('input[name=email]');

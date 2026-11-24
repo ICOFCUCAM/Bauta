@@ -1,6 +1,6 @@
 // @ts-check
 import { api } from '../api.js';
-import { bytes, h, icon, pageHeader, stat, toast, when } from '../dom.js';
+import { bytes, h, icon, pageHeader, stat, when, copyText } from '../dom.js';
 
 export async function overviewPage() {
   const [o, health, start, activity] = await Promise.all([
@@ -251,7 +251,7 @@ function infrastructure(i) {
         'button',
         {
           class: 'ghost small',
-          onclick: () => navigator.clipboard?.writeText(url).then(() => toast('Copied')),
+          onclick: () => void copyText(url),
           'aria-label': 'Copy the project URL',
         },
         h('code', null, url),

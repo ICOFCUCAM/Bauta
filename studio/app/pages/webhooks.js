@@ -1,6 +1,18 @@
 // @ts-check
 import { api } from '../api.js';
-import { confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, toast, when, emptyArt } from '../dom.js';
+import {
+  confirmDialog,
+  dialog,
+  empty,
+  formDialog,
+  h,
+  icon,
+  pageHeader,
+  toast,
+  when,
+  emptyArt,
+  copyText,
+} from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
 /** Show a secret once, with a copy button. @param {string} secret */
@@ -20,11 +32,7 @@ function showSecret(secret) {
       h(
         'footer',
         null,
-        h(
-          'button',
-          { class: 'secondary', onclick: () => navigator.clipboard?.writeText(secret).then(() => toast('Copied')) },
-          'Copy',
-        ),
+        h('button', { class: 'secondary', onclick: () => void copyText(secret) }, 'Copy'),
         h('button', { onclick: () => close() }, 'Done'),
       ),
     ),
