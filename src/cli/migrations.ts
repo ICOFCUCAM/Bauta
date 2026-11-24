@@ -204,6 +204,8 @@ async function scratchSchema(p: Project, io: Io, files: MigrationFile[]): Promis
   const u = new URL(url);
   u.pathname = `/${name}`;
   const pool = new pg.Pool({ connectionString: u.toString(), max: 2 });
+  // Dropping the scratch database WITH (FORCE) may end a connection that is still closing.
+  pool.on('error', () => {});
   try {
     await applyMigrations(pool, [
       { source: 'core', files: await listMigrations(coreMigrationsDir()) },
@@ -278,6 +280,8 @@ async function withScratch<T>(p: Project, io: Io, fn: (pool: pg.Pool) => Promise
   const u = new URL(url);
   u.pathname = `/${name}`;
   const pool = new pg.Pool({ connectionString: u.toString(), max: 2 });
+  // Dropping the scratch database WITH (FORCE) may end a connection that is still closing.
+  pool.on('error', () => {});
   try {
     return await fn(pool);
   } finally {

@@ -302,6 +302,7 @@ export async function previewScratch(
   const checks = checkStatements(sql);
   const name = `stopalava_preview_${randomBytes(5).toString('hex')}`;
   const admin = new pg.Client({ connectionString: databaseUrl });
+  admin.on('error', () => {});
   await admin.connect();
   const url = new URL(databaseUrl);
   const scratchUrl = new URL(databaseUrl);
@@ -328,6 +329,9 @@ export async function previewScratch(
     if (dumpCode !== 0) throw new Error(`pg_dump failed: ${dumpErr.trim().split('\n').pop()}`);
     void restore;
     const scratch = new pg.Client({ connectionString: scratchUrl.toString() });
+    // The scratch database is dropped WITH (FORCE), which can end this connection while it closes;
+    // without a listener that error would crash the server.
+    scratch.on('error', () => {});
     await scratch.connect();
     try {
       const before = await snapshot(scratch);
