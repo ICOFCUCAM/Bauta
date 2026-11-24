@@ -139,7 +139,8 @@ SELECT jsonb_build_object(
   'server_version', current_setting('server_version_num')::int,
   'schemas', coalesce((SELECT jsonb_agg(jsonb_build_object('name', nspname, 'comment', obj_description(oid, 'pg_namespace')) ORDER BY nspname) FROM s), '[]'),
   'extensions', coalesce((SELECT jsonb_agg(jsonb_build_object('name', e.extname, 'version', e.extversion, 'schema', n.nspname) ORDER BY e.extname)
-                            FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname <> 'plpgsql'), '[]'),
+                            FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
+                           WHERE e.extname <> 'plpgsql' AND n.nspname NOT IN (${SYS})), '[]'),
   'enums', coalesce((SELECT jsonb_agg(x ORDER BY x->>'schema', x->>'name') FROM (
       SELECT jsonb_build_object('schema', s.nspname, 'name', ty.typname, 'comment', obj_description(ty.oid, 'pg_type'),
                'values', (SELECT jsonb_agg(e.enumlabel ORDER BY e.enumsortorder) FROM pg_enum e WHERE e.enumtypid = ty.oid)) AS x
