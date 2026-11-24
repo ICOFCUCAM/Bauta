@@ -5656,3 +5656,20 @@ h2 {
       0 1px 0 rgb(255 255 255 / 0.95);
   }
 }
+/* PostgreSQL stands on the plinth: its base sits inside the plinth's top face, with a tight contact
+   shadow where metal meets the green, and the mint light around it rather than under it. */
+@container (min-width: 521px) {
+  .hx-pg {
+    height: calc(203 * var(--u));
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 0 0 1px rgb(255 255 255 / 0.85),
+      inset 0 0 0 2px rgb(120 132 126 / 0.18),
+      inset 0 calc(-14 * var(--u)) calc(18 * var(--u)) calc(-10 * var(--u)) rgb(40 55 48 / 0.18),
+      0 0 0 1px rgb(110 122 116 / 0.55),
+      0 calc(4 * var(--u)) 0 -1px #b4bdb8,
+      0 calc(4 * var(--u)) 0 0 rgb(90 102 96 / 0.55),
+      0 calc(6 * var(--u)) calc(4 * var(--u)) 0 rgb(4 40 22 / 0.55),
+      0 0 calc(26 * var(--u)) rgb(90 230 160 / 0.4);
+  }
+}
