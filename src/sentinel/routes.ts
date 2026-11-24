@@ -74,9 +74,34 @@ export function sentinelRoutes(app: FastifyInstance, ctx: Ctx) {
 
   app.get('/sentinel/v1/rules', async (req) => {
     await requireService(ctx, req);
+    const [modes, fp, exc] = await Promise.all([
+      db.query(`SELECT rule_id, previous_mode, changed_by, changed_at FROM sentinel.rule_modes`),
+      db.query(
+        `SELECT rule_id, count(*)::int AS n FROM sentinel.events WHERE false_positive AND rule_id IS NOT NULL GROUP BY rule_id`,
+      ),
+      db.query(
+        `SELECT rule_id, count(*)::int AS n FROM sentinel.rule_exceptions
+          WHERE expires_at IS NULL OR expires_at > now() GROUP BY rule_id`,
+      ),
+    ]);
+    const modeInfo = new Map(modes.rows.map((r) => [r.rule_id, r]));
+    const fpCount = new Map(fp.rows.map((r) => [r.rule_id, r.n]));
+    const excCount = new Map(exc.rows.map((r) => [r.rule_id, r.n]));
     return {
-      feed: { version: sentinel.feedVersion, checked_at: sentinel.feedCheckedAt, error: sentinel.feedError },
-      rules: sentinel.rules.map(({ re: _re, ...r }) => r),
+      feed: {
+        version: sentinel.feedVersion,
+        checked_at: sentinel.feedCheckedAt,
+        error: sentinel.feedError,
+        health: sentinel.feedHealth(),
+      },
+      rules: sentinel.allRules.map(({ re: _re, ...r }) => ({
+        ...r,
+        mode: sentinel.modeOf(r.id),
+        previous_mode: modeInfo.get(r.id)?.previous_mode ?? null,
+        mode_changed_at: modeInfo.get(r.id)?.changed_at ?? null,
+        false_positives: fpCount.get(r.id) ?? 0,
+        exceptions: excCount.get(r.id) ?? 0,
+      })),
     };
   });
 
@@ -144,6 +169,11 @@ export function sentinelRoutes(app: FastifyInstance, ctx: Ctx) {
       ua: s(b.ua),
       auth: s(b.auth),
     });
-    return { matches, score: matches.reduce((n, m) => n + m.severity, 0) };
+    // Rules in observe mode are reported but don't count toward the score, as in live traffic.
+    const enforced = matches.filter((m) => sentinel.modeOf(m.ruleId) === 'enforce');
+    return {
+      matches: matches.map((m) => ({ ...m, mode: sentinel.modeOf(m.ruleId) })),
+      score: enforced.reduce((n, m) => n + m.severity, 0),
+    };
   });
 }

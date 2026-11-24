@@ -1,3 +1,5 @@
+import { debugLog } from './debug.js';
+import { deliver, droppedFor, pressure, tagSocket } from './pressure.js';
 import { realtimeStats } from './stats.js';
 import pg from 'pg';
 import type { FastifyInstance } from 'fastify';
@@ -7,7 +9,7 @@ import type { Claims } from '../db/index.js';
 import { API_TYPES, ApiError, Params, qualified, whereClause } from '../rest/query.js';
 import { ident } from '../db/index.js';
 import { randomUUID } from 'node:crypto';
-import { requireService, claimsFor } from '../context.js';
+import { audit, requireService, claimsFor } from '../context.js';
 import {
   channelName,
   PhoenixCodec,
@@ -27,6 +29,11 @@ interface Subscription {
 
 interface Conn extends ChannelConn {
   subs: Map<string, Subscription>;
+  /** The underlying socket (ws is a Phoenix facade for Supabase clients). */
+  socket: WebSocket;
+  protocol: 'stopalava' | 'phoenix';
+  connectedAt: Date;
+  messagesIn: number;
 }
 
 interface Change {
@@ -35,9 +42,6 @@ interface Change {
   type: 'INSERT' | 'UPDATE' | 'DELETE';
   pk: Record<string, unknown>;
 }
-
-const MAX_SUBS_PER_CONN = 100;
-const MAX_CONNS_PER_IP = 50;
 
 /**
  * Realtime change feed. Postgres triggers NOTIFY only primary keys; for each
@@ -48,12 +52,46 @@ const MAX_CONNS_PER_IP = 50;
 export class Realtime {
   private conns = new Set<Conn>();
   private perIp = new Map<string, number>();
+  private perUser = new Map<string, number>();
   private listener?: pg.Client;
   private stopped = false;
   readonly channels: Channels;
 
   constructor(private ctx: Ctx) {
     this.channels = new Channels(ctx);
+    pressure.maxBuffer = ctx.cfg.realtime.maxBufferBytes;
+  }
+
+  /** Connections on this server, for the channel debugger (design 12). */
+  connections() {
+    return [...this.conns].map((c) => ({
+      id: c.id,
+      ip: c.ip,
+      role: c.claims.role ?? null,
+      user_id: typeof c.claims.sub === 'string' ? c.claims.sub : null,
+      protocol: c.protocol,
+      connected_at: c.connectedAt,
+      subscriptions: [...c.subs.values()].map((s) => ({
+        id: s.id,
+        table: s.table,
+        events: [...s.events],
+        filter: s.filter,
+      })),
+      channels: [...c.joins.values()].map((j) => ({ topic: j.topic, private: j.private, can_send: j.canSend })),
+      messages_in: c.messagesIn,
+      dropped: droppedFor(c.socket),
+      buffered_bytes: c.socket.bufferedAmount,
+    }));
+  }
+
+  /** Disconnect one client (it may reconnect). */
+  disconnectClient(id: string) {
+    for (const c of this.conns)
+      if (c.id === id) {
+        c.socket.close(4000, 'disconnected by an administrator');
+        return true;
+      }
+    return false;
   }
 
   get connectionCount() {
@@ -159,6 +197,46 @@ export class Realtime {
   }
 
   register(app: FastifyInstance) {
+    // ---------------------------------------------------------------- channel debugger (design 12)
+    // Per server: with several servers, each reports its own connections.
+    app.get('/admin/v1/realtime', async (req) => {
+      await requireService(this.ctx, req);
+      return {
+        server: this.channels.instance,
+        connections: this.conns.size,
+        subscriptions: this.subscriptionCount,
+        channels: this.channels.list().length,
+        listening: this.listening,
+        limits: this.ctx.cfg.realtime,
+        stats: realtimeStats,
+      };
+    });
+    app.get('/admin/v1/realtime/connections', async (req) => {
+      await requireService(this.ctx, req);
+      return this.connections();
+    });
+    app.delete('/admin/v1/realtime/connections/:id', async (req, reply) => {
+      const c = await requireService(this.ctx, req);
+      const id = (req.params as { id: string }).id;
+      if (!this.disconnectClient(id)) throw new ApiError(404, 'No connection with that id on this server');
+      await audit(this.ctx, req, c, 'realtime.disconnect', id);
+      return reply.code(204).send();
+    });
+    app.get('/admin/v1/realtime/channels', async (req) => {
+      await requireService(this.ctx, req);
+      return this.channels.list();
+    });
+    app.get('/admin/v1/realtime/log', async (req) => {
+      await requireService(this.ctx, req);
+      const q = req.query as Record<string, string>;
+      return debugLog.list({
+        topic: q.topic || undefined,
+        conn: q.conn || undefined,
+        kind: q.kind || undefined,
+        limit: Math.min(Math.max(Number(q.limit) || 200, 1), 1000),
+      });
+    });
+
     // Server-side broadcast, e.g. from a backend job. Private topics require send permission.
     app.post('/realtime/v1/api/broadcast', async (req, reply) => {
       const claims = await claimsFor(this.ctx, req);
@@ -193,13 +271,29 @@ export class Realtime {
         socket.close(4001, 'unauthorized');
         return;
       }
+      // Quotas (design 12): per server, per IP and per signed-in user.
+      const quota = this.ctx.cfg.realtime;
+      const user = typeof claims.sub === 'string' ? claims.sub : null;
       const n = (this.perIp.get(req.ip) ?? 0) + 1;
-      if (n > MAX_CONNS_PER_IP && !this.ctx.sentinel.isAllowlisted(req.ip)) {
-        this.ctx.sentinel.record({ ip: req.ip, kind: 'realtime_conn_flood', severity: 3 });
+      const nu = user ? (this.perUser.get(user) ?? 0) + 1 : 0;
+      const refuse =
+        this.conns.size >= quota.maxConnections
+          ? 'server'
+          : n > quota.maxConnectionsPerIp && !this.ctx.sentinel.isAllowlisted(req.ip)
+            ? 'ip'
+            : user && nu > quota.maxConnectionsPerUser
+              ? 'user'
+              : null;
+      if (refuse) {
+        realtimeStats.quotaRejections++;
+        debugLog.add({ conn: '-', kind: 'quota', detail: { quota: refuse, ip: req.ip, user } });
+        if (refuse === 'ip') this.ctx.sentinel.record({ ip: req.ip, kind: 'realtime_conn_flood', severity: 3 });
+        send(socket, { type: 'error', code: 'too_many_connections', message: `Connection limit reached (${refuse})` });
         socket.close(4029, 'too many connections');
         return;
       }
       this.perIp.set(req.ip, n);
+      if (user) this.perUser.set(user, nu);
       // Supabase's client (realtime-js) speaks Phoenix channels and says so with vsn (design 10).
       const vsn = q.vsn === '2.0.0' ? '2.0.0' : q.vsn ? '1.0.0' : undefined;
       const session: PhoenixSession | undefined = vsn
@@ -213,16 +307,33 @@ export class Realtime {
         subs: new Map(),
         joins: new Map(),
         bucket: { tokens: 50, at: Date.now() },
+        socket,
+        protocol: session ? 'phoenix' : 'stopalava',
+        connectedAt: new Date(),
+        messagesIn: 0,
       };
+      tagSocket(socket, conn.id);
+      tagSocket(conn.ws, conn.id);
       this.conns.add(conn);
       realtimeStats.connects++;
-      socket.on('close', () => {
+      debugLog.add({
+        conn: conn.id,
+        kind: 'connect',
+        detail: { ip: req.ip, role: claims.role, protocol: conn.protocol },
+      });
+      socket.on('close', (code) => {
         this.conns.delete(conn);
         realtimeStats.disconnects++;
+        debugLog.add({ conn: conn.id, kind: 'disconnect', detail: { code } });
         this.channels.disconnect(conn);
         const left = (this.perIp.get(req.ip) ?? 1) - 1;
         if (left <= 0) this.perIp.delete(req.ip);
         else this.perIp.set(req.ip, left);
+        if (user) {
+          const lu = (this.perUser.get(user) ?? 1) - 1;
+          if (lu <= 0) this.perUser.delete(user);
+          else this.perUser.set(user, lu);
+        }
       });
       if (session) {
         socket.on('message', (raw, isBinary) => void this.onPhoenix(conn, socket, session, raw as Buffer, isBinary));
@@ -236,6 +347,7 @@ export class Realtime {
   /** One Phoenix frame from a Supabase client (design 10). */
   private async onPhoenix(conn: Conn, socket: WebSocket, session: PhoenixSession, raw: Buffer, isBinary: boolean) {
     realtimeStats.messagesIn++;
+    conn.messagesIn++;
     if (raw.length > 64_000) return;
     let f: PhoenixFrame | undefined;
     try {
@@ -246,8 +358,11 @@ export class Realtime {
     if (!f) return;
     const frame = f;
     const write = (x: PhoenixFrame) => {
+      if (socket.readyState !== 1) return;
+      // Replies are small, but a client this far behind gets nothing more (see pressure.ts).
+      if (socket.bufferedAmount > pressure.maxBuffer) return void realtimeStats.dropped++;
       realtimeStats.messagesOut++;
-      if (socket.readyState === 1) socket.send(session.codec.encode(x));
+      socket.send(session.codec.encode(x));
     };
     const reply = (status: 'ok' | 'error', response: Record<string, unknown>) => {
       if (status === 'error') realtimeStats.errors++;
@@ -294,7 +409,8 @@ export class Realtime {
               : [];
             const response = [];
             for (const pc of wanted) {
-              if (conn.subs.size >= MAX_SUBS_PER_CONN) throw new ApiError(400, 'too many subscriptions');
+              if (conn.subs.size >= this.ctx.cfg.realtime.maxSubscriptionsPerConnection)
+                throw new ApiError(400, 'too many subscriptions');
               const schemaName = typeof pc.schema === 'string' && pc.schema !== '*' ? pc.schema : 'public';
               if (schemaName !== 'public') throw new ApiError(400, 'Changes are available for the public schema');
               const table = typeof pc.table === 'string' && pc.table && pc.table !== '*' ? pc.table : '*';
@@ -309,6 +425,12 @@ export class Realtime {
               session.subTopic.set(id, frame.topic);
               session.topics.get(frame.topic)!.subIds.push(id);
               response.push({ id: Number(id), event: pc.event, schema: pc.schema, table: pc.table, filter: pc.filter });
+              debugLog.add({
+                conn: conn.id,
+                kind: 'subscribe',
+                topic: name,
+                detail: { table, event: pc.event ?? '*', filter },
+              });
             }
             reply('ok', { postgres_changes: response });
             if (wanted.length)
@@ -326,6 +448,12 @@ export class Realtime {
               });
           } catch (e) {
             dropTopic(frame.topic);
+            debugLog.add({
+              conn: conn.id,
+              kind: 'error',
+              topic: name,
+              detail: { event: 'phx_join', message: (e as Error).message },
+            });
             reply('error', { reason: (e as Error).message });
           }
           return;
@@ -359,12 +487,19 @@ export class Realtime {
           reply('error', { reason: `unknown event ${frame.event}` });
       }
     } catch (e) {
+      debugLog.add({
+        conn: conn.id,
+        kind: 'error',
+        topic: name,
+        detail: { event: frame.event, message: (e as Error).message },
+      });
       reply('error', { reason: (e as Error).message });
     }
   }
 
   private async onMessage(conn: Conn, raw: string) {
     realtimeStats.messagesIn++;
+    conn.messagesIn++;
     if (raw.length > 16_000) return send(conn.ws, { type: 'error', message: 'message too large' });
     let msg: Record<string, unknown>;
     try {
@@ -375,7 +510,8 @@ export class Realtime {
     const id = String(msg.id ?? '').slice(0, 64);
     try {
       if (msg.type === 'subscribe') {
-        if (conn.subs.size >= MAX_SUBS_PER_CONN) throw new ApiError(400, 'too many subscriptions');
+        if (conn.subs.size >= this.ctx.cfg.realtime.maxSubscriptionsPerConnection)
+          throw new ApiError(400, 'too many subscriptions');
         const table = String(msg.table ?? '');
         const t = await this.ctx.schema.table(table);
         if (!t) throw new ApiError(404, `unknown table ${table}`);
@@ -385,6 +521,7 @@ export class Realtime {
           (Array.isArray(msg.events) ? msg.events : [msg.event ?? '*']).map((e) => String(e).toUpperCase()),
         );
         conn.subs.set(id, { id, table, events, filter });
+        debugLog.add({ conn: conn.id, kind: 'subscribe', detail: { table, events: [...events], filter } });
         send(conn.ws, { type: 'subscribed', id });
       } else if (msg.type === 'unsubscribe') {
         conn.subs.delete(id);
@@ -408,13 +545,17 @@ export class Realtime {
         throw new ApiError(400, 'unknown message type');
       }
     } catch (e) {
+      debugLog.add({
+        conn: conn.id,
+        kind: 'error',
+        topic: typeof msg.topic === 'string' ? msg.topic : undefined,
+        detail: { type: msg.type, message: (e as Error).message },
+      });
       send(conn.ws, { type: 'error', id, message: (e as Error).message });
     }
   }
 }
 
 function send(ws: WebSocket, msg: unknown) {
-  realtimeStats.messagesOut++;
-  if ((msg as { type?: string })?.type === 'error') realtimeStats.errors++;
-  if (ws.readyState === 1) ws.send(JSON.stringify(msg));
+  deliver(ws, msg);
 }

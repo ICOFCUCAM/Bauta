@@ -1485,7 +1485,10 @@ async function statisticsTab() {
 }
 
 async function connectionsTab() {
-  const rows = await api.get('/admin/v1/database/connections');
+  const [rows, tls] = await Promise.all([
+    api.get('/admin/v1/database/connections'),
+    api.get('/admin/v1/database/tls').catch(() => null),
+  ]);
   const act = (/** @type {any} */ c, /** @type {'cancel' | 'terminate'} */ action) => async () => {
     if (
       action === 'terminate' &&
@@ -1511,6 +1514,7 @@ async function connectionsTab() {
   return h(
     'div',
     null,
+    tls ? tlsCard(tls) : null,
     h(
       'div',
       { class: 'stats' },
@@ -2227,5 +2231,41 @@ export async function databasePage([tab = 'schema']) {
     pageHeader('Database', null, 'Schema, objects, performance and migrations'),
     tabs(active),
     body,
+  );
+}
+
+/** Connection encryption (design 12). @param {any} t */
+function tlsCard(t) {
+  const c = t.connection;
+  const tone = c.encrypted ? 'good' : c.local ? 'warn' : 'bad';
+  return h(
+    'section',
+    { class: ['callout', tone] },
+    h(
+      'strong',
+      null,
+      c.encrypted
+        ? `Stopalava's database connection is encrypted (${c.protocol}, ${c.cipher}).`
+        : c.local
+          ? 'The database connection is not encrypted; it stays on this machine.'
+          : `The database connection to ${c.host} is not encrypted.`,
+    ),
+    h(
+      'p',
+      null,
+      `Server ssl: ${t.server.ssl ? 'on' : 'off'}${t.server.min_protocol ? ` (minimum ${t.server.min_protocol})` : ''}. `,
+      `DATABASE_URL sslmode: ${c.sslmode ?? 'not set'}. `,
+      t.required ? 'DATABASE_REQUIRE_TLS is on. ' : '',
+      t.unencrypted_clients
+        ? `${t.unencrypted_clients} client connection${t.unencrypted_clients === 1 ? '' : 's'} without TLS.`
+        : 'Every client connection uses TLS.',
+    ),
+    c.encrypted || c.local
+      ? null
+      : h(
+          'p',
+          { class: 'fine' },
+          'Enable ssl on the server, add sslmode=verify-full and sslrootcert to DATABASE_URL, and set DATABASE_REQUIRE_TLS=true.',
+        ),
   );
 }

@@ -14,6 +14,8 @@ import { databasePage } from './pages/database.js';
 import { connectPage } from './pages/connect.js';
 import { assistantPage } from './pages/assistant.js';
 import { webhooksPage, webhookPage } from './pages/webhooks.js';
+import { realtimePage } from './pages/realtime.js';
+import { securityOpsPage } from './pages/security-ops.js';
 import { securityPage } from './pages/security.js';
 import { logsPage } from './pages/logs.js';
 import { apiPage } from './pages/api.js';
@@ -43,7 +45,9 @@ const ROUTES = [
   { pattern: /^functions$/, nav: 'functions', render: functionsPage },
   { pattern: /^functions\/([^/]+)$/, nav: 'functions', render: functionPage },
   { pattern: /^backups$/, nav: 'backups', render: backupsPage },
+  { pattern: /^realtime$/, nav: 'realtime', render: realtimePage },
   { pattern: /^security$/, nav: 'security', render: securityPage },
+  { pattern: /^security\/~(rules|incidents|history)(?:\/(\d+))?$/, nav: 'security', render: securityOpsPage },
   { pattern: /^logs$/, nav: 'logs', render: logsPage },
   { pattern: /^observability$/, nav: 'observability', render: observabilityPage },
   { pattern: /^observability\/~([a-z]+)$/, nav: 'observability', render: observabilityPage },
@@ -84,6 +88,7 @@ export const NAV_GROUPS = [
       ['storage', 'Storage', 'folder', 'storage:read'],
       ['functions', 'Edge Functions', 'bolt', 'functions:read'],
       ['webhooks', 'Webhooks', 'hook', 'webhooks:read'],
+      ['realtime', 'Realtime', 'radio', 'logs:read'],
     ],
   },
   {
@@ -489,6 +494,7 @@ async function route() {
   content.classList.toggle('flush', match?.r.nav === 'tables');
   // Sentinel has its own dark workspace.
   content.classList.toggle('sentinel', match?.r.nav === 'security');
+  renderActingBanner();
   if (!match) {
     replace(content, h('div', { class: 'empty' }, 'Page not found.'));
     return;
@@ -573,4 +579,41 @@ if (openInvite()) {
   });
 } else {
   loginScreen();
+}
+
+/** The "acting as a user" banner (design 12), shown above every page while an impersonation is active. */
+function renderActingBanner() {
+  document.getElementById('acting-banner')?.remove();
+  const imp = api.acting();
+  const col = document.querySelector('.main-col');
+  if (!imp || !col) return;
+  const mins = Math.max(0, Math.round((imp.expiresAt * 1000 - Date.now()) / 60000));
+  const banner = h(
+    'div',
+    { id: 'acting-banner', class: 'acting-banner', role: 'status' },
+    h('strong', null, `Acting as ${imp.email}`),
+    h(
+      'span',
+      null,
+      ` · ${imp.readOnly ? 'read-only' : 'changes are allowed and audited'} · ends in ${mins} min. Tables and files show what this user sees.`,
+    ),
+    h(
+      'button',
+      {
+        class: 'small',
+        onclick: async () => {
+          try {
+            await api.post(`/auth/v1/admin/impersonations/${imp.id}/end`);
+          } catch {
+            /* already ended or expired */
+          }
+          api.setImpersonation(null);
+          toast(`Stopped acting as ${imp.email}`);
+          void route();
+        },
+      },
+      'Stop',
+    ),
+  );
+  col.prepend(banner);
 }

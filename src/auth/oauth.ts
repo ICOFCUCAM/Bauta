@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type pg from 'pg';
 import { PROVIDER_ALIASES } from '../config.js';
-import { requireUser, type Ctx } from '../context.js';
+import { requireService, requireUser, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import { safeRedirect } from './otp.js';
 import { isOidc, Oidc, profileFromClaims, providerDef, type Http, type Profile } from './providers.js';
@@ -64,6 +64,148 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
       token: p.conf.tokenUrl ?? doc.token_endpoint,
     };
   }
+
+  // ---------------------------------------------------------------- provider diagnostics (design 12)
+
+  /** Configured login providers, with what to register at the provider. No secrets. */
+  app.get('/admin/v1/auth/providers', async (req) => {
+    await requireService(ctx, req);
+    return Object.entries(cfg.auth.oauth).map(([name, conf]) => {
+      const def = providerDef(name, conf);
+      return {
+        name,
+        label: def?.label ?? name,
+        client_id: conf.clientId,
+        has_secret: !!conf.secret || !!conf.appleKey,
+        openid_connect: def ? isOidc(def) : false,
+        issuer: def?.issuer ? def.issuer(conf) : null,
+        scopes: def?.scopes ?? null,
+        callback_url: callbackUrl,
+      };
+    });
+  });
+
+  /**
+   * Check a provider's setup without signing anyone in: settings, callback URL, the provider's
+   * endpoints and signing keys, whether it accepts the client id and secret (a token request with a
+   * made-up code: "invalid grant" means the credentials were accepted), and the requested scopes.
+   */
+  app.post('/admin/v1/auth/providers/:name/test', async (req) => {
+    await requireService(ctx, req);
+    const p = provider((req.params as { name: string }).name);
+    type Check = { check: string; status: 'ok' | 'warn' | 'fail'; detail: string };
+    const checks: Check[] = [];
+    const add = (check: string, status: Check['status'], detail: string) => checks.push({ check, status, detail });
+    const probe = async (url: string, init: RequestInit = {}) => {
+      const res = await fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+      const text = (await res.text()).slice(0, 100_000);
+      let body: Record<string, unknown> = {};
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = Object.fromEntries(new URLSearchParams(text));
+      }
+      return { status: res.status, body };
+    };
+
+    add(
+      'client id',
+      p.conf.clientId ? 'ok' : 'fail',
+      p.conf.clientId ? `Client id ${p.conf.clientId}` : 'No client id set',
+    );
+    const secret = await oidc.clientSecret(p.conf).catch((e: Error) => {
+      add('client secret', 'fail', `Can't build the client secret: ${e.message}`);
+      return undefined;
+    });
+    if (secret !== undefined)
+      add('client secret', secret ? 'ok' : 'warn', secret ? 'Set' : 'No secret: only public (PKCE-only) clients work');
+
+    const cb = new URL(callbackUrl);
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(cb.hostname);
+    if (cfg.env === 'production' && cb.protocol !== 'https:')
+      add(
+        'callback URL',
+        'fail',
+        `${callbackUrl} is not https; providers refuse it in production. Set API_EXTERNAL_URL.`,
+      );
+    else if (cfg.env === 'production' && local)
+      add('callback URL', 'fail', `${callbackUrl} points at this machine; set API_EXTERNAL_URL to the public URL.`);
+    else add('callback URL', 'ok', `Register exactly ${callbackUrl} as the redirect URI at the provider.`);
+
+    let tokenUrl: string | undefined;
+    let supportedScopes: string[] | null = null;
+    try {
+      if (isOidc(p.def)) {
+        const issuer = p.def.issuer!(p.conf);
+        const doc = (await oidc.discover(issuer)) as Awaited<ReturnType<typeof oidc.discover>> & {
+          scopes_supported?: string[];
+        };
+        add('discovery', 'ok', `${issuer}/.well-known/openid-configuration`);
+        supportedScopes = Array.isArray(doc.scopes_supported) ? doc.scopes_supported : null;
+        try {
+          const jwks = await probe(doc.jwks_uri);
+          const n = Array.isArray(jwks.body.keys) ? jwks.body.keys.length : 0;
+          add(
+            'signing keys',
+            n ? 'ok' : 'fail',
+            n ? `${n} key${n === 1 ? '' : 's'} at ${doc.jwks_uri}` : `No keys at ${doc.jwks_uri}`,
+          );
+        } catch (e) {
+          add('signing keys', 'fail', `${doc.jwks_uri}: ${(e as Error).message}`);
+        }
+      }
+      ({ token: tokenUrl } = await endpoints(p));
+      add('endpoints', 'ok', `Token endpoint ${tokenUrl}`);
+    } catch (e) {
+      add(isOidc(p.def) ? 'discovery' : 'endpoints', 'fail', (e as Error).message);
+    }
+
+    if (tokenUrl && p.conf.clientId) {
+      try {
+        const r = await probe(tokenUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+          body: new URLSearchParams({
+            client_id: p.conf.clientId,
+            ...(secret && { client_secret: secret }),
+            code: 'stopalava-diagnostic-not-a-real-code',
+            redirect_uri: callbackUrl,
+            grant_type: 'authorization_code',
+            ...(p.def.pkce && { code_verifier: 'stopalava-diagnostic-verifier-0000000000000000000000' }),
+          }),
+        });
+        const err = String(r.body.error ?? '');
+        if (['invalid_grant', 'bad_verification_code'].includes(err))
+          add('credentials', 'ok', 'The provider accepted the client id and secret (it rejected only the test code)');
+        else if (
+          ['invalid_client', 'unauthorized_client', 'incorrect_client_credentials'].includes(err) ||
+          r.status === 401
+        )
+          add('credentials', 'fail', `The provider rejected the client id or secret (${err || `HTTP ${r.status}`})`);
+        else
+          add(
+            'credentials',
+            'warn',
+            `Inconclusive: the provider answered ${err || `HTTP ${r.status}`}. Try a real sign-in to confirm.`,
+          );
+      } catch (e) {
+        add('credentials', 'fail', `Token endpoint unreachable: ${(e as Error).message}`);
+      }
+    }
+
+    const wanted = (p.def.scopes ?? '').split(/[\s,]+/).filter(Boolean);
+    if (supportedScopes) {
+      const missing = wanted.filter((sc) => !supportedScopes!.includes(sc));
+      add(
+        'scopes',
+        missing.length ? 'warn' : 'ok',
+        missing.length ? `Not advertised by the provider: ${missing.join(', ')}` : `Requested: ${wanted.join(' ')}`,
+      );
+    } else if (wanted.length) add('scopes', 'ok', `Requested: ${wanted.join(' ')}`);
+
+    const ok = !checks.some((c) => c.status === 'fail');
+    return { provider: p.name, ok, callback_url: callbackUrl, checks };
+  });
 
   async function tx<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
     const c = await db.pool.connect();

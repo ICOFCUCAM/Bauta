@@ -2944,3 +2944,38 @@ label.menu-check small {
     grid-template-columns: 1fr;
   }
 }
+
+/* Incident timeline (design 12) */
+.timeline {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.timeline li {
+  border-left: 2px solid var(--border);
+  padding: 2px 0 2px 12px;
+}
+.timeline li.action {
+  border-left-color: var(--warn, #b7791f);
+}
+.timeline li.status {
+  border-left-color: var(--accent, #2f855a);
+}
+
+/* Acting as a user (design 12) */
+.acting-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 20px;
+  background: var(--warn-bg, #fff4d6);
+  color: var(--warn-text, #6b4b00);
+  border-bottom: 1px solid var(--warn, #b7791f);
+  font-size: 13.5px;
+}
+.acting-banner button {
+  margin-left: auto;
+}

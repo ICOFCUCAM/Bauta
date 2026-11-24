@@ -68,6 +68,22 @@ AUTH_OIDC_KEYCLOAK_SCOPES=openid email profile  # optional
 
 Then `signInWithOAuth({ provider: 'keycloak' })`. Several providers can be listed, comma-separated.
 
+## Testing a provider
+
+Studio → Authentication → Sign-in security → **Login providers** → **Test**, or `POST /admin/v1/auth/providers/{name}/test`, checks a provider without signing anyone in:
+
+| Check         | What it means                                                                                                                                      |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| client id     | Set                                                                                                                                                |
+| client secret | Set (or, for Apple, the secret can be generated from the signing key)                                                                              |
+| callback URL  | `https` in production and not a local address; register exactly this URL at the provider                                                           |
+| discovery     | OpenID Connect: the issuer's discovery document loads and names the right issuer                                                                   |
+| signing keys  | The provider publishes keys to verify ID tokens                                                                                                    |
+| credentials   | A token request with a made-up code: "invalid grant" means the provider accepted the client id and secret; "invalid client" means it rejected them |
+| scopes        | The requested scopes are among those the provider advertises                                                                                       |
+
+A failed check names what to fix. "Inconclusive" credentials mean the provider's error didn't say which part was wrong: try a real sign-in.
+
 ## How the identity is checked
 
 | Step                         | Protection                                                                                                                                                                                            |

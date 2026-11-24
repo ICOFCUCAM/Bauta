@@ -1,10 +1,11 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import { EMAIL_KINDS, renderMail, type EmailKind, type EmailVars } from './hooks.js';
 import type { KeyAlgorithm } from './keys.js';
 import { authEmail } from './mailer.js';
+import { findUserById, isBanned } from './users.js';
 
 /**
  * Auth security administration (design 11): signing keys and their public JWKS, email templates,
@@ -219,5 +220,102 @@ export function authSecurityRoutes(app: FastifyInstance, ctx: Ctx) {
     await ctx.jwt.revoked?.sync();
     await audit(ctx, req, c, 'user.session.revoke', id, { session_id: sid });
     return reply.code(204).send();
+  });
+
+  // ------------------------------------------------------------------ impersonation (design 12)
+
+  /**
+   * Act as a user: a short-lived access token (no refresh token) that carries who issued it and why.
+   * Read-only unless chosen otherwise; writes made with it are audited against the administrator;
+   * ending it revokes the token on every server.
+   */
+  app.post('/auth/v1/admin/users/:id/impersonate', async (req) => {
+    const c = await requireService(ctx, req);
+    const id = (req.params as { id: string }).id;
+    const b = (req.body ?? {}) as { reason?: unknown; minutes?: unknown; read_only?: unknown };
+    const reason = String(b.reason ?? '').trim();
+    if (reason.length < 5) throw new ApiError(400, 'reason is required (at least 5 characters), e.g. a ticket number');
+    // At most an hour, and never longer than an access token lives: ending an impersonation early is
+    // tracked for that long.
+    const maxMinutes = Math.max(1, Math.min(60, Math.floor(ctx.cfg.accessTokenTtlSec / 60)));
+    const minutes = b.minutes === undefined ? Math.min(15, maxMinutes) : Number(b.minutes);
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > maxMinutes)
+      throw new ApiError(400, `minutes must be 1 to ${maxMinutes}`);
+    const readOnly = b.read_only !== false;
+    const user = /^[0-9a-f-]{36}$/i.test(id) ? await findUserById(db, id) : undefined;
+    if (!user) throw new ApiError(404, 'User not found', 'user_not_found');
+    if (isBanned(user)) throw new ApiError(409, 'This user is banned; unban them before acting as them', 'user_banned');
+    const actor = req.adminActor?.label ?? (c.role === 'service_role' ? 'service_role' : String(c.sub ?? 'unknown'));
+    const impId = randomUUID();
+    const expires = new Date(Date.now() + minutes * 60_000);
+    await db.query(
+      `INSERT INTO auth.impersonations (id, user_id, actor, reason, read_only, expires_at) VALUES ($1, $2, $3, $4, $5, $6)`,
+      [impId, user.id, actor, reason.slice(0, 300), readOnly, expires],
+    );
+    const providers = (
+      await db.query(`SELECT DISTINCT provider FROM auth.identities WHERE user_id = $1`, [user.id])
+    ).rows.map((r) => r.provider as string);
+    const token = await ctx.jwt.signClaims(
+      {
+        sub: user.id,
+        role: 'authenticated',
+        email: user.email,
+        phone: user.phone,
+        app_metadata: { ...user.app_metadata, provider: providers[0] ?? 'email', providers },
+        user_metadata: user.user_metadata,
+        session_id: impId,
+        aal: 'aal1',
+        amr: [{ method: 'impersonation', timestamp: Math.floor(Date.now() / 1000) }],
+        is_anonymous: user.is_anonymous,
+        impersonation: { id: impId, by: actor, reason: reason.slice(0, 300), read_only: readOnly },
+      },
+      minutes * 60,
+    );
+    await audit(ctx, req, c, 'auth.impersonation.start', user.id, {
+      impersonation: impId,
+      reason,
+      minutes,
+      read_only: readOnly,
+    });
+    return {
+      id: impId,
+      access_token: token,
+      token_type: 'bearer',
+      expires_at: Math.floor(expires.getTime() / 1000),
+      read_only: readOnly,
+      user: { id: user.id, email: user.email },
+    };
+  });
+
+  app.get('/auth/v1/admin/impersonations', async (req) => {
+    await requireService(ctx, req);
+    const { rows } = await db.query(
+      `SELECT i.id, i.user_id, u.email, i.actor, i.reason, i.read_only, i.created_at, i.expires_at, i.ended_at,
+              (i.ended_at IS NULL AND i.expires_at > now()) AS active
+         FROM auth.impersonations i LEFT JOIN auth.users u ON u.id = i.user_id
+        ORDER BY i.created_at DESC LIMIT 200`,
+    );
+    return rows;
+  });
+
+  /** End an impersonation now: its token stops working on every server. */
+  app.post('/auth/v1/admin/impersonations/:id/end', async (req) => {
+    const c = await requireService(ctx, req);
+    const id = (req.params as { id: string }).id;
+    const { rows } = await db.query(
+      `UPDATE auth.impersonations SET ended_at = now() WHERE id::text = $1 AND ended_at IS NULL RETURNING user_id`,
+      [id],
+    );
+    if (!rows[0]) throw new ApiError(404, 'No active impersonation with that id');
+    await db.query(
+      `INSERT INTO auth.session_revocations (session_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      [id, rows[0].user_id],
+    );
+    await db.query(`SELECT pg_notify('stopalava_coordination', $1)`, [
+      JSON.stringify({ type: 'session_revoked', id, from: 'database' }),
+    ]);
+    await ctx.jwt.revoked?.sync();
+    await audit(ctx, req, c, 'auth.impersonation.end', rows[0].user_id, { impersonation: id });
+    return { ended: id };
   });
 }

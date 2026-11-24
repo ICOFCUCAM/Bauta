@@ -2,6 +2,7 @@
 import { api } from '../api.js';
 import { confirmDialog, empty, formDialog, h, icon, pageHeader, replace, stat, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
+import { download, falsePositive, securityTabs } from './security-ops.js';
 
 const LEVEL_TONE = { critical: 'bad', high: 'bad', medium: 'warn', low: '', info: '' };
 
@@ -47,11 +48,41 @@ export async function securityPage() {
     pageHeader(
       'Security',
       [
-        h('button', { class: 'secondary', onclick: refresh }, icon('refresh'), 'Re-run audit'),
+        h(
+          'button',
+          {
+            class: 'secondary',
+            onclick: () =>
+              download(
+                '/sentinel/v1/events/export',
+                { format: 'csv', since: new Date(Date.now() - 7 * 86400e3).toISOString() },
+                'security-events.csv',
+              ),
+          },
+          'Export 7 days',
+        ),
+        h(
+          'button',
+          {
+            class: 'secondary',
+            onclick: async () => {
+              try {
+                const r = await api.post('/sentinel/v1/audit/run');
+                toast(`Audit recorded: score ${r.score}/100`);
+              } catch (e) {
+                return reportError(e);
+              }
+              refresh();
+            },
+          },
+          icon('refresh'),
+          'Re-run audit',
+        ),
         h('button', { class: 'warn', onclick: block }, 'Block IP'),
       ],
       'Sentinel: attack detection, automatic blocking and posture audit',
     ),
+    securityTabs('overview'),
     h(
       'section',
       { class: 'stats' },
@@ -193,7 +224,7 @@ export async function securityPage() {
               h(
                 'tr',
                 null,
-                ['When', 'IP', 'Kind', 'Rule', 'Severity', 'Path'].map((x) => h('th', null, x)),
+                ['When', 'IP', 'Kind', 'Rule', 'Severity', 'Path', ''].map((x) => h('th', null, x)),
               ),
             ),
             h(
@@ -217,45 +248,26 @@ export async function securityPage() {
                     ),
                   ),
                   h('td', null, h('code', null, e.path ?? '')),
+                  h(
+                    'td',
+                    { class: 'row-actions' },
+                    e.false_positive
+                      ? h('span', { class: 'badge' }, 'false positive')
+                      : e.rule_id && api.can('security:write')
+                        ? h('button', { class: 'ghost small', onclick: () => falsePositive(e) }, 'Not an attack')
+                        : null,
+                  ),
                 ),
               ),
             ),
           ),
         ),
     tester,
-    h('h2', null, `Rules (${rules.rules.length})`),
     h(
-      'div',
-      { class: 'grid-wrap' },
-      h(
-        'table',
-        { class: 'grid' },
-        h(
-          'thead',
-          null,
-          h(
-            'tr',
-            null,
-            ['Id', 'Category', 'Severity', 'Targets', 'Source', 'Description'].map((x) => h('th', null, x)),
-          ),
-        ),
-        h(
-          'tbody',
-          null,
-          rules.rules.map((/** @type {any} */ r) =>
-            h(
-              'tr',
-              null,
-              h('td', null, h('code', null, r.id)),
-              h('td', null, r.category),
-              h('td', null, String(r.severity)),
-              h('td', null, r.targets.join(', ')),
-              h('td', null, r.source),
-              h('td', null, r.description),
-            ),
-          ),
-        ),
-      ),
+      'p',
+      null,
+      h('a', { href: '#/security/~rules' }, `${rules.rules.length} rules →`),
+      h('span', { class: 'muted' }, ' stages, simulator, false-positive exceptions and coverage'),
     ),
     config ? configCard(config) : null,
     retention ? retentionCard(retention) : null,

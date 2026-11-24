@@ -32,8 +32,18 @@ export async function newFunction(io: Io, p: Project, name: string) {
   io.out(green(`Created ${DIR}/functions/${name}/index.ts`));
 }
 
-/** Deploy local functions (all, or the named ones) to the target. */
-export async function deployFunctions(io: Io, t: Target, p: Project, names: string[]) {
+/**
+ * Deploy local functions (all, or the named ones) to the target. A deno.lock next to index.ts pins
+ * the dependencies (the deploy fails if the registry serves different code), and tests.json holds
+ * the function's test cases. With preview, each function is deployed as a preview instead (design 12).
+ */
+export async function deployFunctions(
+  io: Io,
+  t: Target,
+  p: Project,
+  names: string[],
+  opts: { preview?: boolean } = {},
+) {
   const all = await localFunctions(p);
   const chosen = names.length ? names : all;
   if (!chosen.length) {
@@ -62,9 +72,37 @@ export async function deployFunctions(io: Io, t: Target, p: Project, names: stri
       if (unknown.length) io.err(yellow(`${name}: ignoring unknown settings in function.json: ${unknown.join(', ')}`));
       settings = Object.fromEntries(Object.entries(settings).filter(([k]) => SETTINGS.includes(k)));
     }
+    const lockPath = path.join(dir, 'deno.lock');
+    const lockfile = existsSync(lockPath) ? await readFile(lockPath, 'utf8') : undefined;
+    const testsPath = path.join(dir, 'tests.json');
     try {
-      const r = await t.request<{ version: number }>('PUT', `/admin/v1/functions/${name}`, { source, ...settings });
-      io.out(`${green('✓')} deployed ${bold(name)} ${dim(`v${r.version} → ${t.kind}`)}`);
+      if (opts.preview) {
+        const r = await t.request<{ id: string; url: string; expires_at: string }>(
+          'POST',
+          `/admin/v1/functions/${name}/previews`,
+          { source, ...settings, ...(lockfile && { lockfile }) },
+        );
+        io.out(
+          `${green('✓')} preview of ${bold(name)} ${dim(`→ ${t.kind}, until ${new Date(r.expires_at).toLocaleString()}`)}`,
+        );
+        io.out(`  call ${r.url} with header ${bold(`x-stopalava-preview: ${r.id}`)}`);
+        io.out(dim(`  promote with: stopalava functions promote ${name} ${r.id}`));
+        continue;
+      }
+      const r = await t.request<{ version: number; dependencies?: number }>('PUT', `/admin/v1/functions/${name}`, {
+        source,
+        ...settings,
+        ...(lockfile && { lockfile }),
+      });
+      if (existsSync(testsPath)) {
+        const cases = JSON.parse(await readFile(testsPath, 'utf8'));
+        await t.request('PUT', `/admin/v1/functions/${name}/tests`, {
+          cases: Array.isArray(cases) ? cases : cases.cases,
+        });
+      }
+      io.out(
+        `${green('✓')} deployed ${bold(name)} ${dim(`v${r.version} → ${t.kind}${r.dependencies ? `, ${r.dependencies} locked dependencies` : ''}`)}`,
+      );
     } catch (e) {
       failed++;
       io.err(`${red('✗')} ${name}: ${(e as Error).message}`);
@@ -171,5 +209,52 @@ export async function unsetSecrets(io: Io, t: Target, names: string[]) {
   for (const name of names) {
     await t.request('DELETE', `/admin/v1/function-secrets/${encodeURIComponent(name)}`);
     io.out(`${green('✓')} removed ${name}`);
+  }
+}
+
+// ---------------------------------------------------------------------------- tests and previews (design 12)
+
+interface TestRun {
+  target: string;
+  passed: number;
+  failed: number;
+  cases: { name: string; passed: boolean; status: number; duration_ms: number; problems: string[] }[];
+}
+
+function printTests(io: Io, r: TestRun) {
+  for (const c of r.cases) {
+    io.out(`${c.passed ? green('✓') : red('✗')} ${c.name} ${dim(`${c.status} · ${c.duration_ms} ms`)}`);
+    for (const pr of c.problems) io.out(`    ${red(pr)}`);
+  }
+  io.out(`${r.failed ? red(`${r.failed} failed`) : green('all passed')}, ${r.passed} passed ${dim(`(${r.target})`)}`);
+}
+
+/** Run a function's tests: tests.json from the project if present, else the ones saved on the server. */
+export async function testFunction(io: Io, t: Target, p: Project, name: string, opts: { preview?: string }) {
+  const local = path.join(p.functionsDir, name, 'tests.json');
+  let cases: unknown;
+  if (existsSync(local)) {
+    const parsed = JSON.parse(await readFile(local, 'utf8'));
+    cases = Array.isArray(parsed) ? parsed : parsed.cases;
+  }
+  const r = await t.request<TestRun>('POST', `/admin/v1/functions/${name}/tests/run`, {
+    ...(cases !== undefined && { cases }),
+    ...(opts.preview && { preview: opts.preview }),
+  });
+  printTests(io, r);
+  if (r.failed) throw new CliError(`${r.failed} test${r.failed === 1 ? '' : 's'} failed`);
+}
+
+export async function promoteFunction(io: Io, t: Target, name: string, previewId: string, skipTests: boolean) {
+  try {
+    const r = await t.request<{ version: number; tests: TestRun | null }>(
+      'POST',
+      `/admin/v1/functions/${name}/previews/${encodeURIComponent(previewId)}/promote`,
+      { skip_tests: skipTests },
+    );
+    if (r.tests) printTests(io, r.tests);
+    io.out(`${green('✓')} promoted ${bold(name)} ${dim(`v${r.version} → ${t.kind}`)}`);
+  } catch (e) {
+    throw new CliError(`Not promoted: ${(e as Error).message}`);
   }
 }

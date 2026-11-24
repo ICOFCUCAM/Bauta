@@ -1,3 +1,5 @@
+import { tlsStatus } from '../db/tls.js';
+import { runCoverage } from './coverage.js';
 import { PERMISSIONS } from '../admin/access.js';
 import type { PitrService } from '../backup/pitr.js';
 import type { Coordinator } from '../coordination.js';
@@ -19,6 +21,20 @@ export interface Finding {
 }
 
 const LEVEL_ORDER: Record<Level, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+
+/** Points a finding of each level costs the posture score (out of 100). */
+const LEVEL_COST: Record<Level, number> = { critical: 25, high: 10, medium: 4, low: 1, info: 0 };
+
+/** Posture score from 0 to 100: 100 with no findings, minus each finding's cost. */
+export function postureScore(findings: Finding[]) {
+  return Math.max(0, 100 - findings.reduce((n, f) => n + LEVEL_COST[f.level], 0));
+}
+
+export function levelCounts(findings: Finding[]) {
+  const c: Record<Level, number> = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+  for (const f of findings) c[f.level]++;
+  return c;
+}
 
 /**
  * Audits the deployment's security posture (misconfigurations that attackers
@@ -43,10 +59,25 @@ export class Auditor {
     private log: (m: string) => void,
   ) {}
 
+  /**
+   * Run the audit and keep the result in the history (design 12): score, counts and findings.
+   * Scheduled runs and explicit re-runs are recorded; ordinary page views aren't.
+   */
+  async runAndRecord(): Promise<{ id: number; at: Date; score: number; findings: Finding[] }> {
+    const findings = await this.audit();
+    const score = postureScore(findings);
+    const { rows } = await this.db.query(
+      `INSERT INTO sentinel.audit_runs (score, counts, findings) VALUES ($1, $2, $3) RETURNING id, at`,
+      [score, JSON.stringify(levelCounts(findings)), JSON.stringify(findings)],
+    );
+    await this.db.query(`DELETE FROM sentinel.audit_runs WHERE at < now() - interval '400 days'`);
+    return { id: Number(rows[0].id), at: rows[0].at, score, findings };
+  }
+
   start() {
     const run = () =>
-      this.audit()
-        .then((f) => {
+      this.runAndRecord()
+        .then(({ findings: f }) => {
           const serious = f.filter((x) => x.level === 'critical' || x.level === 'high');
           if (serious.length)
             this.log(
@@ -450,15 +481,61 @@ export class Auditor {
         detail: 'Only the bundled and custom rules are used; new attack tricks arrive only when you upgrade.',
         fix: 'Set SENTINEL_RULE_FEED_URL and SENTINEL_RULE_FEED_PUBLIC_KEY to a signed rule feed you trust.',
       });
-    } else if (this.sentinel.feedError) {
-      f.push({
-        id: 'rule-feed-error',
-        level: 'medium',
-        title: 'Rule feed update is failing',
-        detail: this.sentinel.feedError,
-        fix: 'Check the feed URL and key.',
-      });
+    } else {
+      const feed = this.sentinel.feedHealth();
+      if (feed.status === 'failing')
+        f.push({
+          id: 'rule-feed-error',
+          level: 'medium',
+          title: 'Rule feed update is failing',
+          detail: `${feed.error ?? 'unknown error'} (${feed.consecutive_failures} failed check${feed.consecutive_failures === 1 ? '' : 's'} in a row)`,
+          fix: 'Check the feed URL and key.',
+        });
+      else if (feed.status === 'stale')
+        f.push({
+          id: 'rule-feed-stale',
+          level: 'medium',
+          title: 'Attack signatures are out of date',
+          detail: feed.last_success_at
+            ? `The rule feed was last checked successfully ${Math.round((feed.age_seconds ?? 0) / 3600)} hours ago.`
+            : 'The rule feed has never been checked successfully.',
+          fix: 'Check that this server can reach the feed URL; signatures update on the next successful check.',
+        });
     }
+
+    // 18. Database connection encryption (design 12).
+    const tls = await tlsStatus(this.db, this.cfg.databaseUrl).catch(() => null);
+    if (tls && !tls.connection.encrypted && !tls.connection.local)
+      f.push({
+        id: 'database-no-tls',
+        level: this.cfg.env === 'production' ? 'high' : 'medium',
+        title: 'The database connection is not encrypted',
+        detail: `Stopalava reaches the database at ${tls.connection.host} without TLS; queries, rows and credentials cross the network in clear text.`,
+        fix: 'Enable ssl on the database server, add sslmode=verify-full (and sslrootcert=<CA file>) to DATABASE_URL, and set DATABASE_REQUIRE_TLS=true.',
+      });
+
+    // 17. Rule coverage (design 12): the attack corpus must be detected and benign traffic let through.
+    const coverage = runCoverage(
+      this.sentinel.allRules,
+      (id) => this.sentinel.modeOf(id),
+      this.cfg.sentinel.blockScore,
+    );
+    if (coverage.missed.length)
+      f.push({
+        id: 'coverage-gap',
+        level: 'medium',
+        title: `${coverage.missed.length} known attack sample${coverage.missed.length === 1 ? ' is' : 's are'} no longer detected`,
+        detail: `Not enforced: ${[...new Set(coverage.missed.map((m) => m.expected_rule ?? m.category))].join(', ')} (rule switched off, in observe mode, or overridden).`,
+        fix: 'Review rule modes and custom overrides in Studio → Security → Rules, or accept the gap deliberately.',
+      });
+    if (coverage.false_positives.length)
+      f.push({
+        id: 'coverage-false-positive',
+        level: 'medium',
+        title: 'Rules block known-good requests',
+        detail: coverage.false_positives.map((x) => `${x.rules.join('+')} (score ${x.score})`).join('; '),
+        fix: 'Narrow the custom rule that matches ordinary traffic, or lower its severity.',
+      });
 
     // 16. Configuration drift, CORS and function egress (design 11).
     if (this.drift) {

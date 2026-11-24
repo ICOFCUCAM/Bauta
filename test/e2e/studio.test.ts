@@ -180,6 +180,57 @@ test('table editor: import CSV, advanced AND/OR filters, foreign-key picker', as
   await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
 });
 
+test('table editor structure: add, edit and drop columns and constraints through the reviewed change flow', async () => {
+  await go('tables/crew');
+  await page.getByRole('tab', { name: 'Structure' }).click();
+  const runReviewed = async () => {
+    const dlg = page.locator('dialog[open]');
+    await dlg.locator('textarea[aria-label="SQL"]').waitFor();
+    await dlg.getByRole('button', { name: 'Run', exact: true }).click();
+    await page.waitForSelector('dialog[open]', { state: 'detached' });
+    await page.waitForLoadState('networkidle');
+  };
+  const column = async (name: string) =>
+    (
+      await s.ctx.db.query(
+        `SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_name = 'crew' AND column_name = $1`,
+        [name],
+      )
+    ).rows[0];
+
+  await page.getByRole('button', { name: 'Add column' }).click();
+  await fillDialog({ Name: 'level', Type: 'integer', Default: '1', 'Required (NOT NULL)': true }, 'Review SQL');
+  await page.waitForSelector('dialog[open] textarea[aria-label="SQL"]');
+  assert.match(
+    await page.locator('dialog[open] textarea[aria-label="SQL"]').inputValue(),
+    /ALTER TABLE public\."crew" ADD COLUMN "level" integer DEFAULT 1 NOT NULL;/,
+  );
+  await runReviewed();
+  assert.deepEqual(await column('level'), { data_type: 'integer', is_nullable: 'NO', column_default: '1' });
+
+  await page.getByRole('tab', { name: 'Structure' }).click();
+  await page.getByRole('button', { name: 'Edit column level' }).click();
+  await fillDialog({ Name: 'rank', 'Required (NOT NULL)': false }, 'Review SQL');
+  await runReviewed();
+  assert.equal(await column('level'), undefined);
+  assert.equal((await column('rank')).is_nullable, 'YES');
+
+  await page.getByRole('tab', { name: 'Structure' }).click();
+  await page.getByRole('button', { name: 'Add constraint' }).click();
+  await fillDialog({ Kind: 'unique', Columns: 'name' }, 'Review SQL');
+  await runReviewed();
+  await page.getByRole('tab', { name: 'Structure' }).click();
+  await page.waitForSelector('td:has-text("UNIQUE (name)")');
+
+  await page.getByRole('button', { name: 'Drop column rank' }).click();
+  await runReviewed();
+  assert.equal(await column('rank'), undefined);
+
+  // The overview's recent activity shows the changes.
+  await go('overview');
+  await page.waitForSelector('#activity li:has-text("sql execute")');
+});
+
 test('table editor: create a table with RLS and an owner policy by default', async () => {
   await go('tables');
   await page.getByRole('button', { name: 'New table' }).click();

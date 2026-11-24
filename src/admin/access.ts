@@ -16,6 +16,7 @@ export const PERMISSIONS = [
   'data:write',
   'users:read',
   'users:write',
+  'users:impersonate',
   'storage:read',
   'storage:write',
   'functions:read',
@@ -45,6 +46,7 @@ export const PERMISSION_INFO: Record<Permission, string> = {
   'data:write': 'Change every table through the REST API, bypassing RLS',
   'users:read': 'List and view users',
   'users:write': 'Create, change, ban and delete users',
+  'users:impersonate': 'Act as a user for a limited time (read-only by default; every use is audited)',
   'storage:read': 'List and download all files',
   'storage:write': 'Upload, move and delete files; manage buckets',
   'functions:read': 'View Edge Functions, settings, logs and schedules',
@@ -181,7 +183,11 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/auth/security' || route.startsWith('/admin/v1/auth/signing-keys'))
     return rw('security:read', 'security:write');
   // A rendered preview, fetched by Studio's preview frame with a single-use, short-lived token.
+  if (route.startsWith('/auth/v1/admin/impersonations') || route === '/auth/v1/admin/users/:id/impersonate')
+    return read ? 'users:read' : 'users:impersonate';
   if (route === '/admin/v1/auth/email-templates/frame/:token') return 'open';
+  // Login providers: listing and testing them reads configuration and calls the provider; it changes nothing.
+  if (route === '/admin/v1/auth/providers' || route === '/admin/v1/auth/providers/:name/test') return 'security:read';
   if (route.startsWith('/admin/v1/auth/email-templates'))
     return route.endsWith('/preview') ? 'users:read' : rw('users:read', 'users:write');
   if (route.startsWith('/admin/v1/queues')) return rw('data:read', 'data:write');
@@ -249,6 +255,10 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
     return read ? 'metrics:read' : undefined;
   if (route === '/status' || route === '/status.json') return 'open';
   if (route === '/realtime/v1/api/broadcast') return 'realtime:broadcast';
+  // The channel debugger shows clients' addresses, users and public payloads, like the logs;
+  // disconnecting a client is an enforcement action (design 12).
+  if (route === '/admin/v1/realtime/connections/:id') return read ? 'logs:read' : 'security:write';
+  if (route.startsWith('/admin/v1/realtime')) return 'logs:read';
   if (route === '/realtime/v1/websocket') return 'deny';
   return undefined;
 }

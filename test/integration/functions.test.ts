@@ -188,7 +188,16 @@ test('secrets are encrypted at rest, never listed with values, and available as 
   });
   assert.equal(put.status, 200);
   const list = await (await fetch(`${base}/admin/v1/function-secrets`, { headers: { apikey: service } })).json();
-  assert.deepEqual(Object.keys(list[0]).sort(), ['created_at', 'name', 'updated_at']);
+  assert.deepEqual(Object.keys(list[0]).sort(), [
+    'created_at',
+    'description',
+    'functions',
+    'last_used_at',
+    'name',
+    'previous_versions',
+    'updated_at',
+    'version',
+  ]);
   const raw = await s.ctx.db.query(`SELECT value_enc FROM stopalava.function_secrets`);
   assert.ok(!raw.rows[0].value_enc.includes('supersecret'));
   await deploy('uses-secret', `Deno.serve(() => new Response(Deno.env.get('API_TOKEN')))`);

@@ -6,6 +6,43 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-11-24
+
+### Added
+
+- **Webhooks you can operate.**
+  - A retry policy per webhook: attempts, backoff and timeout.
+  - Replay dead deliveries in bulk; replaying ones that already succeeded needs confirmation.
+  - A stable `x-stopalava-idempotency-key` on every delivery, so receivers can deduplicate retries and replays.
+  - A payload preview that shows exactly what is sent, and test events.
+- **Sentinel operations.**
+  - Rule stages (observe, enforce, off) with rollback, and a simulator that runs a rule over recorded traffic.
+  - False positives: mark an event as "not an attack" and add a narrow exception for one path or address.
+  - Incidents with evidence, notes, containment and export.
+  - Security events export as JSON lines or CSV.
+  - Posture-score history, rule-feed health, and a coverage corpus run in every audit.
+- **Realtime.**
+  - Configurable quotas per server, IP, user and connection.
+  - Slow clients no longer make the server buffer without limit: their messages are dropped, then they are disconnected.
+  - A channel debugger (Studio → Realtime) and a load-test tool (`npm run bench:realtime`).
+- **Edge Functions.**
+  - Dependencies locked with integrity hashes at deploy and enforced everywhere.
+  - Previews that run beside production, saved request tests, and promotion only after the tests pass (`functions test`, `deploy --as-preview`, `functions promote`).
+  - Secrets with descriptions, versions you can restore, and per-function scope.
+- **Act as a user** (`users:impersonate`): see Studio as a user sees it.
+  - Lasts up to an hour and is read-only unless you allow changes; every change is audited.
+  - It can be ended at once, and a banner shows while it lasts.
+- **Login provider diagnostics:** test a provider's settings, callback URL, endpoints, keys and credentials without signing in.
+- **Table editor:** add, edit, rename and drop columns, and manage unique, check and foreign key constraints. Every change is reviewed as SQL first.
+- **Overview:** recent activity from the audit log.
+- **Database connection encryption:** see whether connections use TLS (Database → Connections). `DATABASE_REQUIRE_TLS` refuses to start without it.
+
+### Changed
+
+- **Function secrets** are listed with more fields (`description`, `version`, `functions`, `last_used_at`, `previous_versions`).
+- **Webhook deliveries** carry an `x-stopalava-idempotency-key` header.
+- **Realtime limits** are configuration (`REALTIME_MAX_*`); the defaults are unchanged except a new limit of 20 connections per signed-in user.
+
 ## [0.25.0] - 2026-11-24
 
 ### Added

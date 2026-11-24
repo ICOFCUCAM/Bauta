@@ -99,9 +99,9 @@ export function validateWebhookUrl(raw: unknown, allowPrivate: boolean, producti
 
 // ---------------------------------------------------------------------------- delivery
 
-const MAX_ATTEMPTS = 8;
 const BATCH = 20;
-const TIMEOUT_MS = 10_000;
+/** Replays touch at most this many deliveries per call. */
+const REPLAY_LIMIT = 1000;
 const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/;
 const RESERVED_HEADERS = new Set(['host', 'content-length', 'content-type', 'connection', 'transfer-encoding']);
 
@@ -110,11 +110,62 @@ export function signPayload(secret: string, timestamp: number, body: string) {
   return createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
 }
 
+/** What a webhook looks like to the worker (a row of stopalava.webhooks). */
+export interface HookRow {
+  id: string;
+  name: string;
+  url: string;
+  secret: string;
+  headers: Record<string, string>;
+  max_attempts: number;
+  backoff_seconds: number;
+  max_backoff_seconds: number;
+  timeout_ms: number;
+}
+
+/**
+ * The exact request a delivery sends: body and headers. Shared by the worker, the payload preview
+ * and test events, so what you preview is what receivers get.
+ */
+export function deliveryRequest(
+  hook: HookRow,
+  event: Record<string, unknown>,
+  deliveryId: number,
+  timestamp: number,
+  opts: { replay?: number; test?: boolean } = {},
+) {
+  const body = JSON.stringify({
+    ...event,
+    webhook: hook.name,
+    delivery_id: deliveryId,
+    timestamp,
+    ...(opts.test && { test: true }),
+  });
+  const headers: Record<string, string> = {
+    ...hook.headers,
+    'user-agent': 'Stopalava-Webhooks/1',
+    'x-stopalava-webhook': hook.name,
+    'x-stopalava-delivery': String(deliveryId),
+    // Stable across retries and replays of the same delivery: receivers dedupe on it.
+    'x-stopalava-idempotency-key': `${hook.id}:${deliveryId}`,
+    'x-stopalava-signature': `t=${timestamp},v1=${signPayload(hook.secret, timestamp, body)}`,
+  };
+  if (opts.replay) headers['x-stopalava-replay'] = String(opts.replay);
+  if (opts.test) headers['x-stopalava-test'] = '1';
+  return { body, headers };
+}
+
+/** Delay before the next attempt: exponential from the webhook's base, capped by its maximum. */
+export function retryDelay(hook: Pick<HookRow, 'backoff_seconds' | 'max_backoff_seconds'>, attempt: number) {
+  return Math.min(hook.max_backoff_seconds, hook.backoff_seconds * 2 ** Math.max(0, attempt - 1));
+}
+
 function post(
   url: string,
   body: string,
   headers: Record<string, string>,
   allowPrivate: boolean,
+  timeoutMs: number,
 ): Promise<{ status: number }> {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
@@ -125,7 +176,7 @@ function post(
         method: 'POST',
         headers: { ...headers, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
         lookup: guardedLookup(allowPrivate),
-        timeout: TIMEOUT_MS,
+        timeout: timeoutMs,
       },
       (res) => {
         let read = 0;
@@ -177,7 +228,7 @@ export class WebhookWorker {
                 SELECT id FROM stopalava.webhook_deliveries
                  WHERE status = 'pending' AND next_attempt_at <= now()
                  ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED)
-        RETURNING d.id, d.event, d.attempts, d.webhook_id,
+        RETURNING d.id, d.event, d.attempts, d.replays, d.webhook_id,
                   (SELECT row_to_json(w) FROM stopalava.webhooks w WHERE w.id = d.webhook_id) AS hook`,
         [BATCH],
       );
@@ -191,10 +242,16 @@ export class WebhookWorker {
     }
   }
 
-  private async deliver(row: { id: string; event: Record<string, unknown>; attempts: number; hook: any }) {
+  private async deliver(row: {
+    id: string;
+    event: Record<string, unknown>;
+    attempts: number;
+    replays: number;
+    hook: HookRow;
+  }) {
     const hook = row.hook;
     const timestamp = Math.floor(Date.now() / 1000);
-    const body = JSON.stringify({ ...row.event, webhook: hook.name, delivery_id: Number(row.id), timestamp });
+    const { body, headers } = deliveryRequest(hook, row.event, Number(row.id), timestamp, { replay: row.replays });
     let status = 0;
     let error: string | null = null;
     const started = performance.now();
@@ -205,25 +262,14 @@ export class WebhookWorker {
       } catch (e) {
         throw new Error(`blocked: ${(e as Error).message}`);
       }
-      ({ status } = await post(
-        hook.url,
-        body,
-        {
-          ...hook.headers,
-          'user-agent': 'Stopalava-Webhooks/1',
-          'x-stopalava-webhook': hook.name,
-          'x-stopalava-delivery': String(row.id),
-          'x-stopalava-signature': `t=${timestamp},v1=${signPayload(hook.secret, timestamp, body)}`,
-        },
-        this.allowPrivate,
-      ));
+      ({ status } = await post(hook.url, body, headers, this.allowPrivate, hook.timeout_ms));
       if (status < 200 || status >= 300) error = `HTTP ${status}`;
     } catch (e) {
       error = (e as Error).message.slice(0, 500);
     }
 
     const ms = Math.round(performance.now() - started);
-    const dead = !!error && row.attempts >= MAX_ATTEMPTS;
+    const dead = !!error && row.attempts >= hook.max_attempts;
     this.ctx.telemetry?.log({
       service: 'webhooks',
       level: error ? (dead ? 'error' : 'warn') : 'info',
@@ -242,8 +288,8 @@ export class WebhookWorker {
       );
       return;
     }
-    // 10s, 20s, 40s ... capped at 1 hour.
-    const delay = Math.min(3600, 10 * 2 ** (row.attempts - 1));
+    // By default 10s, 20s, 40s ... capped at 1 hour; each webhook can set its own policy.
+    const delay = retryDelay(hook, row.attempts);
     await this.ctx.db.query(
       `UPDATE stopalava.webhook_deliveries
           SET status = $2, last_status = $3, last_error = $4, next_attempt_at = now() + make_interval(secs => $5),
@@ -322,6 +368,57 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
     return out;
   }
 
+  /** Retry policy fields from a request body, validated; only the ones given. */
+  function parsePolicy(b: Record<string, unknown>) {
+    const out: Record<string, number> = {};
+    const limits: Record<string, [number, number]> = {
+      max_attempts: [1, 20],
+      backoff_seconds: [1, 3600],
+      max_backoff_seconds: [1, 86400],
+      timeout_ms: [1000, 30000],
+    };
+    for (const [k, [min, max]] of Object.entries(limits)) {
+      if (b[k] === undefined) continue;
+      const v = Number(b[k]);
+      if (!Number.isInteger(v) || v < min || v > max)
+        throw new ApiError(400, `${k} must be a whole number from ${min} to ${max}`);
+      out[k] = v;
+    }
+    return out;
+  }
+
+  async function hookById(id: string): Promise<HookRow & Record<string, any>> {
+    const { rows } = await db.query(`SELECT * FROM stopalava.webhooks WHERE id::text = $1`, [id]);
+    if (!rows[0]) throw new ApiError(404, 'Webhook not found');
+    return rows[0];
+  }
+
+  /** A realistic event for previews and tests: the table's newest row if it has one, else nulls. */
+  async function sampleEvent(tableSchema: string, tableName: string, type: string) {
+    const t = await schema.table(tableName);
+    let record: Record<string, unknown> | null = null;
+    try {
+      const r = await db.query(`SELECT to_jsonb(t) AS r FROM ${ident(tableSchema)}.${ident(tableName)} t LIMIT 1`);
+      record = r.rows[0]?.r ?? null;
+    } catch {
+      // the table may be unreadable or gone; fall back to the columns
+    }
+    if (!record) record = Object.fromEntries([...(t?.columns.keys() ?? [])].map((name) => [name, null]));
+    return {
+      type,
+      schema: tableSchema,
+      table: tableName,
+      record: type === 'DELETE' ? null : record,
+      old_record: type === 'INSERT' ? null : record,
+    };
+  }
+
+  const eventType = (v: unknown, allowed: string[]) => {
+    const t = String(v ?? allowed[0]).toUpperCase();
+    if (!allowed.includes(t)) throw new ApiError(400, `event must be one of ${allowed.join(', ')}`);
+    return t;
+  };
+
   app.post('/webhooks/v1/hooks', async (req) => {
     const admin = await requireService(ctx, req);
     const b = (req.body ?? {}) as Record<string, unknown>;
@@ -329,11 +426,31 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
     if (!table || table.kind !== 'table') throw new ApiError(400, `Unknown table "${String(b.table)}"`);
     const url = validateWebhookUrl(b.url, allowPrivate, production);
     const secret = randomBytes(32).toString('base64url');
+    const policy = {
+      max_attempts: 8,
+      backoff_seconds: 10,
+      max_backoff_seconds: 3600,
+      timeout_ms: 10000,
+      ...parsePolicy(b),
+    };
     const { rows } = await db
       .query(
-        `INSERT INTO stopalava.webhooks (name, table_schema, table_name, events, url, secret, headers)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
-        [String(b.name ?? ''), table.schema, table.name, parseEvents(b.events), url, secret, parseHeaders(b.headers)],
+        `INSERT INTO stopalava.webhooks (name, table_schema, table_name, events, url, secret, headers,
+                                         max_attempts, backoff_seconds, max_backoff_seconds, timeout_ms)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+        [
+          String(b.name ?? ''),
+          table.schema,
+          table.name,
+          parseEvents(b.events),
+          url,
+          secret,
+          parseHeaders(b.headers),
+          policy.max_attempts,
+          policy.backoff_seconds,
+          policy.max_backoff_seconds,
+          policy.timeout_ms,
+        ],
       )
       .catch((e) => {
         if (e.code === '23505') throw new ApiError(409, 'A webhook with this name already exists', 'duplicate');
@@ -379,6 +496,7 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
     if (b.events !== undefined) set('events', parseEvents(b.events));
     if (b.headers !== undefined) set('headers', parseHeaders(b.headers));
     if (b.enabled !== undefined) set('enabled', b.enabled === true);
+    for (const [k, v] of Object.entries(parsePolicy(b))) set(k, v);
     if (!sets.length) throw new ApiError(400, 'Nothing to update');
     const { rows } = await db.query(
       `UPDATE stopalava.webhooks SET ${sets.join(', ')}, updated_at = now() WHERE id::text = $1 RETURNING *`,
@@ -437,5 +555,117 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
     if (!r.rowCount) throw new ApiError(404, 'No retryable delivery with that id');
     await audit(ctx, req, admin, 'webhook.retry', id);
     return { retried: Number(id) };
+  });
+
+  /**
+   * Replay deliveries: by default every dead one of this webhook; or the given ids, statuses or time
+   * window. Replaying deliveries that already succeeded repeats their side effects at the receiver,
+   * so it needs confirm: true. Replays keep the delivery id and idempotency key and are marked with
+   * x-stopalava-replay, so receivers that dedupe are safe.
+   */
+  app.post('/webhooks/v1/hooks/:id/replay', async (req, reply) => {
+    const admin = await requireService(ctx, req);
+    const hook = await hookById((req.params as { id: string }).id);
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const statuses = Array.isArray(b.statuses) ? b.statuses.map(String) : ['dead'];
+    if (!statuses.length || statuses.some((x) => !['dead', 'pending', 'delivered'].includes(x)))
+      throw new ApiError(400, 'statuses must be a subset of dead, pending, delivered');
+    const ids = Array.isArray(b.ids) ? b.ids.map((x) => Number(x)).filter((x) => Number.isInteger(x) && x > 0) : null;
+    const since = b.since ? new Date(String(b.since)) : null;
+    const until = b.until ? new Date(String(b.until)) : null;
+    if ((since && isNaN(+since)) || (until && isNaN(+until))) throw new ApiError(400, 'since and until must be dates');
+    const where = `webhook_id = $1 AND status = ANY($2) AND ($3::bigint[] IS NULL OR id = ANY($3))
+                   AND ($4::timestamptz IS NULL OR created_at >= $4) AND ($5::timestamptz IS NULL OR created_at < $5)`;
+    const params = [hook.id, statuses, ids, since, until];
+    const counts = await db.query(
+      `SELECT count(*)::int AS n, count(*) FILTER (WHERE status = 'delivered')::int AS delivered
+         FROM stopalava.webhook_deliveries WHERE ${where}`,
+      params,
+    );
+    const { n, delivered } = counts.rows[0];
+    if (n > REPLAY_LIMIT)
+      throw new ApiError(400, `${n} deliveries match; replay at most ${REPLAY_LIMIT} at a time (narrow by time)`);
+    if (b.dry_run === true) return { matched: n, already_delivered: delivered, replayed: 0 };
+    if (delivered && b.confirm !== true)
+      return reply.code(409).send({
+        code: 'replay_needs_confirmation',
+        message: `${delivered} of these deliveries already succeeded; replaying them repeats their effects at the receiver. Send confirm: true to go ahead.`,
+        matched: n,
+        already_delivered: delivered,
+      });
+    const r = await db.query(
+      `UPDATE stopalava.webhook_deliveries
+          SET status = 'pending', attempts = 0, next_attempt_at = now(), replays = replays + 1, replayed_at = now()
+        WHERE ${where} RETURNING id`,
+      params,
+    );
+    await audit(ctx, req, admin, 'webhook.replay', hook.id, {
+      name: hook.name,
+      replayed: r.rowCount,
+      already_delivered: delivered,
+      statuses,
+    });
+    return { matched: n, already_delivered: delivered, replayed: r.rowCount ?? 0 };
+  });
+
+  /** The exact body and headers a webhook would send, before enabling it or changing its table. */
+  async function preview(hook: HookRow, tableSchema: string, tableName: string, type: string) {
+    const event = await sampleEvent(tableSchema, tableName, type);
+    const { body, headers } = deliveryRequest(hook, event, 0, Math.floor(Date.now() / 1000));
+    return {
+      method: 'POST',
+      url: hook.url,
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.parse(body),
+    };
+  }
+
+  app.get('/webhooks/v1/hooks/:id/preview', async (req) => {
+    await requireService(ctx, req);
+    const hook = await hookById((req.params as { id: string }).id);
+    const type = eventType((req.query as { event?: string }).event, hook.events as string[]);
+    return preview(hook, hook.table_schema, hook.table_name, type);
+  });
+
+  /** Preview for a webhook not created yet: the same shape, with a placeholder secret. */
+  app.post('/webhooks/v1/preview', async (req) => {
+    await requireService(ctx, req);
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const table = await schema.table(String(b.table ?? ''));
+    if (!table || table.kind !== 'table') throw new ApiError(400, `Unknown table "${String(b.table)}"`);
+    const draft: HookRow = {
+      id: '00000000-0000-0000-0000-000000000000',
+      name: String(b.name ?? 'new-webhook'),
+      url: b.url ? validateWebhookUrl(b.url, allowPrivate, production) : 'https://example.com/webhook',
+      secret: 'signing-secret-shown-when-created',
+      headers: parseHeaders(b.headers),
+      max_attempts: 8,
+      backoff_seconds: 10,
+      max_backoff_seconds: 3600,
+      timeout_ms: 10000,
+    };
+    return preview(draft, table.schema, table.name, eventType(b.event, EVENTS));
+  });
+
+  /** Send a test event to the endpoint now (not queued, not retried) and report what happened. */
+  app.post('/webhooks/v1/hooks/:id/test', async (req) => {
+    const admin = await requireService(ctx, req);
+    const hook = await hookById((req.params as { id: string }).id);
+    const type = eventType((req.body as { event?: string } | undefined)?.event, hook.events as string[]);
+    const event = await sampleEvent(hook.table_schema, hook.table_name, type);
+    const { body, headers } = deliveryRequest(hook, event, 0, Math.floor(Date.now() / 1000), { test: true });
+    const started = performance.now();
+    let status: number | null = null;
+    let error: string | null = null;
+    try {
+      validateWebhookUrl(hook.url, allowPrivate, false);
+      status = (await post(hook.url, body, headers, allowPrivate, hook.timeout_ms)).status;
+      if (status < 200 || status >= 300) error = `HTTP ${status}`;
+    } catch (e) {
+      error = (e as Error).message.slice(0, 500);
+    }
+    const duration_ms = Math.round(performance.now() - started);
+    await audit(ctx, req, admin, 'webhook.test', hook.id, { name: hook.name, status, error });
+    return { ok: !error, status, error, duration_ms, event: type };
   });
 }

@@ -116,13 +116,27 @@ The test suite deploys a function that tries 15 of these escapes and requires ev
 
 **Outbound default.** A function without `allowed_hosts` may call any public host only when `FUNCTIONS_DEFAULT_OUTBOUND=any`, the default outside production. In production (and with any `SECURITY_PROFILE` other than `standard`) the default is `none`: list the hosts a function needs, or it can reach only this project's own API.
 
+## Dependencies are locked
+
+At deploy, dependencies (`npm:`, `jsr:`, URL imports) are resolved and recorded in a Deno lockfile with their integrity hashes. Every other server, and every rollback, installs exactly those versions, and a package whose content doesn't match fails the deploy (`422 function_integrity_mismatch`), so a compromised or republished package can't slip in. Send your own `deno.lock` with the deploy (`lockfile`) to pin what you tested locally. `GET /admin/v1/functions/<name>/dependencies` lists them; Studio shows them on the function's page.
+
+## Previews and tests
+
+- **Preview:** `POST /admin/v1/functions/<name>/previews {source, …settings}` builds new code beside production. It runs only for requests with the header `x-stopalava-preview: <id>` (the function's key requirement still applies), for 24 hours by default (`expires_in_hours`, up to 168). Production is untouched.
+- **Tests:** `PUT /admin/v1/functions/<name>/tests {cases}` saves request-level tests; `POST …/tests/run {preview?}` runs them in the real sandbox against production or a preview. A case is `{name, method?, path?, headers?, body?, expect: {status?, body_includes?, json?}}`, where `json` must be contained in the response.
+- **Promote:** `POST …/previews/<id>/promote` runs the saved tests against the preview first and refuses (`409 tests_failed`, with the results) if any fail; `skip_tests: true` skips them. Promotion is a normal deploy, so it becomes a new version.
+
+## Secrets
+
+Secrets are encrypted at rest and never returned. Each has a description, a version (earlier values are kept, encrypted, so a rotation can be undone with `POST /admin/v1/function-secrets/<name>/rollback {version}`), an optional list of the functions that may see it (`functions: ["payments"]`; others read it as unset), and when it was last given to an invocation.
+
 ## Versions and rollback
 
 Every deploy, from the API, the CLI or Studio, is kept with its source and settings (the newest 50 per function). The database records them itself, so no deploy path can skip it.
 
 - `GET /admin/v1/functions/<name>/versions` lists them, newest first, marking the live one.
 - `GET /admin/v1/functions/<name>/versions/<n>` returns one with its source.
-- `POST /admin/v1/functions/<name>/versions/<n>/rollback` redeploys version `n`'s source and settings through the normal deploy, as a new version. History is never rewritten.
+- `POST /admin/v1/functions/<name>/versions/<n>/rollback` redeploys version `n`'s source, settings and locked dependencies through the normal deploy, as a new version. History is never rewritten.
 
 Studio shows the versions on each function's page, with **View source** and **Roll back**.
 

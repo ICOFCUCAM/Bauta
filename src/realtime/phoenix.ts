@@ -127,6 +127,9 @@ export function phoenixFacade(ws: WebSocket, session: PhoenixSession, schema: Sc
     get readyState() {
       return ws.readyState;
     },
+    get bufferedAmount() {
+      return ws.bufferedAmount;
+    },
     close: (code?: number, reason?: string) => ws.close(code, reason),
     send: (text: string) => {
       const m = JSON.parse(text) as Record<string, any>;

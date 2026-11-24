@@ -175,3 +175,141 @@ test('validation: unknown tables, bad events, reserved headers, admin only', asy
   });
   assert.equal(anonTry.statusCode, 403);
 });
+
+test('retry policy per webhook: max attempts and backoff are the webhook’s own', async () => {
+  const bad = await admin('POST', '/webhooks/v1/hooks', {
+    name: 'bad-policy',
+    table: 'orders',
+    events: ['INSERT'],
+    url: receiverUrl,
+    max_attempts: 50,
+  });
+  assert.equal(bad.statusCode, 400);
+  assert.match(bad.json().message, /max_attempts must be a whole number from 1 to 20/);
+
+  const h = (
+    await admin('POST', '/webhooks/v1/hooks', {
+      name: 'quick-giveup',
+      table: 'orders',
+      events: ['INSERT'],
+      url: receiverUrl,
+      max_attempts: 2,
+      backoff_seconds: 30,
+      timeout_ms: 2000,
+    })
+  ).json();
+  assert.equal(h.max_attempts, 2);
+  failNext = 100;
+  await s.ctx.db.query(`INSERT INTO public.orders (total) VALUES (11)`);
+  await s.webhooks.tick();
+  let row = (await admin('GET', `/webhooks/v1/hooks/${h.id}/deliveries?limit=1`)).json()[0];
+  assert.equal(row.status, 'pending');
+  const wait = (new Date(row.next_attempt_at).getTime() - Date.now()) / 1000;
+  assert.ok(wait > 20 && wait <= 31, `first retry after the webhook's 30s base, got ${wait}`);
+  await drain();
+  row = (await admin('GET', `/webhooks/v1/hooks/${h.id}/deliveries?limit=1`)).json()[0];
+  assert.equal(row.status, 'dead', 'dead after the webhook’s 2 attempts, not the default 8');
+  failNext = 0;
+
+  const patched = await admin('PATCH', `/webhooks/v1/hooks/${h.id}`, { max_attempts: 5, backoff_seconds: 1 });
+  assert.equal(patched.json().max_attempts, 5);
+  await admin('DELETE', `/webhooks/v1/hooks/${h.id}`);
+});
+
+test('replay: dead deliveries by default; replaying delivered ones needs confirmation; receivers can dedupe', async () => {
+  const h = (
+    await admin('POST', '/webhooks/v1/hooks', {
+      name: 'replayable',
+      table: 'orders',
+      events: ['INSERT'],
+      url: receiverUrl,
+      max_attempts: 1,
+    })
+  ).json();
+  await s.ctx.db.query(`INSERT INTO public.orders (total) VALUES (21)`);
+  await drain(); // delivered
+  failNext = 100;
+  await s.ctx.db.query(`INSERT INTO public.orders (total) VALUES (22), (23)`);
+  await drain(); // both dead after one attempt
+  failNext = 0;
+  const statuses = (await admin('GET', `/webhooks/v1/hooks/${h.id}/deliveries`))
+    .json()
+    .map((d: { status: string }) => d.status);
+  assert.deepEqual(statuses.sort(), ['dead', 'dead', 'delivered']);
+
+  const dry = await admin('POST', `/webhooks/v1/hooks/${h.id}/replay`, { dry_run: true });
+  assert.deepEqual(dry.json(), { matched: 2, already_delivered: 0, replayed: 0 });
+
+  const before = received.length;
+  const rep = await admin('POST', `/webhooks/v1/hooks/${h.id}/replay`, {});
+  assert.equal(rep.json().replayed, 2);
+  await drain();
+  const replayed = received.slice(before);
+  assert.equal(replayed.length, 2);
+  for (const r of replayed) {
+    assert.equal(r.headers['x-stopalava-replay'], '1');
+    assert.equal(r.headers['x-stopalava-idempotency-key'], `${h.id}:${r.headers['x-stopalava-delivery']}`);
+  }
+
+  // Everything is delivered now: replaying again would repeat side effects.
+  const unconfirmed = await admin('POST', `/webhooks/v1/hooks/${h.id}/replay`, { statuses: ['delivered'] });
+  assert.equal(unconfirmed.statusCode, 409);
+  assert.equal(unconfirmed.json().code, 'replay_needs_confirmation');
+  assert.equal(unconfirmed.json().already_delivered, 3);
+  const confirmed = await admin('POST', `/webhooks/v1/hooks/${h.id}/replay`, {
+    statuses: ['delivered'],
+    ids: [Number(replayed[0].headers['x-stopalava-delivery'])],
+    confirm: true,
+  });
+  assert.deepEqual(confirmed.json(), { matched: 1, already_delivered: 1, replayed: 1 });
+  await drain();
+  assert.equal(received.at(-1)!.headers['x-stopalava-replay'], '2');
+  const audit = await s.ctx.db.query(
+    `SELECT count(*)::int AS n FROM stopalava.audit_log WHERE action = 'webhook.replay'`,
+  );
+  assert.equal(audit.rows[0].n, 2);
+  await admin('DELETE', `/webhooks/v1/hooks/${h.id}`);
+});
+
+test('payload preview shows exactly what is sent; test events reach the endpoint and report the result', async () => {
+  await s.ctx.db.query(`INSERT INTO public.orders (total) VALUES (99)`);
+  const draft = await admin('POST', '/webhooks/v1/preview', { table: 'orders', event: 'UPDATE', url: receiverUrl });
+  assert.equal(draft.statusCode, 200, draft.body);
+  assert.equal(draft.json().body.type, 'UPDATE');
+  assert.equal(typeof draft.json().body.record.total, 'number');
+  assert.ok(draft.json().headers['x-stopalava-signature'].startsWith('t='));
+
+  const h = (
+    await admin('POST', '/webhooks/v1/hooks', { name: 'tested', table: 'orders', events: ['INSERT'], url: receiverUrl })
+  ).json();
+  const pv = await admin('GET', `/webhooks/v1/hooks/${h.id}/preview`);
+  assert.equal(pv.json().body.webhook, 'tested');
+  assert.equal(pv.json().body.type, 'INSERT');
+  assert.equal(
+    pv.json().headers['x-stopalava-signature'].split('v1=')[1],
+    signPayload(h.secret, pv.json().body.timestamp, JSON.stringify(pv.json().body)),
+    'the preview is signed exactly as a delivery would be',
+  );
+  assert.equal(
+    (await admin('GET', `/webhooks/v1/hooks/${h.id}/preview?event=DELETE`)).statusCode,
+    400,
+    'not subscribed',
+  );
+
+  const before = received.length;
+  const t = await admin('POST', `/webhooks/v1/hooks/${h.id}/test`, {});
+  assert.equal(t.statusCode, 200, t.body);
+  assert.equal(t.json().ok, true);
+  assert.equal(t.json().status, 200);
+  assert.equal(received.length, before + 1);
+  assert.equal(received.at(-1)!.headers['x-stopalava-test'], '1');
+  assert.equal(JSON.parse(received.at(-1)!.body).test, true);
+  failNext = 1;
+  const failed = (await admin('POST', `/webhooks/v1/hooks/${h.id}/test`, {})).json();
+  assert.deepEqual([failed.ok, failed.error], [false, 'HTTP 503']);
+  const queued = await s.ctx.db.query(
+    `SELECT count(*)::int AS n FROM stopalava.webhook_deliveries WHERE webhook_id = $1`,
+    [h.id],
+  );
+  assert.equal(queued.rows[0].n, 0, 'test events are not queued or retried');
+});

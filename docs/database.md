@@ -272,6 +272,10 @@ SELECT * FROM pgmq.metrics('emails');
 - **In Studio:** Database → Queues shows queue lengths and ages, peeks at messages, and sends, purges and drops.
 - **Real pgmq:** if the pgmq extension is installed, Stopalava's queues aren't created and the extension is used.
 
+## Connection encryption
+
+Database → Connections shows whether Stopalava's own connection is encrypted (protocol and cipher), whether the server has `ssl` on, and how many client connections don't use TLS (`GET /admin/v1/database/tls`). Choose TLS in `DATABASE_URL` with `sslmode=verify-full` and `sslrootcert`, and set `DATABASE_REQUIRE_TLS=true` so the server refuses to start over an unencrypted connection. The posture audit flags an unencrypted connection to a database on another machine (high in production).
+
 ## Permissions
 
 | Action                                                                                  | Permission                 |

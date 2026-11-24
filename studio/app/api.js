@@ -47,7 +47,40 @@ export const api = {
     }
   },
 
+  /**
+   * Acting as a user (design 12): data requests (REST, Storage, GraphQL) carry the user's short-lived
+   * token, so Studio shows what that user sees under row level security. Admin requests don't.
+   * @type {{ id: string; token: string; email: string; userId: string; expiresAt: number; readOnly: boolean } | null}
+   */
+  impersonation: null,
+
+  /** @param {typeof api.impersonation} imp */
+  setImpersonation(imp) {
+    this.impersonation = imp;
+    try {
+      if (imp) sessionStorage.setItem(`${KEY}.impersonation`, JSON.stringify(imp));
+      else sessionStorage.removeItem(`${KEY}.impersonation`);
+    } catch {
+      /* private mode */
+    }
+  },
+
+  /** The active impersonation, if it hasn't expired. */
+  acting() {
+    if (!this.impersonation) {
+      try {
+        const raw = sessionStorage.getItem(`${KEY}.impersonation`);
+        if (raw) this.impersonation = JSON.parse(raw);
+      } catch {
+        /* ignore */
+      }
+    }
+    if (this.impersonation && this.impersonation.expiresAt * 1000 < Date.now()) this.setImpersonation(null);
+    return this.impersonation;
+  },
+
   clear() {
+    this.setImpersonation(null);
     this.key = null;
     this.me = null;
     try {
@@ -66,6 +99,8 @@ export const api = {
   async request(method, path, opts = {}) {
     /** @type {Record<string, string>} */
     const headers = opts.anonymous ? { ...opts.headers } : { apikey: this.key ?? '', ...opts.headers };
+    const imp = opts.anonymous ? null : this.acting();
+    if (imp && /^\/(rest|storage|graphql)\/v1\//.test(path)) headers.authorization = `Bearer ${imp.token}`;
     let body = opts.raw;
     if (opts.body !== undefined) {
       headers['content-type'] = 'application/json';

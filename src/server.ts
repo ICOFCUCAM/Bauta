@@ -37,6 +37,7 @@ import { OneTimeTokens } from './auth/otp.js';
 import { Mailer } from './auth/mailer.js';
 import { restRoutes } from './rest/routes.js';
 import { storageRoutes } from './storage/routes.js';
+import { securityOperationsRoutes } from './sentinel/operations.js';
 import { sentinelRoutes } from './sentinel/routes.js';
 import { Realtime } from './realtime/index.js';
 import { Metrics } from './metrics.js';
@@ -189,6 +190,16 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   });
 
   const db = new Database(cfg.databaseUrl, cfg.dbPoolMax, { 'stopalava.vault_key': cfg.vaultKey });
+  if (cfg.databaseRequireTls) {
+    // DATABASE_REQUIRE_TLS (design 12): never run over an unencrypted database connection.
+    const mine = await db.query(`SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()`);
+    if (!mine.rows[0]?.ssl) {
+      await db.close();
+      throw new Error(
+        'DATABASE_REQUIRE_TLS is on but the database connection is not encrypted: add sslmode=verify-full (and sslrootcert) to DATABASE_URL, and enable ssl on the server',
+      );
+    }
+  }
   const applied = await db.migrate(cfg.migrationsDir);
   for (const m of applied) app.log.info(`applied migration ${m.source}/${m.name}`);
 
@@ -589,6 +600,8 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   if (cfg.storage.s3Api) s3Routes(app, ctx, storage, uploads);
   s3KeyRoutes(app, ctx);
   storageAdminRoutes(app, ctx, { engine: storage, lifecycle, replication, cdn, importer, media });
+  // Before sentinelRoutes: /sentinel/v1/events/export must win over any later pattern.
+  securityOperationsRoutes(app, ctx);
   sentinelRoutes(app, ctx);
   const advisor = new Advisor(db, {
     intervalMs: cfg.advisor.intervalMinutes * 60_000,

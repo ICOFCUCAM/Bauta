@@ -75,6 +75,16 @@
 - **Drift.** Approve the security settings as a baseline; the posture audit then raises a high finding naming every setting that changed. Approvals are in the audit log, and the settings never include secrets.
 - **Retention.** Security events and webhook delivery history are pruned on a schedule; security events can be archived first. The audit log is never pruned.
 
+## Operating Sentinel
+
+- **Rule stages.** Put a new or noisy rule in `observe` mode: its matches are logged (`waf_observe`) and never block. Enforce it when the logs look right, switch it `off`, or roll it back to its previous stage. Before enforcing, run it over recorded traffic with the simulator.
+- **False positives.** Mark a blocked request as "not an attack" with a note. Optionally add a narrow exception (that rule, under that path or for that address, with an expiry) and lift the block. Exceptions can't be global: to stop a rule everywhere, switch it off, which is visible in the posture audit.
+- **Coverage.** A maintained corpus of attack samples and known-good requests (`rules/corpus.json`) runs against the rules as they are now, in the unit tests, in every posture audit and on demand. A rule switched off or overridden so that a known attack gets through is reported as a coverage gap.
+- **Incidents.** Open one from an attacker's address or from events; the events are copied in as evidence (they survive event retention). Add notes, block addresses from the incident (recorded in its timeline), move it through open, investigating, contained and resolved, and export it.
+- **History.** Every scheduled audit is kept with its score (100, minus 25 per critical, 10 per high, 4 per medium, 1 per low finding) for 400 days, with what changed since the previous one.
+- **Feed health.** The signed rule feed reports ok, stale (no successful check for three intervals) or failing, and the audit says so.
+- **Exports.** Security events export as JSON lines or CSV for forensic tools; every export is audited.
+
 ## Known limitations
 
 - Sentinel reduces risk; it is not a guarantee. Strict RLS policies remain your primary control. Act on the audit's findings.

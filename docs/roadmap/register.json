@@ -187,11 +187,11 @@
       "importance": "High",
       "effort": "",
       "action": "Load testing, configurable quotas and event transport architecture.",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Configurable quotas, backpressure, a debugger and a load test (RT-08, RT-09, RT-10, RT-12).",
       "phase": 1,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/realtime-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -461,11 +461,11 @@
       "what": "Enforce TLS for database connections and inspect configuration.",
       "importance": "Must-have",
       "effort": "Small–Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Connection TLS status (own connection, server ssl, clients without TLS), DATABASE_REQUIRE_TLS and an audit finding.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/sentinel-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1222,11 +1222,11 @@
       "what": "Explicit banner, limited duration, permission scope and audit log.",
       "importance": "Must-have if impersonation is added",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Impersonation: users:impersonate permission, reason required, at most an hour, read-only by default, writes audited, ended at once on every server, Studio banner.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/auth-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1278,11 +1278,11 @@
       "what": "Test provider configuration, redirect URLs, secret validity and scopes.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Provider test: settings, callback URL, discovery, signing keys, client credentials (made-up code probe) and scopes.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/auth-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1774,11 +1774,11 @@
       "what": "Simulate thousands of concurrent connections.",
       "importance": "Must-have",
       "effort": "Medium–Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "runLoad / npm run bench:realtime: many clients on one channel, delivery rate and latency percentiles; 300 clients in CI.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/realtime-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1788,11 +1788,11 @@
       "what": "Inspect joins, auth, subscriptions, messages and errors.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Connections, channels and a log of joins, denials, subscriptions, broadcasts and errors (private payloads never kept); disconnect a client; Studio page.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/realtime-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1802,11 +1802,11 @@
       "what": "Per-project, per-user and per-IP configurable limits.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "REALTIME_MAX_CONNECTIONS, _PER_IP, _PER_USER, _CHANNELS_PER_CONNECTION, _SUBSCRIPTIONS_PER_CONNECTION.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/realtime-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1830,11 +1830,11 @@
       "what": "Slow or disconnect overloaded consumers without destabilizing the system.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Messages to a client more than REALTIME_MAX_BUFFER_BYTES behind are dropped and counted; at twice that it is disconnected (4008).",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/realtime-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1886,11 +1886,11 @@
       "what": "Test a function version without replacing production.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Previews run beside production via the x-stopalava-preview header, expire, and are promoted through the normal deploy.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/function-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2040,11 +2040,11 @@
       "what": "Unit, integration and local API tests.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Request-level test cases run in the real sandbox against production or a preview; promotion runs them first; CLI functions test.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/function-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2054,11 +2054,11 @@
       "what": "Reproducible package versions and supply-chain checks.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Deno lockfile with integrity recorded at deploy, enforced on other servers, rollbacks and supplied lockfiles (npm integrity checked against registry metadata).",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/function-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2096,11 +2096,11 @@
       "what": "Versioning, rotation, last-used information and access scopes.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Secret descriptions, versions with restore, per-function scope, last use; values never returned.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/function-ops.test.ts", "test/integration/functions.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2138,11 +2138,11 @@
       "what": "Replay a specific event or a batch of failures.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "partial",
-      "verified": "A single delivery can be retried (POST /webhooks/v1/deliveries/:id/retry); no batch replay.",
+      "status": "done",
+      "verified": "Batch replay of dead (or chosen) deliveries by status, ids or time window, up to 1,000 at a time, with a dry run; Studio button.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/webhooks.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2152,11 +2152,11 @@
       "what": "Warn about duplicate side effects and require idempotency keys.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Replaying successful deliveries needs confirm: true (409 with the count otherwise); replays keep a stable idempotency key and carry x-stopalava-replay.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/webhooks.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2180,11 +2180,11 @@
       "what": "Configure retry windows, exponential backoff and max attempts.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Per-webhook max attempts, first backoff, backoff cap and timeout; API and Studio editor.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/webhooks.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2194,11 +2194,11 @@
       "what": "Preview the exact payload before enabling a webhook.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Exact body and headers (signed) for an existing webhook or one not created yet.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/webhooks.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2208,11 +2208,11 @@
       "what": "Send a simulated event to verify endpoint configuration.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Send a test event now (not queued) with x-stopalava-test; status, error and duration reported.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/webhooks.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2306,11 +2306,11 @@
       "what": "Test proposed rule impact before enforcing it.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Simulate a proposed or existing rule over recorded requests (path, query, user agent): matches, addresses, previously allowed requests, samples.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/sentinel-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2320,11 +2320,11 @@
       "what": "Test → observe → enforce → rollback.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Rule stages observe → enforce → off, with rollback to the previous stage; observe matches are logged and never block.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/sentinel-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2334,11 +2334,11 @@
       "what": "Mark false positives, tune rules and track exceptions.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Mark events as false positives with a note; narrow exceptions by path or IP with expiry; counts per rule; lift the block.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/sentinel-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2348,11 +2348,11 @@
       "what": "Incident severity, investigation, notes, actions and closure.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Incidents with severity, status workflow, evidence copied from events, notes, containment actions and export.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/sentinel-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2474,11 +2474,11 @@
       "what": "Export events for forensic analysis.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Event export as JSON lines or CSV (formulas neutralised), filtered by time, IP, kind and severity; audited.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/sentinel-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2502,11 +2502,11 @@
       "what": "Track security posture over time.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Every scheduled audit stored with a score for 400 days; history and changes since the previous run.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/sentinel-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2544,11 +2544,11 @@
       "what": "Monitor freshness, verification and feed failures.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "partial",
-      "verified": "The posture audit flags a failing rule feed (rule-feed-error); no freshness tracking.",
+      "status": "done",
+      "verified": "Feed health persisted: last success, consecutive failures, stale after three intervals; audit findings.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/sentinel-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2572,11 +2572,11 @@
       "what": "Continuously test rule coverage against a maintained test corpus.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "rules/corpus.json run against the live rules (modes and overrides included) in unit tests, every audit and on demand.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/sentinel-ops.test.ts", "test/unit/rules.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2600,11 +2600,11 @@
       "what": "Run recurring audits with history and trend reports.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "partial",
-      "verified": "The posture audit runs on an interval (SENTINEL_AUDIT_INTERVAL); results are not kept as history.",
+      "status": "done",
+      "verified": "Scheduled audits recorded with history and trend; run-and-record on demand.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/sentinel-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2670,11 +2670,11 @@
       "what": "Shows recent project changes.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Overview shows recent administrative activity from the audit log.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2726,11 +2726,11 @@
       "what": "Per-project operational status.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Public status page per component with public incidents (STATUS_PAGE).",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/observability.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3109,11 +3109,11 @@
       "what": "Add columns with type, default, nullability and constraints.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Add column with type, default, NOT NULL, unique, reference and check; SQL reviewed and risk-checked.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3123,11 +3123,11 @@
       "what": "Safely alter column attributes.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Edit column type (with USING), default and nullability; reviewed before running.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3137,11 +3137,11 @@
       "what": "Manage schema changes through UI.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Rename and drop columns from the Structure tab, reviewed with warnings.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3151,11 +3151,11 @@
       "what": "Create and edit unique, check and FK constraints.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "List, add and drop unique, check and foreign key constraints.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3165,11 +3165,11 @@
       "what": "Multiple conditions and nested groups.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "AND/OR condition groups in the table editor (0.25.0).",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3193,11 +3193,11 @@
       "what": "Import records into tables.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "CSV/TSV import with preview (0.25.0).",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3207,11 +3207,11 @@
       "what": "Export filtered data.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Export the filtered rows as CSV (up to 10,000).",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3263,11 +3263,11 @@
       "what": "Make foreign key editing intuitive.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Foreign-key fields suggest values from the referenced table (0.25.0).",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3515,11 +3515,11 @@
       "what": "Validate provider credentials and callback configuration.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Studio → Sign-in security → Login providers → Test.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/auth-ops.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3529,11 +3529,11 @@
       "what": "Customize templates.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Email template editor with live preview (0.25.0).",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/auth-security.test.ts", "v0.26.0"],
       "source": "ChatGPT review, November 2026"
     },
     {

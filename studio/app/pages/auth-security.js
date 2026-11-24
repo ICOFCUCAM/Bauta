@@ -30,9 +30,11 @@ export async function authAdminPage(params) {
 }
 
 async function securityPage() {
-  const [overview, keys] = await Promise.all([
+  const [overview, keys, providers, impersonations] = await Promise.all([
     api.get('/admin/v1/auth/security'),
     api.get('/admin/v1/auth/signing-keys'),
+    api.get('/admin/v1/auth/providers').catch(() => []),
+    api.get('/auth/v1/admin/impersonations').catch(() => []),
   ]);
   /** @param {() => Promise<unknown>} fn @param {string} message */
   const act = (fn, message) => async () => {
@@ -208,6 +210,8 @@ async function securityPage() {
       ),
       keyTable,
     ),
+    providersCard(providers),
+    impersonationsCard(impersonations),
     h(
       'section',
       { class: 'grid-2' },
@@ -393,6 +397,165 @@ async function templatesPage() {
         ),
       ),
       h('div', { class: 'stack' }, h('span', { class: 'fine' }, 'Preview with sample values'), previewSubject, preview),
+    ),
+  );
+}
+
+/** Login providers and their diagnostics (design 12). @param {any[]} providers */
+function providersCard(providers) {
+  const out = h('div');
+  /** @param {string} name */
+  const test = async (name) => {
+    replace(out, h('p', { class: 'muted' }, `Checking ${name}…`));
+    try {
+      const r = await api.post(`/admin/v1/auth/providers/${encodeURIComponent(name)}/test`);
+      const tone = { ok: 'good', warn: 'warn', fail: 'bad' };
+      replace(
+        out,
+        h(
+          'div',
+          { class: ['callout', r.ok ? 'good' : 'bad'] },
+          h('strong', null, r.ok ? `${name}: ready` : `${name}: needs attention`),
+          h(
+            'table',
+            { class: 'kv' },
+            r.checks.map((/** @type {any} */ c) =>
+              h(
+                'tr',
+                null,
+                h('th', null, c.check),
+                h(
+                  'td',
+                  null,
+                  h('span', { class: ['badge', /** @type {any} */ (tone)[c.status]] }, c.status),
+                  ' ',
+                  c.detail,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      replace(out);
+      reportError(e);
+    }
+  };
+  return h(
+    'section',
+    { class: 'card', id: 'providers' },
+    h('h2', null, 'Login providers'),
+    providers.length === 0
+      ? h(
+          'p',
+          { class: 'muted' },
+          'None configured. Add them with AUTH_<PROVIDER>_CLIENT_ID and _SECRET, or AUTH_OIDC_PROVIDERS.',
+        )
+      : [
+          h(
+            'div',
+            { class: 'grid-wrap' },
+            h(
+              'table',
+              { class: 'grid' },
+              h(
+                'thead',
+                null,
+                h(
+                  'tr',
+                  null,
+                  ['Provider', 'Client id', 'Kind', 'Redirect URI to register', ''].map((x) => h('th', null, x)),
+                ),
+              ),
+              h(
+                'tbody',
+                null,
+                providers.map((/** @type {any} */ p) =>
+                  h(
+                    'tr',
+                    null,
+                    h('td', null, p.label, p.has_secret ? null : h('span', { class: 'badge warn' }, 'no secret')),
+                    h('td', null, h('code', null, p.client_id)),
+                    h('td', null, p.openid_connect ? 'OpenID Connect' : 'OAuth 2'),
+                    h('td', null, h('code', { class: 'fine' }, p.callback_url)),
+                    h('td', null, h('button', { class: 'secondary small', onclick: () => test(p.name) }, 'Test')),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          h(
+            'p',
+            { class: 'fine' },
+            'The test checks the settings, callback URL, the provider’s endpoints and keys, and whether it accepts the client id and secret, without signing anyone in.',
+          ),
+        ],
+    out,
+  );
+}
+
+/** Recent impersonations (design 12). @param {any[]} list */
+function impersonationsCard(list) {
+  if (!list.length) return null;
+  return h(
+    'section',
+    { class: 'card', id: 'impersonations' },
+    h('h2', null, 'Acting as users'),
+    h(
+      'div',
+      { class: 'grid-wrap' },
+      h(
+        'table',
+        { class: 'grid' },
+        h(
+          'thead',
+          null,
+          h(
+            'tr',
+            null,
+            ['User', 'By', 'Reason', 'Mode', 'Started', 'State', ''].map((x) => h('th', null, x)),
+          ),
+        ),
+        h(
+          'tbody',
+          null,
+          list.slice(0, 20).map((/** @type {any} */ i) =>
+            h(
+              'tr',
+              null,
+              h('td', null, h('a', { href: `#/auth/${i.user_id}` }, i.email ?? i.user_id.slice(0, 8))),
+              h('td', null, i.actor),
+              h('td', null, i.reason),
+              h('td', null, i.read_only ? 'read-only' : h('span', { class: 'badge warn' }, 'changes allowed')),
+              h('td', null, when(i.created_at)),
+              h('td', null, i.active ? h('span', { class: 'badge good' }, 'active') : i.ended_at ? 'ended' : 'expired'),
+              h(
+                'td',
+                null,
+                i.active && api.can('users:impersonate')
+                  ? h(
+                      'button',
+                      {
+                        class: 'danger-ghost small',
+                        onclick: async () => {
+                          try {
+                            await api.post(`/auth/v1/admin/impersonations/${i.id}/end`);
+                            if (api.acting()?.id === i.id) api.setImpersonation(null);
+                            toast('Ended');
+                            refresh();
+                          } catch (e) {
+                            reportError(e);
+                          }
+                        },
+                      },
+                      'End now',
+                    )
+                  : null,
+              ),
+            ),
+          ),
+        ),
+      ),
     ),
   );
 }

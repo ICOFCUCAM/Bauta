@@ -50,15 +50,33 @@ export async function functionsPage() {
           label: 'Name',
           required: true,
           placeholder: 'STRIPE_API_KEY',
-          hint: 'A-Z, 0-9 and _. Available to all functions as an environment variable.',
+          hint: 'A-Z, 0-9 and _. Available as an environment variable.',
         },
         { name: 'value', label: 'Value', type: 'password', required: true },
+        { name: 'description', label: 'Description', placeholder: 'What it is for, who issued it' },
+        {
+          name: 'functions',
+          label: 'Only for these functions (comma-separated; empty = all)',
+          placeholder: functions
+            .map((/** @type {any} */ f) => f.name)
+            .slice(0, 3)
+            .join(', '),
+        },
       ],
       'Save',
     );
     if (!v) return;
     try {
-      await api.put(`/admin/v1/function-secrets/${encodeURIComponent(v.name)}`, { value: v.value });
+      await api.put(`/admin/v1/function-secrets/${encodeURIComponent(v.name)}`, {
+        value: v.value,
+        description: v.description,
+        functions: v.functions.trim()
+          ? v.functions
+              .split(',')
+              .map((/** @type {string} */ x) => x.trim())
+              .filter(Boolean)
+          : null,
+      });
       toast(`Secret ${v.name} saved`);
       refresh();
     } catch (e) {
@@ -147,35 +165,96 @@ export async function functionsPage() {
     secrets.length === 0
       ? empty('No secrets.')
       : h(
-          'ul',
-          { class: 'plain card' },
-          secrets.map((/** @type {any} */ s) =>
+          'div',
+          { class: 'grid-wrap' },
+          h(
+            'table',
+            { class: 'grid' },
             h(
-              'li',
-              { class: 'row-between' },
+              'thead',
+              null,
               h(
-                'span',
+                'tr',
                 null,
-                h('code', null, s.name),
-                h('span', { class: 'muted' }, ` · updated ${when(s.updated_at)}`),
+                ['Secret', 'Available to', 'Version', 'Changed', 'Last given to a call', ''].map((x) =>
+                  h('th', null, x),
+                ),
               ),
-              h(
-                'button',
-                {
-                  class: 'ghost',
-                  'aria-label': `Delete secret ${s.name}`,
-                  onclick: async () => {
-                    if (!(await confirmDialog(`Delete secret ${s.name}?`))) return;
-                    try {
-                      await api.del(`/admin/v1/function-secrets/${encodeURIComponent(s.name)}`);
-                      toast('Secret deleted');
-                      refresh();
-                    } catch (e) {
-                      reportError(e);
-                    }
-                  },
-                },
-                icon('trash'),
+            ),
+            h(
+              'tbody',
+              null,
+              secrets.map((/** @type {any} */ s) =>
+                h(
+                  'tr',
+                  null,
+                  h(
+                    'td',
+                    null,
+                    h('code', null, s.name),
+                    s.description ? h('div', { class: 'muted fine' }, s.description) : null,
+                  ),
+                  h(
+                    'td',
+                    null,
+                    s.functions
+                      ? s.functions.map((/** @type {string} */ f) => h('span', { class: 'badge' }, f))
+                      : 'all functions',
+                  ),
+                  h('td', null, `v${s.version}`),
+                  h('td', null, when(s.updated_at)),
+                  h('td', null, s.last_used_at ? when(s.last_used_at) : h('span', { class: 'muted' }, 'never')),
+                  h(
+                    'td',
+                    { class: 'row-actions' },
+                    s.previous_versions.length
+                      ? h(
+                          'button',
+                          {
+                            class: 'ghost small',
+                            onclick: async () => {
+                              const prev = s.previous_versions[0];
+                              if (
+                                !(await confirmDialog(
+                                  `Restore the value of ${s.name} from v${prev}? The current value is kept as v${s.version}.`,
+                                  'Restore',
+                                ))
+                              )
+                                return;
+                              try {
+                                await api.post(`/admin/v1/function-secrets/${encodeURIComponent(s.name)}/rollback`, {
+                                  version: prev,
+                                });
+                                toast(`${s.name} restored from v${prev}`);
+                                refresh();
+                              } catch (e) {
+                                reportError(e);
+                              }
+                            },
+                          },
+                          `Restore v${s.previous_versions[0]}`,
+                        )
+                      : null,
+                    h(
+                      'button',
+                      {
+                        class: 'ghost small',
+                        'aria-label': `Delete secret ${s.name}`,
+                        onclick: async () => {
+                          if (!(await confirmDialog(`Delete secret ${s.name} and its earlier versions?`))) return;
+                          try {
+                            await api.del(`/admin/v1/function-secrets/${encodeURIComponent(s.name)}`);
+                            toast('Secret deleted');
+                            refresh();
+                          } catch (e) {
+                            reportError(e);
+                          }
+                        },
+                      },
+                      icon('trash'),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -401,6 +480,8 @@ export async function functionPage(params) {
       h('div', { class: 'card' }, h('h2', null, 'Recent invocations'), logPanel),
     ),
     schedulesCard(name, schedules),
+    previewsCard(name),
+    dependenciesCard(name),
     versionsCard(name),
   );
 }
@@ -725,4 +806,249 @@ function versionsCard(name) {
   };
   void load();
   return h('section', { class: 'card', id: 'versions' }, h('h2', null, 'Versions'), body);
+}
+
+/** Previews and tests (design 12): new code beside production, promoted after its tests pass. @param {string} name */
+function previewsCard(name) {
+  const body = h('div', { class: 'loading' }, 'Loading…');
+  const results = h('div');
+  const showResults = (/** @type {any} */ r) =>
+    replace(
+      results,
+      h(
+        'div',
+        { class: ['callout', r.failed ? 'bad' : 'good'] },
+        h('strong', null, `${r.passed} passed, ${r.failed} failed`),
+        r.target ? h('span', { class: 'muted' }, ` · ${r.target}`) : null,
+        h(
+          'ul',
+          null,
+          r.cases.map((/** @type {any} */ c) =>
+            h(
+              'li',
+              null,
+              c.passed ? '✓ ' : '✗ ',
+              c.name,
+              h('span', { class: 'muted' }, ` · ${c.status} · ${c.duration_ms} ms`),
+              c.problems.length ? h('div', { class: 'error-text' }, c.problems.join('; ')) : null,
+            ),
+          ),
+        ),
+      ),
+    );
+  const runTests = async (/** @type {string | undefined} */ preview) => {
+    try {
+      showResults(
+        await api.post(`/admin/v1/functions/${encodeURIComponent(name)}/tests/run`, preview ? { preview } : {}),
+      );
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const editTests = async () => {
+    const cur = await api.get(`/admin/v1/functions/${encodeURIComponent(name)}/tests`);
+    const sample = [{ name: 'responds', method: 'GET', path: '', expect: { status: 200 } }];
+    const v = await formDialog(
+      'Test cases',
+      [
+        {
+          name: 'cases',
+          label: 'Cases (JSON)',
+          type: 'textarea',
+          value: JSON.stringify(cur.cases.length ? cur.cases : sample, null, 2),
+          hint: 'Each: name, method, path, headers, body, expect { status, body_includes, json, headers }. Run in the real sandbox.',
+        },
+      ],
+      'Save tests',
+    );
+    if (!v) return;
+    try {
+      await api.put(`/admin/v1/functions/${encodeURIComponent(name)}/tests`, { cases: JSON.parse(v.cases) });
+      toast('Tests saved');
+      void load();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const load = async () => {
+    try {
+      const [previews, tests] = await Promise.all([
+        api.get(`/admin/v1/functions/${encodeURIComponent(name)}/previews`),
+        api.get(`/admin/v1/functions/${encodeURIComponent(name)}/tests`),
+      ]);
+      replace(
+        body,
+        h(
+          'p',
+          { class: 'muted' },
+          `${tests.cases.length} saved test${tests.cases.length === 1 ? '' : 's'}. `,
+          'Deploy a preview with ',
+          h('code', null, `stopalava functions deploy ${name} --as-preview`),
+          ' or the API; it runs beside production for requests carrying its ',
+          h('code', null, 'x-stopalava-preview'),
+          ' header.',
+        ),
+        previews.length === 0
+          ? empty('No previews.')
+          : h(
+              'ul',
+              { class: 'plain' },
+              previews.map((/** @type {any} */ p) =>
+                h(
+                  'li',
+                  { class: 'row-between' },
+                  h(
+                    'span',
+                    null,
+                    h('code', null, p.id.slice(0, 10)),
+                    h(
+                      'span',
+                      { class: 'muted' },
+                      ` · by ${p.created_by} ${when(p.created_at)} · expires ${when(p.expires_at)}`,
+                    ),
+                  ),
+                  h(
+                    'span',
+                    { class: 'row-actions' },
+                    h(
+                      'button',
+                      {
+                        class: 'ghost small',
+                        onclick: () => navigator.clipboard?.writeText(p.id).then(() => toast('Preview id copied')),
+                      },
+                      'Copy id',
+                    ),
+                    tests.cases.length
+                      ? h('button', { class: 'ghost small', onclick: () => runTests(p.id) }, 'Run tests')
+                      : null,
+                    h(
+                      'button',
+                      {
+                        class: 'small',
+                        onclick: async () => {
+                          if (
+                            !(await confirmDialog(
+                              `Promote this preview to production?${tests.cases.length ? ' Its tests run first; a failure stops it.' : ''}`,
+                              'Promote',
+                            ))
+                          )
+                            return;
+                          try {
+                            const r = await api.post(
+                              `/admin/v1/functions/${encodeURIComponent(name)}/previews/${p.id}/promote`,
+                              {},
+                            );
+                            toast(`Promoted as v${r.version}`);
+                            refresh();
+                          } catch (e) {
+                            const err = /** @type {any} */ (e);
+                            reportError(err);
+                          }
+                        },
+                      },
+                      'Promote',
+                    ),
+                    h(
+                      'button',
+                      {
+                        class: 'danger-ghost small',
+                        onclick: async () => {
+                          try {
+                            await api.del(`/admin/v1/functions/${encodeURIComponent(name)}/previews/${p.id}`);
+                            void load();
+                          } catch (e) {
+                            reportError(e);
+                          }
+                        },
+                      },
+                      'Discard',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+      );
+    } catch (e) {
+      replace(body, h('p', { class: 'muted' }, /** @type {Error} */ (e).message));
+    }
+  };
+  void load();
+  return h(
+    'section',
+    { class: 'card', id: 'previews' },
+    h(
+      'div',
+      { class: 'row-between' },
+      h('h2', null, 'Previews and tests'),
+      h(
+        'span',
+        { class: 'row-actions' },
+        h('button', { class: 'secondary small', onclick: editTests }, 'Edit tests'),
+        h('button', { class: 'secondary small', onclick: () => runTests(undefined) }, icon('play'), 'Run tests'),
+      ),
+    ),
+    body,
+    results,
+  );
+}
+
+/** Locked dependencies with their integrity hashes (design 12). @param {string} name */
+function dependenciesCard(name) {
+  const body = h('div', { class: 'loading' }, 'Loading…');
+  void api
+    .get(`/admin/v1/functions/${encodeURIComponent(name)}/dependencies`)
+    .then((d) =>
+      replace(
+        body,
+        d.dependencies.length === 0
+          ? h('p', { class: 'muted' }, 'No npm, jsr or URL imports.')
+          : h(
+              'div',
+              { class: 'grid-wrap' },
+              h(
+                'table',
+                { class: 'grid' },
+                h(
+                  'thead',
+                  null,
+                  h(
+                    'tr',
+                    null,
+                    ['Package', 'Version', 'Registry', 'Integrity'].map((x) => h('th', null, x)),
+                  ),
+                ),
+                h(
+                  'tbody',
+                  null,
+                  d.dependencies.map((/** @type {any} */ x) =>
+                    h(
+                      'tr',
+                      null,
+                      h('td', null, h('code', null, x.name)),
+                      h('td', null, x.version || '—'),
+                      h('td', null, x.registry),
+                      h(
+                        'td',
+                        null,
+                        h('code', { class: 'fine' }, x.integrity ? `${String(x.integrity).slice(0, 24)}…` : '—'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+      ),
+    )
+    .catch((e) => replace(body, h('p', { class: 'muted' }, e.message)));
+  return h(
+    'section',
+    { class: 'card', id: 'dependencies' },
+    h('h2', null, 'Dependencies'),
+    h(
+      'p',
+      { class: 'muted fine' },
+      'Locked at deploy with integrity hashes. Other servers and rollbacks install exactly these; a package whose content changed fails the deploy.',
+    ),
+    body,
+  );
 }

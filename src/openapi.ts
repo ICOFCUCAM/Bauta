@@ -2359,6 +2359,416 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Rows deleted and archive files written') },
         }),
       },
+      '/webhooks/v1/hooks/{id}/replay': {
+        post: op(
+          'Webhooks',
+          'Replay deliveries (dead by default); already-delivered ones need confirm: true',
+          SERVICE,
+          {
+            parameters: [path('id', 'Webhook id')],
+            requestBody: body(
+              {
+                type: 'object',
+                properties: {
+                  statuses: { type: 'array', items: { type: 'string', enum: ['dead', 'pending', 'delivered'] } },
+                  ids: { type: 'array', items: { type: 'integer' } },
+                  since: { type: 'string', format: 'date-time' },
+                  until: { type: 'string', format: 'date-time' },
+                  confirm: { type: 'boolean' },
+                  dry_run: { type: 'boolean' },
+                },
+              },
+              false,
+            ),
+            responses: { 200: ok('OK'), ...errors(400, 404, 409) },
+          },
+        ),
+      },
+      '/webhooks/v1/hooks/{id}/preview': {
+        get: op('Webhooks', 'The exact body and headers a delivery would send', SERVICE, {
+          parameters: [path('id', 'Webhook id'), query('event', 'INSERT, UPDATE or DELETE')],
+          responses: { 200: ok('OK') },
+        }),
+      },
+      '/webhooks/v1/preview': {
+        post: op('Webhooks', 'Preview the payload of a webhook not created yet', SERVICE, {
+          requestBody: body(
+            {
+              type: 'object',
+              properties: {
+                table: { type: 'string' },
+                event: { type: 'string' },
+                url: { type: 'string' },
+                name: { type: 'string' },
+                headers: { type: 'object' },
+              },
+            },
+            false,
+          ),
+          responses: { 200: ok('OK'), ...errors(400) },
+        }),
+      },
+      '/webhooks/v1/hooks/{id}/test': {
+        post: op('Webhooks', 'Send a test event now (not queued) and report the result', SERVICE, {
+          parameters: [path('id', 'Webhook id')],
+          requestBody: body({ type: 'object', properties: { event: { type: 'string' } } }, false),
+          responses: { 200: ok('OK'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/function-secrets/{name}/rollback': {
+        post: op('Edge Functions', 'Restore an earlier value of a secret (as a new version)', SERVICE, {
+          parameters: [path('name', 'Secret name')],
+          requestBody: body({ type: 'object', properties: { version: { type: 'integer' } } }, false),
+          responses: { 200: ok('OK'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/functions/{name}/dependencies': {
+        get: op('Edge Functions', 'Locked dependencies with integrity hashes', SERVICE, {
+          parameters: [path('name', 'Function name')],
+          responses: { 200: ok('OK') },
+        }),
+      },
+      '/admin/v1/functions/{name}/lockfile': {
+        get: op('Edge Functions', 'The Deno lockfile recorded at deploy', SERVICE, {
+          parameters: [path('name', 'Function name')],
+          responses: { 200: ok('OK') },
+        }),
+      },
+      '/admin/v1/functions/{name}/previews': {
+        get: op('Edge Functions', 'Active previews', SERVICE, {
+          parameters: [path('name', 'Function name')],
+          responses: { 200: ok('OK') },
+        }),
+        post: op(
+          'Edge Functions',
+          'Build new code as a preview beside production (x-stopalava-preview header)',
+          SERVICE,
+          {
+            parameters: [path('name', 'Function name')],
+            requestBody: body(
+              {
+                type: 'object',
+                properties: {
+                  source: { type: 'string' },
+                  lockfile: { type: 'string' },
+                  expires_in_hours: { type: 'integer', minimum: 1, maximum: 168 },
+                },
+              },
+              false,
+            ),
+            responses: { 200: ok('OK'), ...errors(400, 404, 422) },
+          },
+        ),
+      },
+      '/admin/v1/functions/{name}/previews/{id}': {
+        delete: op('Edge Functions', 'Discard a preview', SERVICE, {
+          parameters: [path('name', 'Function name'), path('id', 'Preview id')],
+          responses: { 204: ok('Discarded'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/functions/{name}/previews/{id}/promote': {
+        post: op('Edge Functions', 'Deploy a preview after its saved tests pass', SERVICE, {
+          parameters: [path('name', 'Function name'), path('id', 'Preview id')],
+          requestBody: body({ type: 'object', properties: { skip_tests: { type: 'boolean' } } }, false),
+          responses: { 200: ok('OK'), ...errors(404, 409) },
+        }),
+      },
+      '/admin/v1/functions/{name}/tests': {
+        get: op('Edge Functions', 'Saved test cases', SERVICE, {
+          parameters: [path('name', 'Function name')],
+          responses: { 200: ok('OK') },
+        }),
+        put: op('Edge Functions', 'Save test cases', SERVICE, {
+          parameters: [path('name', 'Function name')],
+          requestBody: body(
+            { type: 'object', properties: { cases: { type: 'array', items: { type: 'object' } } } },
+            false,
+          ),
+          responses: { 200: ok('OK'), ...errors(400, 404) },
+        }),
+      },
+      '/admin/v1/functions/{name}/tests/run': {
+        post: op('Edge Functions', 'Run tests against production or a preview', SERVICE, {
+          parameters: [path('name', 'Function name')],
+          requestBody: body(
+            {
+              type: 'object',
+              properties: { cases: { type: 'array', items: { type: 'object' } }, preview: { type: 'string' } },
+            },
+            false,
+          ),
+          responses: { 200: ok('OK'), ...errors(400, 404) },
+        }),
+      },
+      '/sentinel/v1/rules/{id}/mode': {
+        put: op('Sentinel', 'Set a rule stage: observe, enforce or off', SERVICE, {
+          parameters: [path('id', 'Rule id')],
+          requestBody: body(
+            { type: 'object', properties: { mode: { type: 'string', enum: ['observe', 'enforce', 'off'] } } },
+            false,
+          ),
+          responses: { 200: ok('OK'), ...errors(400, 404) },
+        }),
+      },
+      '/sentinel/v1/rules/{id}/rollback': {
+        post: op('Sentinel', 'Return a rule to its previous stage', SERVICE, {
+          parameters: [path('id', 'Rule id')],
+          responses: { 200: ok('OK'), ...errors(409) },
+        }),
+      },
+      '/sentinel/v1/rules/simulate': {
+        post: op('Sentinel', 'Run a proposed or existing rule over recorded requests', SERVICE, {
+          requestBody: body(
+            {
+              type: 'object',
+              properties: { rule: { type: 'object' }, rule_id: { type: 'string' }, hours: { type: 'integer' } },
+            },
+            false,
+          ),
+          responses: { 200: ok('OK'), ...errors(400, 404) },
+        }),
+      },
+      '/sentinel/v1/exceptions': {
+        get: op('Sentinel', 'False-positive exceptions', SERVICE, { responses: { 200: ok('OK') } }),
+        post: op('Sentinel', 'Add an exception for one rule under a path or for an IP', SERVICE, {
+          requestBody: body(
+            {
+              type: 'object',
+              properties: {
+                rule_id: { type: 'string' },
+                path_prefix: { type: 'string' },
+                ip: { type: 'string' },
+                note: { type: 'string' },
+                expires_in_days: { type: 'integer' },
+              },
+            },
+            false,
+          ),
+          responses: { 200: ok('OK'), ...errors(400, 404) },
+        }),
+      },
+      '/sentinel/v1/exceptions/{id}': {
+        delete: op('Sentinel', 'Remove an exception', SERVICE, {
+          parameters: [path('id', 'Exception id')],
+          responses: { 204: ok('Removed'), ...errors(404) },
+        }),
+      },
+      '/sentinel/v1/events/{id}/false-positive': {
+        post: op(
+          'Sentinel',
+          'Mark an event as a false positive; optionally add an exception and lift the block',
+          SERVICE,
+          {
+            parameters: [path('id', 'Event id')],
+            requestBody: body(
+              {
+                type: 'object',
+                properties: {
+                  note: { type: 'string' },
+                  exception: { type: 'string', enum: ['path', 'ip'] },
+                  path_prefix: { type: 'string' },
+                  expires_in_days: { type: 'integer' },
+                  unblock: { type: 'boolean' },
+                },
+              },
+              false,
+            ),
+            responses: { 200: ok('OK'), ...errors(400, 404) },
+          },
+        ),
+      },
+      '/sentinel/v1/incidents': {
+        get: op('Sentinel', 'Incidents', SERVICE, {
+          parameters: [query('status', 'open, investigating, contained or resolved')],
+          responses: { 200: ok('OK') },
+        }),
+        post: op('Sentinel', 'Open an incident, optionally with an IP’s recent events', SERVICE, {
+          requestBody: body(
+            {
+              type: 'object',
+              properties: {
+                title: { type: 'string' },
+                severity: { type: 'integer' },
+                summary: { type: 'string' },
+                ip: { type: 'string' },
+                event_ids: { type: 'array', items: { type: 'integer' } },
+              },
+            },
+            false,
+          ),
+          responses: { 200: ok('OK'), ...errors(400) },
+        }),
+      },
+      '/sentinel/v1/incidents/{id}': {
+        get: op('Sentinel', 'An incident with its evidence and timeline', SERVICE, {
+          parameters: [path('id', 'Incident id')],
+          responses: { 200: ok('OK') },
+        }),
+        patch: op('Sentinel', 'Change status, severity, title or summary', SERVICE, {
+          parameters: [path('id', 'Incident id')],
+          requestBody: body(
+            {
+              type: 'object',
+              properties: {
+                status: { type: 'string' },
+                severity: { type: 'integer' },
+                title: { type: 'string' },
+                summary: { type: 'string' },
+              },
+            },
+            false,
+          ),
+          responses: { 200: ok('OK'), ...errors(400, 404) },
+        }),
+      },
+      '/sentinel/v1/incidents/{id}/notes': {
+        post: op('Sentinel', 'Add a note', SERVICE, {
+          parameters: [path('id', 'Incident id')],
+          requestBody: body({ type: 'object', properties: { body: { type: 'string' } } }, false),
+          responses: { 200: ok('OK'), ...errors(400, 404) },
+        }),
+      },
+      '/sentinel/v1/incidents/{id}/events': {
+        post: op('Sentinel', 'Attach events (by id, or an IP’s recent ones)', SERVICE, {
+          parameters: [path('id', 'Incident id')],
+          requestBody: body(
+            {
+              type: 'object',
+              properties: { event_ids: { type: 'array', items: { type: 'integer' } }, ip: { type: 'string' } },
+            },
+            false,
+          ),
+          responses: { 200: ok('OK'), ...errors(400, 404) },
+        }),
+      },
+      '/sentinel/v1/incidents/{id}/actions': {
+        post: op('Sentinel', 'Containment: block an IP, recorded in the incident', SERVICE, {
+          parameters: [path('id', 'Incident id')],
+          requestBody: body(
+            {
+              type: 'object',
+              properties: {
+                action: { type: 'string', enum: ['block_ip'] },
+                ip: { type: 'string' },
+                seconds: { type: 'integer' },
+              },
+            },
+            false,
+          ),
+          responses: { 200: ok('OK'), ...errors(400, 404) },
+        }),
+      },
+      '/sentinel/v1/incidents/{id}/export': {
+        get: op('Sentinel', 'Export an incident as JSON', SERVICE, {
+          parameters: [path('id', 'Incident id')],
+          responses: { 200: ok('OK') },
+        }),
+      },
+      '/sentinel/v1/events/export': {
+        get: op('Sentinel', 'Export security events as JSON lines or CSV', SERVICE, {
+          parameters: [
+            query('format', 'jsonl or csv'),
+            query('since', 'From (ISO date)'),
+            query('until', 'Until (ISO date)'),
+            query('ip', 'IP address'),
+            query('kind', 'Event kind'),
+            query('min_severity', '1 to 5', { type: 'integer' }),
+          ],
+          responses: { 200: ok('OK') },
+        }),
+      },
+      '/sentinel/v1/audit/history': {
+        get: op('Sentinel', 'Posture score history and what changed since the previous audit', SERVICE, {
+          parameters: [query('days', 'Up to 400', { type: 'integer' })],
+          responses: { 200: ok('OK') },
+        }),
+      },
+      '/sentinel/v1/audit/run': {
+        post: op('Sentinel', 'Run the posture audit now and record it', SERVICE, { responses: { 200: ok('OK') } }),
+      },
+      '/sentinel/v1/feed': {
+        get: op('Sentinel', 'Rule feed health: ok, stale, failing or not configured', SERVICE, {
+          responses: { 200: ok('OK') },
+        }),
+      },
+      '/sentinel/v1/coverage': {
+        get: op('Sentinel', 'Run the attack corpus against the current rules', SERVICE, {
+          responses: { 200: ok('OK') },
+        }),
+      },
+      '/admin/v1/database/tls': {
+        get: op(
+          'Database',
+          'Database connection encryption: this connection, the server, clients without TLS',
+          SERVICE,
+          { responses: { 200: ok('OK') } },
+        ),
+      },
+      '/auth/v1/admin/users/{id}/impersonate': {
+        post: op('Auth admin', 'Act as a user: a short-lived token, read-only by default, audited', SERVICE, {
+          parameters: [path('id', 'User id')],
+          requestBody: body(
+            {
+              type: 'object',
+              properties: {
+                reason: { type: 'string' },
+                minutes: { type: 'integer', minimum: 1, maximum: 60 },
+                read_only: { type: 'boolean' },
+              },
+            },
+            false,
+          ),
+          responses: { 200: ok('OK'), ...errors(400, 404, 409) },
+        }),
+      },
+      '/auth/v1/admin/impersonations': {
+        get: op('Auth admin', 'Recent impersonations', SERVICE, { responses: { 200: ok('OK') } }),
+      },
+      '/auth/v1/admin/impersonations/{id}/end': {
+        post: op('Auth admin', 'End an impersonation; its token stops working at once', SERVICE, {
+          parameters: [path('id', 'Impersonation id')],
+          responses: { 200: ok('OK'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/auth/providers': {
+        get: op('Auth admin', 'Configured login providers and the redirect URI to register (no secrets)', SERVICE, {
+          responses: { 200: ok('OK') },
+        }),
+      },
+      '/admin/v1/auth/providers/{name}/test': {
+        post: op('Auth admin', 'Check a provider: settings, callback, endpoints, keys, credentials, scopes', SERVICE, {
+          parameters: [path('name', 'Provider')],
+          responses: { 200: ok('OK'), ...errors(400) },
+        }),
+      },
+      '/admin/v1/realtime': {
+        get: op('Realtime', 'This server’s realtime connections, limits and counters', SERVICE, {
+          responses: { 200: ok('OK') },
+        }),
+      },
+      '/admin/v1/realtime/connections': {
+        get: op('Realtime', 'Connected clients on this server', SERVICE, { responses: { 200: ok('OK') } }),
+      },
+      '/admin/v1/realtime/connections/{id}': {
+        delete: op('Realtime', 'Disconnect a client', SERVICE, {
+          parameters: [path('id', 'Connection id')],
+          responses: { 204: ok('Disconnected'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/realtime/channels': {
+        get: op('Realtime', 'Channels with members on this server', SERVICE, { responses: { 200: ok('OK') } }),
+      },
+      '/admin/v1/realtime/log': {
+        get: op('Realtime', 'Recent joins, denials, subscriptions, broadcasts and errors', SERVICE, {
+          parameters: [
+            query('topic', 'Channel'),
+            query('conn', 'Connection id'),
+            query('kind', 'Event kind'),
+            query('limit', 'Up to 1000', { type: 'integer' }),
+          ],
+          responses: { 200: ok('OK') },
+        }),
+      },
       '/admin/v1/functions/{name}/schedules': {
         parameters: [path('name', 'Function name')],
         get: op('Edge Functions', "List a function's schedules", SERVICE, { responses: { 200: ok('Schedules') } }),

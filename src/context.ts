@@ -66,7 +66,19 @@ async function resolveClaims(ctx: Ctx, req: FastifyRequest, opts: { optional?: b
     req.adminActor ??= await ctx.access.resolve(token, req);
     return claimsForActor(req.adminActor);
   }
-  return ctx.jwt.verify(token);
+  const claims = await ctx.jwt.verify(token);
+  const imp = (claims as { impersonation?: { id: string; read_only: boolean; by: string } }).impersonation;
+  if (imp && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.url.split('?')[0] !== '/auth/v1/logout') {
+    if (imp.read_only) throw new ApiError(403, 'This impersonation is read-only', 'impersonation_read_only');
+    // Changes made while acting as a user are recorded against the administrator (design 12).
+    void audit(ctx, req, claims, 'auth.impersonation.write', String(claims.sub), {
+      impersonation: imp.id,
+      by: imp.by,
+      method: req.method,
+      path: req.url.split('?')[0],
+    }).catch(() => {});
+  }
+  return claims;
 }
 
 export async function requireService(ctx: Ctx, req: FastifyRequest): Promise<Claims> {

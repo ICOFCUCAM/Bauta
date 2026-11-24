@@ -51,7 +51,7 @@ export class Jwt {
   }
 
   /** Sign a user access token. `claims.sub` becomes the subject. Uses the current signing key, if any. */
-  signClaims(claims: Record<string, unknown>) {
+  signClaims(claims: Record<string, unknown>, ttlSec = this.ttlSec) {
     const { sub, ...rest } = claims;
     const signer = this.ring?.signer();
     const jwt = new SignJWT(rest)
@@ -62,7 +62,7 @@ export class Jwt {
       .setSubject(String(sub))
       .setAudience('authenticated')
       .setIssuedAt()
-      .setExpirationTime(Math.floor(Date.now() / 1000) + this.ttlSec);
+      .setExpirationTime(Math.floor(Date.now() / 1000) + ttlSec);
     return signer ? jwt.sign(signer.privateKey) : jwt.sign(this.key);
   }
 

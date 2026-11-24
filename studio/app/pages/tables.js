@@ -245,7 +245,15 @@ async function tableWorkspace(t, tables, root) {
   /** @type {[string, () => Promise<Node> | Node, number | null][]} */
   const tabs = [
     ['Data', () => dataTab(t), null],
-    ['Structure', () => structureTab(t), t.columns.length],
+    [
+      'Structure',
+      () =>
+        structureTab(
+          t,
+          allTables.map((x) => x.name),
+        ),
+      t.columns.length,
+    ],
     ['Relationships', () => relationshipsTab(t, incoming), t.foreign_keys.length + incoming.length],
     ['Policies', () => policiesTab(t), t.policies.length],
     ['Indexes', () => indexesTab(t), null],
@@ -1773,12 +1781,284 @@ async function importRows(t) {
 
 // ---------------------------------------------------------------------------- structure, relationships, policies, indexes, triggers
 
+const COLUMN_TYPES = [
+  'text',
+  'varchar(255)',
+  'integer',
+  'bigint',
+  'numeric',
+  'real',
+  'boolean',
+  'uuid',
+  'date',
+  'timestamptz',
+  'jsonb',
+  'text[]',
+  'bytea',
+];
+
+/** Every schema change from the Structure tab is shown as SQL, risk-checked and previewed before it runs. */
+async function reviewSchemaChange(/** @type {string} */ title, /** @type {string} */ sql) {
+  const { reviewChange } = await import('./database.js');
+  if (await reviewChange(title, sql)) {
+    invalidatePaletteTables();
+    await refresh();
+  }
+}
+
 /** @param {TableInfo} t */
-function structureTab(t) {
+const tableRef = (t) => `public.${qi(t.name)}`;
+
+/** @param {TableInfo} t @param {string[]} tables */
+async function addColumn(t, tables) {
+  const v = await formDialog(
+    `Add a column to ${t.name}`,
+    [
+      { name: 'name', label: 'Name', required: true, placeholder: 'created_by' },
+      {
+        name: 'type',
+        label: 'Type',
+        required: true,
+        value: 'text',
+        suggestions: COLUMN_TYPES.map((x) => ({ value: x, label: x })),
+      },
+      {
+        name: 'default',
+        label: 'Default (SQL expression, optional)',
+        placeholder: "e.g. now(), 0, 'draft', gen_random_uuid()",
+      },
+      { name: 'notnull', label: 'Required (NOT NULL)', type: 'checkbox', value: false },
+      { name: 'unique', label: 'Unique', type: 'checkbox', value: false },
+      {
+        name: 'references',
+        label: 'References (table.column, optional)',
+        placeholder: 'profiles.id',
+        suggestions: tables.map((x) => ({ value: `${x}.id`, label: x })),
+      },
+      { name: 'check', label: 'Check (SQL condition, optional)', placeholder: 'e.g. price >= 0' },
+    ],
+    'Review SQL',
+  );
+  if (!v) return;
+  let sql = `ALTER TABLE ${tableRef(t)} ADD COLUMN ${qi(v.name)} ${v.type.trim()}`;
+  if (v.default.trim()) sql += ` DEFAULT ${v.default.trim()}`;
+  if (v.notnull) sql += ' NOT NULL';
+  if (v.unique) sql += ' UNIQUE';
+  if (v.references.trim()) {
+    const [rt, rc] = v.references.trim().split('.');
+    sql += ` REFERENCES public.${qi(rt)}(${qi(rc ?? 'id')})`;
+  }
+  if (v.check.trim()) sql += ` CHECK (${v.check.trim()})`;
+  const note =
+    v.notnull && !v.default.trim() && t.row_estimate > 0
+      ? '\n-- NOT NULL without a default fails if the table has rows.'
+      : '';
+  await reviewSchemaChange(`Add column ${v.name}`, `${sql};${note}`);
+}
+
+/** @param {TableInfo} t @param {Column} c */
+async function editColumn(t, c) {
+  const v = await formDialog(
+    `Edit ${t.name}.${c.name}`,
+    [
+      { name: 'name', label: 'Name', required: true, value: c.name },
+      {
+        name: 'type',
+        label: 'Type',
+        required: true,
+        value: c.type,
+        suggestions: COLUMN_TYPES.map((x) => ({ value: x, label: x })),
+      },
+      {
+        name: 'default',
+        label: c.hasDefault
+          ? 'Default: leave empty to keep it, or "none" to remove it'
+          : 'Default (SQL expression, optional)',
+      },
+      { name: 'notnull', label: 'Required (NOT NULL)', type: 'checkbox', value: !c.nullable },
+    ],
+    'Review SQL',
+  );
+  if (!v) return;
+  const tbl = tableRef(t);
+  const steps = [];
+  let col = qi(c.name);
+  if (v.type.trim() !== c.type)
+    steps.push(`ALTER TABLE ${tbl} ALTER COLUMN ${col} TYPE ${v.type.trim()} USING ${col}::${v.type.trim()};`);
+  if (v.default.trim().toLowerCase() === 'none') steps.push(`ALTER TABLE ${tbl} ALTER COLUMN ${col} DROP DEFAULT;`);
+  else if (v.default.trim()) steps.push(`ALTER TABLE ${tbl} ALTER COLUMN ${col} SET DEFAULT ${v.default.trim()};`);
+  if (v.notnull !== !c.nullable)
+    steps.push(`ALTER TABLE ${tbl} ALTER COLUMN ${col} ${v.notnull ? 'SET' : 'DROP'} NOT NULL;`);
+  if (v.name !== c.name) {
+    steps.push(`ALTER TABLE ${tbl} RENAME COLUMN ${col} TO ${qi(v.name)};`);
+    steps.push('-- Renaming breaks clients, views and functions that use the old name.');
+    col = qi(v.name);
+  }
+  if (!steps.length) return toast('Nothing changed');
+  await reviewSchemaChange(`Change column ${c.name}`, steps.join('\n'));
+}
+
+/** @param {TableInfo} t @param {Column} c */
+async function dropColumn(t, c) {
+  await reviewSchemaChange(
+    `Drop column ${c.name}`,
+    `-- Deletes the column and all its data. Views, indexes and policies that use it may need CASCADE.\nALTER TABLE ${tableRef(t)} DROP COLUMN ${qi(c.name)};`,
+  );
+}
+
+/** @param {TableInfo} t @param {string[]} tables */
+async function addConstraint(t, tables) {
+  const v = await formDialog(
+    `Add a constraint to ${t.name}`,
+    [
+      { name: 'kind', label: 'Kind', type: 'select', options: ['unique', 'check', 'foreign key'], value: 'unique' },
+      {
+        name: 'columns',
+        label: 'Columns (comma-separated; unique and foreign key)',
+        placeholder: t.columns[1]?.name ?? '',
+      },
+      { name: 'check', label: 'Condition (check)', placeholder: 'e.g. ends_at > starts_at' },
+      {
+        name: 'references',
+        label: 'References table(columns) (foreign key)',
+        placeholder: 'profiles(id)',
+        suggestions: tables.map((x) => ({ value: `${x}(id)`, label: x })),
+      },
+      {
+        name: 'ondelete',
+        label: 'When the referenced row is deleted',
+        type: 'select',
+        options: ['no action', 'cascade', 'set null', 'restrict'],
+        value: 'no action',
+      },
+      { name: 'name', label: 'Constraint name (optional)' },
+    ],
+    'Review SQL',
+  );
+  if (!v) return;
+  const cols = v.columns
+    .split(',')
+    .map((/** @type {string} */ x) => x.trim())
+    .filter(Boolean);
+  const named = v.name.trim() ? `CONSTRAINT ${qi(v.name.trim())} ` : '';
+  let body;
+  if (v.kind === 'check') {
+    if (!v.check.trim()) return reportError(new Error('Write the condition for the check constraint'));
+    body = `CHECK (${v.check.trim()})`;
+  } else {
+    if (!cols.length) return reportError(new Error('Name at least one column'));
+    const list = cols.map(qi).join(', ');
+    if (v.kind === 'unique') body = `UNIQUE (${list})`;
+    else {
+      const m = /^\s*([\w.]+)\s*\(([^)]*)\)\s*$/.exec(v.references);
+      if (!m) return reportError(new Error('References look like table(column)'));
+      const refCols = m[2]
+        .split(',')
+        .map((x) => qi(x.trim()))
+        .join(', ');
+      body = `FOREIGN KEY (${list}) REFERENCES public.${qi(m[1])}(${refCols})${v.ondelete === 'no action' ? '' : ` ON DELETE ${v.ondelete.toUpperCase()}`}`;
+    }
+  }
+  await reviewSchemaChange(`Add ${v.kind} constraint`, `ALTER TABLE ${tableRef(t)} ADD ${named}${body};`);
+}
+
+/** Unique, check and foreign key constraints, listed from the catalog. @param {TableInfo} t @param {HTMLElement} el */
+async function loadConstraints(t, el) {
+  try {
+    const r = await api.sql(
+      `SELECT conname AS name, contype AS kind, pg_get_constraintdef(oid) AS definition
+         FROM pg_constraint WHERE conrelid = 'public.${qi(t.name).replace(/'/g, "''")}'::regclass AND contype IN ('u','c','f','x')
+        ORDER BY contype, conname`,
+      true,
+    );
+    if (r.error) throw new Error(r.error.message);
+    const res = r.results.at(-1);
+    // The SQL API returns rows as arrays, in the order of its columns.
+    const rows = (res?.rows ?? []).map((/** @type {unknown[]} */ row) =>
+      Object.fromEntries(res.columns.map((/** @type {string} */ c, /** @type {number} */ i) => [c, row[i]])),
+    );
+    const kinds = /** @type {Record<string, string>} */ ({ u: 'unique', c: 'check', f: 'foreign key', x: 'exclusion' });
+    el.className = '';
+    replace(
+      el,
+      rows.length === 0
+        ? h('p', { class: 'muted' }, 'No unique, check or foreign key constraints.')
+        : h(
+            'div',
+            { class: 'grid-wrap' },
+            h(
+              'table',
+              { class: 'grid' },
+              h(
+                'thead',
+                null,
+                h(
+                  'tr',
+                  null,
+                  ['Constraint', 'Kind', 'Definition', ''].map((x) => h('th', null, x)),
+                ),
+              ),
+              h(
+                'tbody',
+                null,
+                rows.map((/** @type {any} */ c) =>
+                  h(
+                    'tr',
+                    null,
+                    h('td', null, h('code', null, c.name)),
+                    h('td', null, kinds[c.kind] ?? c.kind),
+                    h('td', null, h('code', { class: 'fine' }, c.definition)),
+                    h(
+                      'td',
+                      null,
+                      api.can('sql:write')
+                        ? h(
+                            'button',
+                            {
+                              class: 'danger-ghost small',
+                              onclick: () =>
+                                reviewSchemaChange(
+                                  `Drop constraint ${c.name}`,
+                                  `ALTER TABLE ${tableRef(t)} DROP CONSTRAINT ${qi(c.name)};`,
+                                ),
+                            },
+                            'Drop',
+                          )
+                        : null,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+    );
+  } catch (e) {
+    replace(el, h('p', { class: 'muted' }, /** @type {Error} */ (e).message));
+  }
+}
+
+/** @param {TableInfo} t @param {string[]} [tables] */
+function structureTab(t, tables = []) {
+  const canChange = api.can('sql:write') && t.kind === 'table';
+  const constraints = h('div', { class: 'loading' }, 'Loading constraints…');
+  void loadConstraints(t, constraints);
   return h(
     'div',
     { class: 'tw-pad stack' },
     t.comment ? h('p', { class: 'muted', style: { margin: 0 } }, t.comment) : null,
+    canChange
+      ? h(
+          'div',
+          { class: 'row-actions' },
+          h('button', { class: 'secondary small', onclick: () => addColumn(t, tables) }, icon('plus'), 'Add column'),
+          h(
+            'button',
+            { class: 'secondary small', onclick: () => addConstraint(t, tables) },
+            icon('plus'),
+            'Add constraint',
+          ),
+        )
+      : null,
     h(
       'div',
       { class: 'grid-wrap' },
@@ -1791,7 +2071,7 @@ function structureTab(t) {
           h(
             'tr',
             null,
-            ['Column', 'Type', 'Nullable', 'Default', 'Key'].map((x) => h('th', null, x)),
+            ['Column', 'Type', 'Nullable', 'Default', 'Key', ''].map((x) => h('th', null, x)),
           ),
         ),
         h(
@@ -1818,18 +2098,46 @@ function structureTab(t) {
                     )
                   : null,
               ),
+              h(
+                'td',
+                { class: 'row-actions' },
+                canChange
+                  ? [
+                      h(
+                        'button',
+                        {
+                          class: 'ghost small',
+                          'aria-label': `Edit column ${c.name}`,
+                          onclick: () => editColumn(t, c),
+                        },
+                        'Edit',
+                      ),
+                      t.primary_key.includes(c.name)
+                        ? null
+                        : h(
+                            'button',
+                            {
+                              class: 'danger-ghost small',
+                              'aria-label': `Drop column ${c.name}`,
+                              onclick: () => dropColumn(t, c),
+                            },
+                            'Drop',
+                          ),
+                    ]
+                  : null,
+              ),
             );
           }),
         ),
       ),
     ),
+    h('h3', null, 'Constraints'),
+    constraints,
     h(
       'p',
       { class: 'fine' },
-      'Change columns with a migration or in the ',
-      h('a', { href: '#/sql' }, 'SQL editor'),
-      '; every change is reviewed for risk first in ',
-      h('a', { href: '#/database' }, 'Database'),
+      'Every change is shown as SQL and checked for risk; preview it on a copy before running. For changes to keep, write a ',
+      h('a', { href: '#/database/~migrations' }, 'migration'),
       '.',
     ),
   );

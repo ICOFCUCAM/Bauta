@@ -152,6 +152,108 @@ export async function webhookPage(params) {
   };
   const tone = { delivered: 'good', pending: 'warn', dead: 'bad' };
 
+  /** Replay with the server's duplicate check: confirm first when deliveries already succeeded. */
+  const replay = async (/** @type {Record<string, unknown>} */ body) => {
+    try {
+      const dry = await api.post(`/webhooks/v1/hooks/${id}/replay`, { ...body, dry_run: true });
+      if (!dry.matched) return toast('Nothing to replay');
+      const dup = dry.already_delivered;
+      const ok = await confirmDialog(
+        dup
+          ? `Replay ${dry.matched} deliver${dry.matched === 1 ? 'y' : 'ies'}? ${dup} already succeeded: the receiver gets ${dup === 1 ? 'it' : 'them'} again, marked x-stopalava-replay with the same idempotency key. Only continue if the receiver deduplicates or the repeat is harmless.`
+          : `Replay ${dry.matched} failed deliver${dry.matched === 1 ? 'y' : 'ies'}?`,
+        'Replay',
+      );
+      if (!ok) return;
+      const r = await api.post(`/webhooks/v1/hooks/${id}/replay`, { ...body, confirm: dup > 0 });
+      toast(`${r.replayed} queued for delivery`);
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+
+  const editPolicy = async () => {
+    const v = await formDialog(
+      'Retry policy',
+      [
+        {
+          name: 'max_attempts',
+          label: 'Attempts before giving up',
+          type: 'number',
+          value: w.max_attempts,
+          hint: '1 to 20',
+        },
+        {
+          name: 'backoff_seconds',
+          label: 'First retry after (seconds)',
+          type: 'number',
+          value: w.backoff_seconds,
+          hint: 'Doubles after each failure',
+        },
+        {
+          name: 'max_backoff_seconds',
+          label: 'Longest wait between attempts (seconds)',
+          type: 'number',
+          value: w.max_backoff_seconds,
+        },
+        {
+          name: 'timeout_ms',
+          label: 'Timeout per attempt (ms)',
+          type: 'number',
+          value: w.timeout_ms,
+          hint: '1000 to 30000',
+        },
+      ],
+      'Save policy',
+    );
+    if (!v) return;
+    await act(
+      () =>
+        api.patch(`/webhooks/v1/hooks/${id}`, Object.fromEntries(Object.entries(v).map(([k, x]) => [k, Number(x)]))),
+      'Retry policy saved',
+    )();
+  };
+
+  const sendTest = async () => {
+    try {
+      const r = await api.post(`/webhooks/v1/hooks/${id}/test`, {});
+      toast(
+        r.ok ? `Test ${r.event} delivered: HTTP ${r.status} in ${r.duration_ms} ms` : `Test failed: ${r.error}`,
+        r.ok ? 'ok' : 'error',
+      );
+    } catch (e) {
+      reportError(e);
+    }
+  };
+
+  const showPreview = async () => {
+    try {
+      const p = await api.get(`/webhooks/v1/hooks/${id}/preview`, { event: w.events[0] });
+      await dialog('Payload preview', () =>
+        h(
+          'div',
+          { class: 'stack' },
+          h(
+            'p',
+            { class: 'muted' },
+            `A ${p.body.type} on ${w.table_name}, using its newest row. Deliveries send exactly this, with their own id and timestamp.`,
+          ),
+          h(
+            'pre',
+            { class: 'code' },
+            `POST ${p.url}\n${Object.entries(p.headers)
+              .map(([k, v]) => `${k}: ${v}`)
+              .join('\n')}`,
+          ),
+          h('pre', { class: 'code' }, JSON.stringify(p.body, null, 2)),
+        ),
+      );
+    } catch (e) {
+      reportError(e);
+    }
+  };
+
   return h(
     'div',
     null,
@@ -159,6 +261,8 @@ export async function webhookPage(params) {
     pageHeader(
       w.name,
       [
+        h('button', { class: 'secondary', onclick: sendTest }, 'Send test event'),
+        h('button', { class: 'secondary', onclick: showPreview }, 'Preview payload'),
         h(
           'button',
           {
@@ -216,7 +320,34 @@ export async function webhookPage(params) {
         ),
       ),
     ),
-    h('h2', null, 'Recent deliveries'),
+    h(
+      'section',
+      { class: 'card' },
+      h(
+        'div',
+        { class: 'row-between' },
+        h('h2', null, 'Retry policy'),
+        h('button', { class: 'secondary small', onclick: editPolicy }, 'Edit'),
+      ),
+      h(
+        'p',
+        { class: 'muted' },
+        `Up to ${w.max_attempts} attempts, ${w.timeout_ms / 1000}s each. Retries wait ${w.backoff_seconds}s, doubling to at most ${w.max_backoff_seconds}s; then the delivery is marked dead. Every delivery carries x-stopalava-idempotency-key, the same on retries and replays.`,
+      ),
+    ),
+    h(
+      'div',
+      { class: 'row-between' },
+      h('h2', null, 'Recent deliveries'),
+      w.deliveries?.dead
+        ? h(
+            'button',
+            { class: 'secondary small', onclick: () => replay({}) },
+            icon('refresh'),
+            `Replay ${w.deliveries.dead} dead`,
+          )
+        : null,
+    ),
     deliveries.length === 0
       ? empty('No deliveries yet.')
       : h(
@@ -244,14 +375,24 @@ export async function webhookPage(params) {
                   h('td', null, d.id),
                   h('td', null, d.event.type),
                   h('td', null, h('span', { class: ['badge', /** @type {any} */ (tone)[d.status]] }, d.status)),
-                  h('td', null, d.attempts),
+                  h(
+                    'td',
+                    null,
+                    d.attempts,
+                    d.replays ? h('span', { class: 'muted' }, ` · replayed ${d.replays}×`) : null,
+                  ),
                   h('td', null, d.last_error ?? (d.last_status ? `HTTP ${d.last_status}` : '—')),
                   h('td', null, when(d.created_at)),
                   h(
                     'td',
                     null,
-                    d.status !== 'delivered'
+                    d.status === 'delivered'
                       ? h(
+                          'button',
+                          { class: 'ghost', onclick: () => replay({ ids: [d.id], statuses: ['delivered'] }) },
+                          'Replay',
+                        )
+                      : h(
                           'button',
                           {
                             class: 'ghost',
@@ -259,8 +400,7 @@ export async function webhookPage(params) {
                           },
                           icon('refresh'),
                           'Retry',
-                        )
-                      : null,
+                        ),
                   ),
                 ),
               ),

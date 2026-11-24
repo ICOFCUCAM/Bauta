@@ -147,6 +147,15 @@ stopalava functions list
 - **`function.json`** holds the function's settings: `verify_jwt`, `timeout_ms`, `memory_mb`, `allowed_hosts`, `service_key`, `warm_instances` (see [functions.md](functions.md)).
 - **`invoke`** calls the function the way an app would: with the anon key, or a user's JWT via `--jwt`. Admin credentials are never sent to function code.
 - **One file per function:** a function is `index.ts`. It may import from URLs (`npm:`, `jsr:`, `https://`), but not from other local files.
+- **`deno.lock`** next to `index.ts` pins its dependencies: the deploy fails if a registry serves different code. Without one, the server records a lockfile at deploy.
+- **`tests.json`** holds request-level tests (`[{name, method, path, headers, body, expect: {status, body_includes, json}}]`). `deploy` saves them; they run in the real sandbox.
+
+```bash
+stopalava functions test send-email                   # tests.json, or the saved tests, against production
+stopalava functions deploy send-email --as-preview    # new code beside production; prints the preview id
+stopalava functions test send-email --preview <id>
+stopalava functions promote send-email <id>           # runs the tests first; refuses if any fail
+```
 
 Secrets for functions:
 

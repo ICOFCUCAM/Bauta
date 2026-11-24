@@ -1,6 +1,6 @@
 {
   "name": "stopalava",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "description": "Open-source backend platform on PostgreSQL: auto REST API, auth, realtime, storage, plus the Sentinel self-defending security layer.",
   "main": "dist/index.js",
   "bin": {
@@ -27,7 +27,8 @@
     "gen:types": "tsx scripts/gen-types.ts",
     "test:e2e": "tsx --test --test-concurrency=1 test/e2e/*.test.ts",
     "cli": "tsx src/cli/bin.ts",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "bench:realtime": "tsx scripts/realtime-load.ts"
   },
   "license": "Apache-2.0",
   "repository": {

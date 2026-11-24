@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
+import { tlsStatus } from '../db/tls.js';
 import { ApiError } from '../rest/query.js';
 import { PLATFORM_SCHEMAS, qi, qname, ql, snapshot, type Snapshot } from './catalog.js';
 import { diff, overallRisk, toMigration } from './diff.js';
@@ -150,6 +151,12 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
   });
 
   // ------------------------------------------------------------------ objects
+
+  /** Database connection encryption: this server's connection, the server setting, clients without TLS (design 12). */
+  app.get('/admin/v1/database/tls', async (req) => {
+    await requireService(ctx, req);
+    return { ...(await tlsStatus(ctx.db, ctx.cfg.databaseUrl)), required: ctx.cfg.databaseRequireTls };
+  });
 
   app.get('/admin/v1/database/schemas', async (req) => {
     await requireService(ctx, req);

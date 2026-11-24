@@ -1,4 +1,5 @@
-import { realtimeStats } from './stats.js';
+import { debugLog, preview } from './debug.js';
+import { deliver } from './pressure.js';
 import { randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import type { Ctx } from '../context.js';
@@ -49,7 +50,6 @@ interface Wire {
   all?: { t: string; v: boolean; r: string; key: string; m: Record<string, unknown> }[];
 }
 
-const MAX_JOINS_PER_CONN = 100;
 const MAX_PAYLOAD_BYTES = 4096;
 const MSGS_PER_SEC = 25;
 const BURST = 50;
@@ -123,12 +123,23 @@ export class Channels {
     }
   }
 
+  /** Channels with members on this server, for the debugger. */
+  list() {
+    return [...this.members].map(([key, conns]) => ({
+      topic: key.slice(2),
+      private: key.startsWith('p:'),
+      members: conns.size,
+      presence: this.presence.get(key)?.size ?? 0,
+    }));
+  }
+
   // ------------------------------------------------------------------ client messages
 
   async join(conn: ChannelConn, msg: Record<string, any>): Promise<Record<string, unknown>> {
     const topic = String(msg.topic ?? '');
     if (!TOPIC_RE.test(topic)) throw new ApiError(400, 'Invalid topic');
-    if (conn.joins.size >= MAX_JOINS_PER_CONN) throw new ApiError(400, 'Too many channels joined');
+    if (conn.joins.size >= this.ctx.cfg.realtime.maxChannelsPerConnection && !conn.joins.has(topic))
+      throw new ApiError(400, 'Too many channels joined');
     const config = (msg.config ?? {}) as Record<string, any>;
     const priv = config.private === true;
     let canSend = true;
@@ -136,6 +147,7 @@ export class Channels {
       const perms = await this.authorize(conn.claims, topic);
       if (!perms.read) {
         this.ctx.sentinel.record({ ip: conn.ip, kind: 'realtime_denied', severity: 2, detail: { topic } });
+        debugLog.add({ conn: conn.id, kind: 'join_denied', topic, detail: { private: true, role: conn.claims.role } });
         throw new ApiError(403, `Not authorized to join private channel "${topic}"`);
       }
       canSend = perms.write;
@@ -154,6 +166,12 @@ export class Channels {
     if (!this.members.has(key)) this.members.set(key, new Set());
     this.members.get(key)!.add(conn);
     send(conn.ws, { type: 'presence_state', topic, state: this.state(key) });
+    debugLog.add({
+      conn: conn.id,
+      kind: 'join',
+      topic,
+      detail: { private: priv, can_send: canSend, role: conn.claims.role },
+    });
     return { topic, private: priv, can_send: canSend };
   }
 
@@ -162,6 +180,7 @@ export class Channels {
     if (!join) return;
     if (join.presenceRef) void this.untrack(conn, join);
     conn.joins.delete(topic);
+    debugLog.add({ conn: conn.id, kind: 'leave', topic });
     const key = channelKey(topic, join.private);
     this.members.get(key)?.delete(conn);
     if (this.members.get(key)?.size === 0) this.members.delete(key);
@@ -202,6 +221,16 @@ export class Channels {
       throw new ApiError(413, `Broadcast payload exceeds ${MAX_PAYLOAD_BYTES} bytes`);
     }
     await this.publish({ i: this.instance, k: 'b', t: join.topic, v: join.private, e: event, p: payload, c: conn.id });
+    debugLog.add({
+      conn: conn.id,
+      kind: 'broadcast',
+      topic: join.topic,
+      detail: {
+        event,
+        bytes: Buffer.byteLength(JSON.stringify(payload)),
+        ...(join.private ? { private: true } : { payload: preview(payload) }),
+      },
+    });
     return join.ack;
   }
 
@@ -211,6 +240,7 @@ export class Channels {
     if (typeof meta !== 'object' || Array.isArray(meta)) throw new ApiError(400, 'payload must be an object');
     if (Buffer.byteLength(JSON.stringify(meta)) > 1024) throw new ApiError(413, 'Presence state exceeds 1024 bytes');
     join.presenceRef ??= randomUUID();
+    debugLog.add({ conn: conn.id, kind: 'presence', topic: join.topic, detail: { key: join.presenceKey } });
     await this.publish({
       i: this.instance,
       k: 'pj',
@@ -335,6 +365,5 @@ export class Channels {
 }
 
 function send(ws: WebSocket, msg: unknown) {
-  realtimeStats.messagesOut++;
-  if (ws.readyState === 1) ws.send(JSON.stringify(msg));
+  deliver(ws, msg);
 }

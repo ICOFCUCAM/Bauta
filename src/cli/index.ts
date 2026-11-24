@@ -11,6 +11,8 @@ import {
   newFunction,
   setSecrets,
   unsetSecrets,
+  promoteFunction,
+  testFunction,
 } from './functions.js';
 import { dbReset, dbSeed, dbUrl, init, start, status, stopStack } from './local.js';
 import {
@@ -88,7 +90,11 @@ ${bold('Schema')}
 ${bold('Edge Functions')}
   functions new <name>           Create stopalava/functions/<name>
   functions list                 Local and deployed functions
-  functions deploy [names...]    Deploy (all by default); settings come from function.json
+  functions deploy [names...]    Deploy (all by default); settings come from function.json,
+                                 dependencies are pinned by deno.lock, tests come from tests.json
+                                 [--as-preview] deploy as previews beside production instead
+  functions test <name> [--preview id]   Run the function's tests (tests.json or saved)
+  functions promote <name> <preview-id> [--skip-tests]   Deploy a preview after its tests pass
   functions invoke <name> [--data json] [--method M] [--path /x] [--header "k: v"] [--jwt token]
   functions logs <name> [--limit n]
   secrets list | set NAME=value... [--env-file f] | unset NAME...
@@ -171,6 +177,9 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         recursive: { type: 'boolean', short: 'r' },
         upsert: { type: 'boolean' },
         public: { type: 'boolean' },
+        preview: { type: 'string' },
+        'as-preview': { type: 'boolean' },
+        'skip-tests': { type: 'boolean' },
       },
     });
   } catch (e) {
@@ -289,7 +298,20 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         const p = await project();
         if (sub === 'new') await newFunction(io, p, required(rest[0], 'functions new <name>'));
         else if (sub === 'list') await listFunctions(io, await target(), p);
-        else if (sub === 'deploy') await deployFunctions(io, await target(), p, rest);
+        else if (sub === 'deploy')
+          await deployFunctions(io, await target(), p, rest, { preview: o['as-preview'] === true });
+        else if (sub === 'test')
+          await testFunction(io, await target(), p, required(rest[0], 'functions test <name>'), {
+            preview: o.preview || undefined,
+          });
+        else if (sub === 'promote')
+          await promoteFunction(
+            io,
+            await target(),
+            required(rest[0], 'functions promote <name> <preview-id>'),
+            required(rest[1], 'functions promote <name> <preview-id>'),
+            o['skip-tests'] === true,
+          );
         else if (sub === 'invoke')
           await invokeFunction(io, await target(), required(rest[0], 'functions invoke <name>'), {
             data: o.data,
@@ -300,7 +322,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
           });
         else if (sub === 'logs')
           await functionLogs(io, await target(), required(rest[0], 'functions logs <name>'), Number(o.limit ?? 20));
-        else throw usage('functions new | list | deploy | invoke | logs');
+        else throw usage('functions new | list | deploy | test | promote | invoke | logs');
         break;
       }
       case 'storage': {

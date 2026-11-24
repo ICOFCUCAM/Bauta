@@ -157,6 +157,18 @@ export interface Config {
     /** Log drains only send entries at least this old (commit ordering). */
     drainSettleSeconds: number;
   };
+  /** Refuse to start when the database connection isn't encrypted (design 12). */
+  databaseRequireTls: boolean;
+  /** Realtime quotas and backpressure (design 12). */
+  realtime: {
+    maxConnections: number;
+    maxConnectionsPerIp: number;
+    maxConnectionsPerUser: number;
+    maxSubscriptionsPerConnection: number;
+    maxChannelsPerConnection: number;
+    /** Bytes queued for one client before messages to it are dropped; at twice this it is disconnected. */
+    maxBufferBytes: number;
+  };
   functions: {
     /** Where function code and the Deno module cache live. */
     dir: string;
@@ -891,6 +903,15 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       'STUDIO_ENABLED',
       env !== 'production' && byProfile(true, { public: false, 'high-risk': false }),
     ),
+    databaseRequireTls: bool('DATABASE_REQUIRE_TLS', false),
+    realtime: {
+      maxConnections: int('REALTIME_MAX_CONNECTIONS', 10_000, 1, 1_000_000),
+      maxConnectionsPerIp: int('REALTIME_MAX_CONNECTIONS_PER_IP', 50, 1, 100_000),
+      maxConnectionsPerUser: int('REALTIME_MAX_CONNECTIONS_PER_USER', 20, 1, 100_000),
+      maxSubscriptionsPerConnection: int('REALTIME_MAX_SUBSCRIPTIONS_PER_CONNECTION', 100, 1, 10_000),
+      maxChannelsPerConnection: int('REALTIME_MAX_CHANNELS_PER_CONNECTION', 100, 1, 10_000),
+      maxBufferBytes: int('REALTIME_MAX_BUFFER_BYTES', 4 * 1024 * 1024, 64 * 1024, 256 * 1024 * 1024),
+    },
     homepageEnabled: bool('HOMEPAGE_ENABLED', true),
     apiSchemas,
     apiAggregates: bool('API_AGGREGATES', true),

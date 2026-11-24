@@ -220,6 +220,56 @@ export async function userPage(params) {
       u.email ?? u.phone ?? 'Anonymous user',
       [
         u.email ? h('button', { class: 'secondary', onclick: sendLink }, 'Recovery link') : null,
+        !banned && api.can('users:impersonate')
+          ? h(
+              'button',
+              {
+                class: 'secondary',
+                onclick: async () => {
+                  const v = await formDialog(
+                    `Act as ${u.email ?? u.phone ?? 'this user'}`,
+                    [
+                      {
+                        name: 'reason',
+                        label: 'Reason (kept in the audit log)',
+                        required: true,
+                        placeholder: 'Support ticket #1234',
+                      },
+                      { name: 'minutes', label: 'For how many minutes', type: 'number', value: 15 },
+                      {
+                        name: 'write',
+                        label: 'Allow changes (each is audited against you)',
+                        type: 'checkbox',
+                        value: false,
+                      },
+                    ],
+                    'Start',
+                  );
+                  if (!v) return;
+                  try {
+                    const r = await api.post(`/auth/v1/admin/users/${id}/impersonate`, {
+                      reason: v.reason,
+                      minutes: Number(v.minutes),
+                      read_only: !v.write,
+                    });
+                    api.setImpersonation({
+                      id: r.id,
+                      token: r.access_token,
+                      email: u.email ?? u.phone ?? id,
+                      userId: id,
+                      expiresAt: r.expires_at,
+                      readOnly: r.read_only,
+                    });
+                    toast(`Acting as ${u.email ?? id}: the table editor and storage now show what this user sees`);
+                    location.hash = '#/tables';
+                  } catch (e) {
+                    reportError(e);
+                  }
+                },
+              },
+              'Act as user',
+            )
+          : null,
         !u.email_confirmed_at && u.email
           ? h(
               'button',

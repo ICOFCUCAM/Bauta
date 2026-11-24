@@ -3,10 +3,11 @@ import { api } from '../api.js';
 import { bytes, h, icon, pageHeader, stat, toast, when } from '../dom.js';
 
 export async function overviewPage() {
-  const [o, health, start] = await Promise.all([
+  const [o, health, start, activity] = await Promise.all([
     api.get('/admin/v1/overview'),
     api.can('metrics:read') ? api.get('/admin/v1/health').catch(() => null) : null,
     api.get('/admin/v1/getting-started').catch(() => null),
+    api.can('audit:read') ? api.get('/sentinel/v1/audit-log', { limit: 12 }).catch(() => null) : null,
   ]);
   const f = o.security.findings;
   const postureTone = f.critical || f.high ? 'bad' : f.medium ? 'warn' : 'good';
@@ -167,6 +168,7 @@ export async function overviewPage() {
         ),
       ),
     ),
+    activity ? activityCard(activity) : null,
   );
 }
 
@@ -274,5 +276,35 @@ function infrastructure(i) {
       ),
       stat('Last backup', i.last_backup_at ? when(i.last_backup_at) : 'none', i.last_backup_at ? undefined : 'warn'),
     ),
+  );
+}
+
+/** What changed in the project recently, from the audit log (design 12). @param {any[]} rows */
+function activityCard(rows) {
+  /** @param {string} a */
+  const describe = (a) => a.replace(/[._]/g, ' ');
+  return h(
+    'section',
+    { class: 'card', id: 'activity' },
+    h('div', { class: 'row-between' }, h('h2', null, 'Recent activity'), h('a', { href: '#/logs' }, 'Audit log →')),
+    rows.length === 0
+      ? h('p', { class: 'muted' }, 'Nothing yet. Administrative changes appear here.')
+      : h(
+          'ul',
+          { class: 'timeline' },
+          rows.map((/** @type {any} */ r) =>
+            h(
+              'li',
+              null,
+              h('div', { class: 'muted fine' }, `${when(r.at)} · ${r.actor}`),
+              h(
+                'div',
+                null,
+                h('strong', null, describe(r.action)),
+                r.target ? [' ', h('code', null, String(r.target).slice(0, 60))] : null,
+              ),
+            ),
+          ),
+        ),
   );
 }

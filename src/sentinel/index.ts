@@ -37,6 +37,14 @@ const MAX_EVENT_BUFFER = 5_000;
  * Counters are shared between servers (SharedCounters), and blocks and rule changes reach the
  * other servers at once through the Coordinator (design 03).
  */
+export type RuleMode = 'observe' | 'enforce' | 'off';
+export interface RuleException {
+  id: number;
+  ruleId: string;
+  pathPrefix: string | null;
+  ip: string | null;
+}
+
 export class Sentinel {
   private coreRules: CompiledRule[] = [];
   private feedRules: CompiledRule[] = [];
@@ -45,6 +53,13 @@ export class Sentinel {
   feedVersion: string | null = null;
   feedCheckedAt: Date | null = null;
   feedError: string | null = null;
+  /** Rule-feed health (design 12): last successful check and consecutive failures. */
+  feedLastSuccessAt: Date | null = null;
+  feedFailures = 0;
+  /** Each rule's stage; a rule without one is enforced. */
+  modes = new Map<string, RuleMode>();
+  /** Narrow exceptions for false positives. */
+  exceptions: RuleException[] = [];
 
   private blocks = new Map<string, { reason: string; expiresAt: number }>();
   /** Set by the server: does this request carry a valid service-role key? */
@@ -75,6 +90,7 @@ export class Sentinel {
       else if (m.type === 'unblock') this.blocks.delete(m.ip);
       else if (m.type === 'rules')
         void this.loadCustomRules()
+          .then(() => this.loadOperations())
           .then(() => this.rebuildRules())
           .catch((e) => this.log(`sentinel: reloading rules failed: ${(e as Error).message}`));
     });
@@ -92,7 +108,16 @@ export class Sentinel {
       this.feedRules = compileRules(this.validList(saved.rows[0].rules), 'feed');
       this.feedVersion = saved.rows[0].version;
     }
+    const health = await this.db.query(
+      `SELECT last_success_at, last_error, failures FROM sentinel.rule_feed_state WHERE id = 1`,
+    );
+    if (health.rows[0]) {
+      this.feedLastSuccessAt = health.rows[0].last_success_at;
+      this.feedFailures = health.rows[0].failures;
+      this.feedError = health.rows[0].failures ? health.rows[0].last_error : null;
+    }
     await this.loadCustomRules();
+    await this.loadOperations();
     this.rebuildRules();
     await this.syncBlocks();
 
@@ -118,7 +143,83 @@ export class Sentinel {
     // Later sources override earlier ones by id: core < feed < custom.
     const byId = new Map<string, CompiledRule>();
     for (const r of [...this.coreRules, ...this.feedRules, ...this.customRules]) byId.set(r.id, r);
-    this.rules = [...byId.values()];
+    this.allRules = [...byId.values()];
+    // Rules switched off are not evaluated at all.
+    this.rules = this.allRules.filter((r) => this.modes.get(r.id) !== 'off');
+  }
+
+  /** Every known rule, including ones switched off. */
+  allRules: CompiledRule[] = [];
+
+  modeOf(ruleId: string): RuleMode {
+    return this.modes.get(ruleId) ?? 'enforce';
+  }
+
+  /** Rule stages and false-positive exceptions, shared by every server through the database. */
+  async loadOperations() {
+    const [modes, exc] = await Promise.all([
+      this.db.query(`SELECT rule_id, mode FROM sentinel.rule_modes`),
+      this.db.query(
+        `SELECT id, rule_id, path_prefix, ip FROM sentinel.rule_exceptions WHERE expires_at IS NULL OR expires_at > now()`,
+      ),
+    ]);
+    this.modes = new Map(modes.rows.map((r) => [r.rule_id, r.mode]));
+    this.exceptions = exc.rows.map((r) => ({
+      id: Number(r.id),
+      ruleId: r.rule_id,
+      pathPrefix: r.path_prefix,
+      ip: r.ip,
+    }));
+  }
+
+  /** Reload rule stages and exceptions here and on every other server. */
+  async operationsChanged() {
+    await this.loadOperations();
+    this.rebuildRules();
+    void this.coordinator?.publish({ type: 'rules' });
+  }
+
+  /** Does a false-positive exception cover this match? */
+  excepted(ruleId: string, path: string, ip: string) {
+    return this.exceptions.some(
+      (e) => e.ruleId === ruleId && (!e.pathPrefix || path.startsWith(e.pathPrefix)) && (!e.ip || e.ip === ip),
+    );
+  }
+
+  /** Feed health: ok, stale (no successful check for 3 intervals), failing, or not configured. */
+  feedHealth() {
+    if (!this.cfg.ruleFeedUrl) return { status: 'not_configured' as const };
+    const age = this.feedLastSuccessAt ? (Date.now() - new Date(this.feedLastSuccessAt).getTime()) / 1000 : null;
+    const stale = age === null || age > this.cfg.ruleFeedIntervalSec * 3;
+    return {
+      status: this.feedFailures > 0 ? ('failing' as const) : stale ? ('stale' as const) : ('ok' as const),
+      version: this.feedVersion,
+      last_success_at: this.feedLastSuccessAt,
+      last_checked_at: this.feedCheckedAt,
+      consecutive_failures: this.feedFailures,
+      error: this.feedError,
+      age_seconds: age === null ? null : Math.round(age),
+      signature: 'ed25519',
+    };
+  }
+
+  private async saveFeedHealth(ok: boolean) {
+    if (ok) {
+      this.feedFailures = 0;
+      this.feedLastSuccessAt = new Date();
+    } else this.feedFailures++;
+    await this.db
+      .query(
+        `INSERT INTO sentinel.rule_feed_state (id, last_success_at, last_error, last_error_at, failures)
+         VALUES (1, $1, $2, CASE WHEN $2::text IS NULL THEN NULL ELSE now() END, $3)
+         ON CONFLICT (id) DO UPDATE SET
+           last_success_at = coalesce(EXCLUDED.last_success_at, sentinel.rule_feed_state.last_success_at),
+           last_error = coalesce(EXCLUDED.last_error, sentinel.rule_feed_state.last_error),
+           last_error_at = coalesce(EXCLUDED.last_error_at, sentinel.rule_feed_state.last_error_at),
+           failures = EXCLUDED.failures`,
+        [ok ? this.feedLastSuccessAt : null, ok ? null : this.feedError, this.feedFailures],
+      )
+      .catch((e) => this.log(`sentinel: saving feed health failed: ${(e as Error).message}`));
   }
 
   private validList(list: unknown): RuleDef[] {
@@ -167,6 +268,7 @@ export class Sentinel {
       if (typeof parsed.version !== 'string') throw new Error('feed payload missing version');
       if (parsed.version === this.feedVersion) {
         this.feedError = null;
+        await this.saveFeedHealth(true);
         return { updated: false, version: parsed.version };
       }
       const defs = this.validList(parsed.rules);
@@ -179,6 +281,7 @@ export class Sentinel {
         [parsed.version, JSON.stringify(defs)],
       );
       this.feedError = null;
+      await this.saveFeedHealth(true);
       this.log(`sentinel: rule feed updated to ${parsed.version} (${defs.length} rules)`);
       this.record({
         ip: '-',
@@ -189,6 +292,7 @@ export class Sentinel {
       return { updated: true, version: parsed.version };
     } catch (e) {
       this.feedError = (e as Error).message;
+      await this.saveFeedHealth(false);
       this.log(`sentinel: rule feed check failed: ${this.feedError}`);
       return { updated: false, error: this.feedError };
     }
@@ -485,7 +589,7 @@ export class Sentinel {
     if (withBody) {
       body = typeof req.body === 'string' ? req.body : Buffer.isBuffer(req.body) ? '' : JSON.stringify(req.body);
     }
-    const matches: Match[] = inspect(this.rules, {
+    const all: Match[] = inspect(this.rules, {
       path: withBody ? '' : q >= 0 ? url.slice(0, q) : url,
       query: withBody ? '' : queryText,
       headers: withBody ? '' : headerParts.join('\n'),
@@ -493,9 +597,27 @@ export class Sentinel {
       auth: withBody ? '' : `${req.headers.authorization ?? ''} ${req.headers.apikey ?? ''}`,
       body,
     });
+    if (all.length === 0) return;
+    const ip = req.ip;
+    const pathOnly = q >= 0 ? url.slice(0, q) : url;
+    // False-positive exceptions drop a match; rules in observe mode are logged but don't count.
+    const live = all.filter((m) => !this.excepted(m.ruleId, pathOnly, ip));
+    const observed = live.filter((m) => this.modeOf(m.ruleId) === 'observe');
+    const matches = live.filter((m) => this.modeOf(m.ruleId) !== 'observe');
+    for (const m of observed) {
+      this.record({
+        ip,
+        kind: 'waf_observe',
+        rule_id: m.ruleId,
+        category: m.category,
+        severity: 1,
+        method: req.method,
+        path: url,
+        detail: { target: m.target, rule_severity: m.severity },
+      });
+    }
     if (matches.length === 0) return;
     const score = matches.reduce((s, m) => s + m.severity, 0);
-    const ip = req.ip;
     const blocked = score >= this.cfg.blockScore;
     for (const m of matches) {
       this.record({

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { SecretBox } from '../auth/mfa.js';
 import { audit, claimsFor, requireService, type Ctx } from '../context.js';
@@ -36,8 +37,9 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     (await db.query(`SELECT * FROM stopalava.functions WHERE name = $1`, [name])).rows[0];
 
   const publicFn = (f: FunctionRow & Record<string, unknown>, withSource = false) => {
-    const { source, ...rest } = f;
-    return withSource ? f : { ...rest, size: Buffer.byteLength(source) };
+    const { source, lockfile, ...rest } = f;
+    const dependencies = FunctionRuntime.dependencies(lockfile).length;
+    return withSource ? { ...f, dependencies } : { ...rest, size: Buffer.byteLength(source), dependencies };
   };
 
   // ------------------------------------------------------------------ admin
@@ -94,10 +96,11 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     const admin = await requireService(ctx, req);
     const { name, version } = req.params as { name: string; version: string };
     const { rows } = await db.query(
-      `SELECT source, settings FROM stopalava.function_versions WHERE function = $1 AND version = $2`,
+      `SELECT source, settings, lockfile FROM stopalava.function_versions WHERE function = $1 AND version = $2`,
       [name, Number(version) || 0],
     );
     if (!rows[0]) throw new ApiError(404, 'No such version', 'version_not_found');
+    // The same dependencies as that version, frozen to its lockfile: a rollback is reproducible.
     const res = await app.inject({
       method: 'PUT',
       url: `/admin/v1/functions/${encodeURIComponent(name)}`,
@@ -107,7 +110,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
         'content-type': 'application/json',
       },
       remoteAddress: req.ip,
-      payload: { source: rows[0].source, ...rows[0].settings },
+      payload: { source: rows[0].source, ...rows[0].settings, lockfile: rows[0].lockfile },
     });
     if (res.statusCode !== 200) {
       const err = res.json() as { message?: string; code?: string };
@@ -122,13 +125,19 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
   });
 
   /** Deploy (create or update). Dependencies are downloaded now; invocations never touch the network directly. */
-  app.put('/admin/v1/functions/:name', async (req) => {
-    const admin = await requireService(ctx, req);
-    const name = (req.params as { name: string }).name;
-    if (!NAME_RE.test(name)) throw new ApiError(400, 'Function names: lowercase letters, digits, - and _ (max 63)');
-    const b = (req.body ?? {}) as Record<string, unknown>;
+  /** Validate a deploy (or preview) request; settings not given keep the current function's. */
+  function parseDeploy(name: string, b: Record<string, unknown>, existing: FunctionRow | undefined) {
     if (typeof b.source !== 'string' || !b.source.trim()) throw new ApiError(400, 'source is required');
     if (Buffer.byteLength(b.source) > 1_048_576) throw new ApiError(413, 'source exceeds 1 MB');
+    if (b.lockfile !== undefined && b.lockfile !== null) {
+      if (typeof b.lockfile !== 'string' || b.lockfile.length > 1_048_576)
+        throw new ApiError(400, 'lockfile must be the text of a deno.lock file (up to 1 MB)');
+      try {
+        JSON.parse(b.lockfile);
+      } catch {
+        throw new ApiError(400, 'lockfile is not valid JSON');
+      }
+    }
     const int = (v: unknown, def: number, min: number, max: number, field: string) => {
       if (v === undefined) return def;
       const n = Number(v);
@@ -146,8 +155,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
       }
       allowed = b.allowed_hosts as string[];
     }
-    const existing = await getFn(name);
-    const fn = {
+    return {
       name,
       source: b.source,
       hash: FunctionRuntime.hash(b.source),
@@ -157,14 +165,25 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
       allowed_hosts: b.allowed_hosts === undefined ? (existing?.allowed_hosts ?? null) : allowed,
       service_key: b.service_key === undefined ? (existing?.service_key ?? false) : b.service_key === true,
       warm_instances: int(b.warm_instances, existing?.warm_instances ?? 0, 0, 10, 'warm_instances'),
+      lockfile: typeof b.lockfile === 'string' ? b.lockfile : null,
     };
-    await runtime.prepare(fn); // fails the deploy on syntax errors or unavailable imports
+  }
+
+  app.put('/admin/v1/functions/:name', async (req) => {
+    const admin = await requireService(ctx, req);
+    const name = (req.params as { name: string }).name;
+    if (!NAME_RE.test(name)) throw new ApiError(400, 'Function names: lowercase letters, digits, - and _ (max 63)');
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const existing = await getFn(name);
+    const fn = parseDeploy(name, b, existing);
+    // Fails the deploy on syntax errors, unavailable imports, or dependencies that don't match a lockfile.
+    const lockfile = await runtime.prepare(fn);
     const { rows } = await db.query(
-      `INSERT INTO stopalava.functions (name, source, hash, verify_jwt, timeout_ms, memory_mb, allowed_hosts, service_key, warm_instances)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      `INSERT INTO stopalava.functions (name, source, hash, verify_jwt, timeout_ms, memory_mb, allowed_hosts, service_key, warm_instances, lockfile)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        ON CONFLICT (name) DO UPDATE SET source = EXCLUDED.source, hash = EXCLUDED.hash, verify_jwt = EXCLUDED.verify_jwt,
          timeout_ms = EXCLUDED.timeout_ms, memory_mb = EXCLUDED.memory_mb, allowed_hosts = EXCLUDED.allowed_hosts,
-         service_key = EXCLUDED.service_key, warm_instances = EXCLUDED.warm_instances,
+         service_key = EXCLUDED.service_key, warm_instances = EXCLUDED.warm_instances, lockfile = EXCLUDED.lockfile,
          version = stopalava.functions.version + 1, updated_at = now()
        RETURNING *`,
       [
@@ -177,6 +196,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
         fn.allowed_hosts,
         fn.service_key,
         fn.warm_instances,
+        lockfile,
       ],
     );
     runtime.evict(name);
@@ -186,6 +206,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
       service_key: fn.service_key,
       allowed_hosts: fn.allowed_hosts,
       warm_instances: fn.warm_instances,
+      dependencies: FunctionRuntime.dependencies(lockfile).length,
     });
     return publicFn(rows[0]);
   });
@@ -212,10 +233,28 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
   });
 
   // Secrets: values are write-only (never returned) and encrypted at rest.
+  // Secrets (design 12): versioned (earlier values kept, encrypted, so a rotation can be undone),
+  // optionally limited to some functions, with when each was last given to an invocation.
+  const SECRET_VERSIONS_KEPT = 10;
+
   app.get('/admin/v1/function-secrets', async (req) => {
     await requireService(ctx, req);
-    return (await db.query(`SELECT name, created_at, updated_at FROM stopalava.function_secrets ORDER BY name`)).rows;
+    return (
+      await db.query(
+        `SELECT s.name, s.description, s.version, s.functions, s.created_at, s.updated_at, s.last_used_at,
+                coalesce((SELECT array_agg(v.version ORDER BY v.version DESC) FROM stopalava.function_secret_versions v
+                           WHERE v.name = s.name), '{}') AS previous_versions
+           FROM stopalava.function_secrets s ORDER BY s.name`,
+      )
+    ).rows;
   });
+
+  const parseScope = (v: unknown): string[] | null => {
+    if (v === undefined || v === null) return null;
+    if (!Array.isArray(v) || v.some((n) => typeof n !== 'string' || !NAME_RE.test(n)))
+      throw new ApiError(400, 'functions must be a list of function names, or null for all functions');
+    return v.length ? [...new Set(v as string[])] : null;
+  };
 
   app.put('/admin/v1/function-secrets/:name', async (req) => {
     const admin = await requireService(ctx, req);
@@ -223,17 +262,77 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     if (!SECRET_RE.test(name) || /^(STOPALAVA_|DENO_)/.test(name)) {
       throw new ApiError(400, 'Secret names: A-Z, 0-9 and _; STOPALAVA_ and DENO_ prefixes are reserved');
     }
-    const value = (req.body as { value?: unknown } | undefined)?.value;
-    if (typeof value !== 'string' || value.length > 16_384)
+    const b = (req.body ?? {}) as { value?: unknown; description?: unknown; functions?: unknown };
+    const current = (await db.query(`SELECT * FROM stopalava.function_secrets WHERE name = $1`, [name])).rows[0];
+    if (b.value === undefined && !current) throw new ApiError(400, 'value is required for a new secret');
+    if (b.value !== undefined && (typeof b.value !== 'string' || b.value.length > 16_384))
       throw new ApiError(400, 'value must be a string up to 16 KB');
-    await db.query(
-      `INSERT INTO stopalava.function_secrets (name, value_enc) VALUES ($1, $2)
-       ON CONFLICT (name) DO UPDATE SET value_enc = EXCLUDED.value_enc, updated_at = now()`,
-      [name, box.seal(Buffer.from(value))],
-    );
+    const description =
+      b.description === undefined ? (current?.description ?? '') : String(b.description).slice(0, 300);
+    const scope = b.functions === undefined ? (current?.functions ?? null) : parseScope(b.functions);
+    if (!current) {
+      await db.query(
+        `INSERT INTO stopalava.function_secrets (name, value_enc, description, functions) VALUES ($1, $2, $3, $4)`,
+        [name, box.seal(Buffer.from(b.value as string)), description, scope],
+      );
+    } else if (b.value !== undefined) {
+      // A new value: keep the old one as a version that can be restored.
+      await db.query(
+        `INSERT INTO stopalava.function_secret_versions (name, version, value_enc) VALUES ($1, $2, $3)
+         ON CONFLICT DO NOTHING`,
+        [name, current.version, current.value_enc],
+      );
+      await db.query(`DELETE FROM stopalava.function_secret_versions WHERE name = $1 AND version <= $2`, [
+        name,
+        current.version - SECRET_VERSIONS_KEPT,
+      ]);
+      await db.query(
+        `UPDATE stopalava.function_secrets SET value_enc = $2, description = $3, functions = $4,
+                version = version + 1, updated_at = now() WHERE name = $1`,
+        [name, box.seal(Buffer.from(b.value as string)), description, scope],
+      );
+    } else {
+      await db.query(
+        `UPDATE stopalava.function_secrets SET description = $2, functions = $3, updated_at = now() WHERE name = $1`,
+        [name, description, scope],
+      );
+    }
     runtime.evict(); // warm processes hold the old values
-    await audit(ctx, req, admin, 'function.secret.set', name);
-    return { name };
+    await audit(ctx, req, admin, b.value === undefined ? 'function.secret.update' : 'function.secret.set', name, {
+      functions: scope,
+      rotated: !!current && b.value !== undefined,
+    });
+    const row = (
+      await db.query(`SELECT name, version, functions FROM stopalava.function_secrets WHERE name = $1`, [name])
+    ).rows[0];
+    return row;
+  });
+
+  /** Restore an earlier value (it becomes a new version; the current one is kept too). */
+  app.post('/admin/v1/function-secrets/:name/rollback', async (req) => {
+    const admin = await requireService(ctx, req);
+    const name = (req.params as { name: string }).name;
+    const version = Number((req.body as { version?: unknown } | undefined)?.version);
+    const current = (await db.query(`SELECT * FROM stopalava.function_secrets WHERE name = $1`, [name])).rows[0];
+    if (!current) throw new ApiError(404, 'Secret not found');
+    const old = (
+      await db.query(`SELECT value_enc FROM stopalava.function_secret_versions WHERE name = $1 AND version = $2`, [
+        name,
+        version,
+      ])
+    ).rows[0];
+    if (!old) throw new ApiError(404, 'No such earlier version of this secret');
+    await db.query(
+      `INSERT INTO stopalava.function_secret_versions (name, version, value_enc) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+      [name, current.version, current.value_enc],
+    );
+    await db.query(
+      `UPDATE stopalava.function_secrets SET value_enc = $2, version = version + 1, updated_at = now() WHERE name = $1`,
+      [name, old.value_enc],
+    );
+    runtime.evict();
+    await audit(ctx, req, admin, 'function.secret.rollback', name, { to_version: version });
+    return { name, version: current.version + 1, restored: version };
   });
 
   app.delete('/admin/v1/function-secrets/:name', async (req, reply) => {
@@ -241,9 +340,290 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     const name = (req.params as { name: string }).name;
     const r = await db.query(`DELETE FROM stopalava.function_secrets WHERE name = $1`, [name]);
     if (!r.rowCount) throw new ApiError(404, 'Secret not found');
+    await db.query(`DELETE FROM stopalava.function_secret_versions WHERE name = $1`, [name]);
     runtime.evict();
     await audit(ctx, req, admin, 'function.secret.delete', name);
     return reply.code(204).send();
+  });
+
+  // ------------------------------------------------------------------ dependencies, previews, tests (design 12)
+
+  app.get('/admin/v1/functions/:name/dependencies', async (req) => {
+    await requireService(ctx, req);
+    const fn = await getFn((req.params as { name: string }).name);
+    if (!fn) throw new ApiError(404, 'Function not found', 'function_not_found');
+    return { version: fn.version, locked: !!fn.lockfile, dependencies: FunctionRuntime.dependencies(fn.lockfile) };
+  });
+
+  app.get('/admin/v1/functions/:name/lockfile', async (req, reply) => {
+    await requireService(ctx, req);
+    const fn = await getFn((req.params as { name: string }).name);
+    if (!fn) throw new ApiError(404, 'Function not found', 'function_not_found');
+    if (!fn.lockfile) throw new ApiError(404, 'This function has no dependencies to lock', 'no_lockfile');
+    return reply.type('application/json').send(fn.lockfile);
+  });
+
+  const previewRow = (p: Record<string, any>): FunctionRow => ({
+    // Its own name for the runtime, so it never shares processes or warm state with production.
+    name: `${p.function}~preview`,
+    source: p.source,
+    hash: p.hash,
+    version: 0,
+    ...p.settings,
+    warm_instances: 0,
+    lockfile: p.lockfile,
+  });
+
+  async function previewById(name: string, id: string) {
+    const { rows } = await db.query(
+      `SELECT * FROM stopalava.function_previews WHERE id = $1 AND function = $2 AND expires_at > now()`,
+      [id, name],
+    );
+    return rows[0];
+  }
+
+  /**
+   * Build new code beside production. It runs only for requests carrying its preview id in the
+   * x-stopalava-preview header, until promoted, deleted or expired.
+   */
+  app.post('/admin/v1/functions/:name/previews', async (req) => {
+    const admin = await requireService(ctx, req);
+    const name = (req.params as { name: string }).name;
+    const existing = await getFn(name);
+    if (!existing) throw new ApiError(404, 'Deploy the function once before previewing changes', 'function_not_found');
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const fn = parseDeploy(name, b, existing);
+    const hours = b.expires_in_hours === undefined ? 24 : Number(b.expires_in_hours);
+    if (!Number.isInteger(hours) || hours < 1 || hours > 168)
+      throw new ApiError(400, 'expires_in_hours must be 1 to 168');
+    const lockfile = await runtime.prepare({ ...fn, name: `${name}~preview` });
+    const id = randomBytes(18).toString('base64url');
+    const { name: _n, source, hash, lockfile: _l, ...settings } = fn;
+    const { rows } = await db.query(
+      `INSERT INTO stopalava.function_previews (id, function, source, hash, settings, lockfile, created_by, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(hours => $8))
+       RETURNING id, function, hash, settings, created_by, created_at, expires_at`,
+      [id, name, source, hash, settings, lockfile, req.adminActor?.label ?? 'service_role', hours],
+    );
+    await db.query(`DELETE FROM stopalava.function_previews WHERE expires_at < now()`);
+    await audit(ctx, req, admin, 'function.preview.create', name, { hash, expires_in_hours: hours });
+    return {
+      ...rows[0],
+      url: `${ctx.cfg.auth.externalUrl}/functions/v1/${name}`,
+      header: { 'x-stopalava-preview': id },
+      dependencies: FunctionRuntime.dependencies(lockfile).length,
+    };
+  });
+
+  app.get('/admin/v1/functions/:name/previews', async (req) => {
+    await requireService(ctx, req);
+    const { rows } = await db.query(
+      `SELECT id, function, hash, settings, created_by, created_at, expires_at, octet_length(source) AS bytes
+         FROM stopalava.function_previews WHERE function = $1 AND expires_at > now() ORDER BY created_at DESC`,
+      [(req.params as { name: string }).name],
+    );
+    return rows;
+  });
+
+  app.delete('/admin/v1/functions/:name/previews/:id', async (req, reply) => {
+    const admin = await requireService(ctx, req);
+    const { name, id } = req.params as { name: string; id: string };
+    const r = await db.query(`DELETE FROM stopalava.function_previews WHERE id = $1 AND function = $2`, [id, name]);
+    if (!r.rowCount) throw new ApiError(404, 'No such preview');
+    runtime.evict(`${name}~preview`);
+    await audit(ctx, req, admin, 'function.preview.delete', name);
+    return reply.code(204).send();
+  });
+
+  /** Deploy a preview to production: its saved tests run against it first, unless skipped. */
+  app.post('/admin/v1/functions/:name/previews/:id/promote', async (req, reply) => {
+    const admin = await requireService(ctx, req);
+    const { name, id } = req.params as { name: string; id: string };
+    const p = await previewById(name, id);
+    if (!p) throw new ApiError(404, 'No such preview (it may have expired)');
+    const skip = (req.body as { skip_tests?: unknown } | undefined)?.skip_tests === true;
+    let tests = null;
+    if (!skip) {
+      const saved = (await db.query(`SELECT cases FROM stopalava.function_tests WHERE function = $1`, [name])).rows[0];
+      if (saved) {
+        tests = await runCases(previewRow(p), name, saved.cases);
+        if (tests.failed)
+          return reply.code(409).send({
+            code: 'tests_failed',
+            message: `${tests.failed} of ${tests.cases.length} tests failed against the preview; it was not promoted`,
+            tests,
+          });
+      }
+    }
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/admin/v1/functions/${encodeURIComponent(name)}`,
+      headers: {
+        ...(req.headers.authorization && { authorization: req.headers.authorization }),
+        ...(req.headers.apikey && { apikey: req.headers.apikey as string }),
+        'content-type': 'application/json',
+      },
+      remoteAddress: req.ip,
+      payload: { source: p.source, ...p.settings, lockfile: p.lockfile },
+    });
+    if (res.statusCode !== 200) {
+      const err = res.json() as { message?: string; code?: string };
+      throw new ApiError(res.statusCode, err.message ?? 'Promotion failed', err.code);
+    }
+    await db.query(`DELETE FROM stopalava.function_previews WHERE id = $1`, [id]);
+    runtime.evict(`${name}~preview`);
+    await audit(ctx, req, admin, 'function.preview.promote', name, {
+      tests: tests && { passed: tests.passed, failed: tests.failed },
+    });
+    return { ...(res.json() as Record<string, unknown>), promoted_from: id, tests };
+  });
+
+  // Test cases: requests with expectations, run in the real sandbox.
+  interface TestCase {
+    name: string;
+    method?: string;
+    path?: string;
+    headers?: Record<string, string>;
+    body?: unknown;
+    expect?: {
+      status?: number;
+      body_includes?: string;
+      json?: Record<string, unknown>;
+      headers?: Record<string, string>;
+    };
+  }
+
+  function parseCases(v: unknown): TestCase[] {
+    if (!Array.isArray(v) || v.length === 0 || v.length > 50)
+      throw new ApiError(400, 'cases must be a list of 1 to 50 tests');
+    return v.map((c, i) => {
+      const t = c as TestCase;
+      if (!t || typeof t !== 'object' || typeof t.name !== 'string' || !t.name.trim())
+        throw new ApiError(400, `case ${i + 1} needs a name`);
+      if (t.method && !['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(t.method))
+        throw new ApiError(400, `case "${t.name}": method must be GET, POST, PUT, PATCH or DELETE`);
+      if (t.path && (typeof t.path !== 'string' || !/^[/?]/.test(t.path)))
+        throw new ApiError(400, `case "${t.name}": path must start with / or ?`);
+      if (!t.expect || typeof t.expect !== 'object') throw new ApiError(400, `case "${t.name}" needs expect`);
+      return t;
+    });
+  }
+
+  /** JSON containment: every key in want is in got with an equal (or contained) value. */
+  const contains = (got: unknown, want: unknown): boolean => {
+    if (want === null || typeof want !== 'object') return got === want;
+    if (got === null || typeof got !== 'object') return false;
+    if (Array.isArray(want))
+      return Array.isArray(got) && want.length === got.length && want.every((w, i) => contains(got[i], w));
+    return Object.entries(want).every(([k, w]) => contains((got as Record<string, unknown>)[k], w));
+  };
+
+  async function runCases(fn: FunctionRow, name: string, cases: TestCase[]) {
+    const env = await envFor({ ...fn, name });
+    const results = [];
+    for (const c of cases) {
+      const method = c.method ?? (c.body === undefined ? 'GET' : 'POST');
+      const url = new URL(`/functions/v1/${encodeURIComponent(name)}${c.path ?? ''}`, ctx.cfg.auth.externalUrl);
+      const isJson = c.body !== undefined && typeof c.body !== 'string';
+      const started = performance.now();
+      const problems: string[] = [];
+      let status = 0;
+      let text = '';
+      try {
+        const r = await runtime.invokeBuffered(
+          fn,
+          {
+            method,
+            url: url.toString(),
+            headers: [
+              ['user-agent', 'Stopalava-Function-Tests'],
+              ...Object.entries(c.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)] as [string, string]),
+              ...(isJson ? ([['content-type', 'application/json']] as [string, string][]) : []),
+            ],
+            body: c.body === undefined ? undefined : Buffer.from(isJson ? JSON.stringify(c.body) : String(c.body)),
+          },
+          env,
+        );
+        status = r.status;
+        text = r.body.toString();
+        if (r.outcome.error) problems.push(r.outcome.error);
+      } catch (e) {
+        problems.push((e as Error).message);
+      }
+      const e = c.expect ?? {};
+      if (e.status !== undefined && status !== e.status) problems.push(`status ${status}, expected ${e.status}`);
+      if (e.body_includes !== undefined && !text.includes(e.body_includes))
+        problems.push(`body does not include ${JSON.stringify(e.body_includes)}`);
+      if (e.json !== undefined) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          problems.push('body is not JSON');
+        }
+        if (parsed !== undefined && !contains(parsed, e.json))
+          problems.push(`JSON does not contain ${JSON.stringify(e.json)}`);
+      }
+      results.push({
+        name: c.name,
+        passed: problems.length === 0,
+        status,
+        duration_ms: Math.round(performance.now() - started),
+        problems,
+        body: text.slice(0, 500),
+      });
+    }
+    const passed = results.filter((r) => r.passed).length;
+    return { passed, failed: results.length - passed, cases: results };
+  }
+
+  app.get('/admin/v1/functions/:name/tests', async (req) => {
+    await requireService(ctx, req);
+    const row = (
+      await db.query(`SELECT cases, updated_at FROM stopalava.function_tests WHERE function = $1`, [
+        (req.params as { name: string }).name,
+      ])
+    ).rows[0];
+    return row ?? { cases: [], updated_at: null };
+  });
+
+  app.put('/admin/v1/functions/:name/tests', async (req) => {
+    const admin = await requireService(ctx, req);
+    const name = (req.params as { name: string }).name;
+    if (!(await getFn(name))) throw new ApiError(404, 'Function not found', 'function_not_found');
+    const cases = parseCases((req.body as { cases?: unknown } | undefined)?.cases);
+    await db.query(
+      `INSERT INTO stopalava.function_tests (function, cases) VALUES ($1, $2)
+       ON CONFLICT (function) DO UPDATE SET cases = EXCLUDED.cases, updated_at = now()`,
+      [name, JSON.stringify(cases)],
+    );
+    await audit(ctx, req, admin, 'function.tests.save', name, { cases: cases.length });
+    return { cases };
+  });
+
+  /** Run tests (the saved ones, or those in the body) against production or a preview. */
+  app.post('/admin/v1/functions/:name/tests/run', async (req) => {
+    await requireService(ctx, req);
+    const name = (req.params as { name: string }).name;
+    const b = (req.body ?? {}) as { cases?: unknown; preview?: unknown };
+    const live = await getFn(name);
+    if (!live) throw new ApiError(404, 'Function not found', 'function_not_found');
+    let target: FunctionRow = live;
+    if (typeof b.preview === 'string') {
+      const p = await previewById(name, b.preview);
+      if (!p) throw new ApiError(404, 'No such preview (it may have expired)');
+      target = previewRow(p);
+    }
+    const cases =
+      b.cases !== undefined
+        ? parseCases(b.cases)
+        : ((await db.query(`SELECT cases FROM stopalava.function_tests WHERE function = $1`, [name])).rows[0]?.cases ??
+          []);
+    if (!cases.length) throw new ApiError(400, 'No tests saved for this function; send cases or save some first');
+    return {
+      target: typeof b.preview === 'string' ? `preview ${b.preview}` : `v${live.version}`,
+      ...(await runCases(target, name, cases)),
+    };
   });
 
   // ------------------------------------------------------------------ schedules
@@ -354,14 +734,30 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
 
   // ------------------------------------------------------------------ invoke
 
+  const secretUse = new Map<string, number>();
   async function envFor(fn: FunctionRow): Promise<Record<string, string>> {
     const env: Record<string, string> = {
       STOPALAVA_URL: ctx.cfg.auth.externalUrl,
       STOPALAVA_ANON_KEY: await ctx.jwt.anonKey,
     };
     if (fn.service_key) env.STOPALAVA_SERVICE_ROLE_KEY = await ctx.jwt.serviceKey;
-    for (const s of (await db.query(`SELECT name, value_enc FROM stopalava.function_secrets`)).rows) {
+    const given: string[] = [];
+    const all = (await db.query(`SELECT name, value_enc, functions FROM stopalava.function_secrets`)).rows;
+    runtime.secretNames = new Set(all.map((s) => s.name as string));
+    for (const s of all) {
+      // A secret limited to some functions is invisible to the others.
+      if (s.functions && !s.functions.includes(fn.name)) continue;
       env[s.name] = box.open(s.value_enc).toString();
+      given.push(s.name);
+    }
+    // When each secret was last handed to an invocation; written at most once a minute per secret.
+    const now = Date.now();
+    const due = given.filter((n) => (secretUse.get(n) ?? 0) < now - 60_000);
+    if (due.length) {
+      for (const n of due) secretUse.set(n, now);
+      void db
+        .query(`UPDATE stopalava.function_secrets SET last_used_at = now() WHERE name = ANY($1)`, [due])
+        .catch(() => {});
     }
     return env;
   }
@@ -465,8 +861,17 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
 
   async function invoke(req: FastifyRequest, reply: FastifyReply) {
     const name = (req.params as { name: string }).name;
-    const fn = await getFn(name);
-    if (!fn) throw new ApiError(404, `Function "${name}" not found`, 'function_not_found');
+    const live = await getFn(name);
+    if (!live) throw new ApiError(404, `Function "${name}" not found`, 'function_not_found');
+    // A deployment preview, chosen by its id (design 12). The id is the credential for the code; the
+    // function's own key requirement still applies.
+    const previewId = req.headers['x-stopalava-preview'];
+    let fn: FunctionRow = live;
+    if (typeof previewId === 'string' && previewId) {
+      const p = await previewById(name, previewId);
+      if (!p) throw new ApiError(404, 'No such preview (it may have expired or been promoted)', 'preview_not_found');
+      fn = previewRow(p);
+    }
     // Like Supabase: by default a valid project key or user token is required.
     if (fn.verify_jwt) await claimsFor(ctx, req);
 
@@ -491,7 +896,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     const result = await runtime.invoke(
       fn,
       { method: req.method, url: url.toString(), headers, body },
-      await envFor(fn),
+      await envFor({ ...fn, name }),
     );
     void result.done.then((o) =>
       writeLog(
@@ -500,7 +905,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
           method: req.method,
           path: url.pathname,
           status: result.status,
-          trigger: 'http',
+          trigger: fn === live ? 'http' : 'preview',
           requestId: req.id,
           trace:
             trace && spanId ? { traceId: trace.traceId, spanId, parentId: trace.spanId, start: started } : undefined,
@@ -513,7 +918,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
       return reply.code(result.status).send({ error: 'function_error', message: result.error, request_id: req.id });
     }
     for (const [k, v] of result.headers) if (!RESPONSE_HEADER_BLOCKLIST.has(k.toLowerCase())) reply.header(k, v);
-    reply.header('x-stopalava-function-version', String(fn.version));
+    reply.header('x-stopalava-function-version', fn === live ? String(fn.version) : 'preview');
     // Streamed: each chunk goes to the client as soon as the function writes it.
     return reply.code(result.status).send(result.body);
   }

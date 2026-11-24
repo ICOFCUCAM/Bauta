@@ -4,18 +4,19 @@ All configuration is read from environment variables at startup and validated. I
 
 ## Core
 
-| Variable           | Default                                       | Description                                                                                                                                            |
-| ------------------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `NODE_ENV`         | `development`                                 | `development`, `production` or `test`. Production enforces the stricter checks below.                                                                  |
-| `PORT`             | `8000`                                        |                                                                                                                                                        |
-| `HOST`             | `0.0.0.0`                                     |                                                                                                                                                        |
-| `LOG_LEVEL`        | `info`                                        | `fatal` `error` `warn` `info` `debug` `trace` `silent`                                                                                                 |
-| `DATABASE_URL`     | `postgres://postgres@127.0.0.1:5432/postgres` | Use a non-superuser owner role in production                                                                                                           |
-| `DB_POOL_MAX`      | `20`                                          | Maximum database connections per instance                                                                                                              |
-| `MIGRATIONS_DIR`   | —                                             | Directory of your own `NNNN_name.sql` migrations                                                                                                       |
-| `CORS_ORIGINS`     | `*`                                           | Comma-separated origins, for example `https://app.example.com`. `*` is refused in production with the `public`, `enterprise` and `high-risk` profiles. |
-| `SECURITY_PROFILE` | `standard`                                    | `standard`, `public`, `internal`, `enterprise` or `high-risk`: hardened defaults for the kind of project. See [Security profiles](#security-profiles). |
-| `SHUTDOWN_TIMEOUT` | `20`                                          | Seconds to drain before a forced exit                                                                                                                  |
+| Variable               | Default                                       | Description                                                                                                                                            |
+| ---------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `NODE_ENV`             | `development`                                 | `development`, `production` or `test`. Production enforces the stricter checks below.                                                                  |
+| `PORT`                 | `8000`                                        |                                                                                                                                                        |
+| `HOST`                 | `0.0.0.0`                                     |                                                                                                                                                        |
+| `LOG_LEVEL`            | `info`                                        | `fatal` `error` `warn` `info` `debug` `trace` `silent`                                                                                                 |
+| `DATABASE_URL`         | `postgres://postgres@127.0.0.1:5432/postgres` | Use a non-superuser owner role in production                                                                                                           |
+| `DB_POOL_MAX`          | `20`                                          | Maximum database connections per instance                                                                                                              |
+| `MIGRATIONS_DIR`       | —                                             | Directory of your own `NNNN_name.sql` migrations                                                                                                       |
+| `CORS_ORIGINS`         | `*`                                           | Comma-separated origins, for example `https://app.example.com`. `*` is refused in production with the `public`, `enterprise` and `high-risk` profiles. |
+| `SECURITY_PROFILE`     | `standard`                                    | `standard`, `public`, `internal`, `enterprise` or `high-risk`: hardened defaults for the kind of project. See [Security profiles](#security-profiles). |
+| `DATABASE_REQUIRE_TLS` | `false`                                       | Refuse to start unless the database connection is encrypted. Choose TLS in `DATABASE_URL` (`sslmode=verify-full&sslrootcert=/path/ca.pem`).            |
+| `SHUTDOWN_TIMEOUT`     | `20`                                          | Seconds to drain before a forced exit                                                                                                                  |
 
 ## Auth
 
@@ -210,6 +211,17 @@ See [observability.md](observability.md).
 | `DENO_PATH`                                        | bundled                                                         | Use a specific Deno binary instead of the one from the `deno` npm package                                                                                             |
 
 `WEBHOOK_ALLOW_PRIVATE_NETWORKS` also applies to functions' outbound requests.
+
+## Realtime
+
+| Variable                                    | Default   | Description                                                                                     |
+| ------------------------------------------- | --------- | ----------------------------------------------------------------------------------------------- |
+| `REALTIME_MAX_CONNECTIONS`                  | `10000`   | Connections per server                                                                          |
+| `REALTIME_MAX_CONNECTIONS_PER_IP`           | `50`      | Per address (allowlisted addresses are exempt)                                                  |
+| `REALTIME_MAX_CONNECTIONS_PER_USER`         | `20`      | Per signed-in user                                                                              |
+| `REALTIME_MAX_CHANNELS_PER_CONNECTION`      | `100`     | Broadcast and Presence channels one connection may join                                         |
+| `REALTIME_MAX_SUBSCRIPTIONS_PER_CONNECTION` | `100`     | Table change subscriptions per connection                                                       |
+| `REALTIME_MAX_BUFFER_BYTES`                 | `4194304` | Data waiting for one client before messages to it are dropped; at twice this it is disconnected |
 
 ## Retention
 

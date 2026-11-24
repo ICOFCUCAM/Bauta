@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import https from 'node:https';
 import { createRequire } from 'node:module';
@@ -25,6 +25,8 @@ export interface FunctionRow {
   service_key: boolean;
   /** Pre-started processes to keep ready (0 = start one per request). */
   warm_instances?: number;
+  /** Deno lockfile recorded at deploy: dependencies with integrity hashes (design 12). */
+  lockfile?: string | null;
 }
 
 export interface InvokeRequest {
@@ -195,6 +197,67 @@ export class FunctionRuntime {
     return path.join(this.codeDir, fn.name, `${fn.hash}.ts`);
   }
 
+  private async verifyNpmIntegrity(lockfile: string) {
+    let npm: Record<string, { integrity?: string }> = {};
+    try {
+      npm = (JSON.parse(lockfile) as { npm?: typeof npm }).npm ?? {};
+    } catch {
+      return;
+    }
+    for (const [key, entry] of Object.entries(npm)) {
+      const at = key.indexOf('@', 1);
+      const name = key.slice(0, at);
+      const version = key.slice(at + 1).split('_')[0];
+      const meta = path.join(this.denoDir, 'npm', 'registry.npmjs.org', name, 'registry.json');
+      if (!existsSync(meta)) continue;
+      let actual: string | undefined;
+      try {
+        actual = (
+          JSON.parse(await readFile(meta, 'utf8')) as { versions?: Record<string, { dist?: { integrity?: string } }> }
+        ).versions?.[version]?.dist?.integrity;
+      } catch {
+        continue;
+      }
+      if (actual && entry.integrity && actual !== entry.integrity)
+        throw new ApiError(
+          422,
+          `Dependencies don't match the lockfile: npm:${name}@${version} has integrity ${actual}, the lockfile expects ${entry.integrity}`,
+          'function_integrity_mismatch',
+        );
+    }
+  }
+
+  /** Dependencies listed in a lockfile: package, resolved version, integrity. */
+  static dependencies(lockfile: string | null | undefined) {
+    if (!lockfile) return [];
+    try {
+      const l = JSON.parse(lockfile) as {
+        jsr?: Record<string, { integrity?: string }>;
+        npm?: Record<string, { integrity?: string }>;
+        remote?: Record<string, string>;
+      };
+      const split = (k: string) => {
+        const at = k.lastIndexOf('@');
+        return at > 0 ? { name: k.slice(0, at), version: k.slice(at + 1) } : { name: k, version: '' };
+      };
+      return [
+        ...Object.entries(l.jsr ?? {}).map(([k, v]) => ({
+          registry: 'jsr',
+          ...split(k),
+          integrity: v.integrity ?? null,
+        })),
+        ...Object.entries(l.npm ?? {}).map(([k, v]) => ({
+          registry: 'npm',
+          ...split(k),
+          integrity: v.integrity ?? null,
+        })),
+        ...Object.entries(l.remote ?? {}).map(([k, v]) => ({ registry: 'url', name: k, version: '', integrity: v })),
+      ];
+    } catch {
+      return [];
+    }
+  }
+
   static hash(source: string) {
     return createHash('sha256').update(source).digest('hex').slice(0, 32);
   }
@@ -202,14 +265,31 @@ export class FunctionRuntime {
   /**
    * Write the source and download its dependencies. Imports may only come
    * from npm and the configured registries (no internal URLs).
+   *
+   * Dependencies are pinned by a Deno lockfile with integrity hashes (design 12). Without one, it is
+   * created and returned so the deploy can record it; with one (another server preparing the same
+   * version, a rollback, or a lockfile sent with the deploy), resolution is frozen to it and any
+   * package whose content differs fails the deploy.
    */
-  async prepare(fn: Pick<FunctionRow, 'name' | 'hash' | 'source'>): Promise<void> {
+  async prepare(
+    fn: Pick<FunctionRow, 'name' | 'hash' | 'source'> & { lockfile?: string | null },
+  ): Promise<string | null> {
     if (!this.deno)
       throw new ApiError(503, 'Edge Functions need Deno (install the `deno` npm package)', 'functions_unavailable');
     const file = this.fileFor(fn);
-    if (existsSync(`${file}.ready`)) return;
+    const lock = `${file}.lock`;
+    // The ready marker records which lockfile the build was verified against: a different one is checked again.
+    const lockId = fn.lockfile ? FunctionRuntime.hash(fn.lockfile) : '';
+    if (existsSync(`${file}.ready`)) {
+      const verified = await readFile(`${file}.ready`, 'utf8').catch(() => '');
+      if (!fn.lockfile || verified === lockId)
+        return existsSync(lock) ? lockContents(await readFile(lock, 'utf8')) : null;
+      await rm(`${file}.ready`, { force: true });
+    }
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, fn.source, { mode: 0o600 });
+    if (fn.lockfile) await writeFile(lock, fn.lockfile, { mode: 0o600 });
+    else await rm(lock, { force: true });
     const env: NodeJS.ProcessEnv = {
       PATH: process.env.PATH,
       DENO_DIR: this.denoDir,
@@ -220,14 +300,33 @@ export class FunctionRuntime {
     const allowImport = this.opts.importHosts.map((h) => (h.includes(':') ? h : `${h}:443`)).join(',');
     const r = await run(
       this.deno,
-      ['cache', '--no-config', '--no-lock', `--allow-import=${allowImport}`, file],
+      [
+        'cache',
+        '--no-config',
+        `--lock=${lock}`,
+        ...(fn.lockfile ? ['--frozen'] : []),
+        `--allow-import=${allowImport}`,
+        file,
+      ],
       env,
       120_000,
     );
     if (r.code !== 0) {
-      throw new ApiError(422, `Deploy failed: ${stripAnsi(r.stderr).trim().slice(0, 2000)}`, 'function_build_failed');
+      const msg = stripAnsi(r.stderr).trim();
+      if (fn.lockfile && /integrity|lockfile|frozen/i.test(msg))
+        throw new ApiError(
+          422,
+          `Dependencies don't match the lockfile: ${msg.slice(0, 1500)}`,
+          'function_integrity_mismatch',
+        );
+      throw new ApiError(422, `Deploy failed: ${msg.slice(0, 2000)}`, 'function_build_failed');
     }
-    await writeFile(`${file}.ready`, '');
+    // Deno re-checks jsr and URL imports against the lockfile even from its cache, but npm packages
+    // only when they are downloaded. Packages already cached were verified against the registry's
+    // integrity then, so compare the lockfile with that.
+    if (fn.lockfile) await this.verifyNpmIntegrity(fn.lockfile);
+    await writeFile(`${file}.ready`, lockId);
+    return existsSync(lock) ? lockContents(await readFile(lock, 'utf8')) : null;
   }
 
   /**
@@ -244,7 +343,7 @@ export class FunctionRuntime {
   async invoke(fn: FunctionRow, request: InvokeRequest, env: Record<string, string>): Promise<InvokeResponse> {
     if (!this.deno || this.stopped)
       throw new ApiError(503, 'Edge Functions are unavailable on this server', 'functions_unavailable');
-    if (!existsSync(`${this.fileFor(fn)}.ready`)) await this.prepare(fn); // deployed by another instance
+    if (!existsSync(`${this.fileFor(fn)}.ready`)) await this.prepare(fn); // deployed by another instance, same lockfile
     await this.acquire();
     const started = performance.now();
     const key = instanceKey(fn, env);
@@ -378,6 +477,9 @@ export class FunctionRuntime {
     else this.recent.clear();
   }
 
+  /** Every secret name, so a function reading one it can't see gets "unset" rather than an error. */
+  secretNames = new Set<string>();
+
   /** Pre-started processes per function (for the admin API and tests). */
   warmStats(): Record<string, number> {
     const out: Record<string, number> = {};
@@ -400,7 +502,8 @@ export class FunctionRuntime {
       `--allow-read=${file}`,
       `--v8-flags=--max-old-space-size=${fn.memory_mb}`,
       // Declared names read as unset rather than throwing when absent (e.g. the opt-in service key).
-      `--allow-env=${[...new Set([...Object.keys(env), 'STOPALAVA_SERVICE_ROLE_KEY'])].join(',')}`,
+      // So are secrets limited to other functions (design 12).
+      `--allow-env=${[...new Set([...Object.keys(env), 'STOPALAVA_SERVICE_ROLE_KEY', ...this.secretNames])].join(',')}`,
       harnessPath(),
     ];
     const childEnv = { DENO_DIR: this.denoDir, NO_COLOR: '1', DENO_NO_UPDATE_CHECK: '1', ...env };
@@ -798,4 +901,14 @@ function run(
     child.stdin.on('error', () => {});
     child.stdin.end(stdin ?? '');
   });
+}
+
+/** A lockfile worth keeping: null when the function has no dependencies. */
+function lockContents(text: string): string | null {
+  try {
+    const l = JSON.parse(text) as Record<string, unknown>;
+    return Object.keys(l).some((k) => k !== 'version') ? text : null;
+  } catch {
+    return null;
+  }
 }

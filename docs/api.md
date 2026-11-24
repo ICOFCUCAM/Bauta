@@ -80,18 +80,20 @@ Require MFA in RLS policies with `auth.aal() = 'aal2'`. A code from a time step 
 
 ### Admin (service key)
 
-| Method & path                                 | Description                                                                                                                |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `GET /admin/users?page=&per_page=`            | List users                                                                                                                 |
-| `GET /admin/users/{id}`                       | One user, with identities and factors                                                                                      |
-| `POST /admin/users`                           | `{email, password?, email_confirm?, user_metadata?, app_metadata?}`                                                        |
-| `PUT /admin/users/{id}`                       | `{user_metadata?, app_metadata?, email_confirm?, ban_duration?: seconds \| "none"}`. Banning revokes sessions.             |
-| `DELETE /admin/users/{id}`                    | Delete user                                                                                                                |
-| `POST /invite`                                | `{email, data?, redirect_to?}`: create the user and email an invitation                                                    |
-| `POST /admin/generate_link`                   | `{type, email, new_email?, redirect_to?}` → `{action_link, email_otp}` without sending email (for your own email delivery) |
-| `DELETE /admin/users/{id}/factors/{factorId}` | Remove an MFA factor (lost device)                                                                                         |
-| `GET /admin/users/{id}/sessions`              | The user's active sessions: device, IP, created and last used                                                              |
-| `DELETE /admin/users/{id}/sessions/{sid}`     | End one session; its access tokens stop working at once                                                                    |
+| Method & path                                                       | Description                                                                                                                |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `GET /admin/users?page=&per_page=`                                  | List users                                                                                                                 |
+| `GET /admin/users/{id}`                                             | One user, with identities and factors                                                                                      |
+| `POST /admin/users`                                                 | `{email, password?, email_confirm?, user_metadata?, app_metadata?}`                                                        |
+| `PUT /admin/users/{id}`                                             | `{user_metadata?, app_metadata?, email_confirm?, ban_duration?: seconds \| "none"}`. Banning revokes sessions.             |
+| `DELETE /admin/users/{id}`                                          | Delete user                                                                                                                |
+| `POST /invite`                                                      | `{email, data?, redirect_to?}`: create the user and email an invitation                                                    |
+| `POST /admin/generate_link`                                         | `{type, email, new_email?, redirect_to?}` → `{action_link, email_otp}` without sending email (for your own email delivery) |
+| `DELETE /admin/users/{id}/factors/{factorId}`                       | Remove an MFA factor (lost device)                                                                                         |
+| `GET /admin/users/{id}/sessions`                                    | The user's active sessions: device, IP, created and last used                                                              |
+| `DELETE /admin/users/{id}/sessions/{sid}`                           | End one session; its access tokens stop working at once                                                                    |
+| `POST /admin/users/{id}/impersonate`                                | `{reason, minutes? (≤ 60), read_only? (default true)}` → a short-lived token to act as the user (see below)                |
+| `GET /admin/impersonations` · `POST /admin/impersonations/{id}/end` | Recent impersonations; end one now                                                                                         |
 
 All admin actions are recorded in the audit log.
 
@@ -100,6 +102,10 @@ All admin actions are recorded in the audit log.
 A session is `{access_token, token_type, expires_in, expires_at, refresh_token, user}`. Access token claims readable in SQL with `auth.jwt()`:
 
 `sub`, `role` (`authenticated`), `email`, `session_id`, `aal` (`aal1`/`aal2`), `amr` (`[{method, timestamp}]`), `is_anonymous`, `app_metadata` (including `provider`, `providers`), and `user_metadata`. Set `AUTH_HOOK_CUSTOM_ACCESS_TOKEN=schema.fn` to add claims with a SQL function `(event jsonb) returns jsonb` that returns `{"claims": {...}}`. Protected claims (`sub`, `role`, `aal`, `session_id` and others) can't be changed by the hook.
+
+**Impersonation** needs the `users:impersonate` permission (owners and admins). The token has no refresh token, lasts at most an hour (and no longer than `ACCESS_TOKEN_TTL`), and carries an `impersonation` claim `{id, by, reason, read_only}`. A read-only token is refused for anything but reads (`403 impersonation_read_only`); with `read_only: false`, every change made with it is written to the audit log against the administrator. Ending it revokes the token on every server. Banned users can't be impersonated.
+
+**Login providers:** `GET /admin/v1/auth/providers` lists them with the redirect URI to register; `POST /admin/v1/auth/providers/{name}/test` checks one without signing anyone in (see [login-providers.md](login-providers.md#testing-a-provider)).
 
 **Signing.** Tokens are HS256 with `STOPALAVA_JWT_SECRET` until you create a signing key (`POST /admin/v1/auth/signing-keys`, `{algorithm: "ES256" | "RS256"}`) and activate it (`POST /admin/v1/auth/signing-keys/{kid}/activate`). Public keys: `GET /auth/v1/.well-known/jwks.json`. Revoke a key with `.../{kid}/revoke`; go back to the shared secret with `POST /admin/v1/auth/signing-keys/deactivate`.
 
@@ -343,7 +349,15 @@ Connect with `?apikey=<key>` and, for a signed-in user, `&access_token=<jwt>`.
 { "type": "error", "id": "s1", "message": "…" }
 ```
 
-`event` is `INSERT`, `UPDATE`, `DELETE` or `*`, or pass `events: [...]` for several. Limits: 100 subscriptions per connection and 50 connections per IP. Close code `4001` means the token is invalid or expired; reconnect with a fresh token.
+`event` is `INSERT`, `UPDATE`, `DELETE` or `*`, or pass `events: [...]` for several. Close code `4001` means the token is invalid or expired; reconnect with a fresh token.
+
+**Quotas** (configurable, see [configuration.md](configuration.md#realtime)): connections per server, per IP and per signed-in user; channels and table subscriptions per connection. A refused connection gets `{"type":"error","code":"too_many_connections"}` and close code `4029`.
+
+**Slow clients:** when more than `REALTIME_MAX_BUFFER_BYTES` (4 MB) is waiting to be sent to one client, further messages to it are dropped; at twice that it is disconnected with close code `4008`. One slow consumer can't exhaust the server's memory; it reconnects and resubscribes.
+
+**Inspecting** (`logs:read`): `GET /admin/v1/realtime` (counts, limits, dropped messages), `/connections` (who is connected, their channels and subscriptions; `DELETE /connections/{id}` disconnects one, `security:write`), `/channels`, and `/log?topic=&kind=` (joins, denials, subscriptions, broadcasts with public payloads truncated, errors). Each server reports its own clients.
+
+**Load testing:** `npm run bench:realtime -- --url https://your-server --key <anon key> --connections 1000 --messages 50` opens that many clients on one channel, broadcasts, and reports connect times, delivery rate and latency percentiles. Run it against servers you operate; from one address, raise `REALTIME_MAX_CONNECTIONS_PER_IP` (or allowlist the address) for the duration. The test suite runs it with 300 clients.
 
 ### Image transformations
 
@@ -416,14 +430,24 @@ A public and a private channel with the same name are separate channels.
 | `DELETE /hooks/{id}`                        | Delete                                                                                                                     |
 | `GET /hooks/{id}/deliveries?status=&limit=` | Delivery history (`pending`, `delivered`, `dead`)                                                                          |
 | `POST /deliveries/{id}/retry`               | Retry now                                                                                                                  |
+| `POST /hooks/{id}/replay`                   | Replay deliveries: `{statuses?, ids?, since?, until?, dry_run?, confirm?}` (see below)                                     |
+| `GET /hooks/{id}/preview?event=`            | The exact body and headers a delivery would send, from the table's newest row                                              |
+| `POST /preview`                             | The same for a webhook not created yet: `{table, event, url?, headers?}`                                                   |
+| `POST /hooks/{id}/test`                     | Send a test event now (not queued, not retried) → `{ok, status, error, duration_ms}`                                       |
 
 Each delivery is a `POST` with a JSON body `{type, schema, table, record, old_record, webhook, delivery_id, timestamp}` and these headers:
 
 - `x-stopalava-signature: t=<unix>,v1=<hex>`, where `v1 = HMAC-SHA256(secret, "<t>.<raw body>")`. Verify it, and reject old timestamps.
 - `x-stopalava-webhook`
 - `x-stopalava-delivery`
+- `x-stopalava-idempotency-key: <webhook id>:<delivery id>`, the same on every retry and replay. Deduplicate on it.
+- `x-stopalava-replay: <n>` on a replayed delivery, and `x-stopalava-test: 1` (with `"test": true` in the body) on a test event.
 
-Events are queued inside the transaction that changed the row, so nothing is sent for rolled-back changes. A delivery succeeds on any 2xx response within 10 seconds. Failures retry with exponential backoff (10 s, 20 s, 40 s, … up to 1 hour) and are dead-lettered after 8 attempts.
+Events are queued inside the transaction that changed the row, so nothing is sent for rolled-back changes. A delivery succeeds on any 2xx response.
+
+**Retry policy, per webhook:** `max_attempts` (1–20, default 8), `backoff_seconds` (first retry, doubling; default 10), `max_backoff_seconds` (default 3600) and `timeout_ms` per attempt (1000–30000, default 10000), set on create or with `PATCH`. A delivery that runs out of attempts is marked `dead`.
+
+**Replay safely:** `POST /hooks/{id}/replay` replays dead deliveries by default, at most 1,000 at a time; `dry_run: true` only counts them. Replaying deliveries that already succeeded repeats their effects at the receiver, so it answers `409 replay_needs_confirmation` with the count until you send `confirm: true`. Replays keep their delivery id and idempotency key. Every replay is audited.
 
 **SSRF protection:** URLs that resolve to private, loopback, link-local (including cloud metadata), CGNAT or IPv6 ULA addresses are refused. The check runs at creation, before each delivery, and again at connection time, which defeats DNS rebinding. Redirects are not followed. In production, URLs must use `https`.
 
@@ -497,16 +521,25 @@ See [backups.md](backups.md).
 
 ## Sentinel (`/sentinel/v1`, service key)
 
-| Method & path                                                                  | Description                                                                                                                                                |
-| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /report?hours=24`                                                         | Threat report: totals, new techniques, categories, top attackers and rules, blocks, recommendations, posture                                               |
-| `GET /audit`                                                                   | Run the posture audit now                                                                                                                                  |
-| `GET /events?ip=&kind=&min_severity=&limit=`                                   | Security event log                                                                                                                                         |
-| `GET /audit-log?action=&target=&limit=`                                        | Append-only trail of admin actions: user create, update, ban, unban and delete; bucket create and delete; IP block and unblock; rule changes; feed updates |
-| `GET /blocks` · `POST /blocks {ip, seconds?, reason?}` · `DELETE /blocks/{ip}` | Manage IP blocks                                                                                                                                           |
-| `GET /rules` · `POST /rules {rule}` · `DELETE /rules/{id}`                     | List rules; manage custom rules                                                                                                                            |
-| `POST /rules/update`                                                           | Check the signed rule feed now                                                                                                                             |
-| `POST /test {path?, query?, body?, headers?, ua?, auth?}`                      | Dry-run the WAF on a sample                                                                                                                                |
+| Method & path                                                                        | Description                                                                                                                                                |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /report?hours=24`                                                               | Threat report: totals, new techniques, categories, top attackers and rules, blocks, recommendations, posture                                               |
+| `GET /audit`                                                                         | Run the posture audit now                                                                                                                                  |
+| `GET /events?ip=&kind=&min_severity=&limit=`                                         | Security event log                                                                                                                                         |
+| `GET /audit-log?action=&target=&limit=`                                              | Append-only trail of admin actions: user create, update, ban, unban and delete; bucket create and delete; IP block and unblock; rule changes; feed updates |
+| `GET /blocks` · `POST /blocks {ip, seconds?, reason?}` · `DELETE /blocks/{ip}`       | Manage IP blocks                                                                                                                                           |
+| `GET /rules` · `POST /rules {rule}` · `DELETE /rules/{id}`                           | List rules; manage custom rules                                                                                                                            |
+| `POST /rules/update`                                                                 | Check the signed rule feed now                                                                                                                             |
+| `POST /test {path?, query?, body?, headers?, ua?, auth?}`                            | Dry-run the WAF on a sample                                                                                                                                |
+| `PUT /rules/{id}/mode {mode}` · `POST /rules/{id}/rollback`                          | Rule stages: `observe` (logged as `waf_observe`, never blocks), `enforce`, `off`; roll back to the previous stage                                          |
+| `POST /rules/simulate {rule \| rule_id, hours?}`                                     | Run a proposed or existing rule over recorded requests (path, query and user agent; bodies aren't logged)                                                  |
+| `GET /exceptions` · `POST /exceptions` · `DELETE /exceptions/{id}`                   | False-positive exceptions: one rule under a `path_prefix` or for an `ip`, with a `note` and optional expiry                                                |
+| `POST /events/{id}/false-positive {note, exception?, unblock?}`                      | Mark an event as a false positive; optionally add an exception (`path` or `ip`) and lift the block                                                         |
+| `GET /incidents` · `POST /incidents` · `GET/PATCH /incidents/{id}`                   | Incidents: severity, status (open → investigating → contained → resolved), summary; events are copied in as evidence                                       |
+| `POST /incidents/{id}/notes` · `/events` · `/actions` · `GET /incidents/{id}/export` | Notes, more evidence, containment (`block_ip`, recorded in the timeline), JSON export                                                                      |
+| `GET /events/export?format=jsonl\|csv&since&until&ip&kind&min_severity`              | Forensic export (up to 100,000 events; audited; CSV cells that look like formulas are neutralised)                                                         |
+| `GET /audit/history?days=` · `POST /audit/run`                                       | Posture score over time and what changed since the previous audit; run and record an audit now                                                             |
+| `GET /feed` · `GET /coverage`                                                        | Rule-feed health (ok, stale, failing); attack-corpus coverage of the current rules                                                                         |
 
 ## Operations
 
