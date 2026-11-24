@@ -18,7 +18,11 @@ const problems: string[] = [];
 const SHOTS = process.env.STUDIO_SCREENSHOTS;
 
 before(async () => {
-  s = await freshServer('stopalava_test_studio', { FUNCTIONS_DIR: '/tmp/stopalava-test-functions-studio' });
+  // Every request comes from 127.0.0.1: without this the run trips Sentinel's per-IP rate limit.
+  s = await freshServer('stopalava_test_studio', {
+    FUNCTIONS_DIR: '/tmp/stopalava-test-functions-studio',
+    SENTINEL_ALLOWLIST: '127.0.0.1',
+  });
   await s.ctx.db.query(`
     CREATE TABLE public.projects (
       id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

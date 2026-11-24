@@ -3027,3 +3027,7 @@ table.kv td code {
 .split > * {
   min-width: 0;
 }
+/* A data table that may be wider than a phone screen scrolls inside its card. */
+.table-scroll {
+  overflow-x: auto;
+}

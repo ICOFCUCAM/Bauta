@@ -933,61 +933,65 @@ async function s3Page() {
           'No S3 access keys. Users can also sign S3 requests with their own session (access key: any, secret: the anon key, session token: their access token).',
         )
       : h(
-          'table',
-          { class: 'grid' },
+          'div',
+          { class: 'table-scroll' },
           h(
-            'thead',
-            null,
+            'table',
+            { class: 'grid' },
             h(
-              'tr',
+              'thead',
               null,
-              ['Access key', 'Description', 'Scope', 'Created', 'Last used', ''].map((x) => h('th', null, x)),
-            ),
-          ),
-          h(
-            'tbody',
-            null,
-            keys.map((/** @type {any} */ k) =>
               h(
                 'tr',
-                { class: k.revoked_at ? 'muted' : '' },
-                h('td', null, h('code', null, k.access_key_id)),
-                h('td', null, k.description || '—'),
+                null,
+                ['Access key', 'Description', 'Scope', 'Created', 'Last used', ''].map((x) => h('th', null, x)),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              keys.map((/** @type {any} */ k) =>
                 h(
-                  'td',
-                  null,
-                  k.read_only ? 'read-only' : 'read & write',
-                  k.buckets ? ` · ${k.buckets.join(', ')}` : ' · all buckets',
-                ),
-                h('td', null, when(k.created_at), h('small', { class: 'muted' }, ` by ${k.created_by}`)),
-                h('td', null, k.last_used_at ? when(k.last_used_at) : 'never'),
-                h(
-                  'td',
-                  { class: 'row-actions' },
-                  k.revoked_at
-                    ? `revoked ${when(k.revoked_at)}`
-                    : h(
-                        'button',
-                        {
-                          class: 'ghost',
-                          onclick: async () => {
-                            if (
-                              !(await confirmDialog(
-                                `Revoke ${k.access_key_id}? Tools using it stop working at once.`,
-                                'Revoke',
-                              ))
-                            )
-                              return;
-                            try {
-                              await api.del(`/admin/v1/storage/s3-keys/${encodeURIComponent(k.access_key_id)}`);
-                              refresh();
-                            } catch (e) {
-                              reportError(e);
-                            }
+                  'tr',
+                  { class: k.revoked_at ? 'muted' : '' },
+                  h('td', null, h('code', null, k.access_key_id)),
+                  h('td', null, k.description || '—'),
+                  h(
+                    'td',
+                    null,
+                    k.read_only ? 'read-only' : 'read & write',
+                    k.buckets ? ` · ${k.buckets.join(', ')}` : ' · all buckets',
+                  ),
+                  h('td', null, when(k.created_at), h('small', { class: 'muted' }, ` by ${k.created_by}`)),
+                  h('td', null, k.last_used_at ? when(k.last_used_at) : 'never'),
+                  h(
+                    'td',
+                    { class: 'row-actions' },
+                    k.revoked_at
+                      ? `revoked ${when(k.revoked_at)}`
+                      : h(
+                          'button',
+                          {
+                            class: 'ghost',
+                            onclick: async () => {
+                              if (
+                                !(await confirmDialog(
+                                  `Revoke ${k.access_key_id}? Tools using it stop working at once.`,
+                                  'Revoke',
+                                ))
+                              )
+                                return;
+                              try {
+                                await api.del(`/admin/v1/storage/s3-keys/${encodeURIComponent(k.access_key_id)}`);
+                                refresh();
+                              } catch (e) {
+                                reportError(e);
+                              }
+                            },
                           },
-                        },
-                        'Revoke',
-                      ),
+                          'Revoke',
+                        ),
+                  ),
                 ),
               ),
             ),
