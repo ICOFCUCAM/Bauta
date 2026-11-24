@@ -283,6 +283,19 @@ test('rest: upsert on the primary key (regression: primary keys were loaded as a
   assert.deepEqual(again.json(), [{ secret: 'v2' }]);
 });
 
+test('rest: date columns come back as the calendar date stored, not a timestamp', async () => {
+  await s.ctx.db.query(`CREATE TABLE public.due_dates (id int PRIMARY KEY, due date, dues date[])`);
+  await s.ctx.db.query(`INSERT INTO public.due_dates VALUES (1, '2026-11-27', ARRAY['2026-01-31'::date, NULL])`);
+  await s.ctx.schema.load();
+  const r = await s.app.inject({
+    method: 'GET',
+    url: '/rest/v1/due_dates',
+    remoteAddress: newIp(),
+    headers: { apikey: service },
+  });
+  assert.deepEqual(r.json(), [{ id: 1, due: '2026-11-27', dues: ['2026-01-31', null] }]);
+});
+
 test('rest: unknown identifiers are rejected rather than interpolated', async () => {
   const ip = newIp();
   const r1 = await s.app.inject({

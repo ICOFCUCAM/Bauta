@@ -1,5 +1,5 @@
 {
-  "version": "core-2026.11.23",
+  "version": "core-2026.11.24",
   "rules": [
     {
       "id": "sqli-union",
@@ -149,7 +149,7 @@
       "id": "jndi-injection",
       "category": "rce",
       "severity": 5,
-      "targets": ["query", "body", "path", "headers"],
+      "targets": ["query", "body", "path", "headers", "ua"],
       "pattern": "\\$\\{[^}]{0,40}(jndi|ldap|rmi|dns)\\s*:",
       "description": "JNDI lookup injection (Log4Shell family)",
       "mitigation": "Patch Java services behind this API; Stopalava itself is not affected but the attacker is hostile."
@@ -158,7 +158,7 @@
       "id": "expr-lookup",
       "category": "rce",
       "severity": 4,
-      "targets": ["query", "body", "headers"],
+      "targets": ["query", "body", "headers", "ua"],
       "pattern": "\\$\\{[^}]{0,40}(lower|upper|env|sys|base64|script)\\s*:",
       "description": "Obfuscated expression lookups used to evade JNDI filters",
       "mitigation": "Same as JNDI injection."

