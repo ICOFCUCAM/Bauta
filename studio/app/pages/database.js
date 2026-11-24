@@ -28,6 +28,7 @@ import { refresh, reportError } from '../main.js';
 
 const TABS = [
   ['schema', 'Schema'],
+  ['advisor', 'Advisor'],
   ['functions', 'Functions'],
   ['triggers', 'Triggers'],
   ['indexes', 'Indexes'],
@@ -1751,10 +1752,103 @@ async function migrationsTab() {
   );
 }
 
+// ---------------------------------------------------------------------------- advisor
+
+async function advisorTab() {
+  const r = await api.get('/admin/v1/database/advisor');
+  const act = (/** @type {string} */ action, /** @type {string} */ key) => async () => {
+    try {
+      await api.post(`/admin/v1/database/advisor/${action}`, { key });
+      await refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const runNow = async () => {
+    try {
+      const x = await api.post('/admin/v1/database/advisor/run');
+      toast(`${x.findings} findings: ${x.new} new, ${x.resolved} resolved`);
+      await refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const open = r.findings.filter((/** @type {any} */ f) => !f.resolved_at && !f.dismissed_at);
+  const dismissed = r.findings.filter((/** @type {any} */ f) => !f.resolved_at && f.dismissed_at);
+  const resolved = r.findings.filter((/** @type {any} */ f) => f.resolved_at);
+  const card = (/** @type {any} */ f) =>
+    h(
+      'li',
+      { class: ['finding', f.level] },
+      h(
+        'div',
+        { class: 'row-between' },
+        h(
+          'div',
+          null,
+          badge(f.category),
+          ' ',
+          f.level === 'warn' ? badge('warning', 'warn') : null,
+          f.new ? [' ', badge('new', 'good')] : null,
+          ' ',
+          h('strong', null, f.title),
+        ),
+        h(
+          'div',
+          { class: 'row-actions' },
+          f.sql && !f.resolved_at && api.can('sql:write')
+            ? h('button', { class: 'small', onclick: () => change(f.title, f.sql) }, 'Fix…')
+            : null,
+          f.resolved_at
+            ? h('small', { class: 'good-text' }, `resolved ${when(f.resolved_at)}`)
+            : api.can('sql:write')
+              ? h(
+                  'button',
+                  { class: 'ghost small', onclick: act(f.dismissed_at ? 'restore' : 'dismiss', f.key) },
+                  f.dismissed_at ? 'Restore' : 'Dismiss',
+                )
+              : null,
+        ),
+      ),
+      f.detail ? h('p', { class: 'muted' }, f.detail) : null,
+      f.sql ? h('pre', { class: 'code' }, f.sql) : null,
+      h('small', { class: 'muted' }, `First seen ${when(f.first_seen)}`),
+    );
+  const warn = open.filter((/** @type {any} */ f) => f.level === 'warn').length;
+  return h(
+    'div',
+    null,
+    h(
+      'div',
+      { class: 'stats' },
+      stat('Warnings', warn, warn ? 'warn' : undefined),
+      stat('Suggestions', open.length - warn),
+      stat('Resolved this week', resolved.length),
+      stat('Last run', r.last_run ? when(r.last_run.at) : 'never'),
+    ),
+    h(
+      'div',
+      { class: 'toolbar' },
+      api.can('sql:write') ? h('button', { class: 'secondary', onclick: runNow }, icon('refresh'), ' Run now') : null,
+      h(
+        'small',
+        { class: 'muted' },
+        r.interval_minutes
+          ? `The autopilot checks every ${r.interval_minutes} min${r.auto_analyze ? ' and collects missing statistics itself' : ''}. New warnings are logged as advisor.finding, so alert rules can notify you.`
+          : 'The autopilot is off (ADVISOR_INTERVAL_MINUTES=0).',
+      ),
+    ),
+    open.length ? h('ul', { class: 'findings' }, open.map(card)) : empty('Nothing to improve right now.'),
+    dismissed.length ? [h('h2', null, 'Dismissed'), h('ul', { class: 'findings' }, dismissed.map(card))] : null,
+    resolved.length ? [h('h2', null, 'Resolved this week'), h('ul', { class: 'findings' }, resolved.map(card))] : null,
+  );
+}
+
 // ---------------------------------------------------------------------------- page
 
 const RENDER = /** @type {Record<string, () => Promise<HTMLElement>>} */ ({
   schema: schemaTab,
+  advisor: advisorTab,
   functions: functionsTab,
   triggers: triggersTab,
   indexes: indexesTab,

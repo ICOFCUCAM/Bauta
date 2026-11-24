@@ -1,20 +1,42 @@
 // @ts-check
 import { api } from '../api.js';
-import { cell, confirmDialog, empty, h, icon, pageHeader, replace } from '../dom.js';
+import { barChart } from '../charts.js';
+import { cell, confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, replace, toast } from '../dom.js';
+import { reportError } from '../main.js';
+
+/**
+ * The SQL editor (design 09): several tabs, saved queries (private or shared, in folders, with
+ * tags and favorites, linkable), a schema sidebar, autocomplete from the real schema, searchable
+ * history, warnings before destructive statements, downloads and charts of results.
+ */
 
 const DRAFT = 'stopalava.studio.sql';
+const TABS = 'stopalava.studio.sql.tabs';
 const HISTORY = 'stopalava.studio.sql.history';
+const HISTORY_MAX = 100;
 
-const SNIPPETS = {
+/** Storage keys that may hold queries: erased at sign-out. */
+export const SQL_STORAGE_KEYS = [DRAFT, TABS, HISTORY];
+
+const TEMPLATES = {
   'List tables': `SELECT table_name, (xpath('/row/c/text()', query_to_xml('select count(*) as c from public.' || quote_ident(table_name), false, true, '')))[1]::text::int AS rows
 FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1;`,
   'Tables without RLS': `SELECT relname AS table FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity;`,
   'Recent sign-ups': `SELECT email, created_at, email_confirmed_at, last_sign_in_at FROM auth.users ORDER BY created_at DESC LIMIT 20;`,
+  'Sign-ups per day': `SELECT date_trunc('day', created_at)::date AS day, count(*) AS sign_ups
+FROM auth.users GROUP BY 1 ORDER BY 1 DESC LIMIT 30;`,
   'Largest tables': `SELECT relname AS table, pg_size_pretty(pg_total_relation_size(c.oid)) AS size
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER BY pg_total_relation_size(c.oid) DESC;`,
 };
+
+const KEYWORDS =
+  `SELECT FROM WHERE AND OR NOT NULL IS IN LIKE ILIKE BETWEEN EXISTS JOIN LEFT RIGHT INNER OUTER FULL CROSS ON USING
+GROUP BY ORDER HAVING LIMIT OFFSET ASC DESC DISTINCT AS CASE WHEN THEN ELSE END INSERT INTO VALUES UPDATE SET DELETE RETURNING
+CREATE TABLE VIEW INDEX FUNCTION TRIGGER POLICY ALTER DROP ADD COLUMN CONSTRAINT PRIMARY KEY REFERENCES DEFAULT UNIQUE CHECK
+GRANT REVOKE WITH RECURSIVE UNION ALL EXCEPT INTERSECT COALESCE COUNT SUM AVG MIN MAX NOW BEGIN COMMIT ROLLBACK EXPLAIN ANALYZE
+ENABLE ROW LEVEL SECURITY TRUE FALSE`.split(/\s+/);
 
 /** @param {string} key @param {string} [fallback] */
 function load(key, fallback = '') {
@@ -33,40 +55,185 @@ function save(key, value) {
   }
 }
 
+/** @typedef {{ id: string; title: string; sql: string; snippetId?: string; dirty?: boolean }} Tab */
+
+/** @returns {{ tabs: Tab[]; active: string }} */
+function loadTabs() {
+  try {
+    const t = JSON.parse(load(TABS, ''));
+    if (Array.isArray(t.tabs) && t.tabs.length) return t;
+  } catch {
+    /* first visit, or an older draft */
+  }
+  const id = crypto.randomUUID();
+  return { tabs: [{ id, title: 'Query 1', sql: load(DRAFT, 'SELECT now();') }], active: id };
+}
+
+/** @returns {string[]} */
+function history() {
+  try {
+    return JSON.parse(load(HISTORY, '[]'));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Completion candidates for the word being typed. After "x." it offers the columns of table x
+ * (or of the table aliased x in the query); otherwise keywords, tables and columns.
+ * @param {string} before the text before the caret
+ * @param {{ schema: string; name: string; columns: { name: string; type: string }[] }[]} tables
+ * @param {string} sql the whole query, for aliases
+ * @returns {{ word: string; items: { label: string; detail: string }[] }}
+ */
+export function completions(before, tables, sql) {
+  const m = /([A-Za-z_][\w$]*)\.([\w$]*)$/.exec(before);
+  if (m) {
+    const [, qual, word] = m;
+    const lower = qual.toLowerCase();
+    // An alias: "FROM orders o" / "JOIN public.items AS i"
+    const alias = new RegExp(`(?:from|join)\\s+(?:([\\w$]+)\\.)?([\\w$]+)\\s+(?:as\\s+)?${qual}\\b`, 'i').exec(sql);
+    const target =
+      tables.find((t) => t.name.toLowerCase() === lower) ??
+      (alias ? tables.find((t) => t.name === alias[2] && (!alias[1] || t.schema === alias[1])) : undefined);
+    if (target)
+      return {
+        word,
+        items: target.columns
+          .filter((c) => c.name.toLowerCase().startsWith(word.toLowerCase()))
+          .map((c) => ({ label: c.name, detail: c.type })),
+      };
+    const inSchema = tables.filter(
+      (t) => t.schema.toLowerCase() === lower && t.name.toLowerCase().startsWith(word.toLowerCase()),
+    );
+    return { word, items: inSchema.map((t) => ({ label: t.name, detail: 'table' })) };
+  }
+  const w = /([A-Za-z_][\w$]*)$/.exec(before)?.[1] ?? '';
+  if (w.length < 2) return { word: w, items: [] };
+  const lw = w.toLowerCase();
+  const items = [
+    ...tables
+      .filter((t) => t.name.toLowerCase().startsWith(lw))
+      .map((t) => ({ label: t.schema === 'public' ? t.name : `${t.schema}.${t.name}`, detail: 'table' })),
+    ...[...new Map(tables.flatMap((t) => t.columns.map((c) => [c.name, `${c.type} · ${t.name}`]))).entries()]
+      .filter(([n]) => n.toLowerCase().startsWith(lw))
+      .map(([label, detail]) => ({ label, detail })),
+    ...KEYWORDS.filter((k) => k.toLowerCase().startsWith(lw) && k.toLowerCase() !== lw).map((k) => ({
+      label: k,
+      detail: 'keyword',
+    })),
+  ];
+  return { word: w, items: items.slice(0, 12) };
+}
+
 export async function sqlPage() {
+  const state = loadTabs();
+  /** @type {any[]} */
+  let tables = [];
+  /** @type {{ snippets: any[]; folders: string[] }} */
+  let saved = { snippets: [], folders: [] };
+
   const editor = /** @type {HTMLTextAreaElement} */ (
-    h(
-      'textarea',
-      {
-        class: 'sql-editor',
-        spellcheck: 'false',
-        'aria-label': 'SQL',
-        placeholder: 'SELECT * FROM public.todos LIMIT 10;',
-      },
-      load(DRAFT, 'SELECT now();'),
-    )
+    h('textarea', {
+      class: 'sql-editor',
+      spellcheck: 'false',
+      'aria-label': 'SQL',
+      'aria-autocomplete': 'list',
+      placeholder: 'SELECT * FROM public.todos LIMIT 10;',
+    })
   );
   const readOnly = /** @type {HTMLInputElement} */ (
     h('input', { type: 'checkbox', checked: load('stopalava.studio.sql.ro') === '1' })
   );
-  const output = h('div', { class: 'sql-output' }, empty('Run a query to see results. Ctrl/⌘ + Enter runs.'));
+  const output = h(
+    'div',
+    { class: 'sql-output' },
+    empty('Run a query to see results. Ctrl/⌘ + Enter runs; Ctrl + Space completes.'),
+  );
   const status = h('span', { class: 'muted' });
+  const tabBar = h('div', { class: 'sql-tabs', role: 'tablist', 'aria-label': 'Queries' });
+  const suggest = h('ul', { class: 'suggest', role: 'listbox', hidden: true });
+  const savedList = h('div', { class: 'saved-list' });
+  const schemaList = h('div', { class: 'schema-list' });
 
-  /** @returns {string[]} */
-  const history = () => {
-    try {
-      return JSON.parse(load(HISTORY, '[]'));
-    } catch {
-      return [];
-    }
+  const active = () => /** @type {Tab} */ (state.tabs.find((t) => t.id === state.active) ?? state.tabs[0]);
+  const persist = () => {
+    active().sql = editor.value;
+    save(TABS, JSON.stringify(state));
   };
+
+  function renderTabs() {
+    replace(
+      tabBar,
+      state.tabs.map((t) =>
+        h(
+          'div',
+          { class: ['sql-tab', t.id === state.active ? 'active' : ''], role: 'presentation' },
+          h(
+            'button',
+            {
+              class: 'ghost small',
+              role: 'tab',
+              'aria-selected': t.id === state.active ? 'true' : 'false',
+              onclick: () => switchTo(t.id),
+            },
+            t.snippetId ? '★ ' : '',
+            t.title,
+            t.dirty ? ' •' : '',
+          ),
+          state.tabs.length > 1
+            ? h(
+                'button',
+                { class: 'ghost icon-only', 'aria-label': `Close ${t.title}`, onclick: () => closeTab(t.id) },
+                '×',
+              )
+            : null,
+        ),
+      ),
+      h('button', { class: 'ghost small', 'aria-label': 'New tab', onclick: () => newTab() }, icon('plus')),
+    );
+  }
+
+  /** @param {string} id */
+  function switchTo(id) {
+    persist();
+    state.active = id;
+    editor.value = active().sql;
+    renderTabs();
+    persist();
+    editor.focus();
+  }
+
+  /** @param {string} [sql] @param {string} [title] @param {string} [snippetId] */
+  function newTab(sql = '', title, snippetId) {
+    persist();
+    const existing = snippetId ? state.tabs.find((t) => t.snippetId === snippetId) : undefined;
+    if (existing) return switchTo(existing.id);
+    const id = crypto.randomUUID();
+    state.tabs.push({ id, title: title ?? `Query ${state.tabs.length + 1}`, sql, snippetId });
+    if (state.tabs.length > 20) state.tabs.shift();
+    switchTo(id);
+  }
+
+  /** @param {string} id */
+  function closeTab(id) {
+    const t = state.tabs.find((x) => x.id === id);
+    if (t?.dirty && !window.confirm(`Close ${t.title}? Its unsaved changes are lost.`)) return;
+    state.tabs = state.tabs.filter((x) => x.id !== id);
+    if (state.active === id) state.active = state.tabs[state.tabs.length - 1].id;
+    editor.value = active().sql;
+    renderTabs();
+    save(TABS, JSON.stringify(state));
+  }
+
+  // ------------------------------------------------------------------ running
 
   async function run() {
     const query = editor.value;
     if (!query.trim()) return;
-    save(DRAFT, query);
+    persist();
     save('stopalava.studio.sql.ro', readOnly.checked ? '1' : '0');
-    save(HISTORY, JSON.stringify([query, ...history().filter((q) => q !== query)].slice(0, 20)));
+    save(HISTORY, JSON.stringify([query, ...history().filter((q) => q !== query)].slice(0, HISTORY_MAX)));
     if (!readOnly.checked && !(await confirmRisky(query))) return;
     replace(status, 'Running…');
     replace(output, h('div', { class: 'loading' }, 'Running…'));
@@ -102,10 +269,103 @@ export async function sqlPage() {
     }
   }
 
+  // ------------------------------------------------------------------ autocomplete
+
+  let picks = /** @type {{ label: string; detail: string }[]} */ ([]);
+  let pick = 0;
+  let word = '';
+  const hideSuggest = () => {
+    suggest.hidden = true;
+    picks = [];
+  };
+  const drawSuggest = () => {
+    suggest.hidden = false;
+    replace(
+      suggest,
+      picks.map((p, i) =>
+        h(
+          'li',
+          {
+            role: 'option',
+            'aria-selected': i === pick ? 'true' : 'false',
+            class: i === pick ? 'active' : '',
+            onmousedown: (/** @type {Event} */ e) => {
+              e.preventDefault();
+              pick = i;
+              accept();
+            },
+          },
+          h('span', null, p.label),
+          h('small', { class: 'muted' }, p.detail),
+        ),
+      ),
+    );
+  };
+  const showSuggest = (force = false) => {
+    const before = editor.value.slice(0, editor.selectionStart);
+    const c = completions(before, tables, editor.value);
+    if (!c.items.length || (!force && c.items.length === 1 && c.items[0].label === c.word)) return hideSuggest();
+    picks = c.items;
+    word = c.word;
+    pick = 0;
+    drawSuggest();
+  };
+  const markDirty = () => {
+    const t = active();
+    if (t.snippetId && !t.dirty) {
+      t.dirty = true;
+      renderTabs();
+    }
+    persist();
+  };
+  const accept = () => {
+    const p = picks[pick];
+    if (!p) return;
+    const end = editor.selectionStart;
+    editor.setRangeText(p.label, end - word.length, end, 'end');
+    hideSuggest();
+    markDirty();
+    editor.focus();
+  };
+
+  editor.addEventListener('input', () => {
+    markDirty();
+    showSuggest();
+  });
+  // Hide on blur, unless focus came back (a click on a suggestion, or a stale timer).
+  editor.addEventListener('blur', () =>
+    setTimeout(() => {
+      if (document.activeElement !== editor) hideSuggest();
+    }, 150),
+  );
   editor.addEventListener('keydown', (e) => {
+    if (!suggest.hidden && picks.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        pick = (pick + (e.key === 'ArrowDown' ? 1 : picks.length - 1)) % picks.length;
+        return drawSuggest();
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        return accept();
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        return hideSuggest();
+      }
+    }
+    if (e.ctrlKey && e.key === ' ') {
+      e.preventDefault();
+      return showSuggest(true);
+    }
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
-      run();
+      hideSuggest();
+      void run();
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      void saveQuery();
     }
     if (e.key === 'Tab') {
       e.preventDefault();
@@ -113,28 +373,360 @@ export async function sqlPage() {
     }
   });
 
-  const snippetSelect = h(
+  /** Insert text at the caret (from the schema sidebar). @param {string} text */
+  const insert = (text) => {
+    editor.setRangeText(text, editor.selectionStart, editor.selectionEnd, 'end');
+    markDirty();
+    editor.focus();
+  };
+
+  // ------------------------------------------------------------------ saved queries
+
+  async function loadSaved(/** @type {Record<string, string>} */ q = {}) {
+    try {
+      saved = await api.get('/admin/v1/sql/snippets', q);
+    } catch (e) {
+      saved = { snippets: [], folders: [] };
+      if (/** @type {any} */ (e).status !== 403) reportError(e);
+    }
+    drawSaved();
+  }
+
+  function drawSaved() {
+    /** @type {Map<string, any[]>} */
+    const byFolder = new Map();
+    for (const s of saved.snippets) {
+      const k = s.favorite ? '★ Favorites' : (s.folder ?? '');
+      if (!byFolder.has(k)) byFolder.set(k, []);
+      byFolder.get(k)?.push(s);
+    }
+    replace(
+      savedList,
+      saved.snippets.length
+        ? [...byFolder.entries()].map(([folder, list]) =>
+            h(
+              'details',
+              { open: true },
+              h('summary', null, folder || 'Unfiled'),
+              h(
+                'ul',
+                null,
+                list.map((s) =>
+                  h(
+                    'li',
+                    null,
+                    h(
+                      'button',
+                      {
+                        class: 'ghost small link',
+                        title: s.description ?? s.sql.slice(0, 300),
+                        onclick: () => newTab(s.sql, s.name, s.id),
+                      },
+                      s.name,
+                    ),
+                    s.shared ? h('small', { class: 'badge', title: `Shared by ${s.owner}` }, 'team') : null,
+                    s.tags.length
+                      ? h('small', { class: 'muted' }, ` ${s.tags.map((/** @type {string} */ t) => `#${t}`).join(' ')}`)
+                      : null,
+                  ),
+                ),
+              ),
+            ),
+          )
+        : h('p', { class: 'muted fine' }, 'Save a query (Ctrl/⌘ + S) to keep it here.'),
+    );
+  }
+
+  async function saveQuery() {
+    const t = active();
+    persist();
+    try {
+      if (t.snippetId) {
+        await api.patch(`/admin/v1/sql/snippets/${t.snippetId}`, { sql: editor.value });
+        t.dirty = false;
+        renderTabs();
+        persist();
+        toast('Saved');
+        return loadSaved();
+      }
+      const r = await formDialog(
+        'Save query',
+        [
+          { name: 'name', label: 'Name', required: true, value: t.title.startsWith('Query ') ? '' : t.title },
+          {
+            name: 'folder',
+            label: 'Folder',
+            placeholder: 'Reports',
+            hint: saved.folders.length ? `Existing: ${saved.folders.join(', ')}` : undefined,
+          },
+          { name: 'tags', label: 'Tags', placeholder: 'billing, weekly' },
+          { name: 'description', label: 'Description', type: 'textarea' },
+          { name: 'shared', label: 'Share with the team', type: 'checkbox' },
+        ],
+        'Save',
+      );
+      if (!r) return;
+      const res = await api.post('/admin/v1/sql/snippets', {
+        name: r.name,
+        sql: editor.value,
+        folder: r.folder || null,
+        description: r.description || null,
+        tags: String(r.tags)
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean),
+        shared: r.shared,
+      });
+      t.snippetId = res.id;
+      t.title = r.name;
+      t.dirty = false;
+      renderTabs();
+      persist();
+      toast('Saved');
+      await loadSaved();
+    } catch (e) {
+      reportError(e);
+    }
+  }
+
+  /** The current tab's saved query: favorite, share, link, delete. */
+  async function queryMenu() {
+    const t = active();
+    if (!t.snippetId) return saveQuery();
+    /** @type {any} */
+    let s;
+    try {
+      s = await api.get(`/admin/v1/sql/snippets/${t.snippetId}`);
+    } catch (e) {
+      return reportError(e);
+    }
+    const link = `${location.origin}${location.pathname}#/sql?snippet=${s.id}`;
+    await dialog(s.name, (close) =>
+      h(
+        'div',
+        { class: 'form' },
+        h(
+          'p',
+          { class: 'muted' },
+          `${s.shared ? 'Shared with the team' : 'Private'} · owner ${s.owner} · updated ${new Date(s.updated_at).toLocaleString()}`,
+        ),
+        s.description ? h('p', null, s.description) : null,
+        h(
+          'footer',
+          null,
+          h(
+            'button',
+            {
+              class: 'secondary',
+              onclick: async () => {
+                await api.put(`/admin/v1/sql/snippets/${s.id}/favorite`, { favorite: !s.favorite }).catch(reportError);
+                close(undefined);
+                await loadSaved();
+              },
+            },
+            s.favorite ? '☆ Unfavorite' : '★ Favorite',
+          ),
+          s.mine
+            ? h(
+                'button',
+                {
+                  class: 'secondary',
+                  onclick: async () => {
+                    await api.patch(`/admin/v1/sql/snippets/${s.id}`, { shared: !s.shared }).catch(reportError);
+                    close(undefined);
+                    await loadSaved();
+                  },
+                },
+                s.shared ? 'Make private' : 'Share with the team',
+              )
+            : null,
+          s.shared
+            ? h(
+                'button',
+                {
+                  class: 'secondary',
+                  onclick: () => navigator.clipboard?.writeText(link).then(() => toast('Link copied')),
+                },
+                'Copy link',
+              )
+            : null,
+          s.mine
+            ? h(
+                'button',
+                {
+                  class: 'danger',
+                  onclick: async () => {
+                    close(undefined);
+                    if (!(await confirmDialog(`Delete the saved query ${s.name}?`))) return;
+                    try {
+                      await api.del(`/admin/v1/sql/snippets/${s.id}`);
+                      delete t.snippetId;
+                      t.dirty = false;
+                      renderTabs();
+                      persist();
+                      await loadSaved();
+                    } catch (e) {
+                      reportError(e);
+                    }
+                  },
+                },
+                'Delete',
+              )
+            : null,
+          h('button', { onclick: () => close(undefined) }, 'Close'),
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------ history
+
+  async function historyDialog() {
+    const all = history();
+    await dialog('History', (close) => {
+      const list = h('ul', { class: 'history-list' });
+      const draw = (/** @type {string} */ q) => {
+        const ql = q.toLowerCase();
+        const found = all.filter((x) => x.toLowerCase().includes(ql));
+        replace(
+          list,
+          found.length
+            ? found.map((x) =>
+                h(
+                  'li',
+                  null,
+                  h(
+                    'button',
+                    {
+                      class: 'ghost small link',
+                      onclick: () => {
+                        close(undefined);
+                        newTab(x, 'From history');
+                      },
+                    },
+                    h('code', null, x.replace(/\s+/g, ' ').slice(0, 160)),
+                  ),
+                ),
+              )
+            : h('li', { class: 'muted' }, all.length ? 'No match.' : 'No queries yet.'),
+        );
+      };
+      draw('');
+      return h(
+        'div',
+        { class: 'form' },
+        h('input', {
+          type: 'search',
+          placeholder: 'Search your last 100 queries',
+          'aria-label': 'Search history',
+          oninput: (/** @type {Event} */ e) => draw(/** @type {HTMLInputElement} */ (e.target).value),
+        }),
+        list,
+        h('p', { class: 'fine muted' }, 'Kept in this browser only, and erased when you sign out.'),
+        h('footer', null, h('button', { onclick: () => close(undefined) }, 'Close')),
+      );
+    });
+  }
+
+  // ------------------------------------------------------------------ schema sidebar
+
+  async function loadSchema() {
+    try {
+      tables = (await api.get('/admin/v1/database/snapshot')).tables;
+    } catch {
+      tables = [];
+    }
+    replace(
+      schemaList,
+      tables.length
+        ? tables.map((t) =>
+            h(
+              'details',
+              null,
+              h(
+                'summary',
+                null,
+                h(
+                  'button',
+                  {
+                    class: 'ghost small link',
+                    title: 'Insert the table name',
+                    onclick: (/** @type {Event} */ e) => {
+                      e.preventDefault();
+                      insert(t.schema === 'public' ? t.name : `${t.schema}.${t.name}`);
+                    },
+                  },
+                  t.schema === 'public' ? t.name : `${t.schema}.${t.name}`,
+                ),
+              ),
+              h(
+                'ul',
+                null,
+                t.columns.map((/** @type {any} */ c) =>
+                  h(
+                    'li',
+                    null,
+                    h(
+                      'button',
+                      { class: 'ghost small link', onclick: () => insert(c.name), title: 'Insert the column name' },
+                      c.name,
+                    ),
+                    h('small', { class: 'muted' }, ` ${c.type}`),
+                  ),
+                ),
+              ),
+            ),
+          )
+        : h('p', { class: 'muted fine' }, 'No tables yet.'),
+    );
+  }
+
+  // ------------------------------------------------------------------ assemble
+
+  const templates = h(
     'select',
     {
-      'aria-label': 'Snippets and history',
+      'aria-label': 'Templates',
       onchange: (/** @type {Event} */ e) => {
         const sel = /** @type {HTMLSelectElement} */ (e.target);
-        if (sel.value) editor.value = sel.value;
+        if (sel.value) newTab(sel.value, sel.selectedOptions[0].textContent ?? undefined);
         sel.selectedIndex = 0;
       },
     },
-    h('option', { value: '' }, 'Snippets & history…'),
-    h(
-      'optgroup',
-      { label: 'Snippets' },
-      Object.entries(SNIPPETS).map(([name, q]) => h('option', { value: q }, name)),
-    ),
-    h(
-      'optgroup',
-      { label: 'History' },
-      history().map((q) => h('option', { value: q }, q.replace(/\s+/g, ' ').slice(0, 80))),
-    ),
+    h('option', { value: '' }, 'Templates…'),
+    Object.entries(TEMPLATES).map(([name, q]) => h('option', { value: q }, name)),
   );
+
+  const search = h('input', {
+    type: 'search',
+    placeholder: 'Search saved queries',
+    'aria-label': 'Search saved queries',
+    oninput: (/** @type {Event} */ e) => {
+      const v = /** @type {HTMLInputElement} */ (e.target).value;
+      void loadSaved(v ? { q: v } : {});
+    },
+  });
+
+  // Open a shared link: #/sql?snippet=<id>
+  const linked = new URLSearchParams(location.hash.split('?')[1] ?? '').get('snippet');
+  if (linked) {
+    try {
+      const s = await api.get(`/admin/v1/sql/snippets/${encodeURIComponent(linked)}`);
+      const existing = state.tabs.find((t) => t.snippetId === s.id);
+      if (existing) state.active = existing.id;
+      else {
+        const id = crypto.randomUUID();
+        state.tabs.push({ id, title: s.name, sql: s.sql, snippetId: s.id });
+        state.active = id;
+      }
+    } catch (e) {
+      reportError(e);
+    }
+  }
+  editor.value = active().sql;
+  renderTabs();
+  void loadSaved();
+  void loadSchema();
 
   return h(
     'div',
@@ -142,30 +734,51 @@ export async function sqlPage() {
     pageHeader('SQL editor', null, 'Runs as the database owner. Every query is recorded in the audit log.'),
     h(
       'div',
-      { class: 'card sql-card' },
-      editor,
+      { class: 'sql-workspace' },
+      h(
+        'aside',
+        { class: 'sql-side card', 'aria-label': 'Saved queries and schema' },
+        h('h3', null, 'Saved queries'),
+        search,
+        savedList,
+        h('h3', null, 'Schema'),
+        schemaList,
+      ),
       h(
         'div',
-        { class: 'toolbar' },
-        h('button', { onclick: run }, icon('play'), 'Run'),
-        h('label', { class: 'check' }, readOnly, h('span', null, 'Read-only (one statement)')),
+        { class: 'sql-main' },
         h(
-          'a',
-          {
-            class: 'button secondary',
-            href: '#/database/~explain',
-            onclick: () => {
-              location.hash = `#/database/~explain?${new URLSearchParams({ query: editor.value.trim().replace(/;\s*$/, '') })}`;
-            },
-          },
-          'Explain',
+          'div',
+          { class: 'card sql-card' },
+          tabBar,
+          h('div', { class: 'editor-wrap' }, editor, suggest),
+          h(
+            'div',
+            { class: 'toolbar' },
+            h('button', { onclick: run }, icon('play'), 'Run'),
+            h('label', { class: 'check' }, readOnly, h('span', null, 'Read-only (one statement)')),
+            h('button', { class: 'secondary', onclick: saveQuery, title: 'Ctrl/⌘ + S' }, 'Save'),
+            h('button', { class: 'ghost', onclick: queryMenu, 'aria-label': 'Saved query options' }, '⋯'),
+            h(
+              'a',
+              {
+                class: 'button secondary',
+                href: '#/database/~explain',
+                onclick: () => {
+                  location.hash = `#/database/~explain?${new URLSearchParams({ query: editor.value.trim().replace(/;\s*$/, '') })}`;
+                },
+              },
+              'Explain',
+            ),
+            templates,
+            h('button', { class: 'ghost', onclick: historyDialog }, 'History'),
+            h('span', { class: 'spacer' }),
+            status,
+          ),
         ),
-        snippetSelect,
-        h('span', { class: 'spacer' }),
-        status,
+        output,
       ),
     ),
-    output,
   );
 }
 
@@ -214,7 +827,6 @@ export function csvCell(v) {
 
 /** @param {string} name @param {string} text @param {string} type */
 function saveFile(name, text, type) {
-  // h() refuses non-http links, so the blob: URL is set directly.
   const a = /** @type {HTMLAnchorElement} */ (h('a', { download: name }));
   a.href = URL.createObjectURL(new Blob([text], { type }));
   document.body.appendChild(a);
@@ -222,6 +834,8 @@ function saveFile(name, text, type) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
 }
+
+const isNumber = (/** @type {unknown} */ v) => v !== null && v !== '' && Number.isFinite(Number(v));
 
 /** @param {{ command: string; row_count: number | null; columns: string[]; rows: unknown[][]; truncated: boolean }} r */
 function resultView(r) {
@@ -233,6 +847,55 @@ function resultView(r) {
       r.row_count !== null ? ` · ${r.row_count} row${r.row_count === 1 ? '' : 's'}` : '',
     );
   }
+  // Columns whose every value is a number can be charted.
+  const numeric = r.columns.filter(
+    (_, i) => r.rows.length > 0 && r.rows.every((row) => row[i] === null || isNumber(row[i])),
+  );
+  const chartArea = h('div', { class: 'result-chart' });
+  const chart = () => {
+    const labelSel = /** @type {HTMLSelectElement} */ (
+      h(
+        'select',
+        { 'aria-label': 'Label column' },
+        r.columns.map((c) => h('option', { value: c }, c)),
+      )
+    );
+    const valueSel = /** @type {HTMLSelectElement} */ (
+      h(
+        'select',
+        { 'aria-label': 'Value column' },
+        numeric.map((c) => h('option', { value: c }, c)),
+      )
+    );
+    const firstText = r.columns.find((c) => !numeric.includes(c));
+    if (firstText) labelSel.value = firstText;
+    const plot = h('div');
+    const draw = () => {
+      const li = r.columns.indexOf(labelSel.value);
+      const vi = r.columns.indexOf(valueSel.value);
+      const points = r.rows.slice(0, 60).map((row) => ({ label: String(row[li] ?? ''), value: Number(row[vi] ?? 0) }));
+      replace(
+        plot,
+        barChart(`${valueSel.value} by ${labelSel.value}`, points, (n) => n.toLocaleString()),
+      );
+    };
+    labelSel.addEventListener('change', draw);
+    valueSel.addEventListener('change', draw);
+    draw();
+    replace(
+      chartArea,
+      h(
+        'div',
+        { class: 'toolbar' },
+        h('small', null, 'Label'),
+        labelSel,
+        h('small', null, 'Value'),
+        valueSel,
+        r.rows.length > 60 ? h('small', { class: 'muted' }, 'first 60 rows') : null,
+      ),
+      plot,
+    );
+  };
   return h(
     'div',
     { class: 'result' },
@@ -274,7 +937,9 @@ function resultView(r) {
         icon('download'),
         ' JSON',
       ),
+      numeric.length ? h('button', { class: 'ghost small', onclick: chart }, icon('chart'), ' Chart') : null,
     ),
+    chartArea,
     h(
       'div',
       { class: 'grid-wrap' },

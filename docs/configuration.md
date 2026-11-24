@@ -104,6 +104,25 @@ It copies every file listed in the database (current files and previous versions
 
 **Backups** include the bucket's files, streamed into the backup's `storage.tar`, so a backup is complete even if the bucket is lost. An in-place restore puts the bucket back exactly as it was in the backup: missing files are uploaded and files added since are deleted (the safety backup taken first keeps them). A restore into a new database writes the files to a new local folder; to use them from a bucket, run `copy-storage fs s3` with `STORAGE_DIR` pointing at that folder and a new `S3_PREFIX`.
 
+## REST API
+
+| Variable         | Default  | Meaning                                                                                             |
+| ---------------- | -------- | --------------------------------------------------------------------------------------------------- |
+| `API_SCHEMAS`    | `public` | Schemas the REST API exposes, comma-separated; the first is the default, others by `Accept-Profile` |
+| `API_AGGREGATES` | `true`   | `count()`, `sum()`, `avg()`, `min()`, `max()` in `select`                                           |
+
+## Database advisor and Connect
+
+| Variable                   | Default               | Meaning                                                                              |
+| -------------------------- | --------------------- | ------------------------------------------------------------------------------------ |
+| `ADVISOR_INTERVAL_MINUTES` | `60`                  | How often the advisor's autopilot checks the database (`0`: only when asked)         |
+| `ADVISOR_AUTO_ANALYZE`     | `false`               | Let the autopilot `ANALYZE` tables that have never been analyzed                     |
+| `CONNECT_API_URL`          | request's URL         | The API address Studio's Connect page shows                                          |
+| `CONNECT_DATABASE_HOST`    | `DATABASE_URL`'s host | The database host apps should use (when Stopalava reaches it by an internal name)    |
+| `CONNECT_DATABASE_PORT`    | `DATABASE_URL`'s port | Its port                                                                             |
+| `DATABASE_POOLER_URL`      |                       | A connection pooler (PgBouncer...) in front of PostgreSQL, shown on the Connect page |
+| `DATABASE_POOLER_MODE`     | `transaction`         | `transaction` or `session`                                                           |
+
 ## Observability
 
 | Variable                   | Default                   | Description                                                           |

@@ -22,7 +22,7 @@ const ident = (v: unknown, what: string) => {
   return s;
 };
 
-export function databaseRoutes(app: FastifyInstance, ctx: Ctx) {
+export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import('./advisor.js').Advisor) {
   const { db, cfg } = ctx;
   const q = async (sql: string, values: unknown[] = []) => (await db.query(sql, values)).rows;
 
@@ -555,6 +555,63 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx) {
     await ctx.schema.load();
     await audit(ctx, req, admin, 'database.comment', target, { comment });
     return { target, comment };
+  });
+
+  // ------------------------------------------------------------------ advisor (design 09)
+
+  /**
+   * Findings from the autopilot's runs: open ones (new since the last day flagged), and those
+   * resolved or dismissed in the last week. The first call runs the advisor if it never ran.
+   */
+  app.get('/admin/v1/database/advisor', async (req) => {
+    await requireService(ctx, req);
+    let last = (await q(`SELECT * FROM stopalava.advisor_runs ORDER BY id DESC LIMIT 1`))[0];
+    if (!last && advisor) {
+      await advisor.run();
+      last = (await q(`SELECT * FROM stopalava.advisor_runs ORDER BY id DESC LIMIT 1`))[0];
+    }
+    const findings = await q(
+      `SELECT key, kind, category, level, title, detail, sql, object, first_seen, last_seen, resolved_at, dismissed_at, dismissed_by,
+              resolved_at IS NULL AND first_seen > now() - interval '24 hours' AS new
+         FROM stopalava.advisor_findings
+        WHERE resolved_at IS NULL OR resolved_at > now() - interval '7 days'
+        ORDER BY resolved_at IS NOT NULL, dismissed_at IS NOT NULL, level = 'info', category, title`,
+    );
+    const runs = await q(
+      `SELECT at, findings, new, resolved, duration_ms, analyzed FROM stopalava.advisor_runs ORDER BY id DESC LIMIT 30`,
+    );
+    return {
+      last_run: last ?? null,
+      interval_minutes: cfg.advisor.intervalMinutes,
+      auto_analyze: cfg.advisor.autoAnalyze,
+      findings,
+      runs,
+    };
+  });
+
+  app.post('/admin/v1/database/advisor/run', async (req) => {
+    const admin = await requireService(ctx, req);
+    if (!advisor) throw new ApiError(501, 'The advisor is not available', 'not_available');
+    const r = await advisor.run();
+    if (!r) throw new ApiError(409, 'The advisor is already running on another server', 'busy');
+    await audit(ctx, req, admin, 'advisor.run', null, r);
+    return r;
+  });
+
+  /** Dismiss a finding (it stays listed, marked), or restore it. */
+  app.post('/admin/v1/database/advisor/:action', async (req) => {
+    const admin = await requireService(ctx, req);
+    const { action } = req.params as { action: string };
+    if (action !== 'dismiss' && action !== 'restore') throw new ApiError(404, 'Not found', 'not_found');
+    const key = String(((req.body ?? {}) as { key?: unknown }).key ?? '');
+    const r = await q(
+      `UPDATE stopalava.advisor_findings SET dismissed_at = ${action === 'dismiss' ? 'now()' : 'NULL'}, dismissed_by = $2
+        WHERE key = $1 RETURNING key`,
+      [key, action === 'dismiss' ? String(admin.actor ?? admin.sub ?? admin.role) : null],
+    );
+    if (!r.length) throw new ApiError(404, 'No such finding', 'not_found');
+    await audit(ctx, req, admin, `advisor.${action}`, key);
+    return { key, dismissed: action === 'dismiss' };
   });
 
   // ------------------------------------------------------------------ migration rollback

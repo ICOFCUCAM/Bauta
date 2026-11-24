@@ -24,6 +24,7 @@ import {
   schemaDiff,
   schemaExport,
 } from './migrations.js';
+import { authStatus, usersCommand } from './users.js';
 import { bold, CliError, consoleIo, dim, green, red, yellow, type Io } from './out.js';
 import { findProject, readLink, saveToken, writeLink } from './project.js';
 import { apiRequest, resolveTarget } from './target.js';
@@ -52,6 +53,15 @@ ${bold('Migrations')}  (local stack, or the linked project with --remote)
   migration drift                The same, as changes with their risk (what migration pull writes)
   migration pull <description>   Write changes made in Studio or SQL as a migration (+ down)
   migration generate <desc>      Write a migration from stopalava/schema/*.sql (declarative)
+
+${bold('Users and auth')}
+  users list [search] [--json]   Users, with their status and last sign-in
+  users create <email> [--password p] [--confirm]   Create a user
+  users invite <email>           Send an invitation e-mail
+  users link <email> [--type magiclink|recovery]    A one-time sign-in link
+  users ban <user> [--hours n] / users unban <user>  (<user>: e-mail or id)
+  users delete <user> --yes      Delete a user and their sessions
+  auth status                    How sign-in is configured
 
 ${bold('Schema')}
   schema diff [--declared]       Changes from your migrations to the database (or to stopalava/schema)
@@ -108,6 +118,11 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         'delete-data': { type: 'boolean' },
         'dry-run': { type: 'boolean' },
         'allow-danger': { type: 'boolean' },
+        password: { type: 'string' },
+        confirm: { type: 'boolean' },
+        hours: { type: 'string' },
+        json: { type: 'boolean' },
+        type: { type: 'string' },
         declared: { type: 'boolean' },
         format: { type: 'string' },
         data: { type: 'string', short: 'd' },
@@ -203,6 +218,22 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         } else throw usage('migration new | list | up | down | validate | diff | drift | pull | generate');
         break;
       }
+      case 'users':
+      case 'user':
+        await usersCommand(io, await target(), sub, rest, {
+          password: o.password,
+          confirm: o.confirm,
+          hours: o.hours,
+          yes: o.yes,
+          json: o.json,
+          limit: o.limit,
+          type: o.type,
+        });
+        break;
+      case 'auth':
+        if (sub === 'status' || sub === undefined) await authStatus(io, await target());
+        else throw usage('auth status');
+        break;
       case 'schema': {
         if (sub === 'diff') {
           const d = await schemaDiff(io, await target(), await project(), { declared: !o.remote && o.declared });

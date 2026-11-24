@@ -1,11 +1,12 @@
 // @ts-check
 import { api } from '../api.js';
-import { bytes, h, pageHeader, stat, when } from '../dom.js';
+import { bytes, h, icon, pageHeader, stat, toast, when } from '../dom.js';
 
 export async function overviewPage() {
-  const [o, health] = await Promise.all([
+  const [o, health, start] = await Promise.all([
     api.get('/admin/v1/overview'),
     api.can('metrics:read') ? api.get('/admin/v1/health').catch(() => null) : null,
+    api.get('/admin/v1/getting-started').catch(() => null),
   ]);
   const f = o.security.findings;
   const postureTone = f.critical || f.high ? 'bad' : f.medium ? 'warn' : 'good';
@@ -21,6 +22,9 @@ export async function overviewPage() {
     'div',
     null,
     pageHeader('Overview', null, `Stopalava ${o.version} · ${o.env} · PostgreSQL ${o.database.version}`),
+    quickActions(),
+    start && start.done < start.total ? checklist(start) : null,
+    start ? infrastructure(start.infrastructure) : null,
     health
       ? h(
           'section',
@@ -162,6 +166,113 @@ export async function overviewPage() {
           ),
         ),
       ),
+    ),
+  );
+}
+
+/** Shortcuts to what people do first (each needs its own permission). */
+function quickActions() {
+  const actions = [
+    ['tables', 'Create a table', 'table', 'data:write'],
+    ['connect', 'Connect an app', 'plug', 'project:read'],
+    ['functions', 'Deploy a function', 'bolt', 'functions:write'],
+    ['auth', 'Set up sign-in', 'users', 'users:read'],
+    ['sql', 'Run SQL', 'code', 'sql:read'],
+  ].filter(([, , , p]) => api.can(p));
+  return h(
+    'nav',
+    { class: 'quick-actions', 'aria-label': 'Quick actions' },
+    actions.map(([id, label, ic]) =>
+      h('a', { class: 'button secondary', href: `#/${id}` }, icon(/** @type {any} */ (ic)), ` ${label}`),
+    ),
+  );
+}
+
+/** The first-run checklist, computed from the project's real state. @param {any} start */
+function checklist(start) {
+  return h(
+    'section',
+    { class: 'card' },
+    h(
+      'div',
+      { class: 'row-between' },
+      h('h2', null, 'Get started'),
+      h('span', { class: 'muted' }, `${start.done} of ${start.total} done`),
+    ),
+    h(
+      'div',
+      { class: 'progress', role: 'progressbar', 'aria-valuenow': start.done, 'aria-valuemax': start.total },
+      h('div', { style: { width: `${(start.done / start.total) * 100}%` } }),
+    ),
+    h(
+      'ul',
+      { class: 'checklist' },
+      start.steps.map((/** @type {any} */ x) =>
+        h(
+          'li',
+          { class: x.done ? 'done' : '' },
+          h('span', { 'aria-hidden': 'true' }, x.done ? '✓ ' : '○ '),
+          h('a', { href: x.href }, x.title),
+          x.optional ? h('small', { class: 'muted' }, ' (optional)') : null,
+          !x.done && x.detail ? h('small', { class: 'muted' }, ` · ${x.detail}`) : null,
+        ),
+      ),
+    ),
+    h(
+      'p',
+      { class: 'fine' },
+      'Guides: ',
+      h('a', { href: '#/connect' }, 'connect an app'),
+      ' · ',
+      h('a', { href: '#/security' }, 'secure your tables'),
+      ' · ',
+      h('a', { href: '#/database/~migrations' }, 'migrations'),
+      ' · ',
+      h('a', { href: '#/backups' }, 'backups'),
+    ),
+  );
+}
+
+/** Server and database at a glance, with the project URL. @param {any} i */
+function infrastructure(i) {
+  const url = location.origin;
+  const pct = (/** @type {number} */ used, /** @type {number} */ max) => (max ? Math.round((used / max) * 100) : 0);
+  const disk = i.disks.length ? Math.min(...i.disks.map((/** @type {any} */ d) => d.free_percent)) : null;
+  return h(
+    'section',
+    { class: 'card' },
+    h(
+      'div',
+      { class: 'row-between' },
+      h('h2', null, 'Infrastructure'),
+      h(
+        'button',
+        {
+          class: 'ghost small',
+          onclick: () => navigator.clipboard?.writeText(url).then(() => toast('Copied')),
+          'aria-label': 'Copy the project URL',
+        },
+        h('code', null, url),
+        ' ',
+        icon('download'),
+      ),
+    ),
+    h(
+      'div',
+      { class: 'stats' },
+      stat('CPU (this server)', i.cpu_percent === null ? '—' : `${Math.round(i.cpu_percent)}%`),
+      stat('Memory', `${bytes(i.memory_bytes)} of ${bytes(i.system_memory_bytes)}`),
+      stat('Disk free', disk === null ? '—' : `${disk}%`, disk !== null && disk < 15 ? 'warn' : undefined),
+      stat(
+        'Database connections',
+        `${i.db_connections} / ${i.db_max_connections}`,
+        pct(i.db_connections, i.db_max_connections) > 80 ? 'warn' : undefined,
+      ),
+      stat(
+        'Last migration',
+        i.last_migration ? h('span', { title: i.last_migration }, when(i.last_migration_at)) : 'none',
+      ),
+      stat('Last backup', i.last_backup_at ? when(i.last_backup_at) : 'none', i.last_backup_at ? undefined : 'warn'),
     ),
   );
 }

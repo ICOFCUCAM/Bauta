@@ -450,6 +450,73 @@ test('database: diagram, objects, a reviewed change, explain, connections, migra
   assert.equal(file.suggestedFilename(), 'results.csv');
 });
 
+test('SQL workspace: tabs, autocomplete, save and share, history search, chart', async () => {
+  await go('sql');
+  // Autocomplete from the real schema: a table, then its columns after "alias.".
+  const editor = page.locator('textarea.sql-editor');
+  await editor.fill('');
+  await editor.pressSequentially('select * from proj');
+  await page.waitForSelector('ul.suggest li:has-text("projects")');
+  await page.keyboard.press('Enter');
+  assert.equal(await editor.inputValue(), 'select * from projects');
+  await editor.fill('select p. from projects p');
+  await editor.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(9, 9));
+  await page.keyboard.press('Control+Space');
+  await page.waitForSelector('ul.suggest li:has-text("budget")');
+  await page.keyboard.press('Escape');
+
+  // A second tab, saved and shared.
+  await page.getByRole('button', { name: 'New tab' }).click();
+  await editor.fill('select name, budget from public.projects order by name');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await fillDialog({ Name: 'Budgets', Folder: 'Reports', Tags: 'finance', 'Share with the team': true }, 'Save');
+  await page.waitForSelector('.saved-list button:has-text("Budgets")');
+  await page.waitForSelector('[role=tab]:has-text("★ Budgets")');
+  assert.equal(await page.locator('[role=tab]').count(), 2);
+
+  // Run it and chart the result.
+  await page.getByRole('button', { name: 'Run' }).click();
+  await page.waitForSelector('.result td:has-text("Apollo")');
+  await page.getByRole('button', { name: 'Chart' }).click();
+  await page.waitForSelector('.result-chart svg.chart');
+  await shot('sql-workspace');
+
+  // History search.
+  await page.getByRole('button', { name: 'History' }).click();
+  await page.locator('dialog[open] input[type=search]').fill('budget');
+  await page.waitForSelector('dialog[open] li code:has-text("select name, budget")');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Close', exact: true }).last().click();
+
+  // A link to the saved query opens it.
+  const id = await page.evaluate(
+    () => JSON.parse(localStorage.getItem('stopalava.studio.sql.tabs')!).tabs[1].snippetId,
+  );
+  await page.evaluate(() => localStorage.removeItem('stopalava.studio.sql.tabs'));
+  await go(`sql?snippet=${id}`);
+  await page.waitForSelector('[role=tab][aria-selected=true]:has-text("Budgets")');
+  assert.match(await editor.inputValue(), /select name, budget/);
+});
+
+test('connect page, getting started checklist and infrastructure, database advisor', async () => {
+  await go('connect');
+  await page.waitForSelector('pre.code:has-text("NEXT_PUBLIC_STOPALAVA_URL")');
+  await page.getByRole('link', { name: 'Python' }).click();
+  await page.waitForSelector('pre.code:has-text("pip install stopalava")');
+  await page.waitForSelector('pre.code:has-text("[YOUR-PASSWORD]")');
+  await page.waitForSelector('pre.code:has-text("Only the anon (public) key goes into client code")');
+  await shot('connect');
+
+  await go('overview');
+  await page.waitForSelector('nav.quick-actions a:has-text("Connect an app")');
+  await page.waitForSelector('h2:has-text("Infrastructure")');
+  await page.waitForSelector('.stat:has-text("Database connections")');
+
+  await go('database/~advisor');
+  await page.waitForSelector('.stat:has-text("Warnings")');
+  await page.waitForSelector('li.finding');
+  await shot('database-advisor');
+});
+
 test('webhooks: creating one shows the secret once', async () => {
   await go('webhooks');
   await page.getByRole('button', { name: 'New webhook' }).click();

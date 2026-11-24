@@ -42,17 +42,37 @@ export class SchemaCache {
   foreignKeys: ForeignKey[] = [];
   /** User-defined enum types in exposed schemas: name -> labels. */
   enums = new Map<string, string[]>();
+  /**
+   * Every exposed schema's cache by name, this one included: the REST API picks one per request
+   * with Accept-Profile (reads) or Content-Profile (writes). Loaded together with this one.
+   */
+  profiles = new Map<string, SchemaCache>();
   private loadedAt = 0;
   private loading?: Promise<void>;
 
   constructor(
     private db: Database,
     private exposed: string[] = ['public'],
-  ) {}
+  ) {
+    this.profiles.set(exposed[0], this);
+  }
+
+  /** The schema this cache describes. */
+  get name() {
+    return this.exposed[0];
+  }
+
+  /** Expose more schemas (each with its own cache). */
+  addProfiles(names: string[]) {
+    for (const n of names) if (!this.profiles.has(n)) this.profiles.set(n, new SchemaCache(this.db, [n]));
+  }
 
   async load(): Promise<void> {
     if (this.loading) return this.loading;
-    this.loading = this.doLoad().finally(() => (this.loading = undefined));
+    const others = [...this.profiles.values()].filter((c) => c !== this);
+    this.loading = Promise.all([this.doLoad(), ...others.map((c) => c.load())])
+      .then(() => undefined)
+      .finally(() => (this.loading = undefined));
     return this.loading;
   }
 

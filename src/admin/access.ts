@@ -147,6 +147,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/me' || route.startsWith('/admin/v1/me/')) return 'open';
   if (route.startsWith('/admin/v1/session') || route === '/admin/v1/invites/accept') return 'open';
   if (route === '/admin/v1/overview' || route === '/admin/v1/schema') return read ? 'project:read' : undefined;
+  // Connecting an app and the first-run checklist: the public key and addresses, no secrets.
+  if (route === '/admin/v1/connect' || route === '/admin/v1/getting-started') return read ? 'project:read' : undefined;
   // Only the public anon key: the service key is never handed out to a token (it would be an escalation).
   if (route === '/admin/v1/keys') return 'project:read';
   // Diagnostics describe the infrastructure (hosts, versions, disks): for security and operations staff.
@@ -158,9 +160,13 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // connected and what they run, sql:read; anything that runs SQL or changes the database, sql:write.
   if (route === '/admin/v1/database/check' || route === '/admin/v1/database/diff') return 'project:read';
   if (route === '/admin/v1/database/connections') return 'sql:read';
+  // The advisor shows query text (slow queries, long transactions), like the performance dashboards.
+  if (route === '/admin/v1/database/advisor') return read ? 'metrics:read' : undefined;
   if (route === '/admin/v1/database/explain')
     return (body as { analyze?: unknown } | undefined)?.analyze === true ? 'sql:write' : 'sql:read';
   if (route.startsWith('/admin/v1/database/')) return read ? 'project:read' : 'sql:write';
+  // Saved queries: saving runs nothing, so anyone who may read SQL may keep and share them.
+  if (route.startsWith('/admin/v1/sql/snippets')) return 'sql:read';
   if (route === '/admin/v1/sql') {
     return (body as { read_only?: unknown } | undefined)?.read_only === true ? 'sql:read' : 'sql:write';
   }

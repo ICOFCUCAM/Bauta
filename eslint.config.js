@@ -73,6 +73,7 @@ export default tseslint.config(
           'TextDecoder',
           'TextEncoder',
           'btoa',
+          'crypto',
           'Blob',
           'Node',
           'HTMLElement',

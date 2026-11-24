@@ -269,7 +269,7 @@ export async function performanceAdvisor(db: Database) {
          CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, n)
          JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
          JOIN pg_namespace ns ON ns.oid = (SELECT relnamespace FROM pg_class WHERE oid = c.conrelid)
-        WHERE c.contype = 'f' AND ns.nspname NOT IN ('pg_catalog', 'information_schema')
+        WHERE c.contype = 'f' AND ns.nspname NOT IN ('pg_catalog', 'information_schema', 'auth', 'storage', 'realtime', 'stopalava', 'sentinel')
           AND NOT EXISTS (
             SELECT 1 FROM pg_index i WHERE i.indrelid = c.conrelid
                AND (i.indkey::int2[])[0:array_length(c.conkey, 1) - 1] @> c.conkey AND (i.indkey::int2[])[0:array_length(c.conkey, 1) - 1] <@ c.conkey)

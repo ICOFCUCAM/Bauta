@@ -271,7 +271,10 @@ The full guide is [database.md](database.md). Source: `src/schema/` (design 08).
 - **Schema diff and generation:** drift as rated changes; `migration pull` turns changes made in Studio into a migration; `migration generate` writes one from declarative `stopalava/schema/*.sql`.
 - **Object managers:** functions, triggers, indexes, views, types, extensions (with updates and whether you can install them), roles and grants, publications.
 - **Operations:** size by table (data, indexes, TOAST), table statistics with vacuum and analyze, live connections with cancel and terminate, Explain and Explain Analyze with a plan tree and insights.
-- **SQL editor:** CSV/JSON downloads and a warning before destructive statements.
+- **Database advisor and autopilot:** performance, schema, security and configuration findings with the SQL that fixes them; checked hourly, tracked (new, resolved, dismissed), new warnings logged for alerting.
+- **SQL workspace:** tabs, saved queries shared with the team (folders, tags, favorites, links), autocomplete and a schema sidebar, searchable history, CSV/JSON downloads, charts, and a warning before destructive statements.
+- **REST:** several exposed schemas (`Accept-Profile` / `Content-Profile`), aggregates (`count()`, `amount.sum()`...), CSV responses and `Range` pagination, as in PostgREST.
+- **Connect and getting started:** per-framework setup (install, environment, code), connection strings, AI assistant instructions; a checklist computed from the project's state; the infrastructure at a glance.
 
 ---
 

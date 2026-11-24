@@ -3,12 +3,13 @@ import { api, ApiError } from './api.js';
 import { h, icon, replace, toast } from './dom.js';
 import { overviewPage } from './pages/overview.js';
 import { tablesPage } from './pages/tables.js';
-import { sqlPage } from './pages/sql.js';
+import { SQL_STORAGE_KEYS, sqlPage } from './pages/sql.js';
 import { authPage, userPage } from './pages/auth.js';
 import { storagePage, bucketPage } from './pages/storage.js';
 import { storageAdminPage } from './pages/storage-admin.js';
 import { observabilityPage } from './pages/observability.js';
 import { databasePage } from './pages/database.js';
+import { connectPage } from './pages/connect.js';
 import { webhooksPage, webhookPage } from './pages/webhooks.js';
 import { securityPage } from './pages/security.js';
 import { logsPage } from './pages/logs.js';
@@ -43,6 +44,7 @@ const ROUTES = [
   { pattern: /^observability$/, nav: 'observability', render: observabilityPage },
   { pattern: /^observability\/~([a-z]+)$/, nav: 'observability', render: observabilityPage },
   { pattern: /^api$/, nav: 'api', render: apiPage },
+  { pattern: /^connect$/, nav: 'connect', render: connectPage },
   { pattern: /^access$/, nav: 'access', render: accessPage },
   { pattern: /^account$/, nav: 'account', render: accountPage },
 ];
@@ -50,6 +52,7 @@ const ROUTES = [
 /** Page id, label, icon, and the permission needed to see it. @type {[string, string, Parameters<typeof icon>[0], string][]} */
 const NAV = [
   ['overview', 'Overview', 'home', 'project:read'],
+  ['connect', 'Connect', 'plug', 'project:read'],
   ['tables', 'Table editor', 'table', 'data:read'],
   ['sql', 'SQL editor', 'code', 'sql:read'],
   ['database', 'Database', 'database', 'project:read'],
@@ -130,7 +133,7 @@ function shell() {
               .catch(() => {});
           // SQL drafts and history may contain sensitive queries: don't leave them behind.
           try {
-            for (const k of ['stopalava.studio.sql', 'stopalava.studio.sql.history']) localStorage.removeItem(k);
+            for (const k of SQL_STORAGE_KEYS) localStorage.removeItem(k);
           } catch {
             /* ignore */
           }

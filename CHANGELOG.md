@@ -6,6 +6,46 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-11-24
+
+Database insight, connecting apps, and the SQL workspace: see [design 09](docs/roadmap/designs/09-insight-connect-workspace.md).
+
+### Added
+
+- **REST API:**
+  - Several exposed schemas (`API_SCHEMAS`), chosen per request with `Accept-Profile` and `Content-Profile`, as in PostgREST (`supabase-js` `.schema()`).
+  - Aggregates in `select`: `count()`, and `column.sum()`, `.avg()`, `.min()` and `.max()`, grouped by the other columns (`API_AGGREGATES`).
+  - CSV responses (`Accept: text/csv`).
+  - `Range` request headers, with `206` and `416` when the total is known.
+- **Database advisor (Studio → Database → Advisor, `/admin/v1/database/advisor`):** performance, schema, security and configuration findings, with the SQL that fixes them.
+  - An hourly **autopilot** (`ADVISOR_INTERVAL_MINUTES`) tracks findings as new, resolved or dismissed.
+  - New warnings are logged as `advisor.finding`.
+  - It can optionally analyze tables that lack statistics (`ADVISOR_AUTO_ANALYZE`).
+- **Studio → Connect:**
+  - install, environment and code for Next.js, React, Vue, SvelteKit, Node, Flutter, Kotlin, Swift, Python, Prisma, Drizzle, SQLAlchemy and psql;
+  - database connection strings (direct, pooled, SSL) without the password;
+  - setup per environment, and copying all configuration at once;
+  - instructions for AI coding assistants (AGENTS.md).
+  - The pooler and public host are set with `DATABASE_POOLER_URL` and `CONNECT_DATABASE_HOST`.
+- **Studio → Overview:**
+  - quick actions;
+  - a getting-started checklist computed from the project's state;
+  - an infrastructure card: CPU, memory, disk, database connections, project URL, last migration, last backup.
+- **SQL workspace:**
+  - tabs;
+  - saved queries, private or shared with the team, with folders, tags, favorites and links (`/admin/v1/sql/snippets`);
+  - a schema sidebar and autocomplete;
+  - history search over the last 100 queries;
+  - charts of results.
+- **CLI:**
+  - `stopalava users list|create|invite|link|ban|unban|delete`;
+  - `stopalava auth status`.
+
+### Changed
+
+- Indexes on the platform's own foreign keys (`auth.identities`, `auth.refresh_tokens`, `auth.flow_state`, `auth.mfa_challenges`, `auth.webauthn_challenges`, `stopalava.access_tokens`, `storage.lifecycle_rules`, `storage.uploads`; migration 0018). The advisor found them; deleting users, members and buckets no longer scans these tables.
+- The performance advisor no longer reports Stopalava's own tables.
+
 ## [0.22.0] - 2026-11-24
 
 Database tools: see [docs/database.md](docs/database.md) and [design 08](docs/roadmap/designs/08-database-tools.md).

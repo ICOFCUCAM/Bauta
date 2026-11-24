@@ -857,6 +857,95 @@ export function openApiSpec(): Record<string, unknown> {
         }),
       },
 
+      '/admin/v1/database/advisor': {
+        get: op(
+          'Database',
+          'The database advisor: performance, schema, configuration and security findings (metrics:read)',
+          SERVICE,
+          {
+            responses: { 200: ok('Result'), ...errors(403) },
+          },
+        ),
+      },
+      '/admin/v1/database/advisor/run': {
+        post: op('Database', 'Run the database advisor now', SERVICE, {
+          responses: { 200: ok('Result'), ...errors(403, 409, 501) },
+        }),
+      },
+      '/admin/v1/database/advisor/{action}': {
+        post: op('Database', 'Dismiss or restore an advisor finding', SERVICE, {
+          parameters: [path('action', 'dismiss or restore')],
+          requestBody: body({ type: 'object', properties: { key: { type: 'string' } } }),
+          responses: { 200: ok('Result'), ...errors(403, 404) },
+        }),
+      },
+      '/admin/v1/connect': {
+        get: op('Project', 'How to connect: API URL, public key, database connection strings (no password)', SERVICE, {
+          responses: { 200: ok('Result'), ...errors(403) },
+        }),
+      },
+      '/admin/v1/getting-started': {
+        get: op('Project', 'The first-run checklist and the infrastructure at a glance', SERVICE, {
+          responses: { 200: ok('Result'), ...errors(403) },
+        }),
+      },
+      '/admin/v1/sql/snippets': {
+        get: op('SQL', 'Saved queries: mine and shared ones (sql:read)', SERVICE, {
+          parameters: [
+            query('q', 'Search'),
+            query('folder', 'Folder (empty: none)'),
+            query('tag', 'Tag'),
+            query('favorites', 'true: favorites only'),
+          ],
+          responses: { 200: ok('Result'), ...errors(403) },
+        }),
+        post: op('SQL', 'Save a query', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              sql: { type: 'string' },
+              description: { type: 'string' },
+              folder: { type: 'string' },
+              tags: { type: 'array', items: { type: 'string' } },
+              shared: { type: 'boolean' },
+            },
+          }),
+          responses: { 201: ok('Created'), ...errors(400, 403, 409, 413) },
+        }),
+      },
+      '/admin/v1/sql/snippets/{id}': {
+        get: op('SQL', 'A saved query', SERVICE, {
+          parameters: [path('id', 'Query id')],
+          responses: { 200: ok('Result'), ...errors(403, 404) },
+        }),
+        patch: op('SQL', 'Change a saved query', SERVICE, {
+          parameters: [path('id', 'Query id')],
+          requestBody: body({
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              sql: { type: 'string' },
+              description: { type: 'string' },
+              folder: { type: 'string' },
+              tags: { type: 'array', items: { type: 'string' } },
+              shared: { type: 'boolean' },
+            },
+          }),
+          responses: { 200: ok('Result'), ...errors(400, 403, 404) },
+        }),
+        delete: op('SQL', 'Delete a saved query (its owner)', SERVICE, {
+          parameters: [path('id', 'Query id')],
+          responses: { 204: ok('Deleted'), ...errors(403, 404) },
+        }),
+      },
+      '/admin/v1/sql/snippets/{id}/favorite': {
+        put: op('SQL', 'Favorite or unfavorite a saved query', SERVICE, {
+          parameters: [path('id', 'Query id')],
+          requestBody: body({ type: 'object', properties: { favorite: { type: 'boolean' } } }),
+          responses: { 200: ok('Result'), ...errors(403, 404) },
+        }),
+      },
       // ------------------------------------------------------------------ observability (design 07)
       '/admin/v1/logs': {
         get: op('Observability', 'Search every service’s log (logs:read)', SERVICE, {

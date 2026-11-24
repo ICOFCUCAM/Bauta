@@ -50,6 +50,9 @@ import { AlertEngine } from './observability/alerts.js';
 import { DrainShipper } from './observability/drains.js';
 import { observabilityRoutes } from './observability/routes.js';
 import { databaseRoutes } from './schema/routes.js';
+import { Advisor } from './schema/advisor.js';
+import { connectRoutes } from './admin/connect.js';
+import { snippetRoutes } from './admin/snippets.js';
 import { diagnose } from './ops/diagnostics.js';
 import { storageAdminRoutes } from './storage/admin.js';
 import { BucketCors } from './storage/cors.js';
@@ -93,6 +96,7 @@ export interface Server {
   sampler: MetricsSampler;
   alerts: AlertEngine;
   drains: DrainShipper;
+  advisor: Advisor;
   close(): Promise<void>;
 }
 
@@ -160,7 +164,8 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
 
   const metrics = new Metrics();
   const jwt = new Jwt(cfg.jwtSecret, cfg.accessTokenTtlSec);
-  const schema = new SchemaCache(db);
+  const schema = new SchemaCache(db, [cfg.apiSchemas[0]]);
+  schema.addProfiles(cfg.apiSchemas.slice(1));
   await schema.load();
   const warn = (m: string) => app.log.warn(m);
   // Sentinel's counters are shared between servers (design 03): Postgres by default, or Redis.
@@ -504,7 +509,25 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   s3KeyRoutes(app, ctx);
   storageAdminRoutes(app, ctx, { engine: storage, lifecycle, replication, cdn, importer, media });
   sentinelRoutes(app, ctx);
-  databaseRoutes(app, ctx);
+  const advisor = new Advisor(db, {
+    intervalMs: cfg.advisor.intervalMinutes * 60_000,
+    autoAnalyze: cfg.advisor.autoAnalyze,
+    poolMax: cfg.dbPoolMax,
+    // New warnings go to the log, where alert rules and drains can pick them up.
+    onNew: (found) => {
+      for (const f of found)
+        ctx.telemetry?.log({
+          service: 'system',
+          level: f.level === 'warn' ? 'warn' : 'info',
+          event: 'advisor.finding',
+          message: f.title,
+          data: { kind: f.kind, category: f.category, object: f.object ?? null },
+        });
+    },
+  });
+  databaseRoutes(app, ctx, advisor);
+  connectRoutes(app, ctx);
+  snippetRoutes(app, ctx);
   await app.register(async (scope) => realtime.register(scope));
 
   // Metrics, alerts, drains, health.
@@ -576,6 +599,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   sampler.start();
   alerts.start();
   drains.start();
+  advisor.start();
   telemetry.log({
     service: 'system',
     event: 'system.start',
@@ -613,10 +637,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     sampler,
     alerts,
     drains,
+    advisor,
     async close() {
       clearInterval(housekeeping);
       sampler.stop();
       alerts.stop();
+      advisor.stop();
       drains.stop();
       await lifecycle.stop();
       replication?.stop();

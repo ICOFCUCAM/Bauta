@@ -22,11 +22,16 @@ type Query = Record<string, string | string[]>;
 
 export type SelectNode =
   | { kind: 'star' }
-  | { kind: 'column'; spec: string; alias?: string; cast?: string }
+  | { kind: 'column'; spec: string; alias?: string; cast?: string; agg?: Aggregate }
   | { kind: 'embed'; alias?: string; relation: string; hint?: string; inner: boolean; children: SelectNode[] };
 
+type Aggregate = 'count' | 'sum' | 'avg' | 'min' | 'max';
 const IDENT = '[A-Za-z_][A-Za-z0-9_]*';
-const COLUMN_RE = new RegExp(`^(?:(${IDENT}):)?(${IDENT}(?:->>?[A-Za-z0-9_]+)*)(?:::(${IDENT}))?$`);
+// column, alias:column, column::cast, and aggregates: column.sum(), alias:column.avg()::int, count()
+const COLUMN_RE = new RegExp(
+  `^(?:(${IDENT}):)?(${IDENT}(?:->>?[A-Za-z0-9_]+)*)(?:\\.(count|sum|avg|min|max)\\(\\))?(?:::(${IDENT}))?$`,
+);
+const COUNT_RE = new RegExp(`^(?:(${IDENT}):)?count\\(\\)(?:::(${IDENT}))?$`);
 const EMBED_RE = new RegExp(`^(?:(${IDENT}):)?(${IDENT})((?:!${IDENT})*)\\((.*)\\)$`, 's');
 const CASTS = new Set([
   'text',
@@ -53,6 +58,11 @@ export function parseSelect(select: string | undefined, depth = 0): SelectNode[]
     .filter(Boolean)
     .map((item): SelectNode => {
       if (item === '*') return { kind: 'star' };
+      const n = COUNT_RE.exec(item);
+      if (n) {
+        if (n[2] && !CASTS.has(n[2])) throw new ApiError(400, `Unsupported cast "::${n[2]}"`);
+        return { kind: 'column', spec: '*', alias: n[1], cast: n[2], agg: 'count' };
+      }
       const e = EMBED_RE.exec(item);
       if (e) {
         const [, alias, relation, mods, inside] = e;
@@ -67,9 +77,9 @@ export function parseSelect(select: string | undefined, depth = 0): SelectNode[]
       }
       const c = COLUMN_RE.exec(item);
       if (!c) throw new ApiError(400, `Invalid select item "${item}"`);
-      const [, alias, spec, cast] = c;
+      const [, alias, spec, agg, cast] = c;
       if (cast && !CASTS.has(cast)) throw new ApiError(400, `Unsupported cast "::${cast}"`);
-      return { kind: 'column', spec, alias, cast };
+      return { kind: 'column', spec, alias, cast, ...(agg ? { agg: agg as Aggregate } : {}) };
     });
 }
 
@@ -152,6 +162,7 @@ function findRelationship(
 
 interface BuildCtx {
   schema: SchemaCache;
+  aggregates: boolean;
   p: Params;
   /** Query parameters grouped by embed path ('' = top level). */
   byPath: Map<string, Query>;
@@ -166,17 +177,40 @@ interface Level {
   json: string;
   /** Extra conditions on this level's rows from !inner embeds */
   innerConds: string[];
+  /** With aggregates: the plain columns to group by. */
+  group: string[];
+  aggregate: boolean;
 }
 
 function buildLevel(ctx: BuildCtx, table: Table, alias: string, nodes: SelectNode[], path: string): Level {
   const columns: string[] = [];
   const pairs: string[] = [];
   const innerConds: string[] = [];
+  const group: string[] = [];
+  let aggregate = false;
   let star = false;
   for (const node of nodes) {
     if (node.kind === 'star') {
       star = true;
       columns.push(`${alias}.*`);
+    } else if (node.kind === 'column' && node.agg) {
+      if (!ctx.aggregates)
+        throw new ApiError(400, 'Aggregate functions are disabled (API_AGGREGATES=false)', 'aggregates_disabled');
+      if (path)
+        throw new ApiError(
+          400,
+          'Aggregate functions are only supported on the top-level resource',
+          'aggregate_in_embed',
+        );
+      aggregate = true;
+      // The function name is from a fixed list; the column is checked against the schema.
+      // Counts are bigint, which would come back as strings; float8 keeps them JSON numbers (exact to 2^53).
+      const fn = `${node.agg}(${node.spec === '*' ? '*' : col(table, node.spec, alias)})`;
+      let expr = node.agg === 'count' ? `${fn}::float8` : fn;
+      if (node.cast) expr = `(${expr})::${node.cast}`;
+      const name = node.alias ?? node.agg;
+      columns.push(`${expr} AS ${ident(name)}`);
+      pairs.push(`'${name}', ${expr}`);
     } else if (node.kind === 'column') {
       let expr = col(table, node.spec, alias);
       if (node.cast) expr = `(${expr})::${node.cast}`;
@@ -184,6 +218,7 @@ function buildLevel(ctx: BuildCtx, table: Table, alias: string, nodes: SelectNod
       const name = node.alias ?? node.spec.split(/->>?/).pop()!;
       columns.push(`${expr} AS ${ident(name)}`);
       pairs.push(`'${name}', ${expr}`);
+      group.push(expr);
     } else {
       if (++ctx.counter.embeds > MAX_EMBEDS) throw new ApiError(400, `At most ${MAX_EMBEDS} embedded resources`);
       const name = node.alias ?? node.relation;
@@ -199,7 +234,11 @@ function buildLevel(ctx: BuildCtx, table: Table, alias: string, nodes: SelectNod
   for (let i = 0; i < pairs.length; i += 50) chunks.push(`jsonb_build_object(${pairs.slice(i, i + 50).join(', ')})`);
   const base = star ? `to_jsonb(${alias})` : chunks.length ? '' : `'{}'::jsonb`;
   const json = [base, ...chunks].filter(Boolean).join(' || ');
-  return { columns, json, innerConds };
+  if (aggregate && star)
+    throw new ApiError(400, 'select=* cannot be combined with aggregate functions', 'aggregate_with_star');
+  if (aggregate && columns.length !== pairs.length)
+    throw new ApiError(400, 'Aggregate functions cannot be combined with embedded resources', 'aggregate_with_embed');
+  return { columns, json, innerConds, group, aggregate };
 }
 
 function embedExpr(
@@ -266,6 +305,8 @@ export interface ReadPlan {
   conditions: string[];
   order: string;
   limit: string;
+  /** ` GROUP BY ...` when the select has aggregate functions and plain columns. */
+  group: string;
   topQuery: Query;
 }
 
@@ -284,10 +325,17 @@ export function planRead(
   table: Table,
   query: Query,
   p: Params,
-  opts: { topFilters?: boolean } = {},
+  opts: { topFilters?: boolean; aggregates?: boolean } = {},
 ): ReadPlan {
   const byPath = groupByPath(query);
-  const ctx: BuildCtx = { schema, p, byPath, usedPaths: new Set(['']), counter: { n: 0, embeds: 0 } };
+  const ctx: BuildCtx = {
+    schema,
+    aggregates: opts.aggregates ?? false,
+    p,
+    byPath,
+    usedPaths: new Set(['']),
+    counter: { n: 0, embeds: 0 },
+  };
   const top = byPath.get('')!;
   const nodes = parseSelect(single(top.select));
   const level = buildLevel(ctx, table, 't0', nodes, '');
@@ -301,6 +349,7 @@ export function planRead(
     conditions: [...(opts.topFilters === false ? [] : whereConditions(table, top, p, 't0')), ...level.innerConds],
     order: orderClause(table, single(top.order), 't0'),
     limit: limitClause(single(top.limit), single(top.offset)),
+    group: level.aggregate && level.group.length ? ` GROUP BY ${level.group.join(', ')}` : '',
     topQuery: top,
   };
 }

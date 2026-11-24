@@ -151,6 +151,10 @@ A session is `{access_token, token_type, expires_in, expires_at, refresh_token, 
 | `Prefer: resolution=merge-duplicates`       | Upsert on the primary key, or `?on_conflict=col1,col2`               |
 | `Prefer: resolution=ignore-duplicates`      | `ON CONFLICT DO NOTHING`                                             |
 | `Accept: application/vnd.pgrst.object+json` | Return a single object. Responds 406 unless exactly one row matches. |
+| `Accept: text/csv`                          | Return rows as CSV (RFC 4180; a header row, objects as JSON)         |
+| `Range: 0-24`                               | Page like `offset=0&limit=25` (explicit `limit`/`offset` win)        |
+| `Accept-Profile: schema`                    | Read from another exposed schema (`API_SCHEMAS`)                     |
+| `Content-Profile: schema`                   | Write to (and call functions in) another exposed schema              |
 
 **Database errors** map to HTTP like this: RLS or a missing grant → 403, unique violation → 409, foreign key → 409, not-null / check / bad value → 400, statement timeout (15 s) → 504.
 
@@ -170,6 +174,31 @@ GET /rest/v1/posts?select=id,title,author:authors(name),comments(id,body),tags(l
 - `relation!inner(...)` keeps only parent rows that have a matching embedded row.
 - **RLS applies to every embedded table**: rows the caller can't see are simply absent.
 - Mutations with `Prefer: return=representation` can embed too: `POST /rest/v1/posts?select=id,author:authors(name)`.
+
+### Aggregates
+
+`select` accepts `count()`, and `column.sum()`, `.avg()`, `.min()`, `.max()`, `.count()`, each with an optional alias and output cast. The other selected columns become the grouping:
+
+```
+GET /rest/v1/orders?select=count()                                   → [{ "count": 1204 }]
+GET /rest/v1/orders?select=status,total:amount.sum(),n:count()       → one row per status
+GET /rest/v1/orders?select=amount.avg()::int&created_at=gte.2026-01-01
+```
+
+Filters apply before grouping. Aggregates can't be combined with `*` or embedded resources, only appear at the top level, and run under row level security like any read. Counts are JSON numbers. Turn aggregates off with `API_AGGREGATES=false`.
+
+### Pagination with Range
+
+`Range: 10-19` returns rows 10 to 19. With `Prefer: count=exact`, a page that isn't the whole result answers `206 Partial Content` with `Content-Range: 10-19/240`. A page starting past the end answers `416` with `Content-Range: */240`.
+
+### More than one schema
+
+`API_SCHEMAS=public,inventory` exposes both. The first is the default. Others are chosen per request, as in PostgREST:
+
+- `Accept-Profile: inventory` for `GET` and `HEAD`;
+- `Content-Profile: inventory` for `POST`, `PATCH`, `DELETE` and RPC.
+
+The response names the schema in `Content-Profile`. An unexposed schema answers `406`. Platform schemas (`auth`, `storage`, `stopalava`, ...) can't be exposed. Grant `USAGE` on the schema, and privileges on its tables, to `anon` and `authenticated` as needed, and protect the tables with row level security.
 
 ### JSON paths and casts
 

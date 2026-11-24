@@ -93,6 +93,20 @@ export interface Config {
   };
   /** Serve the Studio admin dashboard at /studio. Off by default in production. */
   studioEnabled: boolean;
+  /** REST API: the schemas it exposes (the first is the default; others via Accept-Profile/Content-Profile). */
+  apiSchemas: string[];
+  /** REST API: aggregate functions in select (count(), sum(), avg(), min(), max()). */
+  apiAggregates: boolean;
+  /** What Studio's Connect page shows (design 09); each defaults to what Stopalava itself uses. */
+  connect: {
+    apiUrl?: string;
+    databaseHost?: string;
+    databasePort?: string;
+    poolerUrl?: string;
+    poolerMode: 'transaction' | 'session';
+  };
+  /** The database advisor's autopilot (design 09). */
+  advisor: { intervalMinutes: number; autoAnalyze: boolean };
   images: {
     enabled: boolean;
     /** Separate worker processes doing image decoding. */
@@ -375,6 +389,14 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   if (env === 'production' && emailConfirm && !mailTransport.startsWith('smtp')) {
     problems.push('AUTH_EMAIL_CONFIRM=true needs SMTP_URL in production (emails would only be logged)');
   }
+  const apiSchemas = list('API_SCHEMAS', ['public']);
+  const PLATFORM = ['auth', 'storage', 'realtime', 'stopalava', 'sentinel', 'pg_catalog', 'information_schema'];
+  for (const s of apiSchemas) {
+    if (!/^[a-z_][a-z0-9_]*$/.test(s)) problems.push(`API_SCHEMAS: "${s}" is not a valid schema name (lowercase)`);
+    if (PLATFORM.includes(s) || s.startsWith('pg_'))
+      problems.push(`API_SCHEMAS: "${s}" is managed by Stopalava or PostgreSQL and can't be exposed`);
+  }
+  if (new Set(apiSchemas).size !== apiSchemas.length) problems.push('API_SCHEMAS lists a schema twice');
   const accessTokenHook = opt('AUTH_HOOK_CUSTOM_ACCESS_TOKEN');
   if (accessTokenHook && !/^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/.test(accessTokenHook)) {
     problems.push('AUTH_HOOK_CUSTOM_ACCESS_TOKEN must be schema.function_name (lowercase)');
@@ -709,6 +731,19 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       allowPrivateNetworks: bool('WEBHOOK_ALLOW_PRIVATE_NETWORKS', false),
     },
     studioEnabled: bool('STUDIO_ENABLED', env !== 'production'),
+    apiSchemas,
+    apiAggregates: bool('API_AGGREGATES', true),
+    connect: {
+      apiUrl: opt('CONNECT_API_URL'),
+      databaseHost: opt('CONNECT_DATABASE_HOST'),
+      databasePort: opt('CONNECT_DATABASE_PORT'),
+      poolerUrl: opt('DATABASE_POOLER_URL'),
+      poolerMode: oneOf('DATABASE_POOLER_MODE', 'transaction', ['transaction', 'session'] as const),
+    },
+    advisor: {
+      intervalMinutes: int('ADVISOR_INTERVAL_MINUTES', 60, 0, 10_080),
+      autoAnalyze: bool('ADVISOR_AUTO_ANALYZE', false),
+    },
     images: {
       enabled: bool('IMAGE_TRANSFORMS_ENABLED', true),
       workers: int('IMAGE_WORKERS', 2, 1, 32),

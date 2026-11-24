@@ -246,11 +246,11 @@
       "what": "Lets APIs expose multiple PostgreSQL schemas with controlled access.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "API_SCHEMAS exposes several schemas; Accept-Profile / Content-Profile pick one per request (406 otherwise); platform schemas refused.",
       "phase": 3,
       "rank": 14,
-      "done_in": [],
+      "done_in": ["test/integration/rest-extras.test.ts", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -260,11 +260,11 @@
       "what": "Enables API-side aggregate functions such as counts, sums, averages and grouped results.",
       "importance": "Must-have",
       "effort": "Medium–Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "count(), column.sum()/avg()/min()/max()/count() with aliases and casts, grouped by the other columns; API_AGGREGATES.",
       "phase": 3,
       "rank": 14,
-      "done_in": [],
+      "done_in": ["test/integration/rest-extras.test.ts", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -274,11 +274,11 @@
       "what": "Allows query results to be downloaded or consumed as CSV.",
       "importance": "Nice-to-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Accept: text/csv returns RFC 4180 CSV with a header row (also for empty results).",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/rest-extras.test.ts", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -288,11 +288,11 @@
       "what": "Standard range-based pagination and response handling compatible with PostgREST clients.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "partial",
-      "verified": "Responses carry Content-Range and exact counts (Prefer: count=exact); the Range request header is not supported.",
+      "status": "done",
+      "verified": "Range request headers page like PostgREST, with 206 Partial Content and 416 when the total is known.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/rest-extras.test.ts", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -732,11 +732,11 @@
       "what": "Detect missing indexes, slow queries, anti-patterns and configuration problems.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Performance, schema, security and configuration checks with explanations and fixes (Studio → Database → Advisor).",
       "phase": 3,
       "rank": 11,
-      "done_in": [],
+      "done_in": ["test/integration/advisor.test.ts", "test/e2e/studio.test.ts (connect, advisor)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -760,11 +760,11 @@
       "what": "Save, categorize, search and share SQL queries.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "partial",
-      "verified": "The SQL editor has built-in snippets and the last 20 queries (studio/app/pages/sql.js), kept in the browser only; no saving, folders or sharing.",
+      "status": "done",
+      "verified": "Saved queries: search, folders, tags, sharing.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/workspace.test.ts", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -774,11 +774,11 @@
       "what": "Organize saved queries by project/workflow.",
       "importance": "Nice-to-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Folders and tags on saved queries.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/workspace.test.ts", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -788,11 +788,11 @@
       "what": "Context-aware SQL suggestions and schema completion.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Schema-aware autocomplete in the SQL editor.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (SQL workspace)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -816,11 +816,11 @@
       "what": "Share query snippets with team members.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Shared queries and links.",
       "phase": 5,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/workspace.test.ts", "test/e2e/studio.test.ts (SQL workspace)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -844,11 +844,11 @@
       "what": "Work on several queries simultaneously.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Multiple editor tabs.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (SQL workspace)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -858,11 +858,11 @@
       "what": "Pin commonly used queries.",
       "importance": "Nice-to-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Per-person favorites.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/workspace.test.ts", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -872,11 +872,11 @@
       "what": "Search, filter and restore older queries.",
       "importance": "Nice-to-have",
       "effort": "Small",
-      "status": "partial",
-      "verified": "History of the last 20 queries exists, without search.",
+      "status": "done",
+      "verified": "History search over the last 100 queries.",
       "phase": 1,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (SQL workspace)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2628,11 +2628,11 @@
       "what": "Guides first-time users through setup.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "A getting-started checklist computed from the project state (tables, RLS, sign-ups, migrations, verified backups, alerts).",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/workspace.test.ts", "test/e2e/studio.test.ts (connect, advisor)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2656,11 +2656,11 @@
       "what": "Create table, connect app, deploy function, configure auth.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Quick actions on the overview, shown according to permissions.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (connect, advisor)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2712,11 +2712,11 @@
       "what": "Contextual links based on current project state.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Checklist steps and guide links point to the relevant page for the project’s state.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/workspace.test.ts", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2740,11 +2740,11 @@
       "what": "CPU, disk, RAM and database connections in use, plus project URL with copy button, last migration and last backup (from the owner's Supabase screenshots).",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Infrastructure card: CPU, memory, disk free, database connections, project URL with copy, last migration and last backup.",
       "phase": 1,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/workspace.test.ts", "test/e2e/studio.test.ts (connect, advisor)", "v0.23.0"],
       "source": "Added: recommended in the review text or by the owner"
     },
     {
@@ -2754,11 +2754,11 @@
       "what": "Guides developers through app connection.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Studio → Connect: pick a target, get install, environment and code, in three steps.",
       "phase": 2,
       "rank": 12,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (connect, advisor)", "test/integration/workspace.test.ts", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2768,11 +2768,11 @@
       "what": "React, Next.js, Vue, Svelte, Flutter, etc.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Next.js, React (Vite), Vue, SvelteKit and Node.js, each with its public environment prefix.",
       "phase": 2,
       "rank": 12,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (connect, advisor)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2782,11 +2782,11 @@
       "what": "JavaScript, TypeScript, Python, Dart, Kotlin, Swift.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "JavaScript/TypeScript, Python, Dart/Flutter, Kotlin/Android and Swift/iOS.",
       "phase": 2,
       "rank": 12,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (connect, advisor)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2796,11 +2796,11 @@
       "what": "Prisma, Drizzle, SQLAlchemy, etc.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Prisma, Drizzle, SQLAlchemy and psql, with pooled and direct URLs and RLS caveats.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (connect, advisor)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2810,11 +2810,11 @@
       "what": "Direct, pooled and SSL connections.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Direct and pooled connection strings without the password; SSL availability; public host override.",
       "phase": 2,
       "rank": 12,
-      "done_in": [],
+      "done_in": ["test/integration/workspace.test.ts", "test/e2e/studio.test.ts (connect, advisor)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2824,11 +2824,11 @@
       "what": "Show pooler mode, credentials and connection guidance.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Pooler URL and mode (DATABASE_POOLER_URL/MODE) with transaction-mode guidance.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/workspace.test.ts", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2838,11 +2838,11 @@
       "what": "Copy configuration for coding agents.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "AGENTS.md instructions: anon key only, RLS on every table, migrations, destructive SQL reviewed.",
       "phase": 2,
       "rank": 12,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (connect, advisor)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2866,11 +2866,11 @@
       "what": "Local, staging and production variables.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Local, staging and production variables, with what to keep out of git.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (connect, advisor)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2880,11 +2880,11 @@
       "what": "Copy ready-to-use configuration safely.",
       "importance": "Nice-to-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Copy all configuration (URL, anon key, database URLs without the password).",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (connect, advisor)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3305,11 +3305,11 @@
       "what": "Work with several queries.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Editor tabs, kept in the browser and erased at sign-out.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (SQL workspace)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3319,11 +3319,11 @@
       "what": "Persistent SQL workspace.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "partial",
-      "verified": "Snippets and history are kept in the browser only.",
+      "status": "done",
+      "verified": "Saved queries stored on the server.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/workspace.test.ts", "test/e2e/studio.test.ts (SQL workspace)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3333,11 +3333,11 @@
       "what": "Team-shared snippets.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Queries shared with the team; anyone may edit the SQL, only the owner unshares or deletes.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/workspace.test.ts", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3347,11 +3347,11 @@
       "what": "Organize SQL by purpose.",
       "importance": "Nice-to-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Folders and tags.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/workspace.test.ts", "test/e2e/studio.test.ts (SQL workspace)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3361,11 +3361,11 @@
       "what": "Context-aware completion.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Autocomplete of tables, columns (after table. or alias.) and keywords.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (SQL workspace)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3375,11 +3375,11 @@
       "what": "Insert table/column names.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Schema sidebar: click to insert table and column names.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (SQL workspace)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3403,11 +3403,11 @@
       "what": "Create charts from result sets.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Chart a numeric column of a result against a label column.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (SQL workspace)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3431,11 +3431,11 @@
       "what": "Search historical queries.",
       "importance": "Nice-to-have",
       "effort": "Small",
-      "status": "partial",
-      "verified": "History exists without search.",
+      "status": "done",
+      "verified": "Search the last 100 queries.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (SQL workspace)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3445,11 +3445,11 @@
       "what": "Pin useful queries.",
       "importance": "Nice-to-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Favorites, per person.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/workspace.test.ts", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3459,11 +3459,11 @@
       "what": "Share saved query with team.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Copy link (#/sql?snippet=id) opens the shared query.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (SQL workspace)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4565,11 +4565,11 @@
       "what": "Manage projects, schemas, migrations, Auth, functions, storage and secrets.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "partial",
-      "verified": "CLI manages projects, migrations, schema types, functions and secrets, locally and on linked servers. Not yet: Auth users and storage commands.",
+      "status": "done",
+      "verified": "The CLI manages projects, schema, migrations, users, auth status, functions, storage and secrets, locally and remotely.",
       "phase": 2,
       "rank": 4,
-      "done_in": ["v0.16.0", "test/integration/cli.test.ts", "test/integration/cli-docker.test.ts"],
+      "done_in": ["test/integration/cli.test.ts", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4635,11 +4635,11 @@
       "what": "Create, diff, validate, apply and rollback migrations.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "partial",
-      "verified": "new, list, up, up --dry-run/validate (rolled-back transaction on the real target) and diff (drift report). Not yet: generated SQL from a diff, and rollback (build order #10).",
+      "status": "done",
+      "verified": "new, list, up (dry run, allow-danger), down, validate, diff, drift, pull and generate.",
       "phase": 2,
       "rank": 4,
-      "done_in": ["v0.16.0", "test/integration/cli.test.ts", "test/integration/cli-docker.test.ts"],
+      "done_in": ["test/integration/cli.test.ts", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4677,11 +4677,11 @@
       "what": "Manage auth configuration.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "partial",
+      "verified": "`auth status` shows sign-in configuration and `users` manages users; auth configuration itself stays in environment variables.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/cli.test.ts", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4789,11 +4789,11 @@
       "what": "Prisma, Drizzle, SQLAlchemy and others.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "partial",
+      "verified": "Studio → Connect has Prisma, Drizzle and SQLAlchemy setups; no ORM packages or adapters.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (connect, advisor)", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5861,11 +5861,11 @@
       "what": "Continuously analyzes the workload and recommends performance improvements.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "An hourly autopilot (one server) tracks findings as new, resolved and dismissed, logs new warnings for alerting, and can ANALYZE tables without statistics.",
       "phase": 3,
       "rank": 11,
-      "done_in": [],
+      "done_in": ["test/integration/advisor.test.ts", "v0.23.0"],
       "source": "ChatGPT review, November 2026"
     },
     {

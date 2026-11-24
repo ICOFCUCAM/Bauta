@@ -79,6 +79,21 @@ stopalava schema export --format mermaid --out schema.mmd   # markdown, mermaid,
 - **Dangerous migrations:** `migration up` refuses a pending migration that drops data, disables row level security or adds an unsafe `SECURITY DEFINER` function, and tells you why. Use `--allow-danger` once you have reviewed it.
 - **`-- stopalava:no-transaction`** as the first line runs a migration statement by statement, outside a transaction. Use it for `CREATE INDEX CONCURRENTLY`. See [database.md](database.md#statements-that-cant-run-in-a-transaction).
 
+## Users and auth
+
+```bash
+stopalava users list                     # users, status, last sign-in (search: users list ada)
+stopalava users create ada@example.com --password '…' --confirm
+stopalava users invite ada@example.com   # an invitation e-mail
+stopalava users link ada@example.com --type recovery   # a one-time link (treat it like a password)
+stopalava users ban ada@example.com --hours 24
+stopalava users unban ada@example.com
+stopalava users delete ada@example.com --yes
+stopalava auth status                    # how sign-in is configured
+```
+
+A user is named by e-mail or id. With `--remote`, these need a token with `users:read` / `users:write` (`auth status`: `project:read`). Auth itself is configured with environment variables ([configuration.md](configuration.md#auth)).
+
 ## Edge Functions
 
 ```bash

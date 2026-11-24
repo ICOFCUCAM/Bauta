@@ -177,6 +177,44 @@ Studio → Database has a tab for each kind of object. Every change goes through
 
 - **SQL editor results** download as CSV or JSON. In CSV files, cells that start like a formula (`=`, `+`, `-`, `@`) are prefixed with `'` so spreadsheets don't run them.
 
+## The database advisor
+
+Studio → Database → **Advisor** (`GET /admin/v1/database/advisor`) lists what to improve. Each finding comes with the reason and, where there is one, the SQL that fixes it. _Fix…_ opens that SQL in the change review.
+
+| Category      | Checks                                                                                                                                                                                                          |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Performance   | Slow queries (`pg_stat_statements`), unindexed foreign keys, tables read mostly by full scans, unused, duplicate and invalid indexes, dead rows, tables never analyzed, long-open transactions, slow API routes |
+| Schema        | Tables without a primary key, `json` columns (use `jsonb`), `timestamp` without time zone, sequences close to running out                                                                                       |
+| Security      | Row level security off on tables the API roles can read, RLS on with no policies, `SECURITY DEFINER` functions without a fixed `search_path`, API roles without a `statement_timeout`                           |
+| Configuration | Autovacuum off, no `idle_in_transaction_session_timeout`, small `shared_buffers` for the database size, connections near `max_connections`, I/O timing off                                                      |
+
+**The autopilot** runs the advisor every `ADVISOR_INTERVAL_MINUTES` (60 by default) on one server, and remembers what it found:
+
+- **Findings are tracked:** new ones are marked, fixed ones move to _Resolved_ at the next run, and dismissed ones stay dismissed. Use `POST /admin/v1/database/advisor/dismiss {key}` (or `/restore`) to dismiss or bring one back.
+- **New warnings are logged** as `advisor.finding` events, so alert rules and log drains can pick them up.
+- **Missing statistics** can be collected automatically with `ADVISOR_AUTO_ANALYZE=true`.
+
+`POST /admin/v1/database/advisor/run` runs it now. Reading findings needs `metrics:read` (they can contain query text); running, dismissing and fixing need `sql:write`.
+
+## The SQL editor
+
+- **Tabs.** Each tab keeps its query in this browser, until you sign out.
+- **Saved queries.** Press Ctrl/⌘ + S to save the tab's query. Saved queries live on the server (`/admin/v1/sql/snippets`):
+  - **Private or shared:** a query is private, or shared with the team.
+  - **Organised:** each query can have a folder, tags and a description, and the list can be searched.
+  - **Favorites:** each person has their own.
+  - **Editing:** anyone who can see a shared query can edit its SQL; only its owner can unshare or delete it.
+  - **Links:** _Copy link_ gives `#/sql?snippet=<id>`, which opens the query for teammates.
+
+  Saving runs nothing; running a saved query still needs the SQL permissions.
+
+- **Schema sidebar and autocomplete.** Click a table or column to insert its name. Suggestions appear as you type, or with Ctrl + Space:
+  - table names, columns and keywords;
+  - after `table.` or `alias.`, the columns of that table.
+- **History.** The last 100 queries run in this browser, searchable, erased at sign-out.
+- **Results.** Download them as CSV or JSON, or _Chart_ a numeric column against a label column.
+- **Safety.** Destructive statements need a confirmation. _Explain_ opens the query in the plan viewer.
+
 ## Permissions
 
 | Action                                                                                  | Permission     |

@@ -246,6 +246,38 @@ test('migration drift, pull (recorded as applied), down and schema export', asyn
   assert.match(mmd.text, /todos \{/);
 });
 
+test('users and auth: create, list, link, ban, unban, delete; auth status', async () => {
+  const created = await run(
+    'users',
+    'create',
+    'cli-user@example.com',
+    '--password',
+    'Correct-Horse-9-Battery',
+    '--confirm',
+  );
+  assert.equal(created.code, 0, created.text);
+  assert.match(created.text, /created cli-user@example\.com/);
+  const list = await run('users', 'list');
+  assert.match(list.text, /cli-user@example\.com.*active/);
+  const json = JSON.parse((await run('users', 'list', 'cli-user', '--json')).text);
+  assert.equal(json.length, 1);
+  const link = await run('users', 'link', 'cli-user@example.com', '--type', 'recovery');
+  assert.match(link.text, /\/auth\/v1\/verify\?token=.*type=recovery/);
+  assert.match(
+    (await run('users', 'ban', 'cli-user@example.com', '--hours', '2')).text,
+    /banned cli-user@example\.com for 2 h/,
+  );
+  assert.match((await run('users', 'list')).text, /cli-user@example\.com.*banned/);
+  assert.match((await run('users', 'unban', json[0].id)).text, /unbanned/);
+  assert.match((await run('users', 'delete', 'cli-user@example.com')).text, /--yes/);
+  assert.match((await run('users', 'delete', 'cli-user@example.com', '--yes')).text, /deleted cli-user@example\.com/);
+  assert.equal((await run('users', 'ban', 'nobody@example.com')).code, 1);
+  const auth = await run('auth', 'status');
+  assert.equal(auth.code, 0, auth.text);
+  assert.match(auth.text, /E-mail and password/);
+  assert.match(auth.text, /users \(\d+ new this week\)/);
+});
+
 test('secrets: set, list, unset', async () => {
   assert.equal((await run('secrets', 'set', 'STRIPE_KEY=sk_test_1', 'OTHER=x')).code, 0);
   const l = await run('secrets', 'list');
