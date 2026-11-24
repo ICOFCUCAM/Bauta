@@ -128,6 +128,12 @@ In CI, STOPALAVA_URL and STOPALAVA_TOKEN replace \`link\`.`;
 
 /** Run the CLI; returns the exit code. */
 export async function main(argv: string[], io: Io = consoleIo): Promise<number> {
+  // `stopalava --version` / `-v`, as with most tools. (After a command, --version keeps its own
+  // meaning: deploy init --version <tag>.)
+  if (argv[0] === '--version' || argv[0] === '-v') {
+    io.out(VERSION);
+    return 0;
+  }
   let parsed;
   try {
     parsed = parseArgs({
