@@ -4646,7 +4646,7 @@ h2 {
 @container (min-width: 521px) {
   .hx-plate {
     transform-origin: 50% 99%;
-    transform: rotateX(68deg) scale(1.4, 1.75);
+    transform: rotateX(68deg) scale(1.4, 1.4);
   }
 }
 .hx-rings ellipse {
