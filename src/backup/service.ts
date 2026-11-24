@@ -103,8 +103,21 @@ export function pgEnvFromUrl(url: string, opts: { database?: string; appName: st
     PGCONNECT_TIMEOUT: '10',
   };
   if (u.password) env.PGPASSWORD = decodeURIComponent(u.password);
-  const ssl = u.searchParams.get('sslmode');
-  if (ssl) env.PGSSLMODE = ssl;
+  // TLS: the tools are libpq, which reads these from the environment. Without the CA file, a URL
+  // with sslmode=verify-full (as the docs recommend) works for the server (node-pg reads the URL)
+  // but fails for every backup, restore test and WAL stream.
+  for (const [param, name] of [
+    ['sslmode', 'PGSSLMODE'],
+    ['sslrootcert', 'PGSSLROOTCERT'],
+    ['sslcert', 'PGSSLCERT'],
+    ['sslkey', 'PGSSLKEY'],
+    ['sslcrl', 'PGSSLCRL'],
+  ] as const) {
+    const v = u.searchParams.get(param);
+    if (v) env[name] = v;
+  }
+  // libpq's defaults (~/.postgresql/root.crt, ~/.pgpass) live in HOME.
+  if (process.env.HOME) env.HOME = process.env.HOME;
   // A socket directory given as ?host=/path.
   const host = u.searchParams.get('host');
   if (host) env.PGHOST = host;
