@@ -5561,3 +5561,29 @@ h2 {
       linear-gradient(180deg, #fbf9f4 0%, var(--cream) 60%);
   }
 }
+@container (min-width: 521px) {
+  /* The lit line sits on the very front edge of each tier, like a rim catching light. */
+  .ft-edge {
+    transform: translateY(-4px);
+    stroke: #c8ffe0;
+  }
+  .ft-glow {
+    filter: blur(1.5px) drop-shadow(0 0 10px rgb(120 255 180 / 0.9));
+  }
+}
+@container (min-width: 521px) {
+  .ft-glow {
+    filter: drop-shadow(0 0 8px rgb(120 255 180 / 0.85));
+  }
+}
+@container (min-width: 521px) {
+  /* The database lights the plinth beneath it instead of shading it. */
+  .hx-pg {
+    box-shadow:
+      inset 0 calc(1.5 * var(--u)) 0 rgb(255 255 255 / 0.45),
+      inset 0 0 calc(22 * var(--u)) rgb(0 0 0 / 0.3),
+      0 calc(8 * var(--u)) calc(14 * var(--u)) calc(-2 * var(--u)) rgb(150 255 195 / 0.95),
+      0 0 0 calc(3 * var(--u)) rgb(90 230 160 / 0.2),
+      0 0 calc(30 * var(--u)) rgb(90 230 160 / 0.5);
+  }
+}
