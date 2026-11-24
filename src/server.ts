@@ -420,16 +420,40 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     else if (origin && cfg.corsOrigins.includes(origin)) {
       reply.header('Access-Control-Allow-Origin', origin).header('Vary', 'Origin');
     }
+    reply.header(
+      'Access-Control-Expose-Headers',
+      'Content-Range, Content-Length, Accept-Ranges, ETag, Last-Modified, Location, X-Request-Id, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, Retry-After, Upload-Offset, Upload-Length, Upload-Expires, Tus-Resumable, Tus-Version, Tus-Extension, Tus-Max-Size',
+    );
+  });
+
+  app.addHook('onSend', async (_req, reply, payload) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Referrer-Policy', 'no-referrer');
+    reply.header('X-Frame-Options', reply.getHeader('X-Frame-Options') ?? 'DENY');
+    reply.header('Cache-Control', reply.getHeader('Cache-Control') ?? 'no-store');
+    return payload;
+  });
+
+  app.addHook('onResponse', async (req, reply) => {
+    // Use the route pattern, not the raw URL, so metric cardinality stays bounded.
+    const route = req.routeOptions.url ?? 'unmatched';
+    metrics.httpRequests.inc({ method: req.method, route, status: String(reply.statusCode) });
+    metrics.httpDuration.observe({ route }, reply.elapsedTime / 1000);
+    if (cfg.storage.accessLog) storageLog.record(req, reply);
+  });
+
+  sentinel.register(app);
+
+  // After Sentinel's checks (IP blocks, rate limits, URL rules), so that preflight requests and the
+  // per-bucket CORS lookup (a database query) are not a way around them.
+  app.addHook('onRequest', async (req, reply) => {
+    const origin = req.headers.origin;
     // Buckets can narrow which sites may use their files from a browser (cors_origins).
     if (origin && req.url.startsWith('/storage/v1/')) {
       const allowed = await bucketCors.allows(req.url, origin);
       if (allowed === false) reply.removeHeader('Access-Control-Allow-Origin');
       else if (allowed === true) reply.header('Access-Control-Allow-Origin', origin).header('Vary', 'Origin');
     }
-    reply.header(
-      'Access-Control-Expose-Headers',
-      'Content-Range, Content-Length, Accept-Ranges, ETag, Last-Modified, Location, X-Request-Id, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, Retry-After, Upload-Offset, Upload-Length, Upload-Expires, Tus-Resumable, Tus-Version, Tus-Extension, Tus-Max-Size',
-    );
     // During an in-place restore only health checks, Studio and the backup API answer.
     if (backups.maintenance && !/^\/(health|studio|admin\/v1\/backups)/.test(req.url)) {
       return reply
@@ -450,24 +474,6 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       return reply.code(204).send();
     }
   });
-
-  app.addHook('onSend', async (_req, reply, payload) => {
-    reply.header('X-Content-Type-Options', 'nosniff');
-    reply.header('Referrer-Policy', 'no-referrer');
-    reply.header('X-Frame-Options', reply.getHeader('X-Frame-Options') ?? 'DENY');
-    reply.header('Cache-Control', reply.getHeader('Cache-Control') ?? 'no-store');
-    return payload;
-  });
-
-  app.addHook('onResponse', async (req, reply) => {
-    // Use the route pattern, not the raw URL, so metric cardinality stays bounded.
-    const route = req.routeOptions.url ?? 'unmatched';
-    metrics.httpRequests.inc({ method: req.method, route, status: String(reply.statusCode) });
-    metrics.httpDuration.observe({ route }, reply.elapsedTime / 1000);
-    if (cfg.storage.accessLog) storageLog.record(req, reply);
-  });
-
-  sentinel.register(app);
 
   // An empty body with Content-Type: application/json is accepted as no body (Supabase's client
   // sends that, e.g. on sign-out); anything else goes through Fastify's safe JSON parser.

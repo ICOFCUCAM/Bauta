@@ -471,6 +471,16 @@ test('sentinel: WAF blocks attacks, logs them, and auto-blocks repeat offenders'
   const clean = await s.app.inject({ url: '/health', remoteAddress: ip });
   assert.equal(clean.statusCode, 403);
   assert.equal(clean.json().error, 'blocked');
+  // Preflight requests are no way around a block (they were answered before Sentinel ran).
+  for (const url of ['/rest/v1/todos', '/storage/v1/object/docs/x.txt']) {
+    const pre = await s.app.inject({
+      method: 'OPTIONS',
+      url,
+      remoteAddress: ip,
+      headers: { origin: 'https://app.example.com', 'access-control-request-method': 'GET' },
+    });
+    assert.equal(pre.statusCode, 403, url);
+  }
 
   const blocks = await s.app.inject({
     url: '/sentinel/v1/blocks',
@@ -534,6 +544,15 @@ test('sentinel: rate limiting', async () => {
   let status = 0;
   for (let i = 0; i <= limit; i++) status = (await s.app.inject({ url: '/health', remoteAddress: ip })).statusCode;
   assert.equal(status, 429);
+  // Preflights count too, and a refused one still carries CORS headers so the browser can read it.
+  const pre = await s.app.inject({
+    method: 'OPTIONS',
+    url: '/rest/v1/todos',
+    remoteAddress: ip,
+    headers: { origin: 'https://app.example.com', 'access-control-request-method': 'GET' },
+  });
+  assert.equal(pre.statusCode, 429);
+  assert.ok(pre.headers['x-request-id']);
 });
 
 test('sentinel: custom rules, unsafe rules rejected, dry-run test endpoint', async () => {
