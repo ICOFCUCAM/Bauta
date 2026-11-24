@@ -195,3 +195,37 @@ if (hero && 'IntersectionObserver' in window) {
 // Documentation: the sidebar is a <details> so it collapses on phones; on wide screens it stays open.
 const docsMenu = document.querySelector('.docs-menu');
 if (docsMenu && window.matchMedia('(min-width: 961px)').matches) docsMenu.open = true;
+
+// Pricing: one deployment model at a time, monthly or annual prices. Without this script both
+// models are shown, with monthly prices and the annual price beside them.
+const pricing = document.querySelector('[data-pricing]');
+if (pricing) {
+  pricing.hidden = false;
+  const tabs = [...pricing.querySelectorAll('[role="tab"]')];
+  const show = (model, focus) => {
+    for (const t of tabs) {
+      const on = t.dataset.model === model;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      if (on && focus) t.focus();
+    }
+    for (const p of document.querySelectorAll('[data-panel]')) p.hidden = p.dataset.panel !== model;
+  };
+  for (const t of tabs) {
+    t.addEventListener('click', () => show(t.dataset.model, false));
+    t.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      e.preventDefault();
+      const i = tabs.indexOf(t) + (e.key === 'ArrowRight' ? 1 : -1);
+      show(tabs[(i + tabs.length) % tabs.length].dataset.model, true);
+    });
+  }
+  const billing = [...pricing.querySelectorAll('[data-billing]')];
+  for (const b of billing)
+    b.addEventListener('click', () => {
+      for (const o of billing) o.setAttribute('aria-pressed', String(o === b));
+      for (const el of document.querySelectorAll('[data-monthly]'))
+        el.textContent = el.dataset[b.dataset.billing] ?? '';
+    });
+  show(location.hash === '#self-hosted' ? 'self-hosted' : 'cloud', false);
+}

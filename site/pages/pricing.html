@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Pricing · Stopalava</title>
-    <meta name="description" content="Stopalava pricing: Cloud from free to Business, Self-Hosted licences from $49 a month on your own infrastructure, and Enterprise from $1,500 a month. Prices in US dollars." />
+    <meta name="description" content="Stopalava pricing: Cloud from free to $399 a month, Self-Hosted licences from $49 a month on your own servers, Enterprise from $1,500 a month. Annual billing gives two months free." />
     <meta name="theme-color" content="#f5f2ea" />
     <link rel="icon" href="/site/mark.svg" type="image/svg+xml" />
     <link rel="preload" href="/site/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin />
@@ -74,361 +74,284 @@
     </header>
 
     <main id="main">
-      <section class="page-hero price-hero" aria-labelledby="page-title">
+      <section class="pc-hero" aria-labelledby="page-title">
         <div class="wrap">
           <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li aria-current="page">Pricing</li></ol></nav>
-          <p class="kicker"><span>00</span>Pricing</p>
-          <h1 id="page-title">Your backend. Your infrastructure. <em>Your control.</em></h1>
-          <p class="lede">One platform, three ways to run it: managed by us on Stopalava Cloud, licensed for your own servers with Self-Hosted, or an Enterprise deployment built around your organisation.</p>
-          <nav class="price-jump" aria-label="Pricing sections">
-            <a href="#cloud">Cloud</a><a href="#self-hosted">Self-Hosted</a><a href="#enterprise">Enterprise</a><a href="#services">Services</a>
-          </nav>
+          <h1 id="page-title">Pricing that follows <em>where you run.</em></h1>
+          <p class="lede">The complete backend platform on every plan. Let us run it, or license it for your own servers.</p>
+          <div class="pc-controls" data-pricing hidden>
+            <div class="pc-switch" role="tablist" aria-label="Deployment model">
+              <button type="button" role="tab" id="tab-cloud" aria-controls="plans-cloud" aria-selected="true" data-model="cloud">Stopalava Cloud</button>
+              <button type="button" role="tab" id="tab-self-hosted" aria-controls="plans-self-hosted" aria-selected="false" tabindex="-1" data-model="self-hosted">Self-Hosted</button>
+            </div>
+            <div class="pc-billing" role="group" aria-label="Billing period">
+              <button type="button" aria-pressed="true" data-billing="monthly">Monthly</button>
+              <button type="button" aria-pressed="false" data-billing="annual">Annual <span>2 months free</span></button>
+            </div>
+          </div>
         </div>
       </section>
 
-      <section class="section price-section" id="cloud" aria-labelledby="cloud-title">
+      <section class="pc-plans" aria-label="Plans">
         <div class="wrap">
-          <header class="section-head">
-            <p class="kicker"><span>01</span>Stopalava Cloud</p>
-            <h2 id="cloud-title">Managed by us. <em>You build.</em></h2>
-            <p class="section-lede">We run the infrastructure, availability, database operations, upgrades, backups and security updates. You build your application. Monthly or annual subscriptions with clear allowances.</p>
-          </header>
-          <ul class="price-grid price-grid-3">
-            <li class="price-card" aria-labelledby="plan-cloud-free">
+        <div class="pc-panel" id="plans-cloud" role="tabpanel" aria-labelledby="tab-cloud" data-panel="cloud">
+          <div class="pc-panel-head">
+            <h2>Stopalava Cloud</h2>
+            <p>We run the infrastructure, upgrades, backups and monitoring. You build your application.</p>
+          </div>
+          <ul class="pc-grid pc-grid-5">
+            <li class="pc">
               
-              <h3 id="plan-cloud-free">Free</h3>
-              <p class="price-tagline">For learning, testing, prototypes and evaluation.</p>
-              <p class="price-amount"><span>$0</span> a month</p>
-              <p class="price-note">Clearly defined allowances, not unlimited production</p>
-              <a class="btn btn-line btn-lg" href="/docs/quick-start">Get started</a>
-              <ul class="price-list">
+              <h3>Free</h3>
+              <p class="pc-tag">Learn, prototype and evaluate.</p>
+              <p class="pc-price"><span class="pc-amount">$0</span><span class="pc-per">forever</span></p>
+              <p class="pc-alt">No card needed</p>
+              <a class="btn btn-line pc-cta" href="/docs/quick-start">Get started</a>
+              <ul>
                 <li>1 project</li>
-                <li>Shared compute</li>
-                <li>PostgreSQL, Auth, Row Level Security, Storage, Realtime, Edge Functions and Webhooks</li>
+                <li>500 MB database, 1 GB files</li>
+                <li>50,000 monthly active users</li>
                 <li>Basic Sentinel protection</li>
-                <li>Basic Studio</li>
-                <li>Developer documentation</li>
               </ul>
             </li>
-            <li class="price-card" aria-labelledby="plan-cloud-developer">
+            <li class="pc">
               
-              <h3 id="plan-cloud-developer">Developer</h3>
-              <p class="price-tagline">For individual developers and small projects.</p>
-              <p class="price-amount"><span>$19</span> a month</p>
-              <p class="price-note">or $190 a year, two months free</p>
-              <a class="btn btn-line btn-lg" href="/docs/quick-start">Get started</a>
-              <ul class="price-list">
+              <h3>Developer</h3>
+              <p class="pc-tag">For individual developers.</p>
+              <p class="pc-price"><span class="pc-amount" data-monthly="$19" data-annual="$190">$19</span><span class="pc-per" data-monthly="a month" data-annual="a year">a month</span></p>
+              <p class="pc-alt" data-monthly="or $190 a year, two months free" data-annual="$19 a month if billed monthly">or $190 a year, two months free</p>
+              <a class="btn btn-line pc-cta" href="/docs/quick-start">Get started</a>
+              <ul>
                 <li>Up to 3 projects</li>
-                <li>Larger resource allowances</li>
+                <li>2 GB database, 10 GB files</li>
                 <li>Database backups</li>
-                <li>Sentinel security monitoring</li>
-                <li>API and SDK access</li>
-                <li>Functions and Webhooks</li>
-                <li>Project logs and analytics</li>
-                <li>Basic monitoring</li>
                 <li>Email support</li>
               </ul>
             </li>
-            <li class="price-card is-featured" aria-labelledby="plan-cloud-pro">
-              <p class="price-flag">Recommended for production</p>
-              <h3 id="plan-cloud-pro">Pro</h3>
-              <p class="price-tagline">The entry point for production applications.</p>
-              <p class="price-amount"><span>$49</span> a month</p>
-              <p class="price-note">or $490 a year, two months free</p>
-              <a class="btn btn-primary btn-lg" href="/docs/quick-start">Get started</a>
-              <ul class="price-list">
+            <li class="pc is-featured">
+              <p class="pc-flag">Most popular</p>
+              <h3>Pro</h3>
+              <p class="pc-tag">For production applications.</p>
+              <p class="pc-price"><span class="pc-amount" data-monthly="$49" data-annual="$490">$49</span><span class="pc-per" data-monthly="a month" data-annual="a year">a month</span></p>
+              <p class="pc-alt" data-monthly="or $490 a year, two months free" data-annual="$49 a month if billed monthly">or $490 a year, two months free</p>
+              <a class="btn btn-primary pc-cta" href="/docs/quick-start">Get started</a>
+              <ul>
                 <li>Up to 10 projects</li>
-                <li>Higher compute allocation</li>
-                <li>Automated backup options</li>
+                <li>10 GB database, 50 GB files</li>
                 <li>Advanced Sentinel policies</li>
-                <li>Advanced observability</li>
-                <li>Higher API and Realtime quotas</li>
-                <li>Storage lifecycle management</li>
-                <li>Team collaboration</li>
                 <li>Priority support</li>
               </ul>
             </li>
-            <li class="price-card" aria-labelledby="plan-cloud-scale">
+            <li class="pc">
               
-              <h3 id="plan-cloud-scale">Scale</h3>
-              <p class="price-tagline">For growing SaaS companies.</p>
-              <p class="price-amount"><span>$149</span> a month</p>
-              <p class="price-note">or $1,490 a year, two months free</p>
-              <a class="btn btn-line btn-lg" href="/docs/quick-start">Get started</a>
-              <ul class="price-list">
+              <h3>Scale</h3>
+              <p class="pc-tag">For growing SaaS companies.</p>
+              <p class="pc-price"><span class="pc-amount" data-monthly="$149" data-annual="$1,490">$149</span><span class="pc-per" data-monthly="a month" data-annual="a year">a month</span></p>
+              <p class="pc-alt" data-monthly="or $1,490 a year, two months free" data-annual="$149 a month if billed monthly">or $1,490 a year, two months free</p>
+              <a class="btn btn-line pc-cta" href="/docs/quick-start">Get started</a>
+              <ul>
                 <li>Up to 25 projects</li>
-                <li>Increased compute and connection limits</li>
-                <li>Advanced backup and restore options</li>
+                <li>Increased compute and connections</li>
                 <li>Advanced security and audit history</li>
-                <li>Increased Realtime capacity</li>
-                <li>Increased function execution capacity</li>
-                <li>Team permissions</li>
-                <li>Performance insights</li>
                 <li>Priority technical support</li>
               </ul>
             </li>
-            <li class="price-card" aria-labelledby="plan-cloud-business">
+            <li class="pc">
               
-              <h3 id="plan-cloud-business">Business</h3>
-              <p class="price-tagline">For companies operating multiple applications.</p>
-              <p class="price-amount"><span>$399</span> a month</p>
-              <p class="price-note">or $3,990 a year, two months free</p>
-              <a class="btn btn-line btn-lg" href="/docs/quick-start">Get started</a>
-              <ul class="price-list">
+              <h3>Business</h3>
+              <p class="pc-tag">For multiple applications.</p>
+              <p class="pc-price"><span class="pc-amount" data-monthly="$399" data-annual="$3,990">$399</span><span class="pc-per" data-monthly="a month" data-annual="a year">a month</span></p>
+              <p class="pc-alt" data-monthly="or $3,990 a year, two months free" data-annual="$399 a month if billed monthly">or $3,990 a year, two months free</p>
+              <a class="btn btn-line pc-cta" href="/docs/quick-start">Get started</a>
+              <ul>
                 <li>Up to 50 projects</li>
-                <li>Higher resource allocations</li>
+                <li>50 GB database, 250 GB files</li>
                 <li>Organisation and project RBAC</li>
-                <li>Advanced security controls</li>
-                <li>Extended audit retention</li>
-                <li>Disaster recovery options</li>
-                <li>Team management</li>
-                <li>Usage and cost intelligence</li>
                 <li>Dedicated support channel</li>
               </ul>
             </li>
-            <li class="price-card" aria-labelledby="plan-cloud-enterprise">
-              
-              <h3 id="plan-cloud-enterprise">Enterprise Cloud</h3>
-              <p class="price-tagline">For large organisations.</p>
-              <p class="price-amount"><span>Custom</span> contract pricing</p>
-              <p class="price-note">Quoted for your organisation</p>
-              <a class="btn btn-line btn-lg" href="/platform/self-hosting">Plan your deployment</a>
-              <ul class="price-list">
-                <li>Dedicated infrastructure</li>
-                <li>High availability</li>
-                <li>Private networking</li>
-                <li>Enterprise SSO</li>
-                <li>Advanced compliance capabilities</li>
-                <li>Custom backup and recovery</li>
-                <li>Custom resource allocations</li>
-                <li>SLA and support agreements</li>
-                <li>Custom capacity and contracts</li>
-              </ul>
-            </li>
           </ul>
-
-          <h3 class="price-subhead" id="cloud-allowances">Included allowances each month</h3>
-          <div class="doc-table price-compare" tabindex="0" role="region" aria-label="Cloud allowances">
-            <table>
-              <thead><tr><th scope="col">Resource</th><th scope="col">Free</th><th scope="col">Developer</th><th scope="col">Pro</th><th scope="col">Business</th></tr></thead>
-              <tbody>
-                <tr><th scope="row">Projects</th><td>1</td><td>3</td><td>10</td><td>50</td></tr>
-                <tr><th scope="row">Database storage</th><td>500 MB</td><td>2 GB</td><td>10 GB</td><td>50 GB</td></tr>
-                <tr><th scope="row">File storage</th><td>1 GB</td><td>10 GB</td><td>50 GB</td><td>250 GB</td></tr>
-                <tr><th scope="row">Egress</th><td>5 GB</td><td>50 GB</td><td>250 GB</td><td>1 TB</td></tr>
-                <tr><th scope="row">Monthly active users</th><td>50,000</td><td>25,000</td><td>100,000</td><td>500,000</td></tr>
-                <tr><th scope="row">Realtime messages</th><td>100K</td><td>1M</td><td>5M</td><td>20M</td></tr>
-                <tr><th scope="row">Edge Function invocations</th><td>100K</td><td>500K</td><td>2M</td><td>10M</td></tr>
-              </tbody>
-            </table>
-          </div>
-          <p class="price-fine price-left">A project is one backend; resources are measured separately, and compute, connections, execution time and backup retention are sized per plan. Scale sits between Pro and Business with larger allocations. Enterprise Cloud allowances are custom.</p>
-
-          <h3 class="price-subhead" id="cloud-usage">Usage you can see and control</h3>
-          <div class="price-usage">
-            <div>
-              <p>Studio shows every resource against its allowance for the current billing cycle, with history by day, project and service. Alerts arrive at <b>50%, 80%, 90% and 100%</b> of an allowance and before any billable overage. You choose what happens at a limit:</p>
+          <p class="pc-note">Alerts at 50%, 80%, 90% and 100% of every allowance. Choose automatic overage, a spending cap or a hard limit. Data is never deleted and Sentinel stays on.</p>
+          <details class="pc-compare">
+            <summary>Compare all Cloud features</summary>
+            <div class="doc-table" tabindex="0" role="region" aria-label="Stopalava Cloud plans compared">
+              <table>
+                <thead><tr><th scope="col"><span class="sr-only">Feature</span></th><th scope="col">Free</th><th scope="col">Developer</th><th scope="col">Pro</th><th scope="col">Scale</th><th scope="col">Business</th></tr></thead>
+                <tbody>
+                  <tr class="pc-group"><th scope="colgroup" colspan="6">Allowances each month</th></tr>
+                  <tr><th scope="row">Projects</th><td>1</td><td>3</td><td>10</td><td>25</td><td>50</td></tr>
+                  <tr><th scope="row">Database storage</th><td>500 MB</td><td>2 GB</td><td>10 GB</td><td>Larger than Pro</td><td>50 GB</td></tr>
+                  <tr><th scope="row">File storage</th><td>1 GB</td><td>10 GB</td><td>50 GB</td><td>Larger than Pro</td><td>250 GB</td></tr>
+                  <tr><th scope="row">Egress</th><td>5 GB</td><td>50 GB</td><td>250 GB</td><td>Larger than Pro</td><td>1 TB</td></tr>
+                  <tr><th scope="row">Monthly active users</th><td>50,000</td><td>25,000</td><td>100,000</td><td>Larger than Pro</td><td>500,000</td></tr>
+                  <tr><th scope="row">Realtime messages</th><td>100K</td><td>1M</td><td>5M</td><td>Larger than Pro</td><td>20M</td></tr>
+                  <tr><th scope="row">Edge Function invocations</th><td>100K</td><td>500K</td><td>2M</td><td>Larger than Pro</td><td>10M</td></tr>
+                  <tr><th scope="row">Compute</th><td>Shared</td><td>Larger</td><td>Higher</td><td>Increased, more connections</td><td>Higher</td></tr>
+                </tbody>
+                <tbody>
+                  <tr class="pc-group"><th scope="colgroup" colspan="6">Platform</th></tr>
+                  <tr><th scope="row">PostgreSQL, Auth, RLS, Storage, Realtime, Functions, Webhooks</th><td><span class="ck" role="img" aria-label="Included"></span></td><td><span class="ck" role="img" aria-label="Included"></span></td><td><span class="ck" role="img" aria-label="Included"></span></td><td><span class="ck" role="img" aria-label="Included"></span></td><td><span class="ck" role="img" aria-label="Included"></span></td></tr>
+                  <tr><th scope="row">Sentinel</th><td>Basic protection</td><td>Monitoring</td><td>Advanced policies</td><td>Advanced security</td><td>Advanced controls</td></tr>
+                  <tr><th scope="row">Studio</th><td>Basic</td><td><span class="ck" role="img" aria-label="Included"></span></td><td><span class="ck" role="img" aria-label="Included"></span></td><td><span class="ck" role="img" aria-label="Included"></span></td><td><span class="ck" role="img" aria-label="Included"></span></td></tr>
+                  <tr><th scope="row">Backups</th><td><span class="no" aria-label="Not included">—</span></td><td>Database backups</td><td>Automated options</td><td>Advanced backup and restore</td><td>Disaster recovery options</td></tr>
+                  <tr><th scope="row">Logs and observability</th><td><span class="no" aria-label="Not included">—</span></td><td>Logs, analytics, basic monitoring</td><td>Advanced observability</td><td>Performance insights</td><td>Usage and cost intelligence</td></tr>
+                  <tr><th scope="row">Storage lifecycle management</th><td><span class="no" aria-label="Not included">—</span></td><td><span class="no" aria-label="Not included">—</span></td><td><span class="ck" role="img" aria-label="Included"></span></td><td><span class="ck" role="img" aria-label="Included"></span></td><td><span class="ck" role="img" aria-label="Included"></span></td></tr>
+                  <tr><th scope="row">Audit</th><td><span class="no" aria-label="Not included">—</span></td><td><span class="no" aria-label="Not included">—</span></td><td><span class="no" aria-label="Not included">—</span></td><td>Audit history</td><td>Extended retention</td></tr>
+                </tbody>
+                <tbody>
+                  <tr class="pc-group"><th scope="colgroup" colspan="6">Team and support</th></tr>
+                  <tr><th scope="row">Team</th><td><span class="no" aria-label="Not included">—</span></td><td><span class="no" aria-label="Not included">—</span></td><td>Collaboration</td><td>Permissions</td><td>Organisation and project RBAC</td></tr>
+                  <tr><th scope="row">Support</th><td>Documentation</td><td>Email</td><td>Priority</td><td>Priority technical</td><td>Dedicated channel</td></tr>
+                </tbody>
+              </table>
             </div>
-            <dl class="price-options">
-              <div><dt>Automatic overage</dt><dd>You turn on additional consumption and pay published rates for usage beyond your allowance.</dd></div>
-              <div><dt>Spending cap</dt><dd>You set the most you are willing to spend on additional usage each month.</dd></div>
-              <div><dt>Hard limit</dt><dd>Further consumption stops when an allowance is reached. Nothing is deleted.</dd></div>
-            </dl>
-          </div>
-          <p class="price-fine price-left">At a limit, data is never deleted, existing files stay available, administrative access is preserved where possible, and Sentinel’s essential protection stays on.</p>
+          </details>
         </div>
-      </section>
-
-      <section class="section section-tint" id="self-hosted" aria-labelledby="sh-title">
-        <div class="wrap">
-          <header class="section-head">
-            <p class="kicker"><span>02</span>Stopalava Self-Hosted</p>
-            <h2 id="sh-title">Licensed software. <em>Your servers.</em></h2>
-            <p class="section-lede">Install Stopalava on infrastructure you choose and pay for. We provide the software, installation packages, Docker deployment, licence activation, signed updates, security patches and support. You never pay us for your own compute, storage or bandwidth.</p>
-          </header>
-          <ul class="price-grid">
-            <li class="price-card" aria-labelledby="plan-sh-developer">
+        <div class="pc-panel" id="plans-self-hosted" role="tabpanel" aria-labelledby="tab-self-hosted" data-panel="self-hosted">
+          <div class="pc-panel-head">
+            <h2>Stopalava Self-Hosted</h2>
+            <p>Run Stopalava on servers you choose and pay for. We provide the software, signed updates and support, never charge for your own compute, storage or bandwidth.</p>
+          </div>
+          <ul class="pc-grid pc-grid-3">
+            <li class="pc">
               
-              <h3 id="plan-sh-developer">Developer</h3>
-              <p class="price-tagline">One production installation for an individual developer.</p>
-              <p class="price-amount"><span>$49</span> a month</p>
-              <p class="price-note">or $490 a year, two months free</p>
-              <a class="btn btn-line btn-lg" href="/docs/quick-start">Get started</a>
-              <ul class="price-list">
-                <li>One production installation</li>
-                <li>One project</li>
+              <h3>Developer</h3>
+              <p class="pc-tag">One production installation.</p>
+              <p class="pc-price"><span class="pc-amount" data-monthly="$49" data-annual="$490">$49</span><span class="pc-per" data-monthly="a month" data-annual="a year">a month</span></p>
+              <p class="pc-alt" data-monthly="or $490 a year, two months free" data-annual="$49 a month if billed monthly">or $490 a year, two months free</p>
+              <a class="btn btn-line pc-cta" href="/docs/quick-start">Get started</a>
+              <ul>
+                <li>1 production installation</li>
+                <li>1 project</li>
                 <li>Docker deployment</li>
-                <li>PostgreSQL, Authentication, Storage, Realtime, Edge Functions and Webhooks</li>
-                <li>Sentinel</li>
-                <li>Studio</li>
                 <li>Standard updates</li>
-                <li>Documentation</li>
               </ul>
             </li>
-            <li class="price-card is-featured" aria-labelledby="plan-sh-professional">
-              <p class="price-flag">Recommended for production</p>
-              <h3 id="plan-sh-professional">Professional</h3>
-              <p class="price-tagline">For commercial applications in production.</p>
-              <p class="price-amount"><span>$149</span> a month</p>
-              <p class="price-note">or $1,490 a year, two months free</p>
-              <a class="btn btn-primary btn-lg" href="/docs/quick-start">Get started</a>
-              <ul class="price-list">
-                <li>One production deployment</li>
+            <li class="pc is-featured">
+              <p class="pc-flag">Most popular</p>
+              <h3>Professional</h3>
+              <p class="pc-tag">For commercial applications.</p>
+              <p class="pc-price"><span class="pc-amount" data-monthly="$149" data-annual="$1,490">$149</span><span class="pc-per" data-monthly="a month" data-annual="a year">a month</span></p>
+              <p class="pc-alt" data-monthly="or $1,490 a year, two months free" data-annual="$149 a month if billed monthly">or $1,490 a year, two months free</p>
+              <a class="btn btn-primary pc-cta" href="/docs/quick-start">Get started</a>
+              <ul>
+                <li>1 production deployment</li>
                 <li>Up to 5 projects</li>
-                <li>Multiple environments, subject to your server capacity</li>
-                <li>Full platform functionality</li>
                 <li>Advanced Sentinel capabilities</li>
-                <li>Backup and restore tools</li>
-                <li>Monitoring and diagnostics</li>
-                <li>API and SDK access</li>
-                <li>Update management</li>
                 <li>Email technical support</li>
               </ul>
             </li>
-            <li class="price-card" aria-labelledby="plan-sh-business">
+            <li class="pc">
               
-              <h3 id="plan-sh-business">Business</h3>
-              <p class="price-tagline">For organisations running several deployments.</p>
-              <p class="price-amount"><span>$399</span> a month</p>
-              <p class="price-note">or $3,990 a year, two months free</p>
-              <a class="btn btn-line btn-lg" href="/docs/quick-start">Get started</a>
-              <ul class="price-list">
+              <h3>Business</h3>
+              <p class="pc-tag">For several deployments.</p>
+              <p class="pc-price"><span class="pc-amount" data-monthly="$399" data-annual="$3,990">$399</span><span class="pc-per" data-monthly="a month" data-annual="a year">a month</span></p>
+              <p class="pc-alt" data-monthly="or $3,990 a year, two months free" data-annual="$399 a month if billed monthly">or $3,990 a year, two months free</p>
+              <a class="btn btn-line pc-cta" href="/docs/quick-start">Get started</a>
+              <ul>
                 <li>Up to 3 production deployments</li>
                 <li>Up to 20 projects</li>
                 <li>Team access and RBAC</li>
-                <li>Advanced audit controls</li>
-                <li>Backup and recovery management</li>
-                <li>Deployment tools</li>
-                <li>Multi-instance capabilities where supported</li>
-                <li>Extended operational monitoring</li>
                 <li>Priority support</li>
               </ul>
             </li>
-            <li class="price-card" aria-labelledby="plan-sh-enterprise">
-              
-              <h3 id="plan-sh-enterprise">Enterprise</h3>
-              <p class="price-tagline">Contract-defined installations and support.</p>
-              <p class="price-amount"><span>Custom</span> contract pricing</p>
-              <p class="price-note">Quoted for your deployment</p>
-              <a class="btn btn-line btn-lg" href="/platform/self-hosting">Plan your deployment</a>
-              <ul class="price-list">
-                <li>Custom installation entitlements</li>
-                <li>High-availability architecture</li>
-                <li>Enterprise identity management</li>
-                <li>Dedicated support</li>
-                <li>Deployment assistance</li>
-                <li>Custom security policies</li>
-                <li>Disaster recovery architecture</li>
-                <li>Custom licensing agreements</li>
-              </ul>
-            </li>
           </ul>
-          <div class="price-targets">
-            <p class="docs-group">Runs on</p>
+          <p class="pc-note">Runs on Ubuntu VPS · Dedicated servers · Your own hardware · Private cloud · Hetzner · Contabo · AWS · Azure · Google Cloud, and other supported infrastructure.</p>
+          <details class="pc-compare">
+            <summary>Compare all Self-Hosted features</summary>
+            <div class="doc-table" tabindex="0" role="region" aria-label="Stopalava Self-Hosted plans compared">
+              <table>
+                <thead><tr><th scope="col"><span class="sr-only">Feature</span></th><th scope="col">Developer</th><th scope="col">Professional</th><th scope="col">Business</th></tr></thead>
+                <tbody>
+                  <tr class="pc-group"><th scope="colgroup" colspan="4">Licence</th></tr>
+                  <tr><th scope="row">Production deployments</th><td>1</td><td>1</td><td>Up to 3</td></tr>
+                  <tr><th scope="row">Projects</th><td>1</td><td>Up to 5</td><td>Up to 20</td></tr>
+                  <tr><th scope="row">Environments</th><td>Development and test</td><td>Multiple, to your server capacity</td><td>Multiple, multi-instance where supported</td></tr>
+                </tbody>
+                <tbody>
+                  <tr class="pc-group"><th scope="colgroup" colspan="4">Platform</th></tr>
+                  <tr><th scope="row">PostgreSQL, Auth, Storage, Realtime, Functions, Webhooks, Studio</th><td><span class="ck" role="img" aria-label="Included"></span></td><td><span class="ck" role="img" aria-label="Included"></span></td><td><span class="ck" role="img" aria-label="Included"></span></td></tr>
+                  <tr><th scope="row">Sentinel</th><td><span class="ck" role="img" aria-label="Included"></span></td><td>Advanced capabilities</td><td>Advanced capabilities</td></tr>
+                  <tr><th scope="row">Backup and restore</th><td><span class="no" aria-label="Not included">—</span></td><td>Tools</td><td>Recovery management</td></tr>
+                  <tr><th scope="row">Monitoring</th><td><span class="no" aria-label="Not included">—</span></td><td>Monitoring and diagnostics</td><td>Extended operational monitoring</td></tr>
+                  <tr><th scope="row">Updates</th><td>Standard</td><td>Update management</td><td>Update management, deployment tools</td></tr>
+                  <tr><th scope="row">Audit</th><td><span class="no" aria-label="Not included">—</span></td><td><span class="no" aria-label="Not included">—</span></td><td>Advanced controls</td></tr>
+                </tbody>
+                <tbody>
+                  <tr class="pc-group"><th scope="colgroup" colspan="4">Team and support</th></tr>
+                  <tr><th scope="row">Team access and RBAC</th><td><span class="no" aria-label="Not included">—</span></td><td><span class="no" aria-label="Not included">—</span></td><td><span class="ck" role="img" aria-label="Included"></span></td></tr>
+                  <tr><th scope="row">Support</th><td>Documentation</td><td>Email technical support</td><td>Priority support</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+          <div class="pc-includes">
+            <p>Every plan includes the complete platform</p>
             <ul>
-              <li>Ubuntu VPS</li>
-              <li>Dedicated servers</li>
-              <li>Your own physical servers</li>
-              <li>Private cloud</li>
-              <li>Hetzner</li>
-              <li>Contabo</li>
-              <li>AWS</li>
-              <li>Microsoft Azure</li>
-              <li>Google Cloud</li>
+              <li>PostgreSQL</li>
+              <li>REST &amp; GraphQL</li>
+              <li>Auth &amp; RLS</li>
+              <li>Storage</li>
+              <li>Realtime</li>
+              <li>Edge Functions</li>
+              <li>Webhooks</li>
+              <li>Sentinel</li>
+              <li>Studio</li>
             </ul>
-            <p class="price-fine price-left">and other technically supported infrastructure. Your provider’s capacity sets your practical usage; your licence sets deployments, projects, commercial use and support.</p>
           </div>
         </div>
       </section>
 
-      <section class="section" id="enterprise" aria-labelledby="ent-title">
-        <div class="wrap price-enterprise">
+      <section class="pc-enterprise" aria-labelledby="ent-title">
+        <div class="wrap pc-ent-grid">
           <div>
-          <header class="section-head">
-            <p class="kicker"><span>03</span>Stopalava Enterprise</p>
-            <h2 id="ent-title">For demanding organisations. <em>From $1,500 a month.</em></h2>
-            <p class="section-lede">For larger businesses, universities, financial and government institutions. Priced for your deployment’s complexity, infrastructure, capacity, security requirements and support obligations, with implementation and annual support contracts.</p>
-          </header>
-            <a class="btn btn-primary btn-lg" href="/platform/self-hosting">Plan your deployment</a>
+            <p class="pc-eyebrow">Stopalava Enterprise</p>
+            <h2 id="ent-title">From $1,500 <span>a month</span></h2>
+            <p>Cloud or self-hosted, designed around your organisation, with implementation and annual support contracts.</p>
+            <a class="btn btn-lg pc-ent-cta" href="/platform/self-hosting">Plan your deployment <span aria-hidden="true">→</span></a>
           </div>
-          <div class="price-ent-lists">
-            <div>
-              <p class="docs-group">Capabilities</p>
-              <ul class="price-list">
-                <li>Dedicated deployment architecture</li>
-                <li>High availability and disaster recovery</li>
-                <li>Advanced backup policies</li>
-                <li>Centralised monitoring</li>
-                <li>Advanced Sentinel security controls</li>
-                <li>Extended audit retention</li>
-                <li>Advanced organisational RBAC</li>
-                <li>Enterprise SSO</li>
-                <li>Compliance evidence</li>
-                <li>Priority technical support</li>
-                <li>Custom service-level agreements</li>
-                <li>Deployment and migration assistance</li>
-              </ul>
-            </div>
-            <div>
-              <p class="docs-group">Deploy on</p>
-              <ul class="price-list">
-                <li>Your own infrastructure</li>
-                <li>Private cloud</li>
-                <li>Dedicated servers</li>
-                <li>Dedicated managed infrastructure</li>
-                <li>High-availability architectures</li>
-                <li>Multiple environments and locations</li>
-              </ul>
-            </div>
-          </div>
+          <ul>
+            <li>Dedicated or customer-owned infrastructure</li>
+            <li>High availability and disaster recovery</li>
+            <li>Enterprise SSO and organisational RBAC</li>
+            <li>Advanced Sentinel controls and extended audit</li>
+            <li>Compliance evidence</li>
+            <li>Custom SLAs and priority support</li>
+            <li>Deployment and migration assistance</li>
+            <li>Custom licensing and contracts</li>
+          </ul>
         </div>
       </section>
 
-      <section class="section section-tint" id="services" aria-labelledby="svc-title">
-        <div class="wrap">
-          <header class="section-head">
-            <p class="kicker"><span>04</span>Services</p>
-            <h2 id="svc-title">Help when you want it</h2>
-            <p class="section-lede">Installation, migration, upgrades, monitoring, support and training, each with a defined scope and deliverables.</p>
-          </header>
-          <div class="doc-table price-compare" tabindex="0" role="region" aria-label="Services and prices">
-            <table>
-              <thead><tr><th scope="col">Service</th><th scope="col">Starting price</th></tr></thead>
-              <tbody>
-                <tr><th scope="row">Initial self-hosted installation</th><td>$299–$999</td></tr>
-                <tr><th scope="row">Enterprise deployment</th><td>$2,500–$15,000+</td></tr>
-                <tr><th scope="row">Database migration</th><td>$500–$5,000+</td></tr>
-                <tr><th scope="row">Managed upgrade service</th><td>$99–$499 a month</td></tr>
-                <tr><th scope="row">Dedicated monitoring</th><td>$99–$499 a month</td></tr>
-                <tr><th scope="row">Additional production deployment</th><td>$49–$149 a month</td></tr>
-                <tr><th scope="row">Premium technical support</th><td>$199–$999 a month</td></tr>
-                <tr><th scope="row">Training and onboarding</th><td>$500–$2,500</td></tr>
-                <tr><th scope="row">Custom integration</th><td>Quoted separately</td></tr>
-              </tbody>
-            </table>
+      <section class="section pc-more" aria-labelledby="faq-title">
+        <div class="wrap pc-more-grid">
+          <div>
+            <h2 id="faq-title">Questions</h2>
+            <div class="pc-faq">
+              <details><summary>Cloud or Self-Hosted?</summary><p>Cloud if you’d rather we run the servers. Self-Hosted to run Stopalava on infrastructure you choose, with a licence from us. Both run the same platform.</p></details>
+              <details><summary>Do I pay Stopalava for my own servers?</summary><p>No. On Self-Hosted you pay your provider for compute, storage and bandwidth. We charge for the licence, updates and support, never per request.</p></details>
+              <details><summary>What’s the difference between a project and its resources?</summary><p>A project is one backend. On Cloud, each plan also includes resources: storage, egress, active users, messages and invocations. One project isn’t unlimited capacity.</p></details>
+              <details><summary>What happens when I reach an allowance?</summary><p>You’re alerted at 50%, 80%, 90% and 100%. You choose automatic overage, a spending cap or a hard limit. Data is never deleted, and Sentinel’s protection stays on.</p></details>
+              <details><summary>What if my self-hosted subscription ends?</summary><p>Your backend keeps running and your data stays yours. Updates, patches and support stop until you renew. Licensing never sends your data and gives us no access to your servers.</p></details>
+              <details><summary>Is annual billing cheaper?</summary><p>Yes: ten times the monthly price, so two months free. Prices are in US dollars, excluding applicable taxes.</p></details>
+            </div>
           </div>
-        </div>
-      </section>
-
-      <section class="section" aria-labelledby="faq-title">
-        <div class="wrap">
-          <header class="section-head">
-            <p class="kicker"><span>05</span>Questions</p>
-            <h2 id="faq-title">Common questions</h2>
-            <p class="section-lede">Prices are in US dollars and exclude applicable taxes.</p>
-          </header>
-          <dl class="price-faq">
-            <div><dt>Which should I choose: Cloud or Self-Hosted?</dt><dd>Choose Cloud if you would rather we run the infrastructure. Choose Self-Hosted to run Stopalava on servers you choose and pay for, with a licence from us. Enterprise covers advanced deployments of either kind.</dd></div>
-            <div><dt>Do I pay Stopalava for my own servers’ usage?</dt><dd>No. On Self-Hosted you pay your infrastructure provider directly for compute, storage and bandwidth. Stopalava charges for the licence, deployments, updates and support, never per API request on your own infrastructure.</dd></div>
-            <div><dt>What is the difference between a project and its resources?</dt><dd>A project is one backend. Each plan includes a number of projects and, on Cloud, a resource allowance: database and file storage, egress, active users, realtime messages, function invocations and logs. One project does not mean unlimited resources.</dd></div>
-            <div><dt>What happens when I reach an allowance on Cloud?</dt><dd>You get alerts at 50%, 80%, 90% and 100%, and before any billable overage. You choose what happens next: automatic overage, a spending cap or a hard limit. Data is never deleted, and Sentinel’s essential protection stays on.</dd></div>
-            <div><dt>What counts as a production installation?</dt><dd>One self-hosted Stopalava deployment that serves live users, with its replicas behind one address. Development and test installations don’t count.</dd></div>
-            <div><dt>What happens if my self-hosted subscription ends?</dt><dd>Your backend keeps running and your data stays where it is. A licence-service outage never shuts it down. Updates, security patches and support stop until you renew.</dd></div>
-            <div><dt>Do you have access to my servers or my data?</dt><dd>No. Self-hosted Stopalava has no hidden administrative access, and licensing never sends your application data. We access an installation only when you grant it for a support case.</dd></div>
-            <div><dt>Can I use the client libraries in my apps?</dt><dd>Yes. The JavaScript, Python, Dart, Kotlin and Swift clients are licensed under Apache-2.0 on every plan, so you can ship them in your apps.</dd></div>
-            <div><dt>Is annual billing cheaper?</dt><dd>Yes. Annual subscriptions cost ten times the monthly price: two months free. Enterprise pricing is set by contract.</dd></div>
-            <div><dt>Which currency are prices in?</dt><dd>US dollars, excluding applicable taxes.</dd></div>
-          </dl>
+          <div>
+            <h2 id="services-title">Professional services</h2>
+            <p class="pc-muted">Optional help, each with a defined scope.</p>
+            <dl class="pc-services">
+              <div><dt>Self-hosted installation</dt><dd>$299–$999</dd></div>
+              <div><dt>Database migration</dt><dd>$500–$5,000+</dd></div>
+              <div><dt>Enterprise deployment</dt><dd>$2,500–$15,000+</dd></div>
+              <div><dt>Training and onboarding</dt><dd>$500–$2,500</dd></div>
+              <div><dt>Managed upgrades</dt><dd>$99–$499 a month</dd></div>
+              <div><dt>Dedicated monitoring</dt><dd>$99–$499 a month</dd></div>
+              <div><dt>Premium support</dt><dd>$199–$999 a month</dd></div>
+              <div><dt>Additional production deployment</dt><dd>$49–$149 a month</dd></div>
+              <div><dt>Custom integration</dt><dd>Quoted</dd></div>
+            </dl>
+          </div>
         </div>
       </section>
     </main>

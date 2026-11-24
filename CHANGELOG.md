@@ -18,13 +18,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- **Pricing page** at `/pricing`, linked from the header and footer. It carries the owner's full commercial catalogue (`docs/commercial/STRATEGY.md`):
-  - **Stopalava Cloud:** Free $0, Developer $19, Pro $49, Scale $149 and Business $399 a month, plus Enterprise Cloud (custom), with each plan's entitlements, the monthly allowances, and usage alerts and overage choices.
-  - **Self-Hosted:** Developer $49, Professional $149 and Business $399 a month, plus Enterprise (custom), and the infrastructure it runs on.
-  - **Enterprise:** from $1,500 a month, with its capabilities and deployment options.
-  - **Services:** a price list.
-  - **Billing:** annual billing is ten times the monthly price (two months free).
-  - What must be finished before Stripe is fully configured is listed in `docs/roadmap/BEFORE-STRIPE.md`.
+- **Pricing page** at `/pricing`, linked from the header and footer, with the owner's commercial catalogue (`docs/commercial/STRATEGY.md`):
+  - **Layout:** one decision at a time. A switch chooses Stopalava Cloud or Self-Hosted, and another chooses monthly or annual billing (annual is two months free).
+  - **Plan cards:** each shows its price and four key points.
+  - **Cloud:** Free $0, Developer $19, Pro $49, Scale $149 and Business $399.
+  - **Self-Hosted:** Developer $49, Professional $149 and Business $399.
+  - **Full detail on request:** the allowances and features for each model sit behind "Compare all features".
+  - **Also on the page:** an Enterprise band (from $1,500 a month), questions that expand when clicked, and the professional-services prices.
+  - **Accessibility:** the switches are keyboard accessible (arrow keys between tabs). Without JavaScript, both models are shown with both prices.
+  - What must be finished before Stripe is fully configured is in `docs/roadmap/BEFORE-STRIPE.md`.
 - **The hard-drive platter hero is archived** in `design/hero-platter/` (markup, stylesheet, screenshot and how to bring it back), next to the stepped foundation.
 
 ### Changed
