@@ -156,9 +156,44 @@
                     <stop offset="0.5" stop-color="#1f9a5e" />
                     <stop offset="1" stop-color="#6cc892" />
                   </linearGradient>
+                  <radialGradient id="hx-metal" cx="0.42" cy="0.38" r="0.62">
+                    <stop offset="0" stop-color="#7cf0b0" />
+                    <stop offset="0.4" stop-color="#1fa862" />
+                    <stop offset="0.5" stop-color="#f4f8f5" />
+                    <stop offset="0.75" stop-color="#c3d1c8" />
+                    <stop offset="1" stop-color="#8ea398" />
+                  </radialGradient>
+                  <linearGradient id="hx-tray" x1="0" y1="0" x2="0.35" y2="1">
+                    <stop offset="0" stop-color="#ffffff" stop-opacity="0.78" />
+                    <stop offset="1" stop-color="#ffffff" stop-opacity="0.34" />
+                  </linearGradient>
+                  <filter id="hx-cable-blur" x="-10%" y="-10%" width="120%" height="120%">
+                    <feGaussianBlur stdDeviation="2.2" />
+                  </filter>
                 </defs>
                 <rect class="hx-boundary" x="1" y="108" width="698" height="580" rx="28" />
+                <rect class="hx-tray-edge" x="2.5" y="109.5" width="695" height="577" rx="26.5" />
                 <rect class="hx-grid-dots" x="1" y="108" width="698" height="580" rx="28" mask="url(#hx-dots-mask)" />
+                <g class="hx-cable-shadow" filter="url(#hx-cable-blur)">
+                  <path d="M285 74V152" />
+                  <path d="M285 218V282" />
+                  <path d="M372 345H392C428 345 420 186 470 186H482" />
+                  <path d="M392 345C428 345 420 266 470 266H482" />
+                  <path d="M372 375H392C430 375 430 346 470 346H482" />
+                  <path d="M372 405H392C428 405 420 426 470 426H482" />
+                  <path d="M392 405C428 405 420 506 470 506H482" />
+                  <path d="M285 458V560" />
+                </g>
+                <g class="hx-cables">
+                  <path d="M285 74V152" />
+                  <path d="M285 218V282" />
+                  <path d="M372 345H392C428 345 420 186 470 186H482" />
+                  <path d="M392 345C428 345 420 266 470 266H482" />
+                  <path d="M372 375H392C430 375 430 346 470 346H482" />
+                  <path d="M372 405H392C428 405 420 426 470 426H482" />
+                  <path d="M392 405C428 405 420 506 470 506H482" />
+                  <path d="M285 458V560" />
+                </g>
                 <path id="w-app" class="hx-wire" d="M285 74V152" />
                 <path id="w-sen" class="hx-wire" d="M285 218V282" />
                 <path id="w-1" class="hx-wire" d="M372 345H392C428 345 420 186 470 186H482" />
@@ -168,19 +203,19 @@
                 <path id="w-5" class="hx-wire" d="M392 405C428 405 420 506 470 506H482" />
                 <path id="w-infra" class="hx-wire" d="M285 458V560" />
                 <g class="hx-joints">
-                  <circle cx="285" cy="76" r="5" />
-                  <circle cx="285" cy="150" r="5" />
-                  <circle cx="285" cy="220" r="5" />
-                  <circle cx="285" cy="280" r="5" />
-                  <circle cx="372" cy="330" r="5" />
-                  <circle cx="372" cy="370" r="5" />
-                  <circle cx="372" cy="410" r="5" />
-                  <circle cx="482" cy="186" r="5" />
-                  <circle cx="482" cy="266" r="5" />
-                  <circle cx="482" cy="346" r="5" />
-                  <circle cx="482" cy="426" r="5" />
-                  <circle cx="482" cy="506" r="5" />
-                  <circle cx="285" cy="460" r="5" />
+                  <circle cx="285" cy="76" r="5.5" />
+                  <circle cx="285" cy="150" r="5.5" />
+                  <circle cx="285" cy="220" r="5.5" />
+                  <circle cx="285" cy="280" r="5.5" />
+                  <circle cx="372" cy="330" r="5.5" />
+                  <circle cx="372" cy="370" r="5.5" />
+                  <circle cx="372" cy="410" r="5.5" />
+                  <circle cx="482" cy="186" r="5.5" />
+                  <circle cx="482" cy="266" r="5.5" />
+                  <circle cx="482" cy="346" r="5.5" />
+                  <circle cx="482" cy="426" r="5.5" />
+                  <circle cx="482" cy="506" r="5.5" />
+                  <circle cx="285" cy="460" r="5.5" />
                 </g>
                 <g class="hx-pulses">
                   <circle r="3.5">
