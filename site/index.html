@@ -1,0 +1,932 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Stopalava: the backend platform you control</title>
+    <meta
+      name="description"
+      content="Stopalava turns PostgreSQL into a complete backend: REST and GraphQL APIs, authentication, storage, realtime and Edge Functions, with Sentinel security in every request. Open source, self-hosted."
+    />
+    <meta name="theme-color" content="#f5f2ea" />
+    <link rel="icon" href="/site/mark.svg" type="image/svg+xml" />
+    <link rel="preload" href="/site/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/site/site.css" />
+    <script src="/site/boot.js"></script>
+    <script type="module" src="/site/site.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <!-- 01 Navigation -->
+    <header class="nav" data-nav>
+      <div class="wrap nav-inner">
+        <a class="brand" href="/" aria-label="Stopalava home">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M16 3 5 7.2v8.1C5 22.2 9.7 26.6 16 29c6.3-2.4 11-6.8 11-13.7V7.2z" />
+            <path d="M10.5 15.5h11M10.5 11.5h11M10.5 19.5h7" />
+          </svg>
+          <span>Stopalava</span>
+        </a>
+        <nav class="nav-links" id="nav-menu" aria-label="Primary">
+          <a href="#platform">Platform</a>
+          <a href="#developers">Developers</a>
+          <a href="#security">Security</a>
+          <a href="#deploy">Self-hosting</a>
+          <a href="https://github.com/ICOFCUCAM/stopalava/tree/main/docs">Docs</a>
+          <div class="nav-menu-actions">
+            <!--studio--><a class="btn btn-quiet" href="/studio/">Sign in to Studio</a><!--/studio-->
+            <a class="btn btn-primary" href="#start">Start building</a>
+          </div>
+        </nav>
+        <div class="nav-actions">
+          <a class="nav-gh" href="https://github.com/ICOFCUCAM/stopalava" aria-label="Stopalava on GitHub">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"
+              />
+            </svg>
+          </a>
+          <!--studio--><a class="btn btn-quiet nav-desktop" href="/studio/">Sign in</a><!--/studio-->
+          <a class="btn btn-primary nav-desktop" href="#start">Start building</a>
+          <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-menu" data-nav-toggle>
+            <span class="sr-only">Menu</span>
+            <span class="nav-toggle-bars" aria-hidden="true"></span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- 02 Hero -->
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="wrap hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow">
+              <span class="eyebrow-dot" aria-hidden="true"></span>Open-source backend platform on PostgreSQL
+            </p>
+            <h1 id="hero-title">Everything behind your application. <em>Under your control.</em></h1>
+            <p class="lede">
+              Stopalava gives you the whole backend in one platform: a PostgreSQL database with instant APIs,
+              authentication, file storage, realtime and server-side functions. <strong>Sentinel</strong> security
+              inspects every request. You run it on infrastructure you choose.
+            </p>
+            <div class="cta-row">
+              <a class="btn btn-primary btn-lg" href="#start">Start building</a>
+              <a class="btn btn-line btn-lg" href="#platform">Explore the platform</a>
+            </div>
+            <ul class="fact-strip" aria-label="Project facts">
+              <li>Apache-2.0</li>
+              <li>PostgreSQL 14–17</li>
+              <li>Self-hosted with Docker</li>
+              <li>Works with <code>supabase-js</code></li>
+            </ul>
+          </div>
+
+          <figure class="hero-visual" aria-labelledby="hero-visual-cap">
+            <svg class="arch arch-wide" viewBox="0 0 560 520" role="img" aria-labelledby="hero-visual-cap">
+              <defs>
+                <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+                  <path d="M20 0H0V20" class="g-grid" />
+                </pattern>
+              </defs>
+              <rect width="560" height="520" fill="url(#grid)" />
+
+              <!-- application → Sentinel -->
+              <g class="links">
+                <path class="link flow" d="M118 130 C150 130 160 200 183 200" />
+                <path class="link flow d2" d="M118 260 H183" />
+                <path class="link flow d3" d="M118 390 C150 390 160 320 183 320" />
+                <path class="link blocked" d="M118 136 C140 150 160 160 176 166" />
+              </g>
+              <!-- Sentinel → services -->
+              <g class="links">
+                <path class="link flow d2" d="M197 200 C230 200 240 190 262 190" />
+                <path class="link flow" d="M197 260 C240 260 250 330 262 330" />
+                <path class="link flow d3" d="M197 230 C300 230 300 120 336 120" />
+                <path class="link flow d4" d="M197 300 C300 300 300 400 336 400" />
+              </g>
+              <!-- services → core -->
+              <g class="spokes">
+                <path d="M390 138 V196" />
+                <path d="M496 202 L444 232" />
+                <path d="M496 318 L444 288" />
+                <path d="M390 382 V324" />
+                <path d="M316 318 L336 288" />
+                <path d="M316 202 L336 232" />
+              </g>
+
+              <!-- apps -->
+              <g class="app">
+                <rect x="20" y="112" width="98" height="36" rx="3" />
+                <text x="34" y="135">Web app</text>
+              </g>
+              <g class="app">
+                <rect x="20" y="242" width="98" height="36" rx="3" />
+                <text x="34" y="265">Mobile app</text>
+              </g>
+              <g class="app">
+                <rect x="20" y="372" width="98" height="36" rx="3" />
+                <text x="34" y="395">Server</text>
+              </g>
+              <text class="cap" x="20" y="94">YOUR APPS</text>
+
+              <!-- Sentinel -->
+              <g class="sentinel">
+                <rect x="183" y="76" width="14" height="368" rx="2" />
+                <text class="cap cap-strong" transform="translate(176 444) rotate(-90)">SENTINEL · EVERY REQUEST</text>
+                <g class="block-mark">
+                  <circle cx="176" cy="166" r="7" />
+                  <path d="M173 163l6 6M179 163l-6 6" />
+                </g>
+                <text class="cap cap-warn" x="34" y="168">blocked · sqli.union</text>
+              </g>
+
+              <!-- core -->
+              <g class="core">
+                <circle class="core-ring" cx="390" cy="260" r="76" />
+                <circle class="core-body" cx="390" cy="260" r="58" />
+                <text class="core-title" x="390" y="256" text-anchor="middle">PostgreSQL</text>
+                <text class="cap core-sub" x="390" y="274" text-anchor="middle">ROW LEVEL SECURITY</text>
+              </g>
+
+              <!-- services -->
+              <g class="svc">
+                <rect x="336" y="104" width="108" height="34" rx="3" />
+                <text x="390" y="126" text-anchor="middle">REST · GraphQL</text>
+              </g>
+              <g class="svc">
+                <rect x="446" y="170" width="100" height="34" rx="3" />
+                <text x="496" y="192" text-anchor="middle">Auth</text>
+              </g>
+              <g class="svc">
+                <rect x="446" y="316" width="100" height="34" rx="3" />
+                <text x="496" y="338" text-anchor="middle">Storage</text>
+              </g>
+              <g class="svc">
+                <rect x="336" y="382" width="108" height="34" rx="3" />
+                <text x="390" y="404" text-anchor="middle">Realtime</text>
+              </g>
+              <g class="svc">
+                <rect x="262" y="316" width="100" height="34" rx="3" />
+                <text x="312" y="338" text-anchor="middle">Functions</text>
+              </g>
+              <g class="svc">
+                <rect x="262" y="170" width="100" height="34" rx="3" />
+                <text x="312" y="192" text-anchor="middle">Webhooks</text>
+              </g>
+
+              <!-- infrastructure boundary -->
+              <rect class="boundary" x="166" y="52" width="384" height="448" rx="4" />
+              <text class="cap" x="180" y="486">YOUR INFRASTRUCTURE</text>
+            </svg>
+
+            <!-- Small screens: the same system, recomposed vertically -->
+            <div class="arch-stack" aria-hidden="true">
+              <div class="stack-row stack-apps"><span>Web</span><span>Mobile</span><span>Server</span></div>
+              <div class="stack-sentinel">Sentinel · every request</div>
+              <div class="stack-row stack-svcs">
+                <span>REST · GraphQL</span><span>Auth</span><span>Storage</span><span>Realtime</span
+                ><span>Functions</span><span>Webhooks</span>
+              </div>
+              <div class="stack-core">PostgreSQL <small>row level security</small></div>
+            </div>
+            <figcaption id="hero-visual-cap" class="sr-only">
+              Your web, mobile and server apps reach Stopalava through Sentinel, which inspects every request and blocks
+              attacks. Behind it, the APIs, authentication, storage, realtime, functions and webhooks all sit on one
+              PostgreSQL database, where row level security applies. Everything runs inside your own infrastructure.
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <!-- 03 Platform -->
+      <section class="section" id="platform" aria-labelledby="platform-title">
+        <div class="wrap">
+          <header class="section-head">
+            <p class="kicker"><span>01</span>Platform</p>
+            <h2 id="platform-title">Everything your application needs. <em>One backend.</em></h2>
+            <p class="section-lede">
+              No stitching together six services and six permission models. Every Stopalava service reads the same
+              users, the same database and the same row level security policies, so a rule you write once applies
+              everywhere.
+            </p>
+          </header>
+
+          <div class="services" data-tabs>
+            <div class="service-index" role="tablist" aria-label="Platform services" aria-orientation="vertical">
+              <button role="tab" id="tab-db" aria-controls="panel-db" aria-selected="true">
+                <span class="idx">01</span><span class="name">Database</span
+                ><span class="hint">PostgreSQL, RLS, SQL</span>
+              </button>
+              <button role="tab" id="tab-api" aria-controls="panel-api" aria-selected="false" tabindex="-1">
+                <span class="idx">02</span><span class="name">APIs</span><span class="hint">REST, GraphQL, RPC</span>
+              </button>
+              <button role="tab" id="tab-auth" aria-controls="panel-auth" aria-selected="false" tabindex="-1">
+                <span class="idx">03</span><span class="name">Authentication</span
+                ><span class="hint">Users, MFA, passkeys</span>
+              </button>
+              <button role="tab" id="tab-storage" aria-controls="panel-storage" aria-selected="false" tabindex="-1">
+                <span class="idx">04</span><span class="name">Storage</span
+                ><span class="hint">Files, images, uploads</span>
+              </button>
+              <button role="tab" id="tab-rt" aria-controls="panel-rt" aria-selected="false" tabindex="-1">
+                <span class="idx">05</span><span class="name">Realtime</span
+                ><span class="hint">Changes, broadcast, presence</span>
+              </button>
+              <button role="tab" id="tab-fn" aria-controls="panel-fn" aria-selected="false" tabindex="-1">
+                <span class="idx">06</span><span class="name">Edge Functions</span
+                ><span class="hint">Server-side code</span>
+              </button>
+            </div>
+
+            <div class="service-panels">
+              <article class="panel" role="tabpanel" id="panel-db" aria-labelledby="tab-db" tabindex="0">
+                <div class="panel-copy">
+                  <h3>A real PostgreSQL database, not an abstraction over one</h3>
+                  <p>
+                    Tables, relationships, constraints, functions and triggers, in plain SQL. Row level security is
+                    enforced by the database itself, for every API. Migrations are versioned, dry-run against the real
+                    target and checked for drift.
+                  </p>
+                  <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/database.md"
+                    >Database guide</a
+                  >
+                </div>
+                <pre class="code" aria-label="SQL example"><code><span class="k">create table</span> todos (
+  id      <span class="t">bigint</span> generated always as identity primary key,
+  user_id <span class="t">uuid</span> not null default <span class="f">auth.uid</span>(),
+  title   <span class="t">text</span> not null,
+  done    <span class="t">boolean</span> not null default false
+);
+<span class="k">alter table</span> todos <span class="k">enable row level security</span>;
+<span class="k">create policy</span> <span class="s">"own todos"</span> on todos for all to authenticated
+  using (user_id = <span class="f">auth.uid</span>());</code></pre>
+              </article>
+
+              <article class="panel" role="tabpanel" id="panel-api" aria-labelledby="tab-api" tabindex="0" hidden>
+                <div class="panel-copy">
+                  <h3>Your schema is the API</h3>
+                  <p>
+                    A REST API is generated from your tables, with filters, ordering, paging, aggregates and embedded
+                    relationships. A GraphQL endpoint and database functions as RPC sit alongside it, with OpenAPI and
+                    generated TypeScript types.
+                  </p>
+                  <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/api.md">API reference</a>
+                </div>
+                <pre
+                  class="code"
+                  aria-label="REST request example"
+                ><code><span class="c"># Open todos, newest first, with each one's project</span>
+<span class="k">GET</span> /rest/v1/todos?select=id,title,project(name)
+      &amp;done=eq.false&amp;order=id.desc
+
+<span class="c"># The same, in GraphQL</span>
+<span class="k">POST</span> /graphql/v1
+{ todosCollection(filter: { done: { eq: false } }) {
+    edges { node { id title project { name } } } } }</code></pre>
+              </article>
+
+              <article class="panel" role="tabpanel" id="panel-auth" aria-labelledby="tab-auth" tabindex="0" hidden>
+                <div class="panel-copy">
+                  <h3>Identity, built for real sign-in flows</h3>
+                  <p>
+                    Email and password, magic links and one-time codes, phone sign-in, passkeys, anonymous users, TOTP
+                    multi-factor authentication, and sign-in with Apple, Google, Microsoft, GitHub or any OpenID Connect
+                    provider. The signed-in user is available to SQL as <code>auth.uid()</code>.
+                  </p>
+                  <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/login-providers.md"
+                    >Sign-in methods</a
+                  >
+                </div>
+                <pre
+                  class="code"
+                  aria-label="Authentication example"
+                ><code><span class="k">await</span> stopalava.auth.<span class="f">signInWithOAuth</span>({ provider: <span class="s">'github'</span> });
+
+<span class="c">// Require a second factor: the session becomes aal2</span>
+<span class="k">await</span> stopalava.auth.mfa.<span class="f">challengeAndVerify</span>({
+  factorId: factor.id,
+  code: <span class="s">'123456'</span>,
+});</code></pre>
+              </article>
+
+              <article
+                class="panel"
+                role="tabpanel"
+                id="panel-storage"
+                aria-labelledby="tab-storage"
+                tabindex="0"
+                hidden
+              >
+                <div class="panel-copy">
+                  <h3>Files with the same rules as your data</h3>
+                  <p>
+                    Public and private buckets on local disk or any S3-compatible service. Access follows your policies.
+                    Includes resumable uploads, signed URLs, and images resized and converted on the fly.
+                  </p>
+                  <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/storage.md"
+                    >Storage guide</a
+                  >
+                </div>
+                <pre
+                  class="code"
+                  aria-label="Storage example"
+                ><code><span class="k">const</span> avatars = stopalava.storage.<span class="f">from</span>(<span class="s">'avatars'</span>);
+<span class="k">await</span> avatars.<span class="f">upload</span>(<span class="s">`${userId}/me.png`</span>, file, { upsert: <span class="t">true</span> });
+
+<span class="c">// Resized on the fly: WebP, 200px wide</span>
+stopalava.storage.<span class="f">from</span>(<span class="s">'public-assets'</span>)
+  .<span class="f">getPublicUrl</span>(<span class="s">'hero.jpg'</span>, { transform: { width: <span class="t">200</span>, format: <span class="s">'webp'</span> } });</code></pre>
+              </article>
+
+              <article class="panel" role="tabpanel" id="panel-rt" aria-labelledby="tab-rt" tabindex="0" hidden>
+                <div class="panel-copy">
+                  <h3>Live data, filtered by the database's own rules</h3>
+                  <p>
+                    Subscribe to inserts, updates and deletes as they happen; each user only receives the rows their
+                    policies allow. Broadcast and presence channels cover cursors, chat and who is online.
+                  </p>
+                  <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/api.md"
+                    >Realtime in the API reference</a
+                  >
+                </div>
+                <pre
+                  class="code"
+                  aria-label="Realtime example"
+                ><code>stopalava.realtime.<span class="f">subscribe</span>(
+  { table: <span class="s">'todos'</span>, event: <span class="s">'INSERT'</span>, filter: { done: <span class="s">'eq.false'</span> } },
+  (change) =&gt; <span class="f">render</span>(change.record),
+);
+
+<span class="k">const</span> room = stopalava.<span class="f">channel</span>(<span class="s">'room:42'</span>, { private: <span class="t">true</span> });
+room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <span class="s">'cursor'</span> }, ({ payload }) =&gt; <span class="f">move</span>(payload));</code></pre>
+              </article>
+
+              <article class="panel" role="tabpanel" id="panel-fn" aria-labelledby="tab-fn" tabindex="0" hidden>
+                <div class="panel-copy">
+                  <h3>Server-side logic, in a locked-down sandbox</h3>
+                  <p>
+                    TypeScript functions for payments, email and third-party APIs. Each function runs with no file or
+                    environment access, with time and memory limits, and with outbound calls checked against an
+                    allow-list. Runs on demand or on a schedule.
+                  </p>
+                  <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/functions.md"
+                    >Edge Functions guide</a
+                  >
+                </div>
+                <pre
+                  class="code"
+                  aria-label="Edge Function example"
+                ><code>Deno.<span class="f">serve</span>(<span class="k">async</span> (req) =&gt; {
+  <span class="k">const</span> { name } = <span class="k">await</span> req.<span class="f">json</span>();
+  <span class="k">return</span> Response.<span class="f">json</span>({ message: <span class="s">`Hello, ${name}!`</span> });
+});
+
+<span class="c">// From the app</span>
+<span class="k">await</span> stopalava.functions.<span class="f">invoke</span>(<span class="s">'hello'</span>, { body: { name: <span class="s">'Ada'</span> } });</code></pre>
+              </article>
+            </div>
+          </div>
+
+          <p class="also">
+            <span>Also in the platform</span>
+            Database webhooks · Migrations and branches · Backups with point-in-time recovery · Vault and queues · Logs,
+            traces and alerts · Studio, the admin dashboard
+          </p>
+        </div>
+      </section>
+
+      <!-- 04 Database -->
+      <section class="section section-tint" id="database" aria-labelledby="db-title">
+        <div class="wrap split">
+          <header class="section-head">
+            <p class="kicker"><span>02</span>Database</p>
+            <h2 id="db-title">Your data is more than <em>a database.</em></h2>
+            <p class="section-lede">
+              Stopalava starts from your schema and adds nothing that hides it. Relationships become API joins, and
+              policies become the rules every service follows. You can always open SQL and see exactly what is there.
+            </p>
+            <dl class="specs">
+              <div>
+                <dt>Engine</dt>
+                <dd>PostgreSQL 14, 15, 16 or 17</dd>
+              </div>
+              <div>
+                <dt>Access control</dt>
+                <dd>Row level security, enforced by the database for REST, GraphQL, realtime and storage</dd>
+              </div>
+              <div>
+                <dt>Change</dt>
+                <dd>Versioned migrations with dry runs, drift checks, rollback and database branches</dd>
+              </div>
+              <div>
+                <dt>Insight</dt>
+                <dd>An advisor for missing indexes and unsafe policies, query statistics and plans</dd>
+              </div>
+            </dl>
+          </header>
+
+          <figure class="schema" aria-labelledby="schema-cap">
+            <div class="schema-canvas">
+              <div class="tbl tbl-teams">
+                <div class="tbl-h">teams</div>
+                <div class="col"><b>id</b><i>uuid</i><em>pk</em></div>
+                <div class="col"><b>name</b><i>text</i></div>
+              </div>
+              <div class="tbl tbl-members">
+                <div class="tbl-h">members</div>
+                <div class="col"><b>team_id</b><i>uuid</i><em>→ teams</em></div>
+                <div class="col"><b>user_id</b><i>uuid</i><em>→ auth.users</em></div>
+                <div class="col"><b>role</b><i>text</i></div>
+              </div>
+              <div class="tbl tbl-projects">
+                <div class="tbl-h">projects</div>
+                <div class="col"><b>id</b><i>bigint</i><em>pk</em></div>
+                <div class="col"><b>team_id</b><i>uuid</i><em>→ teams</em></div>
+                <div class="col"><b>name</b><i>text</i></div>
+              </div>
+              <div class="tbl tbl-tasks">
+                <div class="tbl-h">tasks <span class="rls">RLS</span></div>
+                <div class="col"><b>id</b><i>bigint</i><em>pk</em></div>
+                <div class="col"><b>project_id</b><i>bigint</i><em>→ projects</em></div>
+                <div class="col"><b>title</b><i>text</i></div>
+              </div>
+              <div class="policy">
+                <span class="policy-label">policy · team members only</span>
+                <code
+                  >using (project_id in (select id from projects where team_id in (select team_id from members where
+                  user_id = auth.uid())))</code
+                >
+              </div>
+            </div>
+            <div class="schema-call">
+              <div class="call-req"><span class="verb">GET</span> /rest/v1/tasks?select=title,project(name)</div>
+              <div class="call-res">
+                <span class="status">200</span>
+                <code>[{ "title": "Ship v1", "project": { "name": "Mobile" } }]</code>
+              </div>
+            </div>
+            <figcaption id="schema-cap">
+              An example schema: tasks are visible only to members of the project's team. The same policy answers the
+              REST call above, a GraphQL query, and a realtime subscription.
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <!-- 05 Sentinel -->
+      <section class="section sentinel-section" id="security" aria-labelledby="sec-title">
+        <div class="wrap">
+          <header class="section-head section-head-wide">
+            <p class="kicker kicker-sentinel"><span>03</span>Sentinel</p>
+            <h2 id="sec-title">Security isn’t a plugin. <em>It’s in the request path.</em></h2>
+            <p class="section-lede">
+              Sentinel is Stopalava's built-in security layer. It inspects every request before it reaches an API,
+              learns what attacks look like without needing a signature, and audits your own configuration for the
+              mistakes attackers look for.
+            </p>
+          </header>
+
+          <div class="sentinel-grid">
+            <ol class="pipeline" aria-label="What happens to each request">
+              <li>
+                <span class="step">Normalize</span>
+                <p>
+                  Undoes layered URL encoding, HTML and Unicode escapes, full-width characters and SQL comment tricks
+                  before matching.
+                </p>
+              </li>
+              <li>
+                <span class="step">Match</span>
+                <p>
+                  26 signatures for SQL injection, XSS, path traversal, SSRF, command injection, Log4Shell, JWT forgery
+                  and known scanners.
+                </p>
+              </li>
+              <li>
+                <span class="step">Watch behaviour</span>
+                <p>
+                  Detects path scanning, credential stuffing, password spraying, token guessing, floods and RLS probing,
+                  with no signature needed.
+                </p>
+              </li>
+              <li>
+                <span class="step">Respond</span>
+                <p>
+                  Rate limits and expiring IP blocks, shared by every server. New rules arrive through an Ed25519-signed
+                  feed.
+                </p>
+              </li>
+              <li>
+                <span class="step">Audit</span>
+                <p>
+                  Finds tables without RLS, permissive policies, unsafe functions and weak secrets, each with the exact
+                  fix.
+                </p>
+              </li>
+            </ol>
+
+            <figure class="console" aria-labelledby="console-cap">
+              <div class="console-bar">
+                <span class="console-title">Sentinel · security events</span>
+                <span class="console-live" aria-hidden="true">sample</span>
+              </div>
+              <ul class="events" data-events>
+                <li class="ev ev-block">
+                  <span class="ev-k">block</span>
+                  <span class="ev-what"
+                    >sqli.union <small>after normalizing <code>UN/**/ION</code></small></span
+                  >
+                  <span class="ev-where">GET /rest/v1/products</span>
+                </li>
+                <li class="ev ev-detect">
+                  <span class="ev-k">detect</span>
+                  <span class="ev-what">credential stuffing <small>many accounts, one address</small></span>
+                  <span class="ev-where">POST /auth/v1/token</span>
+                </li>
+                <li class="ev ev-block">
+                  <span class="ev-k">ip block</span>
+                  <span class="ev-what">203.0.113.24 <small>expires in 1 h · all servers</small></span>
+                  <span class="ev-where">automatic</span>
+                </li>
+                <li class="ev ev-ok">
+                  <span class="ev-k">rules</span>
+                  <span class="ev-what">signed feed verified <small>Ed25519</small></span>
+                  <span class="ev-where">rule feed</span>
+                </li>
+                <li class="ev ev-audit">
+                  <span class="ev-k">posture</span>
+                  <span class="ev-what">public.invoices has no RLS <small>fix: enable row level security</small></span>
+                  <span class="ev-where">audit</span>
+                </li>
+              </ul>
+              <figcaption id="console-cap">
+                Illustrative events of the kinds Sentinel records. The threat report at
+                <code>/sentinel/v1/report</code> and Studio's Security page show what is being tried against your
+                project, and by whom.
+              </figcaption>
+            </figure>
+          </div>
+
+          <p class="honest">
+            Sentinel lowers your risk; it doesn't remove it. Strict row level security stays your primary control, and
+            the
+            <a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/security.md">security model</a> lists what is
+            covered and the known limitations.
+          </p>
+        </div>
+      </section>
+
+      <!-- 06 Self-hosting -->
+      <section class="section" id="deploy" aria-labelledby="deploy-title">
+        <div class="wrap split split-rev">
+          <figure class="topology" aria-labelledby="topo-cap">
+            <div class="topo-outside">
+              <span class="topo-label">Internet</span>
+              <div class="topo-node topo-apps">Your apps and users</div>
+            </div>
+            <div class="topo-boundary">
+              <span class="topo-label">Your server · your network</span>
+              <div class="topo-node topo-edge">Caddy <small>automatic HTTPS</small></div>
+              <div class="topo-node topo-main">
+                Stopalava <small>read-only container · no capabilities · non-root</small>
+              </div>
+              <div class="topo-private">
+                <span class="topo-label">Private network</span>
+                <div class="topo-node">PostgreSQL 17 <small>non-superuser role</small></div>
+                <div class="topo-node">Files <small>disk or S3-compatible</small></div>
+                <div class="topo-node">Backups <small>encrypted · restore-tested</small></div>
+              </div>
+            </div>
+            <figcaption id="topo-cap">
+              What <code>stopalava deploy init</code> writes for one server. The database is never exposed to the
+              internet.
+            </figcaption>
+          </figure>
+
+          <header class="section-head">
+            <p class="kicker"><span>04</span>Self-hosting</p>
+            <h2 id="deploy-title">Deploy where your infrastructure <em>lives.</em></h2>
+            <p class="section-lede">
+              Stopalava is software you run, not a service you rent. One command writes a hardened Docker Compose
+              deployment for your server. Your data never leaves infrastructure you chose.
+            </p>
+            <ul class="ticks">
+              <li>Generated secrets, a non-superuser database role and production defaults</li>
+              <li>Daily encrypted backups, tested by restoring them, with optional point-in-time recovery</li>
+              <li><code>doctor</code> diagnostics, and upgrades that are rehearsed before they run</li>
+              <li>Several instances behind a load balancer, sharing Sentinel's state through PostgreSQL or Redis</li>
+            </ul>
+            <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/deployment.md"
+              >Deployment guide</a
+            >
+          </header>
+        </div>
+      </section>
+
+      <!-- 07 Developers -->
+      <section class="section section-tint" id="developers" aria-labelledby="dev-title">
+        <div class="wrap">
+          <header class="section-head section-head-wide">
+            <p class="kicker"><span>05</span>Developers</p>
+            <h2 id="dev-title">From schema to shipped app. <em>Without the friction.</em></h2>
+          </header>
+
+          <div class="dev-grid">
+            <div class="editor" aria-label="TypeScript client example">
+              <div class="editor-bar"><span>app.ts</span><span class="editor-lang">TypeScript</span></div>
+              <pre
+                class="code code-flat"
+              ><code><span class="k">import</span> { createClient } <span class="k">from</span> <span class="s">'@stopalava/client'</span>;
+<span class="k">import type</span> { Database } <span class="k">from</span> <span class="s">'./database.types'</span>; <span class="c">// stopalava gen types</span>
+
+<span class="k">const</span> stopalava = <span class="f">createClient</span>&lt;Database&gt;(URL, PUBLIC_KEY);
+
+<span class="k">await</span> stopalava.auth.<span class="f">signInWithPassword</span>({ email, password });
+
+<span class="k">const</span> { data, error } = <span class="k">await</span> stopalava
+  .<span class="f">from</span>(<span class="s">'tasks'</span>)
+  .<span class="f">select</span>(<span class="s">'id, title, project(name)'</span>)
+  .<span class="f">eq</span>(<span class="s">'done'</span>, <span class="t">false</span>);
+
+stopalava.realtime.<span class="f">subscribe</span>({ table: <span class="s">'tasks'</span> }, (change) =&gt; <span class="f">render</span>(change));</code></pre>
+            </div>
+
+            <div class="dev-list">
+              <div class="dev-item">
+                <h3>Clients for every platform</h3>
+                <p>
+                  Official clients for TypeScript, Python, Dart and Flutter, Kotlin and Swift. Typed results, automatic
+                  token refresh and realtime reconnection. Server-side rendering helpers keep the session in cookies.
+                </p>
+              </div>
+              <div class="dev-item">
+                <h3>A CLI for the whole workflow</h3>
+                <p>
+                  A local stack, migrations with dry runs and drift checks, generated types, functions and secrets,
+                  database branches, templates, and GitHub or GitLab pipelines.
+                </p>
+              </div>
+              <div class="dev-item">
+                <h3>Studio, included</h3>
+                <p>
+                  Table and SQL editors, users, files, policies, logs and security in one admin dashboard, with every
+                  action in the audit log.
+                </p>
+              </div>
+              <div class="dev-item">
+                <h3>Coming from Supabase?</h3>
+                <p>
+                  <code>@supabase/supabase-js</code> works unchanged, and is tested against every release.
+                  <code>stopalava compat</code> scans your project and says what to change.
+                </p>
+              </div>
+              <div class="dev-item dev-item-optional">
+                <h3>AI, when you want it</h3>
+                <p>
+                  An optional assistant in Studio proposes SQL and tested policies for a person to review. An MCP server
+                  gives coding agents scoped, audited access. Both are off until you turn them on.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 08 Architecture -->
+      <section class="section" id="architecture" aria-labelledby="arch-title">
+        <div class="wrap">
+          <header class="section-head section-head-wide">
+            <p class="kicker"><span>06</span>Architecture</p>
+            <h2 id="arch-title">One system, <em>layer by layer.</em></h2>
+            <p class="section-lede">
+              Every request takes the same path: through Sentinel, into a service, down to PostgreSQL as the signed-in
+              user. Operations surround every layer.
+            </p>
+          </header>
+
+          <div class="layers">
+            <div class="layer">
+              <span class="layer-name">Applications</span>
+              <ul class="chips">
+                <li>Web</li>
+                <li>Mobile</li>
+                <li>Servers</li>
+                <li>Coding agents (MCP)</li>
+              </ul>
+            </div>
+            <div class="layer layer-sentinel">
+              <span class="layer-name">Sentinel</span>
+              <ul class="chips">
+                <li>Normalization</li>
+                <li>Signatures</li>
+                <li>Behaviour</li>
+                <li>Rate limits</li>
+                <li>IP blocks</li>
+              </ul>
+            </div>
+            <div class="layer">
+              <span class="layer-name">Services</span>
+              <ul class="chips">
+                <li>REST</li>
+                <li>GraphQL</li>
+                <li>Auth</li>
+                <li>Storage</li>
+                <li>Realtime</li>
+                <li>Edge Functions</li>
+                <li>Webhooks</li>
+              </ul>
+            </div>
+            <div class="layer layer-data">
+              <span class="layer-name">Data</span>
+              <ul class="chips">
+                <li>PostgreSQL · row level security</li>
+                <li>Object storage · disk or S3</li>
+              </ul>
+            </div>
+            <aside class="ops-rail" aria-label="Operations">
+              <span class="layer-name">Operations</span>
+              <ul>
+                <li>Logs, traces and metrics</li>
+                <li>Alerts and log drains</li>
+                <li>Audit log</li>
+                <li>Backups and PITR</li>
+                <li>Team roles and access tokens</li>
+              </ul>
+            </aside>
+          </div>
+          <p class="layers-more">
+            <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/architecture.md"
+              >How a request flows through the system</a
+            >
+          </p>
+        </div>
+      </section>
+
+      <!-- 09 Use cases -->
+      <section class="section section-tint" id="use-cases" aria-labelledby="uses-title">
+        <div class="wrap split split-uses">
+          <header class="section-head">
+            <p class="kicker"><span>07</span>What people build</p>
+            <h2 id="uses-title">Built for products that <em>have to hold up.</em></h2>
+          </header>
+          <ol class="uses">
+            <li>
+              <h3>SaaS products</h3>
+              <p>
+                Multi-tenant teams and roles enforced by policies, not by application code that has to remember them.
+              </p>
+            </li>
+            <li>
+              <h3>Mobile apps</h3>
+              <p>Flutter, Swift and Kotlin clients, passkeys and phone sign-in, and images sized for the device.</p>
+            </li>
+            <li>
+              <h3>Realtime collaboration</h3>
+              <p>Live rows, cursors and presence, each user seeing only what they're allowed to see.</p>
+            </li>
+            <li>
+              <h3>Internal systems</h3>
+              <p>A SQL database with an admin dashboard, an audit log and team roles, on your own network.</p>
+            </li>
+            <li>
+              <h3>AI applications</h3>
+              <p>API keys in the vault, work in queues, and model calls in functions with outbound allow-lists.</p>
+            </li>
+            <li>
+              <h3>Marketplaces</h3>
+              <p>Listings, uploads with image transformations, and webhooks to payments and email.</p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- 10 Philosophy -->
+      <section class="section manifesto" aria-labelledby="manifesto-title">
+        <div class="wrap">
+          <h2 id="manifesto-title" class="manifesto-title">Your backend should never be <em>a black box.</em></h2>
+          <div class="principles">
+            <div>
+              <h3>Your data stays where you put it</h3>
+              <p>It lives in your PostgreSQL, on your servers, under your deployment and backup choices.</p>
+            </div>
+            <div>
+              <h3>Every line is open</h3>
+              <p>Apache-2.0. Read the code, the security model and every known limitation.</p>
+            </div>
+            <div>
+              <h3>Security is part of the design</h3>
+              <p>Detection, policy checks and audit come with the platform, not with a later add-on.</p>
+            </div>
+            <div>
+              <h3>Leaving is always possible</h3>
+              <p>It's standard PostgreSQL and standard SQL, with a client API compatible with Supabase's.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 11 Final CTA -->
+      <section class="section start" id="start" aria-labelledby="start-title">
+        <div class="wrap start-grid">
+          <div>
+            <h2 id="start-title">Build something <em>worth keeping.</em></h2>
+            <p class="section-lede">
+              Clone the repository, set two secrets and start the stack. A few minutes later you have a database, an
+              API, auth, storage, realtime and Studio running on your machine.
+            </p>
+            <div class="cta-row">
+              <a class="btn btn-primary btn-lg" href="https://github.com/ICOFCUCAM/stopalava#quick-start"
+                >Read the quick start</a
+              >
+              <a class="btn btn-line btn-lg" href="https://github.com/ICOFCUCAM/stopalava/tree/main/docs"
+                >Read the documentation</a
+              >
+            </div>
+          </div>
+          <div class="terminal">
+            <div class="terminal-bar">
+              <span>Terminal</span>
+              <button class="copy" type="button" data-copy="#quickstart">Copy</button>
+            </div>
+            <pre class="code code-flat"><code id="quickstart">git clone https://github.com/ICOFCUCAM/stopalava
+cd stopalava
+cp .env.example .env
+<span class="c"># set STOPALAVA_JWT_SECRET and POSTGRES_PASSWORD</span>
+docker compose up -d</code></pre>
+            <p class="copy-status" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 12 Footer -->
+    <footer class="footer">
+      <div class="wrap footer-grid">
+        <div class="footer-brand">
+          <a class="brand" href="/" aria-label="Stopalava home">
+            <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+              <path d="M16 3 5 7.2v8.1C5 22.2 9.7 26.6 16 29c6.3-2.4 11-6.8 11-13.7V7.2z" />
+              <path d="M10.5 15.5h11M10.5 11.5h11M10.5 19.5h7" />
+            </svg>
+            <span>Stopalava</span>
+          </a>
+          <p>The open-source backend platform on PostgreSQL, with security built in.</p>
+        </div>
+        <nav aria-label="Platform">
+          <h2>Platform</h2>
+          <ul>
+            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/database.md">Database</a></li>
+            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/login-providers.md">Auth</a></li>
+            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/storage.md">Storage</a></li>
+            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/api.md">Realtime</a></li>
+            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/functions.md">Functions</a></li>
+            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/security.md">Sentinel</a></li>
+          </ul>
+        </nav>
+        <nav aria-label="Developers">
+          <h2>Developers</h2>
+          <ul>
+            <li><a href="https://github.com/ICOFCUCAM/stopalava/tree/main/docs">Documentation</a></li>
+            <li>
+              <a href="https://github.com/ICOFCUCAM/stopalava/blob/main/packages/client/README.md">Client libraries</a>
+            </li>
+            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/api.md">API reference</a></li>
+            <li><a href="/openapi.json">OpenAPI</a></li>
+            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/cli.md">CLI</a></li>
+            <li><a href="https://github.com/ICOFCUCAM/stopalava">GitHub</a></li>
+          </ul>
+        </nav>
+        <nav aria-label="Resources">
+          <h2>Resources</h2>
+          <ul>
+            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/CHANGELOG.md">Changelog</a></li>
+            <li>
+              <a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/supabase-comparison.md"
+                >Supabase comparison</a
+              >
+            </li>
+            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/roadmap/REGISTER.md">Roadmap</a></li>
+            <li><a href="https://github.com/ICOFCUCAM/stopalava/issues">Support</a></li>
+            <!--status-->
+            <li><a href="/status">Status</a></li>
+            <!--/status-->
+          </ul>
+        </nav>
+        <nav aria-label="Project">
+          <h2>Project</h2>
+          <ul>
+            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/SECURITY.md">Report a vulnerability</a></li>
+            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/CONTRIBUTING.md">Contributing</a></li>
+            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/LICENSE">License</a></li>
+          </ul>
+        </nav>
+      </div>
+      <div class="wrap footer-base">
+        <span>Apache-2.0 · <span data-version>Stopalava</span></span>
+        <span>Fonts: Instrument Sans, Instrument Serif and JetBrains Mono (SIL OFL 1.1)</span>
+      </div>
+    </footer>
+  </body>
+</html>
