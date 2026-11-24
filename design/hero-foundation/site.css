@@ -1,0 +1,6584 @@
+/* Stopalava homepage. Light-first: ivory canvas, graphite ink, forest green signature. */
+
+@font-face {
+  font-family: 'Instrument Sans';
+  src: url('fonts/instrument-sans.woff2') format('woff2');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  src: url('fonts/instrument-serif-italic.woff2') format('woff2');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('fonts/jetbrains-mono.woff2') format('woff2');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --bg: #f5f2ea;
+  --bg-tint: #eeeadf;
+  --surface: #fbfaf6;
+  --ink: #1b1f1c;
+  --ink-2: #353a36;
+  --muted: #50554f;
+  --line: #dbd5c7;
+  --line-strong: #bdb5a3;
+  --forest: #11382c;
+  --forest-2: #184a3a;
+  --emerald: #1d6b4f;
+  --emerald-soft: #dbe8dd;
+  --lime: #c3dc6a;
+  --amber: #a85a14;
+  --amber-soft: #f4e4cf;
+  --red: #a23a25;
+  --on-forest: #eef0e6;
+  --on-forest-muted: #b4c5ba;
+  --sans: 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --serif: 'Instrument Serif', 'Iowan Old Style', Georgia, serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --wrap: 1200px;
+  --gutter: clamp(16px, 4vw, 32px);
+  --section: clamp(72px, 10vw, 136px);
+  --radius: 4px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 80px;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 18px/1.65 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+}
+
+img,
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+a {
+  color: inherit;
+}
+
+code,
+pre {
+  font-family: var(--mono);
+  font-variant-ligatures: none;
+}
+
+p code,
+li code,
+dd code,
+figcaption code {
+  font-size: 0.86em;
+  background: var(--bg-tint);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 0.05em 0.35em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.skip {
+  position: absolute;
+  left: 16px;
+  top: -60px;
+  z-index: 100;
+  background: var(--forest);
+  color: var(--on-forest);
+  padding: 10px 16px;
+  border-radius: var(--radius);
+  text-decoration: none;
+}
+.skip:focus {
+  top: 12px;
+}
+
+.wrap {
+  max-width: var(--wrap);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+
+/* ---------- Type ---------- */
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: 600;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+h1 em,
+h2 em {
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 400;
+  color: var(--emerald);
+  letter-spacing: -0.01em;
+}
+
+h1 {
+  font-size: clamp(2.5rem, 4.6vw, 4.25rem);
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+}
+h1 em {
+  font-size: 1.07em;
+}
+
+h2 {
+  font-size: clamp(2rem, 3.8vw, 3.25rem);
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+}
+h2 em {
+  font-size: 1.06em;
+}
+
+h3 {
+  font-size: 1.125rem;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.eyebrow,
+.kicker {
+  font: 500 0.78rem/1.2 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 22px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.kicker span {
+  color: var(--emerald);
+  border: 1px solid var(--line-strong);
+  padding: 3px 6px;
+  border-radius: 2px;
+}
+
+.lede,
+.section-lede {
+  color: var(--ink-2);
+  font-size: clamp(1.08rem, 1.4vw, 1.22rem);
+  line-height: 1.65;
+  max-width: 34em;
+  margin: 24px 0 0;
+}
+.lede strong {
+  font-weight: 600;
+  color: var(--forest);
+}
+
+/* ---------- Buttons ---------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: var(--radius);
+  font: 600 0.95rem/1 var(--sans);
+  text-decoration: none;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+.btn-lg {
+  min-height: 50px;
+  padding: 0 22px;
+  font-size: 1rem;
+}
+.btn-primary {
+  background: var(--forest);
+  color: var(--on-forest);
+}
+.btn-primary:hover {
+  background: var(--forest-2);
+}
+.btn-line {
+  border-color: var(--line-strong);
+  color: var(--ink);
+  background: transparent;
+}
+.btn-line:hover {
+  border-color: var(--ink);
+}
+.btn-quiet {
+  color: var(--ink-2);
+}
+.btn-quiet:hover {
+  color: var(--ink);
+  background: var(--bg-tint);
+}
+
+.cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 36px;
+}
+
+.more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 20px;
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: var(--emerald);
+  text-decoration: none;
+  border-bottom: 1px solid currentColor;
+  padding-bottom: 1px;
+}
+.more::after {
+  content: '→';
+  transition: transform 0.15s;
+}
+.more:hover::after {
+  transform: translateX(3px);
+}
+
+/* ---------- Navigation ---------- */
+
+.nav {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: saturate(1.4) blur(10px);
+  -webkit-backdrop-filter: saturate(1.4) blur(10px);
+  border-bottom: 1px solid transparent;
+  transition: border-color 0.2s;
+}
+.nav.is-scrolled {
+  border-bottom-color: var(--line);
+}
+.nav-inner {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  height: 68px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 650;
+  font-size: 1.12rem;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+  color: var(--ink);
+}
+.brand-mark {
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+}
+.nav-links > a {
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.nav-links > a:hover {
+  color: var(--ink);
+  background: var(--bg-tint);
+}
+.nav-menu-actions {
+  display: none;
+}
+.nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.nav-gh {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius);
+  color: var(--ink-2);
+}
+.nav-gh:hover {
+  background: var(--bg-tint);
+  color: var(--ink);
+}
+.nav-gh svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+.nav-toggle {
+  display: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: transparent;
+  cursor: pointer;
+  place-items: center;
+}
+.nav-toggle-bars,
+.nav-toggle-bars::before,
+.nav-toggle-bars::after {
+  display: block;
+  width: 18px;
+  height: 1.5px;
+  background: var(--ink);
+  transition: transform 0.2s;
+}
+.nav-toggle-bars {
+  position: relative;
+}
+.nav-toggle-bars::before,
+.nav-toggle-bars::after {
+  content: '';
+  position: absolute;
+  left: 0;
+}
+.nav-toggle-bars::before {
+  top: -6px;
+}
+.nav-toggle-bars::after {
+  top: 6px;
+}
+.nav-toggle[aria-expanded='true'] .nav-toggle-bars {
+  background: transparent;
+}
+.nav-toggle[aria-expanded='true'] .nav-toggle-bars::before {
+  transform: translateY(6px) rotate(45deg);
+}
+.nav-toggle[aria-expanded='true'] .nav-toggle-bars::after {
+  transform: translateY(-6px) rotate(-45deg);
+}
+
+@media (max-width: 1100px) {
+  .nav-toggle {
+    display: grid;
+  }
+  .nav-desktop {
+    display: none;
+  }
+  .nav-links {
+    display: none;
+    position: absolute;
+    top: 68px;
+    left: 0;
+    right: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 8px var(--gutter) 24px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 24px 40px -24px rgb(27 31 28 / 0.25);
+  }
+  .nav-links.is-open {
+    display: flex;
+  }
+  .nav-links > a {
+    padding: 14px 4px;
+    font-size: 1.1rem;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+  }
+  .nav-links > a:hover {
+    background: none;
+  }
+  .nav-menu-actions {
+    display: grid;
+    gap: 10px;
+    margin-top: 20px;
+  }
+  .nav-menu-actions .btn {
+    min-height: 50px;
+  }
+  .nav-menu-actions .btn-quiet {
+    border-color: var(--line-strong);
+  }
+}
+
+/* ---------- Hero ---------- */
+
+.hero {
+  padding: clamp(40px, 7vw, 96px) 0 var(--section);
+  border-bottom: 1px solid var(--line);
+}
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  gap: clamp(32px, 5vw, 64px);
+  align-items: center;
+}
+
+.hero-visual {
+  margin: 0;
+  position: relative;
+}
+
+/* ---------- Sections ---------- */
+
+.section {
+  padding: var(--section) 0;
+  border-bottom: 1px solid var(--line);
+}
+.section-tint {
+  background: var(--bg-tint);
+}
+.section-head {
+  max-width: 640px;
+}
+.section-head-wide {
+  max-width: 820px;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: clamp(40px, 6vw, 88px);
+  align-items: start;
+}
+.split-rev {
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  align-items: center;
+}
+
+/* ---------- Platform services (tabs) ---------- */
+
+.services {
+  margin-top: clamp(40px, 6vw, 72px);
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  border-top: 1px solid var(--ink);
+}
+.service-index {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+}
+.service-index [role='tab'] {
+  all: unset;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 8px;
+  padding: 18px 20px 18px 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+  position: relative;
+  transition: background-color 0.15s;
+}
+.service-index [role='tab']:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: -2px;
+}
+.service-index .idx {
+  grid-row: span 2;
+  font: 500 0.78rem/1.9 var(--mono);
+  color: var(--muted);
+}
+.service-index .name {
+  font-weight: 600;
+  font-size: 1.08rem;
+  letter-spacing: -0.01em;
+}
+.service-index .hint {
+  font-size: 0.92rem;
+  color: var(--muted);
+}
+.service-index [role='tab']:hover .name {
+  color: var(--emerald);
+}
+.service-index [aria-selected='true'] .name,
+.service-index [aria-selected='true'] .idx {
+  color: var(--emerald);
+}
+.service-index [aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  right: -1px;
+  top: -1px;
+  bottom: -1px;
+  width: 3px;
+  background: var(--emerald);
+}
+
+.service-panels {
+  min-width: 0;
+}
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+  padding: 32px 0 32px 40px;
+  align-items: start;
+  animation: panel-in 0.3s ease-out;
+}
+.panel[hidden] {
+  display: none;
+}
+.panel:focus-visible {
+  outline-offset: -2px;
+}
+.panel-copy h3 {
+  font-size: 1.4rem;
+  letter-spacing: -0.02em;
+}
+.panel-copy p {
+  color: var(--ink-2);
+  margin: 14px 0 0;
+  max-width: 40em;
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.code {
+  margin: 0;
+  padding: 20px 22px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--emerald);
+  border-radius: var(--radius);
+  font-size: 0.86rem;
+  line-height: 1.7;
+  color: var(--ink);
+  overflow-x: auto;
+  tab-size: 2;
+}
+.code .k {
+  color: var(--emerald);
+  font-weight: 600;
+}
+.code .s {
+  color: var(--amber);
+}
+.code .f {
+  color: var(--forest);
+  font-weight: 600;
+}
+.code .t {
+  color: #6b5a2b;
+}
+.code .c {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.also {
+  margin: 40px 0 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: 0.98rem;
+}
+.also span {
+  display: block;
+  font: 500 0.74rem/1 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+/* ---------- Database ---------- */
+
+.specs {
+  margin: 40px 0 0;
+  border-top: 1px solid var(--line-strong);
+}
+.specs div {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.specs dt {
+  font: 500 0.76rem/1.9 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.specs dd {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.schema {
+  margin: 0;
+}
+.schema-canvas {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px 22px;
+  padding: 28px;
+  border: 1px solid var(--line-strong);
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 22px 22px;
+  background-position: -1px -1px;
+  border-radius: var(--radius);
+}
+.tbl {
+  background: var(--surface);
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  font: 400 0.78rem/1.4 var(--mono);
+  box-shadow: 3px 3px 0 var(--bg-tint);
+}
+.tbl-h {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--ink);
+  background: var(--bg);
+}
+.tbl-tasks {
+  border-color: var(--emerald);
+  box-shadow: 3px 3px 0 var(--emerald-soft);
+}
+.tbl-tasks .tbl-h {
+  background: var(--emerald-soft);
+  border-color: var(--emerald);
+  color: var(--forest);
+}
+.rls {
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  background: var(--forest);
+  color: var(--lime);
+  padding: 2px 6px;
+  border-radius: 2px;
+}
+.col {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 10px;
+  padding: 6px 12px;
+  border-top: 1px dashed var(--line);
+}
+.tbl-h + .col {
+  border-top: 0;
+}
+.col b {
+  font-weight: 500;
+}
+.col i {
+  font-style: normal;
+  color: var(--muted);
+}
+.col em {
+  grid-column: 1 / -1;
+  font-style: normal;
+  color: var(--emerald);
+  font-size: 0.7rem;
+}
+.policy {
+  grid-column: 1 / -1;
+  border: 1px solid var(--emerald);
+  border-left-width: 3px;
+  background: var(--surface);
+  padding: 12px 14px;
+  border-radius: 3px;
+}
+.policy-label {
+  display: block;
+  font: 600 0.7rem/1 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--emerald);
+  margin-bottom: 8px;
+}
+.policy code {
+  font-size: 0.74rem;
+  line-height: 1.55;
+  color: var(--ink-2);
+  display: block;
+}
+.schema-call {
+  margin-top: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font: 400 0.8rem/1.5 var(--mono);
+  overflow: hidden;
+}
+.call-req,
+.call-res {
+  padding: 10px 14px;
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.call-res {
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+.verb {
+  font-weight: 700;
+  color: var(--emerald);
+}
+.status {
+  font-weight: 700;
+  color: var(--forest);
+  background: var(--emerald-soft);
+  padding: 0 6px;
+  border-radius: 2px;
+}
+.call-res code {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 1em;
+}
+.schema figcaption,
+.topology figcaption {
+  margin-top: 14px;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+/* ---------- Studio ---------- */
+
+.studio {
+  margin-top: clamp(36px, 5vw, 56px);
+}
+.studio-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--line-strong);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.studio-tabs [role='tab'] {
+  all: unset;
+  cursor: pointer;
+  padding: 12px 18px;
+  font-weight: 600;
+  font-size: 1rem;
+  color: var(--muted);
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+  white-space: nowrap;
+}
+.studio-tabs [role='tab']:hover {
+  color: var(--ink);
+}
+.studio-tabs [aria-selected='true'] {
+  color: var(--forest);
+  border-bottom-color: var(--emerald);
+}
+.studio-tabs [role='tab']:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: -2px;
+}
+.studio-frame {
+  margin-top: 24px;
+  border: 1px solid var(--ink);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow:
+    0 1px 0 var(--line),
+    0 40px 80px -40px rgb(17 56 44 / 0.35);
+}
+.studio-chrome {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+.studio-chrome span {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+}
+.studio-chrome b {
+  margin-left: 12px;
+  font: 500 0.78rem/1 var(--mono);
+  color: var(--muted);
+}
+.studio-frame figure {
+  margin: 0;
+}
+.studio-frame figure[hidden] {
+  display: none;
+}
+.studio-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.studio-frame figcaption {
+  padding: 14px 18px;
+  border-top: 1px solid var(--line);
+  font-size: 0.98rem;
+  color: var(--ink-2);
+}
+.shot-source {
+  margin: 14px 0 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.shot-source a {
+  color: var(--emerald);
+}
+
+/* ---------- Sentinel ---------- */
+
+.sentinel-section {
+  background-color: var(--forest);
+  background-image:
+    linear-gradient(rgb(255 255 255 / 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 255 255 / 0.04) 1px, transparent 1px);
+  background-size: 48px 48px;
+  color: var(--on-forest);
+  border-bottom: 0;
+}
+.sentinel-section h2,
+.sentinel-section h3 {
+  color: var(--on-forest);
+}
+.sentinel-section h2 em {
+  color: var(--lime);
+}
+.sentinel-section .section-lede {
+  color: #c3d1c8;
+}
+.sentinel-section .kicker {
+  color: var(--on-forest-muted);
+}
+.kicker-sentinel span {
+  color: var(--lime);
+  border-color: rgb(255 255 255 / 0.25);
+}
+.sentinel-section :focus-visible {
+  outline-color: var(--lime);
+}
+
+.sentinel-grid {
+  margin-top: clamp(40px, 6vw, 72px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(40px, 6vw, 64px);
+}
+.pipeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  counter-reset: step;
+}
+.pipeline li {
+  counter-increment: step;
+  position: relative;
+  padding: 0 0 26px 46px;
+}
+.pipeline li::before {
+  content: counter(step, decimal-leading-zero);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgb(255 255 255 / 0.3);
+  border-radius: 50%;
+  font: 500 0.72rem/1 var(--mono);
+  color: var(--lime);
+  background: var(--forest);
+  z-index: 1;
+}
+.pipeline li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 15px;
+  top: 30px;
+  bottom: 0;
+  border-left: 1px solid rgb(255 255 255 / 0.18);
+}
+.step {
+  display: block;
+  font-weight: 600;
+  font-size: 1.05rem;
+  padding-top: 3px;
+}
+.pipeline p {
+  margin: 6px 0 0;
+  color: #c3d1c8;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+@media (min-width: 1024px) {
+  .pipeline {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 28px;
+  }
+  .pipeline li {
+    padding: 48px 0 0;
+  }
+  .pipeline li:not(:last-child)::after {
+    left: 40px;
+    right: -18px;
+    top: 15px;
+    bottom: auto;
+    border-left: 0;
+    border-top: 1px solid rgb(255 255 255 / 0.22);
+  }
+}
+
+/* Real screenshots, framed; each opens full size */
+.shot-link {
+  display: block;
+  cursor: zoom-in;
+  border-radius: 6px;
+}
+.shot {
+  margin: 0;
+}
+.shot img {
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  background: #f6f7f9;
+}
+.shot figcaption {
+  margin-top: 12px;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.shot-on-dark img {
+  border-color: rgb(255 255 255 / 0.2);
+  box-shadow: 0 30px 60px -30px rgb(0 0 0 / 0.55);
+}
+.shot-on-dark figcaption {
+  color: var(--on-forest-muted);
+}
+.sentinel-report {
+  margin-top: clamp(48px, 7vw, 88px);
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr);
+  gap: clamp(28px, 4vw, 48px);
+  align-items: start;
+}
+.report-label {
+  margin: 0 0 12px;
+  font: 600 0.78rem/1 var(--mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--lime);
+}
+.report-note {
+  margin: 12px 0 0;
+  font-size: 0.9rem;
+  color: var(--on-forest-muted);
+}
+.code-dark {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #0d2a21;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-left: 3px solid var(--lime);
+  color: var(--on-forest);
+  font-size: 0.8rem;
+}
+.code-dark .c {
+  color: var(--on-forest-muted);
+}
+
+.honest {
+  margin: 48px 0 0;
+  padding-top: 22px;
+  border-top: 1px solid rgb(255 255 255 / 0.14);
+  color: #c3d1c8;
+  font-size: 1rem;
+  max-width: 760px;
+}
+.honest a {
+  color: var(--lime);
+}
+
+/* ---------- Self-hosting topology ---------- */
+
+.topology {
+  margin: 0;
+}
+.topo-label {
+  display: block;
+  font: 500 0.7rem/1 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+.topo-outside {
+  padding: 0 0 26px;
+  position: relative;
+}
+.topo-outside::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  height: 26px;
+  border-left: 1.5px solid var(--emerald);
+}
+.topo-node {
+  background: var(--surface);
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  padding: 12px 14px;
+  font-weight: 600;
+  font-size: 0.95rem;
+  text-align: center;
+}
+.topo-node small {
+  display: block;
+  font: 400 0.72rem/1.4 var(--mono);
+  color: var(--muted);
+  margin-top: 3px;
+}
+.topo-apps {
+  border-style: dashed;
+  border-color: var(--line-strong);
+  font-weight: 500;
+}
+.topo-boundary {
+  border: 1.5px solid var(--forest);
+  border-radius: 6px;
+  padding: 20px;
+  display: grid;
+  gap: 22px;
+  background: color-mix(in srgb, var(--emerald-soft) 40%, var(--bg));
+  position: relative;
+}
+.topo-boundary > .topo-label {
+  color: var(--forest);
+  margin: 0;
+}
+.topo-edge,
+.topo-main {
+  position: relative;
+}
+.topo-edge::after,
+.topo-main::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  height: 22px;
+  border-left: 1.5px solid var(--emerald);
+}
+.topo-main {
+  background: var(--forest);
+  color: var(--on-forest);
+  border-color: var(--forest);
+}
+.topo-main small {
+  color: var(--on-forest-muted);
+}
+.topo-private {
+  border: 1px dashed var(--line-strong);
+  border-radius: 4px;
+  padding: 14px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.topo-private .topo-label {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.topo-private .topo-node {
+  font-size: 0.88rem;
+  padding: 10px 8px;
+}
+
+.ticks {
+  list-style: none;
+  padding: 0;
+  margin: 32px 0 0;
+  border-top: 1px solid var(--line-strong);
+}
+.ticks li {
+  position: relative;
+  padding: 14px 0 14px 30px;
+  border-bottom: 1px solid var(--line);
+  font-size: 1rem;
+}
+.ticks li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 19px;
+  width: 12px;
+  height: 7px;
+  border-left: 2px solid var(--emerald);
+  border-bottom: 2px solid var(--emerald);
+  transform: rotate(-45deg);
+}
+
+/* ---------- Developers ---------- */
+
+.dev-grid {
+  margin-top: clamp(40px, 6vw, 64px);
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  gap: clamp(32px, 5vw, 64px);
+  align-items: start;
+}
+.editor {
+  border: 1px solid var(--ink);
+  border-radius: 6px;
+  background: var(--surface);
+  overflow: hidden;
+  box-shadow: 8px 8px 0 var(--line);
+}
+.editor-bar,
+.terminal-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 16px;
+  font: 500 0.76rem/1 var(--mono);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+.editor-lang {
+  color: var(--emerald);
+}
+.code-flat {
+  border: 0;
+  border-radius: 0;
+  padding: 22px 20px;
+  background: transparent;
+}
+.dev-list {
+  display: grid;
+}
+.dev-item {
+  padding: 18px 0;
+  border-top: 1px solid var(--line-strong);
+}
+.dev-item:last-child {
+  border-bottom: 1px solid var(--line-strong);
+}
+.dev-item p {
+  margin: 6px 0 0;
+  color: var(--ink-2);
+  font-size: 1rem;
+}
+.dev-item-optional h3::after {
+  content: 'optional';
+  margin-left: 10px;
+  font: 500 0.68rem/1 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--amber);
+  border: 1px solid currentColor;
+  padding: 3px 6px;
+  border-radius: 2px;
+  vertical-align: 3px;
+}
+
+/* ---------- Architecture layers ---------- */
+
+.layers {
+  margin-top: clamp(40px, 6vw, 64px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  grid-template-rows: repeat(4, auto);
+  column-gap: 20px;
+}
+.layer {
+  grid-column: 1;
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  align-items: center;
+  gap: 20px;
+  padding: 20px 22px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  position: relative;
+}
+.layer + .layer {
+  margin-top: 28px;
+}
+.layer + .layer::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -29px;
+  height: 28px;
+  border-left: 1.5px solid var(--emerald);
+}
+.layer + .layer::after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 4px);
+  top: -7px;
+  border: 4px solid transparent;
+  border-top: 5px solid var(--emerald);
+}
+.layer-name {
+  font: 600 0.74rem/1.2 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--muted);
+}
+.chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chips li {
+  font-size: 0.9rem;
+  font-weight: 500;
+  padding: 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  background: var(--bg);
+}
+.layer-sentinel {
+  background: var(--forest);
+  border-color: var(--forest);
+}
+.layer-sentinel .layer-name {
+  color: var(--lime);
+}
+.layer-sentinel .chips li {
+  background: transparent;
+  border-color: rgb(255 255 255 / 0.25);
+  color: var(--on-forest);
+}
+.layer-data {
+  border-color: var(--emerald);
+  background: var(--emerald-soft);
+}
+.layer-data .chips li {
+  border-color: var(--emerald);
+  background: var(--surface);
+  color: var(--forest);
+}
+.ops-rail {
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  border: 1px dashed var(--line-strong);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+}
+.ops-rail ul {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0 0;
+  display: grid;
+  gap: 0;
+  flex: 1;
+  align-content: space-around;
+}
+.ops-rail li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.92rem;
+}
+.ops-rail li:last-child {
+  border-bottom: 0;
+}
+.layers-more {
+  margin: 28px 0 0;
+}
+
+/* ---------- Use cases ---------- */
+
+.split-uses {
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
+}
+.uses {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 40px;
+  counter-reset: use;
+}
+.uses li {
+  counter-increment: use;
+  padding: 22px 0 24px;
+  border-top: 1px solid var(--line-strong);
+  display: grid;
+  grid-template-columns: 40px 1fr;
+}
+.uses li::before {
+  content: counter(use, decimal-leading-zero);
+  font: 500 0.78rem/1.9 var(--mono);
+  color: var(--emerald);
+  grid-row: span 2;
+}
+.uses h3 {
+  font-size: 1.2rem;
+}
+.uses p {
+  margin: 6px 0 0;
+  color: var(--ink-2);
+  font-size: 1rem;
+}
+
+/* ---------- Manifesto ---------- */
+
+.manifesto-title {
+  font-size: clamp(2.2rem, 4.6vw, 4rem);
+  max-width: 15em;
+}
+.principles {
+  margin-top: clamp(40px, 6vw, 64px);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 32px;
+}
+.principles div {
+  border-top: 2px solid var(--ink);
+  padding-top: 18px;
+}
+.principles p {
+  margin: 8px 0 0;
+  color: var(--ink-2);
+  font-size: 1rem;
+}
+
+/* ---------- Start ---------- */
+
+.start {
+  background-color: var(--emerald-soft);
+  background-image:
+    linear-gradient(rgb(17 56 44 / 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(17 56 44 / 0.06) 1px, transparent 1px);
+  background-size: 32px 32px;
+  border-bottom: 0;
+}
+.start h2 {
+  font-size: clamp(2.4rem, 5vw, 4.25rem);
+}
+.start-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(32px, 5vw, 72px);
+  align-items: center;
+}
+.terminal {
+  background: #16211c;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid #16211c;
+  box-shadow: 10px 10px 0 rgb(17 56 44 / 0.14);
+}
+.terminal-bar {
+  border-bottom-color: rgb(255 255 255 / 0.1);
+  color: #a9bcb0;
+}
+.terminal .code {
+  color: #eef0e6;
+  font-size: 0.86rem;
+}
+.terminal .code .c {
+  color: #8fa397;
+}
+.copy {
+  font: 600 0.74rem/1 var(--mono);
+  color: #eef0e6;
+  background: rgb(255 255 255 / 0.08);
+  border: 1px solid rgb(255 255 255 / 0.18);
+  border-radius: 3px;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+.copy:hover {
+  background: rgb(255 255 255 / 0.14);
+}
+.copy:focus-visible {
+  outline-color: var(--lime);
+}
+.copy-status {
+  margin: 0;
+  min-height: 0;
+  padding: 0 20px;
+  font: 400 0.74rem/1 var(--mono);
+  color: var(--lime);
+}
+.copy-status:not(:empty) {
+  padding-bottom: 14px;
+}
+
+.paths {
+  list-style: none;
+  margin: clamp(48px, 6vw, 72px) 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid rgb(17 56 44 / 0.25);
+}
+.paths li {
+  padding: 26px 28px 4px 0;
+  display: flex;
+  flex-direction: column;
+}
+.paths li + li {
+  padding-left: 28px;
+  border-left: 1px solid rgb(17 56 44 / 0.18);
+}
+.path-k {
+  font: 600 0.74rem/1 var(--mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--emerald);
+}
+.paths h3 {
+  margin-top: 12px;
+  font-size: 1.25rem;
+}
+.paths p {
+  margin: 8px 0 0;
+  color: var(--ink-2);
+  flex: 1;
+}
+.paths .more {
+  align-self: flex-start;
+}
+
+/* ---------- Footer ---------- */
+
+.footer {
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+  padding: 64px 0 32px;
+}
+.footer-grid {
+  display: grid;
+  grid-template-columns: 1.4fr repeat(4, 1fr);
+  gap: 32px;
+}
+.footer-gh {
+  margin-top: 20px;
+}
+.footer-brand p {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 0.92rem;
+  max-width: 24em;
+}
+.footer h2 {
+  font: 600 0.74rem/1 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--muted);
+  margin: 6px 0 14px;
+}
+.footer ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.footer ul a {
+  text-decoration: none;
+  color: var(--ink-2);
+  font-size: 0.98rem;
+}
+.footer ul a:hover {
+  color: var(--emerald);
+  text-decoration: underline;
+}
+.footer-base {
+  margin-top: 56px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  font: 400 0.76rem/1.4 var(--mono);
+  color: var(--muted);
+}
+
+/* ---------- Reveal on scroll (only with JavaScript) ---------- */
+
+.js .reveal {
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity 0.6s ease-out,
+    transform 0.6s ease-out;
+}
+.js .reveal.in {
+  opacity: 1;
+  transform: none;
+}
+/* ---------- Responsive ---------- */
+
+@media (max-width: 1100px) {
+  .footer-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .footer-brand {
+    grid-column: 1 / -1;
+  }
+  .principles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1023px) {
+  .sentinel-report {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .paths {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .paths li,
+  .paths li + li {
+    padding: 22px 0;
+    border-left: 0;
+    border-bottom: 1px solid rgb(17 56 44 / 0.18);
+  }
+  .hero-grid,
+  .split,
+  .split-rev,
+  .split-uses,
+  .sentinel-grid,
+  .dev-grid,
+  .start-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hero-visual {
+    max-width: 620px;
+  }
+  .split-rev .topology {
+    order: 2;
+  }
+  .layers {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ops-rail {
+    grid-column: 1;
+    grid-row: auto;
+    margin-top: 28px;
+  }
+  .ops-rail ul {
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    column-gap: 20px;
+  }
+  .ops-rail li:last-child {
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 800px) {
+  .services {
+    grid-template-columns: minmax(0, 1fr);
+    border-top: 0;
+  }
+  .service-index {
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--ink);
+    scrollbar-width: none;
+    margin: 0 calc(var(--gutter) * -1);
+    padding: 0 var(--gutter);
+    scroll-snap-type: x proximity;
+  }
+  .service-index::-webkit-scrollbar {
+    display: none;
+  }
+  .service-index [role='tab'] {
+    display: block;
+    flex: none;
+    padding: 14px 14px 12px;
+    border-bottom: 0;
+    scroll-snap-align: start;
+  }
+  .service-index .idx,
+  .service-index .hint {
+    display: none;
+  }
+  .service-index .name {
+    font-size: 1rem;
+  }
+  .service-index [aria-selected='true']::after {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    width: auto;
+    height: 3px;
+  }
+  .panel {
+    padding: 28px 0 0;
+  }
+  .uses {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .layer {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 18px;
+  }
+  .footer-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  body {
+    font-size: 16px;
+  }
+  .schema-canvas {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+    gap: 12px;
+  }
+  .specs div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .ev {
+    grid-template-columns: 70px minmax(0, 1fr);
+    gap: 10px;
+    padding: 11px 14px;
+  }
+  .ev-where {
+    grid-column: 2;
+    text-align: left;
+  }
+  .topo-private {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .principles {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .cta-row .btn {
+    flex: 1 1 100%;
+  }
+  .code {
+    font-size: 0.76rem;
+    padding: 16px;
+  }
+  .terminal .code {
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+}
+
+@media (max-width: 400px) {
+  .studio-tabs [role='tab'] {
+    padding: 12px 12px;
+    font-size: 0.95rem;
+  }
+  .footer-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .js .reveal {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ==========================================================================
+   Art direction, second pass: header, hero and the infrastructure console
+   ========================================================================== */
+
+:root {
+  --wrap: 1320px;
+  --section: clamp(72px, 8vw, 120px);
+  --ink-deep: #0f1411;
+}
+
+/* Header: compact, established, with a layered brand mark. */
+.nav {
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  border-bottom: 1px solid var(--line);
+}
+.nav-inner {
+  height: 64px;
+  gap: 36px;
+}
+.brand {
+  gap: 11px;
+}
+.brand-mark {
+  width: 30px;
+  height: 30px;
+}
+.bm-tile {
+  fill: var(--forest);
+}
+.bm-layer {
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+.bm-1 {
+  stroke: var(--lime);
+}
+.bm-2 {
+  stroke: #e6eedc;
+}
+.bm-3 {
+  stroke: #79b493;
+}
+.bm-dot {
+  fill: var(--lime);
+}
+.brand-word {
+  font-size: 1.16rem;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+}
+.nav-links {
+  gap: 2px;
+}
+.nav-links > a {
+  position: relative;
+  font-size: 0.93rem;
+  padding: 8px 12px;
+  color: var(--ink-2);
+}
+.nav-links > a::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: -13px;
+  height: 2px;
+  background: var(--emerald);
+  transform: scaleX(0);
+  transition: transform 0.2s ease;
+}
+.nav-links > a[aria-current='true']::after {
+  transform: scaleX(1);
+}
+.nav-links > a[aria-current='true'] {
+  color: var(--ink);
+}
+.nav-actions .btn-primary {
+  gap: 10px;
+}
+
+/* Hero: the whole first screen, with the architecture as its centrepiece. */
+.hero {
+  padding: clamp(36px, 5vw, 72px) 0 clamp(56px, 6vw, 88px);
+  min-height: min(calc(100vh - 64px), 980px);
+  display: flex;
+  align-items: center;
+  background: radial-gradient(1100px 620px at 80% 45%, rgb(29 107 79 / 0.09), transparent 70%), var(--bg);
+  border-bottom: 1px solid var(--line);
+  position: relative;
+}
+.hero > .wrap {
+  width: 100%;
+}
+.hero-grid {
+  grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+  gap: clamp(40px, 4vw, 72px);
+  align-items: center;
+}
+.eyebrow {
+  font-size: 0.8rem;
+  letter-spacing: 0.14em;
+  color: var(--forest);
+  font-weight: 600;
+  margin-bottom: 28px;
+}
+.eyebrow-rule {
+  width: 28px;
+  height: 2px;
+  background: var(--emerald);
+}
+.hero h1 {
+  font-size: clamp(2.7rem, 4.25vw, 4.15rem);
+  line-height: 0.98;
+  letter-spacing: -0.045em;
+  font-weight: 650;
+}
+.h1-line {
+  display: block;
+}
+@media (min-width: 1181px) {
+  .h1-line {
+    white-space: nowrap;
+  }
+}
+.hero h1 em.h1-line {
+  font-size: 1.1em;
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+  margin-top: 0.06em;
+}
+.hero .lede {
+  margin-top: 30px;
+  font-size: clamp(1.08rem, 1.3vw, 1.22rem);
+  max-width: 31em;
+  color: var(--ink-2);
+}
+.hero .cta-row {
+  margin-top: 36px;
+}
+.hero-facts {
+  margin: 44px 0 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--line-strong);
+  max-width: 640px;
+}
+.hero-facts div {
+  padding: 14px 22px 0 0;
+  margin-right: 22px;
+  border-right: 1px solid var(--line);
+}
+.hero-facts div:last-child {
+  border-right: 0;
+  margin-right: 0;
+}
+.hero-facts dt {
+  font: 600 0.7rem/1 var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.hero-facts dd {
+  margin: 7px 0 0;
+  font-size: 0.92rem;
+  font-weight: 550;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+/* The infrastructure console */
+.infra {
+  margin: 0;
+  min-width: 0;
+}
+.infra-stage {
+  position: relative;
+  padding: 0 18px 18px 0;
+}
+.infra-depth {
+  position: absolute;
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+}
+.infra-depth-2 {
+  inset: 26px 0 0 34px;
+  opacity: 0.55;
+}
+.infra-depth-1 {
+  inset: 14px 9px 8px 18px;
+  opacity: 0.85;
+}
+.infra-win {
+  position: relative;
+  border-radius: 14px;
+  background: var(--ink-deep);
+  color: #e7ede6;
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.06) inset,
+    0 50px 80px -40px rgb(15 20 17 / 0.55),
+    0 18px 36px -18px rgb(15 20 17 / 0.35);
+  overflow: hidden;
+}
+.infra-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 18px;
+  border-bottom: 1px solid rgb(255 255 255 / 0.08);
+  font: 500 0.8rem/1 var(--mono);
+  color: #9fb1a5;
+}
+.infra-mark {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--lime);
+  box-shadow: 0 0 0 3px rgb(195 220 106 / 0.16);
+}
+.infra-title {
+  color: #e7ede6;
+  font-weight: 600;
+}
+.infra-sep {
+  color: #5d7266;
+}
+.infra-tag {
+  margin-left: auto;
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--lime);
+  border: 1px solid rgb(195 220 106 / 0.35);
+  border-radius: 4px;
+  padding: 4px 7px;
+}
+.infra-body {
+  position: relative;
+  margin: 16px;
+  padding: 30px 18px 14px;
+  border: 1px dashed rgb(195 220 106 / 0.28);
+  border-radius: 10px;
+  background:
+    linear-gradient(rgb(255 255 255 / 0.035) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, rgb(255 255 255 / 0.035) 1px, transparent 1px) 0 0 / 24px 24px;
+}
+.infra-boundary-label {
+  position: absolute;
+  top: -9px;
+  left: 16px;
+  padding: 0 8px;
+  background: var(--ink-deep);
+  font: 600 0.66rem/18px var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--lime);
+}
+.tier {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.tier-k {
+  font: 600 0.64rem/1.2 var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #7f9688;
+}
+.tier-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.node {
+  font: 500 0.8rem/1 var(--sans);
+  padding: 9px 12px;
+  border-radius: 7px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  background: rgb(255 255 255 / 0.04);
+  color: #dfe7de;
+}
+.node small {
+  font: 600 0.62rem/1 var(--mono);
+  color: var(--lime);
+  margin-left: 4px;
+}
+
+/* Request lanes between tiers, with packets moving down. */
+.flow {
+  position: relative;
+  height: 34px;
+  margin-left: 90px;
+}
+.flow-short {
+  height: 26px;
+}
+.lane {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: linear-gradient(rgb(195 220 106 / 0.5), rgb(195 220 106 / 0.12));
+}
+.lane:nth-child(1) {
+  left: 12%;
+}
+.lane:nth-child(2) {
+  left: 46%;
+}
+.lane:nth-child(3) {
+  left: 80%;
+}
+.pkt {
+  position: absolute;
+  top: 0;
+  width: 7px;
+  height: 7px;
+  margin-left: -3px;
+  border-radius: 50%;
+  background: var(--lime);
+  box-shadow: 0 0 10px rgb(195 220 106 / 0.8);
+  animation: pkt 2.4s cubic-bezier(0.45, 0, 0.3, 1) infinite;
+  opacity: 0;
+}
+.pkt.p1 {
+  left: 12%;
+}
+.pkt.p2 {
+  left: 46%;
+  animation-delay: 0.8s;
+}
+.pkt.p3 {
+  left: 80%;
+  animation-delay: 1.6s;
+}
+.pkt.bad {
+  left: 63%;
+  background: #ff8c6e;
+  box-shadow: 0 0 10px rgb(255 140 110 / 0.85);
+  animation: pkt-blocked 3.2s ease-in infinite 1.1s;
+}
+@keyframes pkt {
+  0% {
+    top: -4px;
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    top: calc(100% - 3px);
+    opacity: 0;
+  }
+}
+@keyframes pkt-blocked {
+  0% {
+    top: -4px;
+    opacity: 0;
+    transform: scale(1);
+  }
+  15% {
+    opacity: 1;
+  }
+  60% {
+    top: calc(100% - 3px);
+    opacity: 1;
+    transform: scale(1);
+  }
+  72% {
+    opacity: 0.9;
+    transform: scale(2.2);
+  }
+  100% {
+    top: calc(100% - 3px);
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+/* Sentinel tier */
+.tier-sentinel {
+  grid-template-columns: 78px minmax(0, 1fr) minmax(0, 0.92fr);
+  padding: 12px 12px 12px 0;
+  border-radius: 9px;
+  background: linear-gradient(90deg, rgb(195 220 106 / 0.1), rgb(195 220 106 / 0.03));
+  border: 1px solid rgb(195 220 106 / 0.32);
+  margin-left: -12px;
+  padding-left: 12px;
+}
+.tier-sentinel .tier-k {
+  color: var(--lime);
+}
+.sentinel-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sentinel-steps span {
+  font: 600 0.72rem/1 var(--mono);
+  color: #d9e8a6;
+  padding: 7px 8px;
+  border-radius: 5px;
+  background: rgb(195 220 106 / 0.1);
+  border: 1px solid rgb(195 220 106 / 0.22);
+}
+.sentinel-feed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  height: 4.8em;
+  overflow: hidden;
+  font: 500 0.74rem/1.6em var(--mono);
+  color: #c9d6cc;
+  position: relative;
+}
+.sentinel-feed li {
+  padding: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity 0.3s;
+}
+.sentinel-feed b {
+  display: inline-block;
+  min-width: 4.2em;
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: 0.66rem;
+  letter-spacing: 0.06em;
+}
+.f-block b {
+  color: #ff9b80;
+}
+.f-detect b {
+  color: #f1bf6c;
+}
+
+/* Services */
+.svc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.svc {
+  display: grid;
+  gap: 4px;
+  padding: 11px 12px;
+  border-radius: 8px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.06), rgb(255 255 255 / 0.02));
+  transition:
+    border-color 0.2s,
+    transform 0.2s;
+}
+.svc:hover {
+  border-color: rgb(195 220 106 / 0.55);
+  transform: translateY(-1px);
+}
+.svc b {
+  font: 600 0.86rem/1.1 var(--sans);
+  color: #f0f4ee;
+}
+.svc code {
+  font: 500 0.7rem/1 var(--mono);
+  color: #8fb39d;
+}
+
+/* Data */
+.data-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.7fr) minmax(0, 0.7fr);
+  gap: 8px;
+}
+.pg {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #1d6b4f, #144c39);
+  border: 1px solid rgb(143 216 179 / 0.45);
+  box-shadow: 0 0 0 4px rgb(29 107 79 / 0.18);
+}
+.pg b {
+  font: 650 1.04rem/1 var(--sans);
+  letter-spacing: -0.01em;
+  color: #fff;
+}
+.pg-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.pg-tags em {
+  font: 500 0.66rem/1 var(--mono);
+  font-style: normal;
+  color: #d4efdf;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.1);
+}
+.obj,
+.hooks {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  background: rgb(255 255 255 / 0.04);
+}
+.obj b,
+.hooks b {
+  font: 600 0.82rem/1 var(--sans);
+  color: #eef3ec;
+}
+.obj small,
+.hooks small {
+  font: 500 0.66rem/1.2 var(--mono);
+  color: #8fa596;
+}
+.infra-ops {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid rgb(255 255 255 / 0.08);
+  font: 500 0.68rem/1 var(--mono);
+  color: #7f9688;
+}
+.infra-ops::before {
+  content: 'Operations';
+  color: #a9bcb0;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  margin-right: 4px;
+}
+.infra-note {
+  margin: 14px 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+/* Typography across sections: firmer labels, editorial headings. */
+.kicker {
+  font-size: 0.78rem;
+  letter-spacing: 0.12em;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.kicker span {
+  color: var(--forest);
+  background: var(--emerald-soft);
+  border-color: transparent;
+  font-weight: 700;
+}
+h2 {
+  font-size: clamp(2.1rem, 3.6vw, 3.4rem);
+  letter-spacing: -0.035em;
+  line-height: 1.02;
+  font-weight: 650;
+}
+.section-head {
+  max-width: 720px;
+}
+.section-head-wide {
+  max-width: 880px;
+}
+
+@media (max-width: 1180px) {
+  .hero-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hero {
+    min-height: 0;
+  }
+  .infra {
+    max-width: 860px;
+  }
+  .hero h1 {
+    font-size: clamp(3rem, 8vw, 5.4rem);
+  }
+}
+@media (max-width: 1100px) {
+  .nav-links > a::after {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .hero h1 {
+    font-size: clamp(2.6rem, 12.5vw, 3.6rem);
+  }
+  .hero-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hero-facts div {
+    border-right: 0;
+    margin-right: 0;
+    padding-right: 10px;
+  }
+  .hero-facts dd {
+    white-space: normal;
+  }
+  .infra-stage {
+    padding: 0 8px 10px 0;
+  }
+  .infra-body {
+    margin: 10px;
+    padding: 26px 10px 10px;
+  }
+  .tier,
+  .tier-sentinel {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .tier-sentinel {
+    margin-left: 0;
+  }
+  .flow {
+    margin-left: 0;
+  }
+  .svc-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .data-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .pg {
+    grid-column: 1 / -1;
+  }
+  .infra-depth {
+    display: none;
+  }
+  .infra-host {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pkt {
+    display: none;
+  }
+}
+
+/* ======================================================================
+   Hero, benchmark design (2026-11): serif headline, the platform as a
+   connected diagram, and a dropdown header.
+   ====================================================================== */
+
+@font-face {
+  font-family: 'DM Serif Display';
+  src: url('fonts/dm-serif-display.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'DM Serif Display';
+  src: url('fonts/dm-serif-display-italic.woff2') format('woff2');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+:root {
+  --display: 'DM Serif Display', 'Iowan Old Style', Georgia, serif;
+  --g-deep: #0b5132;
+  --g: #0f6b42;
+  --g-bright: #1f9a5e;
+  --g-wire: #4cb879;
+  --g-soft: #e4f1e7;
+  --cream: #f8f5ee;
+  --card-shadow: 0 1px 2px rgb(16 40 28 / 0.06), 0 8px 24px -12px rgb(16 40 28 / 0.18);
+}
+
+/* Header */
+.bm-shield {
+  fill: var(--g);
+}
+.bm-check {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.brand-mark {
+  width: 32px;
+  height: 32px;
+}
+.brand-word {
+  font-size: 1.32rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.nav-links > a,
+.nav-drop-btn {
+  font-size: 0.98rem;
+  font-weight: 550;
+  color: var(--ink);
+}
+.nav-drop {
+  position: relative;
+}
+.nav-drop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  font-family: var(--sans);
+  cursor: pointer;
+}
+.nav-drop-btn svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  transition: transform 0.15s;
+}
+.nav-drop-btn:hover {
+  background: var(--bg-tint);
+}
+.nav-drop-btn[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.nav-panel {
+  display: none;
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  min-width: 290px;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 18px 40px -18px rgb(16 40 28 / 0.35);
+  z-index: 40;
+}
+.nav-drop.is-open .nav-panel {
+  display: grid;
+}
+.nav-panel a {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  text-decoration: none;
+  color: var(--ink);
+}
+.nav-panel a:hover,
+.nav-panel a:focus-visible {
+  background: var(--g-soft);
+}
+.nav-panel b {
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+.nav-panel small {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.nav-gh {
+  display: inline-flex;
+  width: auto;
+  gap: 8px;
+  padding: 0 12px;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.nav-gh svg {
+  width: 22px;
+  height: 22px;
+}
+.nav-actions {
+  gap: 14px;
+}
+.nav-actions .btn-primary,
+.hx .btn-primary {
+  background: linear-gradient(180deg, var(--g) 0%, var(--g-deep) 100%);
+  color: #fff;
+  border-radius: 8px;
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.15) inset,
+    0 6px 16px -8px rgb(11 81 50 / 0.6);
+}
+.nav-actions .btn-primary:hover,
+.hx .btn-primary:hover {
+  background: linear-gradient(180deg, #11774a 0%, #0a4a2e 100%);
+}
+@media (max-width: 1100px) {
+  .nav-gh span {
+    display: none;
+  }
+  .nav-drop-btn {
+    width: 100%;
+    justify-content: space-between;
+    padding: 14px 4px;
+    font-size: 1.1rem;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+  }
+  .nav-panel {
+    position: static;
+    min-width: 0;
+    border: 0;
+    box-shadow: none;
+    background: none;
+    padding: 4px 0 8px;
+  }
+}
+
+/* Hero */
+.hx {
+  position: relative;
+  overflow: hidden;
+  padding: clamp(32px, 5vw, 64px) 0 clamp(96px, 9vw, 140px);
+  background: radial-gradient(900px 520px at 78% 48%, rgb(31 154 94 / 0.08), transparent 70%), var(--cream);
+  border-bottom: 1px solid var(--line);
+}
+.hx-grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  gap: clamp(32px, 3.5vw, 64px);
+  align-items: center;
+}
+.hx > .wrap {
+  max-width: 1480px;
+}
+.hx-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 clamp(28px, 3.5vw, 44px);
+  padding: 9px 18px;
+  border-radius: 999px;
+  background: var(--g-soft);
+  color: var(--ink);
+  font-size: 0.86rem;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.hx-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--g);
+  box-shadow: 0 0 0 4px rgb(15 107 66 / 0.14);
+}
+.hx-title {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: clamp(2.7rem, 4.5vw, 5rem);
+  line-height: 1.02;
+  letter-spacing: -0.025em;
+  color: #0d1a14;
+}
+.hx-title span,
+.hx-title em {
+  display: block;
+}
+@media (min-width: 1101px) {
+  .hx-title span,
+  .hx-title em {
+    white-space: nowrap;
+  }
+  .hx-facts {
+    flex-wrap: nowrap;
+  }
+}
+.hx-title em {
+  font-style: italic;
+  color: var(--g-deep);
+  letter-spacing: -0.02em;
+}
+.hx-lede {
+  max-width: 34em;
+  margin: clamp(22px, 2.6vw, 34px) 0 0;
+  font-size: clamp(1.05rem, 1.3vw, 1.24rem);
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.hx-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: clamp(26px, 3vw, 40px);
+}
+.hx-cta .btn-lg {
+  min-height: 56px;
+  padding: 0 30px;
+  font-size: 1.05rem;
+}
+.hx-cta .btn-line {
+  border-radius: 8px;
+  background: var(--surface);
+  border-color: var(--line-strong);
+}
+.hx-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 0;
+  margin: clamp(32px, 4vw, 52px) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.hx-facts li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 clamp(14px, 1.6vw, 26px);
+  font-size: 0.9rem;
+  font-weight: 550;
+  line-height: 1.3;
+  color: var(--ink);
+  border-left: 1px solid var(--line);
+}
+.hx-facts li:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.hx-ico {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  fill: none;
+  stroke: var(--g);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The diagram: positioned on a 700 × 690 design grid and scaled as one piece. */
+.hx-arch {
+  margin: 0;
+  container-type: inline-size;
+}
+.hx-stage {
+  position: relative;
+  aspect-ratio: 700 / 690;
+  --u: calc(100cqw / 700);
+}
+.hx-wires {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.hx-boundary {
+  fill: rgb(255 255 255 / 0.35);
+  stroke: #c9d8cd;
+  stroke-width: 1.5;
+  stroke-dasharray: 6 7;
+}
+.hx-wire {
+  fill: none;
+  stroke: var(--g-wire);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.hx-joints circle {
+  fill: var(--g-wire);
+  stroke: var(--cream);
+  stroke-width: 2.5;
+}
+.hx-pulses circle {
+  fill: #fff;
+  stroke: var(--g-bright);
+  stroke-width: 2;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-pulses {
+    display: none;
+  }
+}
+.hx-apps,
+.hx-sentinel,
+.hx-svc {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: calc(16 * var(--u));
+  padding: 0 calc(22 * var(--u));
+  border-radius: calc(14 * var(--u));
+  box-shadow: var(--card-shadow);
+}
+.hx-apps b,
+.hx-sentinel b,
+.hx-svc b {
+  display: block;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.hx-apps {
+  left: calc(140 * var(--u));
+  top: 0;
+  width: calc(290 * var(--u));
+  height: calc(74 * var(--u));
+  background: #fff;
+  border: 1px solid #e2e8e2;
+}
+.hx-apps b {
+  font-size: calc(21 * var(--u));
+}
+.hx-apps small {
+  display: block;
+  margin-top: calc(3 * var(--u));
+  color: var(--muted);
+  font-size: calc(13 * var(--u));
+}
+.hx-ico-lg {
+  width: calc(36 * var(--u));
+  height: calc(36 * var(--u));
+}
+.hx-sentinel {
+  left: calc(165 * var(--u));
+  top: calc(152 * var(--u));
+  width: calc(240 * var(--u));
+  height: calc(66 * var(--u));
+  background: linear-gradient(180deg, #13794a, #0b5132);
+  color: #fff;
+}
+.hx-sentinel .hx-ico {
+  stroke: #fff;
+}
+.hx-sentinel b {
+  font-size: calc(19 * var(--u));
+}
+.hx-sentinel small {
+  display: block;
+  margin-top: calc(3 * var(--u));
+  font-size: calc(11 * var(--u));
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgb(255 255 255 / 0.85);
+}
+.hx-pg {
+  position: absolute;
+  left: calc(198 * var(--u));
+  top: calc(282 * var(--u));
+  width: calc(174 * var(--u));
+  height: calc(176 * var(--u));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(8 * var(--u));
+  border-radius: calc(22 * var(--u));
+  background: radial-gradient(120% 90% at 50% 20%, #1f9a5e 0%, #0f6b42 55%, #0a4a2e 100%);
+  color: #fff;
+  box-shadow:
+    0 0 0 calc(7 * var(--u)) rgb(31 154 94 / 0.12),
+    0 calc(18 * var(--u)) calc(40 * var(--u)) calc(-12 * var(--u)) rgb(11 81 50 / 0.55);
+}
+.hx-pg .hx-ico {
+  stroke: #fff;
+}
+.hx-ico-xl {
+  width: calc(56 * var(--u));
+  height: calc(56 * var(--u));
+  stroke-width: 1.5;
+}
+.hx-pg b {
+  font-size: calc(23 * var(--u));
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.hx-pg small {
+  font-size: calc(12 * var(--u));
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgb(255 255 255 / 0.85);
+}
+.hx-svcs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hx-svc {
+  left: calc(482 * var(--u));
+  width: calc(206 * var(--u));
+  height: calc(64 * var(--u));
+  background: #fff;
+  border: 1px solid #e2e8e2;
+  padding: 0 calc(16 * var(--u));
+  gap: calc(14 * var(--u));
+}
+.hx-svc .hx-ico {
+  width: calc(30 * var(--u));
+  height: calc(30 * var(--u));
+}
+.hx-svc b {
+  font-size: calc(17 * var(--u));
+}
+.hx-svc small {
+  display: block;
+  margin-top: calc(3 * var(--u));
+  font-size: calc(10.5 * var(--u));
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.hx-svc-1 {
+  top: calc(154 * var(--u));
+}
+.hx-svc-2 {
+  top: calc(234 * var(--u));
+}
+.hx-svc-3 {
+  top: calc(314 * var(--u));
+}
+.hx-svc-4 {
+  top: calc(394 * var(--u));
+}
+.hx-svc-5 {
+  top: calc(474 * var(--u));
+}
+.hx-infra {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(560 * var(--u));
+  display: grid;
+  justify-items: center;
+  gap: calc(20 * var(--u));
+}
+.hx-infra-label {
+  display: flex;
+  align-items: center;
+  gap: calc(12 * var(--u));
+  margin: 0;
+  margin-left: calc(-110 * var(--u));
+  font-size: calc(15 * var(--u));
+  font-weight: 650;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+.hx-infra-label .hx-ico {
+  width: calc(30 * var(--u));
+  height: calc(30 * var(--u));
+}
+.hx-chips {
+  display: flex;
+  gap: calc(14 * var(--u));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hx-chips li {
+  padding: calc(9 * var(--u)) calc(20 * var(--u));
+  border-radius: 999px;
+  background: var(--g-soft);
+  font-size: calc(14 * var(--u));
+  font-weight: 550;
+  color: var(--ink);
+}
+
+.hx-wave {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: clamp(60px, 8vw, 120px);
+  fill: rgb(31 154 94 / 0.07);
+}
+.hx-wave-2 {
+  fill: rgb(31 154 94 / 0.06);
+}
+
+@media (max-width: 1100px) {
+  .hx-grid {
+    grid-template-columns: 1fr;
+  }
+  .hx-arch {
+    max-width: 680px;
+    width: 100%;
+    margin: 0 auto;
+  }
+}
+
+/* Narrow screens: the same diagram, stacked, so every label stays readable. */
+@container (max-width: 520px) {
+  .hx-stage {
+    aspect-ratio: auto;
+    display: grid;
+    gap: 14px;
+    padding: 0 0 20px;
+    --u: 0.9px;
+  }
+  .hx-wires {
+    display: none;
+  }
+  .hx-apps,
+  .hx-sentinel,
+  .hx-pg,
+  .hx-svc,
+  .hx-infra {
+    position: relative;
+    left: auto;
+    top: auto;
+    width: auto;
+    height: auto;
+    min-height: 60px;
+  }
+  .hx-apps,
+  .hx-sentinel {
+    padding: 12px 16px;
+    font-size: 15px;
+  }
+  .hx-apps b,
+  .hx-sentinel b,
+  .hx-pg b {
+    font-size: 18px;
+  }
+  .hx-apps small,
+  .hx-sentinel small,
+  .hx-pg small,
+  .hx-svc small {
+    font-size: 11px;
+  }
+  .hx-pg {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 14px;
+    padding: 16px;
+  }
+  .hx-apps::after,
+  .hx-sentinel::after,
+  .hx-pg::after {
+    content: '';
+    position: absolute;
+    left: 34px;
+    bottom: -14px;
+    width: 3px;
+    height: 14px;
+    background: var(--g-wire);
+  }
+  .hx-svcs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .hx-svc {
+    padding: 10px 12px;
+  }
+  .hx-svc b {
+    font-size: 15px;
+  }
+  .hx-svc .hx-ico,
+  .hx-ico-lg,
+  .hx-ico-xl,
+  .hx-infra-label .hx-ico {
+    width: 26px;
+    height: 26px;
+  }
+  .hx-infra {
+    gap: 12px;
+    padding: 18px 12px;
+    border: 1.5px dashed #c9d8cd;
+    border-radius: 18px;
+  }
+  .hx-infra-label {
+    margin-left: 0;
+    font-size: 13px;
+  }
+  .hx-chips {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
+  .hx-chips li {
+    font-size: 13px;
+    padding: 7px 14px;
+  }
+}
+@media (max-width: 600px) {
+  .hx-facts li {
+    flex: 1 1 45%;
+    padding: 0;
+    border-left: 0;
+  }
+  .hx-cta .btn {
+    flex: 1 1 100%;
+  }
+}
+
+/* Hero refinements */
+.nav > .wrap {
+  max-width: 1480px;
+}
+@media (min-width: 1101px) {
+  .hx-copy .hx-facts {
+    flex-wrap: nowrap;
+  }
+  .hx-copy .hx-facts li {
+    padding: 0 clamp(12px, 1.3vw, 24px);
+  }
+  .hx-copy .hx-facts li:first-child {
+    padding-left: 0;
+  }
+}
+@media (max-width: 600px) {
+  .hx-title {
+    font-size: clamp(2rem, 9.4vw, 2.7rem);
+  }
+  .hx-title span,
+  .hx-title em {
+    white-space: nowrap;
+  }
+  .hx-pill {
+    font-size: 0.74rem;
+    letter-spacing: 0.08em;
+    padding: 8px 14px;
+  }
+}
+
+/* ======================================================================
+   Hero, premium pass: depth, light and motion, all CSS and inline SVG.
+   ====================================================================== */
+
+/* Header: frosted once the page scrolls. */
+.nav {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  transition:
+    background-color 0.2s,
+    box-shadow 0.2s,
+    border-color 0.2s;
+}
+.nav.is-scrolled {
+  background: rgb(248 245 238 / 0.78);
+  backdrop-filter: saturate(1.4) blur(14px);
+  -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  box-shadow: 0 10px 30px -24px rgb(16 40 28 / 0.45);
+}
+
+/* Atmosphere: two soft lights and a hairline horizon. */
+.hx {
+  padding-bottom: clamp(80px, 7vw, 112px);
+  background:
+    radial-gradient(760px 460px at 82% 42%, rgb(31 154 94 / 0.11), transparent 70%),
+    radial-gradient(640px 420px at 8% 18%, rgb(195 220 106 / 0.12), transparent 70%),
+    linear-gradient(180deg, #fbf9f4 0%, var(--cream) 60%);
+}
+
+/* Headline: the last line carries the brand green as light, not paint. */
+.hx-title {
+  color: #0b1711;
+  text-wrap: balance;
+}
+.hx-title em {
+  background: linear-gradient(100deg, #0a4a2e 0%, #13804f 55%, #2aa66a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  padding-right: 0.08em; /* the italic overhang stays inside the gradient */
+}
+.hx-pill {
+  background: linear-gradient(180deg, #eaf4ec, #e0efe4);
+  box-shadow:
+    inset 0 0 0 1px rgb(15 107 66 / 0.1),
+    0 1px 2px rgb(16 40 28 / 0.05);
+}
+.hx-dot {
+  position: relative;
+}
+.hx-dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1.5px solid rgb(15 107 66 / 0.35);
+  animation: hx-ping 2.4s ease-out infinite;
+}
+@keyframes hx-ping {
+  0% {
+    transform: scale(0.6);
+    opacity: 1;
+  }
+  80%,
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+/* Buttons: weight, light and a small arrow motion. */
+.hx-cta .btn,
+.nav-actions .btn-primary {
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease,
+    background 0.18s ease,
+    border-color 0.18s ease;
+}
+.hx-cta .btn-primary {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.18),
+    0 10px 24px -10px rgb(11 81 50 / 0.65),
+    0 2px 4px rgb(11 81 50 / 0.15);
+}
+.hx-cta .btn:hover {
+  transform: translateY(-1px);
+}
+.hx-cta .btn-primary span,
+.nav-actions .btn-primary span {
+  display: inline-block;
+  transition: transform 0.18s ease;
+}
+.hx-cta .btn-primary:hover span,
+.nav-actions .btn-primary:hover span {
+  transform: translateX(3px);
+}
+.hx-cta .btn-line {
+  background: #fff;
+  border-color: #d9d3c4;
+  box-shadow: 0 1px 2px rgb(16 40 28 / 0.06);
+}
+.hx-cta .btn-line:hover {
+  border-color: var(--g);
+  color: var(--g-deep);
+  box-shadow: 0 8px 20px -12px rgb(16 40 28 / 0.35);
+}
+.hx-cta .btn:focus-visible,
+.nav-actions .btn:focus-visible {
+  outline: 3px solid rgb(31 154 94 / 0.45);
+  outline-offset: 3px;
+}
+
+/* Facts: icons on soft tiles. */
+.hx-facts li > .hx-ico {
+  box-sizing: content-box;
+  width: 20px;
+  height: 20px;
+  padding: 8px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow:
+    inset 0 0 0 1px rgb(15 107 66 / 0.12),
+    0 4px 10px -6px rgb(16 40 28 / 0.25);
+}
+
+/* Diagram: a textured boundary, glowing wires, cards with a fine edge. */
+.hx-boundary {
+  fill: rgb(255 255 255 / 0.42);
+  stroke: #bfd3c5;
+}
+.hx-grid-dots {
+  fill: url(#hx-dots);
+}
+#hx-dots circle {
+  fill: #b9d2c1;
+}
+.hx-wire {
+  stroke: url(#hx-wire-h);
+  stroke-width: 2.6;
+  transition:
+    stroke-width 0.2s,
+    opacity 0.2s;
+}
+#w-app,
+#w-sen,
+#w-infra {
+  stroke: url(#hx-wire-v);
+}
+.hx-wires > path,
+.hx-joints {
+  filter: drop-shadow(0 0 3px rgb(31 154 94 / 0.28));
+}
+.hx-joints circle {
+  fill: #2aa66a;
+}
+.hx-apps,
+.hx-svc {
+  background: linear-gradient(180deg, #ffffff 0%, #fbfdfb 100%);
+  border: 1px solid rgb(15 107 66 / 0.12);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.9) inset,
+    0 1px 2px rgb(16 40 28 / 0.05),
+    0 calc(14 * var(--u)) calc(30 * var(--u)) calc(-18 * var(--u)) rgb(16 40 28 / 0.35);
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+}
+.hx-svc .hx-ico,
+.hx-apps .hx-ico {
+  box-sizing: content-box;
+  padding: calc(7 * var(--u));
+  border-radius: calc(10 * var(--u));
+  background: var(--g-soft);
+}
+.hx-svc:hover,
+.hx-apps:hover {
+  transform: translateY(calc(-2 * var(--u)));
+  border-color: rgb(15 107 66 / 0.35);
+  box-shadow:
+    0 1px 2px rgb(16 40 28 / 0.05),
+    0 calc(18 * var(--u)) calc(36 * var(--u)) calc(-16 * var(--u)) rgb(16 40 28 / 0.4);
+}
+.hx-sentinel {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.12), transparent 50%), linear-gradient(180deg, #13794a, #0a4a2e);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.2),
+    0 calc(14 * var(--u)) calc(30 * var(--u)) calc(-14 * var(--u)) rgb(11 81 50 / 0.7);
+}
+.hx-pg {
+  background:
+    radial-gradient(90% 60% at 50% 0%, rgb(255 255 255 / 0.22), transparent 60%),
+    radial-gradient(120% 90% at 50% 20%, #22a565 0%, #0f6b42 55%, #0a4a2e 100%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.3),
+    inset 0 calc(-10 * var(--u)) calc(24 * var(--u)) rgb(0 0 0 / 0.18),
+    0 0 0 calc(7 * var(--u)) rgb(31 154 94 / 0.12),
+    0 calc(22 * var(--u)) calc(44 * var(--u)) calc(-12 * var(--u)) rgb(11 81 50 / 0.6);
+}
+.hx-pg::before {
+  content: '';
+  position: absolute;
+  inset: calc(-22 * var(--u));
+  z-index: -1;
+  border-radius: calc(36 * var(--u));
+  background: radial-gradient(closest-side, rgb(31 154 94 / 0.28), transparent);
+  animation: hx-breathe 4.8s ease-in-out infinite;
+}
+@keyframes hx-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+.hx-chips li {
+  background: #fff;
+  box-shadow:
+    inset 0 0 0 1px rgb(15 107 66 / 0.14),
+    0 4px 10px -8px rgb(16 40 28 / 0.4);
+}
+
+.hx-stage {
+  isolation: isolate;
+}
+
+/* Hovering a part lights its path through the platform. */
+.hx-stage:has(.hx-svc:hover) .hx-wire,
+.hx-stage:has(.hx-sentinel:hover) .hx-wire,
+.hx-stage:has(.hx-apps:hover) .hx-wire {
+  opacity: 0.35;
+}
+.hx-stage:has(.hx-svc-1:hover) :is(#w-app, #w-sen, #w-1),
+.hx-stage:has(.hx-svc-2:hover) :is(#w-app, #w-sen, #w-1, #w-2),
+.hx-stage:has(.hx-svc-3:hover) :is(#w-app, #w-sen, #w-3),
+.hx-stage:has(.hx-svc-4:hover) :is(#w-app, #w-sen, #w-4),
+.hx-stage:has(.hx-svc-5:hover) :is(#w-app, #w-sen, #w-4, #w-5),
+.hx-stage:has(.hx-apps:hover) :is(#w-app, #w-sen),
+.hx-stage:has(.hx-sentinel:hover) :is(#w-app, #w-sen) {
+  opacity: 1;
+  stroke-width: 4;
+}
+
+/* Entrance: copy, then the platform assembling from the top. */
+@media (prefers-reduced-motion: no-preference) {
+  .hx-copy > *,
+  .hx-apps,
+  .hx-sentinel,
+  .hx-pg,
+  .hx-svc,
+  .hx-infra,
+  .hx-wires {
+    animation: hx-rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+  .hx-copy > :nth-child(1) {
+    animation-delay: 0.02s;
+  }
+  .hx-copy > :nth-child(2) {
+    animation-delay: 0.08s;
+  }
+  .hx-copy > :nth-child(3) {
+    animation-delay: 0.16s;
+  }
+  .hx-copy > :nth-child(4) {
+    animation-delay: 0.22s;
+  }
+  .hx-copy > :nth-child(5) {
+    animation-delay: 0.28s;
+  }
+  .hx-wires {
+    animation-name: hx-fade-in;
+    animation-duration: 1s;
+    animation-delay: 0.2s;
+  }
+  .hx-apps {
+    animation-delay: 0.18s;
+  }
+  .hx-sentinel {
+    animation-delay: 0.28s;
+  }
+  .hx-pg {
+    animation-delay: 0.38s;
+  }
+  .hx-svc-1 {
+    animation-delay: 0.48s;
+  }
+  .hx-svc-2 {
+    animation-delay: 0.54s;
+  }
+  .hx-svc-3 {
+    animation-delay: 0.6s;
+  }
+  .hx-svc-4 {
+    animation-delay: 0.66s;
+  }
+  .hx-svc-5 {
+    animation-delay: 0.72s;
+  }
+  .hx-infra {
+    animation-delay: 0.8s;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-dot::after,
+  .hx-pg::before {
+    animation: none;
+  }
+}
+@keyframes hx-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes hx-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.hx-svc {
+  gap: calc(11 * var(--u));
+  padding: 0 calc(12 * var(--u));
+}
+.hx-svc .hx-ico {
+  width: calc(22 * var(--u));
+  height: calc(22 * var(--u));
+  padding: calc(6 * var(--u));
+  border-radius: calc(9 * var(--u));
+}
+.hx-svc b,
+.hx-svc small,
+.hx-apps b,
+.hx-apps small {
+  white-space: nowrap;
+}
+.hx-svc small {
+  letter-spacing: 0.06em;
+}
+@container (max-width: 520px) {
+  .hx-svc b,
+  .hx-svc small {
+    white-space: normal;
+  }
+}
+@media (min-width: 1101px) and (max-width: 1400px) {
+  .hx-copy .hx-facts {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+    gap: 16px 40px;
+  }
+  .hx-copy .hx-facts li {
+    padding: 0;
+    border-left: 0;
+  }
+}
+.hx-facts li span {
+  white-space: nowrap;
+}
+
+/* ======================================================================
+   Hero materials: every part of the architecture as a physical object,
+   lit by one soft light from the upper left.
+   ====================================================================== */
+
+/* Glass tray instead of a dashed outline. */
+.hx-boundary {
+  fill: url(#hx-tray);
+  stroke: rgb(255 255 255 / 0.95);
+  stroke-width: 1.5;
+  stroke-dasharray: none;
+  filter: drop-shadow(0 18px 34px rgb(16 40 28 / 0.1)) drop-shadow(0 2px 3px rgb(16 40 28 / 0.06));
+}
+.hx-tray-edge {
+  fill: none;
+  stroke: rgb(15 107 66 / 0.1);
+  stroke-width: 1;
+}
+
+/* Cables: a soft shadow on the tray, a translucent jacket, a bright core. */
+.hx-cable-shadow path,
+.hx-cables path {
+  fill: none;
+  stroke-linecap: round;
+}
+.hx-cable-shadow {
+  transform: translateY(3px);
+}
+.hx-cable-shadow path {
+  stroke: rgb(10 60 35 / 0.16);
+  stroke-width: 5;
+}
+.hx-cables path {
+  stroke: rgb(46 170 105 / 0.16);
+  stroke-width: 7.5;
+}
+.hx-wire {
+  stroke-width: 2.4;
+}
+
+/* Connectors: machined rings with a lit centre. */
+.hx-joints {
+  filter: drop-shadow(0 1.5px 1.5px rgb(10 50 30 / 0.35));
+}
+.hx-joints circle {
+  fill: url(#hx-metal);
+  stroke: rgb(255 255 255 / 0.9);
+  stroke-width: 1;
+}
+
+@container (min-width: 521px) {
+  /* Porcelain tiles: a lit top edge, a visible thickness, contact and ambient shadows. */
+  .hx-apps,
+  .hx-svc {
+    background: linear-gradient(180deg, #ffffff 0%, #f8fbf8 55%, #eff4f0 100%);
+    border-color: transparent;
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 -1px 0 rgb(15 60 35 / 0.06),
+      0 0 0 1px rgb(15 70 40 / 0.1),
+      0 calc(2.5 * var(--u)) 0 #e2e9e3,
+      0 calc(3.5 * var(--u)) 0 rgb(15 60 35 / 0.12),
+      0 calc(7 * var(--u)) calc(9 * var(--u)) calc(-2 * var(--u)) rgb(16 40 28 / 0.14),
+      0 calc(24 * var(--u)) calc(40 * var(--u)) calc(-14 * var(--u)) rgb(16 40 28 / 0.3);
+  }
+  .hx-svc:hover,
+  .hx-apps:hover {
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 0 0 1px rgb(15 107 66 / 0.3),
+      0 calc(2.5 * var(--u)) 0 #dfe8e1,
+      0 calc(3.5 * var(--u)) 0 rgb(15 60 35 / 0.14),
+      0 calc(10 * var(--u)) calc(14 * var(--u)) calc(-3 * var(--u)) rgb(16 40 28 / 0.18),
+      0 calc(30 * var(--u)) calc(48 * var(--u)) calc(-14 * var(--u)) rgb(16 40 28 / 0.34);
+  }
+  /* Icon wells pressed into the tile. */
+  .hx-svc .hx-ico,
+  .hx-apps .hx-ico {
+    background: linear-gradient(180deg, #dcebe1, #edf5ef);
+    box-shadow:
+      inset 0 calc(1.5 * var(--u)) calc(2.5 * var(--u)) rgb(15 70 40 / 0.2),
+      inset 0 -1px 0 rgb(255 255 255 / 0.9);
+  }
+
+  /* Sentinel: an enamelled slab with a bevel, a thickness and a status light. */
+  .hx-sentinel {
+    background:
+      linear-gradient(180deg, rgb(255 255 255 / 0.16) 0%, rgb(255 255 255 / 0) 46%),
+      linear-gradient(180deg, #168a53 0%, #0d6038 55%, #094a2b 100%);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.38),
+      inset 0 -2px 0 rgb(0 0 0 / 0.18),
+      0 0 0 1px rgb(6 50 28 / 0.55),
+      0 calc(3 * var(--u)) 0 #06391f,
+      0 calc(4.5 * var(--u)) 0 rgb(0 0 0 / 0.1),
+      0 calc(9 * var(--u)) calc(12 * var(--u)) calc(-2 * var(--u)) rgb(6 40 22 / 0.35),
+      0 calc(26 * var(--u)) calc(42 * var(--u)) calc(-12 * var(--u)) rgb(6 40 22 / 0.45);
+  }
+  .hx-sentinel::before {
+    content: '';
+    position: absolute;
+    right: calc(16 * var(--u));
+    top: calc(50% - 3.5 * var(--u));
+    width: calc(7 * var(--u));
+    height: calc(7 * var(--u));
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #e6fff0 0%, #6ff0a8 40%, #1fb565 100%);
+    box-shadow:
+      0 0 calc(6 * var(--u)) rgb(110 240 165 / 0.9),
+      0 0 0 calc(2 * var(--u)) rgb(0 0 0 / 0.18);
+    animation: hx-led 3.6s ease-in-out infinite;
+  }
+
+  /* PostgreSQL: a glass-capped emerald block with thickness, a specular sweep and a reflection. */
+  .hx-pg {
+    background:
+      linear-gradient(
+        115deg,
+        transparent 28%,
+        rgb(255 255 255 / 0.12) 29%,
+        rgb(255 255 255 / 0.04) 44%,
+        transparent 45%
+      ),
+      radial-gradient(120% 55% at 30% -10%, rgb(255 255 255 / 0.4), rgb(255 255 255 / 0) 55%),
+      linear-gradient(160deg, #24a865 0%, #128150 38%, #0b5f39 72%, #08472a 100%);
+    box-shadow:
+      inset 0 calc(1.5 * var(--u)) 0 rgb(255 255 255 / 0.5),
+      inset calc(1 * var(--u)) 0 0 rgb(255 255 255 / 0.12),
+      inset 0 calc(-4 * var(--u)) calc(8 * var(--u)) rgb(0 0 0 / 0.25),
+      0 0 0 1px rgb(5 60 32 / 0.7),
+      0 calc(5 * var(--u)) 0 #075230,
+      0 calc(7 * var(--u)) 0 #053d23,
+      0 calc(8.5 * var(--u)) 0 rgb(0 0 0 / 0.14),
+      0 calc(14 * var(--u)) calc(18 * var(--u)) calc(-4 * var(--u)) rgb(5 45 25 / 0.45),
+      0 calc(38 * var(--u)) calc(60 * var(--u)) calc(-14 * var(--u)) rgb(5 45 25 / 0.55);
+  }
+  .hx-pg b,
+  .hx-pg small {
+    text-shadow: 0 1px 0 rgb(0 0 0 / 0.28);
+  }
+  .hx-pg .hx-ico {
+    filter: drop-shadow(0 1px 0 rgb(0 0 0 / 0.3));
+  }
+  .hx-pg::before {
+    background: radial-gradient(closest-side, rgb(31 154 94 / 0.2), transparent);
+  }
+  /* Its reflection on the tray. */
+  .hx-pg::after {
+    content: '';
+    position: absolute;
+    left: 10%;
+    right: 10%;
+    top: calc(100% + 10 * var(--u));
+    height: calc(34 * var(--u));
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgb(18 130 80 / 0.22), transparent);
+    pointer-events: none;
+  }
+
+  /* Chips: small porcelain pills. */
+  .hx-chips li {
+    background: linear-gradient(180deg, #ffffff, #f1f6f2);
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 0 0 1px rgb(15 70 40 / 0.12),
+      0 calc(2 * var(--u)) 0 #e1e8e2,
+      0 calc(7 * var(--u)) calc(12 * var(--u)) calc(-6 * var(--u)) rgb(16 40 28 / 0.3);
+  }
+}
+@keyframes hx-led {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-sentinel::before {
+    animation: none;
+  }
+}
+
+/* Light model: the tray has a thickness, a fine grain, and the key light falling across it. */
+.hx-tray-side {
+  fill: rgb(15 80 45 / 0.07);
+  stroke: rgb(255 255 255 / 0.7);
+  stroke-width: 1;
+}
+.hx-tray-light {
+  fill: url(#hx-keylight);
+}
+.hx-tray-grain {
+  fill: #fff;
+  opacity: 0.4;
+}
+/* The database lights the tray around it and sits on it. */
+.hx-pg-cast {
+  fill: url(#hx-cast);
+}
+.hx-pg-contact {
+  fill: rgb(4 40 22 / 0.42);
+}
+/* A highlight along the top of each cable makes it read as round. */
+.hx-cable-hi {
+  transform: translateY(-1.3px);
+}
+.hx-cable-hi path {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.55);
+  stroke-width: 0.9;
+  stroke-linecap: round;
+}
+/* Pulses: light travelling inside the cables. */
+.hx-pulses circle {
+  fill: #f4fff8;
+  stroke: rgb(70 215 140 / 0.55);
+  stroke-width: 3;
+  filter: drop-shadow(0 0 4px rgb(80 230 150 / 0.9));
+}
+
+@container (min-width: 521px) {
+  /* Shadows fall away from the light: down and slightly to the right. */
+  .hx-apps,
+  .hx-svc {
+    background:
+      radial-gradient(140% 120% at 0% 0%, rgb(255 255 255 / 0.9), transparent 55%),
+      linear-gradient(180deg, #ffffff 0%, #f7faf7 55%, #edf3ee 100%);
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 1px 0 0 rgb(255 255 255 / 0.8),
+      inset 0 -1px 0 rgb(15 60 35 / 0.06),
+      0 0 0 1px rgb(15 70 40 / 0.1),
+      0 calc(2.5 * var(--u)) 0 #e1e8e2,
+      0 calc(3.5 * var(--u)) 0 rgb(15 60 35 / 0.12),
+      calc(2 * var(--u)) calc(8 * var(--u)) calc(10 * var(--u)) calc(-2 * var(--u)) rgb(16 40 28 / 0.15),
+      calc(8 * var(--u)) calc(26 * var(--u)) calc(44 * var(--u)) calc(-14 * var(--u)) rgb(16 40 28 / 0.3);
+  }
+  .hx-sentinel {
+    background:
+      linear-gradient(180deg, rgb(255 255 255 / 0.16) 0%, rgb(255 255 255 / 0) 46%),
+      linear-gradient(180deg, #13764a 0%, #0c5734 55%, #08432a 100%);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.38),
+      inset 1px 0 0 rgb(255 255 255 / 0.1),
+      inset 0 -2px 0 rgb(0 0 0 / 0.18),
+      0 0 0 1px rgb(6 50 28 / 0.55),
+      0 calc(3 * var(--u)) 0 #06391f,
+      0 calc(4.5 * var(--u)) 0 rgb(0 0 0 / 0.1),
+      calc(2 * var(--u)) calc(10 * var(--u)) calc(12 * var(--u)) calc(-2 * var(--u)) rgb(6 40 22 / 0.35),
+      calc(8 * var(--u)) calc(28 * var(--u)) calc(44 * var(--u)) calc(-12 * var(--u)) rgb(6 40 22 / 0.45);
+  }
+
+  /* PostgreSQL as a keycap: an emerald frame holding a polished glass dish. */
+  .hx-pg {
+    background:
+      radial-gradient(120% 55% at 25% -10%, rgb(255 255 255 / 0.35), rgb(255 255 255 / 0) 55%),
+      linear-gradient(160deg, #22a161 0%, #117c4c 38%, #0b5c37 72%, #084628 100%);
+  }
+  .hx-pg > * {
+    position: relative;
+    z-index: 1;
+  }
+  .hx-pg::before {
+    inset: calc(8 * var(--u));
+    z-index: 0;
+    border-radius: calc(14 * var(--u));
+    animation: none;
+    transform: none;
+    opacity: 1;
+    background:
+      linear-gradient(
+        115deg,
+        transparent 30%,
+        rgb(255 255 255 / 0.13) 31%,
+        rgb(255 255 255 / 0.03) 47%,
+        transparent 48%
+      ),
+      linear-gradient(170deg, rgb(255 255 255 / 0.12) 0%, rgb(255 255 255 / 0.02) 40%, rgb(0 0 0 / 0.1) 100%);
+    box-shadow:
+      inset 0 calc(-1 * var(--u)) 0 rgb(255 255 255 / 0.22),
+      inset 0 calc(2 * var(--u)) calc(4 * var(--u)) rgb(0 0 0 / 0.22),
+      0 1px 0 rgb(255 255 255 / 0.12);
+  }
+  .hx-pg::after {
+    display: none;
+  }
+}
+
+/* Phones: the same materials, scaled for the stacked layout. */
+@container (max-width: 520px) {
+  .hx-apps,
+  .hx-svc {
+    background: linear-gradient(180deg, #ffffff 0%, #f6faf7 100%);
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 0 0 1px rgb(15 70 40 / 0.1),
+      0 2px 0 #e1e8e2,
+      0 3px 0 rgb(15 60 35 / 0.1),
+      2px 10px 18px -10px rgb(16 40 28 / 0.35);
+  }
+  .hx-sentinel {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.35),
+      0 0 0 1px rgb(6 50 28 / 0.5),
+      0 3px 0 #06391f,
+      2px 12px 20px -10px rgb(6 40 22 / 0.55);
+  }
+  .hx-pg {
+    background:
+      linear-gradient(
+        115deg,
+        transparent 30%,
+        rgb(255 255 255 / 0.12) 31%,
+        rgb(255 255 255 / 0.03) 47%,
+        transparent 48%
+      ),
+      radial-gradient(120% 90% at 20% -20%, rgb(255 255 255 / 0.35), rgb(255 255 255 / 0) 55%),
+      linear-gradient(160deg, #22a161 0%, #117c4c 40%, #0b5c37 75%, #084628 100%);
+    box-shadow:
+      inset 0 1.5px 0 rgb(255 255 255 / 0.45),
+      0 0 0 1px rgb(5 60 32 / 0.65),
+      0 4px 0 #075230,
+      0 5px 0 #053d23,
+      2px 14px 24px -10px rgb(5 45 25 / 0.6);
+  }
+  .hx-chips li {
+    background: linear-gradient(180deg, #ffffff, #f1f6f2);
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 0 0 1px rgb(15 70 40 / 0.12),
+      0 2px 0 #e1e8e2;
+  }
+}
+@container (min-width: 521px) {
+  .hx-sentinel {
+    background:
+      linear-gradient(
+        112deg,
+        transparent 22%,
+        rgb(255 255 255 / 0.08) 23%,
+        rgb(255 255 255 / 0.02) 40%,
+        transparent 41%
+      ),
+      linear-gradient(180deg, rgb(255 255 255 / 0.16) 0%, rgb(255 255 255 / 0) 46%),
+      linear-gradient(180deg, #13764a 0%, #0c5734 55%, #08432a 100%);
+  }
+}
+@container (max-width: 520px) {
+  .hx-infra {
+    border: 1px solid rgb(255 255 255 / 0.95);
+    background: linear-gradient(170deg, rgb(255 255 255 / 0.78), rgb(255 255 255 / 0.36));
+    box-shadow:
+      0 0 0 1px rgb(15 107 66 / 0.08),
+      0 3px 0 rgb(15 80 45 / 0.05),
+      2px 14px 26px -16px rgb(16 40 28 / 0.3);
+  }
+}
+
+/* Light travelling inside the cables: short comets instead of dots. */
+.hx-pulses {
+  display: none;
+}
+.hx-comet {
+  fill: none;
+  stroke: #f2fff7;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-dasharray: 10 90;
+  stroke-dashoffset: 100;
+  opacity: 0;
+  animation: hx-comet 3.4s cubic-bezier(0.45, 0, 0.35, 1) infinite;
+}
+.hx-comets {
+  filter: drop-shadow(0 0 2px rgb(120 255 180 / 1)) drop-shadow(0 0 6px rgb(60 210 130 / 0.85));
+}
+.hx-comet-1 {
+  animation-delay: 0.9s;
+}
+.hx-comet-2 {
+  animation-delay: 1.7s;
+  animation-duration: 3.8s;
+}
+.hx-comet-3 {
+  animation-delay: 2.3s;
+  animation-duration: 3.8s;
+}
+.hx-comet-4 {
+  animation-delay: 2.9s;
+  animation-duration: 3.8s;
+}
+.hx-comet-5 {
+  animation-delay: 3.5s;
+  animation-duration: 3.8s;
+}
+.hx-comet-6 {
+  animation-delay: 1.3s;
+}
+@keyframes hx-comet {
+  0% {
+    stroke-dashoffset: 100;
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  85%,
+  100% {
+    stroke-dashoffset: 10;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-comets {
+    display: none;
+  }
+}
+
+/* The tray's top rim catches the light. */
+.hx-tray-rim {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  opacity: 0.9;
+  filter: drop-shadow(0 0 2px rgb(255 255 255 / 0.9));
+}
+
+/* PostgreSQL: a slow internal glow, like a live device. */
+@container (min-width: 521px) {
+  .hx-pg::before {
+    animation: hx-core 5.5s ease-in-out infinite;
+  }
+}
+@keyframes hx-core {
+  0%,
+  100% {
+    background-color: rgb(120 255 180 / 0);
+  }
+  50% {
+    background-color: rgb(120 255 180 / 0.06);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-pg::before {
+    animation: none;
+  }
+}
+
+/* Pointer response (site.js): a lean of at most 1.6 degrees, and the glass highlight follows. */
+.hx-stage {
+  --tx: 0;
+  --ty: 0;
+  transition: transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.hx-stage.is-tilting {
+  transform: perspective(1800px) rotateX(calc(var(--ty) * -1.2deg)) rotateY(calc(var(--tx) * 1.6deg));
+  transition-duration: 0.35s;
+}
+@container (min-width: 521px) {
+  .hx-pg::before {
+    background-position:
+      calc(var(--tx) * 18%) calc(var(--ty) * 10%),
+      0 0;
+    background-size:
+      160% 160%,
+      100% 100%;
+    transition: background-position 0.5s ease-out;
+  }
+}
+
+/* Left column in the same materials: keys that press, a glass label with a status light, porcelain icons. */
+.hx-cta .btn-primary {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.16) 0%, rgb(255 255 255 / 0) 50%),
+    linear-gradient(180deg, #147a4b 0%, #0d5c37 60%, #0a4a2c 100%);
+  border-color: transparent;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.32),
+    inset 0 -1px 0 rgb(0 0 0 / 0.2),
+    0 0 0 1px rgb(6 50 28 / 0.55),
+    0 3px 0 #06391f,
+    0 4px 0 rgb(0 0 0 / 0.08),
+    2px 12px 22px -10px rgb(6 40 22 / 0.6);
+}
+.hx-cta .btn-line {
+  background: linear-gradient(180deg, #ffffff 0%, #f5f8f5 100%);
+  border-color: transparent;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 0 0 1px rgb(15 70 40 / 0.14),
+    0 3px 0 #e1e8e2,
+    0 4px 0 rgb(15 60 35 / 0.1),
+    2px 12px 22px -14px rgb(16 40 28 / 0.4);
+}
+.hx-cta .btn-line:hover {
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 0 0 1px rgb(15 107 66 / 0.35),
+    0 3px 0 #dfe8e1,
+    0 4px 0 rgb(15 60 35 / 0.12),
+    2px 16px 26px -14px rgb(16 40 28 / 0.45);
+}
+.hx-cta .btn:active {
+  transform: translateY(2px);
+}
+.hx-cta .btn-primary:active {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.25),
+    0 0 0 1px rgb(6 50 28 / 0.55),
+    0 1px 0 #06391f,
+    1px 5px 10px -6px rgb(6 40 22 / 0.6);
+}
+.hx-cta .btn-line:active {
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 0 0 1px rgb(15 70 40 / 0.18),
+    0 1px 0 #e1e8e2,
+    1px 5px 10px -8px rgb(16 40 28 / 0.4);
+}
+.hx-pill {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.85), rgb(234 244 236 / 0.75));
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 0 0 1px rgb(15 107 66 / 0.14),
+    0 2px 0 rgb(15 80 45 / 0.06),
+    1px 8px 16px -10px rgb(16 40 28 / 0.35);
+}
+.hx-dot {
+  background: radial-gradient(circle at 35% 35%, #e6fff0 0%, #4fd88e 45%, #129a55 100%);
+  box-shadow:
+    0 0 6px rgb(60 210 130 / 0.75),
+    0 0 0 1.5px rgb(255 255 255 / 0.9);
+}
+.hx-facts li > .hx-ico {
+  background: linear-gradient(180deg, #ffffff, #f2f7f3);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 0 0 1px rgb(15 70 40 / 0.12),
+    0 2px 0 #e1e8e2,
+    1px 8px 14px -8px rgb(16 40 28 / 0.35);
+}
+
+/* Power-on: the cables draw from the source outward, then their jackets and connectors light. */
+@media (prefers-reduced-motion: no-preference) {
+  .hx-wire {
+    stroke-dasharray: 100;
+    animation: hx-draw 0.9s cubic-bezier(0.55, 0, 0.25, 1) backwards;
+  }
+  #w-app {
+    animation-delay: 0.45s;
+  }
+  #w-sen {
+    animation-delay: 0.75s;
+  }
+  #w-1,
+  #w-2,
+  #w-3,
+  #w-4,
+  #w-5 {
+    animation-delay: 1.05s;
+  }
+  #w-infra {
+    animation-delay: 1.15s;
+  }
+  .hx-cables,
+  .hx-cable-shadow,
+  .hx-cable-hi,
+  .hx-joints {
+    animation: hx-light-on 0.6s ease-out 1.6s backwards;
+  }
+  .hx-comets {
+    animation: hx-light-on 0.4s ease-out 2.1s backwards;
+  }
+}
+@keyframes hx-draw {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes hx-light-on {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A faint emerald ambience behind the tray separates the scene from the page. */
+@container (min-width: 521px) {
+  .hx-stage {
+    background: radial-gradient(55% 45% at 50% 58%, rgb(31 154 94 / 0.07), transparent 72%);
+  }
+}
+
+/* Hover: a service's own path carries light quickly; the rest of the scene recedes a little. */
+.hx-comet-7 {
+  animation-delay: 2s;
+  animation-duration: 3.8s;
+}
+.hx-apps,
+.hx-svc,
+.hx-sentinel,
+.hx-pg {
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease,
+    opacity 0.25s ease,
+    filter 0.25s ease;
+}
+.hx-stage:has(.hx-svc:hover) .hx-svc:not(:hover) {
+  opacity: 0.62;
+  filter: saturate(0.7);
+}
+.hx-stage:has(.hx-svc-1:hover) :is(.hx-comet-0, .hx-comet-1, .hx-comet-2),
+.hx-stage:has(.hx-svc-2:hover) :is(.hx-comet-0, .hx-comet-1, .hx-comet-7),
+.hx-stage:has(.hx-svc-3:hover) :is(.hx-comet-0, .hx-comet-1, .hx-comet-3),
+.hx-stage:has(.hx-svc-4:hover) :is(.hx-comet-0, .hx-comet-1, .hx-comet-4),
+.hx-stage:has(.hx-svc-5:hover) :is(.hx-comet-0, .hx-comet-1, .hx-comet-5) {
+  animation-duration: 1.3s;
+  animation-delay: 0s;
+}
+.hx-stage:has(.hx-svc:hover) .hx-comet:not(:is(.hx-comet-0, .hx-comet-1)) {
+  stroke-width: 2.4;
+}
+
+/* The page as a material: a very fine paper grain, and a soft spotlight where the diagram stands. */
+.hx::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.5;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.2 0 0 0 0 0.25 0 0 0 0 0.2 0 0 0 0.06 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.hx {
+  background:
+    radial-gradient(520px 380px at 74% 30%, rgb(255 255 255 / 0.75), transparent 70%),
+    radial-gradient(760px 460px at 82% 46%, rgb(31 154 94 / 0.1), transparent 70%),
+    radial-gradient(640px 420px at 8% 18%, rgb(195 220 106 / 0.12), transparent 70%),
+    linear-gradient(180deg, #fbf9f4 0%, var(--cream) 60%);
+}
+
+/* PostgreSQL's mark as an object: three stacked glass discs with light on them. */
+.hx-pg .hx-db {
+  stroke: none;
+  overflow: visible;
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.3)) drop-shadow(0 0 8px rgb(160 255 200 / 0.25));
+}
+.hx-db-body {
+  fill: url(#hx-db-side);
+  stroke: rgb(255 255 255 / 0.6);
+  stroke-width: 0.6;
+}
+.hx-db-top {
+  fill: url(#hx-db-top);
+}
+.hx-db-rim {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1;
+}
+.hx-sentinel .hx-shield {
+  stroke: none;
+  overflow: visible;
+  filter: drop-shadow(0 1.5px 1.5px rgb(0 0 0 / 0.3));
+}
+.hx-shield-face {
+  fill: url(#hx-shield-face);
+}
+.hx-shield-ridge {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.9);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+}
+.hx-shield-check {
+  fill: none;
+  stroke: #0d6038;
+  stroke-width: 3.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Benefits stay one row on laptops: tighter spacing and smaller tiles between 1101 and 1400px. */
+@media (min-width: 1101px) and (max-width: 1400px) {
+  .hx-copy .hx-facts {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 0;
+  }
+  .hx-copy .hx-facts li {
+    gap: 8px;
+    padding: 0 clamp(8px, 0.9vw, 14px);
+    font-size: 0.8rem;
+    border-left: 1px solid var(--line);
+  }
+  .hx-copy .hx-facts li:first-child {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .hx-facts li > .hx-ico {
+    width: 16px;
+    height: 16px;
+    padding: 6px;
+    border-radius: 8px;
+  }
+}
+
+/* The header's call to action is the same key as the hero's. */
+.nav-actions .btn-primary {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.16) 0%, rgb(255 255 255 / 0) 50%),
+    linear-gradient(180deg, #147a4b 0%, #0d5c37 60%, #0a4a2c 100%);
+  border-color: transparent;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.3),
+    0 0 0 1px rgb(6 50 28 / 0.55),
+    0 2px 0 #06391f,
+    1px 8px 16px -8px rgb(6 40 22 / 0.55);
+}
+.nav-actions .btn-primary:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.25),
+    0 0 0 1px rgb(6 50 28 / 0.55),
+    0 1px 0 #06391f;
+}
+
+/* The hero's lower edge as a lit surface: a soft gradient with a highlight along its crest. */
+.hx-wave path {
+  fill: url(#hx-wave-g);
+}
+.hx-wave .hx-wave-2 {
+  fill: url(#hx-wave-g2);
+}
+.hx-wave .hx-wave-rim {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.9);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Paused while the hero is scrolled out of view (site.js). */
+.hx.is-offscreen *,
+.hx.is-offscreen *::before,
+.hx.is-offscreen *::after {
+  animation-play-state: paused !important;
+}
+
+/* Where cables meet surfaces: a grommet in the tray rim, and a socket where the infrastructure cable lands. */
+.hx-grommet {
+  fill: url(#hx-metal);
+  stroke: rgb(255 255 255 / 0.9);
+  stroke-width: 0.8;
+  filter: drop-shadow(0 1px 1px rgb(10 50 30 / 0.3));
+}
+.hx-grommet-hole {
+  fill: #0d4a2d;
+}
+.hx-socket {
+  fill: #f4f8f5;
+  stroke: rgb(15 70 40 / 0.18);
+  stroke-width: 1;
+  filter: drop-shadow(0 1.5px 1.5px rgb(10 50 30 / 0.25));
+}
+.hx-socket-led {
+  fill: #3fd486;
+  filter: drop-shadow(0 0 2px rgb(80 230 150 / 0.9));
+}
+
+/* ======================================================================
+   Real materials for the two green parts. Painted gradients read as
+   paint; real things show fresnel (darker where the surface turns away),
+   reflections of their surroundings, and texture.
+   ====================================================================== */
+@container (min-width: 521px) {
+  /* Sentinel: anodised aluminium. A fine horizontal brushed grain, the room reflected softly in
+     its upper half, and edges that darken as they turn away. */
+  .hx-sentinel {
+    background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='120'%3E%3Cfilter id='b'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.004 0.95' numOctaves='2' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.09 0'/%3E%3C/filter%3E%3Crect width='240' height='120' filter='url(%23b)'/%3E%3C/svg%3E"),
+      linear-gradient(180deg, rgb(255 255 255 / 0.2) 0%, rgb(255 255 255 / 0.07) 36%, rgb(255 255 255 / 0) 37%),
+      linear-gradient(180deg, #25684b 0%, #18543b 50%, #0f402c 100%);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.5),
+      inset 0 -1px 0 rgb(0 0 0 / 0.35),
+      inset 0 0 calc(12 * var(--u)) rgb(0 0 0 / 0.28),
+      0 0 0 1px rgb(6 40 24 / 0.6),
+      0 calc(3 * var(--u)) 0 #0b3322,
+      0 calc(4.5 * var(--u)) 0 rgb(0 0 0 / 0.1),
+      calc(2 * var(--u)) calc(10 * var(--u)) calc(12 * var(--u)) calc(-2 * var(--u)) rgb(6 40 22 / 0.35),
+      calc(8 * var(--u)) calc(28 * var(--u)) calc(44 * var(--u)) calc(-12 * var(--u)) rgb(6 40 22 / 0.45);
+  }
+
+  /* PostgreSQL: a block of smoked emerald glass. Light passes through its middle and the
+     thickness darkens its edges; the room is reflected as a soft band with a crisp horizon. */
+  .hx-pg {
+    background:
+      linear-gradient(180deg, rgb(255 255 255 / 0.24) 0%, rgb(255 255 255 / 0.08) 27%, rgb(255 255 255 / 0) 28%),
+      radial-gradient(78% 68% at 50% 64%, #25945e 0%, #156e45 42%, #0b472b 74%, #062b1a 100%);
+    box-shadow:
+      inset 0 calc(1.5 * var(--u)) 0 rgb(255 255 255 / 0.6),
+      inset 0 0 0 calc(1 * var(--u)) rgb(190 255 220 / 0.14),
+      inset 0 0 calc(24 * var(--u)) rgb(0 0 0 / 0.38),
+      0 0 0 1px rgb(4 36 21 / 0.75),
+      0 calc(5 * var(--u)) 0 #0a3d25,
+      0 calc(7 * var(--u)) 0 #062b1a,
+      0 calc(8.5 * var(--u)) 0 rgb(0 0 0 / 0.14),
+      calc(2 * var(--u)) calc(14 * var(--u)) calc(18 * var(--u)) calc(-4 * var(--u)) rgb(5 45 25 / 0.45),
+      calc(8 * var(--u)) calc(38 * var(--u)) calc(60 * var(--u)) calc(-14 * var(--u)) rgb(5 45 25 / 0.55);
+  }
+  /* The inner dish: refracted light gathering at its centre, and a thin bright lip. */
+  .hx-pg::before {
+    background:
+      radial-gradient(60% 55% at 50% 58%, rgb(140 255 195 / 0.14), transparent 70%),
+      linear-gradient(
+        115deg,
+        transparent 30%,
+        rgb(255 255 255 / 0.08) 31%,
+        rgb(255 255 255 / 0.02) 46%,
+        transparent 47%
+      );
+    box-shadow:
+      inset 0 calc(-1 * var(--u)) 0 rgb(255 255 255 / 0.2),
+      inset 0 calc(2 * var(--u)) calc(5 * var(--u)) rgb(0 0 0 / 0.3),
+      0 1px 0 rgb(255 255 255 / 0.14);
+  }
+}
+@container (min-width: 521px) {
+  .hx-pg {
+    background:
+      radial-gradient(
+        130% 62% at 50% -22%,
+        rgb(255 255 255 / 0.2) 0 58%,
+        rgb(255 255 255 / 0.05) 59.5%,
+        transparent 61%
+      ),
+      radial-gradient(40% 22% at 22% 6%, rgb(255 255 255 / 0.22), transparent 70%),
+      radial-gradient(78% 68% at 50% 64%, #25945e 0%, #156e45 42%, #0b472b 74%, #062b1a 100%);
+  }
+  .hx-sentinel {
+    background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='120'%3E%3Cfilter id='b'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.004 0.95' numOctaves='2' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.09 0'/%3E%3C/filter%3E%3Crect width='240' height='120' filter='url(%23b)'/%3E%3C/svg%3E"),
+      radial-gradient(
+        140% 90% at 50% -40%,
+        rgb(255 255 255 / 0.17) 0 58%,
+        rgb(255 255 255 / 0.04) 60%,
+        transparent 62%
+      ),
+      linear-gradient(180deg, #25684b 0%, #18543b 50%, #0f402c 100%);
+  }
+}
+
+/* Sentinel in brushed silver aluminium, like a real security appliance; the brand green stays in
+   its shield and status light. */
+@container (min-width: 521px) {
+  .hx-sentinel {
+    color: #10261b;
+    background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='120'%3E%3Cfilter id='b'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.004 0.95' numOctaves='2' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.25 0 0 0 0 0.28 0 0 0 0 0.27 0 0 0 0.16 0'/%3E%3C/filter%3E%3Crect width='240' height='120' filter='url(%23b)'/%3E%3C/svg%3E"),
+      radial-gradient(140% 90% at 50% -40%, rgb(255 255 255 / 0.7) 0 56%, rgb(255 255 255 / 0.15) 59%, transparent 62%),
+      linear-gradient(180deg, #f3f5f4 0%, #dde2df 48%, #c5ccc8 100%);
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 -1px 0 rgb(60 70 65 / 0.35),
+      inset 0 0 calc(10 * var(--u)) rgb(70 85 78 / 0.18),
+      0 0 0 1px rgb(90 105 98 / 0.45),
+      0 calc(3 * var(--u)) 0 #9aa69f,
+      0 calc(4.5 * var(--u)) 0 rgb(40 50 45 / 0.14),
+      calc(2 * var(--u)) calc(10 * var(--u)) calc(12 * var(--u)) calc(-2 * var(--u)) rgb(20 35 28 / 0.25),
+      calc(8 * var(--u)) calc(28 * var(--u)) calc(44 * var(--u)) calc(-12 * var(--u)) rgb(20 35 28 / 0.35);
+  }
+  .hx-sentinel b {
+    color: #10261b;
+    text-shadow: 0 1px 0 rgb(255 255 255 / 0.8);
+  }
+  .hx-sentinel small {
+    color: #3d5047;
+    text-shadow: 0 1px 0 rgb(255 255 255 / 0.7);
+  }
+  .hx-sentinel .hx-shield-face {
+    fill: url(#hx-shield-green);
+  }
+  .hx-sentinel .hx-shield-ridge {
+    stroke: rgb(255 255 255 / 0.45);
+  }
+  .hx-sentinel .hx-shield-check {
+    stroke: #fff;
+  }
+  .hx-sentinel::before {
+    box-shadow:
+      0 0 calc(6 * var(--u)) rgb(60 210 130 / 0.8),
+      0 0 0 calc(2 * var(--u)) rgb(120 135 128 / 0.35);
+  }
+}
+@container (max-width: 520px) {
+  .hx-sentinel {
+    color: #10261b;
+    background:
+      radial-gradient(140% 90% at 50% -40%, rgb(255 255 255 / 0.7) 0 56%, rgb(255 255 255 / 0.15) 59%, transparent 62%),
+      repeating-linear-gradient(0deg, rgb(255 255 255 / 0.08) 0 1px, transparent 1px 2px),
+      linear-gradient(180deg, #f3f5f4 0%, #dde2df 48%, #c5ccc8 100%);
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 0 0 1px rgb(90 105 98 / 0.45),
+      0 3px 0 #9aa69f,
+      2px 12px 20px -10px rgb(20 35 28 / 0.4);
+  }
+  .hx-sentinel b {
+    color: #10261b;
+  }
+  .hx-sentinel small {
+    color: #3d5047;
+  }
+  .hx-sentinel .hx-shield-face {
+    fill: url(#hx-shield-green);
+  }
+  .hx-sentinel .hx-shield-check {
+    stroke: #fff;
+  }
+}
+@container (max-width: 520px) {
+  .hx-pg {
+    background:
+      radial-gradient(
+        130% 70% at 50% -30%,
+        rgb(255 255 255 / 0.2) 0 58%,
+        rgb(255 255 255 / 0.05) 59.5%,
+        transparent 61%
+      ),
+      radial-gradient(80% 90% at 50% 70%, #25945e 0%, #156e45 45%, #0b472b 80%, #062b1a 100%);
+    box-shadow:
+      inset 0 1.5px 0 rgb(255 255 255 / 0.55),
+      inset 0 0 14px rgb(0 0 0 / 0.35),
+      0 0 0 1px rgb(4 36 21 / 0.7),
+      0 4px 0 #0a3d25,
+      0 5px 0 #062b1a,
+      2px 14px 24px -10px rgb(5 45 25 / 0.6);
+  }
+}
+
+/* PostgreSQL: a machined silver aluminium block holding a recessed window of smoked emerald glass;
+   the mark and the name sit behind the glass. */
+@container (min-width: 521px) {
+  .hx-pg {
+    background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='120'%3E%3Cfilter id='b'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.004 0.95' numOctaves='2' seed='9' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.25 0 0 0 0 0.28 0 0 0 0 0.27 0 0 0 0.16 0'/%3E%3C/filter%3E%3Crect width='240' height='120' filter='url(%23b)'/%3E%3C/svg%3E"),
+      radial-gradient(
+        150% 80% at 50% -30%,
+        rgb(255 255 255 / 0.75) 0 50%,
+        rgb(255 255 255 / 0.12) 54%,
+        transparent 58%
+      ),
+      linear-gradient(180deg, #f4f6f5 0%, #dfe4e1 45%, #c3cbc6 100%);
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 -1px 0 rgb(60 70 65 / 0.35),
+      inset 0 0 calc(10 * var(--u)) rgb(70 85 78 / 0.16),
+      0 0 0 1px rgb(90 105 98 / 0.45),
+      0 calc(5 * var(--u)) 0 #a5b0aa,
+      0 calc(7 * var(--u)) 0 #87938d,
+      0 calc(8.5 * var(--u)) 0 rgb(30 40 35 / 0.14),
+      calc(2 * var(--u)) calc(14 * var(--u)) calc(18 * var(--u)) calc(-4 * var(--u)) rgb(20 35 28 / 0.3),
+      calc(8 * var(--u)) calc(38 * var(--u)) calc(60 * var(--u)) calc(-14 * var(--u)) rgb(20 35 28 / 0.4);
+  }
+  /* The glass window, set into the metal: shaded where it meets the frame, lit from inside, with a
+     curved reflection of the room. */
+  .hx-pg::before {
+    inset: calc(11 * var(--u));
+    border-radius: calc(12 * var(--u));
+    background:
+      radial-gradient(130% 62% at 50% -24%, rgb(255 255 255 / 0.2) 0 56%, rgb(255 255 255 / 0.05) 58%, transparent 60%),
+      radial-gradient(78% 68% at 50% 62%, #25945e 0%, #156e45 42%, #0b472b 76%, #062b1a 100%);
+    box-shadow:
+      inset 0 calc(2 * var(--u)) calc(5 * var(--u)) rgb(0 0 0 / 0.45),
+      inset 0 0 0 1px rgb(0 0 0 / 0.35),
+      inset 0 0 calc(18 * var(--u)) rgb(0 0 0 / 0.3),
+      0 1px 0 rgb(255 255 255 / 0.95),
+      0 -1px 0 rgb(80 95 88 / 0.35);
+  }
+}
+@container (max-width: 520px) {
+  .hx-pg {
+    position: relative;
+    isolation: isolate;
+    background:
+      radial-gradient(
+        150% 80% at 50% -30%,
+        rgb(255 255 255 / 0.75) 0 50%,
+        rgb(255 255 255 / 0.12) 54%,
+        transparent 58%
+      ),
+      linear-gradient(180deg, #f4f6f5 0%, #dfe4e1 45%, #c3cbc6 100%);
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 0 0 1px rgb(90 105 98 / 0.45),
+      0 4px 0 #a5b0aa,
+      0 5px 0 #87938d,
+      2px 14px 24px -10px rgb(20 35 28 / 0.45);
+  }
+  .hx-pg::before {
+    content: '';
+    position: absolute;
+    inset: 6px;
+    z-index: -1;
+    border-radius: 10px;
+    animation: none;
+    transform: none;
+    opacity: 1;
+    background:
+      radial-gradient(130% 70% at 50% -30%, rgb(255 255 255 / 0.2) 0 56%, rgb(255 255 255 / 0.05) 58%, transparent 60%),
+      radial-gradient(80% 90% at 50% 70%, #25945e 0%, #156e45 45%, #0b472b 80%, #062b1a 100%);
+    box-shadow:
+      inset 0 2px 4px rgb(0 0 0 / 0.45),
+      inset 0 0 0 1px rgb(0 0 0 / 0.35),
+      0 1px 0 rgb(255 255 255 / 0.95);
+  }
+}
+
+/* ======================================================================
+   Aluminium, done properly: bead-blasted (matte, no visible streaks),
+   diamond-cut chamfers that catch the light, a soft roll-off of light
+   toward the lower edge, and one solid edge instead of stacked bands.
+   ====================================================================== */
+@container (min-width: 521px) {
+  .hx-sentinel,
+  .hx-pg {
+    background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.2' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.3 0 0 0 0 0.33 0 0 0 0 0.32 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"),
+      radial-gradient(120% 140% at 30% 0%, rgb(255 255 255 / 0.55), transparent 60%),
+      linear-gradient(180deg, #eef1ef 0%, #e2e6e3 55%, #cfd5d1 100%);
+  }
+  .hx-sentinel {
+    box-shadow:
+      /* diamond-cut chamfer: a bright line just inside the edge, brightest along the top */
+      inset 0 1px 0 #fff,
+      inset 0 0 0 1px rgb(255 255 255 / 0.85),
+      inset 0 0 0 2px rgb(120 132 126 / 0.18),
+      /* the face rolls off into shade toward the lower edge */ inset 0 calc(-10 * var(--u)) calc(14 * var(--u))
+        calc(-8 * var(--u)) rgb(40 55 48 / 0.16),
+      /* outline, then one solid edge with a darker lip */ 0 0 0 1px rgb(110 122 116 / 0.55),
+      0 calc(3 * var(--u)) 0 -1px #b4bdb8,
+      0 calc(3 * var(--u)) 0 0 rgb(90 102 96 / 0.55),
+      calc(2 * var(--u)) calc(10 * var(--u)) calc(14 * var(--u)) calc(-3 * var(--u)) rgb(20 35 28 / 0.22),
+      calc(8 * var(--u)) calc(28 * var(--u)) calc(44 * var(--u)) calc(-12 * var(--u)) rgb(20 35 28 / 0.3);
+  }
+  .hx-pg {
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 0 0 1px rgb(255 255 255 / 0.85),
+      inset 0 0 0 2px rgb(120 132 126 / 0.18),
+      inset 0 calc(-14 * var(--u)) calc(18 * var(--u)) calc(-10 * var(--u)) rgb(40 55 48 / 0.18),
+      0 0 0 1px rgb(110 122 116 / 0.55),
+      0 calc(5 * var(--u)) 0 -1px #b4bdb8,
+      0 calc(5 * var(--u)) 0 0 rgb(90 102 96 / 0.55),
+      calc(2 * var(--u)) calc(14 * var(--u)) calc(18 * var(--u)) calc(-4 * var(--u)) rgb(20 35 28 / 0.26),
+      calc(8 * var(--u)) calc(38 * var(--u)) calc(60 * var(--u)) calc(-14 * var(--u)) rgb(20 35 28 / 0.36);
+  }
+  /* The window sits in a machined pocket: a thin bright lip where the cut meets the face. */
+  .hx-pg::before {
+    inset: calc(10 * var(--u));
+    box-shadow:
+      inset 0 calc(2 * var(--u)) calc(5 * var(--u)) rgb(0 0 0 / 0.45),
+      inset 0 0 0 1px rgb(0 0 0 / 0.4),
+      inset 0 0 calc(18 * var(--u)) rgb(0 0 0 / 0.3),
+      0 0 0 1px rgb(150 160 155 / 0.6),
+      0 1px 0 1px rgb(255 255 255 / 0.9);
+  }
+}
+@container (max-width: 520px) {
+  .hx-sentinel,
+  .hx-pg {
+    background:
+      radial-gradient(120% 140% at 30% 0%, rgb(255 255 255 / 0.55), transparent 60%),
+      linear-gradient(180deg, #eef1ef 0%, #e2e6e3 55%, #cfd5d1 100%);
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 0 0 1px rgb(255 255 255 / 0.85),
+      inset 0 -8px 12px -8px rgb(40 55 48 / 0.16),
+      0 0 0 1px rgb(110 122 116 / 0.55),
+      0 3px 0 -1px #b4bdb8,
+      0 3px 0 0 rgb(90 102 96 / 0.55),
+      2px 12px 20px -10px rgb(20 35 28 / 0.35);
+  }
+}
+/* The lit window spills a faint green onto the metal around it. */
+@container (min-width: 521px) {
+  .hx-pg::before {
+    box-shadow:
+      inset 0 calc(2 * var(--u)) calc(5 * var(--u)) rgb(0 0 0 / 0.45),
+      inset 0 0 0 1px rgb(0 0 0 / 0.4),
+      inset 0 0 calc(18 * var(--u)) rgb(0 0 0 / 0.3),
+      0 0 0 1px rgb(150 160 155 / 0.6),
+      0 1px 0 1px rgb(255 255 255 / 0.9),
+      0 0 calc(9 * var(--u)) calc(1 * var(--u)) rgb(40 190 115 / 0.22);
+  }
+}
+
+/* ======================================================================
+   The plate lies flat; the parts stand on it. Only the plate (tray, grid,
+   light and grain) is tipped back into a floor. The parts and cables stay
+   upright and undistorted on top of it.
+   ====================================================================== */
+.hx-plate {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+@container (min-width: 521px) {
+  .hx-stage {
+    perspective: 1500px;
+    perspective-origin: 50% 0%;
+  }
+  .hx-plate {
+    transform-origin: 50% 99.7%;
+    transform: rotateX(54deg) scale(1.06, 1.62);
+    /* The plate's front edge shows its thickness and casts a soft shadow on the page. */
+    filter: drop-shadow(0 2px 0 #dfe7e1) drop-shadow(0 3px 0 rgb(15 60 35 / 0.12))
+      drop-shadow(0 26px 30px rgb(16 40 28 / 0.18));
+  }
+  /* The grommet belonged to the upright tray's rim. */
+  .hx-ports .hx-grommet,
+  .hx-ports .hx-grommet-hole {
+    display: none;
+  }
+}
+@container (max-width: 520px) {
+  .hx-plate {
+    display: none;
+  }
+}
+/* Really flat: a tabletop seen from a low angle. */
+@container (min-width: 521px) {
+  .hx-stage {
+    perspective: 1100px;
+  }
+  .hx-plate {
+    transform: rotateX(70deg) scale(1.1, 2.65);
+  }
+}
+/* A triangular plate: wide at the front, meeting in a point at the back. */
+@container (min-width: 521px) {
+  .hx-plate {
+    transform: rotateX(70deg) scale(1.4, 2.65);
+  }
+}
+.hx-copy {
+  position: relative;
+  z-index: 2;
+}
+/* A round platform: a disc lying flat, with concentric machined rings around the database. */
+@container (min-width: 521px) {
+  .hx-plate {
+    transform-origin: 50% 99%;
+    transform: rotateX(68deg) scale(1.4, 1.4);
+  }
+}
+.hx-rings ellipse {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.85);
+  stroke-width: 1.4;
+  filter: drop-shadow(0 -1px 0 rgb(15 70 40 / 0.14));
+}
+.hx-rings ellipse:nth-child(3) {
+  stroke: rgb(120 220 160 / 0.55);
+}
+
+/* ======================================================================
+   The stage as a hard-drive platter: polished metal with fine concentric
+   tracks, the bow-tie reflection of a platter under one light, and a
+   chrome spindle at its centre, directly under PostgreSQL, so the line
+   from Sentinel runs straight into the middle of the disc.
+   ====================================================================== */
+.hx-platter {
+  display: none;
+}
+@container (min-width: 521px) {
+  .hx-plate {
+    display: none;
+  }
+  .hx-platter {
+    --r: 330;
+    --cx: 285;
+    --cy: 458;
+    display: block;
+    position: absolute;
+    left: calc((var(--cx) - var(--r)) * var(--u));
+    top: calc((var(--cy) - var(--r)) * var(--u));
+    width: calc(var(--r) * 2 * var(--u));
+    height: calc(var(--r) * 2 * var(--u));
+    border-radius: 50%;
+    pointer-events: none;
+    transform: rotateX(var(--tilt, 74deg));
+    background:
+      /* the bow-tie: two bright and two dark sectors, as a polished platter reflects one light */ conic-gradient(
+      from 105deg,
+      #fbfcfc 0deg,
+      #c9d2cd 30deg,
+      #a7b2ac 62deg,
+      #c4cdc8 92deg,
+      #f6f8f7 120deg,
+      #fdfefe 180deg,
+      #c9d2cd 210deg,
+      #a7b2ac 242deg,
+      #c4cdc8 272deg,
+      #f6f8f7 300deg,
+      #fbfcfc 360deg
+    );
+    box-shadow:
+      /* polished bevel at the rim, then the platter's thickness toward the viewer */
+      inset 0 0 0 calc(2 * var(--u)) rgb(255 255 255 / 0.9),
+      inset 0 0 0 calc(5 * var(--u)) rgb(120 135 128 / 0.25),
+      0 0 0 1px rgb(110 125 118 / 0.6),
+      0 calc(9 * var(--u)) 0 #a9b4ae,
+      0 calc(10 * var(--u)) 0 #7e8b84,
+      0 calc(30 * var(--u)) calc(40 * var(--u)) rgb(16 40 28 / 0.28);
+  }
+  /* The recording surface: hundreds of fine tracks, and a darker data band. */
+  .hx-platter-tracks {
+    position: absolute;
+    inset: calc(14 * var(--u));
+    border-radius: 50%;
+    background:
+      repeating-radial-gradient(
+        circle,
+        rgb(40 55 48 / 0) 0 calc(4.5 * var(--u)),
+        rgb(40 55 48 / 0.045) calc(5.5 * var(--u)),
+        rgb(40 55 48 / 0) calc(6.5 * var(--u))
+      ),
+      radial-gradient(circle, transparent 0 24%, rgb(30 45 38 / 0.06) 25% 92%, transparent 93%);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.6);
+  }
+  /* The spindle: a chrome hub with a clamp ring and six screws. */
+  .hx-platter-hub {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: calc(150 * var(--u));
+    height: calc(150 * var(--u));
+    margin: calc(-75 * var(--u)) 0 0 calc(-75 * var(--u));
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 50% 50%, #3b4a43 0 9%, transparent 10%),
+      radial-gradient(circle at 50% 22%, #6f7d76 0 3.5%, transparent 4.5%),
+      radial-gradient(circle at 50% 78%, #6f7d76 0 3.5%, transparent 4.5%),
+      radial-gradient(circle at 26% 36%, #6f7d76 0 3.5%, transparent 4.5%),
+      radial-gradient(circle at 74% 36%, #6f7d76 0 3.5%, transparent 4.5%),
+      radial-gradient(circle at 26% 64%, #6f7d76 0 3.5%, transparent 4.5%),
+      radial-gradient(circle at 74% 64%, #6f7d76 0 3.5%, transparent 4.5%),
+      conic-gradient(from 105deg, #ffffff, #aab6b0, #ffffff, #93a09a, #ffffff, #aab6b0, #ffffff, #93a09a, #ffffff);
+    box-shadow:
+      inset 0 0 0 calc(3 * var(--u)) rgb(255 255 255 / 0.9),
+      inset 0 0 0 calc(7 * var(--u)) rgb(90 105 98 / 0.35),
+      0 0 0 calc(10 * var(--u)) rgb(230 236 233 / 0.9),
+      0 0 0 calc(11 * var(--u)) rgb(110 125 118 / 0.45),
+      0 calc(4 * var(--u)) 0 calc(10 * var(--u)) #8f9c95;
+  }
+  /* The old flat rings and tray are replaced by the platter. */
+  .hx-rings,
+  .hx-pg-cast {
+    display: none;
+  }
+}
+@container (min-width: 521px) {
+  /* More light: a hot spot on the bright sector and a glint along the back rim. */
+  .hx-platter::before,
+  .hx-platter::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    pointer-events: none;
+  }
+  .hx-platter::before {
+    background:
+      radial-gradient(34% 22% at 30% 24%, rgb(255 255 255 / 0.85), transparent 70%),
+      radial-gradient(30% 20% at 72% 78%, rgb(255 255 255 / 0.55), transparent 70%);
+    mix-blend-mode: screen;
+  }
+  .hx-platter::after {
+    background: radial-gradient(closest-side, transparent 93%, rgb(255 255 255 / 0.95) 97%, transparent 100%);
+    -webkit-mask: linear-gradient(180deg, #000 0%, transparent 45%);
+    mask: linear-gradient(180deg, #000 0%, transparent 45%);
+  }
+  /* The lit glass window casts a soft green glow onto the polished platter in front of it. */
+  .hx-platter-hub::after {
+    content: '';
+    position: absolute;
+    left: -60%;
+    right: -60%;
+    top: 10%;
+    height: 130%;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgb(40 190 115 / 0.28), transparent);
+    pointer-events: none;
+  }
+}
+
+/* Platter, refined: its centre sits just in front of PostgreSQL, so the database's line runs
+   straight down into the spindle; a read/write arm, a slow spin and edge shading. */
+@container (min-width: 521px) {
+  .hx-platter {
+    --r: 312;
+    --cx: 289;
+    --cy: 508;
+  }
+  /* Edge shading: the brightest light gathers in the middle. */
+  .hx-platter::before {
+    background:
+      radial-gradient(34% 22% at 30% 24%, rgb(255 255 255 / 0.85), transparent 70%),
+      radial-gradient(30% 20% at 72% 78%, rgb(255 255 255 / 0.55), transparent 70%),
+      radial-gradient(circle, transparent 55%, rgb(40 55 48 / 0.2) 100%);
+  }
+  /* The spindle cap where the line lands: a lit socket in the middle of the disc. */
+  .hx-spindle-cap {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: calc(34 * var(--u));
+    height: calc(34 * var(--u));
+    margin: calc(-17 * var(--u)) 0 0 calc(-17 * var(--u));
+    border-radius: 50%;
+    background: radial-gradient(circle at 50% 45%, #e6fff0 0 18%, #3fd486 32%, #128a4c 62%, #0b4a2c 100%);
+    box-shadow:
+      0 0 0 calc(3 * var(--u)) #e9eeeb,
+      0 0 0 calc(4 * var(--u)) rgb(90 105 98 / 0.5),
+      0 0 calc(22 * var(--u)) calc(4 * var(--u)) rgb(60 220 140 / 0.7);
+    z-index: 1;
+  }
+  /* Slow spin: the tracks turn; the reflection on the metal stays where the light is. */
+  .hx-platter-tracks {
+    background:
+      repeating-conic-gradient(
+        from 0deg,
+        rgb(255 255 255 / 0.05) 0 2deg,
+        rgb(40 55 48 / 0.04) 2deg 5deg,
+        transparent 5deg 9deg
+      ),
+      repeating-radial-gradient(
+        circle,
+        rgb(40 55 48 / 0) 0 calc(4.5 * var(--u)),
+        rgb(40 55 48 / 0.045) calc(5.5 * var(--u)),
+        rgb(40 55 48 / 0) calc(6.5 * var(--u))
+      ),
+      radial-gradient(circle, transparent 0 24%, rgb(30 45 38 / 0.06) 25% 92%, transparent 93%);
+  }
+
+  /* The read/write arm: a pivot at the front right, a tapered silver beam, a head on the tracks. */
+  .hx-arm {
+    position: absolute;
+    left: 99%;
+    top: 64%;
+    width: 0;
+    height: 0;
+    z-index: 2;
+  }
+  .hx-arm-pivot {
+    position: absolute;
+    width: calc(86 * var(--u));
+    height: calc(86 * var(--u));
+    left: calc(-43 * var(--u));
+    top: calc(-43 * var(--u));
+    border-radius: 50%;
+    background:
+      radial-gradient(circle, #3b4a43 0 12%, #c9d2cd 13% 22%, transparent 23%),
+      conic-gradient(from 105deg, #ffffff, #a9b5af, #ffffff, #8f9c95, #ffffff, #a9b5af, #ffffff, #8f9c95, #ffffff);
+    box-shadow:
+      inset 0 0 0 calc(2 * var(--u)) rgb(255 255 255 / 0.9),
+      0 0 0 1px rgb(90 105 98 / 0.5),
+      0 calc(8 * var(--u)) 0 #8f9c95,
+      0 calc(14 * var(--u)) calc(18 * var(--u)) rgb(16 40 28 / 0.35);
+  }
+  .hx-arm-beam {
+    position: absolute;
+    left: 0;
+    top: calc(-14 * var(--u));
+    width: calc(236 * var(--u));
+    height: calc(26 * var(--u));
+    transform-origin: 0 50%;
+    transform: rotate(-148deg);
+    background: linear-gradient(180deg, #ffffff 0%, #d7dedb 45%, #9eaba4 100%);
+    clip-path: polygon(0 0, 100% 30%, 100% 70%, 0 100%);
+    border-radius: 0 calc(6 * var(--u)) calc(6 * var(--u)) 0;
+    filter: drop-shadow(0 calc(6 * var(--u)) calc(4 * var(--u)) rgb(16 40 28 / 0.3));
+  }
+  .hx-arm-head {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: calc(22 * var(--u));
+    height: calc(14 * var(--u));
+    border-radius: calc(3 * var(--u));
+    background: linear-gradient(180deg, #e9eeeb 0 30%, #44534b 31% 100%);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.35),
+      0 0 calc(8 * var(--u)) rgb(60 220 140 / 0.55);
+    transform: rotate(-148deg) translateX(calc(226 * var(--u))) translateY(calc(-7 * var(--u)));
+    transform-origin: 0 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @container (min-width: 521px) {
+    .hx-platter-tracks {
+      animation: hx-spin 48s linear infinite;
+    }
+  }
+}
+@keyframes hx-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* Tracks drawn as vector rings (CSS repeating gradients alias into radial moiré on a tilted
+   surface), plus a few soft patches that show the platter turning. */
+@container (min-width: 521px) {
+  .hx-platter-tracks {
+    background:
+      conic-gradient(
+        from 0deg,
+        rgb(255 255 255 / 0.08) 0deg,
+        transparent 50deg 150deg,
+        rgb(40 55 48 / 0.05) 190deg,
+        transparent 240deg 300deg,
+        rgb(255 255 255 / 0.05) 330deg,
+        rgb(255 255 255 / 0.08) 360deg
+      ),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 600'%3E%3Cg fill='none' stroke='%23324a3e' stroke-opacity='0.07' stroke-width='0.8'%3E%3Ccircle cx='300' cy='300' r='70.0'/%3E%3Ccircle cx='300' cy='300' r='73.2'/%3E%3Ccircle cx='300' cy='300' r='76.4'/%3E%3Ccircle cx='300' cy='300' r='79.6'/%3E%3Ccircle cx='300' cy='300' r='82.8'/%3E%3Ccircle cx='300' cy='300' r='86.0'/%3E%3Ccircle cx='300' cy='300' r='89.2'/%3E%3Ccircle cx='300' cy='300' r='92.4'/%3E%3Ccircle cx='300' cy='300' r='95.6'/%3E%3Ccircle cx='300' cy='300' r='98.8'/%3E%3Ccircle cx='300' cy='300' r='102.0'/%3E%3Ccircle cx='300' cy='300' r='105.2'/%3E%3Ccircle cx='300' cy='300' r='108.4'/%3E%3Ccircle cx='300' cy='300' r='111.6'/%3E%3Ccircle cx='300' cy='300' r='114.8'/%3E%3Ccircle cx='300' cy='300' r='118.0'/%3E%3Ccircle cx='300' cy='300' r='121.2'/%3E%3Ccircle cx='300' cy='300' r='124.4'/%3E%3Ccircle cx='300' cy='300' r='127.6'/%3E%3Ccircle cx='300' cy='300' r='130.8'/%3E%3Ccircle cx='300' cy='300' r='134.0'/%3E%3Ccircle cx='300' cy='300' r='137.2'/%3E%3Ccircle cx='300' cy='300' r='140.4'/%3E%3Ccircle cx='300' cy='300' r='143.6'/%3E%3Ccircle cx='300' cy='300' r='146.8'/%3E%3Ccircle cx='300' cy='300' r='150.0'/%3E%3Ccircle cx='300' cy='300' r='153.2'/%3E%3Ccircle cx='300' cy='300' r='156.4'/%3E%3Ccircle cx='300' cy='300' r='159.6'/%3E%3Ccircle cx='300' cy='300' r='162.8'/%3E%3Ccircle cx='300' cy='300' r='166.0'/%3E%3Ccircle cx='300' cy='300' r='169.2'/%3E%3Ccircle cx='300' cy='300' r='172.4'/%3E%3Ccircle cx='300' cy='300' r='175.6'/%3E%3Ccircle cx='300' cy='300' r='178.8'/%3E%3Ccircle cx='300' cy='300' r='182.0'/%3E%3Ccircle cx='300' cy='300' r='185.2'/%3E%3Ccircle cx='300' cy='300' r='188.4'/%3E%3Ccircle cx='300' cy='300' r='191.6'/%3E%3Ccircle cx='300' cy='300' r='194.8'/%3E%3Ccircle cx='300' cy='300' r='198.0'/%3E%3Ccircle cx='300' cy='300' r='201.2'/%3E%3Ccircle cx='300' cy='300' r='204.4'/%3E%3Ccircle cx='300' cy='300' r='207.6'/%3E%3Ccircle cx='300' cy='300' r='210.8'/%3E%3Ccircle cx='300' cy='300' r='214.0'/%3E%3Ccircle cx='300' cy='300' r='217.2'/%3E%3Ccircle cx='300' cy='300' r='220.4'/%3E%3Ccircle cx='300' cy='300' r='223.6'/%3E%3Ccircle cx='300' cy='300' r='226.8'/%3E%3Ccircle cx='300' cy='300' r='230.0'/%3E%3Ccircle cx='300' cy='300' r='233.2'/%3E%3Ccircle cx='300' cy='300' r='236.4'/%3E%3Ccircle cx='300' cy='300' r='239.6'/%3E%3Ccircle cx='300' cy='300' r='242.8'/%3E%3Ccircle cx='300' cy='300' r='246.0'/%3E%3Ccircle cx='300' cy='300' r='249.2'/%3E%3Ccircle cx='300' cy='300' r='252.4'/%3E%3Ccircle cx='300' cy='300' r='255.6'/%3E%3Ccircle cx='300' cy='300' r='258.8'/%3E%3Ccircle cx='300' cy='300' r='262.0'/%3E%3Ccircle cx='300' cy='300' r='265.2'/%3E%3Ccircle cx='300' cy='300' r='268.4'/%3E%3Ccircle cx='300' cy='300' r='271.6'/%3E%3Ccircle cx='300' cy='300' r='274.8'/%3E%3Ccircle cx='300' cy='300' r='278.0'/%3E%3Ccircle cx='300' cy='300' r='281.2'/%3E%3Ccircle cx='300' cy='300' r='284.4'/%3E%3Ccircle cx='300' cy='300' r='287.6'/%3E%3Ccircle cx='300' cy='300' r='290.8'/%3E%3C/g%3E%3C/svg%3E")
+        center / 100% 100%;
+  }
+}
+
+@container (min-width: 521px) {
+  .hx-platter {
+    --tilt: 77deg;
+    --r: 300;
+  }
+}
+@container (min-width: 521px) {
+  .hx-platter-hub {
+    width: calc(124 * var(--u));
+    height: calc(124 * var(--u));
+    margin: calc(-62 * var(--u)) 0 0 calc(-62 * var(--u));
+  }
+  .hx-infra {
+    transform: translateY(calc(12 * var(--u)));
+  }
+}
+@container (min-width: 521px) {
+  .hx-platter {
+    --cx: 285;
+  }
+}
+/* The arm's pivot stands beside the platter (not on its rim), clear of the cards; the beam reaches in
+   over the tracks. */
+@container (min-width: 521px) {
+  .hx-arm {
+    left: 104%;
+    top: 74%;
+  }
+  .hx-arm-beam {
+    width: calc(250 * var(--u));
+    transform: rotate(-153deg);
+  }
+  .hx-arm-head {
+    transform: rotate(-153deg) translateX(calc(240 * var(--u))) translateY(calc(-7 * var(--u)));
+  }
+}
+
+/* ======================================================================
+   A sculptural emerald platform: three translucent, organically offset
+   glass rings stacked in depth, lit by one consistent emerald light, with
+   a glowing foundation at the centre where PostgreSQL's line lands. Only
+   the outer layers turn, very slowly; the architecture stays still.
+   ====================================================================== */
+.hx-platform {
+  display: none;
+}
+@container (min-width: 521px) {
+  .hx-platform {
+    --r: 320;
+    --cx: 285;
+    --cy: 500;
+    display: block;
+    position: absolute;
+    left: calc((var(--cx) - var(--r)) * var(--u));
+    top: calc((var(--cy) - var(--r)) * var(--u));
+    width: calc(var(--r) * 2 * var(--u));
+    height: calc(var(--r) * 2 * var(--u));
+    pointer-events: none;
+    transform-style: preserve-3d;
+    transform: rotateX(74deg);
+  }
+  .hx-ring {
+    position: absolute;
+    border-radius: 50%;
+    /* A glass band: a bright inner lip, translucent emerald body, a lit outer rim. */
+    background: radial-gradient(
+      closest-side,
+      transparent 0 calc(var(--hole) - 1.5%),
+      rgb(235 255 245 / 0.95) var(--hole),
+      rgb(120 220 175 / 0.5) calc(var(--hole) + 3%),
+      rgb(40 160 115 / 0.32) calc(var(--hole) + 12%),
+      rgb(18 110 75 / 0.38) 90%,
+      rgb(200 250 225 / 0.95) 96%,
+      rgb(120 210 170 / 0.4) 98%,
+      transparent 100%
+    );
+    box-shadow:
+      0 calc(10 * var(--u)) 0 rgb(14 95 62 / 0.35),
+      0 calc(26 * var(--u)) calc(30 * var(--u)) rgb(10 70 45 / 0.22);
+  }
+  .hx-ring-1 {
+    --hole: 66%;
+    inset: 0;
+    border-radius: 49% 51% 52% 48% / 51% 48% 52% 49%;
+  }
+  .hx-ring-2 {
+    --hole: 58%;
+    inset: 16%;
+    left: 15%;
+    right: 17%;
+    transform: translateZ(calc(14 * var(--u)));
+    border-radius: 52% 48% 49% 51% / 48% 52% 49% 51%;
+  }
+  .hx-ring-3 {
+    --hole: 48%;
+    inset: 33%;
+    transform: translateZ(calc(28 * var(--u)));
+  }
+  /* The foundation PostgreSQL stands on: a glowing emerald well where its line lands. */
+  .hx-core {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: calc(130 * var(--u));
+    height: calc(130 * var(--u));
+    margin: calc(-65 * var(--u)) 0 0 calc(-65 * var(--u));
+    border-radius: 50%;
+    transform: translateZ(calc(30 * var(--u)));
+    background: radial-gradient(
+      circle,
+      #eafff2 0 8%,
+      #4fe09a 16%,
+      rgb(30 170 105 / 0.75) 34%,
+      rgb(20 120 80 / 0.25) 62%,
+      transparent 72%
+    );
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @container (min-width: 521px) {
+    .hx-ring-1 {
+      animation: hx-turn 56s linear infinite;
+    }
+    .hx-ring-2 {
+      animation: hx-turn-2 44s linear infinite;
+    }
+  }
+}
+@keyframes hx-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes hx-turn-2 {
+  from {
+    transform: translateZ(calc(14 * var(--u))) rotate(0deg);
+  }
+  to {
+    transform: translateZ(calc(14 * var(--u))) rotate(1turn);
+  }
+}
+
+/* PostgreSQL larger and more dimensional; Sentinel with more authority. */
+@container (min-width: 521px) {
+  .hx-pg {
+    left: calc(175 * var(--u));
+    top: calc(262 * var(--u));
+    width: calc(220 * var(--u));
+    height: calc(196 * var(--u));
+  }
+  .hx-pg b {
+    font-size: calc(27 * var(--u));
+  }
+  .hx-sentinel {
+    left: calc(140 * var(--u));
+    top: calc(140 * var(--u));
+    width: calc(290 * var(--u));
+    height: calc(84 * var(--u));
+  }
+  .hx-sentinel b {
+    font-size: calc(22 * var(--u));
+  }
+  .hx-sentinel .hx-shield {
+    width: calc(42 * var(--u));
+    height: calc(42 * var(--u));
+  }
+}
+
+/* Stronger, more deliberate connections. */
+.hx-wire {
+  stroke-width: 3.2;
+}
+.hx-cables path {
+  stroke-width: 9;
+  stroke: rgb(46 170 105 / 0.2);
+}
+
+/* A richer green environment behind the platform. */
+.hx {
+  background:
+    radial-gradient(560px 360px at 76% 66%, rgb(31 154 94 / 0.14), transparent 70%),
+    radial-gradient(520px 380px at 74% 30%, rgb(255 255 255 / 0.7), transparent 70%),
+    radial-gradient(900px 520px at 88% 50%, rgb(31 154 94 / 0.1), transparent 70%),
+    radial-gradient(640px 420px at 8% 18%, rgb(195 220 106 / 0.12), transparent 70%),
+    linear-gradient(180deg, #fbf9f4 0%, var(--cream) 60%);
+}
+/* Glass, not jelly: pale luminous bodies with crisp bright rims, like the reference. */
+@container (min-width: 521px) {
+  .hx-platform {
+    --r: 300;
+    transform: rotateX(77deg);
+  }
+  .hx-ring {
+    background: radial-gradient(
+      closest-side,
+      transparent 0 calc(var(--hole) - 1%),
+      rgb(255 255 255 / 0.98) var(--hole),
+      rgb(190 240 215 / 0.55) calc(var(--hole) + 2%),
+      rgb(150 225 190 / 0.28) calc(var(--hole) + 10%),
+      rgb(225 248 236 / 0.4) 70%,
+      rgb(120 210 165 / 0.3) 90%,
+      rgb(255 255 255 / 0.98) 96%,
+      rgb(90 190 145 / 0.45) 98%,
+      transparent 100%
+    );
+    box-shadow:
+      0 calc(7 * var(--u)) 0 rgb(60 170 120 / 0.28),
+      0 calc(22 * var(--u)) calc(28 * var(--u)) rgb(20 90 60 / 0.16);
+  }
+  .hx-ring-1 {
+    --hole: 70%;
+  }
+  .hx-ring-2 {
+    --hole: 60%;
+  }
+}
+@container (min-width: 521px) {
+  .hx-platform {
+    --cx: 289;
+    --cy: 528;
+  }
+}
+
+/* ======================================================================
+   Brief: deep forest-green surfaces, translucent emerald edges, mint
+   illumination, asymmetrical rounded contours, one material language.
+   ====================================================================== */
+@container (min-width: 521px) {
+  .hx-ring {
+    background: radial-gradient(
+      closest-side,
+      transparent 0 calc(var(--hole) - 1%),
+      rgb(190 255 220 / 0.95) var(--hole),
+      rgb(60 190 130 / 0.55) calc(var(--hole) + 2.5%),
+      rgb(20 110 72 / 0.82) calc(var(--hole) + 9%),
+      rgb(12 74 48 / 0.9) 72%,
+      rgb(16 92 60 / 0.88) 88%,
+      rgb(70 200 140 / 0.6) 94%,
+      rgb(200 255 225 / 0.95) 96.5%,
+      rgb(60 170 120 / 0.35) 98.5%,
+      transparent 100%
+    );
+    box-shadow:
+      calc(4 * var(--u)) calc(10 * var(--u)) 0 rgb(8 52 33 / 0.55),
+      calc(14 * var(--u)) calc(34 * var(--u)) calc(36 * var(--u)) rgb(10 50 32 / 0.28);
+  }
+  .hx-ring-1 {
+    --hole: 72%;
+    border-radius: 46% 54% 50% 50% / 55% 47% 53% 45%;
+  }
+  .hx-ring-2 {
+    --hole: 62%;
+    border-radius: 54% 46% 48% 52% / 46% 54% 47% 53%;
+  }
+  /* The innermost layer is the foundation PostgreSQL is set into: it does not turn. */
+  .hx-ring-3 {
+    --hole: 0%;
+    background:
+      radial-gradient(closest-side, rgb(80 230 150 / 0.55), transparent 55%),
+      radial-gradient(
+        closest-side,
+        #0f4d33 0 86%,
+        rgb(120 230 170 / 0.9) 94%,
+        rgb(200 255 225 / 0.95) 96.5%,
+        transparent 99%
+      );
+  }
+  .hx-core {
+    background: radial-gradient(circle, #f0fff6 0 7%, #6ff0ad 15%, rgb(40 200 120 / 0.7) 32%, transparent 64%);
+  }
+
+  /* PostgreSQL: deep emerald glass with mint edge light and real thickness; no metal. */
+  .hx-pg {
+    background:
+      radial-gradient(130% 60% at 50% -22%, rgb(255 255 255 / 0.2) 0 56%, rgb(255 255 255 / 0.05) 58%, transparent 60%),
+      radial-gradient(80% 70% at 50% 62%, #23905b 0%, #136a43 42%, #0b4a2d 76%, #072f1d 100%);
+    border: calc(1.5 * var(--u)) solid rgb(170 250 205 / 0.75);
+    box-shadow:
+      inset 0 calc(1.5 * var(--u)) 0 rgb(255 255 255 / 0.5),
+      inset 0 0 calc(22 * var(--u)) rgb(0 0 0 / 0.35),
+      0 calc(6 * var(--u)) 0 #0a3d26,
+      0 calc(8 * var(--u)) 0 #062a19,
+      0 0 calc(26 * var(--u)) rgb(90 230 160 / 0.4),
+      calc(10 * var(--u)) calc(34 * var(--u)) calc(50 * var(--u)) calc(-10 * var(--u)) rgb(5 40 24 / 0.55);
+  }
+  .hx-pg::before {
+    inset: calc(8 * var(--u));
+    background: radial-gradient(60% 55% at 50% 58%, rgb(140 255 195 / 0.12), transparent 70%);
+    box-shadow: inset 0 0 0 1px rgb(170 250 205 / 0.18);
+  }
+
+  /* Sentinel: a deep forest slab with a mint shield; clear contrast on the ivory. */
+  .hx-sentinel {
+    color: #f2fff7;
+    background:
+      radial-gradient(
+        140% 90% at 50% -40%,
+        rgb(255 255 255 / 0.16) 0 56%,
+        rgb(255 255 255 / 0.04) 59%,
+        transparent 62%
+      ),
+      linear-gradient(180deg, #135c3c 0%, #0c4a2f 55%, #083722 100%);
+    border: calc(1.5 * var(--u)) solid rgb(160 245 200 / 0.7);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.3),
+      0 calc(4 * var(--u)) 0 #062a19,
+      0 0 calc(16 * var(--u)) rgb(90 230 160 / 0.3),
+      calc(8 * var(--u)) calc(26 * var(--u)) calc(40 * var(--u)) calc(-10 * var(--u)) rgb(5 40 24 / 0.5);
+  }
+  .hx-sentinel b {
+    color: #f2fff7;
+    text-shadow: 0 1px 0 rgb(0 0 0 / 0.3);
+  }
+  .hx-sentinel small {
+    color: rgb(200 245 220 / 0.85);
+    text-shadow: none;
+  }
+  .hx-sentinel .hx-shield-face {
+    fill: url(#hx-shield-face);
+  }
+  .hx-sentinel .hx-shield-check {
+    stroke: #0d6038;
+  }
+
+  /* The infrastructure label sits on the dark foundation: light text. */
+  .hx-infra-label {
+    color: #eafff2;
+    text-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+  }
+  .hx-infra-label .hx-ico {
+    stroke: #9df0c3;
+  }
+}
+/* Organic, overlapping, restrained: layers offset from each other, softer rims, matte forest bodies. */
+@container (min-width: 521px) {
+  .hx-ring {
+    background: radial-gradient(
+      closest-side,
+      transparent 0 calc(var(--hole) - 1%),
+      rgb(170 240 205 / 0.7) var(--hole),
+      rgb(50 160 110 / 0.5) calc(var(--hole) + 3%),
+      rgb(18 96 63 / 0.85) calc(var(--hole) + 11%),
+      rgb(12 70 46 / 0.92) 80%,
+      rgb(40 140 95 / 0.7) 95%,
+      rgb(170 240 205 / 0.65) 97.5%,
+      transparent 100%
+    );
+  }
+  .hx-ring-1 {
+    inset: 0 2% 4% 0;
+    border-radius: 42% 58% 47% 53% / 58% 44% 56% 42%;
+  }
+  .hx-ring-2 {
+    inset: 12% 24% 20% 9%;
+    border-radius: 58% 42% 52% 48% / 44% 58% 42% 56%;
+  }
+  .hx-ring-3 {
+    inset: 32% 31% 30% 33%;
+  }
+  .hx-infra-label {
+    width: max-content;
+    padding: calc(6 * var(--u)) calc(16 * var(--u));
+    border-radius: 999px;
+    color: #10261b;
+    text-shadow: none;
+    background: linear-gradient(180deg, #ffffff, #f1f6f2);
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 0 0 1px rgb(15 70 40 / 0.12),
+      0 calc(2 * var(--u)) 0 #e1e8e2,
+      0 calc(8 * var(--u)) calc(14 * var(--u)) calc(-6 * var(--u)) rgb(16 40 28 / 0.35);
+  }
+  .hx-infra-label .hx-ico {
+    stroke: #0d6038;
+  }
+}
+/* Phones: the same emerald language (no aluminium). */
+@container (max-width: 520px) {
+  .hx-sentinel {
+    color: #f2fff7;
+    background: linear-gradient(180deg, #135c3c 0%, #0c4a2f 55%, #083722 100%);
+    border: 1px solid rgb(160 245 200 / 0.7);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.3),
+      0 3px 0 #062a19,
+      2px 12px 20px -10px rgb(5 40 24 / 0.55);
+  }
+  .hx-sentinel b {
+    color: #f2fff7;
+  }
+  .hx-sentinel small {
+    color: rgb(200 245 220 / 0.85);
+  }
+  .hx-sentinel .hx-shield-face {
+    fill: url(#hx-shield-face);
+  }
+  .hx-sentinel .hx-shield-check {
+    stroke: #0d6038;
+  }
+  .hx-pg {
+    background:
+      radial-gradient(
+        130% 70% at 50% -30%,
+        rgb(255 255 255 / 0.18) 0 56%,
+        rgb(255 255 255 / 0.05) 58%,
+        transparent 60%
+      ),
+      radial-gradient(80% 90% at 50% 70%, #23905b 0%, #136a43 45%, #0b4a2d 80%, #072f1d 100%);
+    border: 1px solid rgb(170 250 205 / 0.75);
+    box-shadow:
+      inset 0 1.5px 0 rgb(255 255 255 / 0.45),
+      0 4px 0 #0a3d26,
+      0 0 18px rgb(90 230 160 / 0.35),
+      2px 14px 24px -10px rgb(5 40 24 / 0.55);
+  }
+  .hx-pg::before {
+    display: none;
+  }
+}
+
+/* ======================================================================
+   The foundation as engineered tiers, one per layer of the platform:
+   your infrastructure (base), security (Sentinel's perimeter), services
+   (five lit ports) and the database plinth PostgreSQL stands on. Solid,
+   stepped and still; only a slow light travels the security perimeter.
+   ====================================================================== */
+.hx-foundation {
+  display: none;
+}
+@container (min-width: 521px) {
+  .hx-platform {
+    display: none;
+  }
+  .hx-foundation {
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+  .fd-tier {
+    filter: drop-shadow(3px 10px 12px rgb(6 40 24 / 0.28));
+  }
+  .fd-top {
+    fill: url(#fd-top);
+    stroke: rgb(190 250 220 / 0.75);
+    stroke-width: 1.4;
+  }
+  .fd-face {
+    fill: url(#fd-face);
+    stroke: rgb(120 210 165 / 0.25);
+    stroke-width: 1;
+  }
+  /* Lower tiers recede: slightly deeper and quieter. */
+  .fd-infra .fd-top {
+    opacity: 0.88;
+  }
+  .fd-security .fd-top {
+    opacity: 0.94;
+  }
+  .fd-perimeter {
+    fill: none;
+    stroke: rgb(150 240 195 / 0.55);
+    stroke-width: 1.4;
+  }
+  .fd-perimeter-light {
+    fill: none;
+    stroke: #eafff2;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-dasharray: 9 91;
+    opacity: 0;
+    filter: drop-shadow(0 0 3px rgb(120 255 185 / 0.9));
+  }
+  .fd-port {
+    fill: #5fe0a0;
+    filter: drop-shadow(0 0 3px rgb(90 235 160 / 0.9));
+  }
+  .fd-engrave {
+    font-family: var(--font-sans, inherit);
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.24em;
+    fill: rgb(200 250 225 / 0.85);
+  }
+  .fd-core {
+    fill: url(#fd-core);
+  }
+  /* The base tier carries the infrastructure name; the chips sit in front of it. */
+  .hx-infra-label {
+    display: none;
+  }
+  .hx-infra {
+    top: calc(640 * var(--u));
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @container (min-width: 521px) {
+    .fd-perimeter-light {
+      opacity: 1;
+      animation: fd-watch 40s linear infinite;
+    }
+  }
+}
+@keyframes fd-watch {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* ======================================================================
+   The foundation as a stepped emerald pyramid (the reference mockup):
+   database plinth, services (five tiles), Sentinel security, and your
+   infrastructure at the base. Five ports fan out from PostgreSQL.
+   ====================================================================== */
+@container (min-width: 521px) {
+  .ft-tier {
+    filter: drop-shadow(0 10px 14px rgb(6 50 28 / 0.25));
+  }
+  .ft-top {
+    fill: url(#ft-top);
+  }
+  .ft-face {
+    fill: url(#ft-face);
+  }
+  .ft-sheen {
+    fill: url(#ft-sheen);
+  }
+  .ft-edge {
+    stroke: #b6ffd6;
+    stroke-width: 1.8;
+    filter: drop-shadow(0 0 4px rgb(120 255 180 / 0.9));
+  }
+  .ft-tile {
+    fill: #0f5a37;
+    stroke: rgb(170 250 205 / 0.7);
+    stroke-width: 1.2;
+  }
+  .ft-ico {
+    fill: none;
+    stroke: #e6fff0;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .ft-label {
+    font-size: 14px;
+    font-weight: 650;
+    letter-spacing: 0.22em;
+    fill: #effff5;
+  }
+  .ft-glow {
+    fill: url(#ft-glow);
+  }
+  /* The base tier carries the infrastructure name: the chips are not needed on wide screens. */
+  .hx-infra {
+    display: none;
+  }
+  /* Brighter, glowing connections. */
+  .hx-wire {
+    stroke: #34d07d;
+    stroke-width: 2.6;
+  }
+  .hx-wires > .hx-wire {
+    filter: drop-shadow(0 0 3px rgb(80 230 150 / 0.7));
+  }
+  .hx-joints circle {
+    fill: #7ff0b3;
+    stroke: #eafff2;
+  }
+  /* PostgreSQL and Sentinel lit at the edges like the tiers. */
+  .hx-pg {
+    border-color: rgb(150 250 195 / 0.95);
+    box-shadow:
+      inset 0 calc(1.5 * var(--u)) 0 rgb(255 255 255 / 0.45),
+      inset 0 0 calc(22 * var(--u)) rgb(0 0 0 / 0.3),
+      0 0 0 calc(3 * var(--u)) rgb(90 230 160 / 0.2),
+      0 0 calc(30 * var(--u)) rgb(90 230 160 / 0.5),
+      calc(6 * var(--u)) calc(26 * var(--u)) calc(40 * var(--u)) calc(-10 * var(--u)) rgb(5 40 24 / 0.5);
+  }
+  .hx-sentinel {
+    border-color: rgb(150 250 195 / 0.9);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.3),
+      0 0 0 calc(2 * var(--u)) rgb(90 230 160 / 0.18),
+      0 0 calc(20 * var(--u)) rgb(90 230 160 / 0.4),
+      calc(6 * var(--u)) calc(20 * var(--u)) calc(34 * var(--u)) calc(-10 * var(--u)) rgb(5 40 24 / 0.45);
+  }
+}
+/* A mint wash behind the architecture, as in the mockup. */
+@media (min-width: 1101px) {
+  .hx {
+    background:
+      radial-gradient(60% 75% at 82% 62%, rgb(120 210 160 / 0.32), transparent 72%),
+      radial-gradient(40% 50% at 78% 85%, rgb(80 190 130 / 0.18), transparent 70%),
+      radial-gradient(640px 420px at 8% 18%, rgb(195 220 106 / 0.1), transparent 70%),
+      linear-gradient(180deg, #fbf9f4 0%, var(--cream) 60%);
+  }
+}
+@container (min-width: 521px) {
+  /* Rounded corners: each face is stroked in its own colour with round joins. */
+  .ft-top {
+    stroke: #3aa96d;
+    stroke-width: 10;
+    stroke-linejoin: round;
+  }
+  .ft-face {
+    stroke: #156b42;
+    stroke-width: 10;
+    stroke-linejoin: round;
+  }
+  .ft-sheen {
+    stroke: none;
+  }
+  .ft-edge {
+    stroke-width: 2.2;
+    stroke-linecap: round;
+  }
+  .ft-glow {
+    filter: blur(2px);
+  }
+}
+@media (min-width: 1101px) {
+  .hx {
+    background:
+      radial-gradient(55% 80% at 80% 60%, rgb(110 205 150 / 0.5), transparent 72%),
+      radial-gradient(45% 45% at 78% 88%, rgb(70 185 125 / 0.3), transparent 70%),
+      radial-gradient(640px 420px at 8% 18%, rgb(195 220 106 / 0.1), transparent 70%),
+      linear-gradient(180deg, #fbf9f4 0%, var(--cream) 60%);
+  }
+}
+@container (min-width: 521px) {
+  /* The lit line sits on the very front edge of each tier, like a rim catching light. */
+  .ft-edge {
+    transform: translateY(-4px);
+    stroke: #c8ffe0;
+  }
+  .ft-glow {
+    filter: blur(1.5px) drop-shadow(0 0 10px rgb(120 255 180 / 0.9));
+  }
+}
+@container (min-width: 521px) {
+  .ft-glow {
+    filter: drop-shadow(0 0 8px rgb(120 255 180 / 0.85));
+  }
+}
+@container (min-width: 521px) {
+  /* The database lights the plinth beneath it instead of shading it. */
+  .hx-pg {
+    box-shadow:
+      inset 0 calc(1.5 * var(--u)) 0 rgb(255 255 255 / 0.45),
+      inset 0 0 calc(22 * var(--u)) rgb(0 0 0 / 0.3),
+      0 calc(8 * var(--u)) calc(14 * var(--u)) calc(-2 * var(--u)) rgb(150 255 195 / 0.95),
+      0 0 0 calc(3 * var(--u)) rgb(90 230 160 / 0.2),
+      0 0 calc(30 * var(--u)) rgb(90 230 160 / 0.5);
+  }
+}
+
+/* PostgreSQL as approved: a machined aluminium block (bead-blasted, diamond-cut chamfer) holding a
+   recessed window of smoked emerald glass; it lights the plinth below with mint. */
+@container (min-width: 521px) {
+  .hx-pg {
+    border: 0;
+    background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.2' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.3 0 0 0 0 0.33 0 0 0 0 0.32 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"),
+      radial-gradient(120% 140% at 30% 0%, rgb(255 255 255 / 0.55), transparent 60%),
+      linear-gradient(180deg, #eef1ef 0%, #e2e6e3 55%, #cfd5d1 100%);
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 0 0 1px rgb(255 255 255 / 0.85),
+      inset 0 0 0 2px rgb(120 132 126 / 0.18),
+      inset 0 calc(-14 * var(--u)) calc(18 * var(--u)) calc(-10 * var(--u)) rgb(40 55 48 / 0.18),
+      0 0 0 1px rgb(110 122 116 / 0.55),
+      0 calc(5 * var(--u)) 0 -1px #b4bdb8,
+      0 calc(5 * var(--u)) 0 0 rgb(90 102 96 / 0.55),
+      0 calc(12 * var(--u)) calc(16 * var(--u)) calc(-2 * var(--u)) rgb(150 255 195 / 0.9),
+      0 0 calc(28 * var(--u)) rgb(90 230 160 / 0.35);
+  }
+  .hx-pg::before {
+    inset: calc(10 * var(--u));
+    border-radius: calc(12 * var(--u));
+    background:
+      radial-gradient(130% 62% at 50% -24%, rgb(255 255 255 / 0.2) 0 56%, rgb(255 255 255 / 0.05) 58%, transparent 60%),
+      radial-gradient(78% 68% at 50% 62%, #25945e 0%, #156e45 42%, #0b472b 76%, #062b1a 100%);
+    box-shadow:
+      inset 0 calc(2 * var(--u)) calc(5 * var(--u)) rgb(0 0 0 / 0.45),
+      inset 0 0 0 1px rgb(0 0 0 / 0.4),
+      inset 0 0 calc(18 * var(--u)) rgb(0 0 0 / 0.3),
+      0 0 0 1px rgb(150 160 155 / 0.6),
+      0 1px 0 1px rgb(255 255 255 / 0.9),
+      0 0 calc(9 * var(--u)) calc(1 * var(--u)) rgb(40 190 115 / 0.22);
+  }
+}
+@container (max-width: 520px) {
+  .hx-pg {
+    border: 0;
+    position: relative;
+    isolation: isolate;
+    background:
+      radial-gradient(120% 140% at 30% 0%, rgb(255 255 255 / 0.55), transparent 60%),
+      linear-gradient(180deg, #eef1ef 0%, #e2e6e3 55%, #cfd5d1 100%);
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 0 0 1px rgb(110 122 116 / 0.55),
+      0 3px 0 -1px #b4bdb8,
+      0 3px 0 0 rgb(90 102 96 / 0.55),
+      2px 12px 20px -10px rgb(20 35 28 / 0.35);
+  }
+  .hx-pg::before {
+    content: '';
+    display: block;
+    position: absolute;
+    inset: 6px;
+    z-index: -1;
+    border-radius: 10px;
+    animation: none;
+    transform: none;
+    opacity: 1;
+    background:
+      radial-gradient(130% 70% at 50% -30%, rgb(255 255 255 / 0.2) 0 56%, rgb(255 255 255 / 0.05) 58%, transparent 60%),
+      radial-gradient(80% 90% at 50% 70%, #25945e 0%, #156e45 45%, #0b472b 80%, #062b1a 100%);
+    box-shadow:
+      inset 0 2px 4px rgb(0 0 0 / 0.45),
+      0 1px 0 rgb(255 255 255 / 0.95);
+  }
+}
+/* PostgreSQL stands on the plinth: its base sits inside the plinth's top face, with a tight contact
+   shadow where metal meets the green, and the mint light around it rather than under it. */
+@container (min-width: 521px) {
+  .hx-pg {
+    height: calc(203 * var(--u));
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 0 0 1px rgb(255 255 255 / 0.85),
+      inset 0 0 0 2px rgb(120 132 126 / 0.18),
+      inset 0 calc(-14 * var(--u)) calc(18 * var(--u)) calc(-10 * var(--u)) rgb(40 55 48 / 0.18),
+      0 0 0 1px rgb(110 122 116 / 0.55),
+      0 calc(4 * var(--u)) 0 -1px #b4bdb8,
+      0 calc(4 * var(--u)) 0 0 rgb(90 102 96 / 0.55),
+      0 calc(6 * var(--u)) calc(4 * var(--u)) 0 rgb(4 40 22 / 0.55),
+      0 0 calc(26 * var(--u)) rgb(90 230 160 / 0.4);
+  }
+}
+/* PostgreSQL stands in the middle of the plinth's top surface: the surface extends past it on every
+   side, and its shadow falls on that surface. */
+@container (min-width: 521px) {
+  .hx-pg {
+    height: calc(200 * var(--u));
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 0 0 1px rgb(255 255 255 / 0.85),
+      inset 0 0 0 2px rgb(120 132 126 / 0.18),
+      inset 0 calc(-14 * var(--u)) calc(18 * var(--u)) calc(-10 * var(--u)) rgb(40 55 48 / 0.18),
+      0 0 0 1px rgb(110 122 116 / 0.55),
+      0 calc(4 * var(--u)) 0 -1px #b4bdb8,
+      0 calc(4 * var(--u)) 0 0 rgb(90 102 96 / 0.55),
+      0 0 calc(24 * var(--u)) rgb(90 230 160 / 0.3);
+  }
+  .ft-contact {
+    fill: rgb(3 35 18 / 0.55);
+    filter: blur(3px);
+  }
+  .ft-plinth .ft-top {
+    fill: url(#ft-plinth-top);
+    stroke: #3aa96d;
+  }
+}
+/* PostgreSQL set back onto the plinth's top surface: a clear strip of the surface in front of it. */
+@container (min-width: 521px) {
+  .hx-pg {
+    top: calc(252 * var(--u));
+  }
+}
+
+/* Foundation as real material: light falls off down each face, the sides turn away into shade, a
+   chamfer catches light at each lip, each tier shades the step beneath it, and the whole stack sits
+   on the page with a soft ground shadow. */
+@container (min-width: 521px) {
+  .ft-tier {
+    filter: drop-shadow(0 6px 6px rgb(4 36 20 / 0.28));
+  }
+  .ft-face {
+    fill: url(#ft-face-v);
+    stroke: #186f45;
+  }
+  .ft-shade {
+    fill: url(#ft-face-h);
+  }
+  .ft-lip {
+    stroke: rgb(0 22 10 / 0.5);
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+  .ft-ao {
+    fill: url(#ft-ao);
+  }
+  .ft-ground {
+    fill: url(#ft-ground);
+  }
+  /* Recessed glass tiles: shaded at the top inside, a lit bottom lip, a mint rim. */
+  .ft-tile {
+    fill: url(#ft-tile);
+    stroke: rgb(170 250 205 / 0.65);
+    stroke-width: 1.2;
+    filter: drop-shadow(0 -1px 0 rgb(0 20 10 / 0.5));
+  }
+  .ft-tile-hi {
+    stroke: rgb(220 255 235 / 0.7);
+    stroke-width: 1.2;
+    stroke-linecap: round;
+  }
+  /* Engraved lettering: a dark cut beneath a lit face. */
+  .ft-label-cut {
+    fill: rgb(0 25 12 / 0.55);
+  }
+  .ft-label:not(.ft-label-cut) {
+    fill: #effff5;
+  }
+
+  /* Sentinel with real thickness and a chamfered lit edge. */
+  .hx-sentinel {
+    background:
+      radial-gradient(
+        140% 90% at 50% -40%,
+        rgb(255 255 255 / 0.14) 0 56%,
+        rgb(255 255 255 / 0.03) 59%,
+        transparent 62%
+      ),
+      linear-gradient(180deg, #17714a 0%, #0e5535 55%, #0a432a 100%);
+    box-shadow:
+      inset 0 1px 0 rgb(220 255 235 / 0.55),
+      inset 0 -2px 0 rgb(0 0 0 / 0.25),
+      inset 0 0 calc(16 * var(--u)) rgb(0 0 0 / 0.2),
+      0 calc(5 * var(--u)) 0 #0a3a24,
+      0 calc(6 * var(--u)) 0 rgb(0 0 0 / 0.15),
+      0 0 calc(18 * var(--u)) rgb(90 230 160 / 0.35),
+      calc(6 * var(--u)) calc(24 * var(--u)) calc(34 * var(--u)) calc(-10 * var(--u)) rgb(5 40 24 / 0.45);
+  }
+}
+/* Upright, not tipped: no underside band below the front face (seen from above and in front, a block
+   shows its top, never its bottom); a tight contact shadow grounds it on the plinth instead. */
+@container (min-width: 521px) {
+  .hx-pg {
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 0 0 1px rgb(255 255 255 / 0.85),
+      inset 0 0 0 2px rgb(120 132 126 / 0.18),
+      inset 0 calc(-14 * var(--u)) calc(18 * var(--u)) calc(-10 * var(--u)) rgb(40 55 48 / 0.18),
+      0 0 0 1px rgb(110 122 116 / 0.55),
+      0 calc(2 * var(--u)) calc(3 * var(--u)) 0 rgb(3 30 16 / 0.5),
+      0 0 calc(24 * var(--u)) rgb(90 230 160 / 0.3);
+  }
+}
+/* Solid faces: the rounding stroke takes the face's own gradient, so no frame shows inside. */
+@container (min-width: 521px) {
+  .ft-face {
+    stroke: url(#ft-face-v);
+  }
+  .ft-top {
+    stroke: url(#ft-top);
+  }
+  .ft-plinth .ft-top {
+    stroke: url(#ft-plinth-top);
+  }
+}
+@container (min-width: 521px) {
+  .ft-shine {
+    stroke: rgb(220 255 235 / 0.35);
+    stroke-width: 2;
+    stroke-linecap: round;
+    filter: blur(1.2px);
+  }
+}
+
+/* ======================================================================
+   Closing the gaps with the benchmark: luminous glossy tops, neon rims,
+   light pouring out under PostgreSQL, glints, neon cables, bare service
+   icons, a brighter Sentinel rim and a fuller green field.
+   ====================================================================== */
+@container (min-width: 521px) {
+  .ft-edge {
+    stroke: #e3fff0;
+    stroke-width: 3;
+    filter: drop-shadow(0 0 3px rgb(140 255 195 / 1)) drop-shadow(0 0 9px rgb(80 240 160 / 0.8));
+    transform: translateY(-2px);
+  }
+  .ft-shine {
+    stroke: rgb(255 255 255 / 0.55);
+  }
+  .ft-burst {
+    fill: url(#ft-burst);
+    filter: blur(3px);
+  }
+  .ft-burst-core {
+    fill: #ffffff;
+    filter: blur(2px) drop-shadow(0 0 8px rgb(140 255 195 / 1));
+  }
+  .ft-contact {
+    fill: rgb(3 35 18 / 0.4);
+  }
+  .ft-glint {
+    fill: #ffffff;
+    filter: drop-shadow(0 0 4px rgb(160 255 205 / 1)) drop-shadow(0 0 10px rgb(80 240 160 / 0.9));
+  }
+  .ft-tile {
+    fill: url(#ft-tile);
+    stroke: rgb(200 255 225 / 0.9);
+    filter: drop-shadow(0 0 6px rgb(90 230 160 / 0.45));
+  }
+  .ft-ico {
+    stroke: #ffffff;
+  }
+  /* PostgreSQL's light spills onto the plinth. */
+  .hx-pg {
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 0 0 1px rgb(255 255 255 / 0.85),
+      inset 0 0 0 2px rgb(120 132 126 / 0.18),
+      inset 0 calc(-14 * var(--u)) calc(18 * var(--u)) calc(-10 * var(--u)) rgb(40 55 48 / 0.18),
+      0 0 0 1px rgb(110 122 116 / 0.55),
+      0 calc(2 * var(--u)) calc(3 * var(--u)) 0 rgb(3 30 16 / 0.45),
+      0 0 calc(30 * var(--u)) rgb(90 240 160 / 0.5);
+  }
+
+  /* Neon cables. */
+  .hx-wire {
+    stroke: #3ff08f;
+    stroke-width: 3;
+  }
+  .hx-wires > .hx-wire {
+    filter: drop-shadow(0 0 3px rgb(90 255 160 / 0.95)) drop-shadow(0 0 8px rgb(60 230 140 / 0.6));
+  }
+  .hx-cables path {
+    stroke: rgb(80 240 150 / 0.22);
+  }
+  .hx-joints circle {
+    fill: #c9ffe0;
+    stroke: #3ff08f;
+    filter: drop-shadow(0 0 4px rgb(90 255 160 / 0.9));
+  }
+
+  /* Service and application cards: larger bare icons, no tiles. */
+  .hx-svc .hx-ico,
+  .hx-apps .hx-ico {
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    width: calc(34 * var(--u));
+    height: calc(34 * var(--u));
+    stroke: #0d6038;
+    stroke-width: 1.8;
+  }
+  .hx-apps .hx-ico {
+    width: calc(40 * var(--u));
+    height: calc(40 * var(--u));
+  }
+
+  /* Sentinel: a brighter mint rim. */
+  .hx-sentinel {
+    box-shadow:
+      inset 0 1px 0 rgb(220 255 235 / 0.6),
+      inset 0 -2px 0 rgb(0 0 0 / 0.25),
+      inset 0 0 calc(16 * var(--u)) rgb(0 0 0 / 0.2),
+      0 0 0 calc(1.5 * var(--u)) rgb(160 255 205 / 0.95),
+      0 0 calc(10 * var(--u)) rgb(110 250 180 / 0.8),
+      0 0 calc(26 * var(--u)) rgb(80 230 160 / 0.45),
+      0 calc(5 * var(--u)) 0 #0a3a24,
+      calc(6 * var(--u)) calc(24 * var(--u)) calc(34 * var(--u)) calc(-10 * var(--u)) rgb(5 40 24 / 0.45);
+  }
+}
+/* A fuller green field across the right half, deepening toward the lower right. */
+@media (min-width: 1101px) {
+  .hx {
+    background:
+      radial-gradient(70% 95% at 88% 70%, rgb(90 195 135 / 0.55), transparent 70%),
+      radial-gradient(45% 60% at 92% 98%, rgb(50 170 110 / 0.45), transparent 70%),
+      radial-gradient(55% 70% at 72% 40%, rgb(170 230 195 / 0.45), transparent 75%),
+      radial-gradient(640px 420px at 8% 18%, rgb(195 220 106 / 0.08), transparent 70%),
+      linear-gradient(180deg, #fbf9f4 0%, var(--cream) 60%);
+  }
+}
+/* PostgreSQL lifted slightly above the plinth; its line runs on into the middle of the plinth. */
+@container (min-width: 521px) {
+  .hx-pg {
+    top: calc(236 * var(--u));
+  }
+  .hx-core-joint {
+    fill: #ffffff;
+    stroke: #3ff08f;
+    stroke-width: 2;
+    filter: drop-shadow(0 0 4px rgb(140 255 195 / 1)) drop-shadow(0 0 10px rgb(80 240 160 / 0.9));
+  }
+}
+@container (min-width: 521px) {
+  .hx-sentinel {
+    top: calc(128 * var(--u));
+  }
+}
+/* A soft pool of light on the plinth surface where the line enters, not a bar. */
+@container (min-width: 521px) {
+  .ft-burst {
+    filter: blur(4px);
+  }
+  .ft-burst-core {
+    fill: rgb(240 255 247 / 0.85);
+    filter: blur(2.5px);
+  }
+  .hx-core-joint {
+    filter: drop-shadow(0 0 3px rgb(160 255 205 / 0.9));
+  }
+}
+@container (min-width: 521px) {
+  .ft-plinth .ft-shine {
+    display: none;
+  }
+}
+@container (min-width: 521px) {
+  .hx-pg {
+    top: calc(226 * var(--u));
+  }
+}
+
+/* The light where the line enters the plinth, as in the benchmark: a white-hot core, a wide
+   horizontal flare along the plinth, and a bloom that rises over the base of PostgreSQL. */
+.hx-flare {
+  display: none;
+}
+@container (min-width: 521px) {
+  .hx-flare {
+    display: block;
+    position: absolute;
+    left: calc(285 * var(--u));
+    top: calc(452 * var(--u));
+    width: 0;
+    height: 0;
+    pointer-events: none;
+    z-index: 3;
+    mix-blend-mode: screen;
+  }
+  .hx-flare::before {
+    content: '';
+    position: absolute;
+    left: calc(-170 * var(--u));
+    top: calc(-46 * var(--u));
+    width: calc(340 * var(--u));
+    height: calc(70 * var(--u));
+    border-radius: 50%;
+    background: radial-gradient(
+      closest-side,
+      rgb(255 255 240 / 0.95) 0%,
+      rgb(200 255 220 / 0.7) 22%,
+      rgb(90 240 150 / 0.35) 50%,
+      transparent 100%
+    );
+    filter: blur(calc(4 * var(--u)));
+  }
+  .hx-flare-streak {
+    position: absolute;
+    left: calc(-200 * var(--u));
+    top: calc(-2 * var(--u));
+    width: calc(400 * var(--u));
+    height: calc(4 * var(--u));
+    border-radius: 50%;
+    background: radial-gradient(
+      closest-side,
+      #ffffff 0%,
+      rgb(230 255 240 / 0.9) 30%,
+      rgb(120 255 180 / 0.4) 65%,
+      transparent
+    );
+    filter: blur(calc(1 * var(--u)));
+  }
+  .hx-flare-core {
+    position: absolute;
+    left: calc(-16 * var(--u));
+    top: calc(-7 * var(--u));
+    width: calc(32 * var(--u));
+    height: calc(14 * var(--u));
+    border-radius: 50%;
+    background: radial-gradient(closest-side, #ffffff 0%, #fffbe2 40%, rgb(220 255 200 / 0) 100%);
+    box-shadow: 0 0 calc(14 * var(--u)) calc(4 * var(--u)) rgb(255 255 230 / 0.8);
+  }
+  .hx-core-joint {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @container (min-width: 521px) {
+    .hx-flare::before {
+      animation: hx-flare-breathe 4.5s ease-in-out infinite;
+    }
+  }
+}
+@keyframes hx-flare-breathe {
+  50% {
+    opacity: 0.8;
+  }
+}
+@container (min-width: 521px) {
+  .hx-flare {
+    mix-blend-mode: normal;
+  }
+  .hx-flare::before {
+    left: calc(-190 * var(--u));
+    top: calc(-60 * var(--u));
+    width: calc(380 * var(--u));
+    height: calc(96 * var(--u));
+    background: radial-gradient(
+      closest-side,
+      rgb(255 255 245 / 1) 0%,
+      rgb(225 255 230 / 0.85) 18%,
+      rgb(140 250 185 / 0.55) 42%,
+      rgb(80 235 150 / 0.22) 70%,
+      transparent 100%
+    );
+    filter: blur(calc(3 * var(--u)));
+  }
+  .hx-flare::after {
+    content: '';
+    position: absolute;
+    left: calc(-170 * var(--u));
+    top: calc(-9 * var(--u));
+    width: calc(340 * var(--u));
+    height: calc(18 * var(--u));
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgb(255 255 240 / 0.9), rgb(170 255 205 / 0.5) 45%, transparent);
+    filter: blur(calc(3 * var(--u)));
+  }
+  .hx-flare-streak {
+    left: calc(-150 * var(--u));
+    width: calc(300 * var(--u));
+    top: calc(-2.5 * var(--u));
+    height: calc(5 * var(--u));
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgb(200 255 225 / 0.8) 15%,
+      #ffffff 40%,
+      #ffffff 60%,
+      rgb(200 255 225 / 0.8) 85%,
+      transparent
+    );
+    filter: blur(calc(0.8 * var(--u)));
+    z-index: 1;
+  }
+  .hx-flare-core {
+    left: calc(-26 * var(--u));
+    top: calc(-11 * var(--u));
+    width: calc(52 * var(--u));
+    height: calc(22 * var(--u));
+    background: radial-gradient(closest-side, #ffffff 0%, #fffce8 45%, rgb(255 255 230 / 0) 100%);
+    box-shadow: 0 0 calc(24 * var(--u)) calc(8 * var(--u)) rgb(255 255 235 / 0.85);
+    z-index: 2;
+  }
+}
+@container (min-width: 521px) {
+  .hx-flare::before {
+    filter: blur(calc(2 * var(--u))) brightness(1.15);
+    top: calc(-70 * var(--u));
+    height: calc(110 * var(--u));
+  }
+  .hx-flare-streak {
+    height: calc(6 * var(--u));
+    top: calc(-3 * var(--u));
+    box-shadow: 0 0 calc(10 * var(--u)) calc(2 * var(--u)) rgb(200 255 220 / 0.9);
+  }
+  .hx-flare-core {
+    box-shadow:
+      0 0 calc(18 * var(--u)) calc(10 * var(--u)) rgb(255 255 240 / 0.95),
+      0 0 calc(50 * var(--u)) calc(16 * var(--u)) rgb(170 255 200 / 0.6);
+  }
+}
+/* Equal spacing: Applications → Sentinel matches Sentinel → PostgreSQL. */
+@container (min-width: 521px) {
+  .hx-sentinel {
+    top: calc(108 * var(--u));
+  }
+  /* A restrained glow: same structure, about half the strength. */
+  .hx-flare::before {
+    opacity: 0.45;
+    top: calc(-44 * var(--u));
+    height: calc(70 * var(--u));
+    left: calc(-150 * var(--u));
+    width: calc(300 * var(--u));
+    filter: blur(calc(4 * var(--u)));
+  }
+  .hx-flare::after {
+    opacity: 0.5;
+  }
+  .hx-flare-streak {
+    opacity: 0.6;
+    box-shadow: 0 0 calc(6 * var(--u)) calc(1 * var(--u)) rgb(200 255 220 / 0.6);
+  }
+  .hx-flare-core {
+    left: calc(-18 * var(--u));
+    top: calc(-7 * var(--u));
+    width: calc(36 * var(--u));
+    height: calc(14 * var(--u));
+    box-shadow:
+      0 0 calc(10 * var(--u)) calc(4 * var(--u)) rgb(255 255 240 / 0.7),
+      0 0 calc(26 * var(--u)) calc(6 * var(--u)) rgb(170 255 200 / 0.35);
+  }
+}
+@keyframes hx-flare-breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* Sections of light along the green lines (benchmark): each rim is dim toward its ends with bright
+   hot sections and a small flare; each connector brightens where it meets a block. */
+@container (min-width: 521px) {
+  .ft-edge {
+    stroke-width: 3;
+    filter: drop-shadow(0 0 3px rgb(140 255 195 / 0.85));
+  }
+  .ft-hot {
+    fill: rgb(220 255 235 / 0.75);
+    filter: blur(2.5px);
+  }
+  .ft-hot-core {
+    fill: #ffffff;
+    filter: drop-shadow(0 0 3px #fff) drop-shadow(0 0 8px rgb(120 255 180 / 0.95));
+  }
+  .ft-glint {
+    display: none;
+  }
+  .hx-line-hot path {
+    fill: none;
+    stroke: #f2fff7;
+    stroke-width: 3.2;
+    stroke-linecap: round;
+    filter: drop-shadow(0 0 3px rgb(160 255 205 / 1)) drop-shadow(0 0 7px rgb(80 240 160 / 0.8));
+  }
+}
+@container (min-width: 521px) {
+  .ft-plinth .ft-edge {
+    stroke: url(#ft-edge-plinth);
+  }
+  .ft-svc .ft-edge {
+    stroke: url(#ft-edge-svc);
+  }
+  .ft-sec .ft-edge {
+    stroke: url(#ft-edge-sec);
+  }
+  .ft-base .ft-edge {
+    stroke: url(#ft-edge-base);
+  }
+  .ft-hot {
+    fill: rgb(235 255 242 / 0.95);
+    filter: blur(2px) drop-shadow(0 0 6px rgb(120 255 180 / 0.9));
+  }
+  .ft-hot-core {
+    r: 3.2px;
+  }
+  .hx-line-hot path {
+    stroke-width: 3.6;
+  }
+}
+@container (min-width: 521px) {
+  #w-app,
+  #w-sen,
+  #w-core {
+    stroke: #22c86c;
+    stroke-width: 3.4;
+    filter: drop-shadow(0 0 3px rgb(60 230 140 / 0.9));
+  }
+  .hx-line-hot path {
+    stroke: #c8ffde;
+    stroke-width: 3.6;
+    filter: drop-shadow(0 0 2px #ffffff) drop-shadow(0 0 6px rgb(60 240 150 / 1))
+      drop-shadow(0 0 12px rgb(60 230 140 / 0.8));
+  }
+}
+@container (min-width: 521px) {
+  .hx-line-hot path {
+    stroke: #f4fff8;
+    stroke-width: 4;
+  }
+}
+/* Equal 54-unit gaps: Applications → Sentinel → PostgreSQL, with PostgreSQL where it is. */
+@container (min-width: 521px) {
+  .hx-sentinel {
+    top: calc(88 * var(--u));
+  }
+  .hx-apps {
+    top: calc(-40 * var(--u));
+  }
+}
+
+/* Level 2 architecture art in section headers: one component of the system, sized to support the
+   heading rather than compete with it. */
+.section-art {
+  display: block;
+  width: min(300px, 70%);
+  height: auto;
+  margin: 0 0 clamp(14px, 2vw, 22px) -8px;
+}
+.sentinel-section .section-art {
+  /* On the forest ground the ivory wash would read as a patch; a soft mint halo instead. */
+  filter: drop-shadow(0 0 24px rgb(90 230 160 / 0.18));
+}
+@media (max-width: 600px) {
+  .section-art {
+    width: min(240px, 80%);
+  }
+}
+
+/* ---------- Inner pages (site/pages/*.html, generated by scripts/site-pages.mjs) ---------- */
+
+.page-hero {
+  padding: clamp(40px, 6vw, 88px) 0 clamp(48px, 6vw, 80px);
+  border-bottom: 1px solid var(--line);
+  background: radial-gradient(60% 70% at 82% 40%, rgb(29 107 79 / 0.07), transparent 70%), var(--bg);
+}
+.page-hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  align-items: center;
+  gap: clamp(32px, 5vw, 72px);
+}
+.page-hero h1 {
+  font-size: clamp(2.3rem, 4.2vw, 3.6rem);
+}
+.page-art {
+  margin: 0;
+  justify-self: center;
+  width: 100%;
+  max-width: 420px;
+}
+.page-art img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 26px;
+  padding: 0;
+  list-style: none;
+  font: 500 0.82rem/1.4 var(--sans);
+  color: var(--muted);
+}
+.crumbs li + li::before {
+  content: '/';
+  margin-right: 6px;
+  color: var(--line-strong);
+}
+.crumbs a {
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.crumbs a:hover {
+  color: var(--emerald);
+  text-decoration: underline;
+}
+.crumbs [aria-current] {
+  color: var(--ink);
+}
+
+.diagram {
+  margin: clamp(32px, 4vw, 52px) 0 0;
+  padding: clamp(12px, 2vw, 24px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.diagram img {
+  display: block;
+  width: 100%;
+  max-width: 820px;
+  height: auto;
+  margin: 0 auto;
+}
+.diagram figcaption {
+  margin: 14px auto 0;
+  max-width: 820px;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.page-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  margin: 32px 0 0;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.page-facts div {
+  padding: 20px 22px;
+  background: var(--surface);
+}
+.page-facts dt {
+  font: 600 2rem/1 var(--sans);
+  letter-spacing: -0.03em;
+  color: var(--forest);
+}
+.page-facts dd {
+  margin: 8px 0 0;
+  color: var(--ink-2);
+  font-size: 0.92rem;
+}
+
+.cap-grid,
+.svc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: clamp(28px, 4vw, 44px) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.cap {
+  padding: 22px 22px 24px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--emerald);
+  border-radius: var(--radius);
+}
+.cap p {
+  margin: 10px 0 0;
+  color: var(--ink-2);
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.page-code {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: clamp(28px, 4vw, 56px);
+  align-items: start;
+}
+
+.svc-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.svc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  padding: 18px 18px 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ink);
+  text-decoration: none;
+  transition:
+    border-color 0.15s,
+    transform 0.15s;
+}
+.svc-card b::after {
+  content: ' →';
+  color: var(--emerald);
+}
+.svc-card span {
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.svc-card:hover {
+  border-color: var(--emerald);
+  transform: translateY(-1px);
+}
+.section-related {
+  border-top: 1px solid var(--line);
+}
+.nav-panel a[aria-current='page'] b,
+.nav-links > a[aria-current='page'] {
+  color: var(--emerald);
+}
+
+@media (max-width: 960px) {
+  .page-hero-grid,
+  .page-code {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .page-art {
+    max-width: 340px;
+    justify-self: start;
+    order: -1;
+  }
+  .cap-grid,
+  .svc-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .page-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .cap-grid,
+  .svc-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .page-art {
+    max-width: 260px;
+  }
+  .page-hero .cta-row .btn {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .svc-card {
+    transition: none;
+  }
+}
+@media (max-width: 700px) {
+  /* Wide diagrams keep a readable size and scroll inside their frame instead of shrinking. */
+  .diagram {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+  .diagram img {
+    min-width: 640px;
+  }
+  .diagram figcaption {
+    position: sticky;
+    left: 0;
+    max-width: calc(100vw - 2 * var(--gutter) - 26px);
+  }
+}
+.diagram:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: 3px;
+}
+
+/* ---------- Hero balance pass: a smaller, calmer architecture so the headline leads ----------
+   The whole drawing scales from its container (--u), so narrowing .hx-arch shrinks every part
+   together and keeps their relationships. */
+@media (min-width: 1101px) {
+  .hx-arch {
+    width: 87%;
+    justify-self: center;
+  }
+  /* The right-hand field, about 40% quieter: ambient light behind the drawing, no flood. */
+  .hx {
+    background:
+      radial-gradient(60% 80% at 86% 66%, rgb(90 195 135 / 0.3), transparent 70%),
+      radial-gradient(40% 50% at 88% 96%, rgb(50 170 110 / 0.22), transparent 70%),
+      radial-gradient(50% 65% at 72% 42%, rgb(170 230 195 / 0.3), transparent 75%),
+      radial-gradient(640px 420px at 8% 18%, rgb(195 220 106 / 0.08), transparent 70%),
+      linear-gradient(180deg, #fbf9f4 0%, var(--cream) 60%);
+  }
+}
+@media (max-width: 1100px) {
+  .hx-arch {
+    max-width: 592px;
+  }
+}
+
+@container (min-width: 521px) {
+  /* PostgreSQL: a deep forest body with emerald edges instead of a silver frame. */
+  .hx-pg {
+    background:
+      radial-gradient(120% 90% at 30% 0%, rgb(255 255 255 / 0.1), transparent 55%),
+      linear-gradient(180deg, #1e6a46 0%, #145036 55%, #0d3826 100%);
+    box-shadow:
+      inset 0 1px 0 rgb(185 245 210 / 0.5),
+      inset 0 0 0 1px rgb(80 190 130 / 0.5),
+      inset 0 calc(-12 * var(--u)) calc(16 * var(--u)) calc(-10 * var(--u)) rgb(0 0 0 / 0.35),
+      0 0 0 1px rgb(8 48 29 / 0.55),
+      0 calc(2 * var(--u)) calc(3 * var(--u)) rgb(3 30 16 / 0.35),
+      0 calc(20 * var(--u)) calc(34 * var(--u)) calc(-14 * var(--u)) rgb(5 40 24 / 0.4),
+      0 0 calc(20 * var(--u)) rgb(60 200 130 / 0.16);
+  }
+  .hx-pg::before {
+    box-shadow:
+      inset 0 calc(2 * var(--u)) calc(5 * var(--u)) rgb(0 0 0 / 0.45),
+      inset 0 0 0 1px rgb(0 0 0 / 0.35),
+      inset 0 0 calc(18 * var(--u)) rgb(0 0 0 / 0.28),
+      0 0 0 1px rgb(70 185 125 / 0.55),
+      0 1px 0 1px rgb(160 235 195 / 0.22);
+  }
+
+  /* Sentinel keeps its mint rim, without the neon halo. */
+  .hx-sentinel {
+    box-shadow:
+      inset 0 1px 0 rgb(220 255 235 / 0.5),
+      inset 0 -2px 0 rgb(0 0 0 / 0.25),
+      inset 0 0 calc(16 * var(--u)) rgb(0 0 0 / 0.2),
+      0 0 0 calc(1.2 * var(--u)) rgb(150 245 195 / 0.75),
+      0 0 calc(12 * var(--u)) rgb(90 230 160 / 0.22),
+      0 calc(5 * var(--u)) 0 #0a3a24,
+      calc(6 * var(--u)) calc(22 * var(--u)) calc(30 * var(--u)) calc(-12 * var(--u)) rgb(5 40 24 / 0.38);
+  }
+
+  /* Services: one size, lighter shadows, so they support PostgreSQL rather than compete. */
+  .hx-svc {
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 -1px 0 rgb(15 60 35 / 0.05),
+      0 0 0 1px rgb(15 70 40 / 0.09),
+      0 calc(2 * var(--u)) 0 rgb(15 60 35 / 0.07),
+      calc(4 * var(--u)) calc(14 * var(--u)) calc(24 * var(--u)) calc(-10 * var(--u)) rgb(16 40 28 / 0.18);
+  }
+
+  /* Foundation rims: lit, not neon. */
+  .ft-edge {
+    stroke-width: 2.4;
+    filter: drop-shadow(0 0 2px rgb(140 255 195 / 0.5));
+  }
+  .ft-hot {
+    fill: rgb(235 255 242 / 0.6);
+    filter: blur(2px);
+  }
+  .ft-hot-core {
+    r: 2.2px;
+    filter: drop-shadow(0 0 4px rgb(140 255 195 / 0.6));
+  }
+  #w-app,
+  #w-sen,
+  #w-core {
+    filter: drop-shadow(0 0 2px rgb(60 230 140 / 0.55));
+  }
+  .hx-line-hot path {
+    filter: drop-shadow(0 0 2px rgb(160 255 205 / 0.8)) drop-shadow(0 0 5px rgb(80 240 160 / 0.4));
+  }
+}
+/* Stacked (tablet): Applications sits above the stage's box, so leave room for it under the
+   feature row. */
+@media (max-width: 1100px) {
+  @container (min-width: 521px) {
+    .hx-stage {
+      margin-top: calc(64 * var(--u));
+    }
+  }
+}
+@container (max-width: 520px) {
+  .hx-pg {
+    background:
+      radial-gradient(120% 90% at 30% 0%, rgb(255 255 255 / 0.1), transparent 55%),
+      linear-gradient(180deg, #1e6a46 0%, #145036 55%, #0d3826 100%);
+    box-shadow:
+      inset 0 1px 0 rgb(185 245 210 / 0.5),
+      inset 0 0 0 1px rgb(80 190 130 / 0.5),
+      0 0 0 1px rgb(8 48 29 / 0.55),
+      0 2px 3px rgb(3 30 16 / 0.3),
+      0 14px 24px -12px rgb(5 40 24 / 0.35);
+  }
+  .hx-pg::before {
+    box-shadow:
+      inset 0 2px 5px rgb(0 0 0 / 0.4),
+      inset 0 0 0 1px rgb(0 0 0 / 0.3),
+      0 0 0 1px rgb(70 185 125 / 0.55);
+  }
+}
