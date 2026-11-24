@@ -87,9 +87,13 @@ export class Jwt {
     }
   }
 
-  /** Token in a signed upload URL: lets its holder upload one object as `owner`. */
-  signUploadToken(bucket: string, name: string, owner: string | null, upsert: boolean) {
-    return new SignJWT({ bucket, name, owner, upsert })
+  /**
+   * Token in a signed upload URL: lets its holder upload one object as `owner`. `replaces` is the id
+   * of the object the signer was allowed to overwrite (null: none), so the upload can't replace a
+   * different object, and works once: an upload gives the object a new id.
+   */
+  signUploadToken(bucket: string, name: string, owner: string | null, upsert: boolean, replaces: string | null) {
+    return new SignJWT({ bucket, name, owner, upsert, replaces })
       .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
       .setIssuer('stopalava-storage-upload')
       .setIssuedAt()
@@ -101,14 +105,20 @@ export class Jwt {
     token: string,
     bucket: string,
     name: string,
-  ): Promise<{ owner: string | null; upsert: boolean }> {
+  ): Promise<{ owner: string | null; upsert: boolean; replaces: string | null }> {
     try {
       const { payload } = await jwtVerify(token, this.key, {
         issuer: 'stopalava-storage-upload',
         algorithms: ['HS256'],
       });
       if (payload.bucket !== bucket || payload.name !== name) throw new Error('mismatch');
-      return { owner: (payload.owner as string | null) ?? null, upsert: payload.upsert === true };
+      // Tokens signed before `replaces` existed may create the object but never overwrite one.
+      const replaces = typeof payload.replaces === 'string' ? payload.replaces : null;
+      return {
+        owner: (payload.owner as string | null) ?? null,
+        upsert: payload.upsert === true && typeof payload.replaces === 'string',
+        replaces,
+      };
     } catch {
       throw new ApiError(403, 'Invalid or expired upload URL', 'invalid_signature');
     }

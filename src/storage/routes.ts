@@ -294,6 +294,7 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
         cacheControl: c.cacheControl,
         upsert: grant.upsert,
         owner: grant.owner,
+        replaces: grant.replaces,
       });
       return send(reply, row);
     });
@@ -556,7 +557,9 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
     const name = objectName(p['*']);
     const upsert = req.headers['x-upsert'] === 'true';
     await probeInsert(db, claims, bucket, name, upsert);
-    const token = await jwt.signUploadToken(bucket, name, claims.sub ?? null, upsert);
+    // With upsert, the caller must also be allowed to update the object that is there now.
+    const replaces = upsert ? await probeUpdate(db, claims, bucket, name) : null;
+    const token = await jwt.signUploadToken(bucket, name, claims.sub ?? null, upsert && replaces !== null, replaces);
     const url = forClient(
       req,
       `/storage/v1/object/upload/sign/${bucket}/${name.split('/').map(encodeURIComponent).join('/')}?token=${token}`,
@@ -787,6 +790,38 @@ export async function probeInsert(db: Database, claims: Claims, bucket: string, 
     if (code === '23503') throw new ApiError(404, 'Bucket not found');
     if (code !== '23505') throw e;
   }
+}
+
+/**
+ * Which object may `claims` overwrite at this name? Returns its id, or null when there is no object.
+ * Checked as the caller (UPDATE under RLS, rolled back); throws 403 if the object exists but the
+ * caller may not update it.
+ */
+export async function probeUpdate(db: Database, claims: Claims, bucket: string, name: string) {
+  let id: string | null = null;
+  try {
+    await db.asUser(claims, async (c) => {
+      const r = await c.query<{ id: string }>(
+        `UPDATE storage.objects SET updated_at = updated_at WHERE bucket_id = $1 AND name = $2 RETURNING id`,
+        [bucket, name],
+      );
+      id = r.rows[0]?.id ?? null;
+      throw new ProbeDone();
+    });
+  } catch (e) {
+    if (!(e instanceof ProbeDone)) {
+      if ((e as { code?: string }).code === '42501')
+        throw new ApiError(403, 'Not allowed to overwrite this object', 'forbidden');
+      throw e;
+    }
+  }
+  if (id) return id;
+  const exists = await db.pool.query(`SELECT 1 FROM storage.objects WHERE bucket_id = $1 AND name = $2`, [
+    bucket,
+    name,
+  ]);
+  if (exists.rowCount) throw new ApiError(403, 'Not allowed to overwrite this object', 'forbidden');
+  return null;
 }
 
 export function objectInfo(r: ObjectRow) {

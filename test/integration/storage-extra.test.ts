@@ -143,6 +143,42 @@ test('signed upload URLs: authorized at signing, single target, owner preserved'
   assert.equal(anonSign.statusCode, 403);
 });
 
+test('signed upload URLs with x-upsert: only the object the signer may update, and only once', async () => {
+  await upload('docs', 'shared/report.txt', 'alice original', alice);
+
+  // Bob may insert in this bucket but not update Alice's object: no overwrite URL for him.
+  const bobSign = await req('POST', '/storage/v1/object/upload/sign/docs/shared/report.txt', {
+    ...bob,
+    'x-upsert': 'true',
+  });
+  assert.equal(bobSign.statusCode, 403, bobSign.body);
+  assert.equal((await req('GET', '/storage/v1/object/docs/shared/report.txt', alice)).body, 'alice original');
+
+  // Alice may: her URL overwrites her object once.
+  const aliceSign = await req('POST', '/storage/v1/object/upload/sign/docs/shared/report.txt', {
+    ...alice,
+    'x-upsert': 'true',
+  });
+  assert.equal(aliceSign.statusCode, 200, aliceSign.body);
+  const { url } = aliceSign.json();
+  assert.equal((await req('PUT', url, { 'content-type': 'text/plain' }, 'alice v2')).statusCode, 200);
+  assert.equal((await req('GET', '/storage/v1/object/docs/shared/report.txt', alice)).body, 'alice v2');
+  const replay = await req('PUT', url, { 'content-type': 'text/plain' }, 'replayed');
+  assert.equal(replay.statusCode, 409, replay.body);
+  assert.equal((await req('GET', '/storage/v1/object/docs/shared/report.txt', alice)).body, 'alice v2');
+
+  // An upsert URL for a name that is free can't later replace an object someone else created there.
+  const early = await req('POST', '/storage/v1/object/upload/sign/docs/shared/race.txt', {
+    ...bob,
+    'x-upsert': 'true',
+  });
+  assert.equal(early.statusCode, 200, early.body);
+  await upload('docs', 'shared/race.txt', 'alice got here first', alice);
+  const late = await req('PUT', early.json().url, { 'content-type': 'text/plain' }, 'bob overwrite');
+  assert.equal(late.statusCode, 409, late.body);
+  assert.equal((await req('GET', '/storage/v1/object/docs/shared/race.txt', alice)).body, 'alice got here first');
+});
+
 test('bucket settings can be updated by the service role only', async () => {
   const upd = await req(
     'PUT',

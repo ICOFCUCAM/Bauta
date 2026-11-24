@@ -82,6 +82,11 @@ export interface WriteInput {
   owner?: string | null;
   /** Largest accepted size for this path (defaults to MAX_UPLOAD_BYTES). */
   maxBytes?: number;
+  /**
+   * Compare-and-swap for signed upload URLs: the write happens only if the object's current id is
+   * this one (null: only if there is no object). Checked under the per-name lock.
+   */
+  replaces?: string | null;
 }
 
 const MIME_RE = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/;
@@ -238,6 +243,8 @@ export class StorageEngine {
         ).rows[0];
         if (existing && !input.upsert)
           throw new ApiError(409, 'Object already exists (send x-upsert: true to overwrite)', 'duplicate');
+        if (input.replaces !== undefined && (existing?.id ?? null) !== input.replaces)
+          throw new ApiError(409, 'The object changed after this upload URL was signed', 'conflict');
         const uploader = input.owner !== undefined ? input.owner : ((input.claims.sub as string | undefined) ?? null);
         const quota = (
           await q.query<{ r: string | null }>(`SELECT storage.check_quota($1, $2, $3, $4, $5) AS r`, [
