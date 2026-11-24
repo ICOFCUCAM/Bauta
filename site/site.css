@@ -3852,3 +3852,133 @@ h2 {
 .hx-title em {
   color: #0d4a2d;
 }
+
+/* ======================================================================
+   Hero, detailed benchmark comparison (measured at 1586 px).
+   ====================================================================== */
+
+/* Headline: ~78 px at the benchmark width; the italic line in the same heavy display serif. */
+.hx-title {
+  font-size: clamp(2.7rem, 4.95vw, 5.4rem);
+  line-height: 1.01;
+  letter-spacing: -0.028em;
+  color: #0f1512;
+}
+.hx .hx-title em {
+  font-family: var(--display);
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.03em;
+  color: #0d4a2d;
+}
+/* Badge: a solid dot, no ring. */
+.hx-dot {
+  width: 8px;
+  height: 8px;
+  background: #1a7a4a;
+  box-shadow: none;
+}
+.hx-dot::after {
+  display: none;
+}
+.hx-lede {
+  max-width: 31em;
+  color: #333b36;
+}
+
+/* The database tile: wider than a service card, as in the design (wide layout only). */
+@container (min-width: 521px) {
+  .hx-pg {
+    left: calc(185 * var(--u));
+    top: calc(280 * var(--u));
+    width: calc(200 * var(--u));
+    height: calc(182 * var(--u));
+  }
+}
+.hx-pg b {
+  font-size: calc(25 * var(--u));
+}
+
+/* Card text: darker subtitles with little tracking. */
+.hx-svc b {
+  font-size: calc(17 * var(--u));
+  font-weight: 600;
+}
+.hx-svc small {
+  margin-top: calc(4 * var(--u));
+  font-size: calc(11.5 * var(--u));
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: #24332b;
+}
+.hx-apps small {
+  font-size: calc(14 * var(--u));
+  color: #24332b;
+}
+.hx-sentinel small {
+  letter-spacing: 0.04em;
+  font-size: calc(12 * var(--u));
+}
+
+/* Stepped platform: glass tops, glossy light fronts, bright lips. */
+.hx-tier .hx-tier-top {
+  fill: url(#hx-tier-top-g);
+  stroke: rgb(225 255 238 / 0.5);
+  stroke-width: 1.2;
+}
+.hx-tier .hx-tier-front {
+  fill: url(#hx-tier-front-g);
+}
+.hx-tier .hx-tier-lip {
+  stroke: rgb(240 255 246 / 0.85);
+  stroke-width: 2;
+}
+.hx-tier-base .hx-tier-top {
+  stroke: rgb(225 255 238 / 0.4);
+}
+.hx-tier-1 .hx-tier-top {
+  fill: rgb(150 245 190 / 0.6);
+  stroke: #d2ffe3;
+}
+.hx-tier-1 .hx-tier-front {
+  fill: rgb(90 210 140 / 0.85);
+}
+.hx-plates {
+  filter: drop-shadow(0 18px 24px rgb(0 28 15 / 0.35));
+}
+
+/* Landscape: translucent glass sheets and a bright ribbon edge. */
+.hx-sheet {
+  fill: rgb(220 255 235 / 0.07);
+  stroke: rgb(235 255 244 / 0.35);
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+.hx-sheet-2 {
+  fill: rgb(220 255 235 / 0.1);
+}
+.hx-ribbon-edge {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.7);
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+  filter: drop-shadow(0 0 4px rgb(220 255 235 / 0.8));
+}
+.hx .hx-title em {
+  font-size: 1em;
+}
+.hx-lede {
+  font-size: clamp(1.02rem, 1.2vw, 1.16rem);
+  max-width: 32em;
+}
+
+@media (max-width: 600px) {
+  .hx-title {
+    font-size: clamp(2rem, 9.2vw, 2.7rem);
+  }
+}
+@container (max-width: 520px) {
+  .hx-pg b {
+    font-size: 18px;
+  }
+}

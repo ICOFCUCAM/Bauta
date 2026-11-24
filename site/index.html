@@ -122,16 +122,16 @@
           <path
             filter="url(#hx-blur-lg)"
             fill="url(#hx-mint)"
-            d="M430 -40H1040V1040H250C340 880 300 700 360 540C420 380 380 160 430 -40Z"
+            d="M440 -40H1040V1040H330C410 880 370 700 420 540C470 380 400 160 440 -40Z"
           />
           <path
             filter="url(#hx-blur-sm)"
             fill="#7fc49b"
             opacity="0.55"
-            d="M540 -40H1040V1040H360C450 880 420 700 480 550C540 400 500 170 540 -40Z"
+            d="M560 -40H1040V1040H430C510 880 480 700 530 550C580 400 530 170 560 -40Z"
           />
           <!-- The deep landscape. -->
-          <path fill="url(#hx-deep)" d="M610 -40H1040V1040H440C530 880 500 710 560 560C620 410 580 180 610 -40Z" />
+          <path fill="url(#hx-deep)" d="M630 -40H1040V1040H510C590 880 560 710 610 560C660 410 600 180 630 -40Z" />
           <rect width="1000" height="1000" fill="url(#hx-core)" />
           <!-- Glass ribbons sweeping through it. -->
           <g filter="url(#hx-blur-sm)" opacity="0.9">
@@ -147,13 +147,23 @@
               d="M640 -40C660 120 800 220 1040 230V300C780 290 620 170 580 -40Z"
             />
           </g>
+          <!-- Glass sheets curving around the platform. -->
+          <path
+            class="hx-sheet"
+            d="M660 200C610 300 610 470 680 600C720 680 800 730 910 740C810 700 740 640 710 560C670 450 680 320 720 230Z"
+          />
+          <path
+            class="hx-sheet hx-sheet-2"
+            d="M620 760C700 700 810 690 950 720C1005 735 1030 760 1040 790V880C980 830 880 800 790 800C710 800 660 820 620 850Z"
+          />
+          <path class="hx-ribbon-edge" d="M500 1040C620 900 800 840 1040 830" />
           <g class="hx-streaks">
             <path d="M470 1000C600 860 790 800 1000 790" />
             <path d="M620 1000C720 900 840 870 1000 880" />
             <path d="M700 0C710 150 830 240 1000 250" />
             <path d="M780 0C800 110 880 170 1000 180" />
           </g>
-          <path class="hx-land-rim" d="M610 -40C580 180 620 410 560 560C500 710 530 880 440 1040" />
+          <path class="hx-land-rim" d="M630 -40C600 180 660 410 610 560C560 710 590 880 510 1040" />
           <!-- A light echo in the cream, low on the left. -->
           <path filter="url(#hx-blur-sm)" fill="#cfe6d6" opacity="0.5" d="M-40 1040C120 960 260 950 420 1000V1040Z" />
         </svg>
@@ -215,6 +225,14 @@
                     <stop offset="1" stop-color="#fff" stop-opacity="0" />
                   </radialGradient>
                   <mask id="hx-dots-mask"><rect x="0" y="108" width="700" height="582" fill="url(#hx-fade)" /></mask>
+                  <linearGradient id="hx-tier-top-g" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#d8ffe8" stop-opacity="0.34" />
+                    <stop offset="1" stop-color="#9ee2b9" stop-opacity="0.1" />
+                  </linearGradient>
+                  <linearGradient id="hx-tier-front-g" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#d6ffe6" stop-opacity="0.55" />
+                    <stop offset="1" stop-color="#0d5a36" stop-opacity="0.35" />
+                  </linearGradient>
                   <linearGradient id="hx-wire-h" gradientUnits="userSpaceOnUse" x1="372" y1="0" x2="482" y2="0">
                     <stop offset="0" stop-color="#1f9a5e" />
                     <stop offset="1" stop-color="#6cc892" />
@@ -230,70 +248,70 @@
                   <g class="hx-tier hx-tier-base">
                     <path
                       class="hx-tier-front"
-                      d="M-6 662Q-8 668 16 668H668Q692 668 690 662V680Q692 686 668 686H16Q-8 686 -6 680Z"
+                      d="M-8 646C-14 662 8 668 30 668H660C682 668 704 662 698 646V666C704 682 682 688 660 688H30C8 688 -14 682 -8 666Z"
                     />
                     <path
                       class="hx-tier-top"
-                      d="M92 536H588Q610 536 613 542L690 662Q692 668 668 668H16Q-8 668 -6 662L67 542Q70 536 92 536Z"
+                      d="M80 522H600C622 522 642 534 650 546L698 646C704 662 682 668 660 668H30C8 668 -14 662 -8 646L30 546C38 534 58 522 80 522Z"
                     />
-                    <path class="hx-tier-lip" d="M16 668H668" />
+                    <path class="hx-tier-lip" d="M30 668H660" />
                   </g>
                   <g class="hx-tier hx-tier-3">
                     <path
                       class="hx-tier-front"
-                      d="M98 534Q96 540 112 540H458Q474 540 472 534V548Q474 554 458 554H112Q96 554 98 548Z"
+                      d="M85.1 533.9C81.8 542.7 93.9 546 106 546H464C476.1 546 488.2 542.7 484.9 533.9V547.9C488.2 556.7 476.1 560 464 560H106C93.9 560 81.8 556.7 85.1 547.9Z"
                     />
                     <path
                       class="hx-tier-top"
-                      d="M142 500H428Q442 500 445 506L472 534Q474 540 458 540H112Q96 540 98 534L125 506Q128 500 142 500Z"
+                      d="M134 508H436C448.1 508 460 514.6 463.5 521.2L484.9 533.9C488.2 542.7 476.1 546 464 546H106C93.9 546 81.8 542.7 85.1 533.9L106.5 521.2C110 514.6 121.9 508 134 508Z"
                     />
-                    <path class="hx-tier-lip" d="M112 540H458" />
+                    <path class="hx-tier-lip" d="M106 546H464" />
                   </g>
                   <g class="hx-tier hx-tier-2">
                     <path
                       class="hx-tier-front"
-                      d="M136 500Q134 506 148 506H422Q436 506 434 500V512Q436 518 422 518H148Q134 518 136 512Z"
+                      d="M126.9 502.1C124.2 509.3 134.1 512 144 512H426C435.9 512 445.8 509.3 443.1 502.1V515.1C445.8 522.3 435.9 525 426 525H144C134.1 525 124.2 522.3 126.9 515.1Z"
                     />
                     <path
                       class="hx-tier-top"
-                      d="M170 470H400Q412 470 415 476L434 500Q436 506 422 506H148Q134 506 136 500L155 476Q158 470 170 470Z"
+                      d="M168 478H402C411.9 478 422 483.4 424.5 488.8L443.1 502.1C445.8 509.3 435.9 512 426 512H144C134.1 512 124.2 509.3 126.9 502.1L145.5 488.8C148 483.4 158.1 478 168 478Z"
                     />
-                    <path class="hx-tier-lip" d="M148 506H422" />
+                    <path class="hx-tier-lip" d="M144 512H426" />
                   </g>
                   <g class="hx-tier hx-tier-1">
                     <path
                       class="hx-tier-front"
-                      d="M170 468Q168 474 180 474H390Q402 474 400 468V480Q402 486 390 486H180Q168 486 170 480Z"
+                      d="M166.7 472.3C164.6 477.9 172.3 480 180 480H390C397.7 480 405.4 477.9 403.3 472.3V486.3C405.4 491.9 397.7 494 390 494H180C172.3 494 164.6 491.9 166.7 486.3Z"
                     />
                     <path
                       class="hx-tier-top"
-                      d="M194 444H376Q386 444 389 450L400 468Q402 474 390 474H180Q168 474 170 468L181 450Q184 444 194 444Z"
+                      d="M190 452H380C387.7 452 396 456.2 397.5 460.4L403.3 472.3C405.4 477.9 397.7 480 390 480H180C172.3 480 164.6 477.9 166.7 472.3L172.5 460.4C174 456.2 182.3 452 190 452Z"
                     />
-                    <path class="hx-tier-lip" d="M180 474H390" />
+                    <path class="hx-tier-lip" d="M180 480H390" />
                   </g>
                 </g>
                 <path id="w-app" class="hx-wire" d="M285 74V152" />
-                <path id="w-sen" class="hx-wire" d="M285 218V282" />
-                <path id="w-1" class="hx-wire" d="M372 345H392C428 345 420 186 470 186H482" />
-                <path id="w-2" class="hx-wire" d="M392 345C428 345 420 266 470 266H482" />
-                <path id="w-3" class="hx-wire" d="M372 375H392C430 375 430 346 470 346H482" />
-                <path id="w-4" class="hx-wire" d="M372 405H392C428 405 420 426 470 426H482" />
-                <path id="w-5" class="hx-wire" d="M392 405C428 405 420 506 470 506H482" />
-                <path id="w-infra" class="hx-wire" d="M285 458V560" />
+                <path id="w-sen" class="hx-wire" d="M285 218V280" />
+                <path id="w-1" class="hx-wire" d="M385 340H402C434 340 424 186 470 186H482" />
+                <path id="w-2" class="hx-wire" d="M402 340C434 340 424 266 470 266H482" />
+                <path id="w-3" class="hx-wire" d="M385 372H402C434 372 432 346 470 346H482" />
+                <path id="w-4" class="hx-wire" d="M385 404H402C434 404 424 426 470 426H482" />
+                <path id="w-5" class="hx-wire" d="M402 404C434 404 424 506 470 506H482" />
+                <path id="w-infra" class="hx-wire" d="M285 462V560" />
                 <g class="hx-joints">
                   <circle cx="285" cy="76" r="5" />
                   <circle cx="285" cy="150" r="5" />
                   <circle cx="285" cy="220" r="5" />
-                  <circle cx="285" cy="280" r="5" />
-                  <circle cx="372" cy="330" r="5" />
-                  <circle cx="372" cy="370" r="5" />
-                  <circle cx="372" cy="410" r="5" />
+                  <circle cx="285" cy="278" r="5" />
+                  <circle cx="385" cy="340" r="5" />
+                  <circle cx="385" cy="372" r="5" />
+                  <circle cx="385" cy="404" r="5" />
                   <circle cx="482" cy="186" r="5" />
                   <circle cx="482" cy="266" r="5" />
                   <circle cx="482" cy="346" r="5" />
                   <circle cx="482" cy="426" r="5" />
                   <circle cx="482" cy="506" r="5" />
-                  <circle cx="285" cy="460" r="5" />
+                  <circle cx="285" cy="558" r="5" />
                 </g>
                 <g class="hx-pulses">
                   <circle r="3.5">
