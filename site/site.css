@@ -4945,3 +4945,18 @@ h2 {
     --cx: 285;
   }
 }
+/* The arm's pivot stands beside the platter (not on its rim), clear of the cards; the beam reaches in
+   over the tracks. */
+@container (min-width: 521px) {
+  .hx-arm {
+    left: 104%;
+    top: 74%;
+  }
+  .hx-arm-beam {
+    width: calc(250 * var(--u));
+    transform: rotate(-153deg);
+  }
+  .hx-arm-head {
+    transform: rotate(-153deg) translateX(calc(240 * var(--u))) translateY(calc(-7 * var(--u)));
+  }
+}
