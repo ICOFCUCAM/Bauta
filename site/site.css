@@ -3570,3 +3570,33 @@ h2 {
     z-index: -1;
   }
 }
+/* Machined edges: lit where they face the upper-left light, shaded where they turn away. */
+.hw-edges path {
+  fill: none;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.hw-edge-lit {
+  stroke: var(--hw-edge-lit);
+  stroke-width: 1.2;
+}
+.hw-edge-shade {
+  stroke: var(--hw-edge-shade);
+  stroke-width: 1.2;
+}
+.hw-edge-ridge {
+  stroke: rgb(225 255 236 / 0.85);
+  stroke-width: 1.4;
+}
+.hw-edge-ridge-side {
+  stroke: rgb(200 245 220 / 0.35);
+  stroke-width: 1;
+}
+.hw-bay-shade {
+  stroke: rgb(4 30 16 / 0.5);
+  stroke-width: 1.6;
+}
+.hw-bay-lit {
+  stroke: rgb(215 250 228 / 0.55);
+  stroke-width: 1.2;
+}
