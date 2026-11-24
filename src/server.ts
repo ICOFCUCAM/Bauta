@@ -122,6 +122,8 @@ function pgStatus(code: string): [number, string] | undefined {
   // Retention locks on stored files (storage.enforce_retention).
   if (code === 'SL423') return [423, 'The object is locked by its retention settings'];
   if (code === '42501') return [403, 'Permission denied (row level security or missing grant)'];
+  // A function that writes, called with GET (which runs read-only, as in PostgREST): use POST.
+  if (code === '25006') return [405, 'This function changes data: call it with POST'];
   if (code === '23505') return [409, 'Duplicate key'];
   if (code === '23503') return [409, 'Foreign key violation'];
   if (code === '23502') return [400, 'A required column is missing'];

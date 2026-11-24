@@ -606,3 +606,36 @@ test('sentinel: posture audit finds misconfigurations and report recommends fixe
   });
   assert.equal(forbidden.statusCode, 403);
 });
+
+test('rpc: GET runs read-only (as PostgREST): a function that writes needs POST', async () => {
+  await s.ctx.db.query(`
+    CREATE TABLE public.rpc_log (id serial PRIMARY KEY, note text);
+    CREATE FUNCTION public.log_note(note text) RETURNS int LANGUAGE sql AS
+      $$ INSERT INTO public.rpc_log (note) VALUES (note) RETURNING id $$;
+    GRANT ALL ON public.rpc_log TO service_role;
+    GRANT USAGE ON SEQUENCE public.rpc_log_id_seq TO service_role;
+  `);
+  await s.ctx.schema.load();
+  const viaGet = await s.app.inject({
+    url: '/rest/v1/rpc/log_note?note=from-get',
+    remoteAddress: newIp(),
+    headers: { apikey: service },
+  });
+  assert.equal(viaGet.statusCode, 405, viaGet.body);
+  assert.equal((await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.rpc_log`)).rows[0].n, 0);
+  const viaPost = await s.app.inject({
+    method: 'POST',
+    url: '/rest/v1/rpc/log_note',
+    remoteAddress: newIp(),
+    headers: { apikey: service },
+    payload: { note: 'from-post' },
+  });
+  assert.equal(viaPost.statusCode, 200, viaPost.body);
+  // Reading functions still work with GET.
+  const add = await s.app.inject({
+    url: '/rest/v1/rpc/add?a=1&b=2',
+    remoteAddress: newIp(),
+    headers: { apikey: service },
+  });
+  assert.equal(add.json(), 3);
+});

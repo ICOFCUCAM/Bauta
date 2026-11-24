@@ -43,7 +43,7 @@ Source: `src/rest/routes.ts`, `src/rest/query.ts`, `src/rest/embed.ts`, `src/res
 - `GET /rest/v1/{table}`: read rows. `HEAD` returns only the count.
 - `POST`: insert one row or an array of rows. Upserts use `Prefer: resolution=merge-duplicates` or `ignore-duplicates`, plus an optional `?on_conflict=col1,col2`.
 - `PATCH` / `DELETE`: update or delete rows. **Requests with no filter are refused**, which prevents accidental changes to a whole table.
-- `GET` or `POST /rest/v1/rpc/{function}`: call SQL functions (RPC). Arguments are typed bind parameters.
+- `GET` or `POST /rest/v1/rpc/{function}`: call SQL functions (RPC). Arguments are typed bind parameters. `GET` calls run in a read-only transaction, as in PostgREST, so a function that writes must be called with `POST` (`405` otherwise).
 - `GET /rest/v1/` (service key only): lists exposed tables, columns and functions. It is hidden from public keys so attackers don't get a map of the schema.
 - `GET /rest/v1/_types` (service key): generated TypeScript types for your schema. `npm run gen:types` writes them to a file.
 

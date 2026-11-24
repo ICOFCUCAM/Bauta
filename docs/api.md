@@ -144,16 +144,16 @@ A session is `{access_token, token_type, expires_in, expires_at, refresh_token, 
 
 ## REST (`/rest/v1`)
 
-| Method & path               | Description                                     |
-| --------------------------- | ----------------------------------------------- |
-| `GET /{table}`              | Read rows                                       |
-| `HEAD /{table}`             | Count only, in `Content-Range: */N`             |
-| `POST /{table}`             | Insert one object or an array of up to 1000     |
-| `PATCH /{table}?filters`    | Update matching rows. **A filter is required.** |
-| `DELETE /{table}?filters`   | Delete matching rows. **A filter is required.** |
-| `POST\|GET /rpc/{function}` | Call a SQL function with named arguments        |
-| `GET /`                     | Schema description (service key)                |
-| `POST /_reload`             | Reload the schema cache (service key)           |
+| Method & path               | Description                                                                                                                        |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /{table}`              | Read rows                                                                                                                          |
+| `HEAD /{table}`             | Count only, in `Content-Range: */N`                                                                                                |
+| `POST /{table}`             | Insert one object or an array of up to 1000                                                                                        |
+| `PATCH /{table}?filters`    | Update matching rows. **A filter is required.**                                                                                    |
+| `DELETE /{table}?filters`   | Delete matching rows. **A filter is required.**                                                                                    |
+| `POST\|GET /rpc/{function}` | Call a SQL function with named arguments. `GET` runs read-only (as in PostgREST): a function that writes answers `405`, use `POST` |
+| `GET /`                     | Schema description (service key)                                                                                                   |
+| `POST /_reload`             | Reload the schema cache (service key)                                                                                              |
 
 **Query parameters**
 

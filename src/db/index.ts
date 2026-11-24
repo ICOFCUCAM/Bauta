@@ -43,11 +43,11 @@ export class Database {
    * Run `fn` inside a transaction that impersonates the request's role and
    * exposes its JWT claims to SQL (auth.uid(), auth.jwt()), so RLS applies.
    */
-  async asUser<T>(claims: Claims, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+  async asUser<T>(claims: Claims, fn: (c: pg.PoolClient) => Promise<T>, opts: { readOnly?: boolean } = {}): Promise<T> {
     const role: Role = ['anon', 'authenticated', 'service_role'].includes(claims.role) ? claims.role : 'anon';
     const client = await this.pool.connect();
     try {
-      await client.query('BEGIN');
+      await client.query(opts.readOnly ? 'BEGIN READ ONLY' : 'BEGIN');
       await client.query(`SET LOCAL ROLE ${role}`); // role is whitelisted above
       await client.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)]);
       await client.query(`SET LOCAL statement_timeout = '15s'`);
