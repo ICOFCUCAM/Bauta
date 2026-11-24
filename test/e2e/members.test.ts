@@ -61,7 +61,8 @@ test('invite, accept, sign in by email, set up 2FA, sign in with a code', async 
   assert.match(link, /#\/accept\?token=stp_inv_/);
   await page.locator('dialog[open]').getByRole('button', { name: 'Done' }).click();
   await page.waitForSelector('td:has-text("grace@example.com")');
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.locator('.account-btn').click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
 
   // Accept the invitation.
   await page.goto(link);
@@ -74,10 +75,11 @@ test('invite, accept, sign in by email, set up 2FA, sign in with a code', async 
   await page.waitForSelector('text=Welcome! Sign in with your new password.');
   await page.fill('input[name=password]', PASSWORD);
   await page.click('button[type=submit]');
-  await page.waitForSelector('.whoami:has-text("Grace · owner")');
+  await page.waitForSelector('.account-btn:has-text("Grace"):has-text("owner")');
 
   // Set up two-factor authentication from the account page.
-  await page.click('.whoami');
+  await page.locator('.account-btn').click();
+  await page.getByRole('menuitem', { name: 'Your account' }).click();
   await page.waitForSelector('h1:has-text("Account")');
   await page.getByRole('button', { name: 'Set up two-factor authentication…' }).click();
   const secret = (await page.locator('[data-secret]').textContent())!.replace(/\s/g, '');
@@ -87,7 +89,8 @@ test('invite, accept, sign in by email, set up 2FA, sign in with a code', async 
   await page.waitForSelector('.sidebar');
 
   // Sign out (ends the session on the server) and back in: now with a code.
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.locator('.account-btn').click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
   // Signing out ends the session on the server too.
   for (let i = 0; ; i++) {
     const live = await s.ctx.db.query(
@@ -104,7 +107,7 @@ test('invite, accept, sign in by email, set up 2FA, sign in with a code', async 
   await page.waitForSelector('.error:has-text("not valid")');
   await page.fill('input[name=code]', totp(base32Decode(secret), currentStep() + 1));
   await page.click('button[type=submit]');
-  await page.waitForSelector('.whoami:has-text("Grace · owner")');
+  await page.waitForSelector('.account-btn:has-text("Grace"):has-text("owner")');
   await page.click('a[data-nav=access]');
   await page.waitForSelector('td:has-text("Grace")');
   await page.waitForSelector('td .badge.good:has-text("on")');

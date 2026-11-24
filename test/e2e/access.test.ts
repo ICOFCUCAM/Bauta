@@ -66,9 +66,10 @@ test('create a read-only token in Studio, sign in with it, and see only what it 
   await page.waitForSelector('td:has-text("auditor-laptop")');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/access.png` });
 
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.locator('.account-btn').click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
   await signIn(token);
-  await page.waitForSelector('.whoami:has-text("Token: auditor-laptop")');
+  await page.waitForSelector('.account-btn:has-text("Access token: auditor-laptop")');
   const nav = await page.locator('[data-nav]').evaluateAll((els) => els.map((e) => e.getAttribute('data-nav')));
   assert.ok(nav.includes('tables') && nav.includes('logs'));
   assert.ok(!nav.includes('access'), 'no Access page without access:manage');
