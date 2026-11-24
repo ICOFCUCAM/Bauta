@@ -5587,3 +5587,72 @@ h2 {
       0 0 calc(30 * var(--u)) rgb(90 230 160 / 0.5);
   }
 }
+
+/* PostgreSQL as approved: a machined aluminium block (bead-blasted, diamond-cut chamfer) holding a
+   recessed window of smoked emerald glass; it lights the plinth below with mint. */
+@container (min-width: 521px) {
+  .hx-pg {
+    border: 0;
+    background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.2' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.3 0 0 0 0 0.33 0 0 0 0 0.32 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"),
+      radial-gradient(120% 140% at 30% 0%, rgb(255 255 255 / 0.55), transparent 60%),
+      linear-gradient(180deg, #eef1ef 0%, #e2e6e3 55%, #cfd5d1 100%);
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 0 0 1px rgb(255 255 255 / 0.85),
+      inset 0 0 0 2px rgb(120 132 126 / 0.18),
+      inset 0 calc(-14 * var(--u)) calc(18 * var(--u)) calc(-10 * var(--u)) rgb(40 55 48 / 0.18),
+      0 0 0 1px rgb(110 122 116 / 0.55),
+      0 calc(5 * var(--u)) 0 -1px #b4bdb8,
+      0 calc(5 * var(--u)) 0 0 rgb(90 102 96 / 0.55),
+      0 calc(12 * var(--u)) calc(16 * var(--u)) calc(-2 * var(--u)) rgb(150 255 195 / 0.9),
+      0 0 calc(28 * var(--u)) rgb(90 230 160 / 0.35);
+  }
+  .hx-pg::before {
+    inset: calc(10 * var(--u));
+    border-radius: calc(12 * var(--u));
+    background:
+      radial-gradient(130% 62% at 50% -24%, rgb(255 255 255 / 0.2) 0 56%, rgb(255 255 255 / 0.05) 58%, transparent 60%),
+      radial-gradient(78% 68% at 50% 62%, #25945e 0%, #156e45 42%, #0b472b 76%, #062b1a 100%);
+    box-shadow:
+      inset 0 calc(2 * var(--u)) calc(5 * var(--u)) rgb(0 0 0 / 0.45),
+      inset 0 0 0 1px rgb(0 0 0 / 0.4),
+      inset 0 0 calc(18 * var(--u)) rgb(0 0 0 / 0.3),
+      0 0 0 1px rgb(150 160 155 / 0.6),
+      0 1px 0 1px rgb(255 255 255 / 0.9),
+      0 0 calc(9 * var(--u)) calc(1 * var(--u)) rgb(40 190 115 / 0.22);
+  }
+}
+@container (max-width: 520px) {
+  .hx-pg {
+    border: 0;
+    position: relative;
+    isolation: isolate;
+    background:
+      radial-gradient(120% 140% at 30% 0%, rgb(255 255 255 / 0.55), transparent 60%),
+      linear-gradient(180deg, #eef1ef 0%, #e2e6e3 55%, #cfd5d1 100%);
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 0 0 1px rgb(110 122 116 / 0.55),
+      0 3px 0 -1px #b4bdb8,
+      0 3px 0 0 rgb(90 102 96 / 0.55),
+      2px 12px 20px -10px rgb(20 35 28 / 0.35);
+  }
+  .hx-pg::before {
+    content: '';
+    display: block;
+    position: absolute;
+    inset: 6px;
+    z-index: -1;
+    border-radius: 10px;
+    animation: none;
+    transform: none;
+    opacity: 1;
+    background:
+      radial-gradient(130% 70% at 50% -30%, rgb(255 255 255 / 0.2) 0 56%, rgb(255 255 255 / 0.05) 58%, transparent 60%),
+      radial-gradient(80% 90% at 50% 70%, #25945e 0%, #156e45 45%, #0b472b 80%, #062b1a 100%);
+    box-shadow:
+      inset 0 2px 4px rgb(0 0 0 / 0.45),
+      0 1px 0 rgb(255 255 255 / 0.95);
+  }
+}
