@@ -6102,3 +6102,39 @@ h2 {
       0 0 calc(50 * var(--u)) calc(16 * var(--u)) rgb(170 255 200 / 0.6);
   }
 }
+/* Equal spacing: Applications → Sentinel matches Sentinel → PostgreSQL. */
+@container (min-width: 521px) {
+  .hx-sentinel {
+    top: calc(108 * var(--u));
+  }
+  /* A restrained glow: same structure, about half the strength. */
+  .hx-flare::before {
+    opacity: 0.45;
+    top: calc(-44 * var(--u));
+    height: calc(70 * var(--u));
+    left: calc(-150 * var(--u));
+    width: calc(300 * var(--u));
+    filter: blur(calc(4 * var(--u)));
+  }
+  .hx-flare::after {
+    opacity: 0.5;
+  }
+  .hx-flare-streak {
+    opacity: 0.6;
+    box-shadow: 0 0 calc(6 * var(--u)) calc(1 * var(--u)) rgb(200 255 220 / 0.6);
+  }
+  .hx-flare-core {
+    left: calc(-18 * var(--u));
+    top: calc(-7 * var(--u));
+    width: calc(36 * var(--u));
+    height: calc(14 * var(--u));
+    box-shadow:
+      0 0 calc(10 * var(--u)) calc(4 * var(--u)) rgb(255 255 240 / 0.7),
+      0 0 calc(26 * var(--u)) calc(6 * var(--u)) rgb(170 255 200 / 0.35);
+  }
+}
+@keyframes hx-flare-breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
