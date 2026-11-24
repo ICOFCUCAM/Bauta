@@ -56,6 +56,7 @@
           <a href="/platform/sentinel">Security</a>
           <a href="/platform/self-hosting">Self-hosting</a>
           <a href="/docs" aria-current="page">Docs</a>
+          <a href="/pricing">Pricing</a>
           <div class="nav-menu-actions">
             <!--studio--><a class="btn btn-quiet" href="/studio/">Sign in to Studio</a><!--/studio-->
             <a class="btn btn-primary" href="/#start">Start building</a>
@@ -184,6 +185,18 @@
 <li>A test checks that the pages are current, every link resolves, there are no inline styles or scripts, and each page is served with the site CSP.</li>
 </ul></li>
 </ul>
+<h3 id="added-1">Added</h3>
+<ul>
+<li><strong>Pricing page</strong> at <code>/pricing</code>, linked from the header and footer:
+<ul>
+<li><strong>Developer, $0:</strong> the complete platform, unlimited development and test installations, one production installation and up to three Studio members.</li>
+<li><strong>Self-Hosted, $149 a month per production installation, billed annually</strong> ($179 month to month, $119 for each additional installation): unlimited team members, email support with a reply within one business day, and help with upgrades.</li>
+<li><strong>Enterprise, from $1,500 a month, billed annually:</strong> up to ten production installations, high-availability and disaster-recovery reviews, 24/7 outage support with a one-hour response, a named engineer, onboarding, a security review pack, optional source access and escrow, and custom terms.</li>
+<li>Every plan runs the complete platform. Stopalava Cloud is marked as coming later.</li>
+<li>A comparison table and common questions. Checkout and sales contact are marked as opening soon until Stripe is in place.</li>
+</ul></li>
+<li><strong>The hard-drive platter hero is archived</strong> in <code>design/hero-platter/</code> (markup, stylesheet, screenshot and how to bring it back), next to the stepped foundation.</li>
+</ul>
 <h3 id="changed">Changed</h3>
 <ul>
 <li><p><strong>No more links to the private repository:</strong> the header's GitHub button and the footer's &quot;View the source on GitHub&quot;, GitHub, Roadmap, Support, Contributing and License links are removed (they led to GitHub's 404 page now that the repository is private), and the screenshots note no longer links the capture script.</p></li>
@@ -225,7 +238,7 @@
 </ul></li>
 </ul>
 <h2 id="0260---2026-11-24">[0.26.0] - 2026-11-24</h2>
-<h3 id="added-1">Added</h3>
+<h3 id="added-2">Added</h3>
 <ul>
 <li><strong>Webhooks you can operate.</strong>
 <ul>
@@ -271,7 +284,7 @@
 <li><strong>Realtime limits</strong> are configuration (<code>REALTIME_MAX_*</code>); the defaults are unchanged except a new limit of 20 connections per signed-in user.</li>
 </ul>
 <h2 id="0250---2026-11-24">[0.25.0] - 2026-11-24</h2>
-<h3 id="added-2">Added</h3>
+<h3 id="added-3">Added</h3>
 <ul>
 <li><p><strong>Instant sign-out.</strong> Signing out, ending a session, banning or deleting a user stops that session's access tokens at once, on every server (<code>401 session_revoked</code>). Before, they worked until they expired.</p></li>
 <li><p><strong>Asymmetric signing keys.</strong> ES256 or RS256 keys, published at <code>/auth/v1/.well-known/jwks.json</code>, with rotation that signs nobody out (create, activate, revoke the old key later). Private keys are encrypted at rest.</p></li>
@@ -332,7 +345,7 @@
 </ul>
 <h2 id="0240---2026-11-24">[0.24.0] - 2026-11-24</h2>
 <p>AI assistants, MCP, GraphQL, branches, vault and queues, and Supabase compatibility: see design 10.</p>
-<h3 id="added-3">Added</h3>
+<h3 id="added-4">Added</h3>
 <ul>
 <li><strong>AI assistant (Studio → Assistant, <code>/admin/v1/ai/chat</code>):</strong> Claude, grounded in the real schema, statistics and plans. See <a href="/docs/ai">ai.md</a>.
 <ul>
@@ -394,7 +407,7 @@
 </ul>
 <h2 id="0230---2026-11-24">[0.23.0] - 2026-11-24</h2>
 <p>Database insight, connecting apps, and the SQL workspace: see design 09.</p>
-<h3 id="added-4">Added</h3>
+<h3 id="added-5">Added</h3>
 <ul>
 <li><strong>REST API:</strong>
 <ul>
@@ -444,7 +457,7 @@
 </ul>
 <h2 id="0220---2026-11-24">[0.22.0] - 2026-11-24</h2>
 <p>Database tools: see <a href="/docs/database">docs/database.md</a> and design 08.</p>
-<h3 id="added-5">Added</h3>
+<h3 id="added-6">Added</h3>
 <ul>
 <li><strong>The schema as data:</strong> <code>GET /admin/v1/database/snapshot</code> describes every user table, column, constraint (foreign keys with their targets), index, policy, trigger, view, function, enum, sequence and extension, with comments.</li>
 <li><strong>Schema documentation:</strong>
@@ -496,7 +509,7 @@
 </ul>
 <h2 id="0210---2026-11-24">[0.21.0] - 2026-11-24</h2>
 <p>Observability: see <a href="/docs/observability">docs/observability.md</a> and design 07.</p>
-<h3 id="added-6">Added</h3>
+<h3 id="added-7">Added</h3>
 <ul>
 <li><strong>One log for every service</strong> (<code>stopalava.logs</code>):
 <ul>
@@ -539,7 +552,7 @@
 </ul>
 <h2 id="0200---2026-11-24">[0.20.0] - 2026-11-24</h2>
 <p>The storage platform: see <a href="/docs/storage">docs/storage.md</a> and design 06.</p>
-<h3 id="added-7">Added</h3>
+<h3 id="added-8">Added</h3>
 <ul>
 <li><strong>S3-compatible API</strong> at <code>/storage/v1/s3</code>, for the AWS CLI and SDKs, rclone and other S3 tools.
 <ul>
@@ -574,7 +587,7 @@
 <li><code>copy-storage</code> also copies previous versions.</li>
 </ul>
 <h2 id="0190---2026-11-23">[0.19.0] - 2026-11-23</h2>
-<h3 id="added-8">Added</h3>
+<h3 id="added-9">Added</h3>
 <ul>
 <li><strong>Files in an S3-compatible bucket</strong> (<code>STORAGE_BACKEND=s3</code>): AWS S3, Cloudflare R2, Backblaze B2, Wasabi, and self-hosted services such as Garage, SeaweedFS or Ceph RGW. File names, owners, checksums and policies stay in PostgreSQL; only the contents move. See <a href="/docs/configuration#files-in-an-s3-compatible-bucket">docs/configuration.md</a> and design 05.
 <ul>
@@ -591,7 +604,7 @@
 <li>The diagnostics test ignored the PostgreSQL client tools configured for CI (<code>PG_BIN_DIR</code>).</li>
 </ul>
 <h2 id="0180---2026-11-23">[0.18.0] - 2026-11-23</h2>
-<h3 id="added-9">Added</h3>
+<h3 id="added-10">Added</h3>
 <ul>
 <li><strong><code>stopalava deploy init</code></strong>: a secure single-server deployment.
 <ul>
@@ -614,7 +627,7 @@
 <li>Generated deployments: Caddy waits for Stopalava to be healthy and checks it every 5 seconds, so the first requests after a start no longer get <code>503</code>.</li>
 </ul>
 <h2 id="0170---2026-11-23">[0.17.0] - 2026-11-23</h2>
-<h3 id="added-10">Added</h3>
+<h3 id="added-11">Added</h3>
 <ul>
 <li><strong>npm packages ready to publish:</strong>
 <ul>
@@ -627,7 +640,7 @@
 <li>docs/roadmap/QUEUE.md: every remaining register item, numbered in build order, generated with the register.</li>
 </ul>
 <h2 id="0160---2026-11-23">[0.16.0] - 2026-11-23</h2>
-<h3 id="added-11">Added</h3>
+<h3 id="added-12">Added</h3>
 <ul>
 <li><strong>The <code>stopalava</code> CLI</strong> (<code>bin: stopalava</code>). See <a href="/docs/cli">docs/cli.md</a>.
 <ul>
@@ -641,7 +654,7 @@
 <li>Migration errors name the line that failed.</li>
 </ul>
 <h2 id="0150---2026-11-23">[0.15.0] - 2026-11-23</h2>
-<h3 id="added-12">Added</h3>
+<h3 id="added-13">Added</h3>
 <ul>
 <li><strong>Security limits shared between servers.</strong> Rate limits, auth limits, password-guess lockouts, reputation and scan and token-guessing detection now count requests on every server, through Postgres (default) or Redis (<code>SENTINEL_STORE=redis</code>, <code>REDIS_URL</code>). Limits no longer multiply with the number of servers. See design 03.</li>
 <li><strong>Instant propagation</strong> over Postgres <code>LISTEN</code>/<code>NOTIFY</code>: IP blocks and unblocks, custom rules, and revoked access tokens and ended sessions apply on every server within a second (blocks used to take up to 30 seconds, rules a restart, revocations up to 10 seconds).</li>
@@ -654,7 +667,7 @@
 <li>Login lockouts use 15-minute fixed windows (they were sliding), so <code>Retry-After</code> is the time until the window ends.</li>
 </ul>
 <h2 id="0140---2026-11-23">[0.14.0] - 2026-11-23</h2>
-<h3 id="added-13">Added</h3>
+<h3 id="added-14">Added</h3>
 <ul>
 <li><strong>Team members</strong>: invite people by email (or a one-time link), each with their own password, <strong>two-factor authentication</strong> (TOTP) and <strong>role</strong> (owner, admin, developer, security, read_only, billing). See <a href="/docs/access">docs/access.md</a>.</li>
 <li>Studio sign-in with email, password and a code; invitation and MFA-setup screens; a Members section on the Access page; an Account page (password, 2FA, sessions).</li>
@@ -669,7 +682,7 @@
 <li>Studio signs out locally before ending the session on the server, so a reload can't reuse it.</li>
 </ul>
 <h2 id="0130---2026-11-23">[0.13.0] - 2026-11-23</h2>
-<h3 id="added-14">Added</h3>
+<h3 id="added-15">Added</h3>
 <ul>
 <li><strong>Access tokens</strong> (<code>stp_pat_…</code>): scoped, expiring, individually revocable credentials for people and automation. They work wherever the service key does, are hashed at rest, are shown once, and are named in the audit log. See <a href="/docs/access">docs/access.md</a>.</li>
 <li><strong>Permissions and roles</strong>: 23 permissions (<code>data:read</code>, <code>backups:restore</code>, <code>access:manage</code>…) and role presets (owner, admin, developer, security, read_only, billing). One route policy maps every endpoint to one permission and denies anything without a rule.</li>
@@ -688,7 +701,7 @@
 <li>Recovery drills failed to start PostgreSQL when <code>BACKUP_DIR</code> was a long path (Unix socket paths are limited to 107 bytes); the socket now gets its own short folder.</li>
 </ul>
 <h2 id="0120---2026-11-23">[0.12.0] - 2026-11-23</h2>
-<h3 id="added-15">Added</h3>
+<h3 id="added-16">Added</h3>
 <ul>
 <li><strong>Point-in-time recovery</strong> (<code>PITR_ENABLED</code>): continuous WAL streaming through a replication slot, an encrypted WAL archive, scheduled base backups, and recovery to any second. Stopalava prepares a complete PostgreSQL data directory that replays to the chosen moment, without touching anything running. See <a href="/docs/backups#point-in-time-recovery">docs/backups.md</a>.</li>
 <li><strong>Restore points</strong>: name a moment (&quot;before the pricing migration&quot;) and recover to just before it.</li>
@@ -701,7 +714,7 @@
 <li>In-place restores failed when the backup tools were newer than the database server (for example, the Docker image's PostgreSQL 17 tools with a PostgreSQL 16 server): <code>pg_restore</code> 17 sets <code>transaction_timeout</code>, which older servers reject. Restores now run the script through <code>psql</code> and leave out settings the server doesn't support. New test: backups and in-place restore as the recommended non-superuser owner role.</li>
 </ul>
 <h2 id="0110---2026-11-23">[0.11.0] - 2026-11-23</h2>
-<h3 id="added-16">Added</h3>
+<h3 id="added-17">Added</h3>
 <ul>
 <li><strong>Built-in backups</strong> of the database and stored files together, on a schedule (<code>BACKUP_SCHEDULE</code>, default daily) or on demand, from a consistent snapshot while the app keeps running. See <a href="/docs/backups">docs/backups.md</a>.</li>
 <li><strong>A restore test after every backup</strong>: checksums, a restore into a temporary database, and a comparison of every table's row count and the migrations. It records the measured restore time, and reports &quot;skipped&quot; rather than passing when it can't run.</li>
@@ -716,7 +729,7 @@
 <li>The Docker image now includes the PostgreSQL 17 client tools (<code>pg_dump</code>, <code>pg_restore</code>). The compose file adds a <code>backups-data</code> volume.</li>
 </ul>
 <h2 id="0100---2026-11-23">[0.10.0] - 2026-11-23</h2>
-<h3 id="added-17">Added</h3>
+<h3 id="added-18">Added</h3>
 <ul>
 <li><strong>Login providers</strong>: Apple, Microsoft (<code>azure</code>), GitLab (including self-hosted), Discord, Slack and LinkedIn, alongside GitHub and Google. Supabase's names (<code>slack_oidc</code>, <code>linkedin_oidc</code>) work too.</li>
 <li><strong>Any OpenID Connect provider</strong> (Keycloak, Okta, Auth0, Zitadel, Authentik…) through discovery: <code>AUTH_OIDC_PROVIDERS</code> and <code>AUTH_OIDC_&lt;NAME&gt;_*</code>.</li>
@@ -730,7 +743,7 @@
 <li>Microsoft work and school emails are trusted for account linking only when the <code>xms_edov</code> claim says the domain owner verified them (protection against &quot;nOAuth&quot; account takeover), and multi-tenant tokens must come from the user's own tenant.</li>
 </ul>
 <h2 id="090---2026-11-23">[0.9.0] - 2026-11-23</h2>
-<h3 id="added-18">Added</h3>
+<h3 id="added-19">Added</h3>
 <ul>
 <li><strong>Phone sign-in</strong>: SMS codes (<code>signInWithOtp({ phone })</code>, <code>verifyOtp({ type: 'sms' })</code>), phone + password sign-up and sign-in, and phone number changes confirmed by SMS. Senders: Twilio, Vonage, or your own service through a signed webhook. Access tokens carry a <code>phone</code> claim.</li>
 <li><strong>Passkeys</strong> (WebAuthn): register, list, rename and remove passkeys, and sign in with them (<code>signInWithPasskey()</code>), which gives an <code>aal2</code> session. Anonymous users who add a passkey become permanent users (passwordless sign-up). Runtimes without <code>navigator.credentials</code> can plug in their own passkey module.</li>
@@ -743,7 +756,7 @@
 <li>Passkeys are checked for origin and domain (phishing resistance), require user verification, use single-use challenges, and detect cloned authenticators by their signature counter. Changing passkeys on an account that has a passkey or MFA needs an <code>aal2</code> session, and the owner is emailed when a passkey is added.</li>
 </ul>
 <h2 id="080---2026-11-23">[0.8.0] - 2026-11-23</h2>
-<h3 id="added-19">Added</h3>
+<h3 id="added-20">Added</h3>
 <ul>
 <li><strong>Warm instances</strong> for Edge Functions (<code>warm_instances</code>, 0–10): processes are pre-started with the code loaded, cutting start-up from about 34 ms to 9 ms in our benchmark. Each process still serves exactly one request. Controlled by <code>FUNCTIONS_MAX_WARM</code> and <code>FUNCTIONS_WARM_IDLE_SECONDS</code>.</li>
 <li><strong>Streaming responses</strong>: function output reaches the caller chunk by chunk (Server-Sent Events, progress, AI-style text). Response bodies can be up to 50 MB, and <code>timeout_ms</code> can be up to 150 s. The Studio test panel shows output as it streams.</li>
@@ -756,7 +769,7 @@
 <li>Redeploys and secret changes discard warm processes holding old code or old secret values.</li>
 </ul>
 <h2 id="070---2026-11-23">[0.7.0] - 2026-11-23</h2>
-<h3 id="added-20">Added</h3>
+<h3 id="added-21">Added</h3>
 <ul>
 <li><strong>Image transformations</strong>: <code>/storage/v1/render/image/{public,authenticated,sign}/...</code> with <code>width</code>, <code>height</code>, <code>resize</code>, <code>quality</code> and <code>format</code> (WebP, AVIF, JPEG, PNG). Results are cached on disk with ETags. Signed URLs can carry transforms. Client support: <code>getPublicUrl</code>, <code>download</code> and <code>createSignedUrl</code> accept <code>{ transform }</code>. Studio file browser has image previews.</li>
 </ul>
@@ -769,7 +782,7 @@
 <li>Uses sharp 0.35.5 / libvips 8.18.7. Earlier sharp versions bundle libvips, libheif and librsvg with known CVEs.</li>
 </ul>
 <h2 id="060---2026-11-23">[0.6.0] - 2026-11-23</h2>
-<h3 id="added-21">Added</h3>
+<h3 id="added-22">Added</h3>
 <ul>
 <li><strong>Edge Functions</strong>: Supabase-compatible <code>Deno.serve</code> functions at <code>/functions/v1/&lt;name&gt;</code>, deployed from Studio or the admin API, invoked with <code>stopalava.functions.invoke()</code>.
 <ul>
@@ -785,7 +798,7 @@
 <li>The Docker image is now based on Debian slim (<code>node:22-bookworm-slim</code>), because the Deno runtime needs glibc. Compose adds a <code>functions-data</code> volume.</li>
 </ul>
 <h2 id="050---2026-11-23">[0.5.0] - 2026-11-23</h2>
-<h3 id="added-22">Added</h3>
+<h3 id="added-23">Added</h3>
 <ul>
 <li><strong>Studio</strong>, the built-in admin dashboard at <code>/studio</code>:
 <ul>
@@ -813,7 +826,7 @@
 </ul>
 <h2 id="040---2026-11-23">[0.4.0] - 2026-11-23</h2>
 <p>Closes most of the feature gap with Supabase. See <code>docs/supabase-comparison.md</code>.</p>
-<h3 id="added-23">Added</h3>
+<h3 id="added-24">Added</h3>
 <ul>
 <li><strong>Resource embedding</strong> in the REST API through foreign keys (many-to-one, one-to-many, many-to-many), nested, with <code>!inner</code>, hints, embedded filters/order/limit, and in mutation responses; RLS applies inside embeds. <strong>JSON paths</strong> and safe casts in select, filters and ordering.</li>
 <li><strong>Auth email flows:</strong> confirmation, password recovery, magic links and 6-digit codes, invites, email change, resend, <code>admin/generate_link</code>; SMTP mailer. Redirect allow-list; tokens hashed, single-use, expiring and rate-limited.</li>
@@ -837,7 +850,7 @@
 <li>The signup response could be sent before its transaction committed, so an immediate sign-in might not find the new user.</li>
 </ul>
 <h2 id="030---2026-11-23">[0.3.0] - 2026-11-23</h2>
-<h3 id="added-24">Added</h3>
+<h3 id="added-25">Added</h3>
 <ul>
 <li><code>@stopalava/client</code>: an official, dependency-free TypeScript client covering auth (with automatic token refresh and persistence), a chainable query builder, RPC, storage and realtime (with reconnection).</li>
 <li>OpenAPI 3.1 document at <code>GET /openapi.json</code>. A test fails if any route is undocumented.</li>
@@ -855,7 +868,7 @@
 <li>Upserts on a table's primary key (<code>Prefer: resolution=merge-duplicates</code> without <code>on_conflict</code>) returned 500, because primary-key columns were loaded as a string instead of an array.</li>
 </ul>
 <h2 id="020---2026-11-23">[0.2.0] - 2026-11-23</h2>
-<h3 id="added-25">Added</h3>
+<h3 id="added-26">Added</h3>
 <ul>
 <li>Versioned migrations with checksums, an advisory lock, per-migration transactions and support for project migrations (<code>MIGRATIONS_DIR</code>).</li>
 <li><code>scripts/bootstrap-roles.sql</code> for running as a non-superuser database owner.</li>
@@ -876,7 +889,7 @@
 <li>Public storage objects are served with cache headers; everything else is <code>no-store</code>.</li>
 </ul>
 <h2 id="010---2026-11-23">[0.1.0] - 2026-11-23</h2>
-<h3 id="added-26">Added</h3>
+<h3 id="added-27">Added</h3>
 <ul>
 <li>Auto-generated REST API, auth, realtime, storage and the Sentinel security layer.</li>
 </ul>
@@ -926,6 +939,7 @@
         <nav aria-label="Resources">
           <h2>Resources</h2>
           <ul>
+            <li><a href="/pricing">Pricing</a></li>
             <li><a href="/docs/changelog">Changelog</a></li>
             <li>
               <a href="/docs/supabase-comparison">Supabase comparison</a>

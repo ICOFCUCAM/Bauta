@@ -16,6 +16,16 @@ All notable changes to this project are documented here. The format follows
   - On phones, wide diagrams keep a readable size and scroll inside their frame.
   - A test checks that the pages are current, every link resolves, there are no inline styles or scripts, and each page is served with the site CSP.
 
+### Added
+
+- **Pricing page** at `/pricing`, linked from the header and footer:
+  - **Developer, $0:** the complete platform, unlimited development and test installations, one production installation and up to three Studio members.
+  - **Self-Hosted, $149 a month per production installation, billed annually** ($179 month to month, $119 for each additional installation): unlimited team members, email support with a reply within one business day, and help with upgrades.
+  - **Enterprise, from $1,500 a month, billed annually:** up to ten production installations, high-availability and disaster-recovery reviews, 24/7 outage support with a one-hour response, a named engineer, onboarding, a security review pack, optional source access and escrow, and custom terms.
+  - Every plan runs the complete platform. Stopalava Cloud is marked as coming later.
+  - A comparison table and common questions. Checkout and sales contact are marked as opening soon until Stripe is in place.
+- **The hard-drive platter hero is archived** in `design/hero-platter/` (markup, stylesheet, screenshot and how to bring it back), next to the stepped foundation.
+
 ### Changed
 
 - **No more links to the private repository:** the header's GitHub button and the footer's "View the source on GitHub", GitHub, Roadmap, Support, Contributing and License links are removed (they led to GitHub's 404 page now that the repository is private), and the screenshots note no longer links the capture script.

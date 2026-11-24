@@ -70,6 +70,7 @@ export const SITE_PAGES: Record<string, string> = {
   '/platform/webhooks': 'webhooks',
   '/platform/sentinel': 'sentinel',
   '/platform/self-hosting': 'self-hosting',
+  '/pricing': 'pricing',
   ...DOC_PAGES(),
 };
 

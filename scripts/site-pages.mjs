@@ -748,6 +748,214 @@ ${architecture}${caps}${code}${related}
 `;
 }
 
+// --------------------------------------------------------------------------------- pricing
+
+/**
+ * Plans and prices (US dollars, before tax). Every plan runs the complete platform: plans differ in
+ * deployment rights, team size, support and licence terms, as in the licence draft's schedules
+ * (docs/licensing/ on the licensing branch). Online checkout comes with Stripe
+ * (docs/roadmap/AFTER-STRIPE.md); until then the paid plans' buttons say so instead of linking.
+ */
+const PLANS = [
+  {
+    id: 'developer',
+    name: 'Developer',
+    tagline: 'For building, testing and small projects.',
+    price: '$0',
+    unit: 'free, for as long as you like',
+    note: 'No card needed',
+    cta: { label: 'Read the quick start', href: '/docs/quick-start' },
+    includes: [
+      'The complete platform: database, APIs, auth, storage, realtime, functions, webhooks, Sentinel and Studio',
+      'Unlimited development and test installations',
+      '1 production installation',
+      'Up to 3 Studio team members',
+      'Updates and security patches',
+      'Documentation and guides',
+    ],
+  },
+  {
+    id: 'self-hosted',
+    name: 'Self-Hosted',
+    tagline: 'For production on your own servers.',
+    price: '$149',
+    unit: 'per production installation a month, billed annually',
+    note: '$179 a month, month to month',
+    featured: 'Recommended for production',
+    cta: { label: 'Online checkout opens soon' },
+    includes: [
+      'Everything in Developer',
+      '1 production installation, plus $119 a month for each additional one',
+      'Unlimited development, test and staging installations',
+      'Unlimited Studio team members',
+      'Email support, with a reply within one business day',
+      'Help with upgrades',
+    ],
+  },
+  {
+    id: 'enterprise',
+    name: 'Enterprise',
+    tagline: 'For organisations running Stopalava at scale.',
+    price: 'From $1,500',
+    unit: 'a month, billed annually',
+    note: 'Quoted for your deployment',
+    cta: { label: 'Sales contact opens soon' },
+    includes: [
+      'Everything in Self-Hosted',
+      'Up to 10 production installations, more by agreement',
+      'High-availability and disaster-recovery deployments, with an architecture review',
+      'Priority support, 24/7 for production outages, with a one-hour response',
+      'A named support engineer',
+      'Onboarding and migration help, including from Supabase',
+      'Security review pack, optional source-code access and escrow',
+      'Custom terms, invoicing and purchase orders',
+    ],
+  },
+];
+
+const COMPARE = [
+  ['Complete platform (every service, Sentinel, Studio)', '✓', '✓', '✓'],
+  ['Development, test and staging installations', 'Unlimited', 'Unlimited', 'Unlimited'],
+  ['Production installations', '1', '1 + $119/month each', 'Up to 10, more by agreement'],
+  ['Studio team members', 'Up to 3', 'Unlimited', 'Unlimited'],
+  ['Updates and security patches', '✓', '✓', '✓'],
+  ['Support', 'Documentation', 'Email, one business day', '24/7 for outages, one-hour response'],
+  ['Named support engineer', '—', '—', '✓'],
+  ['Upgrade help', '—', '✓', '✓'],
+  ['Architecture review for high availability and recovery', '—', '—', '✓'],
+  ['Onboarding and migration help', '—', '—', '✓'],
+  ['Security review pack, source access and escrow', '—', '—', 'Optional'],
+  ['Invoicing and purchase orders', '—', '—', '✓'],
+];
+
+const FAQ = [
+  [
+    'What counts as a production installation?',
+    'One Stopalava deployment that serves live users, with its replicas behind one address. Development, test and staging installations are free on every plan.',
+  ],
+  [
+    'Do the plans have different features?',
+    'No. Every plan runs the complete platform. Plans differ in how many production installations you run, team size, support and licence terms.',
+  ],
+  [
+    'What happens if my subscription ends?',
+    'Your backend keeps running and your data stays where it is. Updates, security patches and support stop, and running it in production again needs an active licence.',
+  ],
+  [
+    'Do you have access to my servers or my data?',
+    'No. Self-hosted Stopalava runs entirely on your infrastructure. Licensing never sends your data, and we have no remote access unless you grant it for a support case.',
+  ],
+  [
+    'Can I use the client libraries in my apps?',
+    'Yes. The JavaScript, Python, Dart, Kotlin and Swift clients are licensed under Apache-2.0 on every plan, so you can ship them in your apps.',
+  ],
+  [
+    'Is there a hosted version?',
+    'Stopalava Cloud, run by us, is coming later. Today Stopalava runs on infrastructure you choose: a VPS, a dedicated server or your private cloud.',
+  ],
+  ['Which currency are prices in?', 'US dollars, before tax. Online checkout opens soon.'],
+];
+
+function renderPricing() {
+  const page = { path: '/pricing' };
+  const card = (p) => {
+    const cta = p.cta.href
+      ? `<a class="btn ${p.featured ? 'btn-primary' : 'btn-line'} btn-lg" href="${p.cta.href}">${esc(p.cta.label)}</a>`
+      : `<span class="btn btn-line btn-lg price-soon" aria-disabled="true">${esc(p.cta.label)}</span>`;
+    return `            <li class="price-card${p.featured ? ' is-featured' : ''}" aria-labelledby="plan-${p.id}">
+              ${p.featured ? `<p class="price-flag">${esc(p.featured)}</p>` : ''}
+              <h2 id="plan-${p.id}">${esc(p.name)}</h2>
+              <p class="price-tagline">${esc(p.tagline)}</p>
+              <p class="price-amount"><span>${esc(p.price)}</span> ${esc(p.unit)}</p>
+              <p class="price-note">${esc(p.note)}</p>
+              ${cta}
+              <ul class="price-list">
+${p.includes.map((i) => `                <li>${esc(i)}</li>`).join('\n')}
+              </ul>
+            </li>`;
+  };
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pricing · Stopalava</title>
+    <meta name="description" content="Stopalava plans: Developer is free, Self-Hosted is $149 a month per production installation, and Enterprise starts at $1,500 a month. Every plan runs the complete platform on your infrastructure." />
+    <meta name="theme-color" content="#f5f2ea" />
+    <link rel="icon" href="/site/mark.svg" type="image/svg+xml" />
+    <link rel="preload" href="/site/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/site/site.css" />
+    <script src="/site/boot.js"></script>
+    <script type="module" src="/site/site.js"></script>
+  </head>
+  <body class="inner">
+    <a class="skip" href="#main">Skip to content</a>
+
+    <!-- Generated by scripts/site-pages.mjs: edit the script, not this file. -->
+    ${nav(page)}
+
+    <main id="main">
+      <section class="page-hero price-hero" aria-labelledby="page-title">
+        <div class="wrap">
+          <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li aria-current="page">Pricing</li></ol></nav>
+          <p class="kicker"><span>00</span>Pricing</p>
+          <h1 id="page-title">The whole platform on every plan. <em>Pay for production.</em></h1>
+          <p class="lede">Build and test for free. When you go live, license Stopalava for your own servers: your data and your infrastructure stay yours.</p>
+        </div>
+      </section>
+
+      <section class="section price-section" aria-label="Plans">
+        <div class="wrap">
+          <ul class="price-grid">
+${PLANS.map(card).join('\n')}
+          </ul>
+          <div class="price-cloud">
+            <div>
+              <p class="kicker"><span>Soon</span>Stopalava Cloud</p>
+              <p>Prefer not to run servers? A managed Stopalava, operated by us, is coming later.</p>
+            </div>
+            <a class="more" href="/platform/self-hosting">How self-hosting works</a>
+          </div>
+          <p class="price-fine">Prices in US dollars, before tax. Online checkout opens soon.</p>
+        </div>
+      </section>
+
+      <section class="section section-tint" aria-labelledby="compare-title">
+        <div class="wrap">
+          <header class="section-head">
+            <p class="kicker"><span>01</span>Compare</p>
+            <h2 id="compare-title">What each plan includes</h2>
+          </header>
+          <div class="doc-table price-compare" tabindex="0">
+            <table>
+              <thead><tr><th scope="col">Feature</th>${PLANS.map((p) => `<th scope="col">${esc(p.name)}</th>`).join('')}</tr></thead>
+              <tbody>
+${COMPARE.map(([f, ...v]) => `                <tr><th scope="row">${esc(f)}</th>${v.map((x) => `<td>${x === '✓' ? '<span aria-label="Included">✓</span>' : x === '—' ? '<span aria-label="Not included">—</span>' : esc(x)}</td>`).join('')}</tr>`).join('\n')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="faq-title">
+        <div class="wrap">
+          <header class="section-head">
+            <p class="kicker"><span>02</span>Questions</p>
+            <h2 id="faq-title">Common questions</h2>
+          </header>
+          <dl class="price-faq">
+${FAQ.map(([q, a]) => `            <div><dt>${esc(q)}</dt><dd>${esc(a)}</dd></div>`).join('\n')}
+          </dl>
+        </div>
+      </section>
+    </main>
+
+    ${footerHtml}
+  </body>
+</html>
+`;
+}
+
 // --------------------------------------------------------------------------- documentation
 
 /**
@@ -992,6 +1200,7 @@ const check = process.argv.includes('--check');
 let stale = 0;
 const outputs = [
   ...PAGES.map((p) => [`site/pages/${p.slug}.html`, () => render(p)]),
+  ['site/pages/pricing.html', renderPricing],
   ['site/pages/docs/index.html', renderDocsIndex],
   ...DOC_LIST.map((d) => [`site/pages/docs/${d.slug}.html`, () => renderDoc(d)]),
 ];
