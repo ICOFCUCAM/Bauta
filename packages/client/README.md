@@ -4,8 +4,11 @@ The official JavaScript/TypeScript client for [Stopalava](https://github.com/ICO
 
 It has no dependencies, is fully typed, and runs in browsers, Node.js 20+, Deno and Bun. Calls resolve to `{ data, error }` and never throw for API errors.
 
+Not yet on npm (`npm install @stopalava/client` will work once it is published). Until then, build a package from a clone of the repository and install that:
+
 ```bash
-npm install @stopalava/client
+npm pack ./packages/client          # writes stopalava-client-<version>.tgz
+npm install ./stopalava-client-*.tgz
 ```
 
 It ships as an ES module and as CommonJS (`require('@stopalava/client')`), with type declarations for both.
