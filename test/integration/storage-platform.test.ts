@@ -414,3 +414,38 @@ test('the access policy debugger explains decisions and confirms them by trying'
   assert.equal(r.allowed, true);
   assert.equal(r.confirmed_by_test, true);
 });
+
+test('moving into another bucket applies its rules, its encryption and its quota (counted once)', async () => {
+  await bucket('move-src');
+  await bucket('move-png', { allowed_mime_types: ['image/png'] });
+  await bucket('move-enc', { encrypted: true });
+  await bucket('move-quota', { quota_bytes: 100 });
+  const move = (src: string, dst: string, bucketTo: string) =>
+    req('POST', '/storage/v1/object/move', svc, {
+      bucketId: 'move-src',
+      sourceKey: src,
+      destinationBucket: bucketTo,
+      destinationKey: dst,
+    });
+
+  // The destination's type and size rules.
+  await upload('move-src', 'page.html', '<script>alert(1)</script> long body', svc, { 'content-type': 'text/html' });
+  assert.equal((await move('page.html', 'page.html', 'move-png')).statusCode, 415);
+  assert.equal((await req('GET', '/storage/v1/object/move-src/page.html')).statusCode, 200, 'nothing moved');
+
+  // The destination's encryption: the moved file is stored encrypted, and reads back the same.
+  await upload('move-src', 'plain.txt', 'plaintext secret');
+  const m = await move('plain.txt', 'plain.txt', 'move-enc');
+  assert.equal(m.statusCode, 200, m.body);
+  const row = (await s.ctx.db.query(`SELECT id, encryption FROM storage.objects WHERE bucket_id = 'move-enc'`)).rows[0];
+  assert.equal(row.encryption, 'local:k1');
+  const stored = await readFile(path.join(`/tmp/stopalava-test-storage-${DB}`, 'move-enc', row.id));
+  assert.ok(!stored.includes('plaintext secret'));
+  assert.equal((await req('GET', '/storage/v1/object/move-enc/plain.txt')).body, 'plaintext secret');
+  assert.equal((await req('GET', '/storage/v1/object/move-src/plain.txt')).statusCode, 404);
+
+  // The quota counts a moved object once: 60 bytes fit in 100.
+  await upload('move-src', 'sixty.bin', Buffer.alloc(60, 1));
+  const q = await move('sixty.bin', 'sixty.bin', 'move-quota');
+  assert.equal(q.statusCode, 200, q.body);
+});
