@@ -450,7 +450,11 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
       return (await findUserById(c, existing.rows[0].user_id))!;
     }
 
-    let user = profile.email ? await findUserByEmail(c, profile.email) : undefined;
+    // An address the provider hasn't verified proves nothing: it is kept on the identity only, never
+    // as the account's email, so it can't claim the address before its owner (who would then sign in
+    // to an account this identity is linked to) and can't link to an existing account.
+    const verifiedEmail = profile.email && profile.emailVerified ? profile.email : null;
+    let user = verifiedEmail ? await findUserByEmail(c, verifiedEmail) : undefined;
     if (user) {
       const safeToLink = profile.emailVerified && user.email_confirmed_at !== null && cfg.auth.emailConfirm;
       if (!safeToLink) {
@@ -462,7 +466,7 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
       }
     } else {
       await ctx.auth.hooks.beforeUserCreated(
-        { email: profile.email ?? null, user_metadata: { full_name: profile.name, avatar_url: profile.avatarUrl } },
+        { email: verifiedEmail, user_metadata: { full_name: profile.name, avatar_url: profile.avatarUrl } },
         `oauth:${providerName}`,
       );
       user = (
@@ -470,8 +474,8 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
           `INSERT INTO auth.users (email, email_confirmed_at, user_metadata, last_sign_in_at)
            VALUES ($1, CASE WHEN $2 THEN now() END, $3, now()) RETURNING *`,
           [
-            profile.email,
-            profile.emailVerified,
+            verifiedEmail,
+            verifiedEmail !== null,
             { full_name: profile.name, avatar_url: profile.avatarUrl, provider_id: profile.id },
           ],
         )
