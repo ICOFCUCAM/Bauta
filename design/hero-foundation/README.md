@@ -5,6 +5,11 @@ applications, Sentinel and PostgreSQL standing on a four-tier emerald foundation
 infrastructure, Sentinel security, services, PostgreSQL). It was replaced by the earlier
 framed-card hero (from commit `e49298e`), which is the one in `site/` now.
 
+The drawing itself is also live on the platform overview (`/platform`), in an "Architecture"
+section: `scripts/site-architecture.html` holds its markup (classes renamed `hx-` to `hf-` so it
+can't clash with the homepage hero), and its styles are the `hf-*` block at the end of
+`site/site.css`.
+
 ![The archived hero](hero.webp)
 
 - `hero.html`: the hero section of `site/index.html`.

@@ -128,10 +128,472 @@
         </div>
       </section>
 
+      <section class="section" aria-labelledby="tiers-title">
+        <div class="wrap">
+          <header class="section-head">
+            <p class="kicker"><span>02</span>Architecture</p>
+            <h2 id="tiers-title">Four tiers, from your infrastructure up</h2>
+            <p class="section-lede">PostgreSQL holds your data. Auth, Storage, Realtime, Edge Functions and Webhooks work on it. Sentinel inspects every request. All of it runs on infrastructure you choose and control.</p>
+          </header>
+          <div class="arch-tiers">
+            <figure class="hf-arch" aria-labelledby="hf-arch-cap">
+              <div class="hf-stage">
+                <svg class="hf-foundation" viewBox="0 0 700 690" aria-hidden="true" focusable="false">
+                  <defs>
+                    <linearGradient id="ft-plinth-top" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0" stop-color="#3cae72" />
+                      <stop offset="0.6" stop-color="#7fe0a8" />
+                      <stop offset="1" stop-color="#c8fadc" />
+                    </linearGradient>
+                    <linearGradient id="ft-top" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0" stop-color="#3cae72" />
+                      <stop offset="0.55" stop-color="#6fd99c" />
+                      <stop offset="1" stop-color="#b4f5cf" />
+                    </linearGradient>
+                    <linearGradient id="ft-face" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0" stop-color="#1f8050" />
+                      <stop offset="0.5" stop-color="#156b42" />
+                      <stop offset="1" stop-color="#0d5233" />
+                    </linearGradient>
+                    <linearGradient id="ft-sheen" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0" stop-color="#fff" stop-opacity="0" />
+                      <stop offset="0.5" stop-color="#fff" stop-opacity="0.12" />
+                      <stop offset="1" stop-color="#fff" stop-opacity="0" />
+                    </linearGradient>
+                    <radialGradient id="ft-glow" cx="0.5" cy="0.5" r="0.5">
+                      <stop offset="0" stop-color="#f4fff8" />
+                      <stop offset="0.25" stop-color="#8ff5bf" stop-opacity="0.9" />
+                      <stop offset="1" stop-color="#3fd98a" stop-opacity="0" />
+                    </radialGradient>
+                    <linearGradient id="ft-face-v" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0" stop-color="#3aae73" />
+                      <stop offset="0.16" stop-color="#25894f" />
+                      <stop offset="0.7" stop-color="#176a43" />
+                      <stop offset="1" stop-color="#0f5134" />
+                    </linearGradient>
+                    <linearGradient id="ft-face-h" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0" stop-color="#000" stop-opacity="0.28" />
+                      <stop offset="0.12" stop-color="#000" stop-opacity="0" />
+                      <stop offset="0.38" stop-color="#fff" stop-opacity="0.07" />
+                      <stop offset="0.88" stop-color="#000" stop-opacity="0" />
+                      <stop offset="1" stop-color="#000" stop-opacity="0.32" />
+                    </linearGradient>
+                    <linearGradient id="ft-ao" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0" stop-color="#03200f" stop-opacity="0.55" />
+                      <stop offset="1" stop-color="#03200f" stop-opacity="0" />
+                    </linearGradient>
+                    <linearGradient id="ft-tile" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0" stop-color="#0a3f27" />
+                      <stop offset="1" stop-color="#136843" />
+                    </linearGradient>
+                    <radialGradient id="ft-ground" cx="0.5" cy="0.5" r="0.5">
+                      <stop offset="0" stop-color="#0b3a22" stop-opacity="0.35" />
+                      <stop offset="1" stop-color="#0b3a22" stop-opacity="0" />
+                    </radialGradient>
+                  </defs>
+                  <ellipse class="ft-ground" cx="285" cy="650" rx="330" ry="24" />
+                  <g class="ft-tier ft-base">
+                    <path class="ft-top" d="M19 586H551L573 606H-3Z" />
+                    <path class="ft-face" d="M-3 606H573L583 644H-13Z" />
+                    <path class="ft-shade" d="M-3 606H573L583 644H-13Z" />
+                    <path class="ft-lip" d="M-5 642.5H575" />
+                    <path class="ft-ao" d="M29 586H541L551 601H19Z" />
+                    <linearGradient id="ft-edge-base" gradientUnits="userSpaceOnUse" x1="-3" y1="0" x2="573" y2="0">
+                      <stop offset="0" stop-color="#7ff0b0" stop-opacity="0.16" />
+                      <stop offset="0.14" stop-color="#9ff5c4" stop-opacity="0.34" />
+                      <stop offset="0.30" stop-color="#ffffff" stop-opacity="0.72" />
+                      <stop offset="0.46" stop-color="#9ff5c4" stop-opacity="0.34" />
+                      <stop offset="0.72" stop-color="#9ff5c4" stop-opacity="0.34" />
+                      <stop offset="0.88" stop-color="#ffffff" stop-opacity="0.72" />
+                      <stop offset="1.00" stop-color="#9ff5c4" stop-opacity="0.34" />
+                      <stop offset="1" stop-color="#7ff0b0" stop-opacity="0.16" />
+                    </linearGradient>
+                    <path class="ft-edge" stroke="url(#ft-edge-base)" d="M-3 606H573" />
+                    <ellipse class="ft-hot" cx="169.8" cy="606" rx="16" ry="2" />
+                    <circle class="ft-hot-core" cx="169.8" cy="606" r="2.4" />
+                    <ellipse class="ft-hot" cx="503.9" cy="606" rx="16" ry="2" />
+                    <circle class="ft-hot-core" cx="503.9" cy="606" r="2.4" />
+                    <path class="ft-shine" d="M91.1 596H340.4" />
+                    <g class="ft-ico" transform="translate(49 613) scale(1)">
+                      <path d="M12 3 3 7.5l9 4.5 9-4.5z" />
+                      <path d="m3 12 9 4.5 9-4.5" />
+                      <path d="m3 16.5 9 4.5 9-4.5" />
+                    </g>
+                    <text class="ft-label ft-label-cut" x="303" y="630" text-anchor="middle">
+                      YOUR INFRASTRUCTURE · SELF-HOSTED
+                    </text>
+                    <text class="ft-label" x="303" y="629" text-anchor="middle">YOUR INFRASTRUCTURE · SELF-HOSTED</text>
+                  </g>
+                  <g class="ft-tier ft-sec">
+                    <path class="ft-top" d="M79 534H491L509 554H61Z" />
+                    <path class="ft-face" d="M61 554H509L519 588H51Z" />
+                    <path class="ft-shade" d="M61 554H509L519 588H51Z" />
+                    <path class="ft-lip" d="M59 586.5H511" />
+                    <path class="ft-ao" d="M89 534H481L491 549H79Z" />
+                    <linearGradient id="ft-edge-sec" gradientUnits="userSpaceOnUse" x1="61" y1="0" x2="509" y2="0">
+                      <stop offset="0" stop-color="#7ff0b0" stop-opacity="0.16" />
+                      <stop offset="0.56" stop-color="#9ff5c4" stop-opacity="0.34" />
+                      <stop offset="0.72" stop-color="#ffffff" stop-opacity="0.72" />
+                      <stop offset="0.88" stop-color="#9ff5c4" stop-opacity="0.34" />
+                      <stop offset="1" stop-color="#7ff0b0" stop-opacity="0.16" />
+                    </linearGradient>
+                    <path class="ft-edge" stroke="url(#ft-edge-sec)" d="M61 554H509" />
+                    <ellipse class="ft-hot" cx="383.6" cy="554" rx="16" ry="2" />
+                    <circle class="ft-hot-core" cx="383.6" cy="554" r="2.4" />
+                    <path class="ft-shine" d="M134.5 544H328" />
+                    <g class="ft-ico" transform="translate(173 560) scale(0.92)">
+                      <path d="M12 3 4.5 6v5.6c0 4.6 3.1 7.9 7.5 9.4 4.4-1.5 7.5-4.8 7.5-9.4V6z" />
+                      <path d="m8.6 12.2 2.4 2.4 4.4-4.6" />
+                    </g>
+                    <text class="ft-label ft-label-cut" x="297" y="576" text-anchor="middle">SENTINEL SECURITY</text>
+                    <text class="ft-label" x="297" y="575" text-anchor="middle">SENTINEL SECURITY</text>
+                  </g>
+                  <g class="ft-tier ft-svc">
+                    <path class="ft-top" d="M129 478H441L457 498H113Z" />
+                    <path class="ft-face" d="M113 498H457L465 536H105Z" />
+                    <path class="ft-shade" d="M113 498H457L465 536H105Z" />
+                    <path class="ft-lip" d="M113 534.5H457" />
+                    <path class="ft-ao" d="M139 478H431L441 493H129Z" />
+                    <linearGradient id="ft-edge-svc" gradientUnits="userSpaceOnUse" x1="113" y1="0" x2="457" y2="0">
+                      <stop offset="0" stop-color="#7ff0b0" stop-opacity="0.16" />
+                      <stop offset="0.06" stop-color="#9ff5c4" stop-opacity="0.34" />
+                      <stop offset="0.22" stop-color="#ffffff" stop-opacity="0.72" />
+                      <stop offset="0.38" stop-color="#9ff5c4" stop-opacity="0.34" />
+                      <stop offset="0.64" stop-color="#9ff5c4" stop-opacity="0.34" />
+                      <stop offset="0.80" stop-color="#ffffff" stop-opacity="0.72" />
+                      <stop offset="0.96" stop-color="#9ff5c4" stop-opacity="0.34" />
+                      <stop offset="1" stop-color="#7ff0b0" stop-opacity="0.16" />
+                    </linearGradient>
+                    <path class="ft-edge" stroke="url(#ft-edge-svc)" d="M113 498H457" />
+                    <ellipse class="ft-hot" cx="188.7" cy="498" rx="16" ry="2" />
+                    <circle class="ft-hot-core" cx="188.7" cy="498" r="2.4" />
+                    <ellipse class="ft-hot" cx="388.2" cy="498" rx="16" ry="2" />
+                    <circle class="ft-hot-core" cx="388.2" cy="498" r="2.4" />
+                    <path class="ft-shine" d="M170.2 488H317.8" />
+                    <rect class="ft-tile" x="152" y="500" width="34" height="34" rx="9" />
+                    <path class="ft-tile-hi" d="M158 534H180" />
+                    <g class="ft-ico" transform="translate(159 507) scale(0.833)">
+                      <circle cx="12" cy="8" r="4" />
+                      <path d="M4.5 20.5c1-4 4-6 7.5-6s6.5 2 7.5 6" />
+                    </g>
+                    <rect class="ft-tile" x="210" y="500" width="34" height="34" rx="9" />
+                    <path class="ft-tile-hi" d="M216 534H238" />
+                    <g class="ft-ico" transform="translate(217 507) scale(0.833)">
+                      <ellipse cx="12" cy="6" rx="7.5" ry="2.8" />
+                      <path d="M4.5 6v12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V6" />
+                      <path d="M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8" />
+                    </g>
+                    <rect class="ft-tile" x="268" y="500" width="34" height="34" rx="9" />
+                    <path class="ft-tile-hi" d="M274 534H296" />
+                    <g class="ft-ico" transform="translate(275 507) scale(0.833)">
+                      <circle cx="12" cy="12" r="2" />
+                      <path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8" />
+                    </g>
+                    <rect class="ft-tile" x="326" y="500" width="34" height="34" rx="9" />
+                    <path class="ft-tile-hi" d="M332 534H354" />
+                    <g class="ft-ico" transform="translate(333 507) scale(0.833)">
+                      <path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 4.5l-3 15" />
+                    </g>
+                    <rect class="ft-tile" x="384" y="500" width="34" height="34" rx="9" />
+                    <path class="ft-tile-hi" d="M390 534H412" />
+                    <g class="ft-ico" transform="translate(391 507) scale(0.833)">
+                      <circle cx="12" cy="6" r="2.5" />
+                      <circle cx="5.5" cy="17.5" r="2.5" />
+                      <circle cx="18.5" cy="17.5" r="2.5" />
+                      <path d="m10.8 8.2-4 7M13.2 8.2l4 7M8 17.5h8" />
+                    </g>
+                  </g>
+                  <g class="ft-tier ft-plinth">
+                    <path class="ft-top" d="M161 444H409L421 470H149Z" />
+                    <path class="ft-face" d="M149 470H421L427 482H143Z" />
+                    <path class="ft-shade" d="M149 470H421L427 482H143Z" />
+                    <path class="ft-lip" d="M151 480.5H419" />
+                    <linearGradient id="ft-edge-plinth" gradientUnits="userSpaceOnUse" x1="149" y1="0" x2="421" y2="0">
+                      <stop offset="0" stop-color="#7ff0b0" stop-opacity="0.16" />
+                      <stop offset="0.34" stop-color="#9ff5c4" stop-opacity="0.34" />
+                      <stop offset="0.50" stop-color="#ffffff" stop-opacity="0.72" />
+                      <stop offset="0.66" stop-color="#9ff5c4" stop-opacity="0.34" />
+                      <stop offset="1" stop-color="#7ff0b0" stop-opacity="0.16" />
+                    </linearGradient>
+                    <path class="ft-edge" stroke="url(#ft-edge-plinth)" d="M149 470H421" />
+                    <ellipse class="ft-hot" cx="285" cy="470" rx="16" ry="2" />
+                    <circle class="ft-hot-core" cx="285" cy="470" r="2.4" />
+                    <path class="ft-shine" d="M194 457H311" />
+                  </g>
+                </svg>
+                <svg class="hf-wires" viewBox="0 0 700 690" aria-hidden="true">
+                  <defs>
+                    <pattern id="hf-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+                      <circle cx="2" cy="2" r="1.1" />
+                    </pattern>
+                    <radialGradient id="hf-fade" cx="0.42" cy="0.45" r="0.7">
+                      <stop offset="0" stop-color="#fff" stop-opacity="1" />
+                      <stop offset="1" stop-color="#fff" stop-opacity="0" />
+                    </radialGradient>
+                    <mask id="hf-dots-mask"><rect x="0" y="108" width="700" height="582" fill="url(#hf-fade)" /></mask>
+                    <linearGradient id="hf-wire-h" gradientUnits="userSpaceOnUse" x1="372" y1="0" x2="482" y2="0">
+                      <stop offset="0" stop-color="#1f9a5e" />
+                      <stop offset="1" stop-color="#6cc892" />
+                    </linearGradient>
+                    <linearGradient id="hf-wire-v" gradientUnits="userSpaceOnUse" x1="0" y1="70" x2="0" y2="560">
+                      <stop offset="0" stop-color="#6cc892" />
+                      <stop offset="0.5" stop-color="#1f9a5e" />
+                      <stop offset="1" stop-color="#6cc892" />
+                    </linearGradient>
+                    <radialGradient id="hf-metal" cx="0.42" cy="0.38" r="0.62">
+                      <stop offset="0" stop-color="#7cf0b0" />
+                      <stop offset="0.4" stop-color="#1fa862" />
+                      <stop offset="0.5" stop-color="#f4f8f5" />
+                      <stop offset="0.75" stop-color="#c3d1c8" />
+                      <stop offset="1" stop-color="#8ea398" />
+                    </radialGradient>
+                    <linearGradient id="hf-tray" x1="0" y1="0" x2="0.35" y2="1">
+                      <stop offset="0" stop-color="#ffffff" stop-opacity="0.78" />
+                      <stop offset="1" stop-color="#ffffff" stop-opacity="0.34" />
+                    </linearGradient>
+                    <filter id="hf-cable-blur" x="-10%" y="-10%" width="120%" height="120%">
+                      <feGaussianBlur stdDeviation="2.2" />
+                    </filter>
+                    <radialGradient id="hf-keylight" cx="0.18" cy="0.06" r="0.95">
+                      <stop offset="0" stop-color="#ffffff" stop-opacity="0.7" />
+                      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0.12" />
+                      <stop offset="1" stop-color="#ffffff" stop-opacity="0.3" />
+                    </radialGradient>
+                    <radialGradient id="hf-cast" cx="0.5" cy="0.5" r="0.5">
+                      <stop offset="0" stop-color="#21a463" stop-opacity="0.2" />
+                      <stop offset="1" stop-color="#21a463" stop-opacity="0" />
+                    </radialGradient>
+                    <filter id="hf-grain" x="0" y="0" width="100%" height="100%">
+                      <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="3" />
+                      <feColorMatrix values="0 0 0 0 0.1  0 0 0 0 0.25  0 0 0 0 0.16  0 0 0 0.09 0" />
+                      <feComposite in2="SourceGraphic" operator="in" />
+                    </filter>
+                    <filter id="hf-shadow-soft" x="-30%" y="-200%" width="160%" height="500%">
+                      <feGaussianBlur stdDeviation="7" />
+                    </filter>
+                  </defs>
+                  <ellipse class="hf-pg-cast" cx="285" cy="382" rx="170" ry="140" />
+                  <ellipse class="hf-pg-contact" cx="291" cy="470" rx="92" ry="11" filter="url(#hf-shadow-soft)" />
+                  <g class="hf-cable-shadow" filter="url(#hf-cable-blur)">
+                    <path d="M285 34V88" pathLength="100" />
+                    <path d="M285 172V226" pathLength="100" />
+                    <path d="M395 296C440 332 430 186 470 186H482" pathLength="100" />
+                    <path d="M395 316C440 352 430 266 470 266H482" pathLength="100" />
+                    <path d="M395 336C440 372 438 346 470 346H482" pathLength="100" />
+                    <path d="M395 356C440 392 430 426 470 426H482" pathLength="100" />
+                    <path d="M395 376C440 412 430 506 470 506H482" pathLength="100" />
+                  </g>
+                  <g class="hf-cables">
+                    <path d="M285 34V88" pathLength="100" />
+                    <path d="M285 172V226" pathLength="100" />
+                    <path d="M395 296C440 332 430 186 470 186H482" pathLength="100" />
+                    <path d="M395 316C440 352 430 266 470 266H482" pathLength="100" />
+                    <path d="M395 336C440 372 438 346 470 346H482" pathLength="100" />
+                    <path d="M395 356C440 392 430 426 470 426H482" pathLength="100" />
+                    <path d="M395 376C440 412 430 506 470 506H482" pathLength="100" />
+                  </g>
+                  <g class="hf-cable-hi">
+                    <path d="M285 34V88" pathLength="100" />
+                    <path d="M285 172V226" pathLength="100" />
+                    <path d="M395 296C440 332 430 186 470 186H482" pathLength="100" />
+                    <path d="M395 316C440 352 430 266 470 266H482" pathLength="100" />
+                    <path d="M395 336C440 372 438 346 470 346H482" pathLength="100" />
+                    <path d="M395 356C440 392 430 426 470 426H482" pathLength="100" />
+                    <path d="M395 376C440 412 430 506 470 506H482" pathLength="100" />
+                  </g>
+                  <path id="w-app" class="hf-wire" d="M285 34V88" pathLength="100" />
+                  <path id="w-sen" class="hf-wire" d="M285 172V226" pathLength="100" />
+                  <path id="w-core" class="hf-wire" d="M285 426V451" />
+                  <path id="w-1" class="hf-wire" d="M395 296C440 332 430 186 470 186H482" pathLength="100" />
+                  <path id="w-2" class="hf-wire" d="M395 316C440 352 430 266 470 266H482" pathLength="100" />
+                  <path id="w-3" class="hf-wire" d="M395 336C440 372 438 346 470 346H482" pathLength="100" />
+                  <path id="w-4" class="hf-wire" d="M395 356C440 392 430 426 470 426H482" pathLength="100" />
+                  <path id="w-5" class="hf-wire" d="M395 376C440 412 430 506 470 506H482" pathLength="100" />
+                  <g class="hf-ports">
+                    <ellipse class="hf-grommet" cx="285" cy="109" rx="9" ry="4.5" />
+                    <ellipse class="hf-grommet-hole" cx="285" cy="109.4" rx="4.4" ry="2" />
+                  </g>
+                  <g class="hf-line-hot">
+                    <path d="M285 58V64" />
+                    <path d="M285 196V202" />
+                    <path d="M285 436V441" />
+                  </g>
+                  <g class="hf-joints">
+                    <circle class="hf-core-joint" cx="285" cy="451" r="3.5" />
+                    <circle cx="395" cy="296" r="4.5" />
+                    <circle cx="395" cy="316" r="4.5" />
+                    <circle cx="395" cy="336" r="4.5" />
+                    <circle cx="395" cy="356" r="4.5" />
+                    <circle cx="395" cy="376" r="4.5" />
+                    <circle cx="285" cy="36" r="5.5" />
+                    <circle cx="285" cy="86" r="5.5" />
+                    <circle cx="285" cy="174" r="5.5" />
+                    <circle cx="285" cy="224" r="5.5" />
+                    <circle cx="482" cy="186" r="5.5" />
+                    <circle cx="482" cy="266" r="5.5" />
+                    <circle cx="482" cy="346" r="5.5" />
+                    <circle cx="482" cy="426" r="5.5" />
+                    <circle cx="482" cy="506" r="5.5" />
+                  </g>
+                  <g class="hf-comets">
+                    <path class="hf-comet hf-comet-0" d="M285 34V88" pathLength="100" />
+                    <path class="hf-comet hf-comet-1" d="M285 172V226" pathLength="100" />
+                    <path class="hf-comet hf-comet-2" d="M395 296C440 332 430 186 470 186H482" pathLength="100" />
+                    <path class="hf-comet hf-comet-3" d="M395 336C440 372 438 346 470 346H482" pathLength="100" />
+                    <path class="hf-comet hf-comet-4" d="M395 356C440 392 430 426 470 426H482" pathLength="100" />
+                    <path class="hf-comet hf-comet-5" d="M395 376C440 412 430 506 470 506H482" pathLength="100" />
+                    <path class="hf-comet hf-comet-7" d="M395 316C440 352 430 266 470 266H482" pathLength="100" />
+                  </g>
+                  <g class="hf-pulses">
+                    <circle r="3.5">
+                      <animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="#w-app" /></animateMotion>
+                    </circle>
+                    <circle r="3.5">
+                      <animateMotion dur="2.6s" begin="-0.9s" repeatCount="indefinite">
+                        <mpath href="#w-sen" />
+                      </animateMotion>
+                    </circle>
+                    <circle r="3.5">
+                      <animateMotion dur="3.2s" begin="-0.4s" repeatCount="indefinite">
+                        <mpath href="#w-1" />
+                      </animateMotion>
+                    </circle>
+                    <circle r="3.5">
+                      <animateMotion dur="3.2s" begin="-1.4s" repeatCount="indefinite">
+                        <mpath href="#w-3" />
+                      </animateMotion>
+                    </circle>
+                    <circle r="3.5">
+                      <animateMotion dur="3.2s" begin="-2.2s" repeatCount="indefinite">
+                        <mpath href="#w-5" />
+                      </animateMotion>
+                    </circle>
+                  </g>
+                </svg>
+
+                <div class="hf-apps">
+                  <svg class="hf-ico hf-ico-lg" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 3 3 7.5l9 4.5 9-4.5z" />
+                    <path d="m3 12 9 4.5 9-4.5" />
+                    <path d="m3 16.5 9 4.5 9-4.5" /></svg
+                  ><span><b>Applications</b><small>Web · Mobile · Server · Internal</small></span>
+                </div>
+                <div class="hf-sentinel">
+                  <svg class="hf-ico hf-ico-lg hf-shield" viewBox="0 0 48 48" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="hf-shield-green" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0" stop-color="#2aa466" />
+                        <stop offset="0.6" stop-color="#137a48" />
+                        <stop offset="1" stop-color="#0b5a33" />
+                      </linearGradient>
+                      <linearGradient id="hf-shield-face" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0" stop-color="#ffffff" />
+                        <stop offset="0.55" stop-color="#d9f4e3" />
+                        <stop offset="1" stop-color="#9fd9b6" />
+                      </linearGradient>
+                    </defs>
+                    <path class="hf-shield-face" d="M24 5 9 11v11.2c0 9.6 6.3 16.4 15 19.8 8.7-3.4 15-10.2 15-19.8V11z" />
+                    <path class="hf-shield-ridge" d="M24 8.6 12 13.4v8.8c0 7.8 5 13.4 12 16.3" />
+                    <path class="hf-shield-check" d="m16.8 24.2 5 5 9.4-9.8" /></svg
+                  ><span><b>Sentinel</b><small>Request inspection</small></span>
+                </div>
+                <div class="hf-pg">
+                  <svg class="hf-ico hf-ico-xl hf-db" viewBox="0 0 48 48" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="hf-db-side" x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0" stop-color="#d6f5e2" />
+                        <stop offset="0.35" stop-color="#ffffff" />
+                        <stop offset="0.7" stop-color="#bfe8cf" />
+                        <stop offset="1" stop-color="#86c9a2" />
+                      </linearGradient>
+                      <linearGradient id="hf-db-top" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0" stop-color="#ffffff" />
+                        <stop offset="1" stop-color="#c9eed8" />
+                      </linearGradient>
+                    </defs>
+                    <path class="hf-db-body" d="M8 33v4c0 3.3 7.2 6 16 6s16-2.7 16-6v-4c0 3.3-7.2 6-16 6S8 36.3 8 33Z" />
+                    <path class="hf-db-body" d="M8 22v8c0 3.3 7.2 6 16 6s16-2.7 16-6v-8c0 3.3-7.2 6-16 6S8 25.3 8 22Z" />
+                    <path class="hf-db-body" d="M8 11v8c0 3.3 7.2 6 16 6s16-2.7 16-6v-8c0 3.3-7.2 6-16 6S8 14.3 8 11Z" />
+                    <ellipse class="hf-db-top" cx="24" cy="11" rx="16" ry="6" />
+                    <ellipse class="hf-db-rim" cx="24" cy="11" rx="16" ry="6" /></svg
+                  ><b>PostgreSQL</b><small>Database</small>
+                </div>
+                <div class="hf-flare" aria-hidden="true">
+                  <span class="hf-flare-streak"></span><span class="hf-flare-core"></span>
+                </div>
+                <ul class="hf-svcs">
+                  <li class="hf-svc hf-svc-1">
+                    <svg class="hf-ico" viewBox="0 0 24 24" aria-hidden="true">
+                      <circle cx="10.5" cy="10.5" r="6" />
+                      <path d="m15 15 5.5 5.5" />
+                      <circle cx="10.5" cy="9" r="2" />
+                      <path d="M7.2 14c.7-1.4 1.9-2.1 3.3-2.1s2.6.7 3.3 2.1" /></svg
+                    ><span><b>Auth</b><small>Users &amp; access</small></span>
+                  </li>
+                  <li class="hf-svc hf-svc-2">
+                    <svg class="hf-ico" viewBox="0 0 24 24" aria-hidden="true">
+                      <ellipse cx="12" cy="6" rx="7.5" ry="2.8" />
+                      <path d="M4.5 6v12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V6" />
+                      <path d="M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8" /></svg
+                    ><span><b>Storage</b><small>Files &amp; objects</small></span>
+                  </li>
+                  <li class="hf-svc hf-svc-3">
+                    <svg class="hf-ico" viewBox="0 0 24 24" aria-hidden="true">
+                      <circle cx="12" cy="12" r="2" />
+                      <path
+                        d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"
+                      /></svg
+                    ><span><b>Realtime</b><small>Events &amp; presence</small></span>
+                  </li>
+                  <li class="hf-svc hf-svc-4">
+                    <svg class="hf-ico" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 4.5l-3 15" /></svg
+                    ><span><b>Edge Functions</b><small>Server-side logic</small></span>
+                  </li>
+                  <li class="hf-svc hf-svc-5">
+                    <svg class="hf-ico" viewBox="0 0 24 24" aria-hidden="true">
+                      <circle cx="12" cy="6" r="2.5" />
+                      <circle cx="5.5" cy="17.5" r="2.5" />
+                      <circle cx="18.5" cy="17.5" r="2.5" />
+                      <path d="m10.8 8.2-4 7M13.2 8.2l4 7M8 17.5h8" /></svg
+                    ><span><b>Webhooks</b><small>Database events</small></span>
+                  </li>
+                </ul>
+                <div class="hf-infra">
+                  <p class="hf-infra-label">
+                    <svg class="hf-ico" viewBox="0 0 24 24" aria-hidden="true">
+                      <rect x="4" y="3.5" width="16" height="5" rx="1.2" />
+                      <rect x="4" y="9.5" width="16" height="5" rx="1.2" />
+                      <rect x="4" y="15.5" width="16" height="5" rx="1.2" />
+                      <path d="M7.5 6h.01M7.5 12h.01M7.5 18h.01" /></svg
+                    >Your infrastructure
+                  </p>
+                  <ul class="hf-chips">
+                    <li>Self-hosted</li>
+                    <li>Docker</li>
+                    <li>Your data</li>
+                    <li>Your control</li>
+                  </ul>
+                </div>
+              </div>
+              <figcaption id="hf-arch-cap" class="arch-caption">
+                <strong>A logical view.</strong> In a standard deployment the services and Sentinel run together in one Stopalava
+                server, beside your PostgreSQL database, on infrastructure you control.
+                <span class="sr-only"
+                  >Web, mobile, server and internal applications send requests through Sentinel, which inspects each one. They reach
+                  one PostgreSQL database, on which the platform services run: Auth for users and access, Storage for files,
+                  Realtime for events and presence, Edge Functions for server-side logic, and Webhooks for database events.
+                  Everything is self-hosted with Docker, on your infrastructure, with your data.</span
+                >
+              </figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
       <section class="section section-tint" aria-labelledby="services-title">
         <div class="wrap">
           <header class="section-head">
-            <p class="kicker"><span>02</span>Services</p>
+            <p class="kicker"><span>03</span>Services</p>
             <h2 id="services-title">Explore each part of the platform</h2>
             <p class="section-lede">Each page explains what the service does, how it reaches your data and how to use it.</p>
           </header>

@@ -156,9 +156,9 @@ if (spyLinks.length && 'IntersectionObserver' in window) {
   }
 }
 
-// Hero: the architecture leans very slightly toward a mouse pointer, and the light on the
+// Hero (and the architecture drawing on /platform): the architecture leans very slightly toward a mouse pointer, and the light on the
 // database glass follows it. Mouse only, and never with reduced motion.
-const stage = document.querySelector('.hx-stage');
+const stage = document.querySelector('.hx-stage, .hf-stage');
 if (stage && !reduceMotion && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
   let frame = 0;
   let pending = null;

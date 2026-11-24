@@ -20,6 +20,13 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DOCS = 'https://github.com/ICOFCUCAM/stopalava/blob/main/docs';
 const home = readFileSync(path.join(root, 'site/index.html'), 'utf8');
+// The four-tier architecture drawing for /platform (the archived homepage hero, scoped as hf-*).
+const architectureFigure = readFileSync(path.join(root, 'scripts/site-architecture.html'), 'utf8')
+  .replace(/^<!--[\s\S]*?-->\n/, '')
+  .trimEnd()
+  .split('\n')
+  .map((line) => (line ? `            ${line}` : line))
+  .join('\n');
 
 const slice = (from, to) => {
   const a = home.indexOf(from);
@@ -628,12 +635,27 @@ ${p.caps.map((c) => `            <li class="cap">\n              <h3>${c.h}</h3>
         </div>
       </section>`
     : '';
+  const architecture = isOverview
+    ? `
+      <section class="section" aria-labelledby="tiers-title">
+        <div class="wrap">
+          <header class="section-head">
+            <p class="kicker"><span>02</span>Architecture</p>
+            <h2 id="tiers-title">Four tiers, from your infrastructure up</h2>
+            <p class="section-lede">PostgreSQL holds your data. Auth, Storage, Realtime, Edge Functions and Webhooks work on it. Sentinel inspects every request. All of it runs on infrastructure you choose and control.</p>
+          </header>
+          <div class="arch-tiers">
+${architectureFigure}
+          </div>
+        </div>
+      </section>`
+    : '';
   const related = isOverview
     ? `
       <section class="section section-tint" aria-labelledby="services-title">
         <div class="wrap">
           <header class="section-head">
-            <p class="kicker"><span>02</span>Services</p>
+            <p class="kicker"><span>03</span>Services</p>
             <h2 id="services-title">Explore each part of the platform</h2>
             <p class="section-lede">Each page explains what the service does, how it reaches your data and how to use it.</p>
           </header>
@@ -712,7 +734,7 @@ ${serviceCards(p.slug)}
           </figure>${facts}
         </div>
       </section>
-${caps}${code}${related}
+${architecture}${caps}${code}${related}
     </main>
 
     ${footerHtml}
