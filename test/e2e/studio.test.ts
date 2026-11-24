@@ -403,6 +403,53 @@ test('observability: health, logs with a request’s detail, dashboards, alerts,
   await page.waitForSelector('.stat:has-text("Requests")');
 });
 
+test('database: diagram, objects, a reviewed change, explain, connections, migrations', async () => {
+  await go('database');
+  await page.waitForSelector('svg.erd .erd-table');
+  await page.waitForSelector('td a:has-text("public.projects")');
+  await page.locator('td a:has-text("public.projects")').first().click();
+  await page.waitForSelector('.table-detail h2:has-text("public.projects")');
+  await shot('database-schema');
+
+  // A new index, reviewed: SQL shown, risk checked, then run.
+  await go('database/~indexes');
+  await page.getByRole('button', { name: 'New index' }).click();
+  await fillDialog({ Columns: 'name' }, 'Review SQL');
+  const review = page.locator('dialog[open]');
+  await review.locator('textarea').waitFor();
+  assert.match(await review.locator('textarea').inputValue(), /CREATE INDEX CONCURRENTLY IF NOT EXISTS/);
+  await review.getByRole('button', { name: 'Preview live' }).click();
+  await review.locator('.risk-report .badge').waitFor();
+  await review.getByRole('button', { name: 'Cancel' }).click();
+
+  await go('database/~extensions');
+  await page.waitForSelector('td strong:has-text("plpgsql")');
+  await go('database/~storage');
+  await page.waitForSelector('.stat:has-text("Database")');
+  await go('database/~connections');
+  await page.waitForSelector('.stat:has-text("Connections")');
+
+  await go('database/~explain?query=select%20*%20from%20projects');
+  await page.getByRole('button', { name: 'Explain', exact: true }).click();
+  await page.waitForSelector('ul.plan-tree .plan-node');
+  await shot('database-explain');
+
+  await go('database/~migrations');
+  await page.waitForSelector('td:has-text("0017_database_tools.sql")');
+
+  // The SQL editor warns before a destructive statement and offers downloads.
+  await go('sql');
+  await page.getByLabel('Read-only (one statement)').uncheck();
+  await page.locator('textarea.sql-editor').fill('delete from projects');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await page.waitForSelector('dialog[open] li:has-text("without WHERE")');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
+  await page.locator('textarea.sql-editor').fill('select 1 as one');
+  await page.getByRole('button', { name: 'Run' }).click();
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'CSV' }).click()]);
+  assert.equal(file.suggestedFilename(), 'results.csv');
+});
+
 test('webhooks: creating one shows the secret once', async () => {
   await go('webhooks');
   await page.getByRole('button', { name: 'New webhook' }).click();

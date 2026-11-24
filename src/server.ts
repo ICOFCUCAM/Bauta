@@ -49,6 +49,7 @@ import { MetricsSampler } from './observability/sampler.js';
 import { AlertEngine } from './observability/alerts.js';
 import { DrainShipper } from './observability/drains.js';
 import { observabilityRoutes } from './observability/routes.js';
+import { databaseRoutes } from './schema/routes.js';
 import { diagnose } from './ops/diagnostics.js';
 import { storageAdminRoutes } from './storage/admin.js';
 import { BucketCors } from './storage/cors.js';
@@ -503,6 +504,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   s3KeyRoutes(app, ctx);
   storageAdminRoutes(app, ctx, { engine: storage, lifecycle, replication, cdn, importer, media });
   sentinelRoutes(app, ctx);
+  databaseRoutes(app, ctx);
   await app.register(async (scope) => realtime.register(scope));
 
   // Metrics, alerts, drains, health.

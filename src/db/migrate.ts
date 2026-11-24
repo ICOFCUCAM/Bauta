@@ -36,16 +36,23 @@ export interface MigrationFile {
   checksum: string;
 }
 
-export async function listMigrations(dir: string): Promise<MigrationFile[]> {
-  const files = (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort();
+export async function listMigrations(dir: string): Promise<(MigrationFile & { down?: string })[]> {
+  const all = (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort();
+  // NNNN_name.down.sql undoes NNNN_name.sql (kept for rollbacks; never applied on its own).
+  const downs = new Set(all.filter((f) => f.endsWith('.down.sql')));
+  const files = all.filter((f) => !downs.has(f));
   const bad = files.filter((f) => !NAME_RE.test(f));
   if (bad.length) {
     throw new MigrationError(`Migration files must be named NNNN_description.sql; invalid: ${bad.join(', ')}`);
   }
+  const orphan = [...downs].filter((d) => !files.includes(d.replace(/\.down\.sql$/, '.sql')));
+  if (orphan.length) throw new MigrationError(`Down migrations without a migration: ${orphan.join(', ')}`);
   return Promise.all(
     files.map(async (name) => {
       const sql = await readFile(path.join(dir, name), 'utf8');
-      return { name, sql, checksum: checksumOf(sql) };
+      const downName = name.replace(/\.sql$/, '.down.sql');
+      const down = downs.has(downName) ? await readFile(path.join(dir, downName), 'utf8') : undefined;
+      return { name, sql, checksum: checksumOf(sql), ...(down !== undefined ? { down } : {}) };
     }),
   );
 }
@@ -77,16 +84,25 @@ export interface ApplyResult {
  * With `dryRun`, every pending migration runs in one transaction that is rolled back: it proves
  * they apply on this database, without changing it.
  */
+/** A migration whose statements must run outside a transaction (CREATE INDEX CONCURRENTLY...). */
+export const NO_TRANSACTION = /^\s*--\s*stopalava:no-transaction\b/m;
+
 export async function applyMigrations(
   pool: pg.Pool,
-  sets: { source: 'core' | 'app'; files: MigrationFile[] }[],
-  opts: { dryRun?: boolean } = {},
+  sets: { source: 'core' | 'app'; files: (MigrationFile & { down?: string })[] }[],
+  opts: { dryRun?: boolean; appliedBy?: string; recordOnly?: Set<string> } = {},
 ): Promise<ApplyResult> {
   const client = await pool.connect();
   const result: ApplyResult = { applied: [], wouldApply: [], unchanged: 0 };
   try {
     await client.query('SELECT pg_advisory_lock($1)', [LOCK_KEY]);
     await client.query(ENSURE_TABLE);
+    // Down migrations and who applied what are recorded once the table has those columns (0017).
+    const extras = !!(
+      await client.query(
+        `SELECT 1 FROM information_schema.columns WHERE table_schema = 'stopalava' AND table_name = 'schema_migrations' AND column_name = 'down_sql'`,
+      )
+    ).rowCount;
     const done = new Map<string, string>(
       (await client.query(`SELECT source, name, checksum FROM stopalava.schema_migrations`)).rows.map((r) => [
         `${r.source}/${r.name}`,
@@ -109,15 +125,51 @@ export async function applyMigrations(
           result.unchanged++;
           continue;
         }
-        try {
-          if (opts.dryRun) await client.query(`SAVEPOINT m`);
-          else await client.query('BEGIN');
-          await client.query(m.sql);
+        const started = performance.now();
+        const record = async () => {
           await client.query(`INSERT INTO stopalava.schema_migrations (source, name, checksum) VALUES ($1, $2, $3)`, [
             source,
             m.name,
             m.checksum,
           ]);
+          if (extras && (m.down !== undefined || opts.appliedBy))
+            await client.query(
+              `UPDATE stopalava.schema_migrations SET down_sql = $3, applied_by = $4, duration_ms = $5 WHERE source = $1 AND name = $2`,
+              [source, m.name, m.down ?? null, opts.appliedBy ?? null, Math.round(performance.now() - started)],
+            );
+        };
+        if (opts.recordOnly?.has(m.name) && !opts.dryRun) {
+          // Its changes are already in the database (written by `migration pull`): recorded, not run.
+          await record();
+          result.applied.push({ source, name: m.name });
+          continue;
+        }
+        if (NO_TRANSACTION.test(m.sql)) {
+          // Each statement on its own, outside a transaction; recorded once all succeeded. Such
+          // migrations should be idempotent (IF NOT EXISTS), so a failed one can simply be re-run.
+          if (opts.dryRun) {
+            result.wouldApply.push(`${m.name} (not tried: it runs outside a transaction)`);
+            continue;
+          }
+          const { splitStatements } = await import('../schema/risk.js');
+          for (const [i, stmt] of splitStatements(m.sql).entries()) {
+            try {
+              await client.query(stmt);
+            } catch (e) {
+              throw new MigrationError(
+                `Migration ${key} failed at statement ${i + 1}: ${(e as Error).message}. Statements before it were applied (it runs outside a transaction): make them idempotent and run it again${/CONCURRENTLY/i.test(stmt) ? '; a failed CREATE INDEX CONCURRENTLY leaves an INVALID index to drop first' : ''}.`,
+              );
+            }
+          }
+          await record();
+          result.applied.push({ source, name: m.name });
+          continue;
+        }
+        try {
+          if (opts.dryRun) await client.query(`SAVEPOINT m`);
+          else await client.query('BEGIN');
+          await client.query(m.sql);
+          await record();
           if (opts.dryRun) {
             await client.query(`RELEASE SAVEPOINT m`);
             result.wouldApply.push(m.name);

@@ -695,6 +695,168 @@ export function openApiSpec(): Record<string, unknown> {
         }),
       },
 
+      // ------------------------------------------------------------------ database tools (design 08)
+      '/admin/v1/database/snapshot': {
+        get: op(
+          'Database',
+          'The schema as data: tables, columns, keys, indexes, policies, views, functions, types',
+          SERVICE,
+          { responses: { 200: ok('Result'), ...errors(400, 403) } },
+        ),
+      },
+      '/admin/v1/database/export': {
+        get: op('Database', 'Schema documentation as Markdown, Mermaid, DBML or JSON', SERVICE, {
+          parameters: [query('format', 'markdown, mermaid, dbml or json')],
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/database/diff': {
+        post: op('Database', 'Compare two schema snapshots; returns the changes, their risk and a migration', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            properties: { from: { type: 'object' }, to: { type: 'object' }, title: { type: 'string' } },
+          }),
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/database/check': {
+        post: op('Database', 'Static risk checks of SQL statements', SERVICE, {
+          requestBody: body({ type: 'object', properties: { sql: { type: 'string' } } }),
+          responses: { 200: ok('Result'), ...errors(400, 403, 413) },
+        }),
+      },
+      '/admin/v1/database/preview': {
+        post: op(
+          'Database',
+          'Preview what SQL would change, on a scratch copy or in a rolled-back transaction',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              properties: {
+                sql: { type: 'string' },
+                mode: { type: 'string' },
+                lock_timeout_ms: { type: 'integer' },
+                statement_timeout_ms: { type: 'integer' },
+              },
+            }),
+            responses: { 200: ok('Result'), ...errors(400, 403, 409, 413) },
+          },
+        ),
+      },
+      '/admin/v1/database/explain': {
+        post: op(
+          'Database',
+          'The plan of a query, with insights (analyze runs it in a rolled-back transaction)',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              properties: { query: { type: 'string' }, analyze: { type: 'boolean' } },
+            }),
+            responses: { 200: ok('Result'), ...errors(400, 403) },
+          },
+        ),
+      },
+      '/admin/v1/database/schemas': {
+        get: op('Database', 'Schemas', SERVICE, { responses: { 200: ok('Result'), ...errors(400, 403) } }),
+      },
+      '/admin/v1/database/functions': {
+        get: op('Database', 'Functions and procedures, with their definitions and risks', SERVICE, {
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/database/triggers': {
+        get: op('Database', 'Triggers', SERVICE, { responses: { 200: ok('Result'), ...errors(400, 403) } }),
+      },
+      '/admin/v1/database/indexes': {
+        get: op('Database', 'Indexes with size and usage', SERVICE, {
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/database/views': {
+        get: op('Database', 'Views and materialized views', SERVICE, {
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/database/types': {
+        get: op('Database', 'Enums, domains, composite and range types', SERVICE, {
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/database/extensions': {
+        get: op('Database', 'Extensions, installed and available', SERVICE, {
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/database/roles': {
+        get: op('Database', 'Database roles', SERVICE, { responses: { 200: ok('Result'), ...errors(400, 403) } }),
+      },
+      '/admin/v1/database/publications': {
+        get: op('Database', 'Publications', SERVICE, { responses: { 200: ok('Result'), ...errors(400, 403) } }),
+      },
+      '/admin/v1/database/sequences': {
+        get: op('Database', 'Sequences', SERVICE, { responses: { 200: ok('Result'), ...errors(400, 403) } }),
+      },
+      '/admin/v1/database/storage': {
+        get: op('Database', 'Database size by table: data, indexes and TOAST', SERVICE, {
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/database/statistics': {
+        get: op('Database', 'Per-table statistics: scans, dead rows, vacuum and analyze', SERVICE, {
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/database/connections': {
+        get: op('Database', 'Connections and what they run', SERVICE, {
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/database/roles/{name}/privileges': {
+        get: op('Database', 'A role\u2019s privileges on schemas, tables and functions', SERVICE, {
+          parameters: [path('name', 'Role name')],
+          responses: { 200: ok('Result'), ...errors(400, 403, 404) },
+        }),
+      },
+      '/admin/v1/database/connections/{pid}/{action}': {
+        post: op('Database', 'Cancel a connection\u2019s query or terminate the connection', SERVICE, {
+          parameters: [path('pid', 'Backend process id'), path('action', 'cancel or terminate')],
+          responses: { 200: ok('Result'), ...errors(400, 403, 404) },
+        }),
+      },
+      '/admin/v1/database/maintenance': {
+        post: op('Database', 'VACUUM or ANALYZE a table', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            properties: { action: { type: 'string' }, schema: { type: 'string' }, table: { type: 'string' } },
+          }),
+          responses: { 200: ok('Result'), ...errors(400, 403, 404) },
+        }),
+      },
+      '/admin/v1/database/comment': {
+        put: op('Database', 'Describe a schema, table, view, column, function or type (COMMENT ON)', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            properties: {
+              kind: { type: 'string' },
+              schema: { type: 'string' },
+              name: { type: 'string' },
+              column: { type: 'string' },
+              args: { type: 'string' },
+              comment: { type: 'string' },
+            },
+          }),
+          responses: { 200: ok('Result'), ...errors(400, 403, 404) },
+        }),
+      },
+      '/admin/v1/migrations/rollback': {
+        post: op('Database', 'Roll back the last app migration with its down migration', SERVICE, {
+          requestBody: body({ type: 'object', properties: { name: { type: 'string' }, confirm: { type: 'string' } } }),
+          responses: { 200: ok('Result'), ...errors(400, 403, 404, 409, 422) },
+        }),
+      },
+
       // ------------------------------------------------------------------ observability (design 07)
       '/admin/v1/logs': {
         get: op('Observability', 'Search every service’s log (logs:read)', SERVICE, {

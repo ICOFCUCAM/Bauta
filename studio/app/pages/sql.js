@@ -1,6 +1,6 @@
 // @ts-check
 import { api } from '../api.js';
-import { cell, empty, h, icon, pageHeader, replace } from '../dom.js';
+import { cell, confirmDialog, empty, h, icon, pageHeader, replace } from '../dom.js';
 
 const DRAFT = 'stopalava.studio.sql';
 const HISTORY = 'stopalava.studio.sql.history';
@@ -67,6 +67,7 @@ export async function sqlPage() {
     save(DRAFT, query);
     save('stopalava.studio.sql.ro', readOnly.checked ? '1' : '0');
     save(HISTORY, JSON.stringify([query, ...history().filter((q) => q !== query)].slice(0, 20)));
+    if (!readOnly.checked && !(await confirmRisky(query))) return;
     replace(status, 'Running…');
     replace(output, h('div', { class: 'loading' }, 'Running…'));
     try {
@@ -148,6 +149,17 @@ export async function sqlPage() {
         { class: 'toolbar' },
         h('button', { onclick: run }, icon('play'), 'Run'),
         h('label', { class: 'check' }, readOnly, h('span', null, 'Read-only (one statement)')),
+        h(
+          'a',
+          {
+            class: 'button secondary',
+            href: '#/database/~explain',
+            onclick: () => {
+              location.hash = `#/database/~explain?${new URLSearchParams({ query: editor.value.trim().replace(/;\s*$/, '') })}`;
+            },
+          },
+          'Explain',
+        ),
         snippetSelect,
         h('span', { class: 'spacer' }),
         status,
@@ -155,6 +167,60 @@ export async function sqlPage() {
     ),
     output,
   );
+}
+
+/**
+ * Destructive or table-wide statements (DROP, TRUNCATE, DELETE/UPDATE without WHERE, ...) are
+ * shown with their warnings and need a confirmation; the check itself is advice, never a blocker.
+ * @param {string} query
+ */
+async function confirmRisky(query) {
+  /** @type {{ risk: string; statements: { kind: string; risk: string; warnings: string[] }[] }} */
+  let r;
+  try {
+    r = await api.post('/admin/v1/database/check', { sql: query });
+  } catch {
+    return true;
+  }
+  const risky = r.statements.filter((s) => s.risk !== 'safe' && s.warnings.length);
+  if (!risky.length) return true;
+  return confirmDialog(
+    h(
+      'div',
+      null,
+      h('p', null, r.risk === 'danger' ? 'This SQL can destroy data:' : 'This SQL needs care:'),
+      h(
+        'ul',
+        null,
+        risky.flatMap((s) =>
+          s.warnings.map((w) =>
+            h('li', { class: s.risk === 'danger' ? 'error-text' : 'warn-text' }, `${s.kind}: ${w}`),
+          ),
+        ),
+      ),
+      h('p', { class: 'muted' }, 'Tip: preview it first under Database → a change’s “Preview on a copy”.'),
+    ),
+    'Run anyway',
+  );
+}
+
+/** A CSV cell; values that a spreadsheet would run as a formula are prefixed with '. @param {unknown} v */
+export function csvCell(v) {
+  if (v === null || v === undefined) return '';
+  let s = typeof v === 'object' ? JSON.stringify(v) : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/** @param {string} name @param {string} text @param {string} type */
+function saveFile(name, text, type) {
+  // h() refuses non-http links, so the blob: URL is set directly.
+  const a = /** @type {HTMLAnchorElement} */ (h('a', { download: name }));
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
 }
 
 /** @param {{ command: string; row_count: number | null; columns: string[]; rows: unknown[][]; truncated: boolean }} r */
@@ -175,6 +241,39 @@ function resultView(r) {
       { class: 'muted' },
       `${r.rows.length} row${r.rows.length === 1 ? '' : 's'}`,
       r.truncated ? ' (first 1000 shown)' : '',
+      ' ',
+      h(
+        'button',
+        {
+          class: 'ghost small',
+          onclick: () =>
+            saveFile(
+              'results.csv',
+              [r.columns, ...r.rows].map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n',
+              'text/csv',
+            ),
+        },
+        icon('download'),
+        ' CSV',
+      ),
+      h(
+        'button',
+        {
+          class: 'ghost small',
+          onclick: () =>
+            saveFile(
+              'results.json',
+              JSON.stringify(
+                r.rows.map((row) => Object.fromEntries(r.columns.map((c, i) => [c, row[i]]))),
+                null,
+                2,
+              ),
+              'application/json',
+            ),
+        },
+        icon('download'),
+        ' JSON',
+      ),
     ),
     h(
       'div',

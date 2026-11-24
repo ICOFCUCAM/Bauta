@@ -153,6 +153,14 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/diagnostics') return 'security:read';
   // Applying migrations (even a rolled-back dry run) executes SQL as the owner.
   if (route === '/admin/v1/migrations') return read ? 'project:read' : 'sql:write';
+  if (route === '/admin/v1/migrations/rollback') return 'sql:write';
+  // Database tools (design 08). Reading the schema and its statistics is project:read; who is
+  // connected and what they run, sql:read; anything that runs SQL or changes the database, sql:write.
+  if (route === '/admin/v1/database/check' || route === '/admin/v1/database/diff') return 'project:read';
+  if (route === '/admin/v1/database/connections') return 'sql:read';
+  if (route === '/admin/v1/database/explain')
+    return (body as { analyze?: unknown } | undefined)?.analyze === true ? 'sql:write' : 'sql:read';
+  if (route.startsWith('/admin/v1/database/')) return read ? 'project:read' : 'sql:write';
   if (route === '/admin/v1/sql') {
     return (body as { read_only?: unknown } | undefined)?.read_only === true ? 'sql:read' : 'sql:write';
   }

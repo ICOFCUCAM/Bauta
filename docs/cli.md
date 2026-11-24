@@ -51,6 +51,12 @@ stopalava migration list                 # applied / pending / changed
 stopalava migration up --dry-run         # prove they apply, then roll back
 stopalava migration up                   # apply
 stopalava migration diff                 # drift: what the database has that the migrations don't
+stopalava migration drift                # the same drift, as changes with their risk
+stopalava migration pull add_status      # write changes made in Studio/SQL as a migration (+ .down.sql)
+stopalava migration generate add_status  # write a migration from stopalava/schema/*.sql (declarative)
+stopalava migration down --yes           # roll back the last migration with its .down.sql
+stopalava schema diff [--declared]       # changes from your migrations to the database (or stopalava/schema)
+stopalava schema export --format mermaid --out schema.mmd   # markdown, mermaid, dbml or json
 ```
 
 - **Order and atomicity:** migrations apply in order, each in its own transaction, under a lock, so two servers never apply the same one twice.
@@ -60,7 +66,18 @@ stopalava migration diff                 # drift: what the database has that the
   - what exists only in the database: changes made in Studio or the SQL editor, which should become a migration;
   - what exists only in your migrations: not applied there yet.
 
-  It exits with code 1 when there is drift, so it can guard a CI job. Generating the migration SQL for you is planned (roadmap build order #10).
+  It exits with code 1 when there is drift, so it can guard a CI job.
+
+- **`drift`, `pull` and `generate`** compare _schemas_ rather than lines:
+  - `drift` (or `schema diff`) lists the drift as changes, each rated `safe`, `caution` or `danger`.
+  - `pull <description>` writes those changes as the next migration, with a `.down.sql` file when every change can be undone.
+  - `generate <description>` does the same from `stopalava/schema/*.sql`: you describe the schema you want, and the command writes the migration that gets there.
+
+  Review generated migrations before applying them. The CLI prints the risky changes.
+
+- **Down migrations:** `NNNN_name.down.sql` undoes `NNNN_name.sql`. It is sent and stored when the migration is applied. `migration down --yes` rolls back the last applied migration with it, in one transaction.
+- **Dangerous migrations:** `migration up` refuses a pending migration that drops data, disables row level security or adds an unsafe `SECURITY DEFINER` function, and tells you why. Use `--allow-danger` once you have reviewed it.
+- **`-- stopalava:no-transaction`** as the first line runs a migration statement by statement, outside a transaction. Use it for `CREATE INDEX CONCURRENTLY`. See [database.md](database.md#statements-that-cant-run-in-a-transaction).
 
 ## Edge Functions
 

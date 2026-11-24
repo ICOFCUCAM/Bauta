@@ -261,6 +261,20 @@ The full guide is [storage.md](storage.md). Source: `src/storage/` (design 06).
 
 ---
 
+### Database tools
+
+The full guide is [database.md](database.md). Source: `src/schema/` (design 08).
+
+- **Schema as data:** a snapshot of every table, column, key, index, policy, trigger, view, function and type; an ERD and object explorer in Studio; exports to Markdown, Mermaid, DBML and JSON; descriptions (`COMMENT ON`) edited in Studio.
+- **Change risk engine:** every statement is rated safe, caution or danger, with reasons; previews on a scratch copy of the schema (no locks on your database) or live in a rolled-back transaction, with the schema changes, rows touched and locks taken.
+- **Migrations:** down migrations and one-click rollback; dangerous migrations refused unless allowed; migrations for statements that can't run in a transaction; who applied what and how long it took.
+- **Schema diff and generation:** drift as rated changes; `migration pull` turns changes made in Studio into a migration; `migration generate` writes one from declarative `stopalava/schema/*.sql`.
+- **Object managers:** functions, triggers, indexes, views, types, extensions (with updates and whether you can install them), roles and grants, publications.
+- **Operations:** size by table (data, indexes, TOAST), table statistics with vacuum and analyze, live connections with cancel and terminate, Explain and Explain Analyze with a plan tree and insights.
+- **SQL editor:** CSV/JSON downloads and a warning before destructive statements.
+
+---
+
 ### Observability
 
 The full guide is [observability.md](observability.md). Source: `src/observability/` (design 07).

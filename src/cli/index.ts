@@ -13,7 +13,17 @@ import {
   unsetSecrets,
 } from './functions.js';
 import { dbReset, dbSeed, dbUrl, init, start, status, stopStack } from './local.js';
-import { diffMigrations, listMigrationStatus, migrateUp, newMigration } from './migrations.js';
+import {
+  diffMigrations,
+  generateMigration,
+  listMigrationStatus,
+  migrateDown,
+  migrateUp,
+  newMigration,
+  pullMigration,
+  schemaDiff,
+  schemaExport,
+} from './migrations.js';
 import { bold, CliError, consoleIo, dim, green, red, yellow, type Io } from './out.js';
 import { findProject, readLink, saveToken, writeLink } from './project.js';
 import { apiRequest, resolveTarget } from './target.js';
@@ -35,8 +45,17 @@ ${bold('Migrations')}  (local stack, or the linked project with --remote)
   migration new <description>    Create stopalava/migrations/NNNN_description.sql
   migration list                 Applied, pending and changed migrations
   migration up [--dry-run]       Apply pending migrations (--dry-run: check, then roll back)
+               [--allow-danger]  ...including ones that drop data (refused otherwise)
+  migration down --yes           Roll back the last migration with its NNNN_name.down.sql
   migration validate             Same as up --dry-run
   migration diff                 Drift: differences between the database and your migrations
+  migration drift                The same, as changes with their risk (what migration pull writes)
+  migration pull <description>   Write changes made in Studio or SQL as a migration (+ down)
+  migration generate <desc>      Write a migration from stopalava/schema/*.sql (declarative)
+
+${bold('Schema')}
+  schema diff [--declared]       Changes from your migrations to the database (or to stopalava/schema)
+  schema export [--format f] [--out file]  Documentation: markdown, mermaid, dbml or json
 
 ${bold('Edge Functions')}
   functions new <name>           Create stopalava/functions/<name>
@@ -88,6 +107,9 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         verbose: { type: 'boolean' },
         'delete-data': { type: 'boolean' },
         'dry-run': { type: 'boolean' },
+        'allow-danger': { type: 'boolean' },
+        declared: { type: 'boolean' },
+        format: { type: 'string' },
         data: { type: 'string', short: 'd' },
         method: { type: 'string', short: 'X' },
         path: { type: 'string' },
@@ -156,12 +178,37 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         else if (sub === 'list') {
           const r = await listMigrationStatus(io, await target(), await project());
           if (r && r.problems) return 1;
-        } else if (sub === 'up') await migrateUp(io, await target(), await project(), { dryRun: o['dry-run'] });
+        } else if (sub === 'up')
+          await migrateUp(io, await target(), await project(), {
+            dryRun: o['dry-run'],
+            allowDanger: o['allow-danger'],
+          });
+        else if (sub === 'down') await migrateDown(io, await target(), { yes: o.yes });
+        else if (sub === 'pull')
+          await pullMigration(
+            io,
+            await target(),
+            await project(),
+            required(rest.join(' '), 'migration pull <description>'),
+          );
+        else if (sub === 'generate')
+          await generateMigration(io, await project(), required(rest.join(' '), 'migration generate <description>'));
         else if (sub === 'validate') await migrateUp(io, await target(), await project(), { dryRun: true });
         else if (sub === 'diff') {
           const d = await diffMigrations(io, await target(), await project());
           if (d.extra.length || d.missing.length) return 1;
-        } else throw usage('migration new | list | up | validate | diff');
+        } else if (sub === 'drift') {
+          const d = await schemaDiff(io, await target(), await project());
+          if (d.length) return 1;
+        } else throw usage('migration new | list | up | down | validate | diff | drift | pull | generate');
+        break;
+      }
+      case 'schema': {
+        if (sub === 'diff') {
+          const d = await schemaDiff(io, await target(), await project(), { declared: !o.remote && o.declared });
+          if (d.length) return 1;
+        } else if (sub === 'export') await schemaExport(io, await target(), o.format ?? 'markdown', o.out);
+        else throw usage('schema diff [--declared] | export [--format markdown|mermaid|dbml|json] [--out file]');
         break;
       }
       case 'functions':

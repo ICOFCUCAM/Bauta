@@ -1117,3 +1117,118 @@ ol.waterfall li {
   text-align: right;
   color: var(--muted);
 }
+
+/* ------------------------------------------------------------------ database (design 08) */
+.erd-wrap {
+  overflow: auto;
+  max-height: 70vh;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  margin-bottom: 1.5rem;
+}
+.erd {
+  display: block;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.erd-box {
+  fill: var(--panel);
+  stroke: var(--border);
+}
+.erd-head {
+  fill: var(--accent-soft);
+  stroke: var(--border);
+}
+.erd-title {
+  fill: var(--text);
+  font-weight: 600;
+  font-size: 12px;
+}
+.erd-table a:focus-visible .erd-box {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.erd-col {
+  fill: var(--text);
+}
+.erd-col.fk {
+  fill: var(--accent);
+}
+.erd-type {
+  fill: var(--muted);
+}
+.erd-link {
+  fill: none;
+  stroke: var(--chart);
+  stroke-width: 1.5;
+  opacity: 0.75;
+}
+.erd-end {
+  fill: var(--chart);
+}
+.table-detail h3 {
+  margin-top: 1.25rem;
+}
+ul.relations {
+  padding-left: 1.2rem;
+}
+.review-change {
+  min-width: min(760px, 90vw);
+}
+.review-change textarea {
+  width: 100%;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+.risk-report {
+  margin: 0.75rem 0;
+  max-height: 40vh;
+  overflow: auto;
+}
+.risk-report ul,
+ul.insights {
+  padding-left: 1.2rem;
+  margin: 0.25rem 0;
+}
+ul.plan-tree,
+ul.plan-tree ul {
+  list-style: none;
+  padding-left: 1.25rem;
+  margin: 0;
+}
+ul.plan-tree {
+  padding-left: 0;
+  margin: 1rem 0;
+}
+.plan-node {
+  position: relative;
+  padding: 0.4rem 0.6rem;
+  margin: 0.25rem 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow: hidden;
+}
+.plan-node > * {
+  position: relative;
+}
+.plan-bar {
+  position: absolute !important;
+  inset: 0 auto 0 0;
+  background: var(--chart);
+  opacity: 0.14;
+}
+pre.code {
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  max-height: 24rem;
+  overflow: auto;
+  background: var(--panel-2);
+  padding: 0.6rem;
+  border-radius: var(--radius);
+}
+.error-text {
+  color: var(--bad);
+}

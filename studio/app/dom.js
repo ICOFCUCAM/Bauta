@@ -25,7 +25,7 @@ export function h(tag, attrs, ...children) {
     else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
     else if (k === 'dataset') Object.assign(el.dataset, v);
     else if (k === 'value' || k === 'checked' || k === 'selected' || k === 'disabled') /** @type {any} */ (el)[k] = v;
-    else if (k === 'href' && typeof v === 'string' && !/^(#|\/|https?:|mailto:)/.test(v))
+    else if (k === 'href' && typeof v === 'string' && !/^(#|\/|https?:|mailto:|blob:)/.test(v))
       continue; // no javascript: URLs
     else el.setAttribute(k, v === true ? '' : String(v));
   }
@@ -75,6 +75,8 @@ const ICONS = {
   bolt: 'M13 2 4 14h7l-1 8 9-12h-7z',
   archive: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4',
   chart: 'M4 20V10M10 20V4M16 20v-7M21 20H3',
+  database:
+    'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
 };
 
 /** @param {keyof typeof ICONS} name */
@@ -137,13 +139,13 @@ export function dialog(title, build) {
   });
 }
 
-/** @param {string} message @param {string} [confirmLabel] */
+/** @param {string | Node} message @param {string} [confirmLabel] */
 export function confirmDialog(message, confirmLabel = 'Delete') {
   return dialog('Are you sure?', (close) =>
     h(
       'div',
       null,
-      h('p', null, message),
+      typeof message === 'string' ? h('p', null, message) : message,
       h(
         'footer',
         null,

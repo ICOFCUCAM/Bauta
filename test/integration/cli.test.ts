@@ -208,6 +208,44 @@ test('migration diff finds changes made outside migrations', async () => {
   assert.doesNotMatch(d.text, /In your migrations but not/, 'everything in the migrations is applied');
 });
 
+test('migration drift, pull (recorded as applied), down and schema export', async () => {
+  // The changes made outside migrations by the previous test, as rated changes.
+  const d = await run('migration', 'drift');
+  assert.equal(d.code, 1);
+  assert.match(d.text, /add column.*public\.todos\.notes/);
+  assert.match(d.text, /create index.*todos_title_idx/);
+
+  const pulled = await run('migration', 'pull', 'Capture notes');
+  assert.equal(pulled.code, 0, pulled.text);
+  const name = 'stopalava/migrations/0003_capture_notes.sql';
+  assert.match(await readFile(name, 'utf8'), /ADD COLUMN "notes" text/);
+  assert.match(await readFile(name.replace(/\.sql$/, '.down.sql'), 'utf8'), /DROP COLUMN "notes"/);
+  assert.match(pulled.text, /Recorded 0003_capture_notes\.sql as applied/);
+  assert.match((await run('migration', 'list')).text, /Up to date/);
+  assert.match((await run('migration', 'diff')).text, /No drift/);
+  assert.match((await run('migration', 'pull', 'again')).text, /Nothing to pull/);
+
+  assert.match((await run('migration', 'down')).text, /--yes/);
+  const down = await run('migration', 'down', '--yes');
+  assert.equal(down.code, 0, down.text);
+  assert.match(down.text, /rolled back 0003_capture_notes\.sql/);
+  const c = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await c.connect();
+  const cols = await c.query(
+    `SELECT 1 FROM information_schema.columns WHERE table_name = 'todos' AND column_name = 'notes'`,
+  );
+  await c.end();
+  assert.equal(cols.rowCount, 0, 'the down migration ran');
+  await rm(name);
+  await rm(name.replace(/\.sql$/, '.down.sql'));
+  assert.match((await run('migration', 'list')).text, /Up to date/);
+
+  const mmd = await run('schema', 'export', '--format', 'mermaid');
+  assert.equal(mmd.code, 0, mmd.text);
+  assert.match(mmd.text, /erDiagram/);
+  assert.match(mmd.text, /todos \{/);
+});
+
 test('secrets: set, list, unset', async () => {
   assert.equal((await run('secrets', 'set', 'STRIPE_KEY=sk_test_1', 'OTHER=x')).code, 0);
   const l = await run('secrets', 'list');

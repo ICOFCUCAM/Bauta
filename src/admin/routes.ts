@@ -252,7 +252,8 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
   app.get('/admin/v1/migrations', async (req) => {
     await requireService(ctx, req);
     const r = await db.query(
-      `SELECT source, name, checksum, applied_at FROM stopalava.schema_migrations ORDER BY source, name`,
+      `SELECT source, name, checksum, applied_at, applied_by, duration_ms, down_sql IS NOT NULL AS has_down
+         FROM stopalava.schema_migrations ORDER BY source, name`,
     );
     return r.rows;
   });
@@ -264,28 +265,87 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
    */
   app.post('/admin/v1/migrations', async (req) => {
     const admin = await requireService(ctx, req);
-    const b = (req.body ?? {}) as { migrations?: unknown; dry_run?: unknown };
+    const b = (req.body ?? {}) as {
+      migrations?: unknown;
+      dry_run?: unknown;
+      allow_danger?: unknown;
+      record_only?: unknown;
+    };
     if (!Array.isArray(b.migrations) || b.migrations.length > 1000)
-      throw new ApiError(400, 'migrations must be a list of {name, sql}');
-    const files = b.migrations.map((m: { name?: unknown; sql?: unknown }) => {
+      throw new ApiError(400, 'migrations must be a list of {name, sql, down?}');
+    const files = b.migrations.map((m: { name?: unknown; sql?: unknown; down?: unknown }) => {
       if (typeof m?.name !== 'string' || !MIGRATION_NAME_RE.test(m.name) || typeof m.sql !== 'string')
         throw new ApiError(400, 'Each migration needs a name like 0001_create_todos.sql and its sql');
       if (m.sql.length > 5_000_000) throw new ApiError(413, `${m.name} is too large`);
-      return { name: m.name, sql: m.sql, checksum: checksumOf(m.sql) };
+      if (m.down !== undefined && typeof m.down !== 'string')
+        throw new ApiError(400, `${m.name}: down must be SQL text`);
+      return {
+        name: m.name,
+        sql: m.sql,
+        checksum: checksumOf(m.sql),
+        ...(typeof m.down === 'string' ? { down: m.down } : {}),
+      };
     });
     if (new Set(files.map((f) => f.name)).size !== files.length) throw new ApiError(400, 'Duplicate migration names');
     const dryRun = b.dry_run === true;
+    // The risk of what is pending: statement by statement (design 08).
+    const applied = new Set(
+      (await db.query<{ name: string }>(`SELECT name FROM stopalava.schema_migrations WHERE source = 'app'`)).rows.map(
+        (r) => r.name,
+      ),
+    );
+    const { checkStatements } = await import('../schema/risk.js');
+    const pending = files
+      .filter((f) => !applied.has(f.name))
+      .map((f) => {
+        const checks = checkStatements(f.sql);
+        const risk = checks.some((c) => c.risk === 'danger')
+          ? 'danger'
+          : checks.some((c) => c.risk === 'caution')
+            ? 'caution'
+            : 'safe';
+        return {
+          name: f.name,
+          risk,
+          has_down: f.down !== undefined,
+          warnings: checks.flatMap((c) => c.warnings.map((w) => `statement ${c.index + 1}: ${w}`)),
+        };
+      });
+    // record_only: migrations whose changes are already in this database (`migration pull` wrote them
+    // from it): recorded as applied without running.
+    const recordOnly = new Set(
+      Array.isArray(b.record_only) ? b.record_only.filter((n): n is string => typeof n === 'string') : [],
+    );
+    for (const n of recordOnly)
+      if (!pending.some((p) => p.name === n)) throw new ApiError(400, `record_only: ${n} is not a pending migration`);
+    if (!dryRun && b.allow_danger !== true && pending.some((p) => p.risk === 'danger' && !recordOnly.has(p.name)))
+      throw new ApiError(
+        409,
+        `Refusing dangerous migrations without allow_danger: ${pending
+          .filter((p) => p.risk === 'danger' && !recordOnly.has(p.name))
+          .map((p) => `${p.name} (${p.warnings.join('; ')})`)
+          .join(', ')}`,
+        'migration_dangerous',
+      );
     try {
-      const r = await applyMigrations(db.pool, [{ source: 'app', files }], { dryRun });
+      const r = await applyMigrations(db.pool, [{ source: 'app', files }], {
+        dryRun,
+        appliedBy: String(admin.actor ?? admin.sub ?? admin.role),
+        recordOnly,
+      });
       if (r.applied.length) {
         await schema.load();
-        await audit(ctx, req, admin, 'migration.apply', null, { applied: r.applied.map((a) => a.name) });
+        await audit(ctx, req, admin, 'migration.apply', null, {
+          applied: r.applied.map((a) => a.name),
+          ...(recordOnly.size ? { recorded_only: [...recordOnly] } : {}),
+        });
       }
       return {
         dry_run: dryRun,
         applied: r.applied.map((a) => a.name),
         would_apply: r.wouldApply,
         unchanged: r.unchanged,
+        pending,
       };
     } catch (e) {
       if (e instanceof MigrationError) {

@@ -6,6 +6,48 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-11-24
+
+Database tools: see [docs/database.md](docs/database.md) and [design 08](docs/roadmap/designs/08-database-tools.md).
+
+### Added
+
+- **The schema as data:** `GET /admin/v1/database/snapshot` describes every user table, column, constraint (foreign keys with their targets), index, policy, trigger, view, function, enum, sequence and extension, with comments.
+- **Schema documentation:**
+  - Exports: `GET /admin/v1/database/export?format=markdown|mermaid|dbml|json`, and `stopalava schema export`.
+  - Descriptions: `PUT /admin/v1/database/comment`.
+- **Studio → Database:**
+  - an entity-relationship diagram;
+  - a table explorer with relationships both ways, descriptions and vacuum;
+  - managers for functions, triggers, indexes, views, types, extensions, roles (privileges, grants) and publications;
+  - size by table; statistics with vacuum and analyze;
+  - connections with cancel and terminate;
+  - Explain with a plan tree and insights;
+  - migration history with rollback.
+- **The change risk engine:**
+  - `POST /admin/v1/database/check` rates each statement as safe, caution or danger, with the reasons.
+  - `POST /admin/v1/database/preview` runs SQL on a scratch copy of the schema, or live in a rolled-back transaction with `lock_timeout`. It reports the schema changes, rows touched, locks taken and the first error.
+  - Every change made in Studio goes through this review.
+- **Schema diff:**
+  - `POST /admin/v1/database/diff` compares two snapshots and returns rated, ordered changes and a migration with its down migration.
+  - New CLI commands:
+    - `migration drift`, or `schema diff`: the drift as rated changes.
+    - `migration pull <description>`: writes changes made in Studio or SQL as a migration, and records it as applied where the changes already are (`record_only`).
+    - `migration generate <description>`: writes a migration from declarative `stopalava/schema/*.sql`.
+- **Migration recovery:**
+  - Down migrations (`NNNN_name.down.sql`) are stored when the migration is applied.
+  - `migration down --yes` and `POST /admin/v1/migrations/rollback` roll back the last migration in one transaction.
+  - `-- stopalava:no-transaction` migrations allow statements like `CREATE INDEX CONCURRENTLY`.
+  - Migrations now record who applied them and how long they took (migration `0017_database_tools.sql`).
+- **Dangerous migrations are refused** (`409 migration_dangerous`) unless `allow_danger` is set (`migration up --allow-danger`). The response lists each pending migration with its risk.
+- **Explain:** `POST /admin/v1/database/explain` returns the plan with insights: where the time goes, full scans that an index would avoid, misestimates, spills and repeated loops. With `analyze`, the query runs in a transaction that is rolled back.
+- **Operations:** `GET /admin/v1/database/{storage,statistics,connections}`, `POST /admin/v1/database/maintenance`, and `POST /admin/v1/database/connections/{pid}/{cancel|terminate}`.
+- **SQL editor:** download results as CSV (formula cells neutralised) or JSON; warnings and a confirmation before destructive statements; an Explain button.
+
+### Fixed
+
+- Studio downloads that use `blob:` links: generated types, log exports, the support bundle, the storage log and file downloads. The DOM helper dropped those links.
+
 ## [0.21.0] - 2026-11-24
 
 Observability: see [docs/observability.md](docs/observability.md) and [design 07](docs/roadmap/designs/07-observability.md).

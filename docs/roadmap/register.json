@@ -232,11 +232,11 @@
       "importance": "High",
       "effort": "",
       "action": "Migration dry-run, rollback planning and backups before deployment.",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Down migrations stored with each migration; rollback of the last one in one transaction; no-transaction migrations with recovery hints.",
       "phase": 1,
       "rank": 10,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -330,11 +330,11 @@
       "what": "Build and view tables, relationships and constraints visually.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "partial",
+      "verified": "The ERD shows tables, relationships and constraints; tables are built in the table editor. Drag-and-drop design (ST-DB-02) is not done.",
       "phase": 3,
       "rank": 9,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (database)", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -344,11 +344,11 @@
       "what": "Show active, idle, waiting and blocked connections.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Connections with state, waits, blockers, query and duration.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "test/e2e/studio.test.ts (database)", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -358,11 +358,11 @@
       "what": "Stop long-running or blocking queries directly from Studio.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Cancel a query or terminate a connection (audited).",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -372,11 +372,16 @@
       "what": "Display execution plans, query cost, scans and bottlenecks.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Plan tree with each node’s share of time or cost, and insights.",
       "phase": 6,
       "rank": null,
-      "done_in": [],
+      "done_in": [
+        "test/integration/database.test.ts",
+        "test/unit/schema-tools.test.ts",
+        "test/e2e/studio.test.ts (database)",
+        "v0.22.0"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -470,11 +475,11 @@
       "what": "Browse, install, configure and update supported extensions through Studio.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Extensions tab: installed and available, enable, update, disable.",
       "phase": 6,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "test/e2e/studio.test.ts (database)", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -484,11 +489,11 @@
       "what": "Show version, PostgreSQL compatibility and upgrade risks.",
       "importance": "Nice-to-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Version installed and available, update available, trusted/superuser requirement, server version.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -498,11 +503,11 @@
       "what": "Maintain desired database schema in files and reconcile it with the live DB.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "`stopalava migration generate` writes the migration from stopalava/schema/*.sql; `schema diff --declared` shows it.",
       "phase": 2,
       "rank": 10,
-      "done_in": [],
+      "done_in": ["test/unit/schema-tools.test.ts", "test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -512,11 +517,11 @@
       "what": "Compare local, development, staging and production database structures.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Structured diff of snapshots (API /admin/v1/database/diff, `migration drift`, `schema diff`), verified by recreating a schema from its own diff.",
       "phase": 2,
       "rank": 10,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "test/unit/schema-tools.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -526,11 +531,11 @@
       "what": "Preview DDL changes and potential destructive operations before applying.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Previews on a scratch copy or live (rolled back): schema changes with risk, rows touched, locks taken, first error.",
       "phase": 2,
       "rank": 10,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "test/e2e/studio.test.ts (database)", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -540,11 +545,11 @@
       "what": "View applied migrations, checksums, status and timestamps.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "partial",
-      "verified": "Applied migrations and checksums are recorded in stopalava.schema_migrations (src/db/migrate.ts); there is no Studio page yet.",
+      "status": "done",
+      "verified": "Studio → Database → Migrations: source, applied at, by, duration, checksum, down migration.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (database)", "test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -596,11 +601,11 @@
       "what": "Manage roles, grants, privileges and memberships.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Roles with attributes and memberships; per-role privileges; new role, grant, revoke.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -610,11 +615,11 @@
       "what": "Create, inspect, edit and test database triggers.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Create, inspect, enable/disable and drop triggers; test them with a live preview.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -624,11 +629,11 @@
       "what": "Browse database functions, inspect definitions, arguments, return types and security settings.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Functions with arguments, return types, language, volatility, definitions, SECURITY DEFINER and search_path warnings, anon access.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -638,11 +643,11 @@
       "what": "View and manage custom PostgreSQL types.",
       "importance": "Nice-to-have",
       "effort": "Small–Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Enums, domains, composite and range types with usage counts.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -652,11 +657,11 @@
       "what": "Create and inspect indexes with recommendations.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Indexes with size and scans; unused and invalid ones flagged; created concurrently by default.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "test/e2e/studio.test.ts (database)", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -666,11 +671,11 @@
       "what": "Configure replication publications and Realtime-related publishing.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Publications: create, add/remove tables, drop.",
       "phase": 5,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -713,11 +718,11 @@
       "what": "Show table, index, TOAST and other storage sizes.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "partial",
-      "verified": "Studio overview shows the total database size only.",
+      "status": "done",
+      "verified": "Size by table: data, indexes, TOAST, totals.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "test/e2e/studio.test.ts (database)", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -741,11 +746,11 @@
       "what": "Visualize table sizes, vacuum/analyze, index usage and query stats.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Per-table statistics: rows, dead rows, index use, cache hits, vacuum/analyze times, with maintenance buttons.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -797,11 +802,11 @@
       "what": "Run Explain and Explain Analyze with readable visualization.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Explain button in the SQL editor; Explain Analyze rolled back.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (database)", "test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -825,11 +830,11 @@
       "what": "Export query output as CSV/JSON.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "CSV (formula cells neutralised) and JSON downloads.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (database)", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -965,11 +970,11 @@
       "what": "Add descriptions to schemas, tables, columns and functions.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "PUT /admin/v1/database/comment for schemas, tables, views, columns, functions and types; descriptions appear in the snapshot and exports.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -979,11 +984,11 @@
       "what": "Export schema documentation, ERDs and API information.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Exports as Markdown (with a diagram), Mermaid, DBML and JSON (API, Studio, `stopalava schema export`).",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "test/unit/schema-tools.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2889,11 +2894,11 @@
       "what": "Shows tables, relationships and constraints.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Studio → Database → Schema: an SVG entity-relationship diagram laid out by foreign-key depth, with keys, types and a line per foreign key.",
       "phase": 3,
       "rank": 9,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (database)", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2917,11 +2922,11 @@
       "what": "Navigate schemas, tables, functions, views and extensions.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Database tabs for schemas/tables, functions, triggers, indexes, views, types, extensions, roles and publications.",
       "phase": 3,
       "rank": 9,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (database)", "test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2931,11 +2936,11 @@
       "what": "Inspect and manage DB functions.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Create, edit, drop functions through the reviewed change dialog.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2945,11 +2950,11 @@
       "what": "Manage triggers.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Triggers tab with platform triggers marked.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2959,11 +2964,11 @@
       "what": "Manage and inspect indexes.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Indexes tab: create (unique, partial, method), drop concurrently.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (database)", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2973,11 +2978,11 @@
       "what": "Create, edit and inspect views.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Views tab: create (security_invoker by default), edit, refresh materialized, drop.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2987,11 +2992,11 @@
       "what": "Manage types.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Create enums, add values, drop types.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3001,11 +3006,11 @@
       "what": "Enable/configure extensions.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Enable into the extensions schema when relocatable.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3015,11 +3020,11 @@
       "what": "Manage PostgreSQL roles.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Roles tab with RLS-off warnings for API roles.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3029,11 +3034,11 @@
       "what": "Manage publications.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Publications tab.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3043,11 +3048,11 @@
       "what": "View, apply and reconcile migrations.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "partial",
-      "verified": "Migration data exists in stopalava.schema_migrations; no page.",
+      "status": "done",
+      "verified": "Apply (checked first), roll back, and reconcile with `migration drift`/`pull`.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (database)", "test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3076,11 +3081,11 @@
       "what": "Document schema objects.",
       "importance": "Nice-to-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Edit descriptions of tables and columns in the table explorer.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (database)", "test/integration/database.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3090,11 +3095,11 @@
       "what": "Browse foreign keys visually.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Each table shows the foreign keys it has and the ones that reference it, linked to each other.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (database)", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3384,11 +3389,11 @@
       "what": "Visual Explain.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Visual plan tree.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (database)", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3412,11 +3417,11 @@
       "what": "Export results.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "CSV and JSON downloads of results.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (database)", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3482,11 +3487,11 @@
       "what": "Warn about destructive statements and table-wide operations.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Destructive and table-wide statements are listed and need confirmation.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (database)", "test/unit/schema-tools.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -5940,11 +5945,11 @@
       "what": "Evaluates every migration or production database change before it runs.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Static checks, scratch and live previews, and a gate on dangerous migrations (409 migration_dangerous without allow_danger).",
       "phase": 2,
       "rank": 10,
-      "done_in": [],
+      "done_in": ["test/integration/database.test.ts", "test/unit/schema-tools.test.ts", "v0.22.0"],
       "source": "ChatGPT review, November 2026"
     },
     {

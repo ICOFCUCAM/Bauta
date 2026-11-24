@@ -8,6 +8,7 @@ import { authPage, userPage } from './pages/auth.js';
 import { storagePage, bucketPage } from './pages/storage.js';
 import { storageAdminPage } from './pages/storage-admin.js';
 import { observabilityPage } from './pages/observability.js';
+import { databasePage } from './pages/database.js';
 import { webhooksPage, webhookPage } from './pages/webhooks.js';
 import { securityPage } from './pages/security.js';
 import { logsPage } from './pages/logs.js';
@@ -25,6 +26,8 @@ const ROUTES = [
   { pattern: /^overview$/, nav: 'overview', render: overviewPage },
   { pattern: /^tables(?:\/([^/]+))?$/, nav: 'tables', render: tablesPage },
   { pattern: /^sql$/, nav: 'sql', render: sqlPage },
+  { pattern: /^database$/, nav: 'database', render: databasePage },
+  { pattern: /^database\/~([a-z]+)$/, nav: 'database', render: databasePage },
   { pattern: /^auth$/, nav: 'auth', render: authPage },
   { pattern: /^auth\/([^/]+)$/, nav: 'auth', render: userPage },
   { pattern: /^storage$/, nav: 'storage', render: storagePage },
@@ -49,6 +52,7 @@ const NAV = [
   ['overview', 'Overview', 'home', 'project:read'],
   ['tables', 'Table editor', 'table', 'data:read'],
   ['sql', 'SQL editor', 'code', 'sql:read'],
+  ['database', 'Database', 'database', 'project:read'],
   ['auth', 'Authentication', 'users', 'users:read'],
   ['storage', 'Storage', 'folder', 'storage:read'],
   ['functions', 'Edge Functions', 'bolt', 'functions:read'],

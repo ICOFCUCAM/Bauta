@@ -1,0 +1,188 @@
+# Database tools
+
+Stopalava's database tools let you see your schema, change it safely and keep migrations honest. You can use them in Studio (**Database** and the **SQL editor**), from the CLI (`stopalava schema` and `stopalava migration`) or over the admin API (`/admin/v1/database/*`). The design is in [design 08](roadmap/designs/08-database-tools.md); the source is in `src/schema/`.
+
+## The schema as data
+
+`GET /admin/v1/database/snapshot` describes your schema as JSON. Platform schemas (`auth`, `storage`, `realtime`, `stopalava`, `sentinel`) and objects that belong to extensions are left out.
+
+The snapshot covers:
+
+- schemas and extensions
+- enums and sequences
+- tables, with their columns, constraints (including what each foreign key references), indexes, policies, triggers, row level security, comments and estimated row counts
+- views and functions
+
+Definitions in the snapshot are fully schema-qualified, so two snapshots from different databases compare reliably. The schema diff, the diagram, the exports and the migration generator are all built on it.
+
+### Diagram, explorer and relationships
+
+Studio → **Database → Schema** shows:
+
+- **An entity-relationship diagram.** Referenced tables are on the left. Each foreign key is a line, and you can hover over it to see its columns. A ⚠ marks a table without row level security.
+- **A table list.** Click a table to see its columns, its relationships both ways (what it references, and what references it), its indexes, policies and triggers. From there you can open it in the table editor, edit descriptions, or vacuum it.
+
+### Descriptions
+
+Use `PUT /admin/v1/database/comment` (or the edit buttons in Studio) to describe a schema, table, view, column, function or type:
+
+```json
+{ "kind": "column", "schema": "public", "name": "posts", "column": "title", "comment": "Shown in lists" }
+```
+
+Descriptions are stored as PostgreSQL comments (`COMMENT ON`), so they also show up in `psql \d+`, in the exports and in the generated API documentation. A `null` comment removes the description. Platform schemas are refused.
+
+### Export
+
+`GET /admin/v1/database/export?format=...` (Studio: the export buttons; CLI: `stopalava schema export`):
+
+| Format     | What you get                                                                                    |
+| ---------- | ----------------------------------------------------------------------------------------------- |
+| `markdown` | Documentation for every table: columns, keys, references, indexes, policies, RLS, and a diagram |
+| `mermaid`  | An `erDiagram` that GitHub, GitLab and most Markdown viewers render                             |
+| `dbml`     | For dbdiagram.io and dbdocs                                                                     |
+| `json`     | The snapshot                                                                                    |
+
+## The change risk engine
+
+Studio runs every change through the same review: it shows the SQL, checks it, previews it, and runs it only when you say so. You can edit the SQL before running it.
+
+**Static checks.** Use `POST /admin/v1/database/check {sql}`. Each statement gets a kind, a risk (`safe`, `caution` or `danger`) and the reasons.
+
+Danger:
+
+- `DELETE` or `UPDATE` without `WHERE`
+- `TRUNCATE`
+- dropping tables or columns
+- `CASCADE`
+- disabling RLS
+- `SECURITY DEFINER` without a fixed `search_path`
+
+Caution:
+
+- type changes and `SET NOT NULL` (both rewrite the table or scan it under lock)
+- `CREATE INDEX` without `CONCURRENTLY`
+- foreign keys added without `NOT VALID`
+- grants to API roles
+- dropped policies
+
+The checks also note statements that can't run inside a transaction.
+
+**Previews.** `POST /admin/v1/database/preview {sql, mode}` runs the SQL and reports what it _would_ do:
+
+- **the schema changes**, with their risk
+- **the rows each statement touched**
+- **the locks it took**
+- **the first error**, if any
+
+Nothing is kept:
+
+- `mode: "scratch"` (the default) copies your schema into a throwaway database (`pg_dump --schema-only | psql`) and runs the SQL there. Your database takes no locks at all. This needs `pg_dump` and `psql` (`PG_BIN_DIR`) and a role with `CREATEDB`. If those are missing, Studio falls back to the static check.
+- `mode: "live"` runs the SQL on your database inside a transaction that is rolled back. It uses `lock_timeout` (2s by default, so it gives up rather than queue behind traffic) and `statement_timeout` (10s). This mode shows real row counts.
+
+**The SQL editor** checks a query before it runs (unless _Read-only_ is on). If a statement is destructive or table-wide, you must confirm it first.
+
+## Migrations
+
+Migrations live in `stopalava/migrations/NNNN_description.sql`. Each one is applied once, in its own transaction, and recorded with a checksum. Editing a migration that has already been applied is refused. See [cli.md](cli.md).
+
+### Down migrations and rollback
+
+A down migration is a file next to its migration, named `NNNN_description.down.sql`. It is stored when the migration is applied.
+
+- **CLI:** `stopalava migration down --yes`
+- **Studio:** Database → Migrations → _Roll back_
+- **API:** `POST /admin/v1/migrations/rollback {name, confirm}`
+
+Each of these rolls back **the last applied** migration. The down SQL runs in one transaction together with removing the migration's record, so if it fails, nothing changes. Only the newest migration can be rolled back, so roll back newer ones first.
+
+### Dangerous migrations
+
+Before applying, every pending migration is checked. If one is `danger` (it drops data, disables RLS, or adds an unsafe `SECURITY DEFINER`), the request is refused with `409 migration_dangerous` unless you pass `allow_danger: true` (CLI: `migration up --allow-danger`). The response's `pending` field lists each pending migration with its risk and warnings.
+
+### Statements that can't run in a transaction
+
+`CREATE INDEX CONCURRENTLY`, for example, can't run inside a transaction. Start such a migration with:
+
+```sql
+-- stopalava:no-transaction
+CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_customer_idx ON public.orders (customer_id);
+```
+
+Its statements run one by one, and the migration is recorded once all of them succeed. Write them so they can run twice (`IF NOT EXISTS`). If a statement fails, the error names it, and the statements before it stay applied. A failed `CREATE INDEX CONCURRENTLY` leaves an `INVALID` index behind; drop it before running the migration again. A dry run (`migration up --dry-run`) lists such migrations as not tried.
+
+### History
+
+Studio → Database → Migrations and `GET /admin/v1/migrations` show, for each applied migration:
+
+- its source and checksum
+- when it was applied, by whom, and how long it took
+- whether it has a down migration
+
+### Drift, pull and declarative schemas
+
+- **`stopalava migration diff`** compares the database with what your migrations produce, line by line.
+- **`stopalava migration drift`** (or `schema diff`) does the same as structured changes, each with its risk. It applies your migrations to a scratch database on the local server, takes snapshots of both, and diffs them.
+- **`stopalava migration pull <description>`** writes the drift as a new migration, together with its down migration when every change can be undone. Use it after changing the schema in Studio or the SQL editor. The pulled migration is recorded as applied on the database it came from, without running there, since its changes are already in place (the API's `record_only`). Apply pending migrations before pulling; otherwise `pull` refuses, because the pulled migration would undo them.
+- **`stopalava migration generate <description>`** works declaratively:
+  1. Describe the schema you want in `stopalava/schema/*.sql` (plain `CREATE TABLE ...`, run in name order on an empty database).
+  2. The command writes the migration from your current migrations to that schema.
+
+  `schema diff --declared` shows the changes without writing anything.
+
+Generated migrations come in dependency order:
+
+1. extensions and schemas
+2. types
+3. drops of the things that depend on changing columns
+4. tables and columns
+5. functions
+6. foreign keys, RLS, policies, triggers and views
+7. drops
+8. comments
+
+Dropped data can't be restored, so a migration that drops a column or table has no down migration. The CLI prints the risky changes so you can review them.
+
+## Object managers
+
+Studio → Database has a tab for each kind of object. Every change goes through the review described above.
+
+| Tab          | Shows                                                                                                                             | Changes                                                                                       |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Functions    | Arguments, return type, language, volatility, definition; `SECURITY DEFINER` without a `search_path`; whether `anon` can run it   | Create (definer functions get `SET search_path = ''` and are revoked from `anon`), edit, drop |
+| Triggers     | Table, timing, events, level, function, enabled                                                                                   | Create (from a `returns trigger` function), enable/disable, drop                              |
+| Indexes      | Definition, size, scans (unused indexes flagged), invalid indexes                                                                 | Create (concurrently by default; unique, partial, method), drop concurrently                  |
+| Views        | Definition, materialized, whether it respects the caller's RLS (`security_invoker`)                                               | Create, edit, refresh (materialized), drop                                                    |
+| Types        | Enums with their values, domains, composite and range types, how many columns use each                                            | Create enums, add values, drop                                                                |
+| Extensions   | Installed and available, version, update available, schema, whether you can install it (trusted or superuser)                     | Enable (relocatable ones into `extensions`), update, disable                                  |
+| Roles        | Login, superuser, bypasses RLS, memberships; per role: schema, table and function privileges, with RLS-off warnings for API roles | New role, grant, revoke                                                                       |
+| Publications | Tables and operations                                                                                                             | Create, add or remove tables, drop                                                            |
+
+## Performance and operations
+
+- **Size** (`GET /admin/v1/database/storage`): the database's total size, split into table data, indexes and TOAST, with the largest tables first.
+- **Statistics** (`GET /admin/v1/database/statistics`): for each table, live and dead rows, the share of scans that used an index, the cache hit rate, and the last vacuum and analyze. Each table has Vacuum and Analyze buttons (`POST /admin/v1/database/maintenance {action, schema, table}`).
+- **Connections** (`GET /admin/v1/database/connections`): each connection's state, wait event, which connections block it, and its current query and how long it has been running.
+  - _Cancel query_ (`POST .../connections/{pid}/cancel`) stops a connection's current query.
+  - _Terminate_ (`.../terminate`) closes the connection.
+  - Both work on client connections only, and both are audited.
+- **Explain** (`POST /admin/v1/database/explain {query, analyze}`; Studio: Database → Explain, or _Explain_ in the SQL editor): shows the plan as a tree, with each node's share of the time (or of the cost), plus insights:
+  - where most of the time goes
+  - full scans of big tables, and the index that would avoid them
+  - row estimates that are off by 10× or more (stale statistics)
+  - sorts and hashes that spilled to disk
+  - nested loops that repeat many times
+
+  With `analyze`, the query really runs, inside a transaction that is rolled back, so writes are undone. It has a 30-second timeout.
+
+- **SQL editor results** download as CSV or JSON. In CSV files, cells that start like a formula (`=`, `+`, `-`, `@`) are prefixed with `'` so spreadsheets don't run them.
+
+## Permissions
+
+| Action                                                                                  | Permission     |
+| --------------------------------------------------------------------------------------- | -------------- |
+| Snapshot, export, diff, check, object listings, size, statistics                        | `project:read` |
+| Connections, explain without analyze                                                    | `sql:read`     |
+| Preview, explain analyze, comments, maintenance, cancel/terminate, migrations, rollback | `sql:write`    |
+
+Previews, explain analyze, maintenance, comments, cancellations and rollbacks are recorded in the audit log.
