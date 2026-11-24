@@ -6210,3 +6210,12 @@ h2 {
     stroke-width: 4;
   }
 }
+/* Equal 54-unit gaps: Applications → Sentinel → PostgreSQL, with PostgreSQL where it is. */
+@container (min-width: 521px) {
+  .hx-sentinel {
+    top: calc(88 * var(--u));
+  }
+  .hx-apps {
+    top: calc(-40 * var(--u));
+  }
+}
