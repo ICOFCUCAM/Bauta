@@ -379,6 +379,11 @@ test('authentication: create, ban and unban a user', async () => {
   await page.waitForSelector('h1:has-text("+14155550199")');
   await page.waitForSelector('li:has(.badge:has-text("phone"))');
   await page.waitForSelector('h2:has-text("Passkeys")');
+  // Deleting goes back to the list (no request for the deleted user: the run fails on any 404).
+  await page.locator('#content').getByRole('button', { name: 'Delete' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Delete' }).click();
+  await page.waitForFunction(() => location.hash === '#/auth');
+  await page.waitForLoadState('networkidle');
 });
 
 test('storage: create a bucket, upload into a folder, navigate, delete', async () => {
@@ -739,6 +744,10 @@ test('webhooks: creating one shows the secret once', async () => {
   await page.waitForSelector('td:has-text("projects-sync")');
   await page.getByRole('link', { name: 'projects-sync' }).click();
   await page.waitForSelector('text=Recent deliveries');
+  await page.locator('#content').getByRole('button', { name: 'Delete' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Delete' }).click();
+  await page.waitForFunction(() => location.hash === '#/webhooks');
+  await page.waitForLoadState('networkidle');
 });
 
 test('edge functions: create, edit, deploy, invoke, see logs', async () => {
@@ -813,6 +822,12 @@ test('security center and firewall tester', async () => {
   await page.getByRole('button', { name: 'Test', exact: true }).click();
   await page.waitForSelector('.callout:has-text("would be blocked")');
   await shot('security');
+  // Applying retention deletes history: it asks first, and Cancel deletes nothing.
+  const before = (await s.ctx.db.query(`SELECT count(*)::int AS n FROM sentinel.events`)).rows[0].n;
+  await page.locator('#retention').getByRole('button', { name: 'Apply now' }).click();
+  await page.waitForSelector('dialog[open]:has-text("cannot be undone")');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
+  assert.equal((await s.ctx.db.query(`SELECT count(*)::int AS n FROM sentinel.events`)).rows[0].n, before);
 });
 
 test('audit log shows Studio actions; sign-out clears the key and SQL history', async () => {

@@ -413,6 +413,13 @@ function configCard(c) {
 /** Retention of security events and webhook history (design 11). @param {any} r */
 function retentionCard(r) {
   const run = async () => {
+    if (
+      !(await confirmDialog(
+        'Delete the security events and webhook history older than the retention periods now? This cannot be undone.',
+        'Delete now',
+      ))
+    )
+      return;
     try {
       const out = await api.post('/admin/v1/retention/run');
       toast(

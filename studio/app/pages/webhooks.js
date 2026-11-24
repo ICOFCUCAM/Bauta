@@ -308,8 +308,14 @@ export async function webhookPage(params) {
             class: 'danger',
             onclick: async () => {
               if (await confirmDialog(`Delete webhook "${w.name}"?`)) {
-                await act(() => api.del(`/webhooks/v1/hooks/${id}`), 'Webhook deleted')();
-                location.hash = '#/webhooks';
+                // Leave the page instead of refreshing it: the record no longer exists.
+                try {
+                  await api.del(`/webhooks/v1/hooks/${id}`);
+                  toast('Webhook deleted');
+                  location.hash = '#/webhooks';
+                } catch (e) {
+                  reportError(e);
+                }
               }
             },
           },

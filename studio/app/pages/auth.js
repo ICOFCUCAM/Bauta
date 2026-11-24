@@ -320,8 +320,14 @@ export async function userPage(params) {
             class: 'danger',
             onclick: async () => {
               if (await confirmDialog(`Delete ${u.email ?? 'this user'} and everything that cascades from them?`)) {
-                await act(() => api.del(`/auth/v1/admin/users/${id}`), 'User deleted')();
-                location.hash = '#/auth';
+                // Leave the page instead of refreshing it: the record no longer exists.
+                try {
+                  await api.del(`/auth/v1/admin/users/${id}`);
+                  toast('User deleted');
+                  location.hash = '#/auth';
+                } catch (e) {
+                  reportError(e);
+                }
               }
             },
           },
