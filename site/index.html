@@ -143,6 +143,7 @@
           <path
             filter="url(#hx-soft-sm)"
             fill="url(#hx-sheet)"
+            opacity="0.5"
             d="M700 -80C660 140 620 330 600 500C585 640 550 780 500 900C580 780 640 640 660 480C680 320 730 120 790 -80Z"
           />
           <path
@@ -260,6 +261,20 @@
                     <stop offset="0.5" stop-color="#1f9a5e" />
                     <stop offset="1" stop-color="#6cc892" />
                   </linearGradient>
+                  <linearGradient id="hx-base-plane" x1="0" y1="0" x2="1" y2="0.3">
+                    <stop offset="0" stop-color="#5f9b6f" />
+                    <stop offset="0.35" stop-color="#357050" />
+                    <stop offset="1" stop-color="#1a4a30" />
+                  </linearGradient>
+                  <linearGradient id="hx-base-edge" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0" stop-color="#6fae80" />
+                    <stop offset="0.3" stop-color="#2c6a45" />
+                    <stop offset="1" stop-color="#0f3a23" />
+                  </linearGradient>
+                  <linearGradient id="hx-ped-plane" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#3f8a5a" />
+                    <stop offset="1" stop-color="#296b45" />
+                  </linearGradient>
                   <linearGradient id="hx-base-glass" x1="0" y1="0" x2="1" y2="0.6">
                     <stop offset="0" stop-color="#6fa47c" stop-opacity="0.85" />
                     <stop offset="0.35" stop-color="#3c7a52" stop-opacity="0.85" />
@@ -281,42 +296,35 @@
                   <g class="hx-tier hx-tier-base">
                     <path
                       class="hx-tier-front"
-                      d="M6 594C2 636 44 666 116 672C240 682 420 680 556 670C632 664 660 624 668 578V614C660 660 632 700 556 706C420 716 240 718 116 708C44 702 2 672 6 630Z"
+                      d="M59.7 587.6Q70.5 570 91.1 570L602.5 570Q623.2 570 631.9 588.8L661.4 652.7Q685.2 704.3 628.4 704.3L44.6 704.3Q-12.2 704.3 17.6 655.9Z"
                     />
                     <path
                       class="hx-tier-top"
-                      d="M70 512C210 488 470 486 604 500C650 506 676 536 668 578C660 624 632 664 556 670C420 680 240 682 116 672C44 666 2 636 6 594C10 552 26 520 70 512Z"
+                      d="M59.7 564.9Q70.5 547.3 91.1 547.3L602.5 547.3Q623.2 547.3 631.9 566L661.4 630Q685.2 681.6 628.4 681.6L44.6 681.6Q-12.2 681.6 17.6 633.2Z"
                     />
+                    <path class="hx-tier-lip" d="M44.6 681.6H628.4" />
                   </g>
                   <g class="hx-tier hx-tier-3">
                     <path
                       class="hx-tier-front"
-                      d="M56 526C54 540 80 548 120 548H560C600 548 630 542 638 530V542C630 554 600 560 560 560H120C80 560 54 552 56 538Z"
+                      d="M136.5 328Q145.4 298.3 176.4 298.3L349.4 298.3Q380.4 298.3 402 320.5L605.2 530.3Q623.2 548.8 597.4 548.8L96.3 548.8Q70.5 548.8 77.9 524.1Z"
                     />
                     <path
                       class="hx-tier-top"
-                      d="M110 498C260 486 470 486 590 496C630 500 646 516 638 530C630 542 600 548 560 548H120C80 548 54 540 56 526C58 512 76 501 110 498Z"
+                      d="M136.5 323.8Q145.4 294.1 176.4 294.1L349.4 294.1Q380.4 294.1 402 316.4L605.2 526.1Q623.2 544.7 597.4 544.7L96.3 544.7Q70.5 544.7 77.9 519.9Z"
                     />
+                    <path class="hx-tier-lip" d="M96.3 544.7H597.4" />
                   </g>
                   <g class="hx-tier hx-tier-2">
                     <path
                       class="hx-tier-front"
-                      d="M116 476C118 498 138 510 168 512H400C430 510 450 498 454 476V494C450 516 430 528 400 530H168C138 528 118 516 116 494Z"
+                      d="M119.6 382.8Q122.1 362.3 142.8 362.3L375.3 362.3Q395.9 362.3 397.1 383L404.1 501.3Q405.2 519.9 386.6 519.9L121.1 519.9Q102.5 519.9 104.8 501.4Z"
                     />
                     <path
                       class="hx-tier-top"
-                      d="M168 424C240 414 360 414 418 424C446 429 458 452 454 476C450 498 430 510 400 512H168C138 510 118 498 116 476C114 452 132 429 168 424Z"
+                      d="M119.6 371.5Q122.1 351 142.8 351L375.3 351Q395.9 351 397.1 371.6L404.1 490Q405.2 508.5 386.6 508.5L121.1 508.5Q102.5 508.5 104.8 490.1Z"
                     />
-                  </g>
-                  <g class="hx-tier hx-tier-1">
-                    <path
-                      class="hx-tier-front"
-                      d="M170 462C172 470 180 474 190 474H380C390 474 398 470 400 462V472C398 480 390 484 380 484H190C180 484 172 480 170 472Z"
-                    />
-                    <path
-                      class="hx-tier-top"
-                      d="M190 446H380C394 446 402 454 400 462C398 470 390 474 380 474H190C180 474 172 470 170 462C168 454 176 446 190 446Z"
-                    />
+                    <path class="hx-tier-lip" d="M121.1 508.5H386.6" />
                   </g>
                 </g>
                 <path id="w-app" class="hx-wire" d="M272 74V128" />
@@ -326,7 +334,7 @@
                 <path id="w-3" class="hx-wire" d="M375 372H392C426 372 432 329 470 329H482" />
                 <path id="w-4" class="hx-wire" d="M375 404H392C426 404 428 406 470 406H482" />
                 <path id="w-5" class="hx-wire" d="M392 404C426 404 426 483 470 483H482" />
-                <path id="w-infra" class="hx-wire" d="M272 454V538" />
+                <path id="w-infra" class="hx-wire" d="M272 454V545" />
                 <g class="hx-joints">
                   <circle cx="272" cy="76" r="5" />
                   <circle cx="272" cy="126" r="5" />
@@ -340,7 +348,7 @@
                   <circle cx="482" cy="329" r="5" />
                   <circle cx="482" cy="406" r="5" />
                   <circle cx="482" cy="483" r="5" />
-                  <circle cx="272" cy="538" r="5" />
+                  <circle cx="272" cy="545" r="5" />
                 </g>
                 <g class="hx-pulses">
                   <circle r="3.5">
