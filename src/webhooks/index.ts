@@ -168,6 +168,21 @@ function post(
   timeoutMs: number,
 ): Promise<{ status: number }> {
   return new Promise((resolve, reject) => {
+    // Settle exactly once, whatever the socket does; and never wait longer than `timeoutMs` in all
+    // (the socket timeout alone only measures idle time, so a trickling receiver could hold a
+    // delivery past its lease and have it sent twice).
+    let settled = false;
+    const done = (err: Error | null, status = 0) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      if (err) reject(err);
+      else resolve({ status });
+    };
+    const deadline = setTimeout(() => {
+      req.destroy(new Error('timeout'));
+      done(new Error('timeout'));
+    }, timeoutMs);
     const u = new URL(url);
     const mod = u.protocol === 'https:' ? https : http;
     const req = mod.request(
@@ -179,17 +194,23 @@ function post(
         timeout: timeoutMs,
       },
       (res) => {
+        const status = res.statusCode ?? 0;
         let read = 0;
         res.on('data', (d: Buffer) => {
           read += d.length;
-          if (read > 64 * 1024) res.destroy(); // don't let a receiver stream unbounded data at us
+          // The status is all we need: stop reading a receiver that streams a large body at us.
+          if (read > 64 * 1024) {
+            done(null, status);
+            res.destroy();
+          }
         });
-        res.on('end', () => resolve({ status: res.statusCode ?? 0 }));
-        res.on('error', reject);
+        res.on('end', () => done(null, status));
+        res.on('error', (e) => done(e));
+        res.on('close', () => done(res.complete ? null : new Error('connection closed early'), status));
       },
     );
     req.on('timeout', () => req.destroy(new Error('timeout')));
-    req.on('error', reject);
+    req.on('error', (e) => done(e));
     req.end(body);
   });
 }
@@ -283,8 +304,8 @@ export class WebhookWorker {
       await this.ctx.db.query(
         `UPDATE stopalava.webhook_deliveries SET status = 'delivered', delivered_at = now(), last_status = $2, last_error = NULL,
                 last_duration_ms = $3
-          WHERE id = $1`,
-        [row.id, status, ms],
+          WHERE id = $1 AND attempts = $4`,
+        [row.id, status, ms, row.attempts],
       );
       return;
     }
@@ -294,8 +315,9 @@ export class WebhookWorker {
       `UPDATE stopalava.webhook_deliveries
           SET status = $2, last_status = $3, last_error = $4, next_attempt_at = now() + make_interval(secs => $5),
               last_duration_ms = $6
-        WHERE id = $1`,
-      [row.id, dead ? 'dead' : 'pending', status || null, error, delay, ms],
+        WHERE id = $1 AND attempts = $7 AND status = 'pending'`,
+      // Only while this attempt still holds the lease (attempts is bumped when a row is claimed).
+      [row.id, dead ? 'dead' : 'pending', status || null, error, delay, ms, row.attempts],
     );
     if (/^blocked:/.test(error)) {
       this.ctx.sentinel.record({
