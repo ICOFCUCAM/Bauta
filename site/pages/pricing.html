@@ -324,33 +324,163 @@
         </div>
       </section>
 
-      <section class="section pc-more" aria-labelledby="faq-title">
-        <div class="wrap pc-more-grid">
-          <div>
-            <h2 id="faq-title">Questions</h2>
-            <div class="pc-faq">
-              <details><summary>Cloud or Self-Hosted?</summary><p>Cloud if you’d rather we run the servers. Self-Hosted to run Stopalava on infrastructure you choose, with a licence from us. Both run the same platform.</p></details>
-              <details><summary>Do I pay Stopalava for my own servers?</summary><p>No. On Self-Hosted you pay your provider for compute, storage and bandwidth. We charge for the licence, updates and support, never per request.</p></details>
-              <details><summary>What’s the difference between a project and its resources?</summary><p>A project is one backend. On Cloud, each plan also includes resources: storage, egress, active users, messages and invocations. One project isn’t unlimited capacity.</p></details>
-              <details><summary>What happens when I reach an allowance?</summary><p>You’re alerted at 50%, 80%, 90% and 100%. You choose automatic overage, a spending cap or a hard limit. Data is never deleted, and Sentinel’s protection stays on.</p></details>
-              <details><summary>What if my self-hosted subscription ends?</summary><p>Your backend keeps running and your data stays yours. Updates, patches and support stop until you renew. Licensing never sends your data and gives us no access to your servers.</p></details>
-              <details><summary>Is annual billing cheaper?</summary><p>Yes: ten times the monthly price, so two months free. Prices are in US dollars, excluding applicable taxes.</p></details>
+      <section class="section pc-svc" aria-labelledby="services-title">
+        <div class="wrap">
+          <header class="pc-svc-head">
+            <h2 id="services-title">Help when you want it</h2>
+            <p>Installation, migration, upgrades, monitoring, support and training. Every service has a defined scope, a clear price and measurable deliverables.</p>
+          </header>
+          <div class="pc-svc-grid">
+            <div class="pc-svc-list">
+              <details>
+                <summary>
+                  <span class="pc-svc-name"><b>Standard self-hosted installation</b><small>One server, one installation</small></span>
+                  <span class="pc-svc-price"><b>$499</b><small>one-time</small></span>
+                </summary>
+                <ul>
+                  <li>One Ubuntu server and one Stopalava installation</li>
+                  <li>Docker and PostgreSQL configuration</li>
+                  <li>Domain and TLS configuration</li>
+                  <li>Licence activation and initial health checks</li>
+                  <li>Handover documentation</li>
+                </ul>
+                <p>Additional servers or complex configurations are quoted separately.</p>
+              </details>
+              <details>
+                <summary>
+                  <span class="pc-svc-name"><b>Database migration</b><small>One source database, up to 10 GB</small></span>
+                  <span class="pc-svc-price"><b>From $750</b><small>one-time</small></span>
+                </summary>
+                <ul>
+                  <li>Schema and data migration</li>
+                  <li>One migration rehearsal and one production migration</li>
+                  <li>Integrity verification</li>
+                  <li>Migration report</li>
+                </ul>
+                <p>Larger databases, multiple sources, complex transformations or special downtime requirements are quoted.</p>
+              </details>
+              <details>
+                <summary>
+                  <span class="pc-svc-name"><b>Managed upgrades</b><small>One upgrade window a month</small></span>
+                  <span class="pc-svc-price"><b>$99</b><small>a month, per production installation</small></span>
+                </summary>
+                <ul>
+                  <li>Version compatibility checks</li>
+                  <li>Scheduled upgrade planning</li>
+                  <li>One standard upgrade window each month</li>
+                  <li>Upgrade verification and report</li>
+                </ul>
+                <p>Major-version migrations and emergency intervention are scoped separately.</p>
+              </details>
+              <details>
+                <summary>
+                  <span class="pc-svc-name"><b>Dedicated monitoring</b><small>One production installation, 30-day history</small></span>
+                  <span class="pc-svc-price"><b>$149</b><small>a month, per monitored installation</small></span>
+                </summary>
+                <ul>
+                  <li>Server health: CPU, memory and disk</li>
+                  <li>Database health and service availability</li>
+                  <li>Backup status</li>
+                  <li>Configured alerts</li>
+                  <li>30 days of monitoring history</li>
+                </ul>
+                <p>Monitoring, not a guarantee of 24/7 human incident response.</p>
+              </details>
+              <details>
+                <summary>
+                  <span class="pc-svc-name"><b>Additional production deployment</b><small>One more licensed production installation</small></span>
+                  <span class="pc-svc-price"><b>$49</b><small>a month, per installation</small></span>
+                </summary>
+                <ul>
+                  <li>Licence entitlement for one more production installation</li>
+                  <li>Update access</li>
+                  <li>Installation registration</li>
+                </ul>
+                <p>You provide and pay for the infrastructure.</p>
+              </details>
+              <details>
+                <summary>
+                  <span class="pc-svc-name"><b>Premium technical support</b><small>Up to 3 support hours a month</small></span>
+                  <span class="pc-svc-price"><b>$199</b><small>a month</small></span>
+                </summary>
+                <ul>
+                  <li>Business-hours coverage</li>
+                  <li>One-business-day initial response target</li>
+                  <li>Technical troubleshooting and configuration help</li>
+                  <li>Support ticket history</li>
+                </ul>
+                <p>Additional engineering work is approved and priced before it starts.</p>
+              </details>
+              <details>
+                <summary>
+                  <span class="pc-svc-name"><b>Training and onboarding</b><small>Two hours, up to 5 participants, remote</small></span>
+                  <span class="pc-svc-price"><b>$500</b><small>per session</small></span>
+                </summary>
+                <ul>
+                  <li>Studio walkthrough and project configuration</li>
+                  <li>Authentication and database basics</li>
+                  <li>Deployment and security overview</li>
+                  <li>Training materials</li>
+                </ul>
+              </details>
+              <details>
+                <summary>
+                  <span class="pc-svc-name"><b>Enterprise deployment</b><small>Nodes, environments, availability and integrations</small></span>
+                  <span class="pc-svc-price"><b>Quoted</b><small>fixed project price</small></span>
+                </summary>
+                <ul>
+                  <li>Measured: servers or nodes, environments, high-availability needs</li>
+                  <li>Measured: network and security architecture, integrations, backup and recovery</li>
+                  <li>Delivered: an agreed architecture, its implementation and an acceptance report</li>
+                </ul>
+              </details>
+              <details>
+                <summary>
+                  <span class="pc-svc-name"><b>Custom integration</b><small>Systems, APIs and acceptance criteria</small></span>
+                  <span class="pc-svc-price"><b>Quoted</b><small>fixed project price</small></span>
+                </summary>
+                <ul>
+                  <li>Measured: systems involved, API and authentication requirements, data transformation</li>
+                  <li>Delivered: a written specification, the integration, tests and handover documentation</li>
+                </ul>
+              </details>
             </div>
+            <aside class="pc-svc-aside">
+              <div>
+                <h3>Already in your plan</h3>
+                <p>Never charged as a service:</p>
+                <ul>
+                  <li>Software updates and security patches</li>
+                  <li>Licence activation</li>
+                  <li>Documentation</li>
+                  <li>Built-in backups and restore tools</li>
+                  <li>Health and usage metrics in Studio</li>
+                </ul>
+                <p class="pc-muted-sm">Services are work our engineers do for you, on top of the software.</p>
+              </div>
+              <div>
+                <h3>How quoted work is priced</h3>
+                <ol>
+                  <li>You describe what you need.</li>
+                  <li>We measure it: systems, data, environments and acceptance criteria.</li>
+                  <li>You approve a written specification and a fixed price before work begins.</li>
+                </ol>
+              </div>
+            </aside>
           </div>
-          <div>
-            <h2 id="services-title">Professional services</h2>
-            <p class="pc-muted">Optional help, each with a defined scope.</p>
-            <dl class="pc-services">
-              <div><dt>Self-hosted installation</dt><dd>$299–$999</dd></div>
-              <div><dt>Database migration</dt><dd>$500–$5,000+</dd></div>
-              <div><dt>Enterprise deployment</dt><dd>$2,500–$15,000+</dd></div>
-              <div><dt>Training and onboarding</dt><dd>$500–$2,500</dd></div>
-              <div><dt>Managed upgrades</dt><dd>$99–$499 a month</dd></div>
-              <div><dt>Dedicated monitoring</dt><dd>$99–$499 a month</dd></div>
-              <div><dt>Premium support</dt><dd>$199–$999 a month</dd></div>
-              <div><dt>Additional production deployment</dt><dd>$49–$149 a month</dd></div>
-              <div><dt>Custom integration</dt><dd>Quoted</dd></div>
-            </dl>
+        </div>
+      </section>
+
+      <section class="section pc-more" aria-labelledby="faq-title">
+        <div class="wrap pc-faq-wrap">
+          <h2 id="faq-title">Questions</h2>
+          <div class="pc-faq">
+            <details><summary>Cloud or Self-Hosted?</summary><p>Cloud if you’d rather we run the servers. Self-Hosted to run Stopalava on infrastructure you choose, with a licence from us. Both run the same platform.</p></details>
+            <details><summary>Do I pay Stopalava for my own servers?</summary><p>No. On Self-Hosted you pay your provider for compute, storage and bandwidth. We charge for the licence, updates and support, never per request.</p></details>
+            <details><summary>What’s the difference between a project and its resources?</summary><p>A project is one backend. On Cloud, each plan also includes resources: storage, egress, active users, messages and invocations. One project isn’t unlimited capacity.</p></details>
+            <details><summary>What happens when I reach an allowance?</summary><p>You’re alerted at 50%, 80%, 90% and 100%. You choose automatic overage, a spending cap or a hard limit. Data is never deleted, and Sentinel’s protection stays on.</p></details>
+            <details><summary>What if my self-hosted subscription ends?</summary><p>Your backend keeps running and your data stays yours. Updates, patches and support stop until you renew. Licensing never sends your data and gives us no access to your servers.</p></details>
+            <details><summary>Is annual billing cheaper?</summary><p>Yes: ten times the monthly price, so two months free. Prices are in US dollars, excluding applicable taxes.</p></details>
           </div>
         </div>
       </section>

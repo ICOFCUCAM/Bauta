@@ -47,12 +47,34 @@ Proposed allowances (spec §11.1, Free / Developer / Pro / Business): database 5
 active users 50,000 / 25,000 / 100,000 / 500,000; realtime messages 100K / 1M / 5M / 20M; edge
 invocations 100K / 500K / 2M / 10M.
 
-### Services (spec §8, §16): not published until each has a defined scope
+### Professional services (published on `/pricing`)
 
-Installation $299–$999; enterprise deployment $2,500–$15,000+; database migration $500–$5,000+;
-managed upgrades $99–$499/month; dedicated monitoring $99–$499/month; additional production
-deployment $49–$149/month; premium support $199–$999/month; training $500–$2,500; custom
-integration quoted.
+Every service has a measurable unit, a defined scope, a deliverable and a charging method. Fixed
+prices for standard services, a measured starting price for scoped packages, and a quotation for
+complex work; no bare price ranges.
+
+| Service                           | Price          | Unit and measure                                                                | Includes                                                                                                     | Outside the package                                                              |
+| --------------------------------- | -------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| Standard self-hosted installation | $499           | One-time; one server, one installation                                          | Ubuntu server, Docker, PostgreSQL, domain and TLS, licence activation, health checks, handover documentation | Additional servers, complex configurations (quoted)                              |
+| Database migration                | From $750      | One-time; one source database up to 10 GB                                       | Schema and data migration, one rehearsal, one production migration, integrity verification, report           | Larger or multiple databases, complex transformations, special downtime (quoted) |
+| Managed upgrades                  | $99 a month    | Per production installation; one upgrade window a month                         | Compatibility checks, planning, the upgrade, verification, report                                            | Major-version migrations, emergency intervention                                 |
+| Dedicated monitoring              | $149 a month   | Per monitored installation; 30-day history                                      | CPU, memory, disk, database health, availability, backup status, alerts                                      | 24/7 human incident response                                                     |
+| Additional production deployment  | $49 a month    | Per additional installation                                                     | Licence entitlement, update access, registration                                                             | The customer's infrastructure                                                    |
+| Premium technical support         | $199 a month   | Up to 3 support hours a month, business hours, one-business-day response target | Troubleshooting, configuration help, ticket history                                                          | Additional engineering work (approved and priced first)                          |
+| Training and onboarding           | $500 a session | Two hours, up to 5 participants, remote                                         | Studio, project configuration, auth and database basics, deployment and security overview, materials         |                                                                                  |
+| Enterprise deployment             | Quoted         | Nodes, environments, HA, network and security, integrations, backup and DR      | Agreed architecture, implementation, acceptance report                                                       |                                                                                  |
+| Custom integration                | Quoted         | Systems, API and auth requirements, data transformation, acceptance criteria    | Specification, integration, tests, handover                                                                  |                                                                                  |
+
+**Never charged twice.** Software updates and patches, licence activation, documentation, built-in
+backups and restore tools, and health and usage metrics in Studio are part of the software. Services
+are work Stopalava's engineers perform on top of it: performing upgrades, administering backups,
+dedicated monitoring, installation help and training.
+
+**Quotations** follow three steps: the customer describes the need; Stopalava measures it (systems,
+data, environments, acceptance criteria); the customer approves a written specification and a fixed
+price before work begins.
+
+These prices are proposals to validate against actual delivery costs.
 
 ## 3. Inconsistencies to resolve before publishing Cloud
 

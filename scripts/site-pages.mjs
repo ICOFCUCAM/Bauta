@@ -969,16 +969,129 @@ const CATALOGUE = {
       'Custom licensing and contracts',
     ],
   },
+  // Each service: a fixed price with its unit and measure, or a quoted project with what is
+  // measured. Prices are proposals to validate against delivery costs (docs/roadmap/BEFORE-STRIPE.md).
   services: [
-    ['Self-hosted installation', '$299–$999'],
-    ['Database migration', '$500–$5,000+'],
-    ['Enterprise deployment', '$2,500–$15,000+'],
-    ['Training and onboarding', '$500–$2,500'],
-    ['Managed upgrades', '$99–$499 a month'],
-    ['Dedicated monitoring', '$99–$499 a month'],
-    ['Premium support', '$199–$999 a month'],
-    ['Additional production deployment', '$49–$149 a month'],
-    ['Custom integration', 'Quoted'],
+    {
+      name: 'Standard self-hosted installation',
+      price: '$499',
+      unit: 'one-time',
+      measure: 'One server, one installation',
+      includes: [
+        'One Ubuntu server and one Stopalava installation',
+        'Docker and PostgreSQL configuration',
+        'Domain and TLS configuration',
+        'Licence activation and initial health checks',
+        'Handover documentation',
+      ],
+      note: 'Additional servers or complex configurations are quoted separately.',
+    },
+    {
+      name: 'Database migration',
+      price: 'From $750',
+      unit: 'one-time',
+      measure: 'One source database, up to 10 GB',
+      includes: [
+        'Schema and data migration',
+        'One migration rehearsal and one production migration',
+        'Integrity verification',
+        'Migration report',
+      ],
+      note: 'Larger databases, multiple sources, complex transformations or special downtime requirements are quoted.',
+    },
+    {
+      name: 'Managed upgrades',
+      price: '$99',
+      unit: 'a month, per production installation',
+      measure: 'One upgrade window a month',
+      includes: [
+        'Version compatibility checks',
+        'Scheduled upgrade planning',
+        'One standard upgrade window each month',
+        'Upgrade verification and report',
+      ],
+      note: 'Major-version migrations and emergency intervention are scoped separately.',
+    },
+    {
+      name: 'Dedicated monitoring',
+      price: '$149',
+      unit: 'a month, per monitored installation',
+      measure: 'One production installation, 30-day history',
+      includes: [
+        'Server health: CPU, memory and disk',
+        'Database health and service availability',
+        'Backup status',
+        'Configured alerts',
+        '30 days of monitoring history',
+      ],
+      note: 'Monitoring, not a guarantee of 24/7 human incident response.',
+    },
+    {
+      name: 'Additional production deployment',
+      price: '$49',
+      unit: 'a month, per installation',
+      measure: 'One more licensed production installation',
+      includes: [
+        'Licence entitlement for one more production installation',
+        'Update access',
+        'Installation registration',
+      ],
+      note: 'You provide and pay for the infrastructure.',
+    },
+    {
+      name: 'Premium technical support',
+      price: '$199',
+      unit: 'a month',
+      measure: 'Up to 3 support hours a month',
+      includes: [
+        'Business-hours coverage',
+        'One-business-day initial response target',
+        'Technical troubleshooting and configuration help',
+        'Support ticket history',
+      ],
+      note: 'Additional engineering work is approved and priced before it starts.',
+    },
+    {
+      name: 'Training and onboarding',
+      price: '$500',
+      unit: 'per session',
+      measure: 'Two hours, up to 5 participants, remote',
+      includes: [
+        'Studio walkthrough and project configuration',
+        'Authentication and database basics',
+        'Deployment and security overview',
+        'Training materials',
+      ],
+    },
+    {
+      name: 'Enterprise deployment',
+      price: 'Quoted',
+      unit: 'fixed project price',
+      measure: 'Nodes, environments, availability and integrations',
+      includes: [
+        'Measured: servers or nodes, environments, high-availability needs',
+        'Measured: network and security architecture, integrations, backup and recovery',
+        'Delivered: an agreed architecture, its implementation and an acceptance report',
+      ],
+    },
+    {
+      name: 'Custom integration',
+      price: 'Quoted',
+      unit: 'fixed project price',
+      measure: 'Systems, APIs and acceptance criteria',
+      includes: [
+        'Measured: systems involved, API and authentication requirements, data transformation',
+        'Delivered: a written specification, the integration, tests and handover documentation',
+      ],
+    },
+  ],
+  // What a plan already includes, so it is never sold again as a service.
+  included: [
+    'Software updates and security patches',
+    'Licence activation',
+    'Documentation',
+    'Built-in backups and restore tools',
+    'Health and usage metrics in Studio',
   ],
   faq: [
     [
@@ -1152,20 +1265,55 @@ ${C.enterprise.key.map((k) => `            <li>${esc(k)}</li>`).join('\n')}
         </div>
       </section>
 
-      <section class="section pc-more" aria-labelledby="faq-title">
-        <div class="wrap pc-more-grid">
-          <div>
-            <h2 id="faq-title">Questions</h2>
-            <div class="pc-faq">
-${C.faq.map(([q, a]) => `              <details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('\n')}
+      <section class="section pc-svc" aria-labelledby="services-title">
+        <div class="wrap">
+          <header class="pc-svc-head">
+            <h2 id="services-title">Help when you want it</h2>
+            <p>Installation, migration, upgrades, monitoring, support and training. Every service has a defined scope, a clear price and measurable deliverables.</p>
+          </header>
+          <div class="pc-svc-grid">
+            <div class="pc-svc-list">
+${C.services
+  .map(
+    (v) => `              <details>
+                <summary>
+                  <span class="pc-svc-name"><b>${esc(v.name)}</b><small>${esc(v.measure)}</small></span>
+                  <span class="pc-svc-price"><b>${esc(v.price)}</b><small>${esc(v.unit)}</small></span>
+                </summary>
+                <ul>
+${v.includes.map((x) => `                  <li>${esc(x)}</li>`).join('\n')}
+                </ul>${v.note ? `\n                <p>${esc(v.note)}</p>` : ''}
+              </details>`,
+  )
+  .join('\n')}
             </div>
+            <aside class="pc-svc-aside">
+              <div>
+                <h3>Already in your plan</h3>
+                <p>Never charged as a service:</p>
+                <ul>
+${C.included.map((x) => `                  <li>${esc(x)}</li>`).join('\n')}
+                </ul>
+                <p class="pc-muted-sm">Services are work our engineers do for you, on top of the software.</p>
+              </div>
+              <div>
+                <h3>How quoted work is priced</h3>
+                <ol>
+                  <li>You describe what you need.</li>
+                  <li>We measure it: systems, data, environments and acceptance criteria.</li>
+                  <li>You approve a written specification and a fixed price before work begins.</li>
+                </ol>
+              </div>
+            </aside>
           </div>
-          <div>
-            <h2 id="services-title">Professional services</h2>
-            <p class="pc-muted">Optional help, each with a defined scope.</p>
-            <dl class="pc-services">
-${C.services.map(([s, p]) => `              <div><dt>${esc(s)}</dt><dd>${esc(p)}</dd></div>`).join('\n')}
-            </dl>
+        </div>
+      </section>
+
+      <section class="section pc-more" aria-labelledby="faq-title">
+        <div class="wrap pc-faq-wrap">
+          <h2 id="faq-title">Questions</h2>
+          <div class="pc-faq">
+${C.faq.map(([q, a]) => `            <details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('\n')}
           </div>
         </div>
       </section>

@@ -24,7 +24,17 @@ All notable changes to this project are documented here. The format follows
   - **Cloud:** Free $0, Developer $19, Pro $49, Scale $149 and Business $399.
   - **Self-Hosted:** Developer $49, Professional $149 and Business $399.
   - **Full detail on request:** the allowances and features for each model sit behind "Compare all features".
-  - **Also on the page:** an Enterprise band (from $1,500 a month), questions that expand when clicked, and the professional-services prices.
+  - **Also on the page:** an Enterprise band (from $1,500 a month) and questions that expand when clicked.
+  - **Professional services:** each service has a fixed price, its unit and what is measured, and opens to show what's included and what's quoted separately:
+    - installation $499;
+    - migration from $750;
+    - managed upgrades $99 a month;
+    - monitoring $149 a month;
+    - additional production deployment $49 a month;
+    - premium support $199 a month;
+    - training $500 a session.
+  - **Quoted work:** enterprise deployment and custom integration show what is measured and a three-step quotation process.
+  - **Never charged twice:** a box lists what every plan already includes, so it is never sold as a service.
   - **Accessibility:** the switches are keyboard accessible (arrow keys between tabs). Without JavaScript, both models are shown with both prices.
   - What must be finished before Stripe is fully configured is in `docs/roadmap/BEFORE-STRIPE.md`.
 - **The hard-drive platter hero is archived** in `design/hero-platter/` (markup, stylesheet, screenshot and how to bring it back), next to the stepped foundation.

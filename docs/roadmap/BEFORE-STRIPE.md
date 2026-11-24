@@ -26,16 +26,16 @@ Status: ⬜ not started · 🟨 partly built · ✅ done
 
 ## 2. Catalogue decisions (owner)
 
-| #   | Item                                                                                                                                         | Status |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| C1  | Scale allowances (database, files, egress, MAU, realtime, edge invocations), between Pro and Business                                        | ⬜     |
-| C2  | Developer MAU (25,000) below Free (50,000): raise Developer or lower Free                                                                    | ⬜     |
-| C3  | Log ingestion and log query allowances for Developer, Pro, Scale and Business (Free: 1 GB and 100 GB)                                        | ⬜     |
-| C4  | Compute, connections, execution time and backup retention per Cloud plan                                                                     | ⬜     |
-| C5  | Published overage rates per resource                                                                                                         | ⬜     |
-| C6  | Support commitments per plan (response times, channels, hours) and Enterprise SLAs                                                           | ⬜     |
-| C7  | Scope and deliverables for each service on the price list (installation, migration, managed upgrades, monitoring, premium support, training) | ⬜     |
-| C8  | What "Basic" vs "Advanced" means for Studio, Sentinel and observability on each plan                                                         | ⬜     |
+| #   | Item                                                                                                                                                                                                                                                                                            | Status                            |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| C1  | Scale allowances (database, files, egress, MAU, realtime, edge invocations), between Pro and Business                                                                                                                                                                                           | ⬜                                |
+| C2  | Developer MAU (25,000) below Free (50,000): raise Developer or lower Free                                                                                                                                                                                                                       | ⬜                                |
+| C3  | Log ingestion and log query allowances for Developer, Pro, Scale and Business (Free: 1 GB and 100 GB)                                                                                                                                                                                           | ⬜                                |
+| C4  | Compute, connections, execution time and backup retention per Cloud plan                                                                                                                                                                                                                        | ⬜                                |
+| C5  | Published overage rates per resource                                                                                                                                                                                                                                                            | ⬜                                |
+| C6  | Support commitments per plan (response times, channels, hours) and Enterprise SLAs                                                                                                                                                                                                              | ⬜                                |
+| C7  | Validate each published service price against its delivery cost (installation $499, migration from $750, managed upgrades $99/month, monitoring $149/month, extra deployment $49/month, premium support $199/month, training $500/session); scopes are defined in `docs/commercial/STRATEGY.md` | 🟨 (scopes defined and published) |
+| C8  | What "Basic" vs "Advanced" means for Studio, Sentinel and observability on each plan                                                                                                                                                                                                            | ⬜                                |
 
 ## 3. Licensing and self-hosted delivery
 
@@ -94,11 +94,13 @@ Status: ⬜ not started · 🟨 partly built · ✅ done
 
 ## 7. Support and services
 
-| #   | Item                                                                                                                 | Status                                                 |
-| --- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| S1  | Support desk (email and ticketing), with response-time tracking per plan                                             | ⬜                                                     |
-| S2  | 24/7 on-call for Enterprise outages with a one-hour response                                                         | ⬜                                                     |
-| S3  | Runbooks and scopes for installation, migration (including from Supabase), managed upgrades, monitoring and training | 🟨 (migration tooling and the compatibility lab exist) |
+| #   | Item                                                                                                                                                                                                                                                                                           | Status                                                 |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| S1  | Support desk (email and ticketing), with response-time tracking per plan                                                                                                                                                                                                                       | ⬜                                                     |
+| S2  | 24/7 on-call for Enterprise outages with a one-hour response                                                                                                                                                                                                                                   | ⬜                                                     |
+| S3  | Runbooks and scopes for installation, migration (including from Supabase), managed upgrades, monitoring and training                                                                                                                                                                           | 🟨 (migration tooling and the compatibility lab exist) |
+| S4  | Professional Services module in the back office: choose a service, record its measured requirements, apply package pricing, add approved extra work, estimate delivery cost and margin, generate the quotation, record approval, convert to an invoice (Stripe), track delivery and acceptance | ⬜                                                     |
+| S5  | Intake forms that capture each service's measurements (servers, installations, environments, domains, storage, backup destinations; for migrations: source type, size, databases, objects, files, transformations, downtime, verification)                                                     | ⬜                                                     |
 
 ## 8. Wire the website (last)
 
