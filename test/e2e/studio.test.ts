@@ -321,6 +321,15 @@ test('command palette: Enter runs the chosen command only, never the button that
 });
 
 test('authentication: create, ban and unban a user', async () => {
+  // Search covers every user, not just the page shown.
+  await s.ctx.db.query(
+    `INSERT INTO auth.users (email) SELECT 'many' || g || '@search.example' FROM generate_series(1, 60) g`,
+  );
+  await go('auth');
+  await page.fill('input[aria-label="Search users"]', 'many58@');
+  await page.waitForSelector('a:has-text("many58@search.example")');
+  await page.fill('input[aria-label="Search users"]', '');
+  await s.ctx.db.query(`DELETE FROM auth.users WHERE email LIKE 'many%@search.example'`);
   await go('auth');
   await page.getByRole('button', { name: 'Create user' }).click();
   await fillDialog({ Email: 'studio.user@example.com', 'Password (optional': 'a studio passphrase' }, 'Create');

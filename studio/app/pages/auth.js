@@ -23,13 +23,31 @@ export async function authPage() {
     h('input', { type: 'search', placeholder: 'Search email, phone or id', 'aria-label': 'Search users' })
   );
   const tbody = h('tbody');
+  /** @type {any[]} */
+  let shown = users;
+  let seq = 0;
+
+  // Searching asks the server, so it covers every user, not just this page.
+  const runSearch = async () => {
+    const q = search.value.trim();
+    const mine = ++seq;
+    if (!q) shown = users;
+    else {
+      try {
+        const r = await api.get('/auth/v1/admin/users', { filter: q, per_page: PER_PAGE });
+        if (mine !== seq) return; // a newer search is on its way
+        shown = r.users;
+      } catch (e) {
+        reportError(e);
+        return;
+      }
+    }
+    renderRows();
+  };
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
 
   const renderRows = () => {
-    const q = search.value.trim().toLowerCase();
-    const shown = users.filter(
-      (/** @type {any} */ u) =>
-        !q || (u.email ?? '').toLowerCase().includes(q) || (u.phone ?? '').includes(q) || u.id.includes(q),
-    );
     tbody.replaceChildren(
       ...shown.map((/** @type {any} */ u) =>
         h(
@@ -48,7 +66,10 @@ export async function authPage() {
       ),
     );
   };
-  search.addEventListener('input', renderRows);
+  search.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(runSearch, 250);
+  });
   renderRows();
 
   const create = async () => {

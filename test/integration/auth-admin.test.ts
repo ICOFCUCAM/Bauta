@@ -140,3 +140,21 @@ test('unsupported grant types and malformed input are rejected cleanly', async (
   );
   assert.equal(big.statusCode, 400);
 });
+
+test('admin user list: filter searches every user, not one page; LIKE wildcards are literal', async () => {
+  const admin = (url: string) => s.app.inject({ url, remoteAddress: newIp(), headers: { apikey: service } });
+  await s.ctx.db.query(
+    `INSERT INTO auth.users (email) SELECT 'bulk' || g || '@search.example' FROM generate_series(1, 60) g`,
+  );
+  const page1 = (await admin('/auth/v1/admin/users?per_page=50')).json().users;
+  assert.equal(page1.length, 50);
+  const hit = await admin('/auth/v1/admin/users?filter=bulk57%40search');
+  assert.deepEqual(
+    hit.json().users.map((u: { email: string }) => u.email),
+    ['bulk57@search.example'],
+  );
+  const id = hit.json().users[0].id as string;
+  assert.equal((await admin(`/auth/v1/admin/users?filter=${id.slice(0, 13)}`)).json().users[0].id, id);
+  assert.equal((await admin('/auth/v1/admin/users?filter=%25')).json().users.length, 0);
+  assert.equal((await admin('/auth/v1/admin/users?filter=bulk_7')).json().users.length, 0);
+});

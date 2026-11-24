@@ -82,7 +82,7 @@ Require MFA in RLS policies with `auth.aal() = 'aal2'`. A code from a time step 
 
 | Method & path                                                       | Description                                                                                                                |
 | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `GET /admin/users?page=&per_page=`                                  | List users                                                                                                                 |
+| `GET /admin/users?page=&per_page=&filter=`                          | List users; `filter` searches all users by part of the email or phone, or the start of the id                              |
 | `GET /admin/users/{id}`                                             | One user, with identities and factors                                                                                      |
 | `POST /admin/users`                                                 | `{email, password?, email_confirm?, user_metadata?, app_metadata?}`                                                        |
 | `PUT /admin/users/{id}`                                             | `{user_metadata?, app_metadata?, email_confirm?, ban_duration?: seconds \| "none"}`. Banning revokes sessions.             |

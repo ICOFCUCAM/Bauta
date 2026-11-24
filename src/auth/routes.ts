@@ -675,10 +675,17 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     const q = req.query as Record<string, string>;
     const perPage = Math.min(Math.max(Number(q.per_page) || 50, 1), 1000);
     const page = Math.max(Number(q.page) || 1, 1);
-    const { rows } = await db.query<UserRow>(`SELECT * FROM auth.users ORDER BY created_at LIMIT $1 OFFSET $2`, [
-      perPage,
-      (page - 1) * perPage,
-    ]);
+    // filter (as in Supabase Auth): part of an email or phone, or the start of an id; across all
+    // users, not just one page.
+    const filter = typeof q.filter === 'string' ? q.filter.trim().slice(0, 200) : '';
+    const like = `%${filter.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+    const { rows } = await db.query<UserRow>(
+      filter
+        ? `SELECT * FROM auth.users WHERE email ILIKE $3 OR phone LIKE $3 OR id::text LIKE $4
+            ORDER BY created_at LIMIT $1 OFFSET $2`
+        : `SELECT * FROM auth.users ORDER BY created_at LIMIT $1 OFFSET $2`,
+      filter ? [perPage, (page - 1) * perPage, like, like.slice(1)] : [perPage, (page - 1) * perPage],
+    );
     return { users: rows.map((u) => publicUser(u)) };
   });
 

@@ -146,6 +146,7 @@ export function openApiSpec(): Record<string, unknown> {
           parameters: [
             query('page', 'Page, from 1', { type: 'integer' }),
             query('per_page', 'Max 1000', { type: 'integer' }),
+            query('filter', 'Part of an email or phone, or the start of an id (searches all users)'),
           ],
           responses: {
             200: ok('Users', { type: 'object', properties: { users: { type: 'array', items: ref('User') } } }),
