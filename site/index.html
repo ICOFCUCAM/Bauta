@@ -89,6 +89,34 @@
     <main id="main">
       <!-- 02 Hero -->
       <section class="hx" aria-labelledby="hero-title">
+        <svg class="hx-land" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="hx-land-g" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#3f9a69" />
+              <stop offset="0.35" stop-color="#18744a" />
+              <stop offset="0.75" stop-color="#0c5634" />
+              <stop offset="1" stop-color="#083d25" />
+            </linearGradient>
+            <linearGradient id="hx-land-edge" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stop-color="#d8ecdc" stop-opacity="0.9" />
+              <stop offset="1" stop-color="#7cc79b" stop-opacity="0.4" />
+            </linearGradient>
+            <radialGradient id="hx-land-glow" cx="0.62" cy="0.5" r="0.5">
+              <stop offset="0" stop-color="#7ad6a0" stop-opacity="0.45" />
+              <stop offset="1" stop-color="#7ad6a0" stop-opacity="0" />
+            </radialGradient>
+          </defs>
+          <path class="hx-land-soft" d="M520 0H1000V1000H330C430 860 380 690 440 540C500 390 470 170 520 0Z" />
+          <path fill="url(#hx-land-g)" d="M600 0H1000V1000H420C510 870 470 700 530 560C590 420 560 180 600 0Z" />
+          <rect width="1000" height="1000" fill="url(#hx-land-glow)" />
+          <g class="hx-streaks">
+            <path d="M560 1000C640 860 780 820 1000 830" />
+            <path d="M610 1000C700 900 820 880 1000 900" />
+            <path d="M700 0C700 160 820 240 1000 250" />
+            <path d="M760 0C770 120 870 180 1000 190" />
+          </g>
+          <path class="hx-land-rim" d="M600 0C560 180 590 420 530 560C470 700 510 870 420 1000" />
+        </svg>
         <div class="wrap hx-grid">
           <div class="hx-copy">
             <p class="hx-pill"><span class="hx-dot" aria-hidden="true"></span>Backend infrastructure platform</p>
@@ -157,8 +185,22 @@
                     <stop offset="1" stop-color="#6cc892" />
                   </linearGradient>
                 </defs>
-                <rect class="hx-boundary" x="1" y="108" width="698" height="580" rx="28" />
-                <rect class="hx-grid-dots" x="1" y="108" width="698" height="580" rx="28" mask="url(#hx-dots-mask)" />
+                <!-- Your infrastructure: stacked platform layers under the database. -->
+                <g class="hx-plates">
+                  <path
+                    class="hx-plate hx-plate-base"
+                    d="M70 548C70 538 78 532 90 532H585C600 532 610 538 616 548L688 662C694 674 686 686 670 686H-4C-20 686 -26 674 -18 662Z"
+                  />
+                  <path class="hx-plate-edge" d="M-18 662C-26 674 -20 686 -4 686H670C686 686 694 674 688 662" />
+                  <path
+                    class="hx-plate hx-plate-2"
+                    d="M140 486C140 478 146 474 156 474H414C424 474 430 478 434 486L466 532H108Z"
+                  />
+                  <path
+                    class="hx-plate hx-plate-1"
+                    d="M176 452C176 446 181 442 189 442H381C389 442 394 446 397 452L414 478H158Z"
+                  />
+                </g>
                 <path id="w-app" class="hx-wire" d="M285 74V152" />
                 <path id="w-sen" class="hx-wire" d="M285 218V282" />
                 <path id="w-1" class="hx-wire" d="M372 345H392C428 345 420 186 470 186H482" />
