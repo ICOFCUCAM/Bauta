@@ -41,6 +41,18 @@ All notable changes to this project are documented here. The format follows
   - The diagram stacks on phones, and its moving request pulses stop with reduced motion.
   - The new font, DM Serif Display (SIL OFL), is bundled, so the page still makes no third-party requests.
 
+### Security
+
+- **Platform-wide audit:** 63 defects were fixed: 2 P0, 10 P1, 28 P2 and 23 P3. Each one has a test that fails without its fix. The details, what was and wasn't verified, and the open items are in [docs/audit/2026-11-platform-remediation.md](docs/audit/2026-11-platform-remediation.md). The most serious fixes:
+  - Signed upload URLs with `x-upsert` can no longer overwrite other users' objects.
+  - Read-only SQL can no longer be escaped into writes.
+  - Unsigned `x-amz-*` headers are refused on presigned S3 requests.
+  - Account pre-hijacking through a pre-set password or an unverified provider email is closed.
+  - Impersonation can no longer change the user's credentials.
+  - Fixes to Sentinel decoding, preflight requests and the `/auth` limit.
+  - Realtime DELETE events go only to roles that can read the table, and connections close when their token expires.
+- **Migration `0030_token_purpose`** adds a `purpose` column to one-time tokens. It is additive and needs no downtime.
+
 ## [0.26.0] - 2026-11-24
 
 ### Added
