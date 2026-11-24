@@ -1,6 +1,6 @@
 # Commercial strategy: decisions, catalogue and gaps
 
-Internal record of the owner's commercial specification (received 2026-11-24, "Commercial Strategy,
+Internal record of the owner's commercial specification (full text: [SPECIFICATION.md](SPECIFICATION.md), received 2026-11-24, "Commercial Strategy,
 Product Structure, Deployment Models, Licensing and Pricing Specification"). It is not published on
 the website. The owner asked for the whole catalogue to be published on `/pricing`; the gaps between what the
 page offers and what exists are tracked in `docs/roadmap/BEFORE-STRIPE.md`.
@@ -18,7 +18,7 @@ page offers and what exists are tracked in `docs/roadmap/BEFORE-STRIPE.md`.
 
 ## 2. Proposed catalogue
 
-### Self-Hosted (what the website's pricing page shows)
+### Self-Hosted (published on `/pricing`)
 
 Annual billing is ten times the monthly price (two months free), as the specification sets out.
 
@@ -31,7 +31,7 @@ Annual billing is ten times the monthly price (two months free), as the specific
 
 Development and test installations are free on every plan, so evaluation needs no purchase.
 
-### Cloud (not shown with prices: the service doesn't exist yet)
+### Cloud (published on `/pricing`; the service itself is roadmap O1–O6)
 
 | Plan             | Monthly | Projects |
 | ---------------- | ------: | -------: |
@@ -82,14 +82,8 @@ These prices are proposals to validate against actual delivery costs.
    for Developer, or lower Free to 10,000.
 2. **Scale has no allowances** in the quota table; it needs its own column between Pro and Business.
 3. **Overage rates, compute, connections, execution time and backup retention** are not set.
-4. **"Projects" per self-hosted plan** (Professional "up to 5 projects", Business "up to 20") can't be
-   offered yet: one Stopalava installation serves one project (`docs/features.md`, "No multi-project
-   hosting"). Until multi-project hosting exists (register ST-ORG-01, ST-ORG-02), self-hosted plans are
-   priced by production installation, which is what the pricing page says.
-5. **Feature-gated entitlements** ("Advanced Sentinel", "Team RBAC", "Enterprise SSO") would need
-   gating that doesn't exist: today every installation runs the complete platform, and SAML SSO is
-   not built. The pricing page differentiates self-hosted plans by installations, team size, support
-   and terms only.
+4. **Projects per plan** are published (Self-Hosted Professional 5, Business 20; Cloud 1 to 50), but one installation serves one project today: multi-project hosting is roadmap P1.
+5. **Feature-gated entitlements** (basic and advanced Sentinel, team RBAC, enterprise SSO) are published, but every installation runs the complete platform and SAML SSO isn't built: roadmap P3, P4 and C8.
 
 ## 4. What exists today, against the specification
 
@@ -107,7 +101,44 @@ These prices are proposals to validate against actual delivery costs.
 | Cloud (§4.1)                              | None                                                                                                                                                                                                            | The whole managed service                                                                                                                                   |
 | Self-hosted health dashboard (§14.1)      | Health, metrics, backups, Sentinel and version in Studio; diagnostics                                                                                                                                           | Licence status and installation identity; host CPU, memory and disk                                                                                         |
 
-## 5. Order of work
+## 5. Coverage of the specification
+
+Every section of the specification (`SPECIFICATION.md`), where it lives today, and the roadmap items
+(`../roadmap/BEFORE-STRIPE.md`) that complete it. ✅ in place · 🟨 partly · ⬜ tracked, not built.
+
+| §   | Section                                                                                | Website / product today                                                                      | Roadmap items                                               | Status                  |
+| --- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------- |
+| 1   | Executive summary: one platform, three models                                          | Pricing page (Cloud, Self-Hosted, Enterprise); homepage headline                             | M14 (additional capacity purchases)                         | 🟨                      |
+| 2   | Vision, differentiation, positioning                                                   | Homepage headline "Your backend. Your infrastructure. Your control."; pricing hero           | G1 (supporting statement on the homepage once Cloud exists) | 🟨                      |
+| 3.1 | Shared platform components                                                             | Product: every component but Deployment Manager UI and Licensing                             | D1–D3, L1–L4                                                | 🟨                      |
+| 3.2 | Logical architecture                                                                   | `/platform` four-tier drawing with "logical view" caption                                    | —                                                           | ✅                      |
+| 4.1 | Cloud: responsibilities of Stopalava and of the customer                               | Pricing page (Cloud panel)                                                                   | O1–O6                                                       | ⬜                      |
+| 4.2 | Self-Hosted: targets, customer control, what Stopalava provides                        | Pricing page (Self-Hosted panel, "Runs on")                                                  | L1–L9, D1–D3                                                | 🟨                      |
+| 4.3 | Enterprise: deployment options and capabilities                                        | Pricing page (Enterprise band)                                                               | P2, P3, P8–P13, S2, G3                                      | 🟨                      |
+| 5.1 | Licensing principles                                                                   | Licence draft (`docs/licensing/`, licensing branch)                                          | B4, B5                                                      | 🟨                      |
+| 5.2 | Licence categories (Developer, Professional, Business, Enterprise, Cloud Subscription) | Licence draft has Developer, Self-Hosted, Enterprise, Cloud schedules                        | B10 (align the schedules)                                   | 🟨                      |
+| 5.3 | Apache-2.0 provenance audit                                                            | `docs/licensing/LICENSING_AUDIT.md`, `COPYRIGHT_PROVENANCE.md`, `LICENCE_TRANSITION_PLAN.md` | B3, B5                                                      | ✅ audit done           |
+| 5.4 | Licence enforcement and reliability                                                    | —                                                                                            | L1–L4, L10                                                  | ⬜                      |
+| 6   | Cloud plans and entitlements                                                           | Pricing page (cards and "Compare all features")                                              | P1–P7, C1–C4, C8                                            | 🟨 published, not built |
+| 7   | Self-Hosted plans and pricing principle                                                | Pricing page                                                                                 | L1–L5, P1, P2                                               | 🟨 published, not built |
+| 8   | Enterprise price and services                                                          | Pricing page (Enterprise band; services catalogue)                                           | C6, C7, S1–S5                                               | 🟨                      |
+| 9   | Resource-based billing; three independent entitlement types                            | Pricing page question "project and its resources"                                            | M2                                                          | ⬜                      |
+| 10  | Usage-metering catalogue (24 metrics) and billable classification                      | Partial usage report (`/admin/v1/usage`)                                                     | M3, M4, M10, M11                                            | 🟨                      |
+| 11  | Initial Cloud allowances                                                               | Pricing page compare table (Free, Developer, Pro, Business)                                  | C1–C4                                                       | 🟨                      |
+| 12  | Usage dashboard, cards, colours, history, alerts                                       | Studio usage page without allowances; alert rules                                            | M5, M6                                                      | 🟨                      |
+| 13  | Overage options and safe behaviour at limits                                           | Pricing page note and question                                                               | M7                                                          | ⬜                      |
+| 14  | Self-hosted usage model and dashboard                                                  | Studio health, metrics, backups, Sentinel, version                                           | L7                                                          | 🟨                      |
+| 15  | Annual billing, two months free                                                        | Pricing page billing switch                                                                  | M8                                                          | ✅ on the website       |
+| 16  | Additional services                                                                    | Pricing page services catalogue (defined scopes, replacing ranges)                           | C7, S3–S5                                                   | 🟨                      |
+| 17  | Billing entities, entitlement engine, usage events                                     | —                                                                                            | M1, M2, M3, M11                                             | ⬜                      |
+| 18  | Deployment Manager: journey and capabilities                                           | CLI: `deploy init`, `check`, `doctor`, `upgrade`, backups, restore                           | D1–D3                                                       | 🟨                      |
+| 19  | Security, privacy and operational principles                                           | Pricing page questions (no hidden access, data never sent)                                   | G2 (the 12 principles), G3 (enterprise documentation)       | 🟨                      |
+| 20  | Development phases 1–5                                                                 | This roadmap                                                                                 | Phase 5: X1–X4                                              | 🟨                      |
+| 21  | Pricing governance                                                                     | One catalogue in `scripts/site-pages.mjs`                                                    | M9                                                          | 🟨                      |
+| 22  | Decisions still requiring approval                                                     | §1 and §3 of this document                                                                   | C1–C8, B4                                                   | 🟨                      |
+| 23  | Final strategy                                                                         | This document                                                                                | —                                                           | ✅                      |
+
+## 6. Order of work
 
 Following the specification's phases, adjusted to what exists:
 
