@@ -1329,11 +1329,11 @@
       "what": "Lets users interact with Storage using existing S3 tools and SDKs.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "S3-compatible API at /storage/v1/s3 (path-style): buckets, objects, ListObjects V1/V2, copy, batch delete, multipart, presigned URLs; scoped access keys or user sessions under RLS. Tested with the official AWS SDK.",
       "phase": 1,
       "rank": 7,
-      "done_in": [],
+      "done_in": ["test/integration/storage-uploads.test.ts", "test/unit/storage-crypto.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1343,11 +1343,11 @@
       "what": "Upload large objects in parts, including retrying failed parts.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "S3 multipart uploads (create, parts with retries of a part, list, complete, abort), parts stored in the object backend so any server continues them.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/storage-uploads.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1357,11 +1357,16 @@
       "what": "Resume uploads after network interruptions.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "TUS 1.0 at /storage/v1/upload/resumable (creation, creation-with-upload, termination, expiration); resumes after interruptions; Studio and CLI use it for large files.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": [
+        "test/e2e/studio.test.ts (storage)",
+        "test/integration/cli.test.ts",
+        "test/integration/storage-uploads.test.ts",
+        "v0.20.0"
+      ],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1428,11 +1433,11 @@
       "what": "Cache objects at the edge.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Stopalava serves as a CDN origin: public files are cacheable with ETag/Last-Modified/Cache-Tag/Surrogate-Key; works with any pull CDN. Edge caching itself is the CDN's.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/storage-platform.test.ts", "test/integration/storage-workers.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1442,11 +1447,11 @@
       "what": "Automatically revalidate or invalidate cached objects after changes.",
       "importance": "Nice-to-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Purges on change, queued and retried: Cloudflare (URL), Fastly (surrogate keys), Bunny (URL + wildcard), or a signed webhook. Tested with the webhook provider.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/storage-workers.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1456,11 +1461,11 @@
       "what": "Custom delivery domains and cache settings.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "STORAGE_CDN_URL (delivery domain) and per-bucket default Cache-Control; per-file Cache-Control overrides.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/storage-platform.test.ts", "test/integration/storage-workers.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1470,11 +1475,11 @@
       "what": "Track requests, bandwidth, object growth, cache hit rate and top buckets.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Request log with bytes in/out, cache status and duration; analytics: traffic and bandwidth per day, growth (daily snapshots), cache hit rate, top buckets, operations.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (storage)", "test/integration/storage-platform.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1484,11 +1489,11 @@
       "what": "Per-bucket and per-user capacity and limits.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Bucket quotas (bytes, files) and per-user quotas enforced under a lock; usage against quotas per bucket and top users in Studio.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (storage)", "test/integration/storage-platform.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1498,11 +1503,11 @@
       "what": "Automatically expire, transition or delete objects.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Lifecycle rules: delete, move, expire_versions after N days, per prefix; preview; one server runs them; locked files skipped.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (storage)", "test/integration/storage-workers.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1512,11 +1517,11 @@
       "what": "Preserve previous versions of objects.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Bucket versioning enforced by a database trigger; list, download, restore, delete versions; versions count in quotas.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (storage)", "test/integration/storage-platform.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1526,11 +1531,11 @@
       "what": "Prevent deletion for compliance or retention windows.",
       "importance": "Nice-to-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Governance and compliance retention per bucket, per-object retain_until and legal holds, enforced by a database trigger (also against SQL).",
       "phase": 1,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/storage-platform.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1540,11 +1545,11 @@
       "what": "Replicate buckets to another region or backend.",
       "importance": "Nice-to-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Replication of chosen buckets to a second store (S3 or disk), queued in PostgreSQL with retries; resync. Tested with a disk replica.",
       "phase": 5,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/storage-workers.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1554,11 +1559,11 @@
       "what": "Detailed request logs with identity, path, status and bytes.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "storage.access_log: identity (role, user), IP, user agent, path, operation, status, bytes, duration; search, CSV export, retention.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/storage-platform.test.ts", "test/integration/storage-uploads.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1568,11 +1573,11 @@
       "what": "Configure browser access per bucket.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Per-bucket cors_origins, applied to requests and preflights; other buckets follow CORS_ORIGINS.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/storage-platform.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1582,11 +1587,11 @@
       "what": "Configure encryption keys and providers.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Stopalava encryption (per-file keys, AES-256-GCM segments, local keys with rotation or AWS KMS) per bucket or for all; S3 SSE (AES256/aws:kms).",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/storage-platform.test.ts", "test/unit/storage-crypto.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1596,11 +1601,11 @@
       "what": "Serve optimized image variants based on client capabilities.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "format=auto picks AVIF/WebP from Accept, with Vary: Accept.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/storage-media.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1610,11 +1615,11 @@
       "what": "Reusable transformation profiles for thumbnails, avatars, previews and media.",
       "importance": "Nice-to-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Named presets (?preset=), managed in Studio/API; buckets can be limited to presets.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (storage)", "test/integration/storage-media.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1624,11 +1629,11 @@
       "what": "Extract thumbnails and metadata from video.",
       "importance": "Nice-to-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Video thumbnails (?time=) and media metadata via ffmpeg/ffprobe, restricted to local files and common containers, time-limited. ffmpeg in the Docker image.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/storage-media.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1638,11 +1643,11 @@
       "what": "Import objects from an external URL or provider.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Imports from URLs (SSRF-guarded, redirects re-checked) and any S3 bucket, as background jobs; re-runnable; secrets not stored.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/storage-workers.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -1652,11 +1657,11 @@
       "what": "Migrate data from Supabase or other storage systems.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Migration from Supabase (or another Stopalava): buckets with settings, then files with types and cache settings, via the Storage API; re-runnable.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/storage-workers.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3631,11 +3636,11 @@
       "what": "Perform operations on multiple objects.",
       "importance": "Nice-to-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Bulk select with move, download and delete in the bucket browser.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (storage)", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3645,11 +3650,11 @@
       "what": "Search objects by path or metadata.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Search by name across folders.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (storage)", "test/integration/storage-platform.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3659,11 +3664,11 @@
       "what": "Sort by name, size, type, date.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Sort by name, size, date, type; filter by type.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (storage)", "test/integration/storage-platform.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3673,11 +3678,11 @@
       "what": "Storage and bandwidth charts.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Usage tab: requests, bandwidth and stored size charts, per-bucket usage.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (storage)", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3687,11 +3692,11 @@
       "what": "Configure automatic cleanup.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Lifecycle tab: create, edit, preview, run rules.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (storage)", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3701,11 +3706,11 @@
       "what": "Configure backend credentials and buckets.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "S3 & delivery tab: backend, encryption, CDN, replication status; S3 access keys (create, scope, revoke). Backend credentials stay in environment variables (secrets are not editable from a browser).",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (storage)", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3715,11 +3720,11 @@
       "what": "Cache and delivery settings.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "CDN status, purge queue and manual purge in Studio; per-bucket cache settings in the bucket form. CDN provider credentials are environment variables.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (storage)", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3729,11 +3734,11 @@
       "what": "Handle large files and interrupted uploads.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Studio uploads files of 6 MB and more with TUS, with progress bars and automatic resume after network errors.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (storage)", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3743,11 +3748,11 @@
       "what": "View previous versions.",
       "importance": "Nice-to-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "File history dialog: versions, restore, delete.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (storage)", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3757,11 +3762,11 @@
       "what": "Generate and test temporary links.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Share dialog: expiry, optional resize, copy and test the signed URL.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (storage)", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -3771,11 +3776,11 @@
       "what": "Explain why a user can or cannot access an object.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Access tab: each RLS policy evaluated for a user, plus a rolled-back attempt confirming the verdict.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (storage)", "test/integration/storage-platform.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4079,11 +4084,11 @@
       "what": "Storage growth and bandwidth.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Storage growth and bandwidth charts (Storage → Usage).",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts (storage)", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4653,11 +4658,11 @@
       "what": "Manage buckets and upload/download files.",
       "importance": "Nice-to-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "stopalava storage buckets | bucket create/delete | ls | cp (resumable, recursive) | rm, local or --remote.",
       "phase": 2,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/cli.test.ts", "v0.20.0"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -4986,15 +4991,17 @@
       "what": "Local, S3, R2, B2 or remote storage.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "partial",
-      "verified": "BACKUP_DIR (local or mounted volume) only; S3-compatible destinations come with build order #7.",
+      "status": "done",
+      "verified": "Local BACKUP_DIR plus off-site copies to any S3-compatible bucket (S3, R2, B2, Wasabi, self-hosted): checked on upload, pruned with retention, fetchable after disk loss.",
       "phase": 1,
       "rank": 1,
       "done_in": [
-        "v0.11.0",
+        "test/e2e (Backups page)",
         "test/integration/backups.test.ts",
+        "test/integration/storage-media.test.ts",
         "test/unit/backup-crypto.test.ts",
-        "test/e2e (Backups page)"
+        "v0.11.0",
+        "v0.20.0"
       ],
       "source": "ChatGPT review, November 2026"
     },
@@ -5736,7 +5743,7 @@
       "importance": "Must-have",
       "effort": "Large",
       "status": "partial",
-      "verified": "Database and files backed up, verified and restorable together; PITR for the database. Remaining: off-site destinations (build order #7) and point-in-time storage files.",
+      "verified": "Database, files, secrets (encrypted in the database), functions; verified restores; PITR; off-site copies; file versioning. Remaining: point-in-time recovery of stored files and configuration snapshots.",
       "phase": 1,
       "rank": 1,
       "done_in": [
@@ -5744,9 +5751,11 @@
         "test/e2e/pitr.test.ts",
         "test/integration/backups.test.ts",
         "test/integration/pitr.test.ts",
+        "test/integration/storage-media.test.ts",
         "test/unit/backup-crypto.test.ts",
         "v0.11.0",
-        "v0.12.0"
+        "v0.12.0",
+        "v0.20.0"
       ],
       "source": "ChatGPT review, November 2026"
     },

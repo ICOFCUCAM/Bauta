@@ -225,9 +225,30 @@ Source: `src/storage/routes.ts`, `src/images/`. API is at `/storage/v1`.
 - The file is written before the database row commits, so a failed write leaves no orphan row.
 - Stored-XSS defence: `nosniff`, a sandboxing CSP, and forced download for any type a browser could run (HTML, SVG…). Only safe images, video, audio, PDF and plain text display inline.
 
+### Storage platform
+
+The full guide is [storage.md](storage.md). Source: `src/storage/` (design 06).
+
+- **Uploads:** simple, resumable (TUS 1.0 at `/storage/v1/upload/resumable`, up to 50 GB, compatible with tus-js-client and Uppy), signed upload URLs, and S3 multipart.
+- **S3-compatible API** at `/storage/v1/s3`: works with the AWS CLI and SDKs, rclone and other S3 tools. Scoped access keys (read-only, per bucket, revocable), or a user's own session under RLS. Signed chunked bodies and checksum trailers are verified.
+- **Downloads:** ranges (video seeking), `ETag`/`Last-Modified` with `304`, CDN-ready caching with `Cache-Tag`/`Surrogate-Key`, bulk signed URLs.
+- **Versioning:** replaced and deleted files are kept; list, download, restore, delete versions.
+- **Retention:** governance and compliance locks, legal holds, enforced in the database (`423 Locked`).
+- **Quotas:** per bucket (bytes, files) and per user, checked under a lock.
+- **Lifecycle rules:** delete or move old files, expire old versions, with preview.
+- **Encryption** by Stopalava (AES-256-GCM per 64 KiB segment, per-file keys wrapped by local keys or AWS KMS, rotation), plus S3 server-side encryption.
+- **Per-bucket CORS** and default cache settings.
+- **CDN purges** (Cloudflare, Fastly, Bunny, or a signed webhook) when public files change.
+- **Replication** of chosen buckets to a second store (S3 or disk), queued and retried.
+- **Imports:** from URLs, any S3 bucket, or a whole Supabase project (buckets, settings and files); re-runnable.
+- **Request log** with search and CSV export; **analytics** (traffic, bandwidth, growth, cache hit rate, quotas, top users).
+- **Access policy debugger:** why a user can or can't read, upload, replace or delete a file, policy by policy.
+- Listing with folders, search, type filter and sorting; bulk delete.
+
 ### Image transformations
 
 - Supabase-compatible URLs: `/storage/v1/render/image/{public|authenticated|sign}/{bucket}/{path}`.
+- `format=auto` (AVIF/WebP by the browser's `Accept`), named **presets** (`?preset=thumbnail`; buckets can be limited to them), and **video thumbnails** (`?time=`) plus media metadata, with ffmpeg.
 - Parameters: `width` and `height` (1–2500), `resize` (`cover`, `contain`, `fill`), `quality` (20–100, default 80), `format` (`origin`, `webp`, `avif`, `jpeg`, `png`).
 - Results are cached on disk with ETags (`X-Transform-Cache: hit|miss`). At most 25 variants per object, so the cache can't be flooded.
 - Hardening:

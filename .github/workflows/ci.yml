@@ -77,7 +77,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           echo 'create_main_cluster = false' | sudo tee -a /etc/postgresql-common/createcluster.conf
-          sudo apt-get install -y --no-install-recommends postgresql-client-17 postgresql-${{ matrix.postgres }}
+          sudo apt-get install -y --no-install-recommends postgresql-client-17 postgresql-${{ matrix.postgres }} ffmpeg
       - name: Allow replication connections (point-in-time recovery)
         run: |
           docker exec ${{ job.services.postgres.id }} sh -c 'echo "host replication all all trust" >> "$PGDATA/pg_hba.conf"'

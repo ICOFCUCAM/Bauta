@@ -18,13 +18,14 @@ LABEL org.opencontainers.image.title="Stopalava" \
 WORKDIR /app
 # PostgreSQL 17 client tools for backups (pg_dump must be at least as new as the server; 17 covers 14-17).
 # From the PostgreSQL project's own repository; Debian's are too old.
+# ffmpeg: video thumbnails and media metadata (local files only, time-limited; see src/images/video.ts).
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl \
   && install -d /usr/share/postgresql-common/pgdg \
   && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
   && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
   && apt-get update \
-  && apt-get install -y --no-install-recommends postgresql-client-17 \
+  && apt-get install -y --no-install-recommends postgresql-client-17 ffmpeg \
   && apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production \
     STORAGE_DIR=/data/storage \

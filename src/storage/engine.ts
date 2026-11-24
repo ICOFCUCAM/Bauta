@@ -1,0 +1,510 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { rm } from 'node:fs/promises';
+import path from 'node:path';
+import type { Readable } from 'node:stream';
+import type pg from 'pg';
+import type { Config } from '../config.js';
+import type { Claims, Database } from '../db/index.js';
+import { ApiError } from '../rest/query.js';
+import type { ObjectBackend } from './backends.js';
+import { decryptRange, encrypt, Keyring, KmsKeys, LocalKeys, type KeyProvider } from './crypto.js';
+
+/**
+ * The storage engine (design 06): the one path every write and delete takes, whether it comes from
+ * the REST API, a resumable or multipart upload, the S3 API, an import or a lifecycle rule.
+ *
+ * A write stores the contents under a new id first, then, in one transaction run as the caller
+ * (so RLS decides), inserts or updates the row: an overwrite moves the row to the new id. The
+ * database then archives the previous version (versioned buckets), enforces retention locks, and
+ * keeps usage counters; quotas are checked against those counters under a lock. Only after the
+ * commit is the replaced file deleted (or kept, as a version). A failed transaction deletes the
+ * new file, so rows and files never disagree.
+ */
+
+export interface ObjectRow {
+  id: string;
+  bucket_id: string;
+  name: string;
+  owner: string | null;
+  size: string;
+  mime_type: string;
+  sha256: string;
+  md5: string | null;
+  cache_control: string | null;
+  encryption: string | null;
+  version: number;
+  retain_until: Date | null;
+  legal_hold: boolean;
+  created_at: Date;
+  updated_at: Date;
+}
+
+export interface BucketRow {
+  id: string;
+  public: boolean;
+  file_size_limit: string | null;
+  allowed_mime_types: string[] | null;
+  versioning: boolean;
+  retention_mode: 'governance' | 'compliance' | null;
+  retention_days: number | null;
+  quota_bytes: string | null;
+  quota_objects: string | null;
+  user_quota_bytes: string | null;
+  cors_origins: string[] | null;
+  cache_control: string | null;
+  transform_presets_only: boolean;
+  replicate: boolean;
+  encrypted: boolean;
+}
+
+/**
+ * A committed change to a name in a bucket. `added`: a stored file that now exists; `deleted`: a
+ * stored file that was deleted (not when it was kept as a version).
+ */
+export type ChangeEvent = {
+  bucket: BucketRow;
+  name: string;
+  added?: string;
+  deleted?: string;
+};
+
+export interface WriteInput {
+  claims: Claims;
+  bucket: string;
+  name: string;
+  body: Buffer | AsyncIterable<Buffer | Uint8Array>;
+  /** Known size (streams), checked against limits before anything is stored. */
+  size?: number;
+  mime: string;
+  cacheControl?: string | null;
+  upsert: boolean;
+  /** Owner to record instead of the caller (signed upload URLs, imports). */
+  owner?: string | null;
+  /** Largest accepted size for this path (defaults to MAX_UPLOAD_BYTES). */
+  maxBytes?: number;
+}
+
+const MIME_RE = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/;
+
+export function normalizeMime(raw: unknown): string {
+  const mime = String(raw ?? 'application/octet-stream')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  if (!MIME_RE.test(mime)) throw new ApiError(400, 'Invalid content-type');
+  return mime;
+}
+
+export function validateCacheControl(raw: unknown): string | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const v = String(raw);
+  if (!/^[\w\-=, ]{1,100}$/.test(v)) throw new ApiError(400, 'Invalid cache-control');
+  return v;
+}
+
+/** Map database errors raised by storage triggers and constraints to API errors. */
+export function storageError(e: unknown): never {
+  const err = e as { code?: string; message?: string };
+  if (err.code === 'SL423') throw new ApiError(423, err.message ?? 'The object is locked', 'object_locked');
+  if (err.code === '23505')
+    throw new ApiError(409, 'Object already exists (send x-upsert: true to overwrite)', 'duplicate');
+  if (err.code === '42501') throw new ApiError(403, 'Not allowed to write to this bucket', 'forbidden');
+  if (err.code === '23503') throw new ApiError(404, 'Bucket not found', 'not_found');
+  throw e;
+}
+
+export function keyProviderFor(cfg: Config): KeyProvider | null {
+  const e = cfg.storage.encryption;
+  const providers: KeyProvider[] = [];
+  if (e.kms) providers.push(new KmsKeys(e.kms));
+  if (e.localKeys) providers.push(new LocalKeys(e.localKeys));
+  return providers.length ? new Keyring(providers) : null;
+}
+
+export class StorageEngine {
+  private listeners: ((e: ChangeEvent) => Promise<void> | void)[] = [];
+  readonly keys: KeyProvider | null;
+
+  constructor(
+    private db: Database,
+    private cfg: Config,
+    readonly store: ObjectBackend,
+    private log: { warn: (o: unknown, m?: string) => void },
+  ) {
+    this.keys = keyProviderFor(cfg);
+  }
+
+  /** Called after each committed change (replication, CDN purges). */
+  onChange(fn: (e: ChangeEvent) => Promise<void> | void) {
+    this.listeners.push(fn);
+  }
+
+  async emit(e: ChangeEvent) {
+    for (const l of this.listeners) {
+      try {
+        await l(e);
+      } catch (err) {
+        this.log.warn({ err, bucket: e.bucket.id, name: e.name }, 'storage change listener failed');
+      }
+    }
+  }
+
+  async bucket(id: string): Promise<BucketRow> {
+    const b = (await this.db.query<BucketRow>(`SELECT * FROM storage.buckets WHERE id = $1`, [id])).rows[0];
+    if (!b) throw new ApiError(404, 'Bucket not found', 'not_found');
+    return b;
+  }
+
+  /** Should new files in this bucket be encrypted by Stopalava? */
+  private encrypts(b: BucketRow) {
+    if (!(b.encrypted || this.cfg.storage.encryption.all)) return false;
+    if (!this.keys)
+      throw new ApiError(
+        500,
+        `Bucket ${b.id} is encrypted but no key is configured (STORAGE_ENCRYPTION_KEYS or STORAGE_KMS_KEY_ID)`,
+        'encryption_unavailable',
+      );
+    return true;
+  }
+
+  /** Check the bucket's per-file rules before storing anything. */
+  checkUpload(b: BucketRow, mime: string, size: number | undefined, maxBytes: number) {
+    if (size !== undefined) {
+      if (size > maxBytes) throw new ApiError(413, `File exceeds the ${maxBytes}-byte upload limit`, 'too_large');
+      if (b.file_size_limit && size > Number(b.file_size_limit))
+        throw new ApiError(413, 'File exceeds the bucket size limit', 'too_large');
+    }
+    if (
+      b.allowed_mime_types &&
+      !b.allowed_mime_types.some((m) => m === mime || (m.endsWith('/*') && mime.startsWith(m.slice(0, -1))))
+    )
+      throw new ApiError(415, `Content type ${mime} is not allowed in this bucket`, 'mime_not_allowed');
+  }
+
+  /** Store contents under a new id; returns their size and checksums. */
+  private async storeContents(b: BucketRow, id: string, body: WriteInput['body'], mime: string, limit: number) {
+    const sha = createHash('sha256');
+    const md5 = createHash('md5');
+    let size = 0;
+    const source: Iterable<Buffer> | AsyncIterable<Buffer | Uint8Array> = Buffer.isBuffer(body) ? [body] : body;
+    const counted = (async function* () {
+      for await (const chunk of source) {
+        const c = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        size += c.length;
+        if (size > limit) throw new ApiError(413, 'File exceeds the size limit', 'too_large');
+        sha.update(c);
+        md5.update(c);
+        yield c;
+      }
+    })();
+    const encryption = this.encrypts(b) ? this.keys!.activeRef : null;
+    const stored = encryption ? encrypt(counted, this.keys!) : counted;
+    if (Buffer.isBuffer(body) && !encryption) {
+      for await (const _ of counted) void _; // hash it
+      await this.store.put(b.id, id, body, mime);
+    } else {
+      await this.store.putStream(b.id, id, stored, encryption ? 'application/octet-stream' : mime);
+    }
+    return { size, sha256: sha.digest('hex'), md5: md5.digest('hex'), encryption };
+  }
+
+  async write(input: WriteInput): Promise<ObjectRow> {
+    const b = await this.bucket(input.bucket);
+    const maxBytes = input.maxBytes ?? this.cfg.maxUploadBytes;
+    this.checkUpload(
+      b,
+      input.mime,
+      input.size ?? (Buffer.isBuffer(input.body) ? input.body.length : undefined),
+      maxBytes,
+    );
+    const limit = Math.min(maxBytes, b.file_size_limit ? Number(b.file_size_limit) : Infinity);
+    const id = randomUUID();
+    const c = await this.storeContents(b, id, input.body, input.mime, limit);
+    if (c.size === 0) {
+      await this.store.delete(b.id, id);
+      throw new ApiError(400, 'Empty upload', 'empty');
+    }
+    let replaced: ObjectRow | undefined;
+    let row: ObjectRow;
+    try {
+      row = await this.db.asUser(input.claims, async (q) => {
+        // One writer per name at a time (an overwrite reads, then updates).
+        await q.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`storage:${b.id}/${input.name}`]);
+        const existing = (
+          await q.query<ObjectRow>(`SELECT * FROM storage.objects WHERE bucket_id = $1 AND name = $2`, [
+            b.id,
+            input.name,
+          ])
+        ).rows[0];
+        if (existing && !input.upsert)
+          throw new ApiError(409, 'Object already exists (send x-upsert: true to overwrite)', 'duplicate');
+        const uploader = input.owner !== undefined ? input.owner : ((input.claims.sub as string | undefined) ?? null);
+        const quota = (
+          await q.query<{ r: string | null }>(`SELECT storage.check_quota($1, $2, $3, $4, $5) AS r`, [
+            b.id,
+            existing ? existing.owner : uploader,
+            c.size,
+            existing ? Number(existing.size) : 0,
+            !existing,
+          ])
+        ).rows[0].r;
+        if (quota) throw new ApiError(413, quota, 'quota_exceeded');
+        const values = [
+          b.id,
+          input.name,
+          c.size,
+          input.mime,
+          c.sha256,
+          c.md5,
+          input.cacheControl ?? null,
+          c.encryption,
+          id,
+        ];
+        if (existing) {
+          replaced = existing;
+          const r = await q.query<ObjectRow>(
+            `UPDATE storage.objects SET id = $9, size = $3, mime_type = $4, sha256 = $5, md5 = $6, cache_control = $7,
+                    encryption = $8, version = version + 1, updated_at = now()
+              WHERE bucket_id = $1 AND name = $2 RETURNING *`,
+            values,
+          );
+          if (!r.rows[0]) throw new ApiError(403, 'Not allowed to overwrite this object', 'forbidden');
+          return r.rows[0];
+        }
+        const ownerCol = input.owner !== undefined ? ', owner' : '';
+        const ownerVal = input.owner !== undefined ? ', $10' : '';
+        if (input.owner !== undefined) values.push(input.owner);
+        return (
+          await q.query<ObjectRow>(
+            `INSERT INTO storage.objects (bucket_id, name, size, mime_type, sha256, md5, cache_control, encryption, id${ownerCol})
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9${ownerVal}) RETURNING *`,
+            values,
+          )
+        ).rows[0];
+      });
+    } catch (e) {
+      await this.store.delete(b.id, id).catch(() => {});
+      if (e instanceof ApiError) throw e;
+      storageError(e);
+    }
+    const old = replaced as ObjectRow | undefined;
+    const kept = old ? await this.retire(b, old.id) : false;
+    await this.emit({ bucket: b, name: row.name, added: row.id, deleted: old && !kept ? old.id : undefined });
+    return row;
+  }
+
+  /**
+   * After a commit that replaced or deleted `id`: keep its file if the database archived it as a
+   * version, otherwise delete it. Returns whether it was kept.
+   */
+  private async retire(b: BucketRow, id: string): Promise<boolean> {
+    const kept = (await this.db.query(`SELECT 1 FROM storage.object_versions WHERE id = $1`, [id])).rowCount! > 0;
+    if (!kept) await this.store.delete(b.id, id);
+    await rm(path.join(path.resolve(this.cfg.storageDir), '.transforms', b.id, id), { recursive: true, force: true });
+    return kept;
+  }
+
+  /**
+   * Delete objects as `claims` (RLS decides). `bypassGovernance` lets a service-role caller remove
+   * objects under governance retention (never compliance or legal holds).
+   */
+  async remove(
+    claims: Claims,
+    bucket: string,
+    names: string[],
+    opts: { bypassGovernance?: boolean } = {},
+  ): Promise<ObjectRow[]> {
+    const b = await this.bucket(bucket);
+    let rows: ObjectRow[];
+    try {
+      rows = await this.db.asUser(claims, async (q) => {
+        if (opts.bypassGovernance && claims.role === 'service_role')
+          await q.query(`SELECT set_config('storage.bypass_governance', 'on', true)`);
+        return (
+          await q.query<ObjectRow>(`DELETE FROM storage.objects WHERE bucket_id = $1 AND name = ANY($2) RETURNING *`, [
+            b.id,
+            names,
+          ])
+        ).rows;
+      });
+    } catch (e) {
+      storageError(e);
+    }
+    if (opts.bypassGovernance && claims.role === 'service_role') {
+      const locked = rows.filter((r) => r.retain_until && new Date(r.retain_until).getTime() > Date.now());
+      if (locked.length)
+        await this.db
+          .query(`INSERT INTO stopalava.audit_log (actor, action, target, detail) VALUES ($1, $2, $3, $4)`, [
+            (claims.actor as string | undefined) ?? claims.sub ?? claims.role,
+            'storage.retention_bypass',
+            b.id,
+            { deleted: locked.map((r) => ({ name: r.name, retain_until: r.retain_until })) },
+          ])
+          .catch((err) => this.log.warn({ err }, 'audit of a retention bypass failed'));
+    }
+    for (const r of rows) {
+      const kept = await this.retire(b, r.id);
+      await this.emit({ bucket: b, name: r.name, deleted: kept ? undefined : r.id });
+    }
+    return rows;
+  }
+
+  /** Rename an object, optionally into another bucket. */
+  async move(claims: Claims, from: string, src: string, to: string, dst: string): Promise<ObjectRow> {
+    const [fb, tb] = await Promise.all([this.bucket(from), this.bucket(to)]);
+    let row: ObjectRow;
+    try {
+      row = await this.db.asUser(claims, async (q) => {
+        const r = await q.query<ObjectRow>(
+          `UPDATE storage.objects SET bucket_id = $3, name = $4, updated_at = now()
+            WHERE bucket_id = $1 AND name = $2 RETURNING *`,
+          [from, src, to, dst],
+        );
+        if (!r.rows[0]) throw new ApiError(404, 'Object not found', 'not_found');
+        if (from !== to) {
+          const quota = (
+            await q.query<{ r: string | null }>(`SELECT storage.check_quota($1, $2, $3, 0, true) AS r`, [
+              to,
+              r.rows[0].owner,
+              r.rows[0].size,
+            ])
+          ).rows[0].r;
+          if (quota) throw new ApiError(413, quota, 'quota_exceeded');
+          // Copy inside the transaction; delete the original only after commit.
+          await this.store.copy(from, r.rows[0].id, to, r.rows[0].id);
+        }
+        return r.rows[0];
+      });
+    } catch (e) {
+      if (e instanceof ApiError) throw e;
+      if ((e as { code?: string }).code === '23505') throw new ApiError(409, 'Destination already exists', 'duplicate');
+      storageError(e);
+    }
+    if (from !== to) await this.store.delete(from, row.id);
+    await this.emit({ bucket: fb, name: src, deleted: from !== to ? row.id : undefined });
+    await this.emit({ bucket: tb, name: dst, added: from !== to ? row.id : undefined });
+    return row;
+  }
+
+  /** Copy an object (the destination gets its own stored file). */
+  async copy(claims: Claims, from: string, src: string, to: string, dst: string, upsert = false): Promise<ObjectRow> {
+    const source = await this.db.asUser(
+      claims,
+      async (q) =>
+        (await q.query<ObjectRow>(`SELECT * FROM storage.objects WHERE bucket_id = $1 AND name = $2`, [from, src]))
+          .rows[0],
+    );
+    if (!source) throw new ApiError(404, 'Object not found', 'not_found');
+    const tb = await this.bucket(to);
+    this.checkUpload(tb, source.mime_type, Number(source.size), Number.MAX_SAFE_INTEGER);
+    // Encrypted contents carry their own wrapped key, so a byte copy stays readable. Plain contents
+    // going into a bucket that encrypts are re-encoded through write().
+    if (source.encryption === null && this.encrypts(tb)) {
+      return this.write({
+        claims,
+        bucket: to,
+        name: dst,
+        body: (await this.open(source))!,
+        size: Number(source.size),
+        mime: source.mime_type,
+        cacheControl: source.cache_control,
+        upsert,
+        maxBytes: Number.MAX_SAFE_INTEGER,
+      });
+    }
+    const id = randomUUID();
+    await this.store.copy(from, source.id, to, id);
+    let replaced: ObjectRow | undefined;
+    let row: ObjectRow;
+    try {
+      row = await this.db.asUser(claims, async (q) => {
+        await q.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`storage:${to}/${dst}`]);
+        const existing = (
+          await q.query<ObjectRow>(`SELECT * FROM storage.objects WHERE bucket_id = $1 AND name = $2`, [to, dst])
+        ).rows[0];
+        if (existing && !upsert) throw new ApiError(409, 'Destination already exists', 'duplicate');
+        const quota = (
+          await q.query<{ r: string | null }>(`SELECT storage.check_quota($1, $2, $3, $4, $5) AS r`, [
+            to,
+            existing?.owner ?? claims.sub ?? null,
+            source.size,
+            existing ? Number(existing.size) : 0,
+            !existing,
+          ])
+        ).rows[0].r;
+        if (quota) throw new ApiError(413, quota, 'quota_exceeded');
+        const v = [
+          to,
+          dst,
+          source.size,
+          source.mime_type,
+          source.sha256,
+          source.md5,
+          source.cache_control,
+          source.encryption,
+          id,
+        ];
+        if (existing) {
+          replaced = existing;
+          const r = await q.query<ObjectRow>(
+            `UPDATE storage.objects SET id = $9, size = $3, mime_type = $4, sha256 = $5, md5 = $6, cache_control = $7,
+                    encryption = $8, version = version + 1, updated_at = now() WHERE bucket_id = $1 AND name = $2 RETURNING *`,
+            v,
+          );
+          if (!r.rows[0]) throw new ApiError(403, 'Not allowed to overwrite the destination', 'forbidden');
+          return r.rows[0];
+        }
+        return (
+          await q.query<ObjectRow>(
+            `INSERT INTO storage.objects (bucket_id, name, size, mime_type, sha256, md5, cache_control, encryption, id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+            v,
+          )
+        ).rows[0];
+      });
+    } catch (e) {
+      await this.store.delete(to, id).catch(() => {});
+      if (e instanceof ApiError) throw e;
+      if ((e as { code?: string }).code === '42501')
+        throw new ApiError(403, 'Not allowed to write to the destination', 'forbidden');
+      storageError(e);
+    }
+    const old = replaced as ObjectRow | undefined;
+    const kept = old ? await this.retire(tb, old.id) : false;
+    await this.emit({ bucket: tb, name: dst, added: row.id, deleted: old && !kept ? old.id : undefined });
+    return row;
+  }
+
+  /** The plaintext of a stored file (or of a byte range of it, inclusive). */
+  async open(
+    o: { bucket_id: string; id: string; size: string | number; encryption: string | null },
+    range?: { start: number; end: number },
+  ): Promise<Readable | null> {
+    if (!o.encryption) return this.store.get(o.bucket_id, o.id, range);
+    if (!this.keys) throw new ApiError(500, 'This file is encrypted and no decryption key is configured', 'no_key');
+    return decryptRange(
+      (start, end) => this.store.get(o.bucket_id, o.id, { start, end }),
+      this.keys,
+      Number(o.size),
+      range,
+    );
+  }
+
+  async readAll(o: { bucket_id: string; id: string; size: string | number; encryption: string | null }) {
+    const s = await this.open(o);
+    if (!s) return null;
+    const chunks: Buffer[] = [];
+    for await (const c of s) chunks.push(c as Buffer);
+    return Buffer.concat(chunks);
+  }
+
+  /** Run `fn` with a plain service connection (no RLS). */
+  async service<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+    const c = await this.db.pool.connect();
+    try {
+      return await fn(c);
+    } finally {
+      c.release();
+    }
+  }
+}

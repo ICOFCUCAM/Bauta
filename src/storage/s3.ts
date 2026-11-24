@@ -15,7 +15,16 @@ export interface S3Config {
   secretAccessKey: string;
   /** https://endpoint/bucket/key instead of https://bucket.endpoint/key (needed by most self-hosted services). */
   forcePathStyle: boolean;
+  /** Server-side encryption the bucket applies to new objects: AES256 (S3-managed keys) or aws:kms. */
+  sse?: 'AES256' | 'aws:kms';
+  /** With aws:kms: the KMS key (id or ARN); the bucket's default key when omitted. */
+  sseKmsKeyId?: string;
+  /** fetch to use (e.g. a guarded one for addresses typed by an administrator). */
+  fetch?: typeof fetch;
 }
+
+/** Objects at least this large are uploaded in parts (and parts are this size). */
+export const PART_SIZE = 16 * 1024 * 1024;
 
 const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 const hmac = (key: string | Buffer, data: string) => createHmac('sha256', key).update(data).digest();
@@ -84,8 +93,10 @@ export class S3Error extends Error {
   }
 }
 
-const xmlValue = (xml: string, tag: string) => new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(xml)?.[1];
-const xmlDecode = (s: string) =>
+export const xmlValue = (xml: string, tag: string) => new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(xml)?.[1];
+export const xmlEscape = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+export const xmlDecode = (s: string) =>
   s
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
@@ -147,7 +158,7 @@ export class S3Client {
     void _host;
     let res: Response;
     try {
-      res = await fetch(url, {
+      res = await (this.cfg.fetch ?? fetch)(url, {
         method,
         headers: { ...sendHeaders, authorization },
         body: opts.body ? new Uint8Array(opts.body) : undefined,
@@ -165,19 +176,117 @@ export class S3Client {
     return res;
   }
 
-  async put(key: string, body: Buffer, contentType = 'application/octet-stream') {
-    await this.send('PUT', key, { body, headers: { 'content-type': contentType } });
+  /** Headers that ask the service to encrypt a new object (SSE settings). */
+  private sseHeaders(): Record<string, string> {
+    const h: Record<string, string> = {};
+    if (this.cfg.sse) h['x-amz-server-side-encryption'] = this.cfg.sse;
+    if (this.cfg.sse === 'aws:kms' && this.cfg.sseKmsKeyId)
+      h['x-amz-server-side-encryption-aws-kms-key-id'] = this.cfg.sseKmsKeyId;
+    return h;
   }
 
-  /** The object as a stream, or null when it does not exist. */
-  async get(key: string): Promise<Readable | null> {
+  async put(key: string, body: Buffer, contentType = 'application/octet-stream') {
+    await this.send('PUT', key, { body, headers: { 'content-type': contentType, ...this.sseHeaders() } });
+  }
+
+  /**
+   * Upload from a stream of unknown length: one PUT when it fits in a part, otherwise a multipart
+   * upload (aborted if anything fails, so no hidden parts are left behind). Memory: one part.
+   */
+  async putStream(key: string, input: AsyncIterable<Buffer | Uint8Array>, contentType = 'application/octet-stream') {
+    let buf: Buffer[] = [];
+    let buffered = 0;
+    let uploadId: string | undefined;
+    const parts: { n: number; etag: string }[] = [];
+    const flush = async () => {
+      const body = Buffer.concat(buf, buffered);
+      buf = [];
+      buffered = 0;
+      uploadId ??= await this.createMultipart(key, contentType);
+      const n = parts.length + 1;
+      parts.push({ n, etag: await this.uploadPart(key, uploadId, n, body) });
+    };
     try {
-      const res = await this.send('GET', key);
-      return Readable.fromWeb(res.body as import('node:stream/web').ReadableStream);
+      for await (const chunk of input) {
+        const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        buf.push(b);
+        buffered += b.length;
+        if (buffered >= PART_SIZE) await flush();
+      }
+      if (!uploadId) return await this.put(key, Buffer.concat(buf, buffered), contentType);
+      if (buffered > 0) await flush();
+      await this.completeMultipart(key, uploadId, parts);
     } catch (e) {
-      if (e instanceof S3Error && e.status === 404) return null;
+      if (uploadId) await this.abortMultipart(key, uploadId).catch(() => {});
       throw e;
     }
+  }
+
+  async createMultipart(key: string, contentType = 'application/octet-stream'): Promise<string> {
+    const xml = await (
+      await this.send('POST', key, {
+        query: { uploads: '' },
+        headers: { 'content-type': contentType, ...this.sseHeaders() },
+      })
+    ).text();
+    const id = xmlValue(xml, 'UploadId');
+    if (!id) throw new S3Error(`S3 did not return an upload id for ${key}`, 500, 'NoUploadId');
+    return xmlDecode(id);
+  }
+
+  async uploadPart(key: string, uploadId: string, n: number, body: Buffer): Promise<string> {
+    const res = await this.send('PUT', key, { query: { partNumber: String(n), uploadId }, body });
+    const etag = res.headers.get('etag');
+    await res.arrayBuffer();
+    if (!etag) throw new S3Error(`S3 returned no ETag for part ${n} of ${key}`, 500, 'NoETag');
+    return etag;
+  }
+
+  async completeMultipart(key: string, uploadId: string, parts: { n: number; etag: string }[]) {
+    const body = Buffer.from(
+      `<CompleteMultipartUpload>${parts
+        .map((p) => `<Part><PartNumber>${p.n}</PartNumber><ETag>${xmlEscape(p.etag)}</ETag></Part>`)
+        .join('')}</CompleteMultipartUpload>`,
+    );
+    const res = await this.send('POST', key, {
+      query: { uploadId },
+      body,
+      headers: { 'content-type': 'application/xml' },
+    });
+    // Like copies, completion can fail with a 200 and an error document.
+    const text = await res.text();
+    if (/<Error>/.test(text))
+      throw new S3Error(
+        `S3 complete ${key}: ${xmlValue(text, 'Message')}`,
+        500,
+        xmlValue(text, 'Code') ?? 'CompleteError',
+      );
+  }
+
+  async abortMultipart(key: string, uploadId: string) {
+    await this.send('DELETE', key, { query: { uploadId } });
+  }
+
+  /**
+   * The object as a stream, or null when it does not exist. `range` is inclusive, as in HTTP
+   * (`end` omitted: to the end of the object).
+   */
+  async get(key: string, range?: { start: number; end?: number }): Promise<Readable | null> {
+    try {
+      const headers: Record<string, string> = {};
+      if (range) headers.range = `bytes=${range.start}-${range.end ?? ''}`;
+      const res = await this.send('GET', key, { headers });
+      return Readable.fromWeb(res.body as import('node:stream/web').ReadableStream);
+    } catch (e) {
+      if (e instanceof S3Error && (e.status === 404 || e.code === 'NoSuchKey')) return null;
+      throw e;
+    }
+  }
+
+  /** Size of an object, or null when it does not exist. */
+  async size(key: string): Promise<number | null> {
+    const res = await this.send('HEAD', key);
+    return res.status === 404 ? null : Number(res.headers.get('content-length') ?? 0);
   }
 
   async exists(key: string): Promise<boolean> {
@@ -190,7 +299,7 @@ export class S3Client {
 
   async copy(from: string, to: string) {
     const res = await this.send('PUT', to, {
-      headers: { 'x-amz-copy-source': `/${encodeKey(this.cfg.bucket)}/${encodeKey(from)}` },
+      headers: { 'x-amz-copy-source': `/${encodeKey(this.cfg.bucket)}/${encodeKey(from)}`, ...this.sseHeaders() },
     });
     // S3 can answer 200 with an error document for copies.
     const text = await res.text();

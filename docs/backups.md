@@ -81,7 +81,10 @@ Notes:
 | `GET /admin/v1/backups/{id}`          | State, manifest, restore-test result and restore history                                   |
 | `POST /admin/v1/backups/{id}/verify`  | Run the restore test again                                                                 |
 | `POST /admin/v1/backups/{id}/restore` | `{mode: "new_database", database?, storage_dir?}` or `{mode: "in_place", confirm: "<id>"}` |
-| `DELETE /admin/v1/backups/{id}`       | Delete a backup                                                                            |
+| `DELETE /admin/v1/backups/{id}`       | Delete a backup (and its off-site copy)                                                    |
+| `GET /admin/v1/backups/offsite`       | Backups in the off-site bucket, and whether each is also on this server                    |
+| `POST /admin/v1/backups/{id}/offsite` | Copy a backup off-site now                                                                 |
+| `POST /admin/v1/backups/{id}/fetch`   | Download an off-site backup to this server                                                 |
 
 All of these need the service key, and every action is written to the audit log.
 
@@ -181,4 +184,21 @@ Run **Run recovery drill** regularly, or `POST /admin/v1/backups/pitr/drill`. Th
 
 ## Off-site copies
 
-Keep at least one copy of `BACKUP_DIR` away from the server, for example with a nightly `rclone sync` to object storage. Backups are encrypted when `BACKUP_ENCRYPTION_KEY` is set, so they are safe to store with any provider. Built-in S3-compatible destinations are planned with the storage backends (roadmap item #7).
+Set an S3-compatible bucket (AWS S3, Cloudflare R2, Backblaze B2, Wasabi, a self-hosted service...) and every completed backup is copied there:
+
+| Variable                                                 | Description                                                               |
+| -------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `BACKUP_S3_BUCKET`                                       | Turns off-site copies on                                                  |
+| `BACKUP_S3_ENDPOINT`                                     | e.g. `https://s3.eu-central-1.amazonaws.com`; must be https in production |
+| `BACKUP_S3_REGION`                                       | Default `us-east-1` (`auto` for R2)                                       |
+| `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | A key that can read, write, list and delete in the bucket                 |
+| `BACKUP_S3_PREFIX`                                       | A folder in the bucket, e.g. `project-a/`                                 |
+| `BACKUP_S3_FORCE_PATH_STYLE`                             | `true` for most self-hosted services (default when an endpoint is set)    |
+
+- Each backup's folder is uploaded to `<prefix><backup id>/`, streamed (in parts for large files), and each file's size is checked on arrival; `status.json` goes last, so a copy without it is incomplete. Safety backups taken before a restore stay local.
+- The result is recorded with the backup (`offsite`: where, when, or why it failed) and shown in Studio. A failed copy doesn't fail the backup; `POST /admin/v1/backups/{id}/offsite` copies it again.
+- Retention applies off-site too: deleting or pruning a backup deletes its copy.
+- **Set `BACKUP_ENCRYPTION_KEY`**: then copies are encrypted before they leave the server. Diagnostics warn when off-site copies are not encrypted.
+- **After losing the server's disk**: `GET /admin/v1/backups/offsite` lists the copies; `POST /admin/v1/backups/{id}/fetch` downloads one to `BACKUP_DIR` and checks every file against its manifest; then verify or restore it as usual.
+
+Use a bucket, ideally with another provider or region, that the server's own credentials can't delete from entirely (e.g. with object lock or versioning on the bucket), so a compromised server can't erase its backups.

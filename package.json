@@ -1,6 +1,6 @@
 {
   "name": "stopalava",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "description": "Open-source backend platform on PostgreSQL: auto REST API, auth, realtime, storage, plus the Sentinel self-defending security layer.",
   "main": "dist/index.js",
   "bin": {
@@ -54,6 +54,9 @@
     "sharp": "^0.35.5"
   },
   "devDependencies": {
+    "@aws-sdk/client-s3": "3.1164.0",
+    "@aws-sdk/lib-storage": "3.1164.0",
+    "@aws-sdk/s3-request-presigner": "3.1164.0",
     "@eslint/js": "^9.39.5",
     "@types/node": "^22.20.5",
     "@types/nodemailer": "^8.0.2",

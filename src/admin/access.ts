@@ -118,6 +118,8 @@ export interface AdminActor {
 declare module 'fastify' {
   interface FastifyRequest {
     adminActor?: AdminActor;
+    /** The identity the request was served as (for request logs). */
+    callerClaims?: { role?: string; sub?: string };
   }
 }
 
@@ -167,6 +169,11 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
 
   if (route.startsWith('/storage/v1/object/public/') || route.startsWith('/storage/v1/render/image/public/'))
     return 'open';
+  // The S3-compatible API authenticates with S3 access keys (Signature V4), never admin tokens.
+  if (route.startsWith('/storage/v1/s3')) return 'deny';
+  // Storage administration: explaining access and reading logs change nothing.
+  if (route === '/admin/v1/storage/explain') return 'storage:read';
+  if (route.startsWith('/admin/v1/storage/')) return rw('storage:read', 'storage:write');
   if (route === '/storage/v1/object/list/:bucket') return 'storage:read';
   if (route.startsWith('/storage/v1/object/sign/') || route.startsWith('/storage/v1/render/image/sign/'))
     return 'storage:read';

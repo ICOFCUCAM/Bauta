@@ -259,6 +259,10 @@ export function openApiSpec(): Record<string, unknown> {
         }),
       },
       '/storage/v1/bucket/{id}': {
+        get: op('Storage', 'A bucket and its settings (subject to RLS)', KEY, {
+          parameters: [path('id', 'Bucket id')],
+          responses: { 200: ok('Bucket'), ...errors(404) },
+        }),
         put: op('Storage', 'Update bucket settings', SERVICE, {
           parameters: [path('id', 'Bucket id')],
           requestBody: body({
@@ -267,6 +271,17 @@ export function openApiSpec(): Record<string, unknown> {
               public: { type: 'boolean' },
               file_size_limit: { type: ['integer', 'null'] },
               allowed_mime_types: { type: ['array', 'null'], items: { type: 'string' } },
+              versioning: { type: 'boolean' },
+              retention_mode: { enum: ['governance', 'compliance', null] },
+              retention_days: { type: ['integer', 'null'] },
+              quota_bytes: { type: ['integer', 'null'] },
+              quota_objects: { type: ['integer', 'null'] },
+              user_quota_bytes: { type: ['integer', 'null'] },
+              cors_origins: { type: ['array', 'null'], items: { type: 'string' } },
+              cache_control: { type: ['string', 'null'] },
+              transform_presets_only: { type: 'boolean' },
+              replicate: { type: 'boolean' },
+              encrypted: { type: 'boolean' },
             },
           }),
           responses: { 200: ok('Bucket'), ...errors(400, 403, 404) },
@@ -673,6 +688,317 @@ export function openApiSpec(): Record<string, unknown> {
       '/rest/v1/_types': {
         get: op('REST', 'TypeScript types for the exposed schema', SERVICE, {
           responses: { 200: ok('TypeScript source (text/plain)') },
+        }),
+      },
+
+      // ------------------------------------------------------------------ storage platform (design 06)
+      '/storage/v1/bucket/{id}/empty': {
+        post: op('Storage', 'Delete every file in a bucket (files under retention stay)', SERVICE, {
+          parameters: [path('id', 'Bucket id')],
+          responses: { 200: ok('How many files were deleted'), ...errors(403, 404) },
+        }),
+      },
+      '/storage/v1/object/sign/{bucket}': {
+        post: op('Storage', 'Signed download URLs for several objects', KEY, {
+          parameters: [path('bucket', 'Bucket id')],
+          requestBody: body({
+            type: 'object',
+            required: ['paths'],
+            properties: { paths: { type: 'array', items: { type: 'string' } }, expiresIn: { type: 'integer' } },
+          }),
+          responses: { 200: ok('One entry per path: signedURL, or an error'), ...errors(400) },
+        }),
+      },
+      '/storage/v1/object/{bucket}': {
+        delete: op('Storage', 'Delete several objects (subject to RLS and retention)', KEY, {
+          parameters: [path('bucket', 'Bucket id')],
+          requestBody: body({
+            type: 'object',
+            required: ['prefixes'],
+            properties: { prefixes: { type: 'array', items: { type: 'string' } } },
+          }),
+          responses: { 200: ok('The objects deleted'), ...errors(400, 423) },
+        }),
+      },
+      '/storage/v1/object/authenticated/{bucket}/{path}': {
+        get: op('Storage', 'Download an object (subject to RLS); supports Range and conditional requests', KEY, {
+          parameters: objectPath,
+          responses: { 200: ok('The file'), 206: ok('Part of the file'), 304: ok('Not modified'), ...errors(404, 416) },
+        }),
+      },
+      '/storage/v1/object/versions/{bucket}/{path}': {
+        get: op('Storage', 'The current object and its previous versions', SERVICE, {
+          parameters: objectPath,
+          responses: { 200: ok('Current object and versions') },
+        }),
+      },
+      '/storage/v1/object/version/{id}': {
+        get: op('Storage', 'Download a previous version', SERVICE, {
+          parameters: [path('id', 'Version id')],
+          responses: { 200: ok('The file'), ...errors(404) },
+        }),
+        delete: op('Storage', 'Delete a previous version for good', SERVICE, {
+          parameters: [path('id', 'Version id')],
+          responses: { 204: ok('Deleted'), ...errors(404) },
+        }),
+      },
+      '/storage/v1/object/version/{id}/restore': {
+        post: op('Storage', 'Make a previous version current again', SERVICE, {
+          parameters: [path('id', 'Version id')],
+          responses: { 200: ok('The restored object'), ...errors(404, 423) },
+        }),
+      },
+      '/storage/v1/object/retention/{bucket}/{path}': {
+        put: op('Storage', 'Set retain_until and legal_hold (compliance retention can only be extended)', SERVICE, {
+          parameters: objectPath,
+          requestBody: body({
+            type: 'object',
+            properties: {
+              retain_until: { type: ['string', 'null'], format: 'date-time' },
+              legal_hold: { type: 'boolean' },
+            },
+          }),
+          responses: { 200: ok('The object'), ...errors(400, 404, 423) },
+        }),
+      },
+      '/storage/v1/object/metadata/{bucket}/{path}': {
+        get: op('Storage', 'Duration, dimensions and codecs of a video or audio file (subject to RLS)', KEY, {
+          parameters: objectPath,
+          responses: { 200: ok('Media metadata'), ...errors(404, 415, 422, 501) },
+        }),
+      },
+      '/storage/v1/presets': {
+        get: op('Storage', 'Image transformation presets', SERVICE, { responses: { 200: ok('Presets') } }),
+      },
+      '/storage/v1/presets/{name}': {
+        put: op('Storage', 'Create or replace a preset (?preset=name)', SERVICE, {
+          parameters: [path('name', 'Preset name')],
+          requestBody: body({
+            type: 'object',
+            required: ['params'],
+            properties: { params: { type: 'object' }, description: { type: 'string' } },
+          }),
+          responses: { 200: ok('The preset'), ...errors(400) },
+        }),
+        delete: op('Storage', 'Delete a preset', SERVICE, {
+          parameters: [path('name', 'Preset name')],
+          responses: { 204: ok('Deleted'), ...errors(404) },
+        }),
+      },
+      '/storage/v1/upload/resumable': {
+        post: op(
+          'Storage',
+          'Start a resumable upload (TUS 1.0: Upload-Length, Upload-Metadata bucketName/objectName/contentType)',
+          KEY,
+          {
+            responses: { 201: ok('Created; Location is the upload URL'), ...errors(400, 403, 409, 413) },
+          },
+        ),
+      },
+      '/storage/v1/upload/resumable/{id}': {
+        head: op('Storage', 'How much of the upload the server has (Upload-Offset)', KEY, {
+          parameters: [path('id', 'Upload id')],
+          responses: { 200: ok('Upload-Offset and Upload-Length headers'), ...errors(404, 410) },
+        }),
+        patch: op('Storage', 'Send the next bytes (Upload-Offset, application/offset+octet-stream)', KEY, {
+          parameters: [path('id', 'Upload id')],
+          responses: {
+            204: ok('Stored; the last chunk creates the object'),
+            409: ok('Offset mismatch'),
+            ...errors(404, 410, 413),
+          },
+        }),
+        delete: op('Storage', 'Cancel the upload', KEY, {
+          parameters: [path('id', 'Upload id')],
+          responses: { 204: ok('Cancelled'), ...errors(404) },
+        }),
+      },
+      ...Object.fromEntries(
+        ['/storage/v1/s3', '/storage/v1/s3/{path}'].map((p) => [
+          p,
+          Object.fromEntries(
+            ['get', 'put', 'post', 'delete'].map((m) => [
+              m,
+              op(
+                'Storage',
+                `S3-compatible API (${m.toUpperCase()}): AWS Signature V4 with an S3 access key or a user session; path-style /{bucket}/{key}`,
+                NONE,
+                {
+                  ...(p.endsWith('{path}') ? { parameters: [path('path', 'bucket, or bucket/key')] } : {}),
+                  responses: { 200: ok('S3 XML response'), 403: ok('S3 XML error') },
+                },
+              ),
+            ]),
+          ),
+        ]),
+      ),
+      '/admin/v1/storage/settings': {
+        get: op(
+          'Admin',
+          'Storage platform settings and health (backend, encryption, S3 API, CDN, replication)',
+          SERVICE,
+          { responses: { 200: ok('Settings') } },
+        ),
+      },
+      '/admin/v1/storage/analytics': {
+        get: op('Admin', 'Storage traffic, growth, usage against quotas, top buckets and users', SERVICE, {
+          parameters: [
+            query('days', 'Period in days (1-365)', { type: 'integer' }),
+            query('bucket', 'Only this bucket'),
+          ],
+          responses: { 200: ok('Analytics') },
+        }),
+      },
+      '/admin/v1/storage/logs': {
+        get: op('Admin', 'Search the storage request log', SERVICE, {
+          parameters: [
+            'bucket',
+            'name',
+            'operation',
+            'status',
+            'ip',
+            'user_id',
+            'request_id',
+            'since',
+            'until',
+            'limit',
+            'before_id',
+          ].map((q) => query(q, `Filter: ${q}`)),
+          responses: { 200: ok('Log entries, newest first') },
+        }),
+      },
+      '/admin/v1/storage/logs.csv': {
+        get: op('Admin', 'The filtered storage request log as CSV', SERVICE, { responses: { 200: ok('CSV') } }),
+      },
+      '/admin/v1/storage/lifecycle': {
+        get: op('Admin', 'Lifecycle rules', SERVICE, { responses: { 200: ok('Rules') } }),
+        post: op('Admin', 'Create a lifecycle rule (delete, move, expire_versions after N days)', SERVICE, {
+          requestBody: body({ type: 'object', required: ['name', 'bucket_id', 'action', 'after_days'] }),
+          responses: { 200: ok('The rule'), ...errors(400, 404) },
+        }),
+      },
+      '/admin/v1/storage/lifecycle/{id}': {
+        put: op('Admin', 'Change a lifecycle rule', SERVICE, {
+          parameters: [path('id', 'Rule id')],
+          responses: { 200: ok('The rule'), ...errors(400, 404) },
+        }),
+        delete: op('Admin', 'Delete a lifecycle rule', SERVICE, {
+          parameters: [path('id', 'Rule id')],
+          responses: { 204: ok('Deleted'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/storage/lifecycle/{id}/preview': {
+        post: op('Admin', 'What a rule would change now (nothing is changed)', SERVICE, {
+          parameters: [path('id', 'Rule id')],
+          responses: { 200: ok('Matches and a sample') },
+        }),
+      },
+      '/admin/v1/storage/lifecycle/run': {
+        post: op('Admin', 'Run every enabled lifecycle rule now', SERVICE, {
+          responses: { 200: ok('Results per rule') },
+        }),
+      },
+      '/admin/v1/storage/replication/resync': {
+        post: op('Admin', 'Queue every file of replicated buckets for the replica', SERVICE, {
+          responses: { 200: ok('Files queued'), ...errors(400) },
+        }),
+      },
+      '/admin/v1/storage/cdn/purge': {
+        post: op('Admin', 'Purge a file or a whole bucket from the CDN', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['bucket'],
+            properties: { bucket: { type: 'string' }, name: { type: 'string' } },
+          }),
+          responses: { 200: ok('Queued'), ...errors(400, 404) },
+        }),
+      },
+      '/admin/v1/storage/imports': {
+        get: op('Admin', 'Recent imports', SERVICE, { responses: { 200: ok('Import jobs') } }),
+        post: op(
+          'Admin',
+          'Import files from URLs, an S3 bucket, or a Supabase project (runs in the background)',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              required: ['type'],
+              properties: { type: { enum: ['url', 's3', 'supabase'] } },
+            }),
+            responses: { 202: ok('Started'), ...errors(400) },
+          },
+        ),
+      },
+      '/admin/v1/storage/imports/{id}': {
+        get: op('Admin', 'An import and its progress', SERVICE, {
+          parameters: [path('id', 'Job id')],
+          responses: { 200: ok('Job'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/storage/explain': {
+        post: op(
+          'Admin',
+          'Explain whether a user may read, upload, replace or delete an object, policy by policy',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              required: ['bucket', 'name'],
+              properties: {
+                bucket: { type: 'string' },
+                name: { type: 'string' },
+                operation: { enum: ['select', 'insert', 'update', 'delete'] },
+                user_id: { type: 'string' },
+                role: { type: 'string' },
+              },
+            }),
+            responses: { 200: ok('Verdict, reasons and each policy’s result'), ...errors(400, 404) },
+          },
+        ),
+      },
+      '/admin/v1/storage/s3-keys': {
+        get: op('Admin', 'S3 access keys (secrets are never returned)', SERVICE, { responses: { 200: ok('Keys') } }),
+        post: op(
+          'Admin',
+          'Create an S3 access key (optionally read-only or limited to buckets); the secret is shown once',
+          SERVICE,
+          {
+            requestBody: body(
+              {
+                type: 'object',
+                properties: {
+                  description: { type: 'string' },
+                  read_only: { type: 'boolean' },
+                  buckets: { type: ['array', 'null'], items: { type: 'string' } },
+                },
+              },
+              false,
+            ),
+            responses: { 200: ok('The key and its secret'), ...errors(400) },
+          },
+        ),
+      },
+      '/admin/v1/storage/s3-keys/{id}': {
+        delete: op('Admin', 'Revoke an S3 access key', SERVICE, {
+          parameters: [path('id', 'Access key id')],
+          responses: { 204: ok('Revoked'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/backups/offsite': {
+        get: op('Backups', 'Backups in the off-site bucket, and whether each is also on this server', SERVICE, {
+          responses: { 200: ok('Off-site backups') },
+        }),
+      },
+      '/admin/v1/backups/{id}/offsite': {
+        post: op('Backups', 'Copy a backup off-site now', SERVICE, {
+          parameters: [path('id', 'Backup id')],
+          responses: { 200: ok('Where it was copied, or why it failed'), ...errors(400, 404, 409) },
+        }),
+      },
+      '/admin/v1/backups/{id}/fetch': {
+        post: op('Backups', 'Download an off-site backup to this server (to verify or restore it)', SERVICE, {
+          parameters: [path('id', 'Backup id')],
+          responses: { 200: ok('The backup'), ...errors(400, 422) },
         }),
       },
 
@@ -1364,9 +1690,13 @@ export function openApiSpec(): Record<string, unknown> {
           [404, 'Not found'],
           [409, 'Conflict'],
           [413, 'Payload too large'],
+          [410, 'Gone (an expired upload)'],
           [415, 'Unsupported media type'],
+          [416, 'Range not satisfiable'],
           [422, 'Validation failed'],
+          [423, 'Locked by retention or a legal hold'],
           [429, 'Rate limited or locked out (see Retry-After)'],
+          [501, 'Not available on this server (e.g. ffmpeg missing)'],
           [502, 'An upstream service (e.g. the SMS provider) failed'],
         ].map(([code, description]) => [`E${code}`, { description, ...json(ref('Error')) }]),
       ),

@@ -36,6 +36,19 @@ import { requireService, type Ctx } from './context.js';
 import { AccessService, adminTokenOf, isAdminToken, policyFor } from './admin/access.js';
 import { MemberService } from './admin/members.js';
 import { createBackend } from './storage/backends.js';
+import { StorageEngine } from './storage/engine.js';
+import { UploadStore } from './storage/uploads.js';
+import { TUS_HEADERS, tusRoutes } from './storage/tus.js';
+import { s3KeyRoutes, s3Routes } from './storage/s3-api.js';
+import { CdnPurger, LifecycleRunner, ReplicationWorker, replicaBackend } from './storage/workers.js';
+import { StorageLog } from './storage/logs.js';
+import { Importer } from './storage/import.js';
+import { guardedFetch } from './storage/outbound.js';
+import { storageAdminRoutes } from './storage/admin.js';
+import { BucketCors } from './storage/cors.js';
+import { MediaTools } from './images/video.js';
+import { Presets } from './images/routes.js';
+import path from 'node:path';
 import { Coordinator } from './coordination.js';
 import {
   MemoryBackend,
@@ -62,11 +75,20 @@ export interface Server {
   backups: BackupService;
   pitr: PitrService;
   functions: FunctionRuntime;
+  storage: StorageEngine;
+  uploads: UploadStore;
+  lifecycle: LifecycleRunner;
+  replication: ReplicationWorker | null;
+  cdn: CdnPurger;
+  storageLog: StorageLog;
+  importer: Importer;
   close(): Promise<void>;
 }
 
 /** Map Postgres errors to HTTP without leaking internals. */
 function pgStatus(code: string): [number, string] | undefined {
+  // Retention locks on stored files (storage.enforce_retention).
+  if (code === 'SL423') return [423, 'The object is locked by its retention settings'];
   if (code === '42501') return [403, 'Permission denied (row level security or missing grant)'];
   if (code === '23505') return [409, 'Duplicate key'];
   if (code === '23503') return [409, 'Foreign key violation'];
@@ -200,6 +222,38 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     throw new Error(`Object storage (${objectStore.description}) is not usable: ${(e as Error).message}`);
   });
   const backups = new BackupService(cfg, db, app.log, objectStore);
+
+  // The storage platform (design 06): one engine for every write, plus its background work.
+  const storage = new StorageEngine(db, cfg, objectStore, app.log);
+  const uploads = new UploadStore(db, storage, cfg.storage.maxResumableBytes);
+  const replicaStore = replicaBackend(cfg);
+  const replication = replicaStore ? new ReplicationWorker(db, objectStore, replicaStore, app.log) : null;
+  if (replicaStore)
+    await replicaStore
+      .check()
+      .catch((e) =>
+        app.log.warn(
+          `Storage replica (${replicaStore.description}) is not reachable yet: ${(e as Error).message}; changes are queued`,
+        ),
+      );
+  const cdn = new CdnPurger(db, cfg.storage.cdn, app.log);
+  storage.onChange((e) => replication?.enqueue(e));
+  storage.onChange((e) => cdn.enqueue(e));
+  const lifecycle = new LifecycleRunner(db, storage, uploads, cfg.storage.lifecycleIntervalSec, app.log);
+  const storageLog = new StorageLog(db, cfg.storage.logRetentionDays, warn);
+  const media = new MediaTools(
+    cfg.storage.ffmpegPath,
+    path.join(path.resolve(cfg.storageDir), '.transforms', '.media-tmp'),
+    Math.min(cfg.storage.maxResumableBytes, 2 * 1024 ** 3),
+  );
+  const importer = new Importer(
+    db,
+    storage,
+    guardedFetch(cfg.webhooks.allowPrivateNetworks, cfg.env === 'production'),
+    { warn },
+  );
+  await importer.recover();
+  const bucketCors = new BucketCors(db);
   const auditor = new Auditor(db, cfg, sentinel, warn);
   auditor.coordination = { counters, coordinator };
   const pitr = new PitrService(cfg, db, app.log);
@@ -264,9 +318,15 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     else if (origin && cfg.corsOrigins.includes(origin)) {
       reply.header('Access-Control-Allow-Origin', origin).header('Vary', 'Origin');
     }
+    // Buckets can narrow which sites may use their files from a browser (cors_origins).
+    if (origin && req.url.startsWith('/storage/v1/')) {
+      const allowed = await bucketCors.allows(req.url, origin);
+      if (allowed === false) reply.removeHeader('Access-Control-Allow-Origin');
+      else if (allowed === true) reply.header('Access-Control-Allow-Origin', origin).header('Vary', 'Origin');
+    }
     reply.header(
       'Access-Control-Expose-Headers',
-      'Content-Range, X-Request-Id, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, Retry-After',
+      'Content-Range, Content-Length, Accept-Ranges, ETag, Last-Modified, Location, X-Request-Id, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, Retry-After, Upload-Offset, Upload-Length, Upload-Expires, Tus-Resumable, Tus-Version, Tus-Extension, Tus-Max-Size',
     );
     // During an in-place restore only health checks, Studio and the backup API answer.
     if (backups.maintenance && !/^\/(health|studio|admin\/v1\/backups)/.test(req.url)) {
@@ -280,9 +340,11 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
         .header('Access-Control-Allow-Methods', 'GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS')
         .header(
           'Access-Control-Allow-Headers',
-          'authorization,apikey,content-type,prefer,accept,range,x-upsert,x-request-id',
+          'authorization,apikey,content-type,prefer,accept,range,x-upsert,x-request-id,cache-control,if-none-match,if-match,if-range,upload-length,upload-metadata,upload-offset,upload-defer-length,tus-resumable,x-http-method-override',
         )
         .header('Access-Control-Max-Age', '86400');
+      if (req.url.startsWith('/storage/v1/upload/resumable'))
+        for (const [k, v] of Object.entries(TUS_HEADERS)) reply.header(k, v);
       return reply.code(204).send();
     }
   });
@@ -300,6 +362,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     const route = req.routeOptions.url ?? 'unmatched';
     metrics.httpRequests.inc({ method: req.method, route, status: String(reply.statusCode) });
     metrics.httpDuration.observe({ route }, reply.elapsedTime / 1000);
+    if (cfg.storage.accessLog) storageLog.record(req, reply);
   });
 
   sentinel.register(app);
@@ -392,19 +455,27 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const scheduler = functionRoutes(app, ctx, functions);
   if (cfg.functions.schedulerEnabled && functions.available) scheduler.start();
   const images = new ImageService({ storageDir: cfg.storageDir, ...cfg.images });
-  if (cfg.images.enabled) imageRoutes(app, ctx, images, objectStore);
+  if (cfg.images.enabled) imageRoutes(app, ctx, images, storage, media, new Presets(db));
   if (!functions.available) app.log.warn('Deno not found: Edge Functions are disabled');
   if (cfg.studioEnabled) studioRoutes(app);
   const webhooks = new WebhookWorker(ctx, cfg.webhooks.allowPrivateNetworks);
   webhooks.start();
   restRoutes(app, ctx);
-  storageRoutes(app, ctx, objectStore);
+  storageRoutes(app, ctx, storage);
+  tusRoutes(app, ctx, uploads, cfg.storage.maxResumableBytes);
+  if (cfg.storage.s3Api) s3Routes(app, ctx, storage, uploads);
+  s3KeyRoutes(app, ctx);
+  storageAdminRoutes(app, ctx, { engine: storage, lifecycle, replication, cdn, importer, media });
   sentinelRoutes(app, ctx);
   await app.register(async (scope) => realtime.register(scope));
 
   auditor.start();
   backups.start();
   pitr.start();
+  lifecycle.start();
+  replication?.start();
+  cdn.start();
+  if (cfg.storage.accessLog) storageLog.start();
 
   return {
     app,
@@ -417,7 +488,18 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     functions,
     backups,
     pitr,
+    storage,
+    uploads,
+    lifecycle,
+    replication,
+    cdn,
+    storageLog,
+    importer,
     async close() {
+      await lifecycle.stop();
+      replication?.stop();
+      cdn.stop();
+      await storageLog.stop();
       auditor.stop();
       backups.stop();
       await pitr.stop();

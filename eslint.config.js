@@ -71,6 +71,8 @@ export default tseslint.config(
           'URL',
           'URLSearchParams',
           'TextDecoder',
+          'TextEncoder',
+          'btoa',
           'Blob',
           'Node',
           'HTMLElement',

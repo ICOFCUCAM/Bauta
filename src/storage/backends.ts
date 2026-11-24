@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { createReadStream, existsSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import { access, constants, copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
@@ -15,14 +16,18 @@ export interface ObjectBackend {
   /** A human description for diagnostics and Studio, e.g. "s3://bucket/prefix at r2.cloudflarestorage.com". */
   readonly description: string;
   put(bucket: string, id: string, data: Buffer, contentType: string): Promise<void>;
-  /** The contents as a stream, or null when missing. */
-  get(bucket: string, id: string): Promise<Readable | null>;
+  /** Write from a stream of unknown length (large files; memory stays small). */
+  putStream(bucket: string, id: string, input: AsyncIterable<Buffer | Uint8Array>, contentType: string): Promise<void>;
+  /** The contents as a stream, or null when missing. `range` is inclusive, as in HTTP. */
+  get(bucket: string, id: string, range?: { start: number; end?: number }): Promise<Readable | null>;
+  /** Stored size in bytes, or null when missing. */
+  size(bucket: string, id: string): Promise<number | null>;
   read(bucket: string, id: string): Promise<Buffer | null>;
   delete(bucket: string, id: string): Promise<void>;
   copy(fromBucket: string, fromId: string, toBucket: string, toId: string): Promise<void>;
   /** Remove everything stored for a bucket. */
   deleteBucket(bucket: string): Promise<void>;
-  /** Every stored object, as `<bucket>/<id>` (for backups and migrations). */
+  /** Every stored object, as `<bucket>/<id>` (for backups and migrations); reserved areas (".uploads") excluded. */
   list(): AsyncGenerator<{ bucket: string; id: string; size: number }>;
   /** Throws when the backend can't be used (diagnostics, start-up). */
   check(): Promise<void>;
@@ -54,9 +59,27 @@ export class FsBackend implements ObjectBackend {
     await writeFile(tmp, data, { mode: 0o600 });
     await rename(tmp, this.file(bucket, id));
   }
-  async get(bucket: string, id: string) {
+  async putStream(bucket: string, id: string, input: AsyncIterable<Buffer | Uint8Array>) {
+    await mkdir(path.join(this.root, bucket), { recursive: true });
+    const tmp = this.file(bucket, `.${id}.${randomUUID()}.tmp`);
+    try {
+      await pipeline(input, createWriteStream(tmp, { mode: 0o600 }));
+      await rename(tmp, this.file(bucket, id));
+    } catch (e) {
+      await rm(tmp, { force: true });
+      throw e;
+    }
+  }
+  async get(bucket: string, id: string, range?: { start: number; end?: number }) {
     const f = this.file(bucket, id);
-    return existsSync(f) ? createReadStream(f) : null;
+    if (!existsSync(f)) return null;
+    return createReadStream(f, range ? { start: range.start, end: range.end } : undefined);
+  }
+  async size(bucket: string, id: string) {
+    return stat(this.file(bucket, id)).then(
+      (s) => s.size,
+      () => null,
+    );
   }
   async read(bucket: string, id: string) {
     return readFile(this.file(bucket, id)).catch(() => null);
@@ -105,8 +128,14 @@ export class S3Backend implements ObjectBackend {
   async put(bucket: string, id: string, data: Buffer, contentType: string) {
     await this.client.put(this.key(bucket, id), data, contentType);
   }
-  async get(bucket: string, id: string) {
-    return this.client.get(this.key(bucket, id));
+  async putStream(bucket: string, id: string, input: AsyncIterable<Buffer | Uint8Array>, contentType: string) {
+    await this.client.putStream(this.key(bucket, id), input, contentType);
+  }
+  async get(bucket: string, id: string, range?: { start: number; end?: number }) {
+    return this.client.get(this.key(bucket, id), range);
+  }
+  async size(bucket: string, id: string) {
+    return this.client.size(this.key(bucket, id));
   }
   async read(bucket: string, id: string) {
     const s = await this.get(bucket, id);
@@ -128,7 +157,7 @@ export class S3Backend implements ObjectBackend {
     for await (const o of this.client.list(this.prefix)) {
       const rest = o.key.slice(this.prefix.length);
       const i = rest.indexOf('/');
-      if (i > 0) yield { bucket: rest.slice(0, i), id: rest.slice(i + 1), size: o.size };
+      if (i > 0 && !rest.startsWith('.')) yield { bucket: rest.slice(0, i), id: rest.slice(i + 1), size: o.size };
     }
   }
   async check() {
@@ -147,6 +176,8 @@ export function createBackend(cfg: Config): ObjectBackend {
         accessKeyId: s.s3.accessKeyId,
         secretAccessKey: s.s3.secretAccessKey,
         forcePathStyle: s.s3.forcePathStyle,
+        sse: s.s3.sse,
+        sseKmsKeyId: s.s3.sseKmsKeyId,
       },
       s.s3.prefix,
     );

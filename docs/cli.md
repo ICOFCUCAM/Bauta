@@ -85,6 +85,23 @@ stopalava secrets list                   # names only; values are never shown
 stopalava secrets unset RESEND_KEY
 ```
 
+## Storage
+
+Paths in storage are written `ss:///bucket/path` (as in the Supabase CLI). Add `--remote` to act on the linked project.
+
+| Command                                         | What it does                                                                       |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `storage buckets`                               | List buckets                                                                       |
+| `storage bucket create <name> [--public]`       | Create a bucket (other settings: Studio or the API)                                |
+| `storage bucket delete <name>`                  | Delete an empty bucket                                                             |
+| `storage ls ss:///bucket[/folder] [-r]`         | List a folder (`-r`: everything below it)                                          |
+| `storage cp <file> ss:///bucket/folder/`        | Upload; files of 6 MB and more use resumable uploads and retry interrupted chunks  |
+| `storage cp -r <folder> ss:///bucket/prefix`    | Upload a folder                                                                    |
+| `storage cp ss:///bucket/path <file or folder>` | Download (`-r` for a whole folder)                                                 |
+| `storage rm ss:///bucket/path...`               | Delete files (reports those not deleted: missing, not allowed, or under retention) |
+
+An existing file is only replaced with `--upsert`.
+
 ## Working with a server
 
 Create an access token in **Studio → Access** with the permissions the job needs, then link:

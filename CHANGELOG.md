@@ -6,6 +6,42 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-11-24
+
+The storage platform: see [docs/storage.md](docs/storage.md) and [design 06](docs/roadmap/designs/06-storage-platform.md).
+
+### Added
+
+- **S3-compatible API** at `/storage/v1/s3`, for the AWS CLI and SDKs, rclone and other S3 tools.
+  - S3 access keys can be read-only, limited to some buckets, and revoked at once. A user's own session works too, under RLS.
+  - Supported: buckets, objects, listing (V1/V2, delimiters, paging), copies, batch deletes, multipart uploads and presigned URLs.
+  - Signed chunked bodies and checksum trailers are verified.
+  - Tested against the official AWS SDK.
+- **Resumable uploads** (TUS 1.0) at `/storage/v1/upload/resumable`, compatible with tus-js-client and Uppy, up to `STORAGE_MAX_RESUMABLE_BYTES` (50 GB). Any server can continue an upload.
+- **Versioning:** replaced and deleted files are kept. List, download, restore and delete versions.
+- **Retention:** governance and compliance locks, and legal holds, enforced in the database (`423 Locked`).
+- **Quotas** per bucket (bytes, number of files) and per user.
+- **Lifecycle rules:** delete or move old files, and expire old versions, with a preview.
+- **Encryption** by Stopalava: per-file keys, AES-256-GCM in 64 KiB segments (ranges still work), local keys with rotation or AWS KMS. Also S3 server-side encryption (`S3_SSE`).
+- **Per-bucket CORS** and default cache settings.
+- **Downloads:** ranges, `304` revalidation, `Last-Modified`, CDN cache tags, and bulk signed URLs.
+- **CDN purges** when public files change: Cloudflare, Fastly, Bunny, or a signed webhook.
+- **Replication** of chosen buckets to a second store (S3 or disk).
+- **Images:** `format=auto` (AVIF/WebP by `Accept`), named presets (buckets can be limited to them), video thumbnails and media metadata with ffmpeg (now in the Docker image).
+- **Imports** from URLs, any S3 bucket, or a whole Supabase project (buckets, settings and files). Imports can be re-run, and credentials are never stored.
+- **Storage request log** with search and CSV export, and **analytics**: traffic, bandwidth, growth, cache hit rate, quotas and top users.
+- **Access policy debugger:** why a user can or can't read, upload, replace or delete a file, policy by policy, confirmed by a rolled-back attempt.
+- **Listing:** folders, search, type filter and sorting, plus bulk delete.
+- **Off-site backups** (`BACKUP_S3_*`): every backup is copied to an S3-compatible bucket and checked. Copies can be listed, fetched back after losing the server's disk, and are pruned with the local backups.
+- **Studio:** the bucket browser has search, filters, sorting, bulk actions, resumable uploads with progress, file history and a signed URL generator. New Storage tabs: Usage, Logs, Lifecycle, Access, S3 & delivery, Image presets, Imports.
+- **CLI:** `stopalava storage buckets | bucket create|delete | ls | cp | rm` (`ss:///bucket/path`).
+- **Diagnostics:** the replica and off-site bucket are reachable; off-site copies are encrypted; ffmpeg is available.
+
+### Changed
+
+- New contents get a new id on every upload, so replacing a file is atomic. An object's `Id` therefore changes when it is replaced.
+- `copy-storage` also copies previous versions.
+
 ## [0.19.0] - 2026-11-23
 
 ### Added

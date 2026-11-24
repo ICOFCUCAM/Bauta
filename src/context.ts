@@ -40,6 +40,12 @@ export interface Ctx {
  * otherwise the project API key (anon or service_role) in `apikey` is used.
  */
 export async function claimsFor(ctx: Ctx, req: FastifyRequest, opts: { optional?: boolean } = {}): Promise<Claims> {
+  const c = await resolveClaims(ctx, req, opts);
+  req.callerClaims = c as { role?: string; sub?: string };
+  return c;
+}
+
+async function resolveClaims(ctx: Ctx, req: FastifyRequest, opts: { optional?: boolean }): Promise<Claims> {
   const auth = req.headers.authorization;
   const bearer =
     typeof auth === 'string' && /^bearer\s+/i.test(auth) ? auth.replace(/^bearer\s+/i, '').trim() : undefined;

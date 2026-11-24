@@ -28,6 +28,7 @@ export function backupRoutes(app: FastifyInstance, ctx: Ctx, backups: BackupServ
         verify: cfg.verify,
         encrypted: Boolean(cfg.encryptionKey),
         dir: cfg.dir,
+        offsite: backups.offsite?.location ?? null,
       },
       current: backups.current,
       maintenance: backups.maintenance,
@@ -48,6 +49,28 @@ export function backupRoutes(app: FastifyInstance, ctx: Ctx, backups: BackupServ
     await audit(ctx, req, admin, 'backup.create', id);
     background('backup', backups.create('manual', { id }));
     return reply.code(202).send({ status: 'started', id });
+  });
+
+  /** Backups in the off-site bucket (including any no longer on this server). */
+  app.get('/admin/v1/backups/offsite', async (req) => {
+    await requireService(ctx, req);
+    return { location: backups.offsite?.location ?? null, backups: await backups.listOffsite() };
+  });
+
+  /** Copy a backup off-site now (e.g. one taken before off-site copies were set up). */
+  app.post('/admin/v1/backups/:id/offsite', async (req) => {
+    const admin = await requireService(ctx, req);
+    const { id } = req.params as { id: string };
+    await audit(ctx, req, admin, 'backup.offsite', id);
+    return backups.copyOffsite(id);
+  });
+
+  /** Download an off-site backup to this server, so it can be verified or restored. */
+  app.post('/admin/v1/backups/:id/fetch', async (req) => {
+    const admin = await requireService(ctx, req);
+    const { id } = req.params as { id: string };
+    await audit(ctx, req, admin, 'backup.fetch', id);
+    return backups.fetchOffsite(id);
   });
 
   app.post('/admin/v1/backups/:id/verify', async (req, reply) => {

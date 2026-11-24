@@ -6,6 +6,7 @@ import { tablesPage } from './pages/tables.js';
 import { sqlPage } from './pages/sql.js';
 import { authPage, userPage } from './pages/auth.js';
 import { storagePage, bucketPage } from './pages/storage.js';
+import { storageAdminPage } from './pages/storage-admin.js';
 import { webhooksPage, webhookPage } from './pages/webhooks.js';
 import { securityPage } from './pages/security.js';
 import { logsPage } from './pages/logs.js';
@@ -26,6 +27,7 @@ const ROUTES = [
   { pattern: /^auth$/, nav: 'auth', render: authPage },
   { pattern: /^auth\/([^/]+)$/, nav: 'auth', render: userPage },
   { pattern: /^storage$/, nav: 'storage', render: storagePage },
+  { pattern: /^storage\/~([a-z0-9]+)$/, nav: 'storage', render: storageAdminPage },
   { pattern: /^storage\/([^/]+)$/, nav: 'storage', render: bucketPage },
   { pattern: /^webhooks$/, nav: 'webhooks', render: webhooksPage },
   { pattern: /^webhooks\/([^/]+)$/, nav: 'webhooks', render: webhookPage },

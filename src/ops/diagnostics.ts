@@ -8,6 +8,9 @@ import { ConfigError, loadConfig, type Config } from '../config.js';
 import { coreMigrationsDir, listMigrations } from '../db/migrate.js';
 import { findDeno } from '../functions/runtime.js';
 import { createBackend } from '../storage/backends.js';
+import { replicaBackend } from '../storage/workers.js';
+import { OffsiteBackups } from '../backup/offsite.js';
+import { MediaTools } from '../images/video.js';
 
 /**
  * Installation diagnostics (design 04): every check says what is wrong and exactly how to fix it.
@@ -394,23 +397,75 @@ async function fileChecks(cfg: Config): Promise<Check[]> {
 }
 
 async function objectStorageChecks(cfg: Config): Promise<Check[]> {
-  if (cfg.storage.backend !== 's3') return [];
-  const backend = createBackend(cfg);
-  try {
-    await backend.check();
-    return [ok('object-storage', 'files', `Stored files are in ${backend.description}`)];
-  } catch (e) {
-    return [
-      {
-        id: 'object-storage',
+  const out: Check[] = [];
+  const reachable = async (
+    id: string,
+    what: string,
+    backend: { description: string; check(): Promise<void> },
+    fix: string,
+    severity: 'fail' | 'warn' = 'fail',
+  ) => {
+    try {
+      await backend.check();
+      out.push(ok(id, 'files', `${what}: ${backend.description}`));
+    } catch (e) {
+      out.push({
+        id,
         area: 'files',
-        status: 'fail',
-        title: `Object storage (${backend.description}) is not usable`,
+        status: severity,
+        title: `${what} (${backend.description}) is not usable`,
         detail: (e as Error).message,
-        fix: 'Check S3_ENDPOINT, S3_REGION, S3_BUCKET and the access key; the bucket must exist and the key must be allowed to read, write, list and delete in it.',
-      },
-    ];
+        fix,
+      });
+    }
+  };
+  if (cfg.storage.backend === 's3')
+    await reachable(
+      'object-storage',
+      'Stored files are in',
+      createBackend(cfg),
+      'Check S3_ENDPOINT, S3_REGION, S3_BUCKET and the access key; the bucket must exist and the key must be allowed to read, write, list and delete in it.',
+    );
+  const replica = replicaBackend(cfg);
+  if (replica)
+    await reachable(
+      'storage-replica',
+      'Replica',
+      replica,
+      'Check the STORAGE_REPLICA_* settings. Changes are queued meanwhile and copied once it is reachable.',
+      'warn',
+    );
+  if (cfg.backups.s3) {
+    const offsite = new OffsiteBackups(cfg.backups.s3);
+    await reachable(
+      'backups-offsite',
+      'Off-site backups go to',
+      { description: offsite.location, check: () => offsite.client.check() },
+      'Check the BACKUP_S3_* settings; the key needs to read, write, list and delete in the bucket.',
+    );
+    if (!cfg.backups.encryptionKey)
+      out.push({
+        id: 'backups-offsite-encryption',
+        area: 'files',
+        status: 'warn',
+        title: 'Off-site backup copies are not encrypted',
+        detail: 'Anyone who can read the off-site bucket can read the database and files in the backups.',
+        fix: 'Set BACKUP_ENCRYPTION_KEY to a long random passphrase (and keep a copy somewhere safe).',
+      });
   }
+  const media = new MediaTools(cfg.storage.ffmpegPath, '/tmp', 0);
+  out.push(
+    (await media.isAvailable())
+      ? ok('ffmpeg', 'tools', 'ffmpeg is available (video thumbnails and media metadata)')
+      : {
+          id: 'ffmpeg',
+          area: 'tools',
+          status: 'warn',
+          title: 'ffmpeg not found: video thumbnails and media metadata are unavailable',
+          fix: 'Install ffmpeg (the Docker image includes it), or set FFMPEG_PATH.',
+        },
+  );
+  return out;
 }
 
 // ---------------------------------------------------------------------------- tools and services

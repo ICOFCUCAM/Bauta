@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile, appendFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile, appendFile } from 'node:fs/promises';
 import { createServer as netServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -37,6 +37,8 @@ async function run(...args: string[]) {
   const code = await main(args, io);
   return { code, text: io.text() };
 }
+
+const mkdirP = (d: string) => mkdir(d, { recursive: true });
 
 async function admin(sql: string) {
   const c = new pg.Client({ connectionString: ADMIN_URL });
@@ -213,6 +215,44 @@ test('secrets: set, list, unset', async () => {
   assert.doesNotMatch(l.text, /sk_test_1/, 'values are never shown');
   assert.equal((await run('secrets', 'unset', 'OTHER')).code, 0);
   assert.doesNotMatch((await run('secrets', 'list')).text, /OTHER/);
+});
+
+test('storage commands: buckets, upload (resumable for large files), list, download, remove', async () => {
+  assert.equal((await run('storage', 'bucket', 'create', 'assets', '--public')).code, 0);
+  assert.match((await run('storage', 'buckets')).text, /assets\s+public/);
+  await writeFile('small.txt', 'small file');
+  await writeFile('large.bin', Buffer.alloc(9 * 1024 * 1024, 3));
+  await mkdirP('site/css');
+  await writeFile('site/index.html', '<h1>hi</h1>');
+  await writeFile('site/css/app.css', 'body{}');
+  let r = await run('storage', 'cp', 'small.txt', 'ss:///assets/docs/');
+  assert.equal(r.code, 0, r.text);
+  r = await run('storage', 'cp', 'large.bin', 'ss:///assets/big/large.bin');
+  assert.equal(r.code, 0, r.text);
+  assert.match(r.text, /100%/, 'sent with a resumable upload');
+  r = await run('storage', 'cp', '-r', 'site', 'ss:///assets/web');
+  assert.match(r.text, /2 files uploaded/);
+  assert.equal(
+    (await run('storage', 'cp', 'small.txt', 'ss:///assets/docs/small.txt')).code,
+    1,
+    'exists: needs --upsert',
+  );
+  assert.equal((await run('storage', 'cp', 'small.txt', 'ss:///assets/docs/small.txt', '--upsert')).code, 0);
+
+  r = await run('storage', 'ls', 'ss:///assets');
+  assert.match(r.text, /big\//);
+  assert.match(r.text, /web\//);
+  r = await run('storage', 'ls', 'ss:///assets/web', '-r');
+  assert.match(r.text, /web\/css\/app\.css/);
+
+  await run('storage', 'cp', 'ss:///assets/big/large.bin', 'back.bin');
+  assert.equal((await readFile('back.bin')).length, 9 * 1024 * 1024);
+  await run('storage', 'cp', '-r', 'ss:///assets/web', 'web-copy');
+  assert.equal(await readFile('web-copy/css/app.css', 'utf8'), 'body{}');
+
+  r = await run('storage', 'rm', 'ss:///assets/docs/small.txt', 'ss:///assets/nope.txt');
+  assert.match(r.text, /deleted ss:\/\/\/assets\/docs\/small\.txt/);
+  assert.match(r.text, /not deleted .*nope\.txt/);
 });
 
 test('link to a project with a scoped token; --remote commands; insufficient permissions explained', async () => {

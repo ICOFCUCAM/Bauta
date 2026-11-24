@@ -11,6 +11,8 @@
   --accent: #0f766e;
   --accent-text: #ffffff;
   --accent-soft: #e6f4f2;
+  /* Single-series data marks (validated: chroma and contrast against the panel). */
+  --chart: #0d9488;
   --good: #15803d;
   --good-soft: #e8f6ed;
   --warn: #b45309;
@@ -36,6 +38,7 @@
     --accent: #2dd4bf;
     --accent-text: #04201d;
     --accent-soft: #10302c;
+    --chart: #2dd4bf;
     --good: #4ade80;
     --good-soft: #10291a;
     --warn: #fbbf24;
@@ -897,4 +900,124 @@ a.whoami {
 a.whoami:hover,
 a.whoami.active {
   opacity: 1;
+}
+
+/* ---------------------------------------------------------------- storage */
+
+.tabs {
+  overflow-x: auto;
+}
+.tabs a {
+  color: var(--muted);
+  padding: 8px 12px;
+  border-bottom: 2px solid transparent;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.tabs a.active {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+.toolbar.filters {
+  margin: 8px 0 12px;
+  flex-wrap: wrap;
+}
+.toolbar.filters input[type='search'] {
+  min-width: 220px;
+}
+.toolbar.bulk {
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  background: var(--accent-soft);
+  border-radius: var(--radius);
+}
+.toolbar.bulk[hidden] {
+  display: none;
+}
+.uploads:empty {
+  display: none;
+}
+.upload-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(120px, 2fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 4px 0;
+}
+.upload-row progress {
+  width: 100%;
+}
+.meter {
+  height: 6px;
+  background: var(--border);
+  border-radius: 3px;
+  overflow: hidden;
+  margin: 4px 0 8px;
+}
+.meter span {
+  display: block;
+  height: 100%;
+  background: var(--chart);
+}
+.meter span.bad {
+  background: var(--bad);
+}
+table.kv {
+  border-collapse: collapse;
+  width: 100%;
+}
+table.kv th {
+  text-align: left;
+  color: var(--muted);
+  font-weight: 500;
+  padding: 4px 12px 4px 0;
+  vertical-align: top;
+  white-space: nowrap;
+}
+table.kv td {
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+.grid.compact td,
+.grid.compact th {
+  padding: 4px 8px;
+}
+button.small {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.chart-card {
+  margin: 0;
+}
+.chart {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.chart .axis {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.chart .tick {
+  fill: var(--muted);
+  font-size: 11px;
+}
+.chart .bar path {
+  fill: var(--chart);
+}
+.chart .bar .hit {
+  fill: transparent;
+}
+.chart .bar:hover .hit,
+.chart .bar:focus .hit {
+  fill: var(--accent-soft);
+}
+.chart .bar:focus {
+  outline: none;
 }

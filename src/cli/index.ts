@@ -17,6 +17,7 @@ import { diffMigrations, listMigrationStatus, migrateUp, newMigration } from './
 import { bold, CliError, consoleIo, dim, green, red, yellow, type Io } from './out.js';
 import { findProject, readLink, saveToken, writeLink } from './project.js';
 import { apiRequest, resolveTarget } from './target.js';
+import { copy, createBucket, deleteBucket, listBuckets, listFiles, remove as removeFiles } from './storage.js';
 
 const HELP = `${bold('stopalava')} ${VERSION}: develop and manage Stopalava projects
 
@@ -44,6 +45,13 @@ ${bold('Edge Functions')}
   functions invoke <name> [--data json] [--method M] [--path /x] [--header "k: v"] [--jwt token]
   functions logs <name> [--limit n]
   secrets list | set NAME=value... [--env-file f] | unset NAME...
+
+${bold('Storage')}  (paths in storage: ss:///bucket/path)
+  storage buckets                List buckets
+  storage bucket create <name> [--public] | delete <name>
+  storage ls ss:///bucket[/folder] [-r]
+  storage cp <from> <to> [-r] [--upsert]   Upload or download (large files resume)
+  storage rm ss:///bucket/path...
 
 ${bold('Remote project')}
   link --url <url> [--token stp_pat_…]   Link this repository to a project (token: Studio → Access)
@@ -101,6 +109,9 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         dir: { type: 'string' },
         rollback: { type: 'boolean' },
         'restore-data': { type: 'boolean' },
+        recursive: { type: 'boolean', short: 'r' },
+        upsert: { type: 'boolean' },
+        public: { type: 'boolean' },
       },
     });
   } catch (e) {
@@ -170,6 +181,26 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         else if (sub === 'logs')
           await functionLogs(io, await target(), required(rest[0], 'functions logs <name>'), Number(o.limit ?? 20));
         else throw usage('functions new | list | deploy | invoke | logs');
+        break;
+      }
+      case 'storage': {
+        const t = await target();
+        if (sub === 'buckets') await listBuckets(io, t);
+        else if (sub === 'bucket' && rest[0] === 'create')
+          await createBucket(io, t, required(rest[1], 'storage bucket create <name>'), o.public ?? false);
+        else if (sub === 'bucket' && rest[0] === 'delete')
+          await deleteBucket(io, t, required(rest[1], 'storage bucket delete <name>'));
+        else if (sub === 'ls')
+          await listFiles(io, t, required(rest[0], 'storage ls ss:///bucket'), o.recursive ?? false);
+        else if (sub === 'cp')
+          await copy(io, t, required(rest[0], 'storage cp <from> <to>'), required(rest[1], 'storage cp <from> <to>'), {
+            recursive: o.recursive,
+            upsert: o.upsert,
+          });
+        else if (sub === 'rm') {
+          if (!rest.length) throw usage('storage rm ss:///bucket/path...');
+          await removeFiles(io, t, rest);
+        } else throw usage('storage buckets | bucket create|delete | ls | cp | rm');
         break;
       }
       case 'secrets':

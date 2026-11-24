@@ -247,6 +247,111 @@ test('storage: create a bucket, upload into a folder, navigate, delete', async (
   await page.waitForSelector('text=This folder is empty');
 });
 
+test('storage: search, bulk actions, versions, signed URLs and a resumable upload', async () => {
+  await go('storage');
+  await page.getByRole('button', { name: 'New bucket' }).click();
+  await fillDialog({ Name: 'library', 'Keep previous versions': true }, 'Create');
+  await page.locator('.card', { hasText: 'library' }).getByRole('link', { name: 'Browse' }).click();
+  await page.waitForSelector('h1:has-text("library")');
+  await page.locator('input[type=file]').setInputFiles([
+    { name: 'alpha.txt', mimeType: 'text/plain', buffer: Buffer.from('alpha v1') },
+    { name: 'beta.txt', mimeType: 'text/plain', buffer: Buffer.from('beta') },
+    { name: 'gamma.md', mimeType: 'text/markdown', buffer: Buffer.from('# gamma') },
+  ]);
+  await page.waitForSelector('td:has-text("gamma.md")');
+  // Replace alpha: a version is kept.
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'alpha.txt', mimeType: 'text/plain', buffer: Buffer.from('alpha v2') });
+  await page.waitForSelector('td:has-text("alpha.txt") small:has-text("v2")');
+  await page.getByRole('button', { name: 'History of alpha.txt' }).click();
+  await page.waitForSelector('dialog[open] td:has-text("1")');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Restore' }).click();
+  await page.waitForSelector('td:has-text("alpha.txt") small:has-text("v3")');
+
+  // A signed URL, tested in place.
+  await page.getByRole('button', { name: 'Signed URL for beta.txt' }).click();
+  await fillDialog({}, 'Create');
+  const url = await page.locator('dialog[open] textarea').inputValue();
+  assert.match(url, /\/storage\/v1\/object\/sign\/library\/beta\.txt\?token=/);
+  assert.equal(await (await fetch(url)).text(), 'beta');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).click();
+
+  // Search across folders.
+  await page.getByRole('searchbox', { name: 'Search files' }).fill('mm');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('text=1 matching file');
+  await page.getByRole('link', { name: 'Clear' }).click();
+  await page.waitForSelector('td:has-text("beta.txt")');
+
+  // Bulk delete.
+  await page.getByRole('checkbox', { name: 'Select beta.txt' }).check();
+  await page.getByRole('checkbox', { name: 'Select gamma.md' }).check();
+  await page.waitForSelector('.bulk:has-text("2 selected")');
+  await page.locator('.bulk').getByRole('button', { name: 'Delete' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Delete' }).click();
+  await page.waitForFunction(() => !document.body.textContent?.includes('gamma.md'));
+
+  // A large file goes through a resumable upload with progress.
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'big.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(7 * 1024 * 1024, 7) });
+  await page.waitForSelector('td:has-text("big.bin")', { timeout: 30_000 });
+  const stored = (
+    await s.ctx.db.query(`SELECT size FROM storage.objects WHERE bucket_id = 'library' AND name = 'big.bin'`)
+  ).rows[0];
+  assert.equal(Number(stored.size), 7 * 1024 * 1024);
+  await shot('storage-browser');
+});
+
+test('storage administration: usage, logs, lifecycle, access debugger, S3 keys, presets, imports', async () => {
+  await s.storageLog.flush();
+  await go('storage/~usage');
+  await page.waitForSelector('svg.chart .bar path');
+  await page.waitForSelector('td a:has-text("library")');
+  await shot('storage-usage');
+
+  await go('storage/~logs');
+  await page.waitForSelector('td code:has-text("upload")');
+
+  await go('storage/~lifecycle');
+  await page.getByRole('button', { name: 'New rule' }).click();
+  await fillDialog(
+    { Name: 'Clear temp', 'Only files under this folder': 'tmp/', 'After how many days': '7' },
+    'Create',
+  );
+  await page.waitForSelector('td:has-text("Clear temp")');
+  await page.getByRole('button', { name: 'Preview' }).click();
+  await page.waitForSelector('dialog[open] >> text=0 files would be affected');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).click();
+
+  await go('storage/~access');
+  await page.getByRole('textbox', { name: 'File' }).fill('alpha.txt');
+  await page.getByRole('button', { name: 'Explain' }).click();
+  await page.waitForSelector('.callout:has-text("Denied")');
+  await page.waitForSelector('td:has-text("objects_owner_all")');
+
+  await go('storage/~s3');
+  await page.getByRole('button', { name: 'New S3 key' }).click();
+  await fillDialog({ 'What is it for?': 'e2e', 'Read-only': true }, 'Create');
+  const secret = await page
+    .locator('dialog[open] label', { hasText: 'Secret access key' })
+    .locator('input')
+    .inputValue();
+  assert.ok(secret.length >= 30);
+  await page.locator('dialog[open]').getByRole('button', { name: 'Close' }).click();
+  await page.waitForSelector('td:has-text("read-only")');
+
+  await go('storage/~presets');
+  await page.getByRole('button', { name: 'New preset' }).click();
+  await fillDialog({ Name: 'thumbnail', Width: '120', Height: '120' }, 'Save');
+  await page.waitForSelector('td code:has-text("thumbnail")');
+
+  await go('storage/~imports');
+  await page.waitForSelector('text=No imports yet');
+  await shot('storage-imports');
+});
+
 test('webhooks: creating one shows the secret once', async () => {
   await go('webhooks');
   await page.getByRole('button', { name: 'New webhook' }).click();

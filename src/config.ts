@@ -48,7 +48,39 @@ export interface Config {
       forcePathStyle: boolean;
       /** Key prefix inside the bucket, e.g. "stopalava/" (empty: the bucket root). */
       prefix: string;
+      /** Server-side encryption requested from the bucket (S3_SSE). */
+      sse?: 'AES256' | 'aws:kms';
+      sseKmsKeyId?: string;
     };
+    /** Largest file accepted through resumable (TUS) and multipart (S3) uploads. */
+    maxResumableBytes: number;
+    /** Encryption of file contents by Stopalava (design 06). */
+    encryption: {
+      /** STORAGE_ENCRYPTION_KEYS: "id:base64key,…" (first = active). */
+      localKeys?: string;
+      kms?: { keyId: string; region: string; endpoint?: string; accessKeyId: string; secretAccessKey: string };
+      /** Encrypt every new file, not only those in buckets marked encrypted. */
+      all: boolean;
+    };
+    /** Storage request log and analytics. */
+    accessLog: boolean;
+    logRetentionDays: number;
+    /** A second object store every change is copied to (buckets with replicate = true). */
+    replica: S3Target | { backend: 'fs'; dir: string } | null;
+    cdn: {
+      /** Public URL of the CDN in front of /storage/v1 (e.g. https://cdn.example.com). */
+      url?: string;
+      provider: 'none' | 'cloudflare' | 'fastly' | 'bunny' | 'webhook';
+      /** Cloudflare zone id or Fastly service id. */
+      zone?: string;
+      token?: string;
+      /** Override the provider's API base URL, or the webhook URL. */
+      apiUrl?: string;
+    };
+    /** The S3-compatible API at /storage/v1/s3. */
+    s3Api: boolean;
+    lifecycleIntervalSec: number;
+    ffmpegPath: string;
   };
   maxUploadBytes: number;
   /** Allowed browser origins; `*` allows any (safe because credentials are bearer tokens, not cookies). */
@@ -170,6 +202,8 @@ export interface BackupConfig {
   encryptionKey?: string;
   /** Directory with pg_dump and pg_restore (default: found on PATH). */
   pgBinDir?: string;
+  /** Copy each completed backup to an S3-compatible bucket (off-site). */
+  s3: S3Target | null;
   pitr: PitrConfig;
 }
 
@@ -215,6 +249,18 @@ export class ConfigError extends Error {
   constructor(public problems: string[]) {
     super(`Invalid configuration:\n  - ${problems.join('\n  - ')}`);
   }
+}
+
+/** An S3-compatible bucket somewhere (files, replica, backups). */
+export interface S3Target {
+  backend: 's3';
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  forcePathStyle: boolean;
+  prefix: string;
 }
 
 /**
@@ -449,6 +495,30 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   }
 
   const backupSchedule = str('BACKUP_SCHEDULE', '@daily').trim();
+  /** An S3 target from <P>ENDPOINT, <P>REGION, <P>BUCKET, <P>ACCESS_KEY_ID, <P>SECRET_ACCESS_KEY, ... */
+  const s3Target = (p: string, what: string): S3Target | null => {
+    if (!source[`${p}BUCKET`]) return null;
+    const region = str(`${p}REGION`, 'us-east-1');
+    const t: S3Target = {
+      backend: 's3',
+      endpoint: str(`${p}ENDPOINT`, `https://s3.${region}.amazonaws.com`),
+      region,
+      bucket: str(`${p}BUCKET`, ''),
+      accessKeyId: str(`${p}ACCESS_KEY_ID`, ''),
+      secretAccessKey: str(`${p}SECRET_ACCESS_KEY`, ''),
+      forcePathStyle: bool(`${p}FORCE_PATH_STYLE`, !!source[`${p}ENDPOINT`]),
+      prefix: str(`${p}PREFIX`, '')
+        .replace(/^\/+/, '')
+        .replace(/([^/])$/, '$1/'),
+    };
+    if (!t.accessKeyId || !t.secretAccessKey)
+      problems.push(`${what} needs ${p}ACCESS_KEY_ID and ${p}SECRET_ACCESS_KEY`);
+    if (!/^https?:\/\/[^\s/]+/.test(t.endpoint)) problems.push(`${p}ENDPOINT must be an http(s) URL`);
+    else if (env === 'production' && t.endpoint.startsWith('http://'))
+      problems.push(`${p}ENDPOINT must use https in production`);
+    return t;
+  };
+
   const backups: BackupConfig = {
     enabled: bool('BACKUP_ENABLED', true),
     dir: str('BACKUP_DIR', './backups'),
@@ -458,6 +528,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     verify: bool('BACKUP_VERIFY', true),
     encryptionKey: opt('BACKUP_ENCRYPTION_KEY'),
     pgBinDir: opt('PG_BIN_DIR'),
+    s3: s3Target('BACKUP_S3_', 'Off-site backups (BACKUP_S3_BUCKET)'),
     pitr: {
       enabled: bool('PITR_ENABLED', false),
       replicationUrl: opt('PITR_REPLICATION_URL') ?? databaseUrl,
@@ -500,7 +571,66 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     prefix: str('S3_PREFIX', '')
       .replace(/^\/+/, '')
       .replace(/([^/])$/, '$1/'),
+    sse: opt('S3_SSE') as 'AES256' | 'aws:kms' | undefined,
+    sseKmsKeyId: opt('S3_SSE_KMS_KEY_ID'),
   };
+  if (s3.sse && s3.sse !== 'AES256' && s3.sse !== 'aws:kms') problems.push('S3_SSE must be AES256 or aws:kms');
+  const kmsKeyId = opt('STORAGE_KMS_KEY_ID');
+  const encryption: Config['storage']['encryption'] = {
+    localKeys: opt('STORAGE_ENCRYPTION_KEYS'),
+    kms: kmsKeyId
+      ? {
+          keyId: kmsKeyId,
+          region: str('STORAGE_KMS_REGION', 'us-east-1'),
+          endpoint: opt('STORAGE_KMS_ENDPOINT'),
+          accessKeyId: str('STORAGE_KMS_ACCESS_KEY_ID', ''),
+          secretAccessKey: str('STORAGE_KMS_SECRET_ACCESS_KEY', ''),
+        }
+      : undefined,
+    all: bool('STORAGE_ENCRYPT_ALL', false),
+  };
+  if (encryption.localKeys) {
+    for (const e of encryption.localKeys
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean)) {
+      const i = e.indexOf(':');
+      if (i <= 0 || !/^[A-Za-z0-9_-]{1,32}$/.test(e.slice(0, i)) || Buffer.from(e.slice(i + 1), 'base64').length !== 32)
+        problems.push(
+          'STORAGE_ENCRYPTION_KEYS entries must be <id>:<32 random bytes in base64> (openssl rand -base64 32)',
+        );
+    }
+  }
+  if (encryption.kms && (!encryption.kms.accessKeyId || !encryption.kms.secretAccessKey))
+    problems.push('STORAGE_KMS_KEY_ID needs STORAGE_KMS_ACCESS_KEY_ID and STORAGE_KMS_SECRET_ACCESS_KEY');
+  if (encryption.all && !encryption.localKeys && !encryption.kms)
+    problems.push('STORAGE_ENCRYPT_ALL needs STORAGE_ENCRYPTION_KEYS or STORAGE_KMS_KEY_ID');
+  const replicaBackend = str('STORAGE_REPLICA_BACKEND', '').toLowerCase();
+  let replica: Config['storage']['replica'] = null;
+  if (replicaBackend === 'fs') replica = { backend: 'fs', dir: str('STORAGE_REPLICA_DIR', '') };
+  else if (replicaBackend === 's3') replica = s3Target('STORAGE_REPLICA_S3_', 'STORAGE_REPLICA_BACKEND=s3');
+  else if (replicaBackend) problems.push('STORAGE_REPLICA_BACKEND must be fs or s3');
+  if (replica?.backend === 'fs' && !replica.dir) problems.push('STORAGE_REPLICA_BACKEND=fs needs STORAGE_REPLICA_DIR');
+  if (replicaBackend === 's3' && !replica) problems.push('STORAGE_REPLICA_BACKEND=s3 needs STORAGE_REPLICA_S3_BUCKET');
+  const cdn: Config['storage']['cdn'] = {
+    url: opt('STORAGE_CDN_URL')?.replace(/\/+$/, ''),
+    provider: oneOf('STORAGE_CDN_PROVIDER', 'none', ['none', 'cloudflare', 'fastly', 'bunny', 'webhook'] as const),
+    zone: opt('STORAGE_CDN_ZONE'),
+    token: opt('STORAGE_CDN_TOKEN'),
+    apiUrl: opt('STORAGE_CDN_API_URL'),
+  };
+  if (cdn.url && !URL.canParse(cdn.url)) problems.push('STORAGE_CDN_URL must be a URL');
+  if (cdn.provider !== 'none') {
+    if (!cdn.url) problems.push(`STORAGE_CDN_PROVIDER=${cdn.provider} needs STORAGE_CDN_URL (the CDN's public URL)`);
+    if (cdn.provider === 'webhook' ? !cdn.apiUrl : !cdn.token)
+      problems.push(
+        cdn.provider === 'webhook'
+          ? 'STORAGE_CDN_PROVIDER=webhook needs STORAGE_CDN_API_URL (where purge requests are sent)'
+          : `STORAGE_CDN_PROVIDER=${cdn.provider} needs STORAGE_CDN_TOKEN`,
+      );
+    if ((cdn.provider === 'cloudflare' || cdn.provider === 'fastly') && !cdn.zone)
+      problems.push(`STORAGE_CDN_PROVIDER=${cdn.provider} needs STORAGE_CDN_ZONE (zone or service id)`);
+  }
   if (storageBackend === 's3') {
     for (const [name, v] of [
       ['S3_BUCKET', s3.bucket],
@@ -529,7 +659,19 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     accessTokenTtlSec: int('ACCESS_TOKEN_TTL', 3600, 60, 86_400),
     refreshTokenTtlSec: int('REFRESH_TOKEN_TTL', 60 * 60 * 24 * 30, 300),
     storageDir: str('STORAGE_DIR', './storage-data'),
-    storage: { backend: storageBackend === 's3' ? 's3' : 'fs', s3 },
+    storage: {
+      backend: storageBackend === 's3' ? 's3' : 'fs',
+      s3,
+      maxResumableBytes: int('STORAGE_MAX_RESUMABLE_BYTES', 50 * 1024 ** 3, 1),
+      encryption,
+      accessLog: bool('STORAGE_ACCESS_LOG', true),
+      logRetentionDays: int('STORAGE_LOG_RETENTION_DAYS', 30, 1, 3650),
+      replica,
+      cdn,
+      s3Api: bool('STORAGE_S3_API', true),
+      lifecycleIntervalSec: int('STORAGE_LIFECYCLE_INTERVAL', 3600, 10, 86_400),
+      ffmpegPath: str('FFMPEG_PATH', 'ffmpeg'),
+    },
     maxUploadBytes: int('MAX_UPLOAD_BYTES', 50 * 1024 * 1024, 1),
     corsOrigins,
     shutdownTimeoutSec: int('SHUTDOWN_TIMEOUT', 20, 1, 600),

@@ -14,6 +14,7 @@ import { ApiError } from '../rest/query.js';
 import { VERSION } from '../version.js';
 import type { ObjectBackend } from '../storage/backends.js';
 import { decryptStream, deriveKey, encryptStream, KDF } from './crypto.js';
+import { OffsiteBackups } from './offsite.js';
 import { readTar, tarStream } from './tar.js';
 
 export type BackupKind = 'manual' | 'scheduled' | 'safety';
@@ -60,6 +61,8 @@ export interface BackupStatus {
   error?: string;
   verification?: Verification;
   restores: RestoreRecord[];
+  /** The off-site copy (BACKUP_S3_*): when it was made, where, or why it failed. */
+  offsite?: { at: string; location: string; files?: number; bytes?: number; error?: string };
 }
 
 export type BackupInfo = BackupStatus & { manifest?: Manifest; size_bytes: number };
@@ -244,6 +247,13 @@ export class BackupService {
     private store?: ObjectBackend,
   ) {}
 
+  /** Off-site copies (BACKUP_S3_*), when configured. */
+  get offsite(): OffsiteBackups | undefined {
+    if (!this.cfg.backups.s3) return undefined;
+    return (this.offsiteClient ??= new OffsiteBackups(this.cfg.backups.s3));
+  }
+  private offsiteClient?: OffsiteBackups;
+
   private get remoteStore(): ObjectBackend | undefined {
     return this.store && this.store.kind !== 'fs' ? this.store : undefined;
   }
@@ -369,7 +379,52 @@ export class BackupService {
     if (info.state === 'completed' && (opts.verify ?? this.cfg.backups.verify)) {
       await this.verify(id).catch((e) => this.log.error({ err: e, id }, 'backup verification failed to run'));
     }
+    if (info.state === 'completed' && this.offsite && kind !== 'safety') await this.copyOffsite(id);
     await this.prune().catch((e) => this.log.warn({ err: e }, 'backup pruning failed'));
+    return this.get(id);
+  }
+
+  /** Copy a completed backup to the off-site bucket; the result is recorded in its status. */
+  async copyOffsite(id: string): Promise<BackupStatus['offsite']> {
+    if (!this.offsite) throw new ApiError(400, 'Off-site backups are not configured (BACKUP_S3_BUCKET)', 'offsite_off');
+    await this.completed(id);
+    let record: NonNullable<BackupStatus['offsite']>;
+    try {
+      // Record success first, so the uploaded status.json says where its copy is.
+      record = { at: new Date().toISOString(), location: this.offsite.location };
+      await this.writeStatus({ ...(await this.readStatus(id)), offsite: record });
+      const r = await this.offsite.upload(id, this.folder(id));
+      record = { ...record, ...r };
+    } catch (e) {
+      record = { at: new Date().toISOString(), location: this.offsite.location, error: (e as Error).message };
+      this.log.error({ err: e, id }, 'off-site backup copy failed');
+    }
+    await this.writeStatus({ ...(await this.readStatus(id)), offsite: record });
+    return record;
+  }
+
+  /** Backups that exist off-site, marked with whether they are also on this server. */
+  async listOffsite() {
+    if (!this.offsite) return [];
+    const local = new Set((await this.list()).map((b) => b.id));
+    const ids = await this.offsite.list();
+    return Promise.all(
+      ids.map(async (id) => {
+        const st = await this.offsite!.readJson<BackupStatus>(id, 'status.json').catch(() => null);
+        return { id, local: local.has(id), kind: st?.kind, started_at: st?.started_at, verification: st?.verification };
+      }),
+    );
+  }
+
+  /** Bring an off-site backup back to BACKUP_DIR (to restore it after losing the server's disk). */
+  async fetchOffsite(id: string): Promise<BackupInfo> {
+    if (!this.offsite) throw new ApiError(400, 'Off-site backups are not configured (BACKUP_S3_BUCKET)', 'offsite_off');
+    if (!ID_RE.test(id)) throw new ApiError(400, 'Invalid backup id');
+    if (existsSync(path.join(this.folder(id), 'status.json'))) return this.get(id);
+    await mkdir(this.dir, { recursive: true });
+    await this.offsite.download(id, this.folder(id));
+    const bad = await this.checkFiles(id, (await this.completed(id)).manifest);
+    if (bad.length) throw new ApiError(422, `The off-site copy is damaged: ${bad.join('; ')}`, 'backup_damaged');
     return this.get(id);
   }
 
@@ -940,6 +995,7 @@ export class BackupService {
     await this.get(id);
     if (this.current?.id === id) throw new ApiError(409, 'This backup is in use', 'backup_busy');
     await rm(this.folder(id), { recursive: true, force: true });
+    await this.offsite?.remove(id).catch((e) => this.log.warn({ err: e, id }, 'off-site copy not removed'));
   }
 
   /** Keep the newest BACKUP_RETENTION_COUNT backups within BACKUP_RETENTION_DAYS; never the newest verified one. */
@@ -954,7 +1010,10 @@ export class BackupService {
       if ((tooMany || tooOld || b.state === 'failed') && b.id !== newestVerified && b.id !== all[0]?.id)
         removed.push(b.id);
     });
-    for (const id of removed) await rm(this.folder(id), { recursive: true, force: true });
+    for (const id of removed) {
+      await rm(this.folder(id), { recursive: true, force: true });
+      await this.offsite?.remove(id).catch((e) => this.log.warn({ err: e, id }, 'off-site copy not removed'));
+    }
     return removed;
   }
 

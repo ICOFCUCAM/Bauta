@@ -1,34 +1,27 @@
-import { createHash } from 'node:crypto';
-import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { audit, claimsFor, requireService, type Ctx } from '../context.js';
-import type { ObjectBackend } from './backends.js';
 import { ApiError } from '../rest/query.js';
 import { parseTransform } from '../images/service.js';
-import type { Claims } from '../db/index.js';
+import type { Claims, Database } from '../db/index.js';
+import {
+  normalizeMime,
+  storageError,
+  validateCacheControl,
+  type BucketRow,
+  type ObjectRow,
+  type StorageEngine,
+} from './engine.js';
+import { bucketTag, objectTag } from './workers.js';
 
 /** Thrown to roll back a permission probe transaction. */
 class ProbeDone extends Error {}
-
-interface ObjectRow {
-  id: string;
-  bucket_id: string;
-  name: string;
-  owner: string | null;
-  size: string;
-  mime_type: string;
-  sha256: string;
-  cache_control: string | null;
-  created_at: Date;
-  updated_at: Date;
-}
 
 /** Types a browser may render inline. Everything else is forced to download (stored-XSS defence). */
 const INLINE_SAFE =
   /^(image\/(png|jpeg|gif|webp|avif)|video\/(mp4|webm)|audio\/(mpeg|ogg|wav|webm)|application\/pdf|text\/plain)$/;
 
-function objectName(raw: unknown): string {
+export function objectName(raw: unknown): string {
   const name = String(raw ?? '');
   if (!name || name.length > 1024) throw new ApiError(400, 'Invalid object name');
   if (/[\x00-\x1f\x7f\\]/.test(name) || name.startsWith('/') || name.endsWith('/'))
@@ -38,17 +31,87 @@ function objectName(raw: unknown): string {
   return name;
 }
 
-function bucketId(raw: unknown): string {
+export function bucketId(raw: unknown): string {
   const id = String(raw ?? '');
   if (!/^[a-z0-9][a-z0-9_-]{1,62}$/.test(id))
     throw new ApiError(400, 'Invalid bucket id (lowercase letters, digits, - and _)');
   return id;
 }
 
-export function storageRoutes(app: FastifyInstance, ctx: Ctx, store: ObjectBackend) {
+/** Bucket settings from a create/update body: column → value, validated. */
+export function bucketSettings(b: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const has = (k: string) => b[k] !== undefined;
+  const posInt = (k: string) => {
+    if (b[k] === null) return null;
+    const n = Number(b[k]);
+    if (!Number.isSafeInteger(n) || n <= 0) throw new ApiError(400, `${k} must be a positive integer or null`);
+    return n;
+  };
+  const strings = (k: string) => {
+    const v = b[k];
+    if (v === null) return null;
+    if (!Array.isArray(v) || v.some((x) => typeof x !== 'string'))
+      throw new ApiError(400, `${k} must be a list of strings`);
+    return v as string[];
+  };
+  if (has('public')) out.public = b.public === true;
+  if (has('file_size_limit')) out.file_size_limit = posInt('file_size_limit');
+  if (has('allowed_mime_types')) out.allowed_mime_types = strings('allowed_mime_types');
+  if (has('versioning')) out.versioning = b.versioning === true;
+  if (has('quota_bytes')) out.quota_bytes = posInt('quota_bytes');
+  if (has('quota_objects')) out.quota_objects = posInt('quota_objects');
+  if (has('user_quota_bytes')) out.user_quota_bytes = posInt('user_quota_bytes');
+  if (has('transform_presets_only')) out.transform_presets_only = b.transform_presets_only === true;
+  if (has('replicate')) out.replicate = b.replicate === true;
+  if (has('encrypted')) out.encrypted = b.encrypted === true;
+  if (has('cache_control')) out.cache_control = validateCacheControl(b.cache_control);
+  if (has('cors_origins')) {
+    const o = strings('cors_origins');
+    for (const x of o ?? [])
+      if (x !== '*' && !/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(x))
+        throw new ApiError(400, `cors_origins: "${x}" is not an origin (https://app.example.com or *)`);
+    out.cors_origins = o;
+  }
+  if (has('retention_mode') || has('retention_days')) {
+    const mode = b.retention_mode ?? null;
+    const days = b.retention_days ?? null;
+    if ((mode === null) !== (days === null)) throw new ApiError(400, 'Set retention_mode and retention_days together');
+    if (mode !== null && mode !== 'governance' && mode !== 'compliance')
+      throw new ApiError(400, 'retention_mode must be governance or compliance');
+    out.retention_mode = mode;
+    out.retention_days = days === null ? null : posInt('retention_days');
+  }
+  return out;
+}
+
+/** HTTP Range header → inclusive byte range, or 'unsatisfiable'. Only single ranges. */
+export function parseRange(header: unknown, size: number): { start: number; end: number } | 'unsatisfiable' | null {
+  if (typeof header !== 'string') return null;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!m || (m[1] === '' && m[2] === '')) return null;
+  let start: number;
+  let end: number;
+  if (m[1] === '') {
+    const n = Number(m[2]);
+    if (n === 0) return 'unsatisfiable';
+    start = Math.max(size - n, 0);
+    end = size - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
+  }
+  if (start >= size || start > end) return 'unsatisfiable';
+  return { start, end };
+}
+
+const SORTABLE = new Set(['name', 'size', 'created_at', 'updated_at', 'mime_type']);
+
+export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEngine) {
   const { db, cfg, jwt } = ctx;
-  const root = path.resolve(cfg.storageDir);
-  // Contents are stored under the object's UUID (on disk or in S3): user-supplied names never become paths.
+  const store = engine.store;
+  const governanceBypass = (req: FastifyRequest, claims: Claims) =>
+    claims.role === 'service_role' && req.headers['x-bypass-governance-retention'] === 'true';
 
   // Buckets ----------------------------------------------------------------
 
@@ -56,28 +119,78 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, store: ObjectBacke
     const admin = await requireService(ctx, req);
     const b = (req.body ?? {}) as Record<string, unknown>;
     const id = bucketId(b.id ?? b.name);
-    const mimes = b.allowed_mime_types;
-    if (mimes !== undefined && mimes !== null && (!Array.isArray(mimes) || mimes.some((m) => typeof m !== 'string'))) {
-      throw new ApiError(400, 'allowed_mime_types must be an array of strings');
-    }
+    const settings = bucketSettings(b);
+    const cols = ['id', ...Object.keys(settings)];
+    const vals = [id, ...Object.values(settings)];
     await db
-      .query(`INSERT INTO storage.buckets (id, public, file_size_limit, allowed_mime_types) VALUES ($1, $2, $3, $4)`, [
-        id,
-        b.public === true,
-        b.file_size_limit ?? null,
-        mimes ?? null,
-      ])
+      .query(
+        `INSERT INTO storage.buckets (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')})`,
+        vals,
+      )
       .catch((e) => {
         if (e.code === '23505') throw new ApiError(409, 'Bucket already exists', 'duplicate');
+        if (e.code === '23514') throw new ApiError(400, 'Invalid bucket settings', 'invalid');
         throw e;
       });
-    await audit(ctx, req, admin, 'bucket.create', id, { public: b.public === true });
+    await audit(ctx, req, admin, 'bucket.create', id, settings);
     return { name: id };
   });
 
   app.get('/storage/v1/bucket', async (req) => {
     const claims = await claimsFor(ctx, req);
     return db.asUser(claims, async (c) => (await c.query(`SELECT * FROM storage.buckets ORDER BY id`)).rows);
+  });
+
+  app.get('/storage/v1/bucket/:id', async (req) => {
+    const claims = await claimsFor(ctx, req);
+    const id = bucketId((req.params as { id: string }).id);
+    const row = await db.asUser(
+      claims,
+      async (c) => (await c.query(`SELECT * FROM storage.buckets WHERE id = $1`, [id])).rows[0],
+    );
+    if (!row) throw new ApiError(404, 'Bucket not found', 'not_found');
+    return row;
+  });
+
+  app.put('/storage/v1/bucket/:id', async (req) => {
+    const admin = await requireService(ctx, req);
+    const id = bucketId((req.params as { id: string }).id);
+    const settings = bucketSettings((req.body ?? {}) as Record<string, unknown>);
+    const keys = Object.keys(settings);
+    if (!keys.length) throw new ApiError(400, 'Nothing to update');
+    const before = await engine.bucket(id);
+    // Retention can't be weakened while it protects objects: compliance is permanent for its period.
+    if (before.retention_mode === 'compliance' && keys.some((k) => k.startsWith('retention_'))) {
+      const weaker =
+        settings.retention_mode !== 'compliance' || Number(settings.retention_days) < Number(before.retention_days);
+      if (weaker) throw new ApiError(423, 'Compliance retention can only be extended', 'object_locked');
+    }
+    const r = await db
+      .query(
+        `UPDATE storage.buckets SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1 RETURNING *`,
+        [id, ...Object.values(settings)],
+      )
+      .catch((e) => {
+        if (e.code === '23514') throw new ApiError(400, 'Invalid bucket settings', 'invalid');
+        throw e;
+      });
+    await audit(ctx, req, admin, 'bucket.update', id, settings);
+    return r.rows[0];
+  });
+
+  app.post('/storage/v1/bucket/:id/empty', async (req) => {
+    const admin = await requireService(ctx, req);
+    const id = bucketId((req.params as { id: string }).id);
+    let removed = 0;
+    for (;;) {
+      const names = (
+        await db.query<{ name: string }>(`SELECT name FROM storage.objects WHERE bucket_id = $1 LIMIT 500`, [id])
+      ).rows.map((r) => r.name);
+      if (!names.length) break;
+      removed += (await engine.remove(admin, id, names, { bypassGovernance: governanceBypass(req, admin) })).length;
+    }
+    await audit(ctx, req, admin, 'bucket.empty', id, { removed });
+    return { message: 'Successfully emptied', removed };
   });
 
   app.delete('/storage/v1/bucket/:id', async (req, reply) => {
@@ -87,8 +200,9 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, store: ObjectBacke
     if (r.rows[0].n > 0) throw new ApiError(409, 'Bucket is not empty', 'bucket_not_empty');
     const d = await db.query(`DELETE FROM storage.buckets WHERE id = $1`, [id]);
     if (!d.rowCount) throw new ApiError(404, 'Bucket not found');
-    await store.deleteBucket(id);
-    await rm(path.join(root, '.transforms', id), { recursive: true, force: true });
+    await store.deleteBucket(id); // previous versions included
+    const { rm } = await import('node:fs/promises');
+    await rm(path.join(path.resolve(cfg.storageDir), '.transforms', id), { recursive: true, force: true });
     await audit(ctx, req, admin, 'bucket.delete', id);
     return reply.code(204).send();
   });
@@ -102,15 +216,30 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, store: ObjectBacke
       done(null, body),
     );
 
+    const send = (reply: FastifyReply, row: ObjectRow) =>
+      reply
+        .code(200)
+        .send({ Key: `${row.bucket_id}/${row.name}`, Id: row.id, size: Number(row.size), sha256: row.sha256 });
+
+    const body = (req: FastifyRequest) => {
+      const data = req.body as Buffer;
+      if (!Buffer.isBuffer(data) || data.length === 0) throw new ApiError(400, 'Empty upload', 'empty');
+      return data;
+    };
+
     const upload = async (req: FastifyRequest, reply: FastifyReply, mode: 'create' | 'update') => {
       const claims = await claimsFor(ctx, req);
       const params = req.params as { bucket: string; '*': string };
-      const row = await storeObject(req, claims, bucketId(params.bucket), objectName(params['*']), {
+      const row = await engine.write({
+        claims,
+        bucket: bucketId(params.bucket),
+        name: objectName(params['*']),
+        body: body(req),
+        mime: normalizeMime(req.headers['content-type']),
+        cacheControl: validateCacheControl(req.headers['cache-control']),
         upsert: mode === 'update' || req.headers['x-upsert'] === 'true',
       });
-      return reply
-        .code(200)
-        .send({ Key: `${row.bucket_id}/${row.name}`, Id: row.id, size: Number(row.size), sha256: row.sha256 });
+      return send(reply, row);
     };
 
     // Upload through a signed URL: no credentials needed, the token says who is uploading.
@@ -123,13 +252,17 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, store: ObjectBacke
         bucket,
         name,
       );
-      const row = await storeObject(req, { role: 'service_role' }, bucket, name, {
+      const row = await engine.write({
+        claims: { role: 'service_role' },
+        bucket,
+        name,
+        body: body(req),
+        mime: normalizeMime(req.headers['content-type']),
+        cacheControl: validateCacheControl(req.headers['cache-control']),
         upsert: grant.upsert,
         owner: grant.owner,
       });
-      return reply
-        .code(200)
-        .send({ Key: `${row.bucket_id}/${row.name}`, Id: row.id, size: Number(row.size), sha256: row.sha256 });
+      return send(reply, row);
     });
 
     scope.post('/storage/v1/object/:bucket/*', (req, reply) => upload(req, reply, 'create'));
@@ -137,106 +270,77 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, store: ObjectBacke
   });
 
   /**
-   * Validate and store an upload. The row is written as `claims` (so RLS
-   * decides), and the file is written before commit so a failed disk write
-   * leaves no row behind.
+   * Send an object: ranges (206), conditional requests (304), and caching headers. Public objects
+   * are cacheable by browsers and CDNs, and tagged for targeted purges (Cache-Tag, Surrogate-Key).
    */
-  async function storeObject(
+  async function serve(
     req: FastifyRequest,
-    claims: Claims,
-    bucket: string,
-    name: string,
-    opts: { upsert: boolean; owner?: string | null },
-  ): Promise<ObjectRow> {
-    const data = req.body as Buffer;
-    if (!Buffer.isBuffer(data) || data.length === 0) throw new ApiError(400, 'Empty upload');
-    const mime = String(req.headers['content-type'] ?? 'application/octet-stream')
-      .split(';')[0]
-      .trim()
-      .toLowerCase();
-    if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime)) throw new ApiError(400, 'Invalid content-type');
-    const cacheControl = req.headers['cache-control'] === undefined ? null : String(req.headers['cache-control']);
-    if (cacheControl !== null && !/^[\w\-=, ]{1,100}$/.test(cacheControl))
-      throw new ApiError(400, 'Invalid cache-control');
-
-    const b = (await db.query(`SELECT * FROM storage.buckets WHERE id = $1`, [bucket])).rows[0];
-    if (!b) throw new ApiError(404, 'Bucket not found');
-    if (b.file_size_limit && data.length > Number(b.file_size_limit)) {
-      throw new ApiError(413, 'File exceeds the bucket size limit');
+    reply: FastifyReply,
+    obj: ObjectRow,
+    opts: { cacheable?: boolean; bucket?: BucketRow } = {},
+  ) {
+    const etag = `"${obj.sha256}"`;
+    const size = Number(obj.size);
+    const modified = new Date(obj.updated_at);
+    if (opts.cacheable) {
+      const cc = obj.cache_control ?? opts.bucket?.cache_control ?? 'max-age=3600';
+      reply.header('Cache-Control', /\bpublic\b/.test(cc) ? cc : `public, ${cc}`);
+      const tags = [bucketTag(obj.bucket_id), objectTag(obj.bucket_id, obj.name)];
+      reply.header('Cache-Tag', tags.join(',')).header('Surrogate-Key', tags.join(' '));
+    } else {
+      reply.header('Cache-Control', 'private, no-store');
     }
-    if (
-      b.allowed_mime_types &&
-      !b.allowed_mime_types.some((m: string) => m === mime || (m.endsWith('/*') && mime.startsWith(m.slice(0, -1))))
-    ) {
-      throw new ApiError(415, `Content type ${mime} is not allowed in this bucket`);
-    }
-    const sha = createHash('sha256').update(data).digest('hex');
-    const ownerCol = opts.owner !== undefined ? ', owner' : '';
-    const ownerVal = opts.owner !== undefined ? ', $7' : '';
-    const values: unknown[] = [bucket, name, data.length, mime, sha, cacheControl];
-    if (opts.owner !== undefined) values.push(opts.owner);
-
-    return db.asUser(claims, async (c) => {
-      const insert = `INSERT INTO storage.objects (bucket_id, name, size, mime_type, sha256, cache_control${ownerCol})
-                      VALUES ($1, $2, $3, $4, $5, $6${ownerVal})`;
-      const sql = opts.upsert
-        ? `${insert} ON CONFLICT (bucket_id, name) DO UPDATE SET size = EXCLUDED.size, mime_type = EXCLUDED.mime_type,
-             sha256 = EXCLUDED.sha256, cache_control = EXCLUDED.cache_control, updated_at = now() RETURNING *`
-        : `${insert} RETURNING *`;
-      let r;
-      try {
-        r = await c.query<ObjectRow>(sql, values);
-      } catch (e) {
-        const code = (e as { code?: string }).code;
-        if (code === '23505') {
-          throw new ApiError(409, 'Object already exists (send x-upsert: true to overwrite)', 'duplicate');
-        }
-        if (code === '42501') throw new ApiError(403, 'Not allowed to write to this bucket', 'forbidden');
-        throw e;
-      }
-      const obj = r.rows[0];
-      await writeBlob(bucket, obj.id, data, mime);
-      return obj;
-    });
-  }
-
-  async function writeBlob(bucket: string, id: string, data: Buffer, contentType = 'application/octet-stream') {
-    await store.put(bucket, id, data, contentType);
-  }
-
-  async function serve(req: FastifyRequest, reply: FastifyReply, obj: ObjectRow, cacheable = false) {
-    reply.header(
-      'Cache-Control',
-      cacheable ? (obj.cache_control ?? 'max-age=3600').replace(/^(?!public)/, 'public, ') : 'private, no-store',
-    );
     // ?download forces a download; ?download=name.ext also renames it.
     const download = (req.query as Record<string, string>).download;
     const inline = INLINE_SAFE.test(obj.mime_type) && download === undefined;
     const filename = (download || path.basename(obj.name)).replace(/[^\w.\- ]/g, '_').slice(0, 200);
     reply
       .header('Content-Type', obj.mime_type)
-      .header('Content-Length', obj.size)
-      .header('ETag', `"${obj.sha256}"`)
+      .header('ETag', etag)
+      .header('Last-Modified', modified.toUTCString())
+      .header('Accept-Ranges', 'bytes')
       .header('X-Content-Type-Options', 'nosniff')
       .header('Content-Security-Policy', "default-src 'none'; sandbox")
       .header('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${filename}"`);
-    const body = await store.get(obj.bucket_id, obj.id);
+
+    const inm = req.headers['if-none-match'];
+    const ims = req.headers['if-modified-since'];
+    if (
+      (typeof inm === 'string' && inm.split(',').some((t) => t.trim().replace(/^W\//, '') === etag)) ||
+      (inm === undefined && typeof ims === 'string' && Date.parse(ims) >= Math.floor(modified.getTime() / 1000) * 1000)
+    )
+      return reply.code(304).send();
+
+    // If-Range: only honour the range when the client's copy is current.
+    const ifRange = req.headers['if-range'];
+    const range = ifRange === undefined || ifRange === etag ? parseRange(req.headers.range, size) : null;
+    if (range === 'unsatisfiable') return reply.code(416).header('Content-Range', `bytes */${size}`).send();
+    // HEAD: answered by the GET handler; Fastify sends the headers and drops the body.
+    const body = await engine.open(obj, range ?? undefined);
     if (!body) throw new ApiError(404, 'The object’s contents are missing from storage', 'not_found');
-    return reply.send(body);
+    if (range) {
+      return reply
+        .code(206)
+        .header('Content-Range', `bytes ${range.start}-${range.end}/${size}`)
+        .header('Content-Length', range.end - range.start + 1)
+        .send(body);
+    }
+    return reply.header('Content-Length', size).send(body);
   }
 
-  app.get('/storage/v1/object/public/:bucket/*', async (req, reply) => {
+  const publicObject = async (req: FastifyRequest, reply: FastifyReply) => {
     const p = req.params as { bucket: string; '*': string };
     const bucket = bucketId(p.bucket);
     const name = objectName(p['*']);
-    const { rows } = await db.query<ObjectRow>(
-      `SELECT o.* FROM storage.objects o JOIN storage.buckets b ON b.id = o.bucket_id
+    const { rows } = await db.query<ObjectRow & { b: BucketRow }>(
+      `SELECT o.*, to_jsonb(b) AS b FROM storage.objects o JOIN storage.buckets b ON b.id = o.bucket_id
         WHERE b.public AND o.bucket_id = $1 AND o.name = $2`,
       [bucket, name],
     );
     if (!rows[0]) throw new ApiError(404, 'Object not found', 'not_found');
-    return serve(req, reply, rows[0], true);
-  });
+    return serve(req, reply, rows[0], { cacheable: true, bucket: rows[0].b });
+  };
+  app.get('/storage/v1/object/public/:bucket/*', publicObject);
 
   app.post('/storage/v1/object/sign/:bucket/*', async (req) => {
     const claims = await claimsFor(ctx, req);
@@ -263,10 +367,45 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, store: ObjectBacke
     const kind = transform ? 'render/image/sign' : 'object/sign';
     return {
       signedURL: `/storage/v1/${kind}/${bucket}/${name.split('/').map(encodeURIComponent).join('/')}?token=${token}`,
+      expiresAt: new Date(Date.now() + expiresIn * 1000).toISOString(),
     };
   });
 
-  app.get('/storage/v1/object/sign/:bucket/*', async (req, reply) => {
+  /** Several signed URLs at once (Supabase's createSignedUrls). */
+  app.post('/storage/v1/object/sign/:bucket', async (req) => {
+    const claims = await claimsFor(ctx, req);
+    const bucket = bucketId((req.params as { bucket: string }).bucket);
+    const b = (req.body ?? {}) as { expiresIn?: unknown; paths?: unknown };
+    const expiresIn = Number(b.expiresIn ?? 3600);
+    if (!Number.isInteger(expiresIn) || expiresIn < 1 || expiresIn > 7 * 24 * 3600)
+      throw new ApiError(400, 'expiresIn must be 1..604800 seconds');
+    if (!Array.isArray(b.paths) || b.paths.length === 0 || b.paths.length > 1000)
+      throw new ApiError(400, 'paths must be a list of 1 to 1000 object names');
+    const names = b.paths.map(objectName);
+    const visible = new Set(
+      await db.asUser(claims, async (c) =>
+        (
+          await c.query<{ name: string }>(`SELECT name FROM storage.objects WHERE bucket_id = $1 AND name = ANY($2)`, [
+            bucket,
+            names,
+          ])
+        ).rows.map((r) => r.name),
+      ),
+    );
+    return Promise.all(
+      names.map(async (name) =>
+        visible.has(name)
+          ? {
+              path: name,
+              error: null,
+              signedURL: `/storage/v1/object/sign/${bucket}/${name.split('/').map(encodeURIComponent).join('/')}?token=${await jwt.signStorageUrl(bucket, name, expiresIn)}`,
+            }
+          : { path: name, error: 'Object not found', signedURL: null },
+      ),
+    );
+  });
+
+  const signedObject = async (req: FastifyRequest, reply: FastifyReply) => {
     const p = req.params as { bucket: string; '*': string };
     const bucket = bucketId(p.bucket);
     const name = objectName(p['*']);
@@ -277,9 +416,10 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, store: ObjectBacke
     ]);
     if (!rows[0]) throw new ApiError(404, 'Object not found', 'not_found');
     return serve(req, reply, rows[0]);
-  });
+  };
+  app.get('/storage/v1/object/sign/:bucket/*', signedObject);
 
-  app.get('/storage/v1/object/:bucket/*', async (req, reply) => {
+  const ownObject = async (req: FastifyRequest, reply: FastifyReply) => {
     const claims = await claimsFor(ctx, req);
     const p = req.params as { bucket: string; '*': string };
     const bucket = bucketId(p.bucket);
@@ -292,57 +432,31 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, store: ObjectBacke
     );
     if (!rows[0]) throw new ApiError(404, 'Object not found', 'not_found');
     return serve(req, reply, rows[0]);
-  });
+  };
+  app.get('/storage/v1/object/authenticated/:bucket/*', ownObject);
+  app.get('/storage/v1/object/:bucket/*', ownObject);
 
   app.delete('/storage/v1/object/:bucket/*', async (req, reply) => {
     const claims = await claimsFor(ctx, req);
     const p = req.params as { bucket: string; '*': string };
-    const bucket = bucketId(p.bucket);
-    const name = objectName(p['*']);
-    const rows = await db.asUser(
-      claims,
-      async (c) =>
-        (
-          await c.query<ObjectRow>(`DELETE FROM storage.objects WHERE bucket_id = $1 AND name = $2 RETURNING *`, [
-            bucket,
-            name,
-          ])
-        ).rows,
-    );
+    const rows = await engine.remove(claims, bucketId(p.bucket), [objectName(p['*'])], {
+      bypassGovernance: governanceBypass(req, claims),
+    });
     if (!rows[0]) throw new ApiError(404, 'Object not found', 'not_found');
-    await store.delete(bucket, rows[0].id);
-    // Resized variants of a deleted image must not outlive it.
-    await rm(path.join(root, '.transforms', bucket, rows[0].id), { recursive: true, force: true });
     return reply.code(204).send();
   });
 
-  app.put('/storage/v1/bucket/:id', async (req) => {
-    const admin = await requireService(ctx, req);
-    const id = bucketId((req.params as { id: string }).id);
-    const b = (req.body ?? {}) as Record<string, unknown>;
-    const sets: string[] = [];
-    const vals: unknown[] = [id];
-    if (b.public !== undefined) {
-      vals.push(b.public === true);
-      sets.push(`public = $${vals.length}`);
-    }
-    if (b.file_size_limit !== undefined) {
-      vals.push(b.file_size_limit === null ? null : Number(b.file_size_limit));
-      sets.push(`file_size_limit = $${vals.length}`);
-    }
-    if (b.allowed_mime_types !== undefined) {
-      const m = b.allowed_mime_types;
-      if (m !== null && (!Array.isArray(m) || m.some((x) => typeof x !== 'string'))) {
-        throw new ApiError(400, 'allowed_mime_types must be an array of strings');
-      }
-      vals.push(m);
-      sets.push(`allowed_mime_types = $${vals.length}`);
-    }
-    if (!sets.length) throw new ApiError(400, 'Nothing to update');
-    const r = await db.query(`UPDATE storage.buckets SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, vals);
-    if (!r.rowCount) throw new ApiError(404, 'Bucket not found');
-    await audit(ctx, req, admin, 'bucket.update', id, b);
-    return r.rows[0];
+  /** Delete several objects (Supabase's remove([...])): returns those deleted. */
+  app.delete('/storage/v1/object/:bucket', async (req) => {
+    const claims = await claimsFor(ctx, req);
+    const bucket = bucketId((req.params as { bucket: string }).bucket);
+    const prefixes = ((req.body ?? {}) as { prefixes?: unknown }).prefixes;
+    if (!Array.isArray(prefixes) || !prefixes.length || prefixes.length > 1000)
+      throw new ApiError(400, 'prefixes must be a list of 1 to 1000 object names');
+    const rows = await engine.remove(claims, bucket, prefixes.map(objectName), {
+      bypassGovernance: governanceBypass(req, claims),
+    });
+    return rows.map(objectInfo);
   });
 
   app.get('/storage/v1/object/info/:bucket/*', async (req) => {
@@ -352,15 +466,14 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, store: ObjectBacke
       claims,
       async (c) =>
         (
-          await c.query<ObjectRow>(
-            `SELECT id, bucket_id, name, owner, size, mime_type, sha256, cache_control, created_at, updated_at
-             FROM storage.objects WHERE bucket_id = $1 AND name = $2`,
-            [bucketId(p.bucket), objectName(p['*'])],
-          )
+          await c.query<ObjectRow>(`SELECT * FROM storage.objects WHERE bucket_id = $1 AND name = $2`, [
+            bucketId(p.bucket),
+            objectName(p['*']),
+          ])
         ).rows,
     );
     if (!rows[0]) throw new ApiError(404, 'Object not found', 'not_found');
-    return { ...rows[0], size: Number(rows[0].size) };
+    return objectInfo(rows[0]);
   });
 
   /**
@@ -372,30 +485,7 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, store: ObjectBacke
     const b = (req.body ?? {}) as Record<string, unknown>;
     const from = bucketId(b.bucketId);
     const to = bucketId(b.destinationBucket ?? b.bucketId);
-    const src = objectName(b.sourceKey);
-    const dst = objectName(b.destinationKey);
-    const moved = await db.asUser(claims, async (c) => {
-      let r;
-      try {
-        r = await c.query<ObjectRow>(
-          `UPDATE storage.objects SET bucket_id = $3, name = $4, updated_at = now()
-            WHERE bucket_id = $1 AND name = $2 RETURNING *`,
-          [from, src, to, dst],
-        );
-      } catch (e) {
-        if ((e as { code?: string }).code === '23505')
-          throw new ApiError(409, 'Destination already exists', 'duplicate');
-        throw e;
-      }
-      if (!r.rows[0]) throw new ApiError(404, 'Object not found', 'not_found');
-      if (from !== to) {
-        // Copy inside the transaction; delete the original only after commit,
-        // so a failed commit can never separate a row from its file.
-        await store.copy(from, r.rows[0].id, to, r.rows[0].id);
-      }
-      return r.rows[0];
-    });
-    if (from !== to) await store.delete(from, moved.id);
+    const moved = await engine.move(claims, from, objectName(b.sourceKey), to, objectName(b.destinationKey));
     return { message: 'Successfully moved', Key: `${moved.bucket_id}/${moved.name}` };
   });
 
@@ -404,29 +494,14 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, store: ObjectBacke
     const b = (req.body ?? {}) as Record<string, unknown>;
     const from = bucketId(b.bucketId);
     const to = bucketId(b.destinationBucket ?? b.bucketId);
-    const src = objectName(b.sourceKey);
-    const dst = objectName(b.destinationKey);
-    const copied = await db.asUser(claims, async (c) => {
-      const source = (
-        await c.query<ObjectRow>(`SELECT * FROM storage.objects WHERE bucket_id = $1 AND name = $2`, [from, src])
-      ).rows[0];
-      if (!source) throw new ApiError(404, 'Object not found', 'not_found');
-      let r;
-      try {
-        r = await c.query<ObjectRow>(
-          `INSERT INTO storage.objects (bucket_id, name, size, mime_type, sha256, cache_control)
-           VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-          [to, dst, source.size, source.mime_type, source.sha256, source.cache_control],
-        );
-      } catch (e) {
-        const code = (e as { code?: string }).code;
-        if (code === '23505') throw new ApiError(409, 'Destination already exists', 'duplicate');
-        if (code === '42501') throw new ApiError(403, 'Not allowed to write to the destination', 'forbidden');
-        throw e;
-      }
-      await store.copy(from, source.id, to, r.rows[0].id);
-      return r.rows[0];
-    });
+    const copied = await engine.copy(
+      claims,
+      from,
+      objectName(b.sourceKey),
+      to,
+      objectName(b.destinationKey),
+      req.headers['x-upsert'] === 'true',
+    );
     return { Key: `${copied.bucket_id}/${copied.name}`, Id: copied.id };
   });
 
@@ -441,28 +516,19 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, store: ObjectBacke
     const bucket = bucketId(p.bucket);
     const name = objectName(p['*']);
     const upsert = req.headers['x-upsert'] === 'true';
-    try {
-      await db.asUser(claims, async (c) => {
-        await c.query(
-          `INSERT INTO storage.objects (bucket_id, name, size, mime_type, sha256) VALUES ($1, $2, 0, 'application/octet-stream', '')`,
-          [bucket, name],
-        );
-        throw new ProbeDone();
-      });
-    } catch (e) {
-      if (!(e instanceof ProbeDone)) {
-        const code = (e as { code?: string }).code;
-        if (code === '23505' && !upsert) throw new ApiError(409, 'Object already exists', 'duplicate');
-        if (code === '42501') throw new ApiError(403, 'Not allowed to upload here', 'forbidden');
-        if (code === '23503') throw new ApiError(404, 'Bucket not found');
-        if (code !== '23505') throw e;
-      }
-    }
+    await probeInsert(db, claims, bucket, name, upsert);
     const token = await jwt.signUploadToken(bucket, name, claims.sub ?? null, upsert);
     const url = `/storage/v1/object/upload/sign/${bucket}/${name.split('/').map(encodeURIComponent).join('/')}?token=${token}`;
-    return { url, token, path: name };
+    return { url, signedUrl: url, token, path: name };
   });
 
+  /**
+   * List objects. Compatible defaults (every object under `prefix`, full names, by name); options:
+   *  - sortBy: { column: name|size|created_at|updated_at|mime_type, order: asc|desc }
+   *  - search: case-insensitive part of the name
+   *  - delimiter: "/" lists one level, with sub-folders as { name, id: null } entries (names relative to prefix)
+   *  - type: MIME type or prefix (image/, application/pdf); created_after / created_before (ISO dates)
+   */
   app.post('/storage/v1/object/list/:bucket', async (req) => {
     const claims = await claimsFor(ctx, req);
     const bucket = bucketId((req.params as { bucket: string }).bucket);
@@ -470,16 +536,206 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, store: ObjectBacke
     const prefix = typeof b.prefix === 'string' ? b.prefix : '';
     const limit = Math.min(Math.max(Number(b.limit) || 100, 1), 1000);
     const offset = Math.max(Number(b.offset) || 0, 0);
-    return db.asUser(
-      claims,
-      async (c) =>
-        (
-          await c.query(
-            `SELECT id, name, size, mime_type, sha256, owner, created_at, updated_at FROM storage.objects
-          WHERE bucket_id = $1 AND starts_with(name, $2) ORDER BY name LIMIT $3 OFFSET $4`,
-            [bucket, prefix, limit, offset],
-          )
-        ).rows,
+    const sort = (b.sortBy ?? {}) as { column?: unknown; order?: unknown };
+    const column = SORTABLE.has(String(sort.column)) ? String(sort.column) : 'name';
+    const order = String(sort.order).toLowerCase() === 'desc' ? 'DESC' : 'ASC';
+    const where = ['bucket_id = $1', 'starts_with(name, $2)'];
+    const vals: unknown[] = [bucket, prefix];
+    if (typeof b.search === 'string' && b.search) {
+      vals.push(`%${b.search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+      where.push(`name ILIKE $${vals.length}`);
+    }
+    if (typeof b.type === 'string' && b.type) {
+      vals.push(b.type.endsWith('/') ? `${b.type}%` : b.type);
+      where.push(`mime_type ${b.type.endsWith('/') ? 'LIKE' : '='} $${vals.length}`);
+    }
+    for (const [k, op] of [
+      ['created_after', '>='],
+      ['created_before', '<'],
+    ] as const) {
+      if (typeof b[k] === 'string') {
+        if (!Number.isFinite(Date.parse(b[k] as string))) throw new ApiError(400, `${k} must be a date`);
+        vals.push(b[k]);
+        where.push(`created_at ${op} $${vals.length}`);
+      }
+    }
+    if (b.delimiter === '/') {
+      // One level: files directly under the prefix, and the folders below it.
+      vals.push(prefix.length);
+      const rel = `substr(name, $${vals.length} + 1)`;
+      const sql = `
+        WITH level AS (
+          SELECT ${rel} AS rel, * FROM storage.objects WHERE ${where.join(' AND ')}
+        ), entries AS (
+          SELECT split_part(rel, '/', 1) AS name, NULL::uuid AS id, NULL::bigint AS size, NULL::text AS mime_type,
+                 NULL::text AS sha256, NULL::uuid AS owner, NULL::int AS version, min(created_at) AS created_at, max(updated_at) AS updated_at,
+                 true AS folder
+            FROM level WHERE position('/' in rel) > 0 GROUP BY 1
+          UNION ALL
+          SELECT rel, id, size, mime_type, sha256, owner, version, created_at, updated_at, false
+            FROM level WHERE position('/' in rel) = 0
+        )
+        SELECT * FROM entries ORDER BY folder DESC, ${column === 'name' ? 'name' : `${column} ${order} NULLS LAST, name`} ${column === 'name' ? order : ''}
+        LIMIT ${limit} OFFSET ${offset}`;
+      const rows = await db.asUser(claims, async (c) => (await c.query(sql, vals)).rows);
+      return rows.map((r) => ({ ...r, size: r.size === null ? null : Number(r.size) }));
+    }
+    return db.asUser(claims, async (c) =>
+      (
+        await c.query(
+          `SELECT id, name, size, mime_type, sha256, owner, version, created_at, updated_at FROM storage.objects
+              WHERE ${where.join(' AND ')} ORDER BY ${column} ${order}, name LIMIT ${limit} OFFSET ${offset}`,
+          vals,
+        )
+      ).rows.map((r) => ({ ...r, size: Number(r.size) })),
     );
   });
+
+  // Versions and retention (service role, or an access token with storage permissions) -------
+
+  app.get('/storage/v1/object/versions/:bucket/*', async (req) => {
+    await requireService(ctx, req);
+    const p = req.params as { bucket: string; '*': string };
+    const bucket = bucketId(p.bucket);
+    const name = objectName(p['*']);
+    const current = (
+      await db.query<ObjectRow>(`SELECT * FROM storage.objects WHERE bucket_id = $1 AND name = $2`, [bucket, name])
+    ).rows[0];
+    const old = (
+      await db.query(
+        `SELECT id, version, size, mime_type, sha256, created_at, replaced_at, reason FROM storage.object_versions
+          WHERE bucket_id = $1 AND name = $2 ORDER BY version DESC, replaced_at DESC LIMIT 1000`,
+        [bucket, name],
+      )
+    ).rows;
+    return {
+      current: current ? objectInfo(current) : null,
+      versions: old.map((v) => ({ ...v, size: Number(v.size) })),
+    };
+  });
+
+  const versionRow = async (id: string) => {
+    if (!/^[0-9a-f-]{36}$/.test(id)) throw new ApiError(400, 'Invalid version id');
+    const v = (await db.query(`SELECT * FROM storage.object_versions WHERE id = $1`, [id])).rows[0];
+    if (!v) throw new ApiError(404, 'Version not found', 'not_found');
+    return v as ObjectRow;
+  };
+
+  app.get('/storage/v1/object/version/:id', async (req, reply) => {
+    await requireService(ctx, req);
+    const v = await versionRow((req.params as { id: string }).id);
+    return serve(req, reply, { ...v, updated_at: v.created_at });
+  });
+
+  /** Make a previous version current again (the current one becomes a version in turn). */
+  app.post('/storage/v1/object/version/:id/restore', async (req) => {
+    const admin = await requireService(ctx, req);
+    const v = await versionRow((req.params as { id: string }).id);
+    const body = await engine.open(v);
+    if (!body) throw new ApiError(404, 'The version’s contents are missing from storage', 'not_found');
+    const row = await engine.write({
+      claims: admin,
+      bucket: v.bucket_id,
+      name: v.name,
+      body,
+      size: Number(v.size),
+      mime: v.mime_type,
+      cacheControl: v.cache_control,
+      upsert: true,
+      maxBytes: Number.MAX_SAFE_INTEGER,
+    });
+    await audit(ctx, req, admin, 'object.restore_version', `${v.bucket_id}/${v.name}`, { version: v.version });
+    return objectInfo(row);
+  });
+
+  app.delete('/storage/v1/object/version/:id', async (req, reply) => {
+    const admin = await requireService(ctx, req);
+    const v = await versionRow((req.params as { id: string }).id);
+    await db.query(`DELETE FROM storage.object_versions WHERE id = $1`, [v.id]);
+    await store.delete(v.bucket_id, v.id);
+    await engine.emit({ bucket: await engine.bucket(v.bucket_id), name: v.name, deleted: v.id });
+    await audit(ctx, req, admin, 'object.delete_version', `${v.bucket_id}/${v.name}`, { version: v.version });
+    return reply.code(204).send();
+  });
+
+  /** Set an object's retention date and legal hold (compliance: only later dates). */
+  app.put('/storage/v1/object/retention/:bucket/*', async (req) => {
+    const admin = await requireService(ctx, req);
+    const p = req.params as { bucket: string; '*': string };
+    const bucket = bucketId(p.bucket);
+    const name = objectName(p['*']);
+    const b = (req.body ?? {}) as { retain_until?: unknown; legal_hold?: unknown };
+    const sets: string[] = [];
+    const vals: unknown[] = [bucket, name];
+    if (b.retain_until !== undefined) {
+      if (b.retain_until !== null && !Number.isFinite(Date.parse(String(b.retain_until))))
+        throw new ApiError(400, 'retain_until must be a date or null');
+      vals.push(b.retain_until);
+      sets.push(`retain_until = $${vals.length}`);
+    }
+    if (b.legal_hold !== undefined) {
+      vals.push(b.legal_hold === true);
+      sets.push(`legal_hold = $${vals.length}`);
+    }
+    if (!sets.length) throw new ApiError(400, 'Nothing to update: send retain_until and/or legal_hold');
+    let row: ObjectRow | undefined;
+    try {
+      row = await db.asUser(admin, async (c) => {
+        if (governanceBypass(req, admin)) await c.query(`SELECT set_config('storage.bypass_governance', 'on', true)`);
+        return (
+          await c.query<ObjectRow>(
+            `UPDATE storage.objects SET ${sets.join(', ')} WHERE bucket_id = $1 AND name = $2 RETURNING *`,
+            vals,
+          )
+        ).rows[0];
+      });
+    } catch (e) {
+      storageError(e);
+    }
+    if (!row) throw new ApiError(404, 'Object not found', 'not_found');
+    await audit(ctx, req, admin, 'object.retention', `${bucket}/${name}`, b);
+    return objectInfo(row);
+  });
+}
+
+/**
+ * Can `claims` create (or, with upsert, replace) this object? Checked against RLS in a
+ * rolled-back transaction; throws an API error if not.
+ */
+export async function probeInsert(db: Database, claims: Claims, bucket: string, name: string, upsert: boolean) {
+  try {
+    await db.asUser(claims, async (c) => {
+      await c.query(
+        `INSERT INTO storage.objects (bucket_id, name, size, mime_type, sha256) VALUES ($1, $2, 0, 'application/octet-stream', '')`,
+        [bucket, name],
+      );
+      throw new ProbeDone();
+    });
+  } catch (e) {
+    if (e instanceof ProbeDone) return;
+    const code = (e as { code?: string }).code;
+    if (code === '23505' && !upsert) throw new ApiError(409, 'Object already exists', 'duplicate');
+    if (code === '42501') throw new ApiError(403, 'Not allowed to upload here', 'forbidden');
+    if (code === '23503') throw new ApiError(404, 'Bucket not found');
+    if (code !== '23505') throw e;
+  }
+}
+
+export function objectInfo(r: ObjectRow) {
+  return {
+    id: r.id,
+    bucket_id: r.bucket_id,
+    name: r.name,
+    owner: r.owner,
+    size: Number(r.size),
+    mime_type: r.mime_type,
+    sha256: r.sha256,
+    cache_control: r.cache_control,
+    version: r.version,
+    encrypted: r.encryption !== null && r.encryption !== undefined,
+    retain_until: r.retain_until,
+    legal_hold: r.legal_hold,
+    created_at: r.created_at,
+    updated_at: r.updated_at,
+  };
 }

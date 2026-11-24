@@ -13,6 +13,20 @@ export interface TransformParams {
   resize: 'cover' | 'contain' | 'fill';
   quality: number;
   format: 'origin' | 'webp' | 'avif' | 'jpeg' | 'png';
+  /** Videos: the moment (seconds) the thumbnail is taken from. */
+  time?: number;
+}
+
+/** Requested format, before `auto` is resolved from the browser's Accept header. */
+export type RequestedFormat = TransformParams['format'] | 'auto';
+
+/** `auto`: AVIF or WebP when the client accepts them, otherwise the original format. */
+export function negotiateFormat(requested: RequestedFormat, accept: unknown): TransformParams['format'] {
+  if (requested !== 'auto') return requested;
+  const a = String(accept ?? '');
+  if (/image\/avif/.test(a)) return 'avif';
+  if (/image\/webp/.test(a)) return 'webp';
+  return 'origin';
 }
 
 export const MAX_DIMENSION = 2500;
@@ -27,7 +41,9 @@ const MIME: Record<string, string> = {
 };
 
 /** Parse and bound transform parameters (so attackers can't mint unlimited cache variants). */
-export function parseTransform(q: Record<string, unknown>): TransformParams {
+export function parseTransform(
+  q: Record<string, unknown>,
+): Omit<TransformParams, 'format'> & { format: RequestedFormat } {
   const int = (name: string, min: number, max: number) => {
     const v = q[name];
     if (v === undefined || v === '') return undefined;
@@ -48,7 +64,8 @@ export function parseTransform(q: Record<string, unknown>): TransformParams {
     height: int('height', 1, MAX_DIMENSION),
     resize: oneOf('resize', ['cover', 'contain', 'fill'] as const, 'cover'),
     quality: int('quality', 20, 100) ?? 80,
-    format: oneOf('format', ['origin', 'webp', 'avif', 'jpeg', 'png'] as const, 'origin'),
+    format: oneOf('format', ['origin', 'auto', 'webp', 'avif', 'jpeg', 'png'] as const, 'origin'),
+    ...(q.time !== undefined && q.time !== '' ? { time: int('time', 0, 86_400) } : {}),
   };
 }
 
@@ -168,8 +185,10 @@ export class ImageService {
     /** The original's contents (from the storage backend). */
     load: () => Promise<Buffer | null>,
     params: TransformParams,
+    /** Videos: the frame extracted from them is checked instead of the file's size. */
+    opts: { skipSizeCheck?: boolean } = {},
   ): Promise<{ body: Buffer; mime: string; etag: string; cached: boolean }> {
-    if (Number(obj.size) > this.opts.maxInputBytes) {
+    if (!opts.skipSizeCheck && Number(obj.size) > this.opts.maxInputBytes) {
       throw new ApiError(
         413,
         `Images larger than ${Math.round(this.opts.maxInputBytes / 1048576)} MB can't be transformed`,
