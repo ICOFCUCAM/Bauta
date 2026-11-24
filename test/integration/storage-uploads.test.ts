@@ -337,6 +337,19 @@ test('S3 API: multipart uploads (lib-storage), aborts, and presigned URLs', asyn
   const res = await fetch(getUrl.replace('c.txt', 'zz%2Fe.txt'));
   assert.equal(res.status, 403);
   assert.match(await res.text(), /SignatureDoesNotMatch/);
+
+  // x-amz-* headers the signer didn't sign are refused: a presigned PUT can't become a CopyObject
+  // of something else the key can read, nor a presigned DELETE bypass governance retention.
+  const hijack = await getSignedUrl(s3, new PutObjectCommand({ Bucket: 'from-s3', Key: 'hijack.txt' }), {
+    expiresIn: 60,
+  });
+  const copied = await fetch(hijack, { method: 'PUT', headers: { 'x-amz-copy-source': 'from-s3/c.txt' } });
+  assert.equal(copied.status, 403);
+  assert.match(await copied.text(), /headers present in the request which were not signed: x-amz-copy-source/);
+  assert.equal(
+    (await s.ctx.db.query(`SELECT count(*)::int AS n FROM storage.objects WHERE name = 'hijack.txt'`)).rows[0].n,
+    0,
+  );
 });
 
 test('S3 API: wrong secrets, read-only and bucket-limited keys, revocation', async () => {
