@@ -50,7 +50,7 @@ See the [feature-by-feature comparison with Supabase](docs/supabase-comparison.m
 **Security (Sentinel)**
 
 - **WAF** with 26 signatures: SQL injection, XSS, path traversal, command injection, SSRF, Log4Shell/JNDI, SSTI, prototype pollution, JWT forgery and known scanners.
-- **Evasion-resistant**: requests are normalized before matching, undoing multi-layer URL encoding, HTML and Unicode escapes, full-width characters and `UN/**/ION` comment tricks.
+- **Evasion-resistant**: requests are normalized before matching, undoing multi-layer URL encoding, HTML and Unicode escapes, full-width characters and SQL comments used as spaces (`UNION/**/SELECT`).
 - **Behavioural detection** that needs no signature: path scanning, credential stuffing, password spraying, token guessing, floods, refresh-token replay and RLS probing.
 - **Automatic, expiring IP blocks**, shared across instances.
 - **Signed rule feed** (Ed25519): new signatures arrive without upgrading, and tampered feeds are refused.

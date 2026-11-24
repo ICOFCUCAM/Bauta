@@ -624,7 +624,8 @@ test('audit log shows Studio actions; sign-out clears the key and SQL history', 
   await page.waitForSelector('.badge:has-text("sql.execute")');
   await go('api');
   await page.waitForSelector('code.key');
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.locator('.account-btn').click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
   await page.waitForSelector('input[name=email]');
   const stored = await page.evaluate(() => ({
     key: sessionStorage.getItem('stopalava.studio.key'),

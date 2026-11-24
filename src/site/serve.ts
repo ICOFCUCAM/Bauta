@@ -10,6 +10,7 @@ const TYPES: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
+  '.webp': 'image/webp',
 };
 
 /** The homepage is static: its own scripts, styles and fonts only, nothing else. */
@@ -25,7 +26,7 @@ export const SITE_CSP = [
   "frame-ancestors 'none'",
 ].join('; ');
 
-const SAFE_NAME = /^[a-z0-9_-]+(\/[a-z0-9_-]+)*\.(js|css|svg|woff2)$/;
+const SAFE_NAME = /^[a-z0-9_-]+(\/[a-z0-9_-]+)*\.(js|css|svg|woff2|webp)$/;
 
 export function siteDir(): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -75,7 +76,7 @@ export function siteRoutes(app: FastifyInstance, opts: { studio: boolean; status
     if (!file.startsWith(root + path.sep)) return reply.code(404).send({ error: 'not_found', message: 'Not found' });
     try {
       const body = await readFile(file);
-      const cache = rel.startsWith('fonts/') ? 'public, max-age=604800' : 'public, max-age=300';
+      const cache = /^(fonts|shots)\//.test(rel) ? 'public, max-age=86400' : 'public, max-age=300';
       return headers(reply, TYPES[path.extname(file)] ?? 'application/octet-stream', cache).send(body);
     } catch {
       return reply.code(404).send({ error: 'not_found', message: 'Not found' });

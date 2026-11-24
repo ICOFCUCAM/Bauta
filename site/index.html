@@ -167,8 +167,8 @@
                 <text x="390" y="404" text-anchor="middle">Realtime</text>
               </g>
               <g class="svc">
-                <rect x="262" y="316" width="100" height="34" rx="3" />
-                <text x="312" y="338" text-anchor="middle">Functions</text>
+                <rect x="250" y="316" width="124" height="34" rx="3" />
+                <text x="312" y="338" text-anchor="middle">Edge Functions</text>
               </g>
               <g class="svc">
                 <rect x="262" y="170" width="100" height="34" rx="3" />
@@ -474,11 +474,93 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
         </div>
       </section>
 
+      <!-- Studio -->
+      <section class="section studio-section" id="studio" aria-labelledby="studio-title">
+        <div class="wrap">
+          <header class="section-head section-head-wide studio-head">
+            <p class="kicker"><span>03</span>Studio</p>
+            <h2 id="studio-title">One place to run it all. <em>Included.</em></h2>
+            <p class="section-lede">
+              Studio is the admin dashboard that ships with every server: tables and policies, SQL, users, files,
+              functions, backups, logs and security. Every action it takes is recorded in the audit log.
+            </p>
+          </header>
+
+          <div class="studio" data-tabs>
+            <div class="studio-tabs" role="tablist" aria-label="Studio screens">
+              <button role="tab" id="tab-st-table" aria-controls="panel-st-table" aria-selected="true">
+                Table editor
+              </button>
+              <button role="tab" id="tab-st-sql" aria-controls="panel-st-sql" aria-selected="false" tabindex="-1">
+                SQL editor
+              </button>
+              <button role="tab" id="tab-st-sec" aria-controls="panel-st-sec" aria-selected="false" tabindex="-1">
+                Security
+              </button>
+            </div>
+            <div class="studio-frame">
+              <div class="studio-chrome" aria-hidden="true"><span></span><span></span><span></span><b>/studio</b></div>
+              <figure role="tabpanel" id="panel-st-table" aria-labelledby="tab-st-table" tabindex="0">
+                <a class="shot-link" href="/site/shots/studio-table-editor.webp" title="Open the full-size screenshot"
+                  ><img
+                    src="/site/shots/studio-table-editor.webp"
+                    width="1600"
+                    height="1012"
+                    loading="lazy"
+                    decoding="async"
+                    alt="Studio's table editor: a table explorer listing members, projects, tasks and teams; the tasks table with row level security on, tabs for data, structure, relationships, policies, indexes and triggers, and a data grid of nine rows with primary and foreign key markers, filters, search and paging."
+                /></a>
+                <figcaption>
+                  Browse and edit rows, filter, and manage structure and policies. RLS status is always visible.
+                </figcaption>
+              </figure>
+              <figure role="tabpanel" id="panel-st-sql" aria-labelledby="tab-st-sql" tabindex="0" hidden>
+                <a class="shot-link" href="/site/shots/studio-sql-editor.webp" title="Open the full-size screenshot"
+                  ><img
+                    src="/site/shots/studio-sql-editor.webp"
+                    width="1600"
+                    height="1012"
+                    loading="lazy"
+                    decoding="async"
+                    alt="Studio's SQL editor with a query joining tasks and projects, grouped by project, and its three-row result with CSV, JSON and chart exports."
+                /></a>
+                <figcaption>
+                  Tabs, saved queries, a schema sidebar, explain plans, and results as CSV, JSON or a chart.
+                </figcaption>
+              </figure>
+              <figure role="tabpanel" id="panel-st-sec" aria-labelledby="tab-st-sec" tabindex="0" hidden>
+                <a
+                  class="shot-link"
+                  href="/site/shots/sentinel-security-center.webp"
+                  title="Open the full-size screenshot"
+                  ><img
+                    src="/site/shots/sentinel-security-center.webp"
+                    width="1600"
+                    height="1012"
+                    loading="lazy"
+                    decoding="async"
+                    alt="Studio's Security page with attack counts, the posture audit, recommendations and blocked addresses."
+                /></a>
+                <figcaption>
+                  Sentinel's security center, with a firewall tester and every rule listed further down.
+                </figcaption>
+              </figure>
+            </div>
+            <p class="shot-source">
+              Screenshots of Studio on a running Stopalava with example data, captured by
+              <a href="https://github.com/ICOFCUCAM/stopalava/blob/main/scripts/site-screenshots.ts"
+                >a script in the repository</a
+              >.
+            </p>
+          </div>
+        </div>
+      </section>
+
       <!-- 05 Sentinel -->
       <section class="section sentinel-section" id="security" aria-labelledby="sec-title">
         <div class="wrap">
           <header class="section-head section-head-wide">
-            <p class="kicker kicker-sentinel"><span>03</span>Sentinel</p>
+            <p class="kicker kicker-sentinel"><span>04</span>Sentinel</p>
             <h2 id="sec-title">Security isn’t a plugin. <em>It’s in the request path.</em></h2>
             <p class="section-lede">
               Sentinel is Stopalava's built-in security layer. It inspects every request before it reaches an API,
@@ -492,80 +574,101 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
               <li>
                 <span class="step">Normalize</span>
                 <p>
-                  Undoes layered URL encoding, HTML and Unicode escapes, full-width characters and SQL comment tricks
-                  before matching.
+                  Undoes layered URL encoding, HTML and Unicode escapes, full-width characters and SQL comments used as
+                  spaces, so a disguised attack looks like the plain one.
                 </p>
               </li>
               <li>
-                <span class="step">Match</span>
+                <span class="step">Score</span>
                 <p>
-                  26 signatures for SQL injection, XSS, path traversal, SSRF, command injection, Log4Shell, JWT forgery
-                  and known scanners.
+                  26 signatures for SQL injection, XSS, path traversal, SSRF, command injection, Log4Shell and known
+                  scanners. A request scoring 5 or more is blocked; anything lower is recorded.
                 </p>
               </li>
               <li>
                 <span class="step">Watch behaviour</span>
                 <p>
-                  Detects path scanning, credential stuffing, password spraying, token guessing, floods and RLS probing,
-                  with no signature needed.
+                  Path scanning, password guessing, token guessing, floods and RLS probing are caught by what an address
+                  does, with no signature needed.
                 </p>
               </li>
               <li>
                 <span class="step">Respond</span>
                 <p>
-                  Rate limits and expiring IP blocks, shared by every server. New rules arrive through an Ed25519-signed
-                  feed.
+                  Rate limits and expiring IP blocks, shared by every server. New rules can arrive through an
+                  Ed25519-signed feed.
                 </p>
               </li>
               <li>
-                <span class="step">Audit</span>
+                <span class="step">Audit and report</span>
                 <p>
-                  Finds tables without RLS, permissive policies, unsafe functions and weak secrets, each with the exact
-                  fix.
+                  Checks your own setup for tables without RLS, permissive policies, unsafe functions and weak secrets,
+                  and reports what is being tried, by whom, with what to do about it.
                 </p>
               </li>
             </ol>
 
-            <figure class="console" aria-labelledby="console-cap">
-              <div class="console-bar">
-                <span class="console-title">Sentinel · security events</span>
-                <span class="console-live" aria-hidden="true">sample</span>
-              </div>
-              <ul class="events" data-events>
-                <li class="ev ev-block">
-                  <span class="ev-k">block</span>
-                  <span class="ev-what"
-                    >sqli.union <small>after normalizing <code>UN/**/ION</code></small></span
-                  >
-                  <span class="ev-where">GET /rest/v1/products</span>
-                </li>
-                <li class="ev ev-detect">
-                  <span class="ev-k">detect</span>
-                  <span class="ev-what">credential stuffing <small>many accounts, one address</small></span>
-                  <span class="ev-where">POST /auth/v1/token</span>
-                </li>
-                <li class="ev ev-block">
-                  <span class="ev-k">ip block</span>
-                  <span class="ev-what">203.0.113.24 <small>expires in 1 h · all servers</small></span>
-                  <span class="ev-where">automatic</span>
-                </li>
-                <li class="ev ev-ok">
-                  <span class="ev-k">rules</span>
-                  <span class="ev-what">signed feed verified <small>Ed25519</small></span>
-                  <span class="ev-where">rule feed</span>
-                </li>
-                <li class="ev ev-audit">
-                  <span class="ev-k">posture</span>
-                  <span class="ev-what">public.invoices has no RLS <small>fix: enable row level security</small></span>
-                  <span class="ev-where">audit</span>
-                </li>
-              </ul>
-              <figcaption id="console-cap">
-                Illustrative events of the kinds Sentinel records. The threat report at
-                <code>/sentinel/v1/report</code> and Studio's Security page show what is being tried against your
-                project, and by whom.
+            <figure class="shot shot-on-dark" aria-labelledby="events-cap">
+              <a class="shot-link" href="/site/shots/sentinel-events.webp" title="Open the full-size screenshot"
+                ><img
+                  src="/site/shots/sentinel-events.webp"
+                  width="1600"
+                  height="643"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Studio's Recent security events table, in Sentinel's dark workspace: a UNION-based SQL injection and a script injection recorded with severity 4; path traversal, a sensitive-file probe and a JNDI (Log4Shell) injection blocked with severity 5; an address blocked after probing /wp-login.php, /.git/config and /.env; failed sign-ins."
+              /></a>
+              <figcaption id="events-cap">
+                Studio → Security, on a running Stopalava after real attack requests. Blocked requests never reach the
+                API; detections are recorded and add to the sender's reputation.
               </figcaption>
             </figure>
+          </div>
+
+          <div class="sentinel-report">
+            <figure class="shot shot-on-dark shot-wide" aria-labelledby="center-cap">
+              <a
+                class="shot-link"
+                href="/site/shots/sentinel-security-center.webp"
+                title="Open the full-size screenshot"
+                ><img
+                  src="/site/shots/sentinel-security-center.webp"
+                  width="1600"
+                  height="1012"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Studio's Security page: counts of events, blocked requests, blocked addresses, failed sign-ins and active rules; new attack techniques seen today; a posture audit with three findings and their fixes; recommendations; blocked IPs and top attackers."
+              /></a>
+              <figcaption id="center-cap">
+                The security center: today's activity, the posture audit with exact fixes, recommendations, blocked
+                addresses and top attackers.
+              </figcaption>
+            </figure>
+            <div class="report">
+              <p class="report-label">The same, from the API</p>
+              <pre
+                class="code code-dark"
+                aria-label="Threat report excerpt"
+              ><code><span class="c"># GET /sentinel/v1/report</span>
+"top_rules": [
+  { "rule_id": "probe-paths",
+    "hits": 3 },
+  { "rule_id": "jndi-injection",
+    "hits": 1 }, …
+],
+"active_blocks": [{
+  "ip": "192.0.2.77",
+  "reason": "reputation threshold
+    reached (last: probe-paths)"
+}],
+"recommendations": [
+  "[rce] Patch Java services behind
+   this API; Stopalava itself is
+   not affected but the attacker
+   is hostile.", …
+]</code></pre>
+              <p class="report-note">An excerpt of the report captured with the screenshots, line breaks added.</p>
+            </div>
           </div>
 
           <p class="honest">
@@ -605,7 +708,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
           </figure>
 
           <header class="section-head">
-            <p class="kicker"><span>04</span>Self-hosting</p>
+            <p class="kicker"><span>05</span>Self-hosting</p>
             <h2 id="deploy-title">Deploy where your infrastructure <em>lives.</em></h2>
             <p class="section-lede">
               Stopalava is software you run, not a service you rent. One command writes a hardened Docker Compose
@@ -628,7 +731,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
       <section class="section section-tint" id="developers" aria-labelledby="dev-title">
         <div class="wrap">
           <header class="section-head section-head-wide">
-            <p class="kicker"><span>05</span>Developers</p>
+            <p class="kicker"><span>06</span>Developers</p>
             <h2 id="dev-title">From schema to shipped app. <em>Without the friction.</em></h2>
           </header>
 
@@ -670,10 +773,10 @@ stopalava.realtime.<span class="f">subscribe</span>({ table: <span class="s">'ta
                 </p>
               </div>
               <div class="dev-item">
-                <h3>Studio, included</h3>
+                <h3>Observability built in</h3>
                 <p>
-                  Table and SQL editors, users, files, policies, logs and security in one admin dashboard, with every
-                  action in the audit log.
+                  One log for every service with traces, dashboards for latency and errors, alerts, and drains to
+                  Datadog, Grafana Loki or OpenTelemetry.
                 </p>
               </div>
               <div class="dev-item">
@@ -699,7 +802,7 @@ stopalava.realtime.<span class="f">subscribe</span>({ table: <span class="s">'ta
       <section class="section" id="architecture" aria-labelledby="arch-title">
         <div class="wrap">
           <header class="section-head section-head-wide">
-            <p class="kicker"><span>06</span>Architecture</p>
+            <p class="kicker"><span>07</span>Architecture</p>
             <h2 id="arch-title">One system, <em>layer by layer.</em></h2>
             <p class="section-lede">
               Every request takes the same path: through Sentinel, into a service, down to PostgreSQL as the signed-in
@@ -769,7 +872,7 @@ stopalava.realtime.<span class="f">subscribe</span>({ table: <span class="s">'ta
       <section class="section section-tint" id="use-cases" aria-labelledby="uses-title">
         <div class="wrap split split-uses">
           <header class="section-head">
-            <p class="kicker"><span>07</span>What people build</p>
+            <p class="kicker"><span>08</span>What people build</p>
             <h2 id="uses-title">Built for products that <em>have to hold up.</em></h2>
           </header>
           <ol class="uses">
@@ -859,6 +962,37 @@ docker compose up -d</code></pre>
             <p class="copy-status" role="status" aria-live="polite"></p>
           </div>
         </div>
+        <div class="wrap">
+          <ol class="paths" aria-label="Ways to start">
+            <li>
+              <span class="path-k">On your machine</span>
+              <h3>Run the full stack locally</h3>
+              <p>Docker Compose starts PostgreSQL, the API, auth, storage, realtime and Studio.</p>
+              <a class="more" href="https://github.com/ICOFCUCAM/stopalava#quick-start">Quick start</a>
+            </li>
+            <li>
+              <span class="path-k">On your server</span>
+              <h3>Deploy for production</h3>
+              <p>
+                <code>stopalava deploy init</code> writes a hardened deployment with HTTPS, backups and generated
+                secrets.
+              </p>
+              <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/deployment.md"
+                >Deployment guide</a
+              >
+            </li>
+            <li>
+              <span class="path-k">From Supabase</span>
+              <h3>Bring an existing app</h3>
+              <p><code>stopalava compat</code> scans your project; <code>supabase-js</code> keeps working.</p>
+              <a
+                class="more"
+                href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/supabase-comparison.md#moving-from-supabase"
+                >Moving from Supabase</a
+              >
+            </li>
+          </ol>
+        </div>
       </section>
     </main>
 
@@ -874,6 +1008,7 @@ docker compose up -d</code></pre>
             <span>Stopalava</span>
           </a>
           <p>The open-source backend platform on PostgreSQL, with security built in.</p>
+          <a class="btn btn-line footer-gh" href="https://github.com/ICOFCUCAM/stopalava">View the source on GitHub</a>
         </div>
         <nav aria-label="Platform">
           <h2>Platform</h2>

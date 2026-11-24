@@ -8,6 +8,7 @@ const TYPES: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
 };
 
 /**
@@ -27,7 +28,7 @@ export const STUDIO_CSP = [
   "frame-ancestors 'none'",
 ].join('; ');
 
-const SAFE_NAME = /^[a-z0-9_-]+(\/[a-z0-9_-]+)*\.(js|css|svg)$/;
+const SAFE_NAME = /^[a-z0-9_-]+(\/[a-z0-9_-]+)*\.(js|css|svg|woff2)$/;
 
 export function studioDir(): string {
   const here = path.dirname(fileURLToPath(import.meta.url));

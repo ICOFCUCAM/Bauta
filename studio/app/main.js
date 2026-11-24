@@ -1,6 +1,7 @@
 // @ts-check
 import { api, ApiError } from './api.js';
-import { h, icon, replace, toast } from './dom.js';
+import { append, h, icon, replace, toast } from './dom.js';
+import { openPalette, installPalette } from './cmdk.js';
 import { overviewPage } from './pages/overview.js';
 import { tablesPage } from './pages/tables.js';
 import { SQL_STORAGE_KEYS, sqlPage } from './pages/sql.js';
@@ -51,25 +52,62 @@ const ROUTES = [
   { pattern: /^account$/, nav: 'account', render: accountPage },
 ];
 
-/** Page id, label, icon, and the permission needed to see it. @type {[string, string, Parameters<typeof icon>[0], string][]} */
-const NAV = [
-  ['overview', 'Overview', 'home', 'project:read'],
-  ['connect', 'Connect', 'plug', 'project:read'],
-  ['tables', 'Table editor', 'table', 'data:read'],
-  ['sql', 'SQL editor', 'code', 'sql:read'],
-  ['database', 'Database', 'database', 'project:read'],
-  ['assistant', 'Assistant', 'spark', 'sql:read'],
-  ['auth', 'Authentication', 'users', 'users:read'],
-  ['storage', 'Storage', 'folder', 'storage:read'],
-  ['functions', 'Edge Functions', 'bolt', 'functions:read'],
-  ['webhooks', 'Webhooks', 'hook', 'webhooks:read'],
-  ['backups', 'Backups', 'archive', 'backups:read'],
-  ['security', 'Security', 'shield', 'security:read'],
-  ['observability', 'Observability', 'chart', 'metrics:read'],
-  ['logs', 'Audit log', 'list', 'audit:read'],
-  ['api', 'API & keys', 'key', 'project:read'],
-  ['access', 'Access', 'lock', 'access:manage'],
+/** Page id, label, icon, and the permission needed to see it. @typedef {[string, string, Parameters<typeof icon>[0], string]} NavItem */
+
+/** The sidebar, in groups. @type {{ id: string; label: string; items: NavItem[] }[]} */
+export const NAV_GROUPS = [
+  {
+    id: 'project',
+    label: 'Project',
+    items: [
+      ['overview', 'Overview', 'home', 'project:read'],
+      ['connect', 'Connect', 'plug', 'project:read'],
+    ],
+  },
+  {
+    id: 'database',
+    label: 'Database',
+    items: [
+      ['tables', 'Table editor', 'table', 'data:read'],
+      ['sql', 'SQL editor', 'code', 'sql:read'],
+      ['database', 'Database', 'database', 'project:read'],
+      ['assistant', 'Assistant', 'spark', 'sql:read'],
+    ],
+  },
+  {
+    id: 'services',
+    label: 'Services',
+    items: [
+      ['auth', 'Authentication', 'users', 'users:read'],
+      ['storage', 'Storage', 'folder', 'storage:read'],
+      ['functions', 'Edge Functions', 'bolt', 'functions:read'],
+      ['webhooks', 'Webhooks', 'hook', 'webhooks:read'],
+    ],
+  },
+  {
+    id: 'operate',
+    label: 'Operate',
+    items: [
+      ['security', 'Sentinel security', 'shield', 'security:read'],
+      ['observability', 'Observability', 'chart', 'metrics:read'],
+      ['backups', 'Backups', 'archive', 'backups:read'],
+      ['logs', 'Audit log', 'list', 'audit:read'],
+    ],
+  },
+  {
+    id: 'settings',
+    label: 'Settings',
+    items: [
+      ['api', 'API & keys', 'key', 'project:read'],
+      ['access', 'Access', 'lock', 'access:manage'],
+    ],
+  },
 ];
+const NAV = NAV_GROUPS.flatMap((g) => g.items);
+/** @param {string} id */
+export const navLabel = (id) => NAV.find(([n]) => n === id)?.[1] ?? (id === 'account' ? 'Your account' : id);
+/** @param {string} id */
+const navGroup = (id) => NAV_GROUPS.find((g) => g.items.some(([n]) => n === id));
 
 /** Load who is signed in; the first page they may see. */
 async function loadMe() {
@@ -78,12 +116,48 @@ async function loadMe() {
 }
 
 /** Members always see Access: they manage their own tokens there. @param {string} permission */
-function canSee(permission) {
+export function canSee(permission) {
   return api.can(permission) || (permission === 'access:manage' && api.me?.kind === 'member');
 }
 
 const root = /** @type {HTMLElement} */ (document.getElementById('app'));
 let renderSeq = 0;
+
+// ---------------------------------------------------------------------------- preferences
+
+const PREFS = 'stopalava.studio.prefs';
+/** @returns {{ theme?: 'light' | 'dark'; collapsed?: boolean; closedGroups?: string[] }} */
+function prefs() {
+  try {
+    return JSON.parse(localStorage.getItem(PREFS) ?? '{}');
+  } catch {
+    return {};
+  }
+}
+/** @param {Record<string, unknown>} patch */
+function savePrefs(patch) {
+  try {
+    localStorage.setItem(PREFS, JSON.stringify({ ...prefs(), ...patch }));
+  } catch {
+    /* private mode: preferences just don't persist */
+  }
+}
+function applyTheme() {
+  const t = prefs().theme;
+  if (t) document.documentElement.dataset.theme = t;
+  else delete document.documentElement.dataset.theme;
+}
+applyTheme();
+function currentTheme() {
+  return (
+    document.documentElement.dataset.theme ??
+    (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  );
+}
+export function toggleTheme() {
+  savePrefs({ theme: currentTheme() === 'dark' ? 'light' : 'dark' });
+  applyTheme();
+}
 
 /** @param {string} [error] */
 function loginScreen(error = '') {
@@ -98,59 +172,302 @@ async function signedIn() {
   shell();
 }
 
+export async function signOut() {
+  // Forgotten here first (so nothing can reuse it), then ended on the server too.
+  const member = api.me?.kind === 'member' ? api.key : null;
+  api.clear();
+  if (member)
+    await api.request('DELETE', '/admin/v1/session', { anonymous: true, headers: { apikey: member } }).catch(() => {});
+  // SQL drafts and history may contain sensitive queries: don't leave them behind.
+  try {
+    for (const k of SQL_STORAGE_KEYS) localStorage.removeItem(k);
+    sessionStorage.removeItem('stopalava.studio.assistant');
+  } catch {
+    /* ignore */
+  }
+  location.hash = '';
+  loginScreen();
+}
+
+/** Who is signed in, described without ever showing a credential. */
+function identity() {
+  const me = api.me;
+  if (me?.kind === 'member')
+    return {
+      initials: (me.name ?? '?').slice(0, 2).toUpperCase(),
+      name: me.name,
+      detail: (me.member?.role ?? '').replace('_', ' '),
+      service: false,
+      note: null,
+    };
+  if (me?.kind === 'token')
+    return {
+      initials: 'AT',
+      name: `Access token: ${me.name}`,
+      detail: `${me.permissions.length} permissions`,
+      service: false,
+      note: null,
+    };
+  return {
+    initials: 'SR',
+    name: 'Service role',
+    detail: 'Full access · bypasses RLS',
+    service: true,
+    note: 'You signed in with the service_role key. It can read and change everything and bypasses row level security. For daily work, sign in as a team member or use a scoped access token.',
+  };
+}
+
 function shell() {
+  const p = prefs();
+  const closed = new Set(p.closedGroups ?? []);
   const content = h('main', { class: 'content', id: 'content', tabindex: '-1' });
+  const who = identity();
+
+  const groups = NAV_GROUPS.map((g) => {
+    const items = g.items.filter(([, , , perm]) => canSee(perm));
+    if (!items.length) return null;
+    const box = h('div', { class: ['side-group', closed.has(g.id) && 'collapsed'] });
+    const toggle = h(
+      'button',
+      {
+        type: 'button',
+        'aria-expanded': String(!closed.has(g.id)),
+        onclick: () => {
+          const now = box.classList.toggle('collapsed');
+          toggle.setAttribute('aria-expanded', String(!now));
+          const set = new Set(prefs().closedGroups ?? []);
+          if (now) set.add(g.id);
+          else set.delete(g.id);
+          savePrefs({ closedGroups: [...set] });
+        },
+      },
+      g.label,
+      icon('chevron'),
+    );
+    append(box, [
+      toggle,
+      h(
+        'ul',
+        null,
+        items.map(([id, label, ic]) =>
+          h(
+            'li',
+            null,
+            h(
+              'a',
+              { class: 'nav-link', href: `#/${id}`, 'data-nav': id, title: label },
+              icon(ic),
+              h('span', null, label),
+            ),
+          ),
+        ),
+      ),
+    ]);
+    return box;
+  });
+
+  const project = h(
+    'div',
+    { class: 'side-project', title: 'This Stopalava server' },
+    h('strong', null, location.host),
+    h('span', { 'data-project-meta': '' }, h('span', { class: 'env-dot' }), 'Stopalava'),
+  );
+
+  const menu = h(
+    'div',
+    { class: 'menu', role: 'menu', hidden: true },
+    who.note
+      ? h(
+          'div',
+          { class: 'menu-note' },
+          who.note,
+          ' ',
+          canSee('access:manage') ? h('a', { href: '#/access' }, 'Manage access') : null,
+        )
+      : null,
+    api.me?.kind === 'member'
+      ? h('a', { href: '#/account', role: 'menuitem', 'data-nav': 'account' }, icon('user'), 'Your account')
+      : null,
+    h(
+      'button',
+      { type: 'button', role: 'menuitem', onclick: () => toggleTheme() },
+      icon('moon'),
+      'Switch light / dark',
+    ),
+    h('div', { class: 'menu-sep' }),
+    h('button', { type: 'button', role: 'menuitem', class: 'signout', onclick: signOut }, icon('logout'), 'Sign out'),
+  );
+  const account = h(
+    'button',
+    {
+      type: 'button',
+      class: 'account-btn',
+      'aria-haspopup': 'menu',
+      'aria-expanded': 'false',
+      title: api.me?.permissions?.join(', '),
+      onclick: () => setMenu(menu.hidden),
+    },
+    h('span', { class: ['avatar', who.service && 'service'], 'aria-hidden': 'true' }, who.initials),
+    h('span', { class: 'account-text' }, h('strong', null, who.name), h('span', null, who.detail)),
+  );
+  /** @param {boolean} open */
+  function setMenu(open) {
+    menu.hidden = !open;
+    account.setAttribute('aria-expanded', String(open));
+    if (open) /** @type {HTMLElement | null} */ (menu.querySelector('a,button'))?.focus();
+  }
+  document.addEventListener('click', (e) => {
+    if (
+      !menu.hidden &&
+      !menu.contains(/** @type {Node} */ (e.target)) &&
+      !account.contains(/** @type {Node} */ (e.target))
+    )
+      setMenu(false);
+  });
+  menu.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      setMenu(false);
+      account.focus();
+    }
+  });
+
+  const layout = h('div', { class: ['layout', p.collapsed && 'nav-collapsed'] });
   const nav = h(
     'nav',
-    { class: 'sidebar', 'aria-label': 'Main' },
-    h('div', { class: 'brand' }, h('span', { class: 'logo' }, icon('shield')), 'Stopalava'),
+    { class: 'sidebar', 'aria-label': 'Main', id: 'sidebar' },
     h(
-      'ul',
-      null,
-      NAV.filter(([, , , p]) => canSee(p)).map(([id, label, ic]) =>
-        h('li', null, h('a', { href: `#/${id}`, 'data-nav': id }, icon(ic), h('span', null, label))),
+      'div',
+      { class: 'side-head' },
+      h(
+        'a',
+        { class: 'brand brand-link', href: '#/overview' },
+        h('span', { class: 'logo' }, icon('shield')),
+        h('span', null, 'Stopalava'),
+        h('span', { class: 'brand-tag' }, 'Studio'),
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'ghost icon-only small collapse-btn',
+          title: 'Collapse the sidebar',
+          'aria-label': 'Collapse the sidebar',
+          onclick: () => {
+            layout.classList.add('nav-collapsed');
+            savePrefs({ collapsed: true });
+          },
+        },
+        icon('sidebar'),
       ),
     ),
-    api.me?.kind === 'member'
-      ? h(
-          'a',
-          { class: 'whoami fine', href: '#/account', 'data-nav': 'account', title: 'Your account' },
-          `${api.me.name} · ${api.me.member?.role.replace('_', ' ')}`,
-        )
-      : h(
-          'div',
-          { class: 'whoami fine', title: api.me?.permissions.join(', ') },
-          api.me?.kind === 'token' ? `Token: ${api.me.name}` : 'Service key (full access)',
-        ),
+    project,
+    h('div', { class: 'side-scroll' }, groups),
+    h(
+      'div',
+      { class: 'side-foot' },
+      menu,
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'ghost icon-only small expand-btn',
+          title: 'Expand the sidebar',
+          'aria-label': 'Expand the sidebar',
+          onclick: () => {
+            layout.classList.remove('nav-collapsed');
+            savePrefs({ collapsed: false });
+          },
+        },
+        icon('sidebar'),
+      ),
+      account,
+    ),
+  );
+  const crumbs = h('nav', { class: 'crumbs-bar', 'aria-label': 'Breadcrumb', id: 'crumbs' });
+  const topbar = h(
+    'header',
+    { class: 'topbar' },
     h(
       'button',
       {
-        class: 'ghost signout',
-        onclick: async () => {
-          // Forgotten here first (so nothing can reuse it), then ended on the server too.
-          const member = api.me?.kind === 'member' ? api.key : null;
-          api.clear();
-          if (member)
-            await api
-              .request('DELETE', '/admin/v1/session', { anonymous: true, headers: { apikey: member } })
-              .catch(() => {});
-          // SQL drafts and history may contain sensitive queries: don't leave them behind.
-          try {
-            for (const k of SQL_STORAGE_KEYS) localStorage.removeItem(k);
-            sessionStorage.removeItem('stopalava.studio.assistant');
-          } catch {
-            /* ignore */
-          }
-          location.hash = '';
-          loginScreen();
-        },
+        type: 'button',
+        class: 'ghost icon-only menu-btn',
+        'aria-label': 'Open navigation',
+        'aria-controls': 'sidebar',
+        onclick: () => layout.classList.add('nav-open'),
       },
-      icon('logout'),
-      h('span', null, 'Sign out'),
+      icon('menu'),
+    ),
+    crumbs,
+    h(
+      'button',
+      { type: 'button', class: 'secondary search-btn', onclick: () => openPalette(), 'aria-label': 'Search Studio' },
+      icon('search'),
+      h('span', { class: 'search-label' }, 'Search tables, pages, actions'),
+      h('kbd', null, navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'),
+    ),
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'ghost icon-only theme-btn',
+        title: 'Switch light / dark',
+        'aria-label': 'Switch light / dark',
+        onclick: () => toggleTheme(),
+      },
+      icon('moon'),
+    ),
+    h(
+      'a',
+      {
+        class: 'button ghost icon-only docs-link',
+        href: 'https://github.com/ICOFCUCAM/stopalava/tree/main/docs',
+        target: '_blank',
+        rel: 'noopener noreferrer',
+        title: 'Documentation',
+        'aria-label': 'Documentation',
+      },
+      icon('book'),
     ),
   );
-  replace(root, h('div', { class: 'layout' }, nav, content));
+  layout.addEventListener('click', (e) => {
+    if (e.target === layout) layout.classList.remove('nav-open');
+  });
+  nav.addEventListener('click', (e) => {
+    if (/** @type {HTMLElement} */ (e.target).closest('a')) layout.classList.remove('nav-open');
+  });
+  append(layout, [nav, h('div', { class: 'main-col' }, topbar, content)]);
+  replace(root, layout);
+
+  // The server's environment and version, for the project block (best effort).
+  if (canSee('project:read'))
+    api
+      .get('/admin/v1/overview')
+      .then((o) => {
+        const meta = nav.querySelector('[data-project-meta]');
+        if (meta) replace(meta, h('span', { class: ['env-dot', o.env] }), `${o.env} · v${o.version}`);
+      })
+      .catch(() => {});
   route();
+}
+
+/** @param {string} path @param {RegExpExecArray | null} m @param {string} nav */
+function renderCrumbs(path, m, nav) {
+  const el = document.getElementById('crumbs');
+  if (!el) return;
+  const group = navGroup(nav);
+  const parts = [h('a', { href: '#/overview' }, location.host)];
+  if (group) parts.push(h('span', null, group.label));
+  const label = navLabel(nav);
+  const param = m?.[1] ? decodeURIComponent(m[1]).replace(/^~/, '') : '';
+  if (param) parts.push(h('a', { href: `#/${nav}` }, label), h('span', { 'aria-current': 'page' }, param));
+  else parts.push(h('span', { 'aria-current': 'page' }, label));
+  replace(
+    el,
+    parts.flatMap((p, i) => (i ? [h('span', { class: 'sep', 'aria-hidden': 'true' }, '/'), p] : [p])),
+  );
+  document.title = `${param || label} · Stopalava Studio`;
+  void path;
 }
 
 async function route() {
@@ -160,14 +477,22 @@ async function route() {
   const path = location.hash.replace(/^#\/?/, '').split('?')[0] || 'overview';
   const match = ROUTES.map((r) => ({ r, m: r.pattern.exec(path) })).find((x) => x.m);
   for (const a of document.querySelectorAll('[data-nav]')) {
-    a.classList.toggle('active', a.getAttribute('data-nav') === match?.r.nav);
+    const on = a.getAttribute('data-nav') === match?.r.nav;
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
   }
+  renderCrumbs(path, match?.m ?? null, match?.r.nav ?? '');
+  // Wide workspaces (the table editor) manage their own padding.
+  content.classList.toggle('flush', match?.r.nav === 'tables');
+  // Sentinel has its own dark workspace.
+  content.classList.toggle('sentinel', match?.r.nav === 'security');
   if (!match) {
     replace(content, h('div', { class: 'empty' }, 'Page not found.'));
     return;
   }
   const seq = ++renderSeq;
-  replace(content, h('div', { class: 'loading' }, 'Loading…'));
+  replace(content, h('div', { class: 'loading', 'aria-busy': 'true' }, 'Loading…'));
   try {
     const page = await match.r.render((match.m ?? []).slice(1).map((p) => decodeURIComponent(p ?? '')));
     if (seq === renderSeq) replace(content, page);
@@ -229,6 +554,8 @@ function openInvite() {
   acceptScreen(root, invite[1], signedIn);
   return true;
 }
+
+installPalette();
 
 window.addEventListener('hashchange', () => {
   if (openInvite()) return;

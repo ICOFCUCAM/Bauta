@@ -4,6 +4,75 @@ Studio is Stopalava's built-in admin dashboard. Open `http://localhost:8000/stud
 
 ![Table editor](images/studio/table-editor.png)
 
+## Finding your way
+
+- **Sidebar.** Pages are grouped (Project, Database, Services, Operate, Settings).
+  - Collapse a group by clicking its title, or the whole sidebar into an icon rail.
+  - Studio remembers both choices.
+  - On a phone, the sidebar is a drawer opened from the top bar.
+- **Top bar.** Shows the breadcrumb (server, section, page) and the light/dark switch. Studio follows your system theme until you pick one.
+- **Search (Ctrl K or ⌘K).** Jumps to any page or table, or runs an action:
+  - a new SQL query;
+  - security events;
+  - log search;
+  - theme;
+  - sign out.
+
+  Use ↑ ↓ to move and Enter to open.
+
+- **Account menu** (bottom of the sidebar). Says how you're signed in and what that allows. When you use the `service_role` key, it says that the key bypasses row level security and suggests a team account or a scoped token. The key itself is never displayed.
+- **Sentinel security** has its own dark workspace, so it's always clear when you're looking at security data.
+
+## Table editor
+
+A full-height workspace with a **table explorer** on the left and the selected table on the right.
+
+**Explorer.**
+
+- Search tables and views, listed separately with row estimates.
+- Tables without row level security are flagged.
+- Hide the explorer for more room; on a phone, it opens from the table header.
+
+**Table header.**
+
+- The table's schema, kind, RLS and realtime state, columns and primary key.
+- Actions: refresh, enable RLS, toggle realtime, drop, and insert a row.
+
+**Data grid.**
+
+- _Layout:_ columns are sized for their type and content and never wrap. Drag (or use ← → on) a column edge to resize, and scroll sideways when the table is wider than the screen.
+- _Sticky parts:_ the header, the selection column and the primary key stay in place while you scroll.
+- _Values_ are rendered by type: numbers right-aligned, booleans, JSON, `NULL`. Primary and foreign keys are marked.
+- _Finding rows:_
+  - sort by any column;
+  - filter by one column with any operator;
+  - search all text columns at once;
+  - choose which columns to show (remembered per table).
+- _Paging:_ choose 25 to 200 rows per page.
+- _Selecting:_ select rows (Space on a focused row) to copy them as JSON or delete them together, after confirmation.
+- _Export:_ download the rows matching the filter as CSV (up to 10,000).
+
+**Record inspector.** Click a row, or press Enter on it, to open it in a side drawer:
+
+- every field with its type and full value, and pretty-printed JSON;
+- a copy button per field, and copy as JSON;
+- edit or delete without leaving the table.
+
+A foreign key value links to the referenced row, opened with a filter.
+
+**Tabs.**
+
+| Tab           | Shows                                                                  |
+| ------------- | ---------------------------------------------------------------------- |
+| Data          | The grid above                                                         |
+| Structure     | Columns, types, nullability, defaults and keys                         |
+| Relationships | Foreign keys from this table and the tables that reference it          |
+| Policies      | RLS policies, with create and delete, and a link to the policy builder |
+| Indexes       | Definition, kind, size and scans                                       |
+| Triggers      | Timing, events, function and state, including Stopalava's own          |
+
+**Your permissions apply.** Everything in the table editor goes through the REST API with your own credential, so it can never do more than that credential allows.
+
 ## Pages
 
 | Page               | What you can do                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |

@@ -13,6 +13,27 @@ All notable changes to this project are documented here. The format follows
   - Links to Studio and the status page appear only when those are turned on.
   - The page is static, under a strict Content Security Policy, with no third-party requests (fonts are bundled).
   - It works without JavaScript and respects reduced-motion settings.
+  - Studio and Sentinel are shown with real screenshots: example data, real attack requests and Sentinel's own events, captured from a running server by `scripts/site-screenshots.ts`.
+
+- **Studio, redesigned.**
+  - A design system on the Stopalava brand, with light and dark themes; Sentinel security has its own dark workspace.
+  - Grouped, collapsible navigation; breadcrumbs; and a project block showing the server, environment and version.
+  - Search with Ctrl K or ⌘K.
+  - An account menu that explains what the current credential can do and never shows a key.
+  - A drawer navigation on phones.
+- **Table editor, rebuilt.**
+  - A table explorer, and a table header with its state and actions.
+  - Six tabs: data, structure, relationships, policies, indexes, triggers.
+  - A typed grid: columns sized by type, resizable and never wrapping, with sticky header and key columns.
+  - Selection and bulk delete; column visibility; full-text search across text columns; page size; CSV export.
+  - A record inspector with copy, edit, delete and links to referenced rows.
+
+### Fixed
+
+- **REST:** `date` columns are returned as the calendar date (`"2026-11-27"`), as in PostgREST, instead of a timestamp at midnight UTC, which could show the wrong day.
+- **Sentinel** now inspects the User-Agent header for Log4Shell lookups (`jndi-injection`, `expr-lookup`), the most common place they are sent.
+- **Schema diff and generated migrations** no longer include extensions installed in Stopalava's own schemas. Since 0.24.0, pgcrypto in `vault` made a generated migration fail on databases without the vault.
+- **Docs:** SQL comments used as spaces (`UNION/**/SELECT`) are normalized before matching. A keyword split by a comment (`UN/**/ION`) is not, and the docs no longer say it is.
 
 ## [0.24.0] - 2026-11-24
 

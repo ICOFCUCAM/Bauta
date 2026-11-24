@@ -1,0 +1,203 @@
+// @ts-check
+/**
+ * The command palette (Ctrl/⌘ K): jump to any page or table, or run a common action. Every entry is
+ * something Studio can already do; tables come from the schema the signed-in credential may read.
+ */
+import { api } from './api.js';
+import { h, icon, replace } from './dom.js';
+import { NAV_GROUPS, canSee, signOut, toggleTheme } from './main.js';
+
+/** @typedef {{ group: string; label: string; hint?: string; icon: Parameters<typeof icon>[0]; run: () => void }} Entry */
+
+/** @type {{ name: string; kind: string }[] | null} */
+let tablesCache = null;
+
+/** @returns {Promise<{ name: string; kind: string }[]>} */
+async function tables() {
+  if (tablesCache) return tablesCache;
+  if (!canSee('project:read')) return [];
+  try {
+    const schema = await api.get('/admin/v1/schema');
+    tablesCache = schema.tables.map((/** @type {any} */ t) => ({ name: t.name, kind: t.kind }));
+    return tablesCache ?? [];
+  } catch {
+    tablesCache = [];
+    return [];
+  }
+}
+/** Forget cached tables (after a table is created or dropped). */
+export function invalidatePaletteTables() {
+  tablesCache = null;
+}
+
+/** @param {string} hash */
+const go = (hash) => () => {
+  location.hash = hash;
+};
+
+async function entries() {
+  /** @type {Entry[]} */
+  const out = [];
+  for (const g of NAV_GROUPS)
+    for (const [id, label, ic, perm] of g.items)
+      if (canSee(perm)) out.push({ group: 'Pages', label, hint: g.label, icon: ic, run: go(`#/${id}`) });
+  if (canSee('data:read'))
+    for (const t of await tables())
+      out.push({
+        group: 'Tables',
+        label: t.name,
+        hint: t.kind === 'view' ? 'view' : 'table',
+        icon: 'table',
+        run: go(`#/tables/${encodeURIComponent(t.name)}`),
+      });
+  if (canSee('sql:read')) out.push({ group: 'Actions', label: 'New SQL query', icon: 'code', run: go('#/sql') });
+  if (canSee('security:read'))
+    out.push({
+      group: 'Actions',
+      label: 'Review security events',
+      hint: 'Sentinel',
+      icon: 'shield',
+      run: go('#/security'),
+    });
+  if (canSee('metrics:read'))
+    out.push({ group: 'Actions', label: 'Search logs', icon: 'search', run: go('#/observability/~logs') });
+  out.push({ group: 'Actions', label: 'Switch light / dark', icon: 'moon', run: () => toggleTheme() });
+  out.push({ group: 'Actions', label: 'Sign out', icon: 'logout', run: () => void signOut() });
+  return out;
+}
+
+/** @param {string} q @param {string} text */
+function score(q, text) {
+  if (!q) return 1;
+  const t = text.toLowerCase();
+  if (t.startsWith(q)) return 3;
+  if (t.includes(q)) return 2;
+  // Letters in order (e.g. "sqed" → "SQL editor").
+  let i = 0;
+  for (const ch of t) if (ch === q[i]) i++;
+  return i === q.length ? 1 : 0;
+}
+
+let open = false;
+
+export async function openPalette() {
+  if (open || !api.key) return;
+  open = true;
+  const all = await entries();
+  const dlg = /** @type {HTMLDialogElement} */ (h('dialog', { class: 'cmdk', 'aria-label': 'Search Studio' }));
+  const input = /** @type {HTMLInputElement} */ (
+    h('input', {
+      type: 'text',
+      placeholder: 'Search pages, tables and actions…',
+      'aria-label': 'Search',
+      role: 'combobox',
+      'aria-expanded': 'true',
+      'aria-controls': 'cmdk-list',
+      autocomplete: 'off',
+      spellcheck: 'false',
+    })
+  );
+  const list = h('ul', { id: 'cmdk-list', role: 'listbox', 'aria-label': 'Results' });
+  /** @type {Entry[]} */
+  let shown = [];
+  let active = 0;
+
+  const close = () => {
+    dlg.close();
+    dlg.remove();
+    open = false;
+  };
+  /** @param {Entry} e */
+  const run = (e) => {
+    close();
+    e.run();
+  };
+
+  function render() {
+    const q = input.value.trim().toLowerCase();
+    shown = all
+      .map((e) => ({ e, s: Math.max(score(q, e.label), q ? score(q, `${e.hint ?? ''} ${e.group}`) - 1 : 0) }))
+      .filter((x) => x.s > 0)
+      .sort((a, b) => (q ? b.s - a.s : 0))
+      .map((x) => x.e)
+      .slice(0, 40);
+    if (active >= shown.length) active = Math.max(0, shown.length - 1);
+    /** @type {Node[]} */
+    const items = [];
+    let group = '';
+    shown.forEach((e, i) => {
+      if (e.group !== group) {
+        group = e.group;
+        items.push(h('li', { class: 'group', role: 'presentation' }, group));
+      }
+      items.push(
+        h(
+          'li',
+          {
+            role: 'option',
+            id: `cmdk-${i}`,
+            'aria-selected': String(i === active),
+            onclick: () => run(e),
+            onmousemove: () => {
+              if (active !== i) {
+                active = i;
+                render();
+              }
+            },
+          },
+          icon(e.icon),
+          h('span', null, e.label),
+          e.hint ? h('small', null, e.hint) : null,
+        ),
+      );
+    });
+    replace(list, items.length ? items : h('li', { class: 'cmdk-empty', role: 'presentation' }, 'Nothing matches.'));
+    input.setAttribute('aria-activedescendant', shown.length ? `cmdk-${active}` : '');
+    list.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  input.addEventListener('input', () => {
+    active = 0;
+    render();
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') active = Math.min(shown.length - 1, active + 1);
+    else if (e.key === 'ArrowUp') active = Math.max(0, active - 1);
+    else if (e.key === 'Enter' && shown[active]) return run(shown[active]);
+    else return;
+    e.preventDefault();
+    render();
+  });
+  dlg.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    close();
+  });
+  dlg.addEventListener('click', (e) => {
+    if (e.target === dlg) close();
+  });
+
+  dlg.append(
+    h('div', { class: 'cmdk-input' }, icon('search'), input, h('kbd', null, 'Esc')),
+    list,
+    h(
+      'div',
+      { class: 'cmdk-foot' },
+      h('span', null, h('kbd', null, '↑'), ' ', h('kbd', null, '↓'), ' to move'),
+      h('span', null, h('kbd', null, 'Enter'), ' to open'),
+    ),
+  );
+  document.body.appendChild(dlg);
+  dlg.showModal();
+  render();
+  input.focus();
+}
+
+/** Ctrl/⌘ K anywhere in Studio. */
+export function installPalette() {
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      void openPalette();
+    }
+  });
+}

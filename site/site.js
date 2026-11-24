@@ -54,15 +54,18 @@ for (const root of document.querySelectorAll('[data-tabs]')) {
     else return;
     e.preventDefault();
   });
-  const orient = window.matchMedia('(max-width: 800px)');
-  const setOrientation = () => list.setAttribute('aria-orientation', orient.matches ? 'horizontal' : 'vertical');
-  orient.addEventListener('change', setOrientation);
-  setOrientation();
+  // The service index is vertical on wide screens and becomes a horizontal strip on small ones.
+  if (list.getAttribute('aria-orientation') === 'vertical') {
+    const orient = window.matchMedia('(max-width: 800px)');
+    const setOrientation = () => list.setAttribute('aria-orientation', orient.matches ? 'horizontal' : 'vertical');
+    orient.addEventListener('change', setOrientation);
+    setOrientation();
+  }
 }
 
-// Reveal sections as they scroll into view; the event console plays its rows once.
+// Reveal sections as they scroll into view.
 const targets = document.querySelectorAll(
-  '.section-head, .services, .schema, .sentinel-grid, .topology, .dev-grid, .layers, .uses, .principles, .start-grid, [data-events]',
+  '.section-head, .services, .schema, .studio, .sentinel-grid, .sentinel-report, .topology, .dev-grid, .layers, .uses, .principles, .start-grid, .paths',
 );
 if (reduceMotion || !('IntersectionObserver' in window)) {
   for (const el of targets) el.classList.add('in');
@@ -78,7 +81,7 @@ if (reduceMotion || !('IntersectionObserver' in window)) {
     { rootMargin: '0px 0px -10% 0px', threshold: 0.08 },
   );
   for (const el of targets) {
-    if (!el.matches('[data-events]')) el.classList.add('reveal');
+    el.classList.add('reveal');
     io.observe(el);
   }
 }

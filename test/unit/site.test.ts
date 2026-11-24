@@ -89,4 +89,10 @@ test('homepage: tabs, menu and copy button are wired to elements that exist', ()
   for (const m of html.matchAll(/data-copy="#([^"]+)"/g)) assert.match(html, new RegExp(`id="${m[1]}"`));
   assert.doesNotMatch(html, /<script(?![^>]*src=)[^>]*>/, 'no inline scripts (the CSP forbids them)');
   assert.doesNotMatch(html, /\sstyle="/, 'no inline styles (the CSP forbids them)');
+  for (const m of html.matchAll(/<img\b[^>]*>/g)) {
+    assert.match(m[0], /\salt="[^"]{20,}"/, `image without a real description: ${m[0]}`);
+    assert.match(m[0], /\swidth="\d+"[\s\S]*\sheight="\d+"/, `image without dimensions: ${m[0]}`);
+    const src = /src="\/site\/([^"]+)"/.exec(m[0])?.[1];
+    assert.ok(src && existsSync(path.join(siteDir(), src)), `missing image ${src}`);
+  }
 });

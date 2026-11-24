@@ -431,7 +431,7 @@ Source: `src/sentinel/index.ts` (runtime), `rules.ts` (rule engine), `auditor.ts
 
 - **26 built-in rules** in `rules/core.json`: SQL injection (7), XSS (4), path traversal and sensitive files, command injection, SSRF to cloud metadata, JNDI/Log4Shell and expression injection, template injection (SSTI), prototype pollution, NoSQL operators, CRLF/header injection, scanner user agents, vulnerable-software probe paths, and JWT forgery (`alg: none`, algorithm confusion).
 - Inspects the path, query, headers, user agent and credentials before routing, then the parsed body (up to 64 KB inspected).
-- **Evasion-resistant:** inputs are normalized first, undoing up to three layers of URL encoding, HTML and `\u` escapes, full-width Unicode (NFKC), null bytes and SQL comment tricks like `UN/**/ION`.
+- **Evasion-resistant:** inputs are normalized first, undoing up to three layers of URL encoding, HTML and `\u` escapes, full-width Unicode (NFKC), null bytes and SQL comments used as spaces, like `UNION/**/SELECT`. A keyword split by a comment (`UN/**/ION`) is not rejoined.
 - Each match adds its severity to the request's score. A score of `SENTINEL_BLOCK_SCORE` (default 5) or more is rejected with `403`; lower scores are logged.
 - Requests with a verified `service_role` key skip body inspection, so Studio's SQL editor works.
 - Custom rules (`POST /sentinel/v1/rules`) take precedence over feed rules, which take precedence over core rules. A custom rule with the same id overrides a built-in one. Rule patterns are screened for ReDoS before loading.
