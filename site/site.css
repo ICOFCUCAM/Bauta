@@ -4684,7 +4684,7 @@ h2 {
     height: calc(var(--r) * 2 * var(--u));
     border-radius: 50%;
     pointer-events: none;
-    transform: rotateX(74deg);
+    transform: rotateX(var(--tilt, 74deg));
     background:
       /* the bow-tie: two bright and two dark sectors, as a polished platter reflects one light */ conic-gradient(
       from 105deg,
@@ -4921,5 +4921,27 @@ h2 {
       ),
       url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 600'%3E%3Cg fill='none' stroke='%23324a3e' stroke-opacity='0.07' stroke-width='0.8'%3E%3Ccircle cx='300' cy='300' r='70.0'/%3E%3Ccircle cx='300' cy='300' r='73.2'/%3E%3Ccircle cx='300' cy='300' r='76.4'/%3E%3Ccircle cx='300' cy='300' r='79.6'/%3E%3Ccircle cx='300' cy='300' r='82.8'/%3E%3Ccircle cx='300' cy='300' r='86.0'/%3E%3Ccircle cx='300' cy='300' r='89.2'/%3E%3Ccircle cx='300' cy='300' r='92.4'/%3E%3Ccircle cx='300' cy='300' r='95.6'/%3E%3Ccircle cx='300' cy='300' r='98.8'/%3E%3Ccircle cx='300' cy='300' r='102.0'/%3E%3Ccircle cx='300' cy='300' r='105.2'/%3E%3Ccircle cx='300' cy='300' r='108.4'/%3E%3Ccircle cx='300' cy='300' r='111.6'/%3E%3Ccircle cx='300' cy='300' r='114.8'/%3E%3Ccircle cx='300' cy='300' r='118.0'/%3E%3Ccircle cx='300' cy='300' r='121.2'/%3E%3Ccircle cx='300' cy='300' r='124.4'/%3E%3Ccircle cx='300' cy='300' r='127.6'/%3E%3Ccircle cx='300' cy='300' r='130.8'/%3E%3Ccircle cx='300' cy='300' r='134.0'/%3E%3Ccircle cx='300' cy='300' r='137.2'/%3E%3Ccircle cx='300' cy='300' r='140.4'/%3E%3Ccircle cx='300' cy='300' r='143.6'/%3E%3Ccircle cx='300' cy='300' r='146.8'/%3E%3Ccircle cx='300' cy='300' r='150.0'/%3E%3Ccircle cx='300' cy='300' r='153.2'/%3E%3Ccircle cx='300' cy='300' r='156.4'/%3E%3Ccircle cx='300' cy='300' r='159.6'/%3E%3Ccircle cx='300' cy='300' r='162.8'/%3E%3Ccircle cx='300' cy='300' r='166.0'/%3E%3Ccircle cx='300' cy='300' r='169.2'/%3E%3Ccircle cx='300' cy='300' r='172.4'/%3E%3Ccircle cx='300' cy='300' r='175.6'/%3E%3Ccircle cx='300' cy='300' r='178.8'/%3E%3Ccircle cx='300' cy='300' r='182.0'/%3E%3Ccircle cx='300' cy='300' r='185.2'/%3E%3Ccircle cx='300' cy='300' r='188.4'/%3E%3Ccircle cx='300' cy='300' r='191.6'/%3E%3Ccircle cx='300' cy='300' r='194.8'/%3E%3Ccircle cx='300' cy='300' r='198.0'/%3E%3Ccircle cx='300' cy='300' r='201.2'/%3E%3Ccircle cx='300' cy='300' r='204.4'/%3E%3Ccircle cx='300' cy='300' r='207.6'/%3E%3Ccircle cx='300' cy='300' r='210.8'/%3E%3Ccircle cx='300' cy='300' r='214.0'/%3E%3Ccircle cx='300' cy='300' r='217.2'/%3E%3Ccircle cx='300' cy='300' r='220.4'/%3E%3Ccircle cx='300' cy='300' r='223.6'/%3E%3Ccircle cx='300' cy='300' r='226.8'/%3E%3Ccircle cx='300' cy='300' r='230.0'/%3E%3Ccircle cx='300' cy='300' r='233.2'/%3E%3Ccircle cx='300' cy='300' r='236.4'/%3E%3Ccircle cx='300' cy='300' r='239.6'/%3E%3Ccircle cx='300' cy='300' r='242.8'/%3E%3Ccircle cx='300' cy='300' r='246.0'/%3E%3Ccircle cx='300' cy='300' r='249.2'/%3E%3Ccircle cx='300' cy='300' r='252.4'/%3E%3Ccircle cx='300' cy='300' r='255.6'/%3E%3Ccircle cx='300' cy='300' r='258.8'/%3E%3Ccircle cx='300' cy='300' r='262.0'/%3E%3Ccircle cx='300' cy='300' r='265.2'/%3E%3Ccircle cx='300' cy='300' r='268.4'/%3E%3Ccircle cx='300' cy='300' r='271.6'/%3E%3Ccircle cx='300' cy='300' r='274.8'/%3E%3Ccircle cx='300' cy='300' r='278.0'/%3E%3Ccircle cx='300' cy='300' r='281.2'/%3E%3Ccircle cx='300' cy='300' r='284.4'/%3E%3Ccircle cx='300' cy='300' r='287.6'/%3E%3Ccircle cx='300' cy='300' r='290.8'/%3E%3C/g%3E%3C/svg%3E")
         center / 100% 100%;
+  }
+}
+
+@container (min-width: 521px) {
+  .hx-platter {
+    --tilt: 77deg;
+    --r: 300;
+  }
+}
+@container (min-width: 521px) {
+  .hx-platter-hub {
+    width: calc(124 * var(--u));
+    height: calc(124 * var(--u));
+    margin: calc(-62 * var(--u)) 0 0 calc(-62 * var(--u));
+  }
+  .hx-infra {
+    transform: translateY(calc(12 * var(--u)));
+  }
+}
+@container (min-width: 521px) {
+  .hx-platter {
+    --cx: 285;
   }
 }
