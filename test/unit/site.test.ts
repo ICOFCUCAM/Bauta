@@ -110,3 +110,13 @@ test('homepage hero: the Unit stays within its performance budget', () => {
   const filters = (unit.match(/<filter\b/g) ?? []).length;
   assert.ok(filters <= 4, `${filters} SVG filters; the budget is 4`);
 });
+
+test('homepage hero: the Unit is described in words and its drawing is decorative', () => {
+  const start = html.indexOf('<figure class="hx-arch hw-unit"');
+  const unit = html.slice(start, html.indexOf('</figure>', start) + '</figure>'.length);
+  assert.match(unit, /aria-labelledby="hx-arch-cap"/);
+  const caption = /<figcaption id="hx-arch-cap"[^>]*>([\s\S]*?)<\/figcaption>/.exec(unit)?.[1] ?? '';
+  for (const word of ['Sentinel', 'PostgreSQL', 'Auth', 'Storage', 'Realtime', 'Edge Functions', 'Webhooks'])
+    assert.match(caption, new RegExp(word), `the caption names ${word}`);
+  for (const m of unit.matchAll(/<svg\b[^>]*>/g)) assert.match(m[0], /aria-hidden="true"/, `decorative: ${m[0]}`);
+});
