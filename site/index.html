@@ -52,17 +52,13 @@
                 ><b>Developer workflow</b><small>SDKs, CLI, migrations</small></a
               >
               <a href="#start"><b>Quickstart</b><small>Running in minutes</small></a>
-              <a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/api.md"
-                ><b>API reference</b><small>Every endpoint</small></a
-              >
-              <a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/cli.md"
-                ><b>CLI</b><small>Local development and deploys</small></a
-              >
+              <a href="/docs/api"><b>API reference</b><small>Every endpoint</small></a>
+              <a href="/docs/cli"><b>CLI</b><small>Local development and deploys</small></a>
             </div>
           </div>
           <a href="/platform/sentinel">Security</a>
           <a href="/platform/self-hosting">Self-hosting</a>
-          <a href="https://github.com/ICOFCUCAM/stopalava/tree/main/docs">Docs</a>
+          <a href="/docs">Docs</a>
           <div class="nav-menu-actions">
             <!--studio--><a class="btn btn-quiet" href="/studio/">Sign in to Studio</a><!--/studio-->
             <a class="btn btn-primary" href="#start">Start building</a>
@@ -485,9 +481,7 @@
             </aside>
           </div>
           <p class="layers-more">
-            <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/architecture.md"
-              >How a request flows through the system</a
-            >
+            <a class="more" href="/docs/architecture">How a request flows through the system</a>
           </p>
         </div>
       </section>
@@ -550,9 +544,7 @@
                     enforced by the database itself, for every API. Migrations are versioned, dry-run against the real
                     target and checked for drift.
                   </p>
-                  <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/database.md"
-                    >Database guide</a
-                  >
+                  <a class="more" href="/docs/database">Database guide</a>
                 </div>
                 <pre class="code" aria-label="SQL example"><code><span class="k">create table</span> todos (
   id      <span class="t">bigint</span> generated always as identity primary key,
@@ -573,7 +565,7 @@
                     relationships. A GraphQL endpoint and database functions as RPC sit alongside it, with OpenAPI and
                     generated TypeScript types.
                   </p>
-                  <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/api.md">API reference</a>
+                  <a class="more" href="/docs/api">API reference</a>
                 </div>
                 <pre
                   class="code"
@@ -596,9 +588,7 @@
                     multi-factor authentication, and sign-in with Apple, Google, Microsoft, GitHub or any OpenID Connect
                     provider. The signed-in user is available to SQL as <code>auth.uid()</code>.
                   </p>
-                  <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/login-providers.md"
-                    >Sign-in methods</a
-                  >
+                  <a class="more" href="/docs/login-providers">Sign-in methods</a>
                 </div>
                 <pre
                   class="code"
@@ -626,9 +616,7 @@
                     Public and private buckets on local disk or any S3-compatible service. Access follows your policies.
                     Includes resumable uploads, signed URLs, and images resized and converted on the fly.
                   </p>
-                  <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/storage.md"
-                    >Storage guide</a
-                  >
+                  <a class="more" href="/docs/storage">Storage guide</a>
                 </div>
                 <pre
                   class="code"
@@ -648,9 +636,7 @@ stopalava.storage.<span class="f">from</span>(<span class="s">'public-assets'</s
                     Subscribe to inserts, updates and deletes as they happen; each user only receives the rows their
                     policies allow. Broadcast and presence channels cover cursors, chat and who is online.
                   </p>
-                  <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/api.md"
-                    >Realtime in the API reference</a
-                  >
+                  <a class="more" href="/docs/api">Realtime in the API reference</a>
                 </div>
                 <pre
                   class="code"
@@ -672,9 +658,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
                     environment access, with time and memory limits, and with outbound calls checked against an
                     allow-list. Runs on demand or on a schedule.
                   </p>
-                  <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/functions.md"
-                    >Edge Functions guide</a
-                  >
+                  <a class="more" href="/docs/functions">Edge Functions guide</a>
                 </div>
                 <pre
                   class="code"
@@ -994,8 +978,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
           <p class="honest">
             Sentinel lowers your risk; it doesn't remove it. Strict row level security stays your primary control, and
             the
-            <a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/security.md">security model</a> lists what is
-            covered and the known limitations.
+            <a href="/docs/security">security model</a> lists what is covered and the known limitations.
           </p>
         </div>
       </section>
@@ -1049,9 +1032,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
               <li><code>doctor</code> diagnostics, and upgrades that are rehearsed before they run</li>
               <li>Several instances behind a load balancer, sharing Sentinel's state through PostgreSQL or Redis</li>
             </ul>
-            <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/deployment.md"
-              >Deployment guide</a
-            >
+            <a class="more" href="/docs/deployment">Deployment guide</a>
           </header>
         </div>
       </section>
@@ -1200,12 +1181,8 @@ stopalava.realtime.<span class="f">subscribe</span>({ table: <span class="s">'ta
               API, auth, storage, realtime and Studio running on your machine.
             </p>
             <div class="cta-row">
-              <a class="btn btn-primary btn-lg" href="https://github.com/ICOFCUCAM/stopalava#quick-start"
-                >Read the quick start</a
-              >
-              <a class="btn btn-line btn-lg" href="https://github.com/ICOFCUCAM/stopalava/tree/main/docs"
-                >Read the documentation</a
-              >
+              <a class="btn btn-primary btn-lg" href="/docs/quick-start">Read the quick start</a>
+              <a class="btn btn-line btn-lg" href="/docs">Read the documentation</a>
             </div>
           </div>
           <div class="terminal">
@@ -1227,7 +1204,7 @@ docker compose up -d</code></pre>
               <span class="path-k">On your machine</span>
               <h3>Run the full stack locally</h3>
               <p>Docker Compose starts PostgreSQL, the API, auth, storage, realtime and Studio.</p>
-              <a class="more" href="https://github.com/ICOFCUCAM/stopalava#quick-start">Quick start</a>
+              <a class="more" href="/docs/quick-start">Quick start</a>
             </li>
             <li>
               <span class="path-k">On your server</span>
@@ -1236,19 +1213,13 @@ docker compose up -d</code></pre>
                 <code>stopalava deploy init</code> writes a hardened deployment with HTTPS, backups and generated
                 secrets.
               </p>
-              <a class="more" href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/deployment.md"
-                >Deployment guide</a
-              >
+              <a class="more" href="/docs/deployment">Deployment guide</a>
             </li>
             <li>
               <span class="path-k">From Supabase</span>
               <h3>Bring an existing app</h3>
               <p><code>stopalava compat</code> scans your project; <code>supabase-js</code> keeps working.</p>
-              <a
-                class="more"
-                href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/supabase-comparison.md#moving-from-supabase"
-                >Moving from Supabase</a
-              >
+              <a class="more" href="/docs/supabase-comparison#moving-from-supabase">Moving from Supabase</a>
             </li>
           </ol>
         </div>
@@ -1286,24 +1257,22 @@ docker compose up -d</code></pre>
         <nav aria-label="Developers">
           <h2>Developers</h2>
           <ul>
-            <li><a href="https://github.com/ICOFCUCAM/stopalava/tree/main/docs">Documentation</a></li>
+            <li><a href="/docs">Documentation</a></li>
             <li>
-              <a href="https://github.com/ICOFCUCAM/stopalava/blob/main/packages/client/README.md">Client libraries</a>
+              <a href="/docs/client">Client libraries</a>
             </li>
-            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/api.md">API reference</a></li>
+            <li><a href="/docs/api">API reference</a></li>
             <li><a href="/openapi.json">OpenAPI</a></li>
-            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/cli.md">CLI</a></li>
+            <li><a href="/docs/cli">CLI</a></li>
             <li><a href="https://github.com/ICOFCUCAM/stopalava">GitHub</a></li>
           </ul>
         </nav>
         <nav aria-label="Resources">
           <h2>Resources</h2>
           <ul>
-            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/CHANGELOG.md">Changelog</a></li>
+            <li><a href="/docs/changelog">Changelog</a></li>
             <li>
-              <a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/supabase-comparison.md"
-                >Supabase comparison</a
-              >
+              <a href="/docs/supabase-comparison">Supabase comparison</a>
             </li>
             <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/docs/roadmap/REGISTER.md">Roadmap</a></li>
             <li><a href="https://github.com/ICOFCUCAM/stopalava/issues">Support</a></li>
@@ -1315,7 +1284,7 @@ docker compose up -d</code></pre>
         <nav aria-label="Project">
           <h2>Project</h2>
           <ul>
-            <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/SECURITY.md">Report a vulnerability</a></li>
+            <li><a href="/docs/security-policy">Report a vulnerability</a></li>
             <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/CONTRIBUTING.md">Contributing</a></li>
             <li><a href="https://github.com/ICOFCUCAM/stopalava/blob/main/LICENSE">License</a></li>
           </ul>

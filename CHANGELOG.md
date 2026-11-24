@@ -18,6 +18,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **Documentation on the website** at `/docs`: 26 pages generated from the repository's Markdown by `scripts/site-pages.mjs` (with a small built-in Markdown renderer, `scripts/markdown.mjs`, that never passes raw HTML through):
+  - the quick start, every guide in `docs/`, the five client libraries, the security policy and the changelog;
+  - a sidebar by topic (collapsible on phones) and an "On this page" list;
+  - the same header, footer, stylesheet and strict CSP as the rest of the site;
+  - links between documents point to the website pages, and links to unpublished material (roadmap, design notes, release procedure) are shown as text.
+- **The homepage and platform pages link to the website's documentation** instead of files in the GitHub repository, which is now private. The site test checks that links to a heading on another page reach a heading that exists.
 - **The four-tier architecture drawing is on the platform overview** (`/platform`, new "Architecture" section): applications, Sentinel and PostgreSQL on the stepped foundation (services, Sentinel security, your infrastructure), the former homepage hero. A caption says it is a logical view: in a standard deployment the services and Sentinel run together in one server. Its five service ports are the five real services; its motion is decorative and off with reduced motion; on phones it stacks.
 - **Homepage hero: back to the framed-card design** (from commit `e49298e`): applications, Sentinel and PostgreSQL in a card with the five services and "your infrastructure". The stepped-foundation hero that replaced it is kept in `design/hero-foundation/` (markup, stylesheet, screenshot and how to restore it).
 - **Stopalava is no longer described as open source** on the website, in the README or in the package description.

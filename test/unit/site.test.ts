@@ -69,8 +69,15 @@ function checkLinks(source: string, where: string) {
     if (href.startsWith('#')) assert.ok(ids.has(href.slice(1)), `${where}: no element with id ${href}`);
     else if (href.startsWith('/#')) assert.ok(homeIds.has(href.slice(2)), `${where}: homepage has no id ${href}`);
     else if (href.startsWith('/site/')) assert.ok(existsSync(path.join(siteDir(), href.slice(6))), href);
-    else if (href.startsWith('/')) assert.ok(local.has(href), `unknown local link ${href}`);
-    else if (href.startsWith(`${REPO}/blob/main/`) || href.startsWith(`${REPO}/tree/main/`)) {
+    else if (href.startsWith('/')) {
+      // A route, optionally with a heading on that page (/docs/features#6-database-webhooks).
+      const [route, anchor] = href.split('#');
+      assert.ok(local.has(route), `unknown local link ${href}`);
+      if (anchor) {
+        const target = readFileSync(path.join(siteDir(), 'pages', `${SITE_PAGES[route]}.html`), 'utf8');
+        assert.ok(target.includes(` id="${anchor}"`), `${where}: ${route} has no id ${anchor}`);
+      }
+    } else if (href.startsWith(`${REPO}/blob/main/`) || href.startsWith(`${REPO}/tree/main/`)) {
       const rel = href.slice(`${REPO}/blob/main/`.length).split('#')[0];
       assert.ok(existsSync(path.join(repoRoot, rel)), `missing file for ${href}`);
     } else if (href.startsWith(`${REPO}#`)) {
@@ -84,7 +91,12 @@ function checkLinks(source: string, where: string) {
           .replace(/\s+/g, '-'),
       );
       assert.ok(slugs.includes(anchor), `README has no #${anchor}`);
-    } else assert.ok([REPO, `${REPO}/issues`].includes(href), `${where}: unexpected external link ${href}`);
+    } else if ([REPO, `${REPO}/issues`].includes(href)) {
+      // The shared header and footer still link the repository (pending the licensing changes).
+    } else if (where.startsWith('/docs') && /^(https:\/\/|mailto:)/.test(href)) {
+      // The documentation links out to providers, specifications and tools; the marketing pages may not.
+      assert.ok(!href.startsWith(`${REPO}/`), `${where}: links into the private repository: ${href}`);
+    } else assert.fail(`${where}: unexpected external link ${href}`);
   }
 }
 

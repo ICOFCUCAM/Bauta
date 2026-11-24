@@ -191,3 +191,7 @@ if (hero && 'IntersectionObserver' in window) {
     hero,
   );
 }
+
+// Documentation: the sidebar is a <details> so it collapses on phones; on wide screens it stays open.
+const docsMenu = document.querySelector('.docs-menu');
+if (docsMenu && window.matchMedia('(min-width: 961px)').matches) docsMenu.open = true;

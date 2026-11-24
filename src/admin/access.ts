@@ -145,8 +145,15 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   const rw = (r: Permission, w: Permission) => (read ? r : w);
 
   if (route.startsWith('/health') || route.startsWith('/studio') || route === '/openapi.json') return 'open';
-  // The public website: the homepage, its inner pages and their assets.
-  if (route === '/' || route === '/platform' || route.startsWith('/platform/') || route.startsWith('/site/'))
+  // The public website: the homepage, its inner pages, the documentation and their assets.
+  if (
+    route === '/' ||
+    route === '/platform' ||
+    route.startsWith('/platform/') ||
+    route === '/docs' ||
+    route.startsWith('/docs/') ||
+    route.startsWith('/site/')
+  )
     return 'open';
   // Sign-in, invitations and one's own account: the handlers check who is asking.
   if (route === '/admin/v1/me' || route.startsWith('/admin/v1/me/')) return 'open';

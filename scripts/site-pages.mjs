@@ -10,15 +10,20 @@
  * Every claim on these pages comes from docs/features.md, docs/architecture.md or
  * docs/deployment.md; keep them in step when behaviour changes.
  *
- *   node scripts/site-pages.mjs          write site/pages/*.html
+ * It also publishes the documentation (docs/*.md, the README's quick start, the client READMEs,
+ * SECURITY.md and CHANGELOG.md) as /docs pages, rendered by scripts/markdown.mjs.
+ *
+ *   node scripts/site-pages.mjs          write site/pages/*.html and site/pages/docs/*.html
  *   node scripts/site-pages.mjs --check  exit 1 if any page differs from what would be written
  */
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
+import { createRenderer, plain } from './markdown.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DOCS = 'https://github.com/ICOFCUCAM/stopalava/blob/main/docs';
+const DOCS = '/docs';
 const home = readFileSync(path.join(root, 'site/index.html'), 'utf8');
 // The four-tier architecture drawing for /platform (the archived homepage hero, scoped as hf-*).
 const architectureFigure = readFileSync(path.join(root, 'scripts/site-architecture.html'), 'utf8')
@@ -76,7 +81,7 @@ const PAGES = [
     lede: 'Stopalava turns PostgreSQL into a complete backend. Each service reads the same users, the same tables and the same row level security policies, so a rule you write once applies to every API.',
     art: 'feature-platform',
     artW: 380,
-    docs: `${DOCS}/architecture.md`,
+    docs: `${DOCS}/architecture`,
     docsLabel: 'Read the architecture guide',
     how: {
       h2: 'How a request flows',
@@ -105,7 +110,7 @@ const PAGES = [
     lede: 'Tables, relationships, functions and policies in plain SQL. Stopalava generates the REST and GraphQL APIs from them and runs every request as the caller’s role, so row level security is enforced by PostgreSQL itself.',
     art: 'feature-database',
     artW: 360,
-    docs: `${DOCS}/database.md`,
+    docs: `${DOCS}/database`,
     docsLabel: 'Read the database guide',
     how: {
       h2: 'Every request runs as the caller',
@@ -170,7 +175,7 @@ const PAGES = [
     lede: 'Users, sessions, linked identities and MFA factors live in the auth schema of your own PostgreSQL. The signed-in user is available to SQL as auth.uid(), so sign-in and data access share one model.',
     art: 'feature-auth',
     artW: 360,
-    docs: `${DOCS}/login-providers.md`,
+    docs: `${DOCS}/login-providers`,
     docsLabel: 'Read the sign-in guide',
     how: {
       h2: 'From sign-in to row level security',
@@ -229,7 +234,7 @@ const PAGES = [
     lede: 'Buckets and object metadata are rows in PostgreSQL, so the policies you already write decide who can read, upload, replace or delete a file. The bytes stay on local disk or any S3-compatible service.',
     art: 'feature-storage',
     artW: 360,
-    docs: `${DOCS}/storage.md`,
+    docs: `${DOCS}/storage`,
     docsLabel: 'Read the storage guide',
     how: {
       h2: 'Metadata in PostgreSQL, bytes where you choose',
@@ -287,7 +292,7 @@ stopalava.storage.<span class="f">from</span>(<span class="s">'public-assets'</s
     lede: 'Subscribe to inserts, updates and deletes as they happen. Each event is re-read as the subscriber before it is sent, so users receive only the rows their policies allow.',
     art: 'feature-realtime',
     artW: 360,
-    docs: `${DOCS}/architecture.md`,
+    docs: `${DOCS}/architecture`,
     docsLabel: 'Read how Realtime works',
     how: {
       h2: 'Only the key travels',
@@ -346,7 +351,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
     lede: 'TypeScript functions for payments, email and third-party APIs. Each request runs in a fresh Deno process with no permissions, and outbound calls go through Stopalava’s egress gateway.',
     art: 'feature-functions',
     artW: 360,
-    docs: `${DOCS}/functions.md`,
+    docs: `${DOCS}/functions`,
     docsLabel: 'Read the Edge Functions guide',
     how: {
       h2: 'One request, one sandbox',
@@ -405,7 +410,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
     lede: 'Call an HTTP endpoint when rows are inserted, updated or deleted. The event is queued in the same transaction as the change, so a webhook is never sent for a change that was rolled back.',
     art: 'feature-webhooks',
     artW: 360,
-    docs: `${DOCS}/features.md#6-database-webhooks`,
+    docs: `${DOCS}/features#6-database-webhooks`,
     docsLabel: 'Read the webhooks reference',
     how: {
       h2: 'Queued with the change, delivered after commit',
@@ -465,7 +470,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
     lede: 'Sentinel is part of the request path, not an add-on. It normalizes and scores each request, watches behaviour across requests, and shares its limits and blocks between every server.',
     art: 'feature-sentinel',
     artW: 360,
-    docs: `${DOCS}/security.md`,
+    docs: `${DOCS}/security`,
     docsLabel: 'Read the security guide',
     how: {
       h2: 'Inspected twice, then watched',
@@ -526,7 +531,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
     lede: 'One command writes a secure deployment for a single server with Docker. Nothing leaves your infrastructure unless you configure it to.',
     art: 'feature-selfhost',
     artW: 380,
-    docs: `${DOCS}/deployment.md`,
+    docs: `${DOCS}/deployment`,
     docsLabel: 'Read the deployment guide',
     how: {
       h2: 'What runs on your server',
@@ -743,23 +748,286 @@ ${architecture}${caps}${code}${related}
 `;
 }
 
+// --------------------------------------------------------------------------- documentation
+
+/**
+ * The public documentation, in sidebar order. `source` is a repository path; `section` takes one
+ * "## " section of a file instead of the whole file. Anything not listed here (the roadmap,
+ * licensing drafts, release procedure, design notes) is not published, and links to it are
+ * shown as plain text.
+ */
+const DOC_GROUPS = [
+  [
+    'Get started',
+    [
+      ['quick-start', 'Quick start', 'README.md', 'Quick start'],
+      ['features', 'Features', 'docs/features.md'],
+      ['architecture', 'Architecture', 'docs/architecture.md'],
+      ['supabase-comparison', 'Supabase comparison', 'docs/supabase-comparison.md'],
+    ],
+  ],
+  [
+    'APIs and clients',
+    [
+      ['api', 'API reference', 'docs/api.md'],
+      ['client', 'JavaScript client', 'packages/client/README.md'],
+      ['client-python', 'Python client', 'clients/python/README.md'],
+      ['client-dart', 'Dart and Flutter client', 'clients/dart/README.md'],
+      ['client-kotlin', 'Kotlin client', 'clients/kotlin/README.md'],
+      ['client-swift', 'Swift client', 'clients/swift/README.md'],
+    ],
+  ],
+  [
+    'Platform',
+    [
+      ['database', 'Database', 'docs/database.md'],
+      ['login-providers', 'Login providers', 'docs/login-providers.md'],
+      ['phone-and-passkeys', 'Phone and passkeys', 'docs/phone-and-passkeys.md'],
+      ['storage', 'Storage', 'docs/storage.md'],
+      ['functions', 'Edge Functions', 'docs/functions.md'],
+      ['ai', 'AI assistants', 'docs/ai.md'],
+      ['studio', 'Studio', 'docs/studio.md'],
+    ],
+  ],
+  [
+    'Operate',
+    [
+      ['configuration', 'Configuration', 'docs/configuration.md'],
+      ['cli', 'CLI', 'docs/cli.md'],
+      ['deployment', 'Deployment', 'docs/deployment.md'],
+      ['backups', 'Backups', 'docs/backups.md'],
+      ['observability', 'Observability', 'docs/observability.md'],
+      ['access', 'Team and access', 'docs/access.md'],
+      ['security', 'Security model', 'docs/security.md'],
+      ['security-policy', 'Reporting a vulnerability', 'SECURITY.md'],
+    ],
+  ],
+  ['Releases', [['changelog', 'Changelog', 'CHANGELOG.md']]],
+];
+const DOC_LIST = DOC_GROUPS.flatMap(([group, docs]) =>
+  docs.map(([slug, nav, source, section]) => ({ slug, nav, source, section, group })),
+);
+/** Repository path (file or directory) → docs slug, for rewriting links between documents. */
+const DOC_TARGETS = new Map(DOC_LIST.filter((d) => !d.section).map((d) => [d.source, d.slug]));
+for (const d of DOC_LIST.filter((x) => x.source.endsWith('/README.md')))
+  DOC_TARGETS.set(path.posix.dirname(d.source), d.slug);
+export const DOC_PATHS = ['/docs', ...DOC_LIST.map((d) => `/docs/${d.slug}`)];
+
+/** Studio screenshots become WebP files under site/docs/; architecture diagrams are the site's own. */
+const docImages = new Map(); // site path → source path
+function docImage(fromFile, src) {
+  if (/^https?:/.test(src)) return null;
+  const repo = path.posix.normalize(path.posix.join(path.posix.dirname(fromFile), src));
+  let m = repo.match(/^docs\/images\/architecture\/([a-z-]+)\.svg$/);
+  if (m) return `/site/art/diagram-${m[1]}.svg`;
+  m =
+    repo.match(/^docs\/images\/(studio|[a-z-]+)\/([a-z0-9-]+)\.png$/) ??
+    repo.match(/^docs\/images\/()([a-z0-9-]+)\.png$/);
+  if (m) {
+    const out = `docs/${m[1] ? `${m[1]}-` : ''}${m[2]}.webp`;
+    docImages.set(out, repo);
+    return `/site/${out}`;
+  }
+  return null;
+}
+
+function docLink(fromFile, slug, href) {
+  if (/^mailto:/.test(href)) return href;
+  const gh = href.match(/^https:\/\/github\.com\/ICOFCUCAM\/stopalava(?:\/(?:blob|tree)\/main\/([^#]*))?(#.*)?$/i);
+  if (/^https?:/.test(href) && !gh) return href;
+  if (href.startsWith('#')) return href;
+  let [p, hash = ''] = gh ? [gh[1] ?? '', (gh[2] ?? '').slice(1)] : href.split('#');
+  const repo = gh
+    ? p.replace(/\/$/, '')
+    : path.posix.normalize(path.posix.join(path.posix.dirname(fromFile), p)).replace(/\/$/, '');
+  let target = DOC_TARGETS.get(repo);
+  if (!target && repo === 'README.md' && hash === 'quick-start') [target, hash] = ['quick-start', ''];
+  if (!target && repo === 'docs') target = '';
+  if (target === undefined) return null; // not published: show the text without a link
+  if (target === slug) return hash ? `#${hash}` : `/docs/${slug}`;
+  return `/docs${target ? `/${target}` : ''}${hash ? `#${hash}` : ''}`;
+}
+
+function docSource(d) {
+  let md = readFileSync(path.join(root, d.source), 'utf8');
+  if (d.section) {
+    const start = md.indexOf(`\n## ${d.section}\n`);
+    if (start < 0) throw new Error(`no "## ${d.section}" in ${d.source}`);
+    const end = md.indexOf('\n## ', start + 1);
+    md = `# ${d.section}\n` + md.slice(start + `\n## ${d.section}\n`.length, end < 0 ? undefined : end);
+  }
+  return md;
+}
+
+function docSidebar(current) {
+  const groups = DOC_GROUPS.map(
+    ([group, docs]) => `            <li>
+              <p class="docs-group">${esc(group)}</p>
+              <ul>
+${docs
+  .map(
+    ([slug, label]) =>
+      `                <li><a href="/docs/${slug}"${slug === current ? ' aria-current="page"' : ''}>${esc(label)}</a></li>`,
+  )
+  .join('\n')}
+              </ul>
+            </li>`,
+  ).join('\n');
+  return `<nav class="docs-nav" aria-label="Documentation">
+          <details class="docs-menu"${current ? '' : ' open'}>
+            <summary>All documentation</summary>
+            <ul class="docs-groups">
+${groups}
+            </ul>
+          </details>
+        </nav>`;
+}
+
+function docShell({ title, description, crumbs, body, current }) {
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>${esc(title)} · Stopalava docs</title>
+    <meta name="description" content="${esc(description)}" />
+    <meta name="theme-color" content="#f5f2ea" />
+    <link rel="icon" href="/site/mark.svg" type="image/svg+xml" />
+    <link rel="preload" href="/site/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/site/site.css" />
+    <script src="/site/boot.js"></script>
+    <script type="module" src="/site/site.js"></script>
+  </head>
+  <body class="inner docs-page">
+    <a class="skip" href="#main">Skip to content</a>
+
+    <!-- Generated by scripts/site-pages.mjs from the repository's Markdown: edit the Markdown, not this file. -->
+    ${nav({ path: '/docs' })}
+
+    <main id="main">
+      <div class="wrap docs-layout">
+        ${docSidebar(current)}
+        <article class="docs-article">
+          <nav class="crumbs" aria-label="Breadcrumb"><ol>${crumbs}</ol></nav>
+${body}
+        </article>
+      </div>
+    </main>
+
+    ${footerHtml}
+  </body>
+</html>
+`;
+}
+
+function renderDoc(d) {
+  const { html, headings } = createRenderer({
+    link: (href) => docLink(d.source, d.slug, href),
+    image: (src) => docImage(d.source, src),
+  }).render(docSource(d));
+  const h1 = headings.find((h) => h.level === 1);
+  const title = h1?.text ?? d.nav;
+  const firstPara = html.match(/<p>([\s\S]*?)<\/p>/);
+  const description = firstPara
+    ? plain(firstPara[1].replace(/<[^>]+>/g, ''))
+        .replace(/\s+/g, ' ')
+        .trim()
+    : title;
+  const toc = headings.filter((h) => h.level === 2);
+  const tocHtml =
+    toc.length >= 3
+      ? `          <nav class="docs-toc" aria-label="On this page">
+            <p class="docs-group">On this page</p>
+            <ol>
+${toc.map((h) => `              <li><a href="#${h.id}">${esc(h.text)}</a></li>`).join('\n')}
+            </ol>
+          </nav>
+`
+      : '';
+  // The page's own h1 comes first, then the table of contents, then the rest.
+  const [first, ...rest] = html.split(/(?<=<\/h1>)\n/);
+  const body = h1
+    ? `          <div class="docs-body">
+${first}
+${tocHtml}${rest.join('\n')}
+          </div>`
+    : `          <div class="docs-body">
+<h1>${esc(d.nav)}</h1>
+${tocHtml}${html}
+          </div>`;
+  return docShell({
+    title,
+    description: description.length > 160 ? `${description.slice(0, 157).replace(/\s+\S*$/, '')}…` : description,
+    crumbs: `<li><a href="/">Home</a></li><li><a href="/docs">Docs</a></li><li aria-current="page">${esc(d.nav)}</li>`,
+    body,
+    current: d.slug,
+  });
+}
+
+function renderDocsIndex() {
+  const body = `          <div class="docs-body">
+<h1>Documentation</h1>
+<p class="lede">Guides and references for building on Stopalava and running it in production. New here? Start with the <a href="/docs/quick-start">quick start</a>.</p>
+${DOC_GROUPS.map(
+  ([group, docs]) => `<h2 id="${group.toLowerCase().replace(/\s+/g, '-')}">${esc(group)}</h2>
+<ul class="docs-cards">
+${docs.map(([slug, label]) => `<li><a href="/docs/${slug}">${esc(label)}</a></li>`).join('\n')}
+</ul>`,
+).join('\n')}
+          </div>`;
+  return docShell({
+    title: 'Documentation',
+    description:
+      'Stopalava documentation: quick start, API reference, client libraries, platform guides, operations and the changelog.',
+    crumbs: `<li><a href="/">Home</a></li><li aria-current="page">Docs</li>`,
+    body,
+    current: '',
+  });
+}
+
 // ---------------------------------------------------------------------------- write / check
 
 export const PAGE_PATHS = PAGES.map((p) => p.path);
 const check = process.argv.includes('--check');
 let stale = 0;
-for (const p of PAGES) {
-  const file = path.join(root, 'site/pages', `${p.slug}.html`);
-  const content = render(p);
+const outputs = [
+  ...PAGES.map((p) => [`site/pages/${p.slug}.html`, () => render(p)]),
+  ['site/pages/docs/index.html', renderDocsIndex],
+  ...DOC_LIST.map((d) => [`site/pages/docs/${d.slug}.html`, () => renderDoc(d)]),
+];
+for (const [rel, make] of outputs) {
+  const file = path.join(root, rel);
+  const content = make();
   if (check) {
     if (!existsSync(file) || readFileSync(file, 'utf8') !== content) {
-      console.error(`out of date: ${path.relative(root, file)} (run node scripts/site-pages.mjs)`);
+      console.error(`out of date: ${rel} (run node scripts/site-pages.mjs)`);
       stale++;
     }
     continue;
   }
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, content);
-  console.log(path.relative(root, file));
+  console.log(rel);
 }
+// Screenshots used by the docs, as WebP (the site serves no PNG). Only their presence is checked.
+for (const [out, source] of docImages) {
+  const file = path.join(root, 'site', out);
+  if (check) {
+    if (!existsSync(file)) {
+      console.error(`missing: site/${out} (run node scripts/site-pages.mjs)`);
+      stale++;
+    }
+    continue;
+  }
+  mkdirSync(path.dirname(file), { recursive: true });
+  await sharp(path.join(root, source)).webp({ quality: 82 }).toFile(file);
+  console.log(`site/${out}`);
+}
+// Every docs page must be routed by the server.
+const serve = readFileSync(path.join(root, 'src/site/serve.ts'), 'utf8');
+for (const route of DOC_PATHS)
+  if (!serve.includes(`'${route}'`)) {
+    console.error(`not routed: ${route} (add it to DOC_PAGES in src/site/serve.ts)`);
+    stale++;
+  }
 if (stale) process.exit(1);

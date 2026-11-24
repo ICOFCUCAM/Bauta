@@ -2,7 +2,7 @@
 
 Studio is Stopalava's built-in admin dashboard. Open `http://localhost:8000/studio/` and sign in with your project's `service_role` key (`npm run keys`).
 
-![Table editor](images/studio/table-editor.png)
+![Studio's table editor showing the rows of a tasks table, with filters, row actions and its RLS status](images/studio/table-editor.png)
 
 ## Finding your way
 
@@ -97,9 +97,9 @@ A foreign key value links to the referenced row, opened with a filter. When inse
 
 New tables are created **with row level security enabled** and an owner-only policy by default. Studio always shows the SQL before it runs. Tables without RLS are flagged in red throughout.
 
-![SQL editor](images/studio/sql-editor.png)
+![Studio's SQL editor with a query on the projects table and its two result rows](images/studio/sql-editor.png)
 
-![Security center](images/studio/security.png)
+![Studio's security center: recent security events, the firewall tester blocking a SQL injection sample, and the Sentinel rules](images/studio/security.png)
 
 ## Security
 

@@ -7105,3 +7105,302 @@ h2 {
   font-size: 0.95rem;
   line-height: 1.55;
 }
+
+/* ======================================================================
+   Documentation (/docs): sidebar, article and Markdown content.
+   ====================================================================== */
+.docs-layout {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: clamp(28px, 4vw, 64px);
+  padding-top: 40px;
+  padding-bottom: var(--section);
+  align-items: start;
+}
+.docs-nav {
+  position: sticky;
+  top: 88px;
+  max-height: calc(100vh - 108px);
+  overflow-y: auto;
+  font-size: 0.92rem;
+}
+.docs-menu > summary {
+  display: none;
+}
+.docs-groups,
+.docs-groups ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.docs-groups > li + li {
+  margin-top: 22px;
+}
+.docs-group {
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.docs-groups a {
+  display: block;
+  padding: 5px 10px;
+  border-left: 2px solid transparent;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.docs-groups a:hover {
+  color: var(--emerald);
+}
+.docs-groups a[aria-current='page'] {
+  border-left-color: var(--emerald);
+  color: var(--forest);
+  font-weight: 600;
+  background: var(--emerald-soft);
+}
+.docs-article {
+  min-width: 0;
+  max-width: 860px;
+}
+.docs-article .crumbs {
+  margin-bottom: 18px;
+}
+.docs-toc {
+  margin: 0 0 32px;
+  padding: 18px 22px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.docs-toc ol {
+  margin: 0;
+  padding-left: 20px;
+  columns: 2 220px;
+  column-gap: 32px;
+}
+.docs-toc li {
+  margin: 3px 0;
+  break-inside: avoid;
+}
+
+.docs-body {
+  color: var(--ink-2);
+  font-size: 1.02rem;
+  line-height: 1.7;
+  overflow-wrap: break-word;
+}
+.docs-body h1 {
+  margin: 0 0 20px;
+  font-size: clamp(2rem, 4vw, 2.8rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.docs-body h2 {
+  margin: 48px 0 14px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  font-size: 1.6rem;
+  line-height: 1.25;
+  color: var(--ink);
+}
+.docs-body h3 {
+  margin: 32px 0 10px;
+  font-size: 1.2rem;
+  color: var(--ink);
+}
+.docs-body h4,
+.docs-body h5,
+.docs-body h6 {
+  margin: 24px 0 8px;
+  font-size: 1.02rem;
+  color: var(--ink);
+}
+.docs-body p,
+.docs-body ul,
+.docs-body ol,
+.docs-body blockquote,
+.docs-body .doc-table,
+.docs-body pre {
+  margin: 0 0 16px;
+}
+.docs-body ul,
+.docs-body ol {
+  padding-left: 24px;
+}
+.docs-body li {
+  margin: 4px 0;
+}
+.docs-body li > ul,
+.docs-body li > ol,
+.docs-body li > p,
+.docs-body li > pre {
+  margin: 6px 0;
+}
+.docs-body li.task {
+  list-style: none;
+  margin-left: -22px;
+  padding-left: 22px;
+  text-indent: -22px;
+}
+.docs-body li.task input {
+  margin: 0 6px 0 0;
+  vertical-align: -1px;
+  accent-color: var(--emerald);
+}
+.docs-body a {
+  color: var(--emerald);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.docs-body strong {
+  color: var(--ink);
+}
+.docs-body code {
+  padding: 1px 5px;
+  font-family: var(--mono);
+  font-size: 0.86em;
+  background: var(--bg-tint);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.docs-body pre code {
+  padding: 0;
+  font-size: inherit;
+  background: none;
+  border: 0;
+}
+.docs-body blockquote {
+  padding: 12px 18px;
+  border-left: 3px solid var(--amber);
+  background: var(--amber-soft);
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+.docs-body blockquote > :last-child {
+  margin-bottom: 0;
+}
+.docs-body hr {
+  margin: 36px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.docs-body img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 8px 0 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.doc-table {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.doc-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+.doc-table th,
+.doc-table td {
+  padding: 9px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+.doc-table th {
+  background: var(--bg-tint);
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.doc-table tr:last-child td {
+  border-bottom: 0;
+}
+.doc-table .a-center {
+  text-align: center;
+}
+.doc-table .a-right {
+  text-align: right;
+}
+.doc-table code {
+  white-space: nowrap;
+}
+.docs-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  padding: 0 !important;
+  list-style: none;
+}
+.docs-cards li {
+  margin: 0;
+}
+.docs-cards a {
+  display: block;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--forest);
+  font-weight: 600;
+  text-decoration: none;
+}
+.docs-cards a:hover {
+  border-color: var(--emerald);
+}
+
+@media (max-width: 960px) {
+  .docs-layout {
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: 24px;
+  }
+  .docs-nav {
+    position: static;
+    max-height: none;
+  }
+  .docs-menu {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+  .docs-menu > summary {
+    display: block;
+    padding: 12px 16px;
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--forest);
+  }
+  .docs-menu > summary::-webkit-details-marker {
+    display: none;
+  }
+  .docs-menu > summary::after {
+    content: '';
+    float: right;
+    width: 8px;
+    height: 8px;
+    margin-top: 5px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform 0.15s;
+  }
+  .docs-menu[open] > summary::after {
+    margin-top: 9px;
+    transform: rotate(-135deg);
+  }
+  .docs-menu[open] > summary {
+    border-bottom: 1px solid var(--line);
+  }
+  .docs-menu .docs-groups {
+    padding: 16px;
+  }
+  .doc-table code {
+    white-space: normal;
+  }
+}
