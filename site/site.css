@@ -3700,3 +3700,155 @@ h2 {
     letter-spacing: 0.12em;
   }
 }
+
+/* ======================================================================
+   Hero, benchmark fidelity pass: stepped glass platform, frosted cards,
+   neon rims, plain icons.
+   ====================================================================== */
+
+/* Stepped platform: lit top faces, darker fronts, a bright lip on each edge. */
+.hx-plates {
+  filter: drop-shadow(0 calc(1px * 18) 26px rgb(0 28 15 / 0.45));
+}
+.hx-tier-top {
+  stroke-width: 1.2;
+}
+.hx-tier-front {
+  stroke: none;
+}
+.hx-tier-lip {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.hx-tier-base .hx-tier-top {
+  fill: rgb(214 245 226 / 0.16);
+  stroke: rgb(220 255 235 / 0.45);
+}
+.hx-tier-base .hx-tier-front {
+  fill: rgb(6 50 30 / 0.55);
+}
+.hx-tier-base .hx-tier-lip {
+  stroke: rgb(220 255 235 / 0.55);
+}
+.hx-tier-3 .hx-tier-top {
+  fill: rgb(190 240 210 / 0.22);
+  stroke: rgb(225 255 238 / 0.5);
+}
+.hx-tier-3 .hx-tier-front {
+  fill: rgb(8 64 38 / 0.6);
+}
+.hx-tier-3 .hx-tier-lip {
+  stroke: rgb(225 255 238 / 0.6);
+}
+.hx-tier-2 .hx-tier-top {
+  fill: rgb(180 240 205 / 0.32);
+  stroke: rgb(230 255 240 / 0.6);
+}
+.hx-tier-2 .hx-tier-front {
+  fill: rgb(10 74 44 / 0.65);
+}
+.hx-tier-2 .hx-tier-lip {
+  stroke: rgb(230 255 240 / 0.7);
+}
+/* The top tier is the database's glowing base. */
+.hx-tier-1 .hx-tier-top {
+  fill: rgb(140 240 180 / 0.55);
+  stroke: #c9ffde;
+}
+.hx-tier-1 .hx-tier-front {
+  fill: rgb(60 190 120 / 0.75);
+}
+.hx-tier-1 .hx-tier-lip {
+  stroke: #e6fff0;
+}
+.hx-tier-1 {
+  filter: drop-shadow(0 0 10px rgb(140 255 190 / 0.75));
+}
+
+/* Cards: frosted cream, plain icons, generous radius. */
+.hx-apps,
+.hx-svc {
+  background: linear-gradient(180deg, rgb(251 250 244 / 0.96), rgb(240 245 236 / 0.92));
+  border: 1px solid rgb(255 255 255 / 0.7);
+  border-radius: calc(12 * var(--u));
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 calc(14 * var(--u)) calc(28 * var(--u)) calc(-12 * var(--u)) rgb(0 28 15 / 0.55);
+}
+.hx-svc .hx-ico,
+.hx-apps .hx-ico {
+  padding: 0;
+  background: none;
+  border-radius: 0;
+  stroke: #0e4f30;
+  stroke-width: 1.8;
+}
+.hx-svc .hx-ico {
+  width: calc(28 * var(--u));
+  height: calc(28 * var(--u));
+}
+.hx-apps .hx-ico {
+  width: calc(38 * var(--u));
+  height: calc(38 * var(--u));
+}
+.hx-svc {
+  gap: calc(14 * var(--u));
+  padding: 0 calc(16 * var(--u));
+}
+.hx-svc b {
+  font-size: calc(16.5 * var(--u));
+  color: #0f1a14;
+}
+.hx-svc small {
+  font-size: calc(10.5 * var(--u));
+  letter-spacing: 0.04em;
+  color: #2f3d35;
+}
+.hx-apps b {
+  font-size: calc(20 * var(--u));
+  color: #0f1a14;
+}
+.hx-apps small {
+  color: #2f3d35;
+}
+
+/* Neon rims: Sentinel and the database. */
+.hx-sentinel {
+  border-radius: calc(12 * var(--u));
+  background: linear-gradient(180deg, #0f553a 0%, #093e27 100%);
+  border: calc(1.5 * var(--u)) solid #a8f5c8;
+  box-shadow:
+    0 0 calc(10 * var(--u)) rgb(150 250 195 / 0.75),
+    0 0 calc(30 * var(--u)) rgb(110 230 160 / 0.45),
+    0 calc(14 * var(--u)) calc(30 * var(--u)) calc(-10 * var(--u)) rgb(0 28 15 / 0.6);
+}
+.hx-pg {
+  border-radius: calc(20 * var(--u));
+  background:
+    radial-gradient(90% 55% at 50% 0%, rgb(255 255 255 / 0.12), transparent 60%),
+    linear-gradient(180deg, #0f5a3b 0%, #08402a 100%);
+  border: calc(2.5 * var(--u)) solid #b9ffd5;
+  box-shadow:
+    0 0 calc(14 * var(--u)) rgb(160 255 200 / 0.9),
+    0 0 calc(44 * var(--u)) rgb(110 235 165 / 0.55),
+    inset 0 0 calc(18 * var(--u)) rgb(150 255 195 / 0.25);
+}
+.hx-pg::before {
+  display: none;
+}
+
+/* Copy: plain icons in the fact row, as in the design. */
+.hx-facts li > .hx-ico {
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  stroke: #0e4f30;
+}
+.hx-title em {
+  color: #0d4a2d;
+}
