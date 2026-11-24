@@ -604,3 +604,28 @@ test('shutting down lets in-flight invocations finish', async () => {
     if (!closed) await s3.close();
   }
 });
+
+test('schedules run once per occurrence even when this server’s clock is behind the database’s', async () => {
+  await deploy('ticker', `Deno.serve(() => new Response('ok'))`);
+  await s.ctx.db.query(
+    `INSERT INTO stopalava.function_schedules (function, name, cron, next_run_at)
+     VALUES ('ticker', 'every-minute', '* * * * *', date_trunc('minute', now()))`,
+  );
+  const { FunctionScheduler } = await import('../../src/functions/scheduler.js');
+  let runs = 0;
+  const sched = new FunctionScheduler(s.ctx, async () => {
+    runs++;
+    return { status: 200 };
+  });
+  const { mock } = await import('node:test');
+  // This server's clock is two minutes behind the database's.
+  mock.timers.enable({ apis: ['Date'], now: Date.now() - 120_000 });
+  try {
+    await sched.tick();
+    await sched.tick();
+  } finally {
+    mock.timers.reset();
+    await sched.stop();
+  }
+  assert.equal(runs, 1);
+});
