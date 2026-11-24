@@ -2299,6 +2299,15 @@ export function openApiSpec(): Record<string, unknown> {
         }),
         delete: op('Edge Functions', 'Delete a secret', SERVICE, { responses: { 204: ok('Deleted'), ...errors(404) } }),
       },
+      '/': {
+        get: op('Studio', 'Homepage (when HOMEPAGE_ENABLED)', NONE, { responses: { 200: ok('HTML'), ...errors(404) } }),
+      },
+      '/site/{path}': {
+        get: op('Studio', 'Homepage static assets', NONE, {
+          parameters: [path('path', 'Asset path')],
+          responses: { 200: ok('Asset'), ...errors(404) },
+        }),
+      },
       '/studio': { get: op('Studio', 'Redirect to /studio/', NONE, { responses: { 302: ok('Redirect') } }) },
       '/studio/': {
         get: op('Studio', 'Studio admin dashboard (when STUDIO_ENABLED)', NONE, { responses: { 200: ok('HTML') } }),

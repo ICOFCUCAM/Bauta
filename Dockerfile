@@ -38,6 +38,7 @@ COPY package.json ./
 COPY migrations ./migrations
 COPY rules ./rules
 COPY studio ./studio
+COPY site ./site
 COPY runtime ./runtime
 RUN mkdir -p /data/storage /data/functions /data/backups && chown -R node:node /data
 USER node

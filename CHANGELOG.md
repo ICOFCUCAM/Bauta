@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Homepage** at `/` (`HOMEPAGE_ENABLED`, on by default): what Stopalava is, its services, Sentinel, self-hosting, the developer workflow and the architecture.
+  - Every claim on the page is a shipped feature, and links go to the repository's docs.
+  - Links to Studio and the status page appear only when those are turned on.
+  - The page is static, under a strict Content Security Policy, with no third-party requests (fonts are bundled).
+  - It works without JavaScript and respects reduced-motion settings.
+
 ## [0.24.0] - 2026-11-24
 
 AI assistants, MCP, GraphQL, branches, vault and queues, and Supabase compatibility: see [design 10](docs/roadmap/designs/10-ai-graphql-branches.md).

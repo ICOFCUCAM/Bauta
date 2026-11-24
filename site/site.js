@@ -1,0 +1,99 @@
+// Stopalava homepage: mobile navigation, service tabs, reveal on scroll, copy button.
+
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Navigation: border once scrolled, and the mobile menu.
+const nav = document.querySelector('[data-nav]');
+const toggle = document.querySelector('[data-nav-toggle]');
+const menu = document.getElementById('nav-menu');
+
+const onScroll = () => nav.classList.toggle('is-scrolled', window.scrollY > 8);
+window.addEventListener('scroll', onScroll, { passive: true });
+onScroll();
+
+function setMenu(open) {
+  toggle.setAttribute('aria-expanded', String(open));
+  menu.classList.toggle('is-open', open);
+}
+toggle.addEventListener('click', () => setMenu(toggle.getAttribute('aria-expanded') !== 'true'));
+menu.addEventListener('click', (e) => {
+  if (e.target.closest('a')) setMenu(false);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+    setMenu(false);
+    toggle.focus();
+  }
+});
+window.matchMedia('(min-width: 921px)').addEventListener('change', (e) => {
+  if (e.matches) setMenu(false);
+});
+
+// Service tabs (WAI-ARIA tabs pattern; vertical on wide screens, horizontal on small ones).
+for (const root of document.querySelectorAll('[data-tabs]')) {
+  const list = root.querySelector('[role="tablist"]');
+  const tabs = [...root.querySelectorAll('[role="tab"]')];
+  const select = (tab, focus = true) => {
+    for (const t of tabs) {
+      const on = t === tab;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+    }
+    if (focus) tab.focus();
+    tab.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
+  };
+  for (const tab of tabs) tab.addEventListener('click', () => select(tab, false));
+  list.addEventListener('keydown', (e) => {
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    const next = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    if (next) select(tabs[(i + next + tabs.length) % tabs.length]);
+    else if (e.key === 'Home') select(tabs[0]);
+    else if (e.key === 'End') select(tabs[tabs.length - 1]);
+    else return;
+    e.preventDefault();
+  });
+  const orient = window.matchMedia('(max-width: 800px)');
+  const setOrientation = () => list.setAttribute('aria-orientation', orient.matches ? 'horizontal' : 'vertical');
+  orient.addEventListener('change', setOrientation);
+  setOrientation();
+}
+
+// Reveal sections as they scroll into view; the event console plays its rows once.
+const targets = document.querySelectorAll(
+  '.section-head, .services, .schema, .sentinel-grid, .topology, .dev-grid, .layers, .uses, .principles, .start-grid, [data-events]',
+);
+if (reduceMotion || !('IntersectionObserver' in window)) {
+  for (const el of targets) el.classList.add('in');
+} else {
+  const io = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add('in');
+        io.unobserve(entry.target);
+      }
+    },
+    { rootMargin: '0px 0px -10% 0px', threshold: 0.08 },
+  );
+  for (const el of targets) {
+    if (!el.matches('[data-events]')) el.classList.add('reveal');
+    io.observe(el);
+  }
+}
+
+// Copy buttons.
+for (const button of document.querySelectorAll('[data-copy]')) {
+  const status = button.closest('.terminal')?.querySelector('.copy-status');
+  button.addEventListener('click', async () => {
+    const text = document.querySelector(button.dataset.copy)?.textContent ?? '';
+    try {
+      await navigator.clipboard.writeText(text);
+      if (status) status.textContent = 'Copied to the clipboard.';
+    } catch {
+      if (status) status.textContent = 'Copying is blocked here: select the text instead.';
+    }
+    setTimeout(() => status && (status.textContent = ''), 3000);
+  });
+}

@@ -111,6 +111,10 @@ curl -s 'localhost:8000/rest/v1/todos?done=eq.false&order=id.desc' \
 curl -s localhost:8000/sentinel/v1/report -H "apikey: $SERVICE_ROLE_KEY"
 ```
 
+## Homepage
+
+Each server shows the product homepage at `/` (turn it off with `HOMEPAGE_ENABLED=false`).
+
 ## Studio
 
 A built-in admin dashboard at `/studio`: table editor, SQL editor, users, storage, webhooks, the security center and the audit log. It's locked down because it holds the service key. See [docs/studio.md](docs/studio.md).

@@ -160,9 +160,10 @@ See [observability.md](observability.md).
 
 ## Studio
 
-| Variable         | Default                                        | Description                                                                                                              |
-| ---------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `STUDIO_ENABLED` | `true`, but `false` when `NODE_ENV=production` | Serve the admin dashboard at `/studio`. If you enable it in production, put it behind a VPN, SSO proxy or IP allow-list. |
+| Variable           | Default                                        | Description                                                                                                                                                           |
+| ------------------ | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STUDIO_ENABLED`   | `true`, but `false` when `NODE_ENV=production` | Serve the admin dashboard at `/studio`. If you enable it in production, put it behind a VPN, SSO proxy or IP allow-list.                                              |
+| `HOMEPAGE_ENABLED` | `true`                                         | Serve the product homepage at `/` (static files from `site/`; links to Studio and the status page appear only when those are on). Set `false` to answer `/` with 404. |
 
 ## Image transformations
 

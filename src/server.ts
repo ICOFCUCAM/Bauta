@@ -14,6 +14,7 @@ import { oauthRoutes } from './auth/oauth.js';
 import { WebhookWorker, webhookRoutes } from './webhooks/index.js';
 import { adminRoutes } from './admin/routes.js';
 import { studioRoutes } from './studio/serve.js';
+import { siteRoutes } from './site/serve.js';
 import { FunctionRuntime } from './functions/runtime.js';
 import { functionRoutes } from './functions/routes.js';
 import type { FunctionScheduler } from './functions/scheduler.js';
@@ -551,6 +552,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   if (cfg.images.enabled) imageRoutes(app, ctx, images, storage, media, new Presets(db));
   if (!functions.available) app.log.warn('Deno not found: Edge Functions are disabled');
   if (cfg.studioEnabled) studioRoutes(app);
+  if (cfg.homepageEnabled) siteRoutes(app, { studio: cfg.studioEnabled, statusPage: cfg.observability.statusPage });
   const webhooks = new WebhookWorker(ctx, cfg.webhooks.allowPrivateNetworks);
   webhooks.start();
   restRoutes(app, ctx);

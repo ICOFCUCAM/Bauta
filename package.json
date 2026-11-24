@@ -95,6 +95,7 @@
     "rules",
     "scripts/bootstrap-roles.sql",
     "studio",
+    "site",
     "runtime",
     "!studio/tsconfig.json"
   ]

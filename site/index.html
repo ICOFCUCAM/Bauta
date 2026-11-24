@@ -97,14 +97,13 @@
                 <path class="link flow" d="M118 130 C150 130 160 200 183 200" />
                 <path class="link flow d2" d="M118 260 H183" />
                 <path class="link flow d3" d="M118 390 C150 390 160 320 183 320" />
-                <path class="link blocked" d="M118 136 C140 150 160 160 176 166" />
+                <path class="link blocked" d="M118 140 C140 150 155 162 169 166" />
               </g>
-              <!-- Sentinel → services -->
+              <!-- Sentinel → platform -->
               <g class="links">
-                <path class="link flow d2" d="M197 200 C230 200 240 190 262 190" />
-                <path class="link flow" d="M197 260 C240 260 250 330 262 330" />
-                <path class="link flow d3" d="M197 230 C300 230 300 120 336 120" />
-                <path class="link flow d4" d="M197 300 C300 300 300 400 336 400" />
+                <path class="link flow d2" d="M197 236 C250 236 270 246 318 248" />
+                <path class="link flow" d="M197 260 H314" />
+                <path class="link flow d3" d="M197 284 C250 284 270 274 318 272" />
               </g>
               <!-- services → core -->
               <g class="spokes">
@@ -139,7 +138,7 @@
                   <circle cx="176" cy="166" r="7" />
                   <path d="M173 163l6 6M179 163l-6 6" />
                 </g>
-                <text class="cap cap-warn" x="34" y="168">blocked · sqli.union</text>
+                <text class="cap cap-warn" x="20" y="174">blocked · sqli.union</text>
               </g>
 
               <!-- core -->
@@ -152,7 +151,7 @@
 
               <!-- services -->
               <g class="svc">
-                <rect x="336" y="104" width="108" height="34" rx="3" />
+                <rect x="324" y="104" width="132" height="34" rx="3" />
                 <text x="390" y="126" text-anchor="middle">REST · GraphQL</text>
               </g>
               <g class="svc">
@@ -639,7 +638,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
               <pre
                 class="code code-flat"
               ><code><span class="k">import</span> { createClient } <span class="k">from</span> <span class="s">'@stopalava/client'</span>;
-<span class="k">import type</span> { Database } <span class="k">from</span> <span class="s">'./database.types'</span>; <span class="c">// stopalava gen types</span>
+<span class="k">import type</span> { Database } <span class="k">from</span> <span class="s">'./database.types'</span>; <span class="c">// generated</span>
 
 <span class="k">const</span> stopalava = <span class="f">createClient</span>&lt;Database&gt;(URL, PUBLIC_KEY);
 
@@ -650,7 +649,9 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
   .<span class="f">select</span>(<span class="s">'id, title, project(name)'</span>)
   .<span class="f">eq</span>(<span class="s">'done'</span>, <span class="t">false</span>);
 
-stopalava.realtime.<span class="f">subscribe</span>({ table: <span class="s">'tasks'</span> }, (change) =&gt; <span class="f">render</span>(change));</code></pre>
+stopalava.realtime.<span class="f">subscribe</span>({ table: <span class="s">'tasks'</span> }, (change) =&gt;
+  <span class="f">render</span>(change),
+);</code></pre>
             </div>
 
             <div class="dev-list">

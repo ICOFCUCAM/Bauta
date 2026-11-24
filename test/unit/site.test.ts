@@ -1,0 +1,92 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import Fastify from 'fastify';
+import { renderHomepage, siteDir, siteRoutes, SITE_CSP } from '../../src/site/serve.js';
+import { VERSION } from '../../src/version.js';
+
+const html = readFileSync(path.join(siteDir(), 'index.html'), 'utf8');
+const repoRoot = path.resolve(siteDir(), '..');
+const REPO = 'https://github.com/ICOFCUCAM/stopalava';
+
+async function app(opts: { studio: boolean; statusPage: boolean }) {
+  const a = Fastify();
+  siteRoutes(a, opts);
+  await a.ready();
+  return a;
+}
+
+test('homepage: served at / with a strict CSP and the running version', async () => {
+  const a = await app({ studio: true, statusPage: false });
+  const res = await a.inject({ method: 'GET', url: '/' });
+  assert.equal(res.statusCode, 200);
+  assert.match(res.headers['content-type'] as string, /text\/html/);
+  assert.equal(res.headers['content-security-policy'], SITE_CSP);
+  assert.match(SITE_CSP, /script-src 'self'/);
+  assert.doesNotMatch(SITE_CSP, /unsafe/);
+  assert.match(res.body, new RegExp(`Stopalava ${VERSION.replace(/\./g, '\\.')}`));
+  await a.close();
+});
+
+test('homepage: links to Studio and the status page only when they are turned on', () => {
+  const on = renderHomepage(html, { studio: true, statusPage: true });
+  assert.match(on, /href="\/studio\/"/);
+  assert.match(on, /href="\/status"/);
+  const off = renderHomepage(html, { studio: false, statusPage: false });
+  assert.doesNotMatch(off, /\/studio\//);
+  assert.doesNotMatch(off, /href="\/status"/);
+  assert.doesNotMatch(off, /<!--(studio|status)-->/);
+});
+
+test('homepage: assets have the right types, and nothing outside the site folder is served', async () => {
+  const a = await app({ studio: false, statusPage: false });
+  const css = await a.inject({ method: 'GET', url: '/site/site.css' });
+  assert.equal(css.statusCode, 200);
+  assert.match(css.headers['content-type'] as string, /text\/css/);
+  const font = await a.inject({ method: 'GET', url: '/site/fonts/instrument-sans.woff2' });
+  assert.equal(font.statusCode, 200);
+  assert.equal(font.headers['content-type'], 'font/woff2');
+  for (const url of [
+    '/site/../package.json',
+    '/site/%2e%2e/package.json',
+    '/site/index.html',
+    '/site/fonts/LICENSE.txt',
+  ])
+    assert.equal((await a.inject({ method: 'GET', url })).statusCode, 404, url);
+  await a.close();
+});
+
+test('homepage: every link goes somewhere that exists', () => {
+  const page = renderHomepage(html, { studio: true, statusPage: true });
+  const hrefs = [...page.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+  const ids = new Set([...page.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+  const local = new Set(['/', '/studio/', '/status', '/openapi.json']);
+  for (const href of hrefs) {
+    if (href.startsWith('#')) assert.ok(ids.has(href.slice(1)), `no element with id ${href}`);
+    else if (href.startsWith('/site/')) assert.ok(existsSync(path.join(siteDir(), href.slice(6))), href);
+    else if (href.startsWith('/')) assert.ok(local.has(href), `unknown local link ${href}`);
+    else if (href.startsWith(`${REPO}/blob/main/`) || href.startsWith(`${REPO}/tree/main/`)) {
+      const rel = href.slice(`${REPO}/blob/main/`.length).split('#')[0];
+      assert.ok(existsSync(path.join(repoRoot, rel)), `missing file for ${href}`);
+    } else if (href.startsWith(`${REPO}#`)) {
+      const anchor = href.slice(REPO.length + 1);
+      const readme = readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
+      const slugs = [...readme.matchAll(/^#+ (.+)$/gm)].map((m) =>
+        m[1]
+          .toLowerCase()
+          .replace(/[^\w\s-]/g, '')
+          .trim()
+          .replace(/\s+/g, '-'),
+      );
+      assert.ok(slugs.includes(anchor), `README has no #${anchor}`);
+    } else assert.ok([REPO, `${REPO}/issues`].includes(href), `unexpected external link ${href}`);
+  }
+});
+
+test('homepage: tabs, menu and copy button are wired to elements that exist', () => {
+  for (const m of html.matchAll(/aria-controls="([^"]+)"/g)) assert.match(html, new RegExp(`id="${m[1]}"`));
+  for (const m of html.matchAll(/data-copy="#([^"]+)"/g)) assert.match(html, new RegExp(`id="${m[1]}"`));
+  assert.doesNotMatch(html, /<script(?![^>]*src=)[^>]*>/, 'no inline scripts (the CSP forbids them)');
+  assert.doesNotMatch(html, /\sstyle="/, 'no inline styles (the CSP forbids them)');
+});

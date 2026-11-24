@@ -57,7 +57,7 @@ export default tseslint.config(
     rules: { 'no-console': 'off', 'no-global-assign': 'off' },
   },
   {
-    files: ['studio/**/*.js'],
+    files: ['studio/**/*.js', 'site/**/*.js'],
     languageOptions: {
       globals: Object.fromEntries(
         [
@@ -78,6 +78,7 @@ export default tseslint.config(
           'Node',
           'HTMLElement',
           'HTMLInputElement',
+          'IntersectionObserver',
           'HTMLSelectElement',
           'HTMLTextAreaElement',
           'HTMLDialogElement',

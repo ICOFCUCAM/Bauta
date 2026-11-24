@@ -93,6 +93,7 @@ export interface Config {
   };
   /** Serve the Studio admin dashboard at /studio. Off by default in production. */
   studioEnabled: boolean;
+  homepageEnabled: boolean;
   /** REST API: the schemas it exposes (the first is the default; others via Accept-Profile/Content-Profile). */
   apiSchemas: string[];
   /** REST API: aggregate functions in select (count(), sum(), avg(), min(), max()). */
@@ -762,6 +763,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       allowPrivateNetworks: bool('WEBHOOK_ALLOW_PRIVATE_NETWORKS', false),
     },
     studioEnabled: bool('STUDIO_ENABLED', env !== 'production'),
+    homepageEnabled: bool('HOMEPAGE_ENABLED', true),
     apiSchemas,
     apiAggregates: bool('API_AGGREGATES', true),
     connect: {
