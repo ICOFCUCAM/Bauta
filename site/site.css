@@ -4237,3 +4237,24 @@ h2 {
 .hx.is-offscreen *::after {
   animation-play-state: paused !important;
 }
+
+/* Where cables meet surfaces: a grommet in the tray rim, and a socket where the infrastructure cable lands. */
+.hx-grommet {
+  fill: url(#hx-metal);
+  stroke: rgb(255 255 255 / 0.9);
+  stroke-width: 0.8;
+  filter: drop-shadow(0 1px 1px rgb(10 50 30 / 0.3));
+}
+.hx-grommet-hole {
+  fill: #0d4a2d;
+}
+.hx-socket {
+  fill: #f4f8f5;
+  stroke: rgb(15 70 40 / 0.18);
+  stroke-width: 1;
+  filter: drop-shadow(0 1.5px 1.5px rgb(10 50 30 / 0.25));
+}
+.hx-socket-led {
+  fill: #3fd486;
+  filter: drop-shadow(0 0 2px rgb(80 230 150 / 0.9));
+}
