@@ -4713,3 +4713,117 @@ h2 {
     transform: none;
   }
 }
+
+/* Fine-detail pass against the benchmark at 1586 x 992. */
+@media (min-width: 1101px) {
+  header.nav .wrap.nav-inner {
+    max-width: none;
+    height: 80px;
+    padding-left: clamp(24px, 4.2vw, 80px);
+    padding-right: clamp(20px, 1.9vw, 30px);
+    gap: clamp(36px, 4vw, 70px);
+  }
+  .nav-links {
+    gap: 12px;
+  }
+  .hx > .wrap {
+    max-width: none;
+    padding-left: clamp(24px, 4.2vw, 80px);
+    padding-right: clamp(24px, 2.8vw, 48px);
+  }
+  .hx-title {
+    line-height: 1.05;
+  }
+  .hx-dot {
+    width: 12px;
+    height: 12px;
+  }
+  .hx-pill {
+    gap: 14px;
+  }
+  .hx-cta {
+    gap: 24px;
+  }
+  .hx-cta .btn {
+    height: 60px;
+    padding: 0 32px;
+    font-size: 1.1rem;
+    border-radius: 8px;
+  }
+  .hx-cta .btn-primary {
+    background: #0b3d26;
+  }
+  .hx-cta .btn-line {
+    background: transparent;
+    border: 1.5px solid rgb(20 50 35 / 0.28);
+    box-shadow: none;
+  }
+  .hx-copy .hx-facts li {
+    font-size: 0.95rem;
+    color: #2a2f2b;
+    gap: 14px;
+  }
+  .hx-copy .hx-facts li > .hx-ico {
+    width: 27px;
+    height: 27px;
+  }
+}
+@container (min-width: 521px) {
+  .hx-apps {
+    left: calc(141 * var(--u));
+    width: calc(310 * var(--u));
+    height: calc(70 * var(--u));
+  }
+  .hx-sentinel {
+    left: calc(141 * var(--u));
+    width: calc(262 * var(--u));
+  }
+  .hx-pg {
+    left: calc(169 * var(--u));
+  }
+  .hx-pg b {
+    font-size: calc(25 * var(--u));
+  }
+  .hx-infra {
+    top: calc(556 * var(--u));
+  }
+}
+/* Sentinel in deep forest, lit only at its perimeter. */
+.hx-sentinel {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.06), transparent 50%), linear-gradient(180deg, #0e4429 0%, #093520 100%);
+}
+/* Darker emerald foundation top, as in the benchmark. */
+.hx-tier-base .hx-tier-top {
+  fill: url(#hx-base-glass);
+}
+.hx-tier-2 .hx-tier-top {
+  fill: rgb(120 190 140 / 0.35);
+}
+@media (min-width: 1101px) {
+  .hx {
+    margin-top: -80px;
+  }
+  .hx-copy {
+    padding-top: clamp(30px, 5vh, 60px);
+  }
+  .hx-lede {
+    margin-top: clamp(20px, 2.25vw, 40px);
+  }
+  .hx-cta {
+    margin-top: clamp(24px, 2.58vw, 44px);
+  }
+  .hx-facts {
+    margin-top: clamp(48px, 5.05vw, 86px);
+  }
+}
+@media (min-width: 1101px) {
+  .hx-title {
+    color: #1c211e;
+  }
+  .hx-lede {
+    font-size: 1.19rem;
+    max-width: 640px;
+    color: #2b312d;
+  }
+}
