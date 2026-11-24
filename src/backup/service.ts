@@ -968,7 +968,9 @@ export class BackupService {
    * what undoing an upgrade needs. The replaced database is kept as `<name>_before_<time>`.
    * Run only while no server uses the database (the `restore-backup` server command).
    */
-  async replaceDatabase(id: string): Promise<{ database: string; previous: string; duration_ms: number }> {
+  async replaceDatabase(
+    id: string,
+  ): Promise<{ database: string; previous: string; duration_ms: number; errors: number; first_errors: string }> {
     // No advisory lock: it would hold a connection to the very database being swapped out.
     if (this.current) throw new ApiError(409, 'Another backup, verification or restore is running', 'backup_busy');
     this.current = { op: 'restore', id, started_at: new Date().toISOString() };
@@ -987,8 +989,9 @@ export class BackupService {
         await this.db.query(`DROP DATABASE IF EXISTS "${fresh}" WITH (FORCE)`).catch(() => {});
         throw new Error(`The restore failed and changed nothing: ${firstErrors(r.stderr)}`);
       }
-      // Renaming needs a connection to another database, and nobody connected to these two.
-      const admin = new pg.Client(this.clientConfig('postgres'));
+      // Renaming needs a connection to another database, and nobody connected to these two. When
+      // the project's database is itself called postgres (the default), that is template1.
+      const admin = new pg.Client(this.clientConfig(name === 'postgres' ? 'template1' : 'postgres'));
       await admin.connect();
       try {
         await admin.query(
@@ -1004,7 +1007,13 @@ export class BackupService {
         await admin.end().catch(() => {});
       }
       await this.swapStorage(id, manifest, stamp);
-      return { database: name, previous, duration_ms: Date.now() - started };
+      return {
+        database: name,
+        previous,
+        duration_ms: Date.now() - started,
+        errors: r.errors,
+        first_errors: r.errors ? firstErrors(r.stderr) : '',
+      };
     } finally {
       this.current = null;
     }

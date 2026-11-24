@@ -84,6 +84,11 @@ export async function runServerCommand(
       // Exact: everything created after the backup is gone; the replaced database is kept, renamed.
       const r = await backups.replaceDatabase(id);
       out(`Restored ${id} in ${Math.round(r.duration_ms / 1000)} s. The replaced database is kept as ${r.previous}.`);
+      // A tolerant restore goes on past errors (as pg_restore does): never hide them.
+      if (r.errors)
+        err(
+          `Warning: the restore reported ${r.errors} ignored errors; check the restored data. The first: ${r.first_errors}`,
+        );
       return 0;
     }
     if (command === 'copy-storage') {
