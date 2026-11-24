@@ -5951,3 +5951,154 @@ h2 {
     top: calc(226 * var(--u));
   }
 }
+
+/* The light where the line enters the plinth, as in the benchmark: a white-hot core, a wide
+   horizontal flare along the plinth, and a bloom that rises over the base of PostgreSQL. */
+.hx-flare {
+  display: none;
+}
+@container (min-width: 521px) {
+  .hx-flare {
+    display: block;
+    position: absolute;
+    left: calc(285 * var(--u));
+    top: calc(452 * var(--u));
+    width: 0;
+    height: 0;
+    pointer-events: none;
+    z-index: 3;
+    mix-blend-mode: screen;
+  }
+  .hx-flare::before {
+    content: '';
+    position: absolute;
+    left: calc(-170 * var(--u));
+    top: calc(-46 * var(--u));
+    width: calc(340 * var(--u));
+    height: calc(70 * var(--u));
+    border-radius: 50%;
+    background: radial-gradient(
+      closest-side,
+      rgb(255 255 240 / 0.95) 0%,
+      rgb(200 255 220 / 0.7) 22%,
+      rgb(90 240 150 / 0.35) 50%,
+      transparent 100%
+    );
+    filter: blur(calc(4 * var(--u)));
+  }
+  .hx-flare-streak {
+    position: absolute;
+    left: calc(-200 * var(--u));
+    top: calc(-2 * var(--u));
+    width: calc(400 * var(--u));
+    height: calc(4 * var(--u));
+    border-radius: 50%;
+    background: radial-gradient(
+      closest-side,
+      #ffffff 0%,
+      rgb(230 255 240 / 0.9) 30%,
+      rgb(120 255 180 / 0.4) 65%,
+      transparent
+    );
+    filter: blur(calc(1 * var(--u)));
+  }
+  .hx-flare-core {
+    position: absolute;
+    left: calc(-16 * var(--u));
+    top: calc(-7 * var(--u));
+    width: calc(32 * var(--u));
+    height: calc(14 * var(--u));
+    border-radius: 50%;
+    background: radial-gradient(closest-side, #ffffff 0%, #fffbe2 40%, rgb(220 255 200 / 0) 100%);
+    box-shadow: 0 0 calc(14 * var(--u)) calc(4 * var(--u)) rgb(255 255 230 / 0.8);
+  }
+  .hx-core-joint {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @container (min-width: 521px) {
+    .hx-flare::before {
+      animation: hx-flare-breathe 4.5s ease-in-out infinite;
+    }
+  }
+}
+@keyframes hx-flare-breathe {
+  50% {
+    opacity: 0.8;
+  }
+}
+@container (min-width: 521px) {
+  .hx-flare {
+    mix-blend-mode: normal;
+  }
+  .hx-flare::before {
+    left: calc(-190 * var(--u));
+    top: calc(-60 * var(--u));
+    width: calc(380 * var(--u));
+    height: calc(96 * var(--u));
+    background: radial-gradient(
+      closest-side,
+      rgb(255 255 245 / 1) 0%,
+      rgb(225 255 230 / 0.85) 18%,
+      rgb(140 250 185 / 0.55) 42%,
+      rgb(80 235 150 / 0.22) 70%,
+      transparent 100%
+    );
+    filter: blur(calc(3 * var(--u)));
+  }
+  .hx-flare::after {
+    content: '';
+    position: absolute;
+    left: calc(-170 * var(--u));
+    top: calc(-9 * var(--u));
+    width: calc(340 * var(--u));
+    height: calc(18 * var(--u));
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgb(255 255 240 / 0.9), rgb(170 255 205 / 0.5) 45%, transparent);
+    filter: blur(calc(3 * var(--u)));
+  }
+  .hx-flare-streak {
+    left: calc(-150 * var(--u));
+    width: calc(300 * var(--u));
+    top: calc(-2.5 * var(--u));
+    height: calc(5 * var(--u));
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgb(200 255 225 / 0.8) 15%,
+      #ffffff 40%,
+      #ffffff 60%,
+      rgb(200 255 225 / 0.8) 85%,
+      transparent
+    );
+    filter: blur(calc(0.8 * var(--u)));
+    z-index: 1;
+  }
+  .hx-flare-core {
+    left: calc(-26 * var(--u));
+    top: calc(-11 * var(--u));
+    width: calc(52 * var(--u));
+    height: calc(22 * var(--u));
+    background: radial-gradient(closest-side, #ffffff 0%, #fffce8 45%, rgb(255 255 230 / 0) 100%);
+    box-shadow: 0 0 calc(24 * var(--u)) calc(8 * var(--u)) rgb(255 255 235 / 0.85);
+    z-index: 2;
+  }
+}
+@container (min-width: 521px) {
+  .hx-flare::before {
+    filter: blur(calc(2 * var(--u))) brightness(1.15);
+    top: calc(-70 * var(--u));
+    height: calc(110 * var(--u));
+  }
+  .hx-flare-streak {
+    height: calc(6 * var(--u));
+    top: calc(-3 * var(--u));
+    box-shadow: 0 0 calc(10 * var(--u)) calc(2 * var(--u)) rgb(200 255 220 / 0.9);
+  }
+  .hx-flare-core {
+    box-shadow:
+      0 0 calc(18 * var(--u)) calc(10 * var(--u)) rgb(255 255 240 / 0.95),
+      0 0 calc(50 * var(--u)) calc(16 * var(--u)) rgb(170 255 200 / 0.6);
+  }
+}
