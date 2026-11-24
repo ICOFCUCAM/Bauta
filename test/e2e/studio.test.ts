@@ -261,6 +261,15 @@ test('SQL editor: results, errors with line numbers, read-only mode', async () =
   await page.getByRole('button', { name: 'Run' }).click();
   await page.waitForSelector('.callout.bad:has-text("read-only")');
   await page.locator('label.check', { hasText: 'Read-only' }).locator('input').uncheck();
+
+  // "Explain" opens the plan page with this query.
+  await page.fill('textarea.sql-editor', 'SELECT name FROM public.projects WHERE budget > 10;');
+  await page.getByRole('link', { name: 'Explain' }).click();
+  await page.waitForSelector('textarea[aria-label="Query to explain"]');
+  assert.equal(
+    await page.inputValue('textarea[aria-label="Query to explain"]'),
+    'SELECT name FROM public.projects WHERE budget > 10',
+  );
 });
 
 test('command palette: Enter runs the chosen command only, never the button that had focus', async () => {

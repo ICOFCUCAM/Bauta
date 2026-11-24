@@ -631,10 +631,17 @@ export async function sqlPage() {
   // ------------------------------------------------------------------ schema sidebar
 
   async function loadSchema() {
+    let failed = '';
     try {
       tables = (await api.get('/admin/v1/database/snapshot')).tables;
-    } catch {
+    } catch (e) {
       tables = [];
+      // Say so: "No tables yet" would be wrong when the schema simply couldn't be read.
+      failed = /** @type {Error} */ (e).message ?? String(e);
+    }
+    if (failed) {
+      replace(schemaList, h('p', { class: 'muted fine', role: 'alert' }, `Couldn't load the schema: ${failed}`));
+      return;
     }
     replace(
       schemaList,
@@ -764,7 +771,9 @@ export async function sqlPage() {
               {
                 class: 'button secondary',
                 href: '#/database/~explain',
-                onclick: () => {
+                // The link's own navigation would replace this hash with the bare href, losing the query.
+                onclick: (/** @type {Event} */ e) => {
+                  e.preventDefault();
                   location.hash = `#/database/~explain?${new URLSearchParams({ query: editor.value.trim().replace(/;\s*$/, '') })}`;
                 },
               },
