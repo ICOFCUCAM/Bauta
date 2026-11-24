@@ -4632,3 +4632,13 @@ h2 {
     transform: rotateX(70deg) scale(1.1, 2.65);
   }
 }
+/* A triangular plate: wide at the front, meeting in a point at the back. */
+@container (min-width: 521px) {
+  .hx-plate {
+    transform: rotateX(70deg) scale(1.4, 2.65);
+  }
+}
+.hx-copy {
+  position: relative;
+  z-index: 2;
+}
