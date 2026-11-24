@@ -5928,3 +5928,26 @@ h2 {
     top: calc(128 * var(--u));
   }
 }
+/* A soft pool of light on the plinth surface where the line enters, not a bar. */
+@container (min-width: 521px) {
+  .ft-burst {
+    filter: blur(4px);
+  }
+  .ft-burst-core {
+    fill: rgb(240 255 247 / 0.85);
+    filter: blur(2.5px);
+  }
+  .hx-core-joint {
+    filter: drop-shadow(0 0 3px rgb(160 255 205 / 0.9));
+  }
+}
+@container (min-width: 521px) {
+  .ft-plinth .ft-shine {
+    display: none;
+  }
+}
+@container (min-width: 521px) {
+  .hx-pg {
+    top: calc(226 * var(--u));
+  }
+}
