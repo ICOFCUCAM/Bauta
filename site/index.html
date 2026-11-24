@@ -139,69 +139,91 @@
             <div class="hx-stage">
               <svg class="hx-foundation" viewBox="0 0 700 690" aria-hidden="true" focusable="false">
                 <defs>
-                  <linearGradient id="fd-top" x1="0" y1="0" x2="0.35" y2="1">
-                    <stop offset="0" stop-color="#1f7a50" />
-                    <stop offset="0.55" stop-color="#11583a" />
-                    <stop offset="1" stop-color="#0b4129" />
+                  <linearGradient id="ft-top" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#2f9a63" />
+                    <stop offset="1" stop-color="#4cc283" />
                   </linearGradient>
-                  <linearGradient id="fd-face" x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0" stop-color="#0c3f28" />
-                    <stop offset="0.35" stop-color="#155c3c" />
-                    <stop offset="0.7" stop-color="#0d4a30" />
-                    <stop offset="1" stop-color="#082d1c" />
+                  <linearGradient id="ft-face" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#1f8050" />
+                    <stop offset="0.5" stop-color="#156b42" />
+                    <stop offset="1" stop-color="#0d5233" />
                   </linearGradient>
-                  <radialGradient id="fd-core" cx="0.5" cy="0.5" r="0.5">
-                    <stop offset="0" stop-color="#f0fff6" />
-                    <stop offset="0.18" stop-color="#7ff2b6" />
-                    <stop offset="0.5" stop-color="#2fb878" stop-opacity="0.55" />
-                    <stop offset="1" stop-color="#2fb878" stop-opacity="0" />
+                  <linearGradient id="ft-sheen" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0" stop-color="#fff" stop-opacity="0" />
+                    <stop offset="0.5" stop-color="#fff" stop-opacity="0.12" />
+                    <stop offset="1" stop-color="#fff" stop-opacity="0" />
+                  </linearGradient>
+                  <radialGradient id="ft-glow" cx="0.5" cy="0.5" r="0.5">
+                    <stop offset="0" stop-color="#f4fff8" />
+                    <stop offset="0.25" stop-color="#8ff5bf" stop-opacity="0.9" />
+                    <stop offset="1" stop-color="#3fd98a" stop-opacity="0" />
                   </radialGradient>
                 </defs>
-                <g class="fd-tier fd-infra">
-                  <path
-                    class="fd-face"
-                    d="M-33 562A150 42 0 0 0 117 604H453A150 42 0 0 0 603 562V586A150 42 0 0 1 453 628H117A150 42 0 0 1 -33 586Z"
-                  />
-                  <path class="fd-top" d="M117 520H453A150 42 0 0 1 453 604H117A150 42 0 0 1 117 520Z" />
-                  <text class="fd-engrave" x="285" y="620" text-anchor="middle">YOUR INFRASTRUCTURE</text>
+                <g class="ft-tier ft-base">
+                  <path class="ft-top" d="M-11 590H581L615 612H-45Z" />
+                  <path class="ft-face" d="M-45 612H615L631 668H-61Z" />
+                  <path class="ft-sheen" d="M-45 612H615L631 668H-61Z" />
+                  <path class="ft-edge" d="M-45 612H615" />
+                  <g class="ft-ico" transform="translate(73 628) scale(1)">
+                    <path d="M12 3 3 7.5l9 4.5 9-4.5z" />
+                    <path d="m3 12 9 4.5 9-4.5" />
+                    <path d="m3 16.5 9 4.5 9-4.5" />
+                  </g>
+                  <text class="ft-label" x="303" y="645" text-anchor="middle">YOUR INFRASTRUCTURE · SELF-HOSTED</text>
                 </g>
-                <g class="fd-tier fd-security">
-                  <path
-                    class="fd-face"
-                    d="M35 527A120 35 0 0 0 155 562H415A120 35 0 0 0 535 527V545A120 35 0 0 1 415 580H155A120 35 0 0 1 35 545Z"
-                  />
-                  <path class="fd-top" d="M155 492H415A120 35 0 0 1 415 562H155A120 35 0 0 1 155 492Z" />
-                  <path
-                    class="fd-perimeter"
-                    d="M157 498H413A106 29 0 0 1 413 556H157A106 29 0 0 1 157 498Z"
-                    pathLength="100"
-                  />
-                  <path
-                    class="fd-perimeter-light"
-                    d="M157 498H413A106 29 0 0 1 413 556H157A106 29 0 0 1 157 498Z"
-                    pathLength="100"
-                  />
+                <g class="ft-tier ft-sec">
+                  <path class="ft-top" d="M53 534H517L547 554H23Z" />
+                  <path class="ft-face" d="M23 554H547L565 600H5Z" />
+                  <path class="ft-sheen" d="M23 554H547L565 600H5Z" />
+                  <path class="ft-edge" d="M23 554H547" />
+                  <g class="ft-ico" transform="translate(173 566) scale(0.92)">
+                    <path d="M12 3 4.5 6v5.6c0 4.6 3.1 7.9 7.5 9.4 4.4-1.5 7.5-4.8 7.5-9.4V6z" />
+                    <path d="m8.6 12.2 2.4 2.4 4.4-4.6" />
+                  </g>
+                  <text class="ft-label" x="297" y="582" text-anchor="middle">SENTINEL SECURITY</text>
                 </g>
-                <g class="fd-tier fd-services">
-                  <path
-                    class="fd-face"
-                    d="M107 496A88 28 0 0 0 195 524H375A88 28 0 0 0 463 496V512A88 28 0 0 1 375 540H195A88 28 0 0 1 107 512Z"
-                  />
-                  <path class="fd-top" d="M195 468H375A88 28 0 0 1 375 524H195A88 28 0 0 1 195 468Z" />
-                  <rect class="fd-port" x="198" y="529.5" width="14" height="5" rx="2.5" />
-                  <rect class="fd-port" x="238" y="529.5" width="14" height="5" rx="2.5" />
-                  <rect class="fd-port" x="278" y="529.5" width="14" height="5" rx="2.5" />
-                  <rect class="fd-port" x="318" y="529.5" width="14" height="5" rx="2.5" />
-                  <rect class="fd-port" x="358" y="529.5" width="14" height="5" rx="2.5" />
+                <g class="ft-tier ft-svc">
+                  <path class="ft-top" d="M117 478H453L483 498H87Z" />
+                  <path class="ft-face" d="M87 498H483L499 546H71Z" />
+                  <path class="ft-sheen" d="M87 498H483L499 546H71Z" />
+                  <path class="ft-edge" d="M87 498H483" />
+                  <rect class="ft-tile" x="138" y="503" width="38" height="38" rx="9" />
+                  <g class="ft-ico" transform="translate(146 511) scale(0.917)">
+                    <circle cx="12" cy="8" r="4" />
+                    <path d="M4.5 20.5c1-4 4-6 7.5-6s6.5 2 7.5 6" />
+                  </g>
+                  <rect class="ft-tile" x="202" y="503" width="38" height="38" rx="9" />
+                  <g class="ft-ico" transform="translate(210 511) scale(0.917)">
+                    <ellipse cx="12" cy="6" rx="7.5" ry="2.8" />
+                    <path d="M4.5 6v12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V6" />
+                    <path d="M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8" />
+                  </g>
+                  <rect class="ft-tile" x="266" y="503" width="38" height="38" rx="9" />
+                  <g class="ft-ico" transform="translate(274 511) scale(0.917)">
+                    <circle cx="12" cy="12" r="2" />
+                    <path
+                      d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"
+                    />
+                  </g>
+                  <rect class="ft-tile" x="330" y="503" width="38" height="38" rx="9" />
+                  <g class="ft-ico" transform="translate(338 511) scale(0.917)">
+                    <path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 4.5l-3 15" />
+                  </g>
+                  <rect class="ft-tile" x="394" y="503" width="38" height="38" rx="9" />
+                  <g class="ft-ico" transform="translate(402 511) scale(0.917)">
+                    <circle cx="12" cy="6" r="2.5" />
+                    <circle cx="5.5" cy="17.5" r="2.5" />
+                    <circle cx="18.5" cy="17.5" r="2.5" />
+                    <path d="m10.8 8.2-4 7M13.2 8.2l4 7M8 17.5h8" />
+                  </g>
                 </g>
-                <g class="fd-tier fd-database">
-                  <path
-                    class="fd-face"
-                    d="M157 467A62 21 0 0 0 219 488H351A62 21 0 0 0 413 467V481A62 21 0 0 1 351 502H219A62 21 0 0 1 157 481Z"
-                  />
-                  <path class="fd-top" d="M219 446H351A62 21 0 0 1 351 488H219A62 21 0 0 1 219 446Z" />
+                <g class="ft-tier ft-plinth">
+                  <path class="ft-top" d="M175 450H395L413 466H157Z" />
+                  <path class="ft-face" d="M157 466H413L421 484H149Z" />
+                  <path class="ft-sheen" d="M157 466H413L421 484H149Z" />
+                  <path class="ft-edge" d="M157 466H413" />
                 </g>
-                <ellipse class="fd-core" cx="285" cy="467" rx="70" ry="22" />
+                <ellipse class="ft-glow" cx="285" cy="463" rx="150" ry="20" />
               </svg>
               <svg class="hx-wires" viewBox="0 0 700 690" aria-hidden="true">
                 <defs>
@@ -259,53 +281,55 @@
                 <g class="hx-cable-shadow" filter="url(#hx-cable-blur)">
                   <path d="M285 74V140" pathLength="100" />
                   <path d="M285 224V262" pathLength="100" />
-                  <path d="M395 345H410C440 345 430 186 470 186H482" pathLength="100" />
-                  <path d="M410 345C440 345 430 266 470 266H482" pathLength="100" />
-                  <path d="M395 375H410C440 375 438 346 470 346H482" pathLength="100" />
-                  <path d="M395 405H410C440 405 430 426 470 426H482" pathLength="100" />
-                  <path d="M410 405C440 405 430 506 470 506H482" pathLength="100" />
+                  <path d="M395 332C440 332 430 186 470 186H482" pathLength="100" />
+                  <path d="M395 352C440 352 430 266 470 266H482" pathLength="100" />
+                  <path d="M395 372C440 372 438 346 470 346H482" pathLength="100" />
+                  <path d="M395 392C440 392 430 426 470 426H482" pathLength="100" />
+                  <path d="M395 412C440 412 430 506 470 506H482" pathLength="100" />
                   <path d="M285 458V467" pathLength="100" />
                 </g>
                 <g class="hx-cables">
                   <path d="M285 74V140" pathLength="100" />
                   <path d="M285 224V262" pathLength="100" />
-                  <path d="M395 345H410C440 345 430 186 470 186H482" pathLength="100" />
-                  <path d="M410 345C440 345 430 266 470 266H482" pathLength="100" />
-                  <path d="M395 375H410C440 375 438 346 470 346H482" pathLength="100" />
-                  <path d="M395 405H410C440 405 430 426 470 426H482" pathLength="100" />
-                  <path d="M410 405C440 405 430 506 470 506H482" pathLength="100" />
+                  <path d="M395 332C440 332 430 186 470 186H482" pathLength="100" />
+                  <path d="M395 352C440 352 430 266 470 266H482" pathLength="100" />
+                  <path d="M395 372C440 372 438 346 470 346H482" pathLength="100" />
+                  <path d="M395 392C440 392 430 426 470 426H482" pathLength="100" />
+                  <path d="M395 412C440 412 430 506 470 506H482" pathLength="100" />
                   <path d="M285 458V467" pathLength="100" />
                 </g>
                 <g class="hx-cable-hi">
                   <path d="M285 74V140" pathLength="100" />
                   <path d="M285 224V262" pathLength="100" />
-                  <path d="M395 345H410C440 345 430 186 470 186H482" pathLength="100" />
-                  <path d="M410 345C440 345 430 266 470 266H482" pathLength="100" />
-                  <path d="M395 375H410C440 375 438 346 470 346H482" pathLength="100" />
-                  <path d="M395 405H410C440 405 430 426 470 426H482" pathLength="100" />
-                  <path d="M410 405C440 405 430 506 470 506H482" pathLength="100" />
+                  <path d="M395 332C440 332 430 186 470 186H482" pathLength="100" />
+                  <path d="M395 352C440 352 430 266 470 266H482" pathLength="100" />
+                  <path d="M395 372C440 372 438 346 470 346H482" pathLength="100" />
+                  <path d="M395 392C440 392 430 426 470 426H482" pathLength="100" />
+                  <path d="M395 412C440 412 430 506 470 506H482" pathLength="100" />
                   <path d="M285 458V467" pathLength="100" />
                 </g>
                 <path id="w-app" class="hx-wire" d="M285 74V140" pathLength="100" />
                 <path id="w-sen" class="hx-wire" d="M285 224V262" pathLength="100" />
-                <path id="w-1" class="hx-wire" d="M395 345H410C440 345 430 186 470 186H482" pathLength="100" />
-                <path id="w-2" class="hx-wire" d="M410 345C440 345 430 266 470 266H482" pathLength="100" />
-                <path id="w-3" class="hx-wire" d="M395 375H410C440 375 438 346 470 346H482" pathLength="100" />
-                <path id="w-4" class="hx-wire" d="M395 405H410C440 405 430 426 470 426H482" pathLength="100" />
-                <path id="w-5" class="hx-wire" d="M410 405C440 405 430 506 470 506H482" pathLength="100" />
+                <path id="w-1" class="hx-wire" d="M395 332C440 332 430 186 470 186H482" pathLength="100" />
+                <path id="w-2" class="hx-wire" d="M395 352C440 352 430 266 470 266H482" pathLength="100" />
+                <path id="w-3" class="hx-wire" d="M395 372C440 372 438 346 470 346H482" pathLength="100" />
+                <path id="w-4" class="hx-wire" d="M395 392C440 392 430 426 470 426H482" pathLength="100" />
+                <path id="w-5" class="hx-wire" d="M395 412C440 412 430 506 470 506H482" pathLength="100" />
                 <path id="w-infra" class="hx-wire" d="M285 458V467" pathLength="100" />
                 <g class="hx-ports">
                   <ellipse class="hx-grommet" cx="285" cy="109" rx="9" ry="4.5" />
                   <ellipse class="hx-grommet-hole" cx="285" cy="109.4" rx="4.4" ry="2" />
                 </g>
                 <g class="hx-joints">
+                  <circle cx="395" cy="332" r="4.5" />
+                  <circle cx="395" cy="352" r="4.5" />
+                  <circle cx="395" cy="372" r="4.5" />
+                  <circle cx="395" cy="392" r="4.5" />
+                  <circle cx="395" cy="412" r="4.5" />
                   <circle cx="285" cy="76" r="5.5" />
                   <circle cx="285" cy="138" r="5.5" />
                   <circle cx="285" cy="226" r="5.5" />
                   <circle cx="285" cy="260" r="5.5" />
-                  <circle cx="395" cy="330" r="5.5" />
-                  <circle cx="395" cy="370" r="5.5" />
-                  <circle cx="395" cy="410" r="5.5" />
                   <circle cx="482" cy="186" r="5.5" />
                   <circle cx="482" cy="266" r="5.5" />
                   <circle cx="482" cy="346" r="5.5" />
@@ -315,11 +339,11 @@
                 <g class="hx-comets">
                   <path class="hx-comet hx-comet-0" d="M285 74V140" pathLength="100" />
                   <path class="hx-comet hx-comet-1" d="M285 224V262" pathLength="100" />
-                  <path class="hx-comet hx-comet-2" d="M395 345H410C440 345 430 186 470 186H482" pathLength="100" />
-                  <path class="hx-comet hx-comet-3" d="M395 375H410C440 375 438 346 470 346H482" pathLength="100" />
-                  <path class="hx-comet hx-comet-4" d="M395 405H410C440 405 430 426 470 426H482" pathLength="100" />
-                  <path class="hx-comet hx-comet-5" d="M410 405C440 405 430 506 470 506H482" pathLength="100" />
-                  <path class="hx-comet hx-comet-7" d="M410 345C440 345 430 266 470 266H482" pathLength="100" />
+                  <path class="hx-comet hx-comet-2" d="M395 332C440 332 430 186 470 186H482" pathLength="100" />
+                  <path class="hx-comet hx-comet-3" d="M395 372C440 372 438 346 470 346H482" pathLength="100" />
+                  <path class="hx-comet hx-comet-4" d="M395 392C440 392 430 426 470 426H482" pathLength="100" />
+                  <path class="hx-comet hx-comet-5" d="M395 412C440 412 430 506 470 506H482" pathLength="100" />
+                  <path class="hx-comet hx-comet-7" d="M395 352C440 352 430 266 470 266H482" pathLength="100" />
                   <path class="hx-comet hx-comet-6" d="M285 458V467" pathLength="100" />
                 </g>
                 <g class="hx-pulses">

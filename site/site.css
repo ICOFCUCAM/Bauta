@@ -5439,3 +5439,125 @@ h2 {
     stroke-dashoffset: 0;
   }
 }
+
+/* ======================================================================
+   The foundation as a stepped emerald pyramid (the reference mockup):
+   database plinth, services (five tiles), Sentinel security, and your
+   infrastructure at the base. Five ports fan out from PostgreSQL.
+   ====================================================================== */
+@container (min-width: 521px) {
+  .ft-tier {
+    filter: drop-shadow(0 10px 14px rgb(6 50 28 / 0.25));
+  }
+  .ft-top {
+    fill: url(#ft-top);
+  }
+  .ft-face {
+    fill: url(#ft-face);
+  }
+  .ft-sheen {
+    fill: url(#ft-sheen);
+  }
+  .ft-edge {
+    stroke: #b6ffd6;
+    stroke-width: 1.8;
+    filter: drop-shadow(0 0 4px rgb(120 255 180 / 0.9));
+  }
+  .ft-tile {
+    fill: #0f5a37;
+    stroke: rgb(170 250 205 / 0.7);
+    stroke-width: 1.2;
+  }
+  .ft-ico {
+    fill: none;
+    stroke: #e6fff0;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .ft-label {
+    font-size: 14px;
+    font-weight: 650;
+    letter-spacing: 0.22em;
+    fill: #effff5;
+  }
+  .ft-glow {
+    fill: url(#ft-glow);
+  }
+  /* The base tier carries the infrastructure name: the chips are not needed on wide screens. */
+  .hx-infra {
+    display: none;
+  }
+  /* Brighter, glowing connections. */
+  .hx-wire {
+    stroke: #34d07d;
+    stroke-width: 2.6;
+  }
+  .hx-wires > .hx-wire {
+    filter: drop-shadow(0 0 3px rgb(80 230 150 / 0.7));
+  }
+  .hx-joints circle {
+    fill: #7ff0b3;
+    stroke: #eafff2;
+  }
+  /* PostgreSQL and Sentinel lit at the edges like the tiers. */
+  .hx-pg {
+    border-color: rgb(150 250 195 / 0.95);
+    box-shadow:
+      inset 0 calc(1.5 * var(--u)) 0 rgb(255 255 255 / 0.45),
+      inset 0 0 calc(22 * var(--u)) rgb(0 0 0 / 0.3),
+      0 0 0 calc(3 * var(--u)) rgb(90 230 160 / 0.2),
+      0 0 calc(30 * var(--u)) rgb(90 230 160 / 0.5),
+      calc(6 * var(--u)) calc(26 * var(--u)) calc(40 * var(--u)) calc(-10 * var(--u)) rgb(5 40 24 / 0.5);
+  }
+  .hx-sentinel {
+    border-color: rgb(150 250 195 / 0.9);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.3),
+      0 0 0 calc(2 * var(--u)) rgb(90 230 160 / 0.18),
+      0 0 calc(20 * var(--u)) rgb(90 230 160 / 0.4),
+      calc(6 * var(--u)) calc(20 * var(--u)) calc(34 * var(--u)) calc(-10 * var(--u)) rgb(5 40 24 / 0.45);
+  }
+}
+/* A mint wash behind the architecture, as in the mockup. */
+@media (min-width: 1101px) {
+  .hx {
+    background:
+      radial-gradient(60% 75% at 82% 62%, rgb(120 210 160 / 0.32), transparent 72%),
+      radial-gradient(40% 50% at 78% 85%, rgb(80 190 130 / 0.18), transparent 70%),
+      radial-gradient(640px 420px at 8% 18%, rgb(195 220 106 / 0.1), transparent 70%),
+      linear-gradient(180deg, #fbf9f4 0%, var(--cream) 60%);
+  }
+}
+@container (min-width: 521px) {
+  /* Rounded corners: each face is stroked in its own colour with round joins. */
+  .ft-top {
+    stroke: #3aa96d;
+    stroke-width: 10;
+    stroke-linejoin: round;
+  }
+  .ft-face {
+    stroke: #156b42;
+    stroke-width: 10;
+    stroke-linejoin: round;
+  }
+  .ft-sheen {
+    stroke: none;
+  }
+  .ft-edge {
+    stroke-width: 2.2;
+    stroke-linecap: round;
+  }
+  .ft-glow {
+    filter: blur(2px);
+  }
+}
+@media (min-width: 1101px) {
+  .hx {
+    background:
+      radial-gradient(55% 80% at 80% 60%, rgb(110 205 150 / 0.5), transparent 72%),
+      radial-gradient(45% 45% at 78% 88%, rgb(70 185 125 / 0.3), transparent 70%),
+      radial-gradient(640px 420px at 8% 18%, rgb(195 220 106 / 0.1), transparent 70%),
+      linear-gradient(180deg, #fbf9f4 0%, var(--cream) 60%);
+  }
+}
