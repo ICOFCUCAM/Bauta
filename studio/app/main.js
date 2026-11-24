@@ -74,7 +74,8 @@ export const NAV_GROUPS = [
     id: 'database',
     label: 'Database',
     items: [
-      ['tables', 'Table editor', 'table', 'data:read'],
+      // The table editor reads the schema (project:read) as well as the rows (data:read).
+      ['tables', 'Table editor', 'table', 'data:read&project:read'],
       ['sql', 'SQL editor', 'code', 'sql:read'],
       ['database', 'Database', 'database', 'project:read'],
       ['assistant', 'Assistant', 'spark', 'sql:read'],
@@ -122,9 +123,12 @@ async function loadMe() {
   return NAV.find(([, , , p]) => canSee(p))?.[0] ?? 'overview';
 }
 
-/** Members always see Access: they manage their own tokens there. @param {string} permission */
+/**
+ * May the signed-in credential use a page? `a&b` needs both permissions. Members always see
+ * Access: they manage their own tokens there. @param {string} permission
+ */
 export function canSee(permission) {
-  return api.can(permission) || (permission === 'access:manage' && api.me?.kind === 'member');
+  return permission.split('&').every((p) => api.can(p) || (p === 'access:manage' && api.me?.kind === 'member'));
 }
 
 const root = /** @type {HTMLElement} */ (document.getElementById('app'));
