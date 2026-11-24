@@ -263,6 +263,23 @@ test('SQL editor: results, errors with line numbers, read-only mode', async () =
   await page.locator('label.check', { hasText: 'Read-only' }).locator('input').uncheck();
 });
 
+test('command palette: Enter runs the chosen command only, never the button that had focus', async () => {
+  await go('sql');
+  await page.fill('textarea.sql-editor', "INSERT INTO public.projects (name) VALUES ('via-palette')");
+  await page.getByRole('button', { name: 'Run', exact: true }).focus();
+  await page.keyboard.press('Control+k');
+  await page.waitForSelector('dialog.cmdk[open]');
+  await page.waitForTimeout(300);
+  await page.keyboard.type('Overview');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => location.hash.startsWith('#/overview'));
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(1000);
+  const n = (await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.projects WHERE name = 'via-palette'`)).rows[0]
+    .n;
+  assert.equal(n, 0, 'the SQL editor’s Run button was not activated');
+});
+
 test('authentication: create, ban and unban a user', async () => {
   await go('auth');
   await page.getByRole('button', { name: 'Create user' }).click();

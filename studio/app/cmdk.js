@@ -163,8 +163,12 @@ export async function openPalette() {
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') active = Math.min(shown.length - 1, active + 1);
     else if (e.key === 'ArrowUp') active = Math.max(0, active - 1);
-    else if (e.key === 'Enter' && shown[active]) return run(shown[active]);
-    else return;
+    else if (e.key === 'Enter' && shown[active]) {
+      // Cancel the key's default action first: closing returns focus to the element that had it
+      // before the palette opened, and the same Enter would otherwise activate it (e.g. Run SQL).
+      e.preventDefault();
+      return run(shown[active]);
+    } else return;
     e.preventDefault();
     render();
   });
