@@ -58,6 +58,21 @@ function textBody(req: FastifyRequest): string {
   return (req.body as Buffer).subarray(0, 64 * 1024).toString('utf8');
 }
 
+/** Compare feed versions part by part, numerically where both parts are numbers (2026.11.02 > 2026.9.30). */
+export function compareVersions(a: string, b: string): number {
+  const pa = a.split(/[.\-+]/);
+  const pb = b.split(/[.\-+]/);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] ?? '';
+    const y = pb[i] ?? '';
+    const nx = /^\d+$/.test(x) ? Number(x) : NaN;
+    const ny = /^\d+$/.test(y) ? Number(y) : NaN;
+    const c = !Number.isNaN(nx) && !Number.isNaN(ny) ? nx - ny : x < y ? -1 : x > y ? 1 : 0;
+    if (c) return Math.sign(c);
+  }
+  return 0;
+}
+
 export class Sentinel {
   private coreRules: CompiledRule[] = [];
   private feedRules: CompiledRule[] = [];
@@ -263,7 +278,11 @@ export class Sentinel {
       if (!url) throw new Error('SENTINEL_RULE_FEED_URL is not set');
       if (!this.cfg.ruleFeedPublicKey)
         throw new Error('SENTINEL_RULE_FEED_PUBLIC_KEY is required to trust a rule feed');
-      if (!url.startsWith('https://') && !/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url)) {
+      // Parsed, not matched as text: http://localhost:1@evil.example/ is a request to evil.example.
+      const target = new URL(url);
+      const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname);
+      if (target.username || target.password) throw new Error('Rule feed URL must not contain credentials');
+      if (target.protocol !== 'https:' && !(target.protocol === 'http:' && loopback)) {
         throw new Error('Rule feed must use https');
       }
       const res = await fetch(url, { signal: AbortSignal.timeout(10_000), redirect: 'error' });
@@ -279,6 +298,14 @@ export class Sentinel {
       }
       const parsed = JSON.parse(payload);
       if (typeof parsed.version !== 'string') throw new Error('feed payload missing version');
+      // A validly signed but older feed is a rollback: replaying it would remove newer signatures
+      // or weaken rules redefined since. Feeds may also carry a signed expiry.
+      if (this.feedVersion && compareVersions(parsed.version, this.feedVersion) < 0)
+        throw new Error(
+          `feed version ${parsed.version} is older than the installed ${this.feedVersion} (rollback refused)`,
+        );
+      if (parsed.expires_at !== undefined && !(Date.parse(String(parsed.expires_at)) > Date.now()))
+        throw new Error('feed has expired (expires_at)');
       if (parsed.version === this.feedVersion) {
         this.feedError = null;
         await this.saveFeedHealth(true);

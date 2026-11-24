@@ -133,6 +133,19 @@ test('signed rule feed adds new attack signatures; tampered feeds are refused', 
   const ok = await s.ctx.sentinel.updateFeed();
   assert.equal(ok.updated, true);
   assert.equal(s.ctx.sentinel.feedVersion, '2026.11.02');
+
+  // A validly signed but older feed is a rollback, and an expired one is stale: both refused.
+  feedBody = signedFeed('2025.01.01', []);
+  const old = await s.ctx.sentinel.updateFeed();
+  assert.match(old.error ?? '', /older than the installed/);
+  assert.equal(s.ctx.sentinel.feedVersion, '2026.11.02');
+  const expired = JSON.stringify({ version: '2026.12.01', rules: [], expires_at: '2026-01-01T00:00:00Z' });
+  feedBody = JSON.stringify({
+    payload: expired,
+    signature: sign(null, Buffer.from(expired), privateKey).toString('base64'),
+  });
+  assert.match((await s.ctx.sentinel.updateFeed()).error ?? '', /expired/);
+  assert.equal(s.ctx.sentinel.feedVersion, '2026.11.02');
 });
 
 async function waitFor(cond: () => boolean, ms = 5000) {
