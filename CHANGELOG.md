@@ -18,12 +18,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- **Pricing page** at `/pricing`, linked from the header and footer:
-  - **Developer, $0:** the complete platform, unlimited development and test installations, one production installation and up to three Studio members.
-  - **Self-Hosted, $149 a month per production installation, billed annually** ($179 month to month, $119 for each additional installation): unlimited team members, email support with a reply within one business day, and help with upgrades.
-  - **Enterprise, from $1,500 a month, billed annually:** up to ten production installations, high-availability and disaster-recovery reviews, 24/7 outage support with a one-hour response, a named engineer, onboarding, a security review pack, optional source access and escrow, and custom terms.
-  - Every plan runs the complete platform. Stopalava Cloud is marked as coming later.
-  - A comparison table and common questions. Checkout and sales contact are marked as opening soon until Stripe is in place.
+- **Pricing page** at `/pricing`, linked from the header and footer, following the owner's commercial specification (`docs/commercial/STRATEGY.md`):
+  - **Self-hosted plans:** Developer $49, Professional $149 and Business $399 a month. Annual billing is ten times the monthly price (two months free). Enterprise is from $1,500 a month, billed annually.
+  - **Differences between plans:** number of production installations (1, 1, up to 3, by contract), team size, support level and terms.
+  - Every plan runs the complete platform. Development and test installations are free.
+  - Stopalava Cloud is shown as coming later, without prices, because the service doesn't exist yet.
+  - The page also has a comparison table and common questions, including that customers never pay Stopalava for their own servers' usage.
+  - Checkout and sales contact are marked as opening soon until Stripe is in place.
 - **The hard-drive platter hero is archived** in `design/hero-platter/` (markup, stylesheet, screenshot and how to bring it back), next to the stepped foundation.
 
 ### Changed

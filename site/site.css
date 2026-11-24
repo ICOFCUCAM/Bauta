@@ -7416,15 +7416,19 @@ h2 {
 .price-hero .crumbs ol {
   justify-content: center;
 }
-.price-hero .kicker {
+.price-hero .kicker,
+.price-hero-cta {
   justify-content: center;
+}
+.price-hero .lede {
+  margin-inline: auto;
 }
 .price-section {
   padding-top: 8px;
 }
 .price-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 20px;
   margin: 0;
   padding: 0;
@@ -7435,7 +7439,7 @@ h2 {
   position: relative;
   display: flex;
   flex-direction: column;
-  padding: 32px 28px;
+  padding: 30px 24px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -7553,6 +7557,9 @@ h2 {
 .price-compare td {
   color: var(--ink-2);
 }
+.price-compare table {
+  min-width: 760px;
+}
 .price-faq {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -7568,6 +7575,11 @@ h2 {
   margin: 0;
   color: var(--ink-2);
   line-height: 1.6;
+}
+@media (max-width: 1180px) and (min-width: 961px) {
+  .price-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @media (max-width: 960px) {
   .price-grid {

@@ -760,49 +760,63 @@ const PLANS = [
   {
     id: 'developer',
     name: 'Developer',
-    tagline: 'For building, testing and small projects.',
-    price: '$0',
-    unit: 'free, for as long as you like',
-    note: 'No card needed',
-    cta: { label: 'Read the quick start', href: '/docs/quick-start' },
+    tagline: 'For individual developers and a first production app.',
+    price: '$49',
+    unit: 'a month',
+    note: 'or $490 a year, two months free',
+    cta: { label: 'Online checkout opens soon' },
     includes: [
       'The complete platform: database, APIs, auth, storage, realtime, functions, webhooks, Sentinel and Studio',
-      'Unlimited development and test installations',
       '1 production installation',
+      'Unlimited development and test installations',
       'Up to 3 Studio team members',
       'Updates and security patches',
       'Documentation and guides',
     ],
   },
   {
-    id: 'self-hosted',
-    name: 'Self-Hosted',
-    tagline: 'For production on your own servers.',
+    id: 'professional',
+    name: 'Professional',
+    tagline: 'For commercial applications in production.',
     price: '$149',
-    unit: 'per production installation a month, billed annually',
-    note: '$179 a month, month to month',
+    unit: 'a month',
+    note: 'or $1,490 a year, two months free',
     featured: 'Recommended for production',
     cta: { label: 'Online checkout opens soon' },
     includes: [
       'Everything in Developer',
-      '1 production installation, plus $119 a month for each additional one',
-      'Unlimited development, test and staging installations',
+      '1 production installation, with staging and test installations',
       'Unlimited Studio team members',
       'Email support, with a reply within one business day',
       'Help with upgrades',
     ],
   },
   {
+    id: 'business',
+    name: 'Business',
+    tagline: 'For companies running several applications.',
+    price: '$399',
+    unit: 'a month',
+    note: 'or $3,990 a year, two months free',
+    cta: { label: 'Online checkout opens soon' },
+    includes: [
+      'Everything in Professional',
+      'Up to 3 production installations',
+      'Priority email support, with a reply within four business hours',
+      'A deployment review of your setup',
+    ],
+  },
+  {
     id: 'enterprise',
     name: 'Enterprise',
-    tagline: 'For organisations running Stopalava at scale.',
+    tagline: 'For organisations with demanding requirements.',
     price: 'From $1,500',
     unit: 'a month, billed annually',
     note: 'Quoted for your deployment',
     cta: { label: 'Sales contact opens soon' },
     includes: [
-      'Everything in Self-Hosted',
-      'Up to 10 production installations, more by agreement',
+      'Everything in Business',
+      'Production installations by contract',
       'High-availability and disaster-recovery deployments, with an architecture review',
       'Priority support, 24/7 for production outages, with a one-hour response',
       'A named support engineer',
@@ -814,28 +828,43 @@ const PLANS = [
 ];
 
 const COMPARE = [
-  ['Complete platform (every service, Sentinel, Studio)', '✓', '✓', '✓'],
-  ['Development, test and staging installations', 'Unlimited', 'Unlimited', 'Unlimited'],
-  ['Production installations', '1', '1 + $119/month each', 'Up to 10, more by agreement'],
-  ['Studio team members', 'Up to 3', 'Unlimited', 'Unlimited'],
-  ['Updates and security patches', '✓', '✓', '✓'],
-  ['Support', 'Documentation', 'Email, one business day', '24/7 for outages, one-hour response'],
-  ['Named support engineer', '—', '—', '✓'],
-  ['Upgrade help', '—', '✓', '✓'],
-  ['Architecture review for high availability and recovery', '—', '—', '✓'],
-  ['Onboarding and migration help', '—', '—', '✓'],
-  ['Security review pack, source access and escrow', '—', '—', 'Optional'],
-  ['Invoicing and purchase orders', '—', '—', '✓'],
+  ['Complete platform (every service, Sentinel, Studio)', '✓', '✓', '✓', '✓'],
+  ['Production installations', '1', '1', 'Up to 3', 'By contract'],
+  ['Development, test and staging installations', 'Unlimited', 'Unlimited', 'Unlimited', 'Unlimited'],
+  ['Studio team members', 'Up to 3', 'Unlimited', 'Unlimited', 'Unlimited'],
+  ['Updates and security patches', '✓', '✓', '✓', '✓'],
+  [
+    'Support',
+    'Documentation',
+    'Email, one business day',
+    'Priority email, four business hours',
+    '24/7 for outages, one-hour response',
+  ],
+  ['Upgrade help', '—', '✓', '✓', '✓'],
+  ['Deployment review', '—', '—', '✓', '✓'],
+  ['Named support engineer', '—', '—', '—', '✓'],
+  ['Architecture review for high availability and recovery', '—', '—', '—', '✓'],
+  ['Onboarding and migration help', '—', '—', '—', '✓'],
+  ['Security review pack, source access and escrow', '—', '—', '—', 'Optional'],
+  ['Invoicing and purchase orders', '—', '—', '—', '✓'],
 ];
 
 const FAQ = [
   [
+    'Can I try Stopalava for free?',
+    'Yes. Development and test installations are free on every plan: build and evaluate as long as you like. You need a licence when you go live in production.',
+  ],
+  [
     'What counts as a production installation?',
-    'One Stopalava deployment that serves live users, with its replicas behind one address. Development, test and staging installations are free on every plan.',
+    'One Stopalava deployment that serves live users, with its replicas behind one address. Each installation runs one project.',
   ],
   [
     'Do the plans have different features?',
     'No. Every plan runs the complete platform. Plans differ in how many production installations you run, team size, support and licence terms.',
+  ],
+  [
+    'Do I pay for my servers’ usage?',
+    'No. You choose and pay your own infrastructure provider. Stopalava charges for the software licence and support, never for your compute, storage or bandwidth.',
   ],
   [
     'What happens if my subscription ends?',
@@ -851,7 +880,7 @@ const FAQ = [
   ],
   [
     'Is there a hosted version?',
-    'Stopalava Cloud, run by us, is coming later. Today Stopalava runs on infrastructure you choose: a VPS, a dedicated server or your private cloud.',
+    'Stopalava Cloud, run by us with plans from free upwards, is coming later. Today Stopalava runs on infrastructure you choose: a VPS, a dedicated server or your private cloud.',
   ],
   ['Which currency are prices in?', 'US dollars, before tax. Online checkout opens soon.'],
 ];
@@ -880,7 +909,7 @@ ${p.includes.map((i) => `                <li>${esc(i)}</li>`).join('\n')}
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Pricing · Stopalava</title>
-    <meta name="description" content="Stopalava plans: Developer is free, Self-Hosted is $149 a month per production installation, and Enterprise starts at $1,500 a month. Every plan runs the complete platform on your infrastructure." />
+    <meta name="description" content="Stopalava self-hosted plans: Developer $49, Professional $149 and Business $399 a month, Enterprise from $1,500. Every plan runs the complete platform on your infrastructure; development and test installations are free." />
     <meta name="theme-color" content="#f5f2ea" />
     <link rel="icon" href="/site/mark.svg" type="image/svg+xml" />
     <link rel="preload" href="/site/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin />
@@ -900,7 +929,8 @@ ${p.includes.map((i) => `                <li>${esc(i)}</li>`).join('\n')}
           <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li aria-current="page">Pricing</li></ol></nav>
           <p class="kicker"><span>00</span>Pricing</p>
           <h1 id="page-title">The whole platform on every plan. <em>Pay for production.</em></h1>
-          <p class="lede">Build and test for free. When you go live, license Stopalava for your own servers: your data and your infrastructure stay yours.</p>
+          <p class="lede">Develop and test for free. When you go live, license Stopalava for your own servers: your data and your infrastructure stay yours.</p>
+          <div class="cta-row price-hero-cta"><a class="btn btn-primary btn-lg" href="/docs/quick-start">Start building for free <span aria-hidden="true">→</span></a></div>
         </div>
       </section>
 
@@ -912,11 +942,11 @@ ${PLANS.map(card).join('\n')}
           <div class="price-cloud">
             <div>
               <p class="kicker"><span>Soon</span>Stopalava Cloud</p>
-              <p>Prefer not to run servers? A managed Stopalava, operated by us, is coming later.</p>
+              <p>Prefer not to run servers? A managed Stopalava, operated by us, with plans from free upwards, is coming later.</p>
             </div>
             <a class="more" href="/platform/self-hosting">How self-hosting works</a>
           </div>
-          <p class="price-fine">Prices in US dollars, before tax. Online checkout opens soon.</p>
+          <p class="price-fine">Self-hosted prices, in US dollars before tax. You run Stopalava on your own infrastructure and pay your provider directly. Online checkout opens soon.</p>
         </div>
       </section>
 

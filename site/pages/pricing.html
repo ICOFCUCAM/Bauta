@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Pricing · Stopalava</title>
-    <meta name="description" content="Stopalava plans: Developer is free, Self-Hosted is $149 a month per production installation, and Enterprise starts at $1,500 a month. Every plan runs the complete platform on your infrastructure." />
+    <meta name="description" content="Stopalava self-hosted plans: Developer $49, Professional $149 and Business $399 a month, Enterprise from $1,500. Every plan runs the complete platform on your infrastructure; development and test installations are free." />
     <meta name="theme-color" content="#f5f2ea" />
     <link rel="icon" href="/site/mark.svg" type="image/svg+xml" />
     <link rel="preload" href="/site/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin />
@@ -79,7 +79,8 @@
           <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li aria-current="page">Pricing</li></ol></nav>
           <p class="kicker"><span>00</span>Pricing</p>
           <h1 id="page-title">The whole platform on every plan. <em>Pay for production.</em></h1>
-          <p class="lede">Build and test for free. When you go live, license Stopalava for your own servers: your data and your infrastructure stay yours.</p>
+          <p class="lede">Develop and test for free. When you go live, license Stopalava for your own servers: your data and your infrastructure stay yours.</p>
+          <div class="cta-row price-hero-cta"><a class="btn btn-primary btn-lg" href="/docs/quick-start">Start building for free <span aria-hidden="true">→</span></a></div>
         </div>
       </section>
 
@@ -89,45 +90,58 @@
             <li class="price-card" aria-labelledby="plan-developer">
               
               <h2 id="plan-developer">Developer</h2>
-              <p class="price-tagline">For building, testing and small projects.</p>
-              <p class="price-amount"><span>$0</span> free, for as long as you like</p>
-              <p class="price-note">No card needed</p>
-              <a class="btn btn-line btn-lg" href="/docs/quick-start">Read the quick start</a>
+              <p class="price-tagline">For individual developers and a first production app.</p>
+              <p class="price-amount"><span>$49</span> a month</p>
+              <p class="price-note">or $490 a year, two months free</p>
+              <span class="btn btn-line btn-lg price-soon" aria-disabled="true">Online checkout opens soon</span>
               <ul class="price-list">
                 <li>The complete platform: database, APIs, auth, storage, realtime, functions, webhooks, Sentinel and Studio</li>
-                <li>Unlimited development and test installations</li>
                 <li>1 production installation</li>
+                <li>Unlimited development and test installations</li>
                 <li>Up to 3 Studio team members</li>
                 <li>Updates and security patches</li>
                 <li>Documentation and guides</li>
               </ul>
             </li>
-            <li class="price-card is-featured" aria-labelledby="plan-self-hosted">
+            <li class="price-card is-featured" aria-labelledby="plan-professional">
               <p class="price-flag">Recommended for production</p>
-              <h2 id="plan-self-hosted">Self-Hosted</h2>
-              <p class="price-tagline">For production on your own servers.</p>
-              <p class="price-amount"><span>$149</span> per production installation a month, billed annually</p>
-              <p class="price-note">$179 a month, month to month</p>
+              <h2 id="plan-professional">Professional</h2>
+              <p class="price-tagline">For commercial applications in production.</p>
+              <p class="price-amount"><span>$149</span> a month</p>
+              <p class="price-note">or $1,490 a year, two months free</p>
               <span class="btn btn-line btn-lg price-soon" aria-disabled="true">Online checkout opens soon</span>
               <ul class="price-list">
                 <li>Everything in Developer</li>
-                <li>1 production installation, plus $119 a month for each additional one</li>
-                <li>Unlimited development, test and staging installations</li>
+                <li>1 production installation, with staging and test installations</li>
                 <li>Unlimited Studio team members</li>
                 <li>Email support, with a reply within one business day</li>
                 <li>Help with upgrades</li>
               </ul>
             </li>
+            <li class="price-card" aria-labelledby="plan-business">
+              
+              <h2 id="plan-business">Business</h2>
+              <p class="price-tagline">For companies running several applications.</p>
+              <p class="price-amount"><span>$399</span> a month</p>
+              <p class="price-note">or $3,990 a year, two months free</p>
+              <span class="btn btn-line btn-lg price-soon" aria-disabled="true">Online checkout opens soon</span>
+              <ul class="price-list">
+                <li>Everything in Professional</li>
+                <li>Up to 3 production installations</li>
+                <li>Priority email support, with a reply within four business hours</li>
+                <li>A deployment review of your setup</li>
+              </ul>
+            </li>
             <li class="price-card" aria-labelledby="plan-enterprise">
               
               <h2 id="plan-enterprise">Enterprise</h2>
-              <p class="price-tagline">For organisations running Stopalava at scale.</p>
+              <p class="price-tagline">For organisations with demanding requirements.</p>
               <p class="price-amount"><span>From $1,500</span> a month, billed annually</p>
               <p class="price-note">Quoted for your deployment</p>
               <span class="btn btn-line btn-lg price-soon" aria-disabled="true">Sales contact opens soon</span>
               <ul class="price-list">
-                <li>Everything in Self-Hosted</li>
-                <li>Up to 10 production installations, more by agreement</li>
+                <li>Everything in Business</li>
+                <li>Production installations by contract</li>
                 <li>High-availability and disaster-recovery deployments, with an architecture review</li>
                 <li>Priority support, 24/7 for production outages, with a one-hour response</li>
                 <li>A named support engineer</li>
@@ -140,11 +154,11 @@
           <div class="price-cloud">
             <div>
               <p class="kicker"><span>Soon</span>Stopalava Cloud</p>
-              <p>Prefer not to run servers? A managed Stopalava, operated by us, is coming later.</p>
+              <p>Prefer not to run servers? A managed Stopalava, operated by us, with plans from free upwards, is coming later.</p>
             </div>
             <a class="more" href="/platform/self-hosting">How self-hosting works</a>
           </div>
-          <p class="price-fine">Prices in US dollars, before tax. Online checkout opens soon.</p>
+          <p class="price-fine">Self-hosted prices, in US dollars before tax. You run Stopalava on your own infrastructure and pay your provider directly. Online checkout opens soon.</p>
         </div>
       </section>
 
@@ -156,20 +170,21 @@
           </header>
           <div class="doc-table price-compare" tabindex="0">
             <table>
-              <thead><tr><th scope="col">Feature</th><th scope="col">Developer</th><th scope="col">Self-Hosted</th><th scope="col">Enterprise</th></tr></thead>
+              <thead><tr><th scope="col">Feature</th><th scope="col">Developer</th><th scope="col">Professional</th><th scope="col">Business</th><th scope="col">Enterprise</th></tr></thead>
               <tbody>
-                <tr><th scope="row">Complete platform (every service, Sentinel, Studio)</th><td><span aria-label="Included">✓</span></td><td><span aria-label="Included">✓</span></td><td><span aria-label="Included">✓</span></td></tr>
-                <tr><th scope="row">Development, test and staging installations</th><td>Unlimited</td><td>Unlimited</td><td>Unlimited</td></tr>
-                <tr><th scope="row">Production installations</th><td>1</td><td>1 + $119/month each</td><td>Up to 10, more by agreement</td></tr>
-                <tr><th scope="row">Studio team members</th><td>Up to 3</td><td>Unlimited</td><td>Unlimited</td></tr>
-                <tr><th scope="row">Updates and security patches</th><td><span aria-label="Included">✓</span></td><td><span aria-label="Included">✓</span></td><td><span aria-label="Included">✓</span></td></tr>
-                <tr><th scope="row">Support</th><td>Documentation</td><td>Email, one business day</td><td>24/7 for outages, one-hour response</td></tr>
-                <tr><th scope="row">Named support engineer</th><td><span aria-label="Not included">—</span></td><td><span aria-label="Not included">—</span></td><td><span aria-label="Included">✓</span></td></tr>
-                <tr><th scope="row">Upgrade help</th><td><span aria-label="Not included">—</span></td><td><span aria-label="Included">✓</span></td><td><span aria-label="Included">✓</span></td></tr>
-                <tr><th scope="row">Architecture review for high availability and recovery</th><td><span aria-label="Not included">—</span></td><td><span aria-label="Not included">—</span></td><td><span aria-label="Included">✓</span></td></tr>
-                <tr><th scope="row">Onboarding and migration help</th><td><span aria-label="Not included">—</span></td><td><span aria-label="Not included">—</span></td><td><span aria-label="Included">✓</span></td></tr>
-                <tr><th scope="row">Security review pack, source access and escrow</th><td><span aria-label="Not included">—</span></td><td><span aria-label="Not included">—</span></td><td>Optional</td></tr>
-                <tr><th scope="row">Invoicing and purchase orders</th><td><span aria-label="Not included">—</span></td><td><span aria-label="Not included">—</span></td><td><span aria-label="Included">✓</span></td></tr>
+                <tr><th scope="row">Complete platform (every service, Sentinel, Studio)</th><td><span aria-label="Included">✓</span></td><td><span aria-label="Included">✓</span></td><td><span aria-label="Included">✓</span></td><td><span aria-label="Included">✓</span></td></tr>
+                <tr><th scope="row">Production installations</th><td>1</td><td>1</td><td>Up to 3</td><td>By contract</td></tr>
+                <tr><th scope="row">Development, test and staging installations</th><td>Unlimited</td><td>Unlimited</td><td>Unlimited</td><td>Unlimited</td></tr>
+                <tr><th scope="row">Studio team members</th><td>Up to 3</td><td>Unlimited</td><td>Unlimited</td><td>Unlimited</td></tr>
+                <tr><th scope="row">Updates and security patches</th><td><span aria-label="Included">✓</span></td><td><span aria-label="Included">✓</span></td><td><span aria-label="Included">✓</span></td><td><span aria-label="Included">✓</span></td></tr>
+                <tr><th scope="row">Support</th><td>Documentation</td><td>Email, one business day</td><td>Priority email, four business hours</td><td>24/7 for outages, one-hour response</td></tr>
+                <tr><th scope="row">Upgrade help</th><td><span aria-label="Not included">—</span></td><td><span aria-label="Included">✓</span></td><td><span aria-label="Included">✓</span></td><td><span aria-label="Included">✓</span></td></tr>
+                <tr><th scope="row">Deployment review</th><td><span aria-label="Not included">—</span></td><td><span aria-label="Not included">—</span></td><td><span aria-label="Included">✓</span></td><td><span aria-label="Included">✓</span></td></tr>
+                <tr><th scope="row">Named support engineer</th><td><span aria-label="Not included">—</span></td><td><span aria-label="Not included">—</span></td><td><span aria-label="Not included">—</span></td><td><span aria-label="Included">✓</span></td></tr>
+                <tr><th scope="row">Architecture review for high availability and recovery</th><td><span aria-label="Not included">—</span></td><td><span aria-label="Not included">—</span></td><td><span aria-label="Not included">—</span></td><td><span aria-label="Included">✓</span></td></tr>
+                <tr><th scope="row">Onboarding and migration help</th><td><span aria-label="Not included">—</span></td><td><span aria-label="Not included">—</span></td><td><span aria-label="Not included">—</span></td><td><span aria-label="Included">✓</span></td></tr>
+                <tr><th scope="row">Security review pack, source access and escrow</th><td><span aria-label="Not included">—</span></td><td><span aria-label="Not included">—</span></td><td><span aria-label="Not included">—</span></td><td>Optional</td></tr>
+                <tr><th scope="row">Invoicing and purchase orders</th><td><span aria-label="Not included">—</span></td><td><span aria-label="Not included">—</span></td><td><span aria-label="Not included">—</span></td><td><span aria-label="Included">✓</span></td></tr>
               </tbody>
             </table>
           </div>
@@ -183,12 +198,14 @@
             <h2 id="faq-title">Common questions</h2>
           </header>
           <dl class="price-faq">
-            <div><dt>What counts as a production installation?</dt><dd>One Stopalava deployment that serves live users, with its replicas behind one address. Development, test and staging installations are free on every plan.</dd></div>
+            <div><dt>Can I try Stopalava for free?</dt><dd>Yes. Development and test installations are free on every plan: build and evaluate as long as you like. You need a licence when you go live in production.</dd></div>
+            <div><dt>What counts as a production installation?</dt><dd>One Stopalava deployment that serves live users, with its replicas behind one address. Each installation runs one project.</dd></div>
             <div><dt>Do the plans have different features?</dt><dd>No. Every plan runs the complete platform. Plans differ in how many production installations you run, team size, support and licence terms.</dd></div>
+            <div><dt>Do I pay for my servers’ usage?</dt><dd>No. You choose and pay your own infrastructure provider. Stopalava charges for the software licence and support, never for your compute, storage or bandwidth.</dd></div>
             <div><dt>What happens if my subscription ends?</dt><dd>Your backend keeps running and your data stays where it is. Updates, security patches and support stop, and running it in production again needs an active licence.</dd></div>
             <div><dt>Do you have access to my servers or my data?</dt><dd>No. Self-hosted Stopalava runs entirely on your infrastructure. Licensing never sends your data, and we have no remote access unless you grant it for a support case.</dd></div>
             <div><dt>Can I use the client libraries in my apps?</dt><dd>Yes. The JavaScript, Python, Dart, Kotlin and Swift clients are licensed under Apache-2.0 on every plan, so you can ship them in your apps.</dd></div>
-            <div><dt>Is there a hosted version?</dt><dd>Stopalava Cloud, run by us, is coming later. Today Stopalava runs on infrastructure you choose: a VPS, a dedicated server or your private cloud.</dd></div>
+            <div><dt>Is there a hosted version?</dt><dd>Stopalava Cloud, run by us with plans from free upwards, is coming later. Today Stopalava runs on infrastructure you choose: a VPS, a dedicated server or your private cloud.</dd></div>
             <div><dt>Which currency are prices in?</dt><dd>US dollars, before tax. Online checkout opens soon.</dd></div>
           </dl>
         </div>
