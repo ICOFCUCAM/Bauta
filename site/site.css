@@ -4341,3 +4341,91 @@ h2 {
       linear-gradient(180deg, #25684b 0%, #18543b 50%, #0f402c 100%);
   }
 }
+
+/* Sentinel in brushed silver aluminium, like a real security appliance; the brand green stays in
+   its shield and status light. */
+@container (min-width: 521px) {
+  .hx-sentinel {
+    color: #10261b;
+    background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='120'%3E%3Cfilter id='b'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.004 0.95' numOctaves='2' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.25 0 0 0 0 0.28 0 0 0 0 0.27 0 0 0 0.16 0'/%3E%3C/filter%3E%3Crect width='240' height='120' filter='url(%23b)'/%3E%3C/svg%3E"),
+      radial-gradient(140% 90% at 50% -40%, rgb(255 255 255 / 0.7) 0 56%, rgb(255 255 255 / 0.15) 59%, transparent 62%),
+      linear-gradient(180deg, #f3f5f4 0%, #dde2df 48%, #c5ccc8 100%);
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 -1px 0 rgb(60 70 65 / 0.35),
+      inset 0 0 calc(10 * var(--u)) rgb(70 85 78 / 0.18),
+      0 0 0 1px rgb(90 105 98 / 0.45),
+      0 calc(3 * var(--u)) 0 #9aa69f,
+      0 calc(4.5 * var(--u)) 0 rgb(40 50 45 / 0.14),
+      calc(2 * var(--u)) calc(10 * var(--u)) calc(12 * var(--u)) calc(-2 * var(--u)) rgb(20 35 28 / 0.25),
+      calc(8 * var(--u)) calc(28 * var(--u)) calc(44 * var(--u)) calc(-12 * var(--u)) rgb(20 35 28 / 0.35);
+  }
+  .hx-sentinel b {
+    color: #10261b;
+    text-shadow: 0 1px 0 rgb(255 255 255 / 0.8);
+  }
+  .hx-sentinel small {
+    color: #3d5047;
+    text-shadow: 0 1px 0 rgb(255 255 255 / 0.7);
+  }
+  .hx-sentinel .hx-shield-face {
+    fill: url(#hx-shield-green);
+  }
+  .hx-sentinel .hx-shield-ridge {
+    stroke: rgb(255 255 255 / 0.45);
+  }
+  .hx-sentinel .hx-shield-check {
+    stroke: #fff;
+  }
+  .hx-sentinel::before {
+    box-shadow:
+      0 0 calc(6 * var(--u)) rgb(60 210 130 / 0.8),
+      0 0 0 calc(2 * var(--u)) rgb(120 135 128 / 0.35);
+  }
+}
+@container (max-width: 520px) {
+  .hx-sentinel {
+    color: #10261b;
+    background:
+      radial-gradient(140% 90% at 50% -40%, rgb(255 255 255 / 0.7) 0 56%, rgb(255 255 255 / 0.15) 59%, transparent 62%),
+      repeating-linear-gradient(0deg, rgb(255 255 255 / 0.08) 0 1px, transparent 1px 2px),
+      linear-gradient(180deg, #f3f5f4 0%, #dde2df 48%, #c5ccc8 100%);
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 0 0 1px rgb(90 105 98 / 0.45),
+      0 3px 0 #9aa69f,
+      2px 12px 20px -10px rgb(20 35 28 / 0.4);
+  }
+  .hx-sentinel b {
+    color: #10261b;
+  }
+  .hx-sentinel small {
+    color: #3d5047;
+  }
+  .hx-sentinel .hx-shield-face {
+    fill: url(#hx-shield-green);
+  }
+  .hx-sentinel .hx-shield-check {
+    stroke: #fff;
+  }
+}
+@container (max-width: 520px) {
+  .hx-pg {
+    background:
+      radial-gradient(
+        130% 70% at 50% -30%,
+        rgb(255 255 255 / 0.2) 0 58%,
+        rgb(255 255 255 / 0.05) 59.5%,
+        transparent 61%
+      ),
+      radial-gradient(80% 90% at 50% 70%, #25945e 0%, #156e45 45%, #0b472b 80%, #062b1a 100%);
+    box-shadow:
+      inset 0 1.5px 0 rgb(255 255 255 / 0.55),
+      inset 0 0 14px rgb(0 0 0 / 0.35),
+      0 0 0 1px rgb(4 36 21 / 0.7),
+      0 4px 0 #0a3d25,
+      0 5px 0 #062b1a,
+      2px 14px 24px -10px rgb(5 45 25 / 0.6);
+  }
+}
