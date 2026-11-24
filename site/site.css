@@ -3600,3 +3600,10 @@ h2 {
   stroke: rgb(215 250 228 / 0.55);
   stroke-width: 1.2;
 }
+/* Contact shadow where the Unit meets the surface; occlusion in the bay's inner corners. */
+.hw-shadow-wide {
+  fill: rgb(10 40 24 / 0.32);
+}
+.hw-shadow-tight {
+  fill: rgb(6 28 16 / 0.55);
+}
