@@ -13,6 +13,7 @@ const SCRATCH = 'stopalava_test_database_copy';
 const ADMIN_URL = process.env.TEST_ADMIN_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5432/postgres';
 let s: Server;
 let service: string;
+let pg15 = false;
 
 const SCHEMA = `
   CREATE TYPE public.post_state AS ENUM ('draft', 'published');
@@ -34,7 +35,7 @@ const SCHEMA = `
   CREATE POLICY "read published" ON public.posts FOR SELECT TO anon USING (state = 'published');
   CREATE FUNCTION public.touch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
   CREATE TRIGGER posts_touch BEFORE UPDATE ON public.posts FOR EACH ROW EXECUTE FUNCTION public.touch();
-  CREATE VIEW public.published WITH (security_invoker = true) AS SELECT id, title FROM public.posts WHERE state = 'published';
+  CREATE VIEW public.published AS SELECT id, title FROM public.posts WHERE state = 'published';
   CREATE FUNCTION public.risky() RETURNS int LANGUAGE sql SECURITY DEFINER AS $$ SELECT 1 $$;
   INSERT INTO public.authors (name) SELECT 'a' || g FROM generate_series(1, 20) g;
 `;
@@ -43,6 +44,9 @@ before(async () => {
   s = await freshServer(DB);
   service = await s.ctx.jwt.serviceKey;
   await s.ctx.db.query(SCHEMA);
+  // security_invoker views exist from PostgreSQL 15.
+  pg15 = Number((await s.ctx.db.query(`SELECT current_setting('server_version_num') AS v`)).rows[0].v) >= 150000;
+  if (pg15) await s.ctx.db.query(`ALTER VIEW public.published SET (security_invoker = true)`);
 });
 
 after(async () => {
@@ -184,7 +188,7 @@ test('object listings', async () => {
   assert.ok(idx.some((i: { name: string; constraint: boolean }) => i.name === 'posts_author_idx' && !i.constraint));
   assert.ok(idx.some((i: { name: string; primary: boolean }) => i.name === 'posts_pkey' && i.primary));
   const views = (await req('GET', '/admin/v1/database/views')).json();
-  assert.equal(views.find((v: { name: string }) => v.name === 'published').security_invoker, true);
+  assert.equal(views.find((v: { name: string }) => v.name === 'published').security_invoker, pg15);
   const types = (await req('GET', '/admin/v1/database/types')).json();
   const st = types.find((x: { name: string }) => x.name === 'post_state');
   assert.deepEqual([st.kind, st.values, st.used_by_columns], ['enum', ['draft', 'published'], 1]);

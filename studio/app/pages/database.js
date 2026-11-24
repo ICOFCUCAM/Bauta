@@ -906,7 +906,9 @@ async function indexesTab() {
 }
 
 async function viewsTab() {
-  const rows = await api.get('/admin/v1/database/views');
+  const [rows, snap] = await Promise.all([api.get('/admin/v1/database/views'), api.get('/admin/v1/database/snapshot')]);
+  // security_invoker views exist from PostgreSQL 15.
+  const invokerViews = Number(snap.server_version) >= 150000;
   const create = async () => {
     const r = await formDialog(
       'New view',
@@ -914,12 +916,16 @@ async function viewsTab() {
         SCHEMA_FIELD,
         { name: 'name', label: 'Name', required: true },
         { name: 'materialized', label: 'Materialized (stores the result; refresh to update)', type: 'checkbox' },
-        {
-          name: 'invoker',
-          label: 'Respect the caller’s row level security (security_invoker)',
-          type: 'checkbox',
-          value: true,
-        },
+        ...(invokerViews
+          ? [
+              {
+                name: 'invoker',
+                label: 'Respect the caller’s row level security (security_invoker)',
+                type: 'checkbox',
+                value: true,
+              },
+            ]
+          : []),
         { name: 'query', label: 'Query', type: 'textarea', required: true, placeholder: 'select ... from ...' },
       ],
       'Review SQL',
