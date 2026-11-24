@@ -89,90 +89,6 @@
     <main id="main">
       <!-- 02 Hero -->
       <section class="hx" aria-labelledby="hero-title">
-        <svg class="hx-land" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
-          <defs>
-            <filter id="hx-soft" x="-30%" y="-30%" width="160%" height="160%">
-              <feGaussianBlur stdDeviation="22" />
-            </filter>
-            <filter id="hx-soft-sm" x="-20%" y="-20%" width="140%" height="140%">
-              <feGaussianBlur stdDeviation="6" />
-            </filter>
-            <linearGradient id="hx-ground" x1="0" y1="1" x2="1" y2="0">
-              <stop offset="0" stop-color="#dfe6d6" />
-              <stop offset="0.4" stop-color="#9fbea1" />
-              <stop offset="1" stop-color="#3d7452" />
-            </linearGradient>
-            <linearGradient id="hx-forest" x1="0" y1="1" x2="1" y2="0">
-              <stop offset="0" stop-color="#2a6243" />
-              <stop offset="0.4" stop-color="#0f3a23" />
-              <stop offset="1" stop-color="#03200e" />
-            </linearGradient>
-            <linearGradient id="hx-sheet" x1="0" y1="1" x2="1" y2="0">
-              <stop offset="0" stop-color="#e6ecdf" stop-opacity="0.9" />
-              <stop offset="0.5" stop-color="#9cc0a0" stop-opacity="0.55" />
-              <stop offset="1" stop-color="#4f8a60" stop-opacity="0" />
-            </linearGradient>
-            <linearGradient id="hx-sheet-dark" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#4f8e62" stop-opacity="0.85" />
-              <stop offset="1" stop-color="#16422a" stop-opacity="0.3" />
-            </linearGradient>
-            <linearGradient id="hx-hill" x1="0" y1="1" x2="1" y2="0">
-              <stop offset="0" stop-color="#3f7a50" />
-              <stop offset="0.6" stop-color="#5c9a6a" />
-              <stop offset="1" stop-color="#8dbf95" />
-            </linearGradient>
-            <radialGradient id="hx-emerald" cx="0.5" cy="0.5" r="0.5">
-              <stop offset="0" stop-color="#2e8a55" stop-opacity="0.75" />
-              <stop offset="1" stop-color="#2e8a55" stop-opacity="0" />
-            </radialGradient>
-          </defs>
-
-          <!-- Sage sweeping diagonally from the upper centre to the lower left. -->
-          <path
-            filter="url(#hx-soft)"
-            fill="url(#hx-ground)"
-            d="M690 -80C630 150 595 340 580 480C565 620 530 760 490 890C460 980 430 1040 410 1080H1080V-80Z"
-          />
-          <!-- Deep forest, also diagonal, layered over the sage. -->
-          <path
-            filter="url(#hx-soft-sm)"
-            fill="url(#hx-forest)"
-            d="M800 -80C740 120 690 280 672 440C656 600 650 760 625 880C605 960 590 1020 580 1080H1080V-80Z"
-          />
-          <!-- Overlapping translucent surfaces. -->
-          <path
-            filter="url(#hx-soft-sm)"
-            fill="url(#hx-sheet)"
-            opacity="0.5"
-            d="M700 -80C660 140 620 330 600 500C585 640 550 780 500 900C580 780 640 640 660 480C680 320 730 120 790 -80Z"
-          />
-          <path
-            filter="url(#hx-soft-sm)"
-            fill="url(#hx-sheet-dark)"
-            d="M450 900C520 720 600 560 700 440C780 350 880 290 1080 240V420C900 450 800 520 720 610C640 700 570 800 520 900Z"
-          />
-          <path fill="url(#hx-sheet)" opacity="0.45" d="M380 1080C450 900 540 760 650 660C600 780 560 920 540 1080Z" />
-          <ellipse cx="700" cy="520" rx="180" ry="270" fill="url(#hx-emerald)" />
-
-          <!-- Rolling hills along the bottom. -->
-          <path fill="url(#hx-hill)" d="M560 1080C680 960 820 870 1080 790V1080Z" />
-          <g class="hx-hatch">
-            <path d="M600 1080C715 975 840 900 1080 830" />
-            <path d="M640 1080C750 985 860 925 1080 862" />
-            <path d="M680 1080C785 995 880 948 1080 892" />
-            <path d="M720 1080C818 1006 900 970 1080 922" />
-            <path d="M760 1080C850 1018 920 992 1080 952" />
-            <path d="M800 1080C880 1030 940 1012 1080 980" />
-          </g>
-
-          <!-- Fine contour lines following the diagonal. -->
-          <g class="hx-contours">
-            <path d="M720 300C800 240 900 200 1080 160" />
-            <path d="M470 960C540 800 600 640 660 520C700 440 760 370 840 320" />
-            <path d="M420 1060C500 920 570 800 650 700" />
-            <path d="M700 -80C670 120 630 300 600 470" />
-          </g>
-        </svg>
         <div class="wrap hx-grid">
           <div class="hx-copy">
             <p class="hx-pill"><span class="hx-dot" aria-hidden="true"></span>Backend infrastructure platform</p>
@@ -231,27 +147,6 @@
                     <stop offset="1" stop-color="#fff" stop-opacity="0" />
                   </radialGradient>
                   <mask id="hx-dots-mask"><rect x="0" y="108" width="700" height="582" fill="url(#hx-fade)" /></mask>
-                  <linearGradient id="hx-ped-top" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0" stop-color="#6c9675" />
-                    <stop offset="1" stop-color="#8db292" />
-                  </linearGradient>
-                  <linearGradient id="hx-ped-front" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0" stop-color="#5f8a68" />
-                    <stop offset="1" stop-color="#3b6648" />
-                  </linearGradient>
-                  <linearGradient id="hx-base-top" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0" stop-color="#5c8766" />
-                    <stop offset="0.6" stop-color="#84a989" />
-                    <stop offset="1" stop-color="#a9c6a7" />
-                  </linearGradient>
-                  <linearGradient id="hx-tier-top-g" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0" stop-color="#d8ffe8" stop-opacity="0.34" />
-                    <stop offset="1" stop-color="#9ee2b9" stop-opacity="0.1" />
-                  </linearGradient>
-                  <linearGradient id="hx-tier-front-g" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0" stop-color="#d6ffe6" stop-opacity="0.55" />
-                    <stop offset="1" stop-color="#0d5a36" stop-opacity="0.35" />
-                  </linearGradient>
                   <linearGradient id="hx-wire-h" gradientUnits="userSpaceOnUse" x1="372" y1="0" x2="482" y2="0">
                     <stop offset="0" stop-color="#1f9a5e" />
                     <stop offset="1" stop-color="#6cc892" />
@@ -261,94 +156,31 @@
                     <stop offset="0.5" stop-color="#1f9a5e" />
                     <stop offset="1" stop-color="#6cc892" />
                   </linearGradient>
-                  <linearGradient id="hx-base-plane" x1="0" y1="0" x2="1" y2="0.3">
-                    <stop offset="0" stop-color="#5f9b6f" />
-                    <stop offset="0.35" stop-color="#357050" />
-                    <stop offset="1" stop-color="#1a4a30" />
-                  </linearGradient>
-                  <linearGradient id="hx-base-edge" x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0" stop-color="#6fae80" />
-                    <stop offset="0.3" stop-color="#2c6a45" />
-                    <stop offset="1" stop-color="#0f3a23" />
-                  </linearGradient>
-                  <linearGradient id="hx-ped-plane" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0" stop-color="#3f8a5a" />
-                    <stop offset="1" stop-color="#296b45" />
-                  </linearGradient>
-                  <linearGradient id="hx-base-glass" x1="0" y1="0" x2="1" y2="0.6">
-                    <stop offset="0" stop-color="#6fa47c" stop-opacity="0.85" />
-                    <stop offset="0.35" stop-color="#3c7a52" stop-opacity="0.85" />
-                    <stop offset="1" stop-color="#1c4d32" stop-opacity="0.9" />
-                  </linearGradient>
-                  <linearGradient id="hx-glass-top" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0" stop-color="#a6c9ab" stop-opacity="0.7" />
-                    <stop offset="0.45" stop-color="#5a9469" stop-opacity="0.6" />
-                    <stop offset="1" stop-color="#245c3c" stop-opacity="0.75" />
-                  </linearGradient>
-                  <linearGradient id="hx-glass-front" x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0" stop-color="#4f8a5e" />
-                    <stop offset="0.5" stop-color="#1f5a38" />
-                    <stop offset="1" stop-color="#0d321e" />
-                  </linearGradient>
                 </defs>
-                <!-- Your infrastructure: stacked platform layers under the database. -->
-                <g class="hx-plates">
-                  <g class="hx-tier hx-tier-base">
-                    <path
-                      class="hx-tier-front"
-                      d="M59.7 587.6Q70.5 570 91.1 570L602.5 570Q623.2 570 631.9 588.8L661.4 652.7Q685.2 704.3 628.4 704.3L44.6 704.3Q-12.2 704.3 17.6 655.9Z"
-                    />
-                    <path
-                      class="hx-tier-top"
-                      d="M59.7 564.9Q70.5 547.3 91.1 547.3L602.5 547.3Q623.2 547.3 631.9 566L661.4 630Q685.2 681.6 628.4 681.6L44.6 681.6Q-12.2 681.6 17.6 633.2Z"
-                    />
-                    <path class="hx-tier-lip" d="M44.6 681.6H628.4" />
-                  </g>
-                  <g class="hx-tier hx-tier-3">
-                    <path
-                      class="hx-tier-front"
-                      d="M136.5 328Q145.4 298.3 176.4 298.3L349.4 298.3Q380.4 298.3 402 320.5L605.2 530.3Q623.2 548.8 597.4 548.8L96.3 548.8Q70.5 548.8 77.9 524.1Z"
-                    />
-                    <path
-                      class="hx-tier-top"
-                      d="M136.5 323.8Q145.4 294.1 176.4 294.1L349.4 294.1Q380.4 294.1 402 316.4L605.2 526.1Q623.2 544.7 597.4 544.7L96.3 544.7Q70.5 544.7 77.9 519.9Z"
-                    />
-                    <path class="hx-tier-lip" d="M96.3 544.7H597.4" />
-                  </g>
-                  <g class="hx-tier hx-tier-2">
-                    <path
-                      class="hx-tier-front"
-                      d="M119.6 382.8Q122.1 362.3 142.8 362.3L375.3 362.3Q395.9 362.3 397.1 383L404.1 501.3Q405.2 519.9 386.6 519.9L121.1 519.9Q102.5 519.9 104.8 501.4Z"
-                    />
-                    <path
-                      class="hx-tier-top"
-                      d="M119.6 371.5Q122.1 351 142.8 351L375.3 351Q395.9 351 397.1 371.6L404.1 490Q405.2 508.5 386.6 508.5L121.1 508.5Q102.5 508.5 104.8 490.1Z"
-                    />
-                    <path class="hx-tier-lip" d="M121.1 508.5H386.6" />
-                  </g>
-                </g>
-                <path id="w-app" class="hx-wire" d="M272 74V128" />
-                <path id="w-sen" class="hx-wire" d="M272 196V262" />
-                <path id="w-1" class="hx-wire" d="M375 340H392C426 340 426 175 470 175H482" />
-                <path id="w-2" class="hx-wire" d="M392 340C426 340 426 252 470 252H482" />
-                <path id="w-3" class="hx-wire" d="M375 372H392C426 372 432 329 470 329H482" />
-                <path id="w-4" class="hx-wire" d="M375 404H392C426 404 428 406 470 406H482" />
-                <path id="w-5" class="hx-wire" d="M392 404C426 404 426 483 470 483H482" />
-                <path id="w-infra" class="hx-wire" d="M272 454V545" />
+                <rect class="hx-boundary" x="1" y="108" width="698" height="580" rx="28" />
+                <rect class="hx-grid-dots" x="1" y="108" width="698" height="580" rx="28" mask="url(#hx-dots-mask)" />
+                <path id="w-app" class="hx-wire" d="M285 74V152" />
+                <path id="w-sen" class="hx-wire" d="M285 218V282" />
+                <path id="w-1" class="hx-wire" d="M372 345H392C428 345 420 186 470 186H482" />
+                <path id="w-2" class="hx-wire" d="M392 345C428 345 420 266 470 266H482" />
+                <path id="w-3" class="hx-wire" d="M372 375H392C430 375 430 346 470 346H482" />
+                <path id="w-4" class="hx-wire" d="M372 405H392C428 405 420 426 470 426H482" />
+                <path id="w-5" class="hx-wire" d="M392 405C428 405 420 506 470 506H482" />
+                <path id="w-infra" class="hx-wire" d="M285 458V560" />
                 <g class="hx-joints">
-                  <circle cx="272" cy="76" r="5" />
-                  <circle cx="272" cy="126" r="5" />
-                  <circle cx="272" cy="198" r="5" />
-                  <circle cx="272" cy="260" r="5" />
-                  <circle cx="375" cy="340" r="5" />
-                  <circle cx="375" cy="372" r="5" />
-                  <circle cx="375" cy="404" r="5" />
-                  <circle cx="482" cy="175" r="5" />
-                  <circle cx="482" cy="252" r="5" />
-                  <circle cx="482" cy="329" r="5" />
-                  <circle cx="482" cy="406" r="5" />
-                  <circle cx="482" cy="483" r="5" />
-                  <circle cx="272" cy="545" r="5" />
+                  <circle cx="285" cy="76" r="5" />
+                  <circle cx="285" cy="150" r="5" />
+                  <circle cx="285" cy="220" r="5" />
+                  <circle cx="285" cy="280" r="5" />
+                  <circle cx="372" cy="330" r="5" />
+                  <circle cx="372" cy="370" r="5" />
+                  <circle cx="372" cy="410" r="5" />
+                  <circle cx="482" cy="186" r="5" />
+                  <circle cx="482" cy="266" r="5" />
+                  <circle cx="482" cy="346" r="5" />
+                  <circle cx="482" cy="426" r="5" />
+                  <circle cx="482" cy="506" r="5" />
+                  <circle cx="285" cy="460" r="5" />
                 </g>
                 <g class="hx-pulses">
                   <circle r="3.5">
