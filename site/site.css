@@ -4216,3 +4216,17 @@ h2 {
     0 0 0 1px rgb(6 50 28 / 0.55),
     0 1px 0 #06391f;
 }
+
+/* The hero's lower edge as a lit surface: a soft gradient with a highlight along its crest. */
+.hx-wave path {
+  fill: url(#hx-wave-g);
+}
+.hx-wave .hx-wave-2 {
+  fill: url(#hx-wave-g2);
+}
+.hx-wave .hx-wave-rim {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.9);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
