@@ -173,6 +173,26 @@ export class Realtime {
     await this.listener?.end().catch(() => {});
   }
 
+  private selectable = new Map<string, { at: number; ok: boolean }>();
+
+  /** May `role` SELECT from public.`table`? Cached for 10 seconds per role and table. */
+  private async canSelect(role: string, table: string): Promise<boolean> {
+    if (!['anon', 'authenticated', 'service_role'].includes(role)) return false;
+    const key = `${role}\0${table}`;
+    const hit = this.selectable.get(key);
+    if (hit && Date.now() - hit.at < 10_000) return hit.ok;
+    const ok = await this.ctx.db
+      .query<{ ok: boolean }>(`SELECT has_table_privilege($1, format('public.%I', $2::text), 'SELECT') AS ok`, [
+        role,
+        table,
+      ])
+      .then((r) => r.rows[0]?.ok === true)
+      .catch(() => false);
+    if (this.selectable.size > 10_000) this.selectable.clear();
+    this.selectable.set(key, { at: Date.now(), ok });
+    return ok;
+  }
+
   private async dispatch(change: Change) {
     if (change.schema !== 'public') return;
     const t = await this.ctx.schema.table(change.table);
@@ -192,7 +212,10 @@ export class Realtime {
         if ((sub.table !== '*' && sub.table !== change.table) || !(sub.events.has('*') || sub.events.has(change.type)))
           continue;
         if (change.type === 'DELETE') {
-          send(conn.ws, { type: 'change', id: sub.id, table: change.table, event: 'DELETE', old: change.pk });
+          // The row is gone, so RLS can't be applied: only its primary key is sent, and only to
+          // roles allowed to read the table at all.
+          if (await this.canSelect(String(conn.claims.role), change.table))
+            send(conn.ws, { type: 'change', id: sub.id, table: change.table, event: 'DELETE', old: change.pk });
           continue;
         }
         try {

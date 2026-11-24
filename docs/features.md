@@ -323,7 +323,7 @@ Source: `src/realtime/index.ts`, `src/realtime/channels.ts`, `migrations/0004_re
 - Turn on per table with `SELECT realtime.enable('public.todos')`, or from Studio.
 - Subscribe to `INSERT`, `UPDATE` and `DELETE` events, with the same filters as the REST API.
 - **RLS applies to every event:** only the primary key travels through Postgres `NOTIFY`, and each row is re-read as the subscriber before it is sent. This also avoids the 8 KB `NOTIFY` limit.
-- DELETE events carry only the primary key.
+- DELETE events carry only the primary key, and reach only subscribers whose role may read the table (RLS can't be applied to a deleted row; filters don't apply to DELETE events, as in Supabase).
 - Connections with an expired token are closed (code 4001).
 - One `LISTEN` connection per server, which reconnects with exponential backoff.
 
@@ -732,7 +732,7 @@ Also: CodeQL scanning (`codeql.yml`), Dependabot, and a release workflow (`relea
 
 - Sentinel reduces risk but is not a guarantee. Strict RLS policies remain the main control.
 - With several servers, counters are shared about once a second, so a distributed attack gets at most about one second of extra requests per server.
-- Realtime DELETE events show the deleted row's primary key to all subscribers of that table.
+- Realtime DELETE events show the deleted row's primary key to every subscriber of that table whose role may read it (RLS can't be checked on a row that no longer exists).
 - Behind a reverse proxy, `TRUST_PROXY=true` is safe only if the proxy overwrites `X-Forwarded-For`; otherwise clients can fake their IP and dodge blocks.
 
 ### Edge Function limitations (from `docs/functions.md`)

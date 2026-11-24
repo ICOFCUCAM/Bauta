@@ -79,6 +79,35 @@ test('realtime delivers inserts filtered by subscription and by RLS', async () =
   ws.close();
 });
 
+test('DELETE events reach only roles allowed to read the table', async () => {
+  await s.ctx.db.query(`
+    CREATE TABLE public.payroll (employee text PRIMARY KEY, salary int);
+    REVOKE ALL ON public.payroll FROM anon, authenticated;
+    SELECT realtime.enable('public.payroll');
+    INSERT INTO public.payroll VALUES ('alice@corp.example', 100), ('bob@corp.example', 90);
+  `);
+  await s.ctx.schema.load();
+  const anon = await s.ctx.jwt.anonKey;
+  const ws = new WebSocket(`ws://${base}/realtime/v1/websocket?apikey=${anon}`);
+  const received: any[] = [];
+  ws.on('message', (m) => received.push(JSON.parse(m.toString())));
+  await new Promise((r) => ws.once('open', r));
+  ws.send(JSON.stringify({ type: 'subscribe', id: 'p', table: 'payroll', event: '*' }));
+  ws.send(JSON.stringify({ type: 'subscribe', id: 'm', table: 'messages', event: 'DELETE' }));
+  await waitFor(() => received.filter((m) => m.type === 'subscribed').length === 2);
+  await s.ctx.db.query(`DELETE FROM public.payroll WHERE employee = 'alice@corp.example'`);
+  const [msg] = (await s.ctx.db.query(`INSERT INTO public.messages (room, body) VALUES ('x', 'y') RETURNING id`)).rows;
+  await s.ctx.db.query(`DELETE FROM public.messages WHERE id = $1`, [msg.id]);
+  // The messages DELETE (anon may read that table) arrives; nothing about payroll does.
+  await waitFor(() => received.some((m) => m.type === 'change' && m.table === 'messages'));
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual(
+    received.filter((m) => m.type === 'change' && m.table === 'payroll'),
+    [],
+  );
+  ws.close();
+});
+
 test('realtime rejects connections without a valid key', async () => {
   const ws = new WebSocket(`ws://${base}/realtime/v1/websocket?apikey=garbage`);
   const code = await new Promise<number>((r) => ws.on('close', (c) => r(c)));
