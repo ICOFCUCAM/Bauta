@@ -1027,11 +1027,42 @@ export class BackupService {
   }
 
   /**
+   * Backups left "running" by a server that stopped mid-way (a crash, SIGKILL) are marked failed.
+   * A backup is running only while its server holds the backup lock: if this server can take the
+   * lock, nothing is running anywhere. Failed backups are then pruned with their partial files.
+   */
+  async recoverInterrupted(): Promise<string[]> {
+    const running = (await this.list()).filter((b) => b.state === 'running');
+    if (!running.length) return [];
+    const client = await this.db.pool.connect();
+    try {
+      const got = (await client.query(`SELECT pg_try_advisory_lock($1) AS ok`, [LOCK_KEY])).rows[0].ok;
+      if (!got) return []; // something is running now, here or on another server
+      try {
+        for (const b of running) {
+          await this.writeStatus({
+            ...(await this.readStatus(b.id)),
+            state: 'failed',
+            error: 'Interrupted: the server stopped while this backup was running',
+          });
+        }
+      } finally {
+        await client.query(`SELECT pg_advisory_unlock($1)`, [LOCK_KEY]).catch(() => {});
+      }
+      this.log.warn({ ids: running.map((b) => b.id) }, 'backups interrupted by a stopped server were marked failed');
+      return running.map((b) => b.id);
+    } finally {
+      client.release();
+    }
+  }
+
+  /**
    * Keep the newest BACKUP_RETENTION_COUNT backups within BACKUP_RETENTION_DAYS; never the newest
    * verified one. Safety backups (before a restore or an upgrade) don't take a place in the count,
    * so they never push a real backup out; they expire by age like the others.
    */
   async prune(): Promise<string[]> {
+    await this.recoverInterrupted();
     const all = (await this.list()).filter((b) => b.state !== 'running');
     const newestVerified = all.find((b) => b.verification?.status === 'passed')?.id;
     const counted = all.filter((b) => b.kind !== 'safety');
@@ -1076,6 +1107,7 @@ export class BackupService {
   }
 
   start() {
+    void this.recoverInterrupted().catch((e) => this.log.warn({ err: e }, 'checking for interrupted backups failed'));
     void this.refreshStats();
     if (!this.cfg.backups.enabled) return;
     this.timer = setInterval(() => void this.tick(), 60_000);
