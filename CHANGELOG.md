@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Homepage hero redesigned to the benchmark design.**
+  - A serif headline, "Your backend. Your infrastructure. Your control."
+  - The platform drawn as a connected diagram: applications, then Sentinel, then PostgreSQL, with Auth, Storage, Realtime, Edge Functions and Webhooks inside your infrastructure.
+  - A header with Platform and Developers menus.
+  - A shield brand mark matching Studio.
+  - The diagram stacks on phones, and its moving request pulses stop with reduced motion.
+  - The new font, DM Serif Display (SIL OFL), is bundled, so the page still makes no third-party requests.
+
 ## [0.26.0] - 2026-11-24
 
 ### Added

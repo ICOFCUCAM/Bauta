@@ -29,6 +29,34 @@ window.matchMedia('(min-width: 1101px)').addEventListener('change', (e) => {
   if (e.matches) setMenu(false);
 });
 
+// Header dropdowns (disclosure pattern): click or keyboard to open; Escape or a click outside closes.
+const drops = [...document.querySelectorAll('[data-drop]')];
+function setDrop(drop, open) {
+  drop.classList.toggle('is-open', open);
+  drop.querySelector('button')?.setAttribute('aria-expanded', String(open));
+}
+for (const drop of drops) {
+  drop.querySelector('button')?.addEventListener('click', () => {
+    const open = !drop.classList.contains('is-open');
+    for (const d of drops) setDrop(d, false);
+    setDrop(drop, open);
+  });
+  drop.addEventListener('focusout', (e) => {
+    if (!drop.contains(/** @type {Node | null} */ (e.relatedTarget))) setDrop(drop, false);
+  });
+}
+document.addEventListener('click', (e) => {
+  for (const d of drops) if (!d.contains(/** @type {Node} */ (e.target))) setDrop(d, false);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  for (const d of drops)
+    if (d.classList.contains('is-open')) {
+      setDrop(d, false);
+      d.querySelector('button')?.focus();
+    }
+});
+
 // Service tabs (WAI-ARIA tabs pattern; vertical on wide screens, horizontal on small ones).
 for (const root of document.querySelectorAll('[data-tabs]')) {
   const list = root.querySelector('[role="tablist"]');
