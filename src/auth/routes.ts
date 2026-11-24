@@ -96,10 +96,9 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     req: FastifyRequest,
     purpose: 'signin' | null = null,
   ) {
-    await sms.check(c, phone, req.ip);
     const { code } = await tokens.create(c, user.id, kind, { phone }, null, purpose);
+    await sms.reserve(db.pool, phone, req.ip, kind);
     await sms.send({ to: phone, body: sms.message(code), code, kind });
-    await sms.record(c, phone, req.ip, kind);
   }
 
   /** Full user details: identities, MFA factors and passkeys included. */

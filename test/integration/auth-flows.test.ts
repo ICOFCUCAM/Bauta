@@ -143,6 +143,26 @@ test('a code is burned after five wrong guesses', async () => {
   assert.equal(late.json().error, 'otp_expired');
 });
 
+test('the five-guess limit on a code holds under concurrent guesses', async () => {
+  assert.equal((await post('/auth/v1/otp', { email: 'racer@example.com' })).statusCode, 200);
+  const code = codeOf('racer@example.com');
+  const wrong = String((Number(code) + 1) % 1_000_000).padStart(6, '0');
+  // Twelve wrong guesses at once: each is counted, and the code burns at the fifth.
+  const rs = await Promise.all(
+    Array.from({ length: 12 }, () =>
+      post('/auth/v1/verify', { type: 'email', email: 'racer@example.com', token: wrong }),
+    ),
+  );
+  assert.ok(rs.every((r) => r.statusCode !== 200));
+  const row = (
+    await s.ctx.db.query(`SELECT attempts, used_at FROM auth.one_time_tokens WHERE email = 'racer@example.com'`)
+  ).rows[0];
+  assert.equal(row.attempts, 5);
+  assert.ok(row.used_at, 'the code was burned');
+  const late = await post('/auth/v1/verify', { type: 'email', email: 'racer@example.com', token: code });
+  assert.notEqual(late.statusCode, 200);
+});
+
 test('password recovery never reveals whether an account exists', async () => {
   const unknown = await post('/auth/v1/recover', { email: 'ghost@example.com' });
   const known = await post('/auth/v1/recover', { email: 'uma@example.com' });

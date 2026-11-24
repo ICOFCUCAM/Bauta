@@ -188,6 +188,19 @@ test('SMS pumping: requests to a range of consecutive numbers are cut off, even 
   assert.equal(ev.rows[0].category, 'sms_pumping');
 });
 
+test('SMS caps hold under concurrent requests', async () => {
+  Object.assign(sms(), { maxPerIpPerHour: 3 });
+  const ip = newIp();
+  const before = s.ctx.auth.sms.outbox.length;
+  // Fifteen numbers in different ranges, all at once from one IP.
+  const rs = await Promise.all(
+    Array.from({ length: 15 }, (_, i) => post('/auth/v1/otp', { phone: `+1212${i}5${i}5${i}5${i}` }, { ip })),
+  );
+  const sent = s.ctx.auth.sms.outbox.length - before;
+  assert.equal(sent, 3, rs.map((r) => r.statusCode).join(','));
+  assert.equal(rs.filter((r) => r.statusCode === 429).length, 12);
+});
+
 test('SMS pumping: one IP asking for many numbers is flagged, then capped', async () => {
   const ip = newIp();
   for (let i = 0; i < 10; i++) {

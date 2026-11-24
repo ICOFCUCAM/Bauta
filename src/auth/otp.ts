@@ -43,6 +43,9 @@ export class OneTimeTokens {
     purpose: 'signin' | null = null,
   ) {
     const sms = target.phone !== undefined;
+    // One request per user and kind at a time (inside the caller's transaction): the interval
+    // check below reads, then inserts, and concurrent requests would otherwise all pass it.
+    await db.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`otp:${userId}:${kind}`]);
     const interval = sms ? this.cfg.sms.rateLimitSec : this.cfg.emailRateLimitSec;
     if (interval > 0) {
       const recent = await db.query(
@@ -95,13 +98,18 @@ export class OneTimeTokens {
     return r.rows[0];
   }
 
-  /** Consume a 6-digit code sent to an email address or phone. Wrong guesses count against the token. */
+  /**
+   * Consume a 6-digit code sent to an email address or phone. Wrong guesses count against the
+   * token; the row is locked, so concurrent guesses are counted one after another and the limit
+   * of MAX_CODE_ATTEMPTS holds (the caller runs this in a transaction).
+   */
   async consumeCode(db: DbLike, target: Target, code: string, kinds: TokenKind[]): Promise<TokenRow> {
     const byPhone = target.phone !== undefined;
     const r = await db.query(
       `SELECT id, user_id, kind, email, phone, redirect_to, purpose, code_hash, attempts FROM auth.one_time_tokens
         WHERE ${byPhone ? 'phone' : 'email'} = $1 AND kind = ANY($2) AND used_at IS NULL AND expires_at > now()
-        ORDER BY created_at DESC LIMIT 1`,
+        ORDER BY created_at DESC LIMIT 1
+        FOR UPDATE`,
       [byPhone ? target.phone : target.email, kinds],
     );
     const row = r.rows[0];
