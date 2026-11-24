@@ -3677,7 +3677,7 @@ h2 {
 }
 .hx-tray-grain {
   fill: #fff;
-  opacity: 0.55;
+  opacity: 0.4;
 }
 /* The database lights the tray around it and sits on it. */
 .hx-pg-cast {
@@ -3839,5 +3839,98 @@ h2 {
       0 0 0 1px rgb(15 107 66 / 0.08),
       0 3px 0 rgb(15 80 45 / 0.05),
       2px 14px 26px -16px rgb(16 40 28 / 0.3);
+  }
+}
+
+/* Light travelling inside the cables: short comets instead of dots. */
+.hx-pulses {
+  display: none;
+}
+.hx-comet {
+  fill: none;
+  stroke: #f2fff7;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-dasharray: 10 90;
+  stroke-dashoffset: 100;
+  opacity: 0;
+  animation: hx-comet 3.4s cubic-bezier(0.45, 0, 0.35, 1) infinite;
+}
+.hx-comets {
+  filter: drop-shadow(0 0 2px rgb(120 255 180 / 1)) drop-shadow(0 0 6px rgb(60 210 130 / 0.85));
+}
+.hx-comet-1 {
+  animation-delay: 0.9s;
+}
+.hx-comet-2 {
+  animation-delay: 1.7s;
+  animation-duration: 3.8s;
+}
+.hx-comet-3 {
+  animation-delay: 2.3s;
+  animation-duration: 3.8s;
+}
+.hx-comet-4 {
+  animation-delay: 2.9s;
+  animation-duration: 3.8s;
+}
+.hx-comet-5 {
+  animation-delay: 3.5s;
+  animation-duration: 3.8s;
+}
+.hx-comet-6 {
+  animation-delay: 1.3s;
+}
+@keyframes hx-comet {
+  0% {
+    stroke-dashoffset: 100;
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  85%,
+  100% {
+    stroke-dashoffset: 10;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-comets {
+    display: none;
+  }
+}
+
+/* The tray's top rim catches the light. */
+.hx-tray-rim {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  opacity: 0.9;
+  filter: drop-shadow(0 0 2px rgb(255 255 255 / 0.9));
+}
+
+/* PostgreSQL: a slow internal glow, like a live device. */
+@container (min-width: 521px) {
+  .hx-pg::before {
+    animation: hx-core 5.5s ease-in-out infinite;
+  }
+}
+@keyframes hx-core {
+  0%,
+  100% {
+    background-color: rgb(120 255 180 / 0);
+  }
+  50% {
+    background-color: rgb(120 255 180 / 0.06);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-pg::before {
+    animation: none;
   }
 }
