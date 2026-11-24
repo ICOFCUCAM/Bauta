@@ -4230,3 +4230,10 @@ h2 {
   stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
 }
+
+/* Paused while the hero is scrolled out of view (site.js). */
+.hx.is-offscreen *,
+.hx.is-offscreen *::before,
+.hx.is-offscreen *::after {
+  animation-play-state: paused !important;
+}

@@ -183,3 +183,11 @@ if (stage && !reduceMotion && window.matchMedia('(hover: hover) and (pointer: fi
     stage.style.setProperty('--ty', '0');
   });
 }
+
+// Hero animations pause while the hero is out of view, to save the visitor's battery.
+const hero = document.querySelector('.hx');
+if (hero && 'IntersectionObserver' in window) {
+  new window.IntersectionObserver(([entry]) => hero.classList.toggle('is-offscreen', !entry.isIntersecting)).observe(
+    hero,
+  );
+}
