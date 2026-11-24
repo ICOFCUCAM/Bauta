@@ -384,7 +384,9 @@ export class BackupService {
       await this.verify(id).catch((e) => this.log.error({ err: e, id }, 'backup verification failed to run'));
     }
     if (info.state === 'completed' && this.offsite && kind !== 'safety') await this.copyOffsite(id);
-    await this.prune().catch((e) => this.log.warn({ err: e }, 'backup pruning failed'));
+    // A safety backup is taken just before an in-place restore or an upgrade: pruning then could
+    // delete the very backup about to be restored (when it is the oldest one kept).
+    if (kind !== 'safety') await this.prune().catch((e) => this.log.warn({ err: e }, 'backup pruning failed'));
     return this.get(id);
   }
 
@@ -1002,14 +1004,19 @@ export class BackupService {
     await this.offsite?.remove(id).catch((e) => this.log.warn({ err: e, id }, 'off-site copy not removed'));
   }
 
-  /** Keep the newest BACKUP_RETENTION_COUNT backups within BACKUP_RETENTION_DAYS; never the newest verified one. */
+  /**
+   * Keep the newest BACKUP_RETENTION_COUNT backups within BACKUP_RETENTION_DAYS; never the newest
+   * verified one. Safety backups (before a restore or an upgrade) don't take a place in the count,
+   * so they never push a real backup out; they expire by age like the others.
+   */
   async prune(): Promise<string[]> {
     const all = (await this.list()).filter((b) => b.state !== 'running');
     const newestVerified = all.find((b) => b.verification?.status === 'passed')?.id;
+    const counted = all.filter((b) => b.kind !== 'safety');
     const cutoff = Date.now() - this.cfg.backups.retentionDays * 86_400_000;
     const removed: string[] = [];
-    all.forEach((b, index) => {
-      const tooMany = index >= this.cfg.backups.retentionCount;
+    all.forEach((b) => {
+      const tooMany = b.kind !== 'safety' && counted.indexOf(b) >= this.cfg.backups.retentionCount;
       const tooOld = Date.parse(b.started_at) < cutoff;
       if ((tooMany || tooOld || b.state === 'failed') && b.id !== newestVerified && b.id !== all[0]?.id)
         removed.push(b.id);

@@ -222,7 +222,18 @@ test('retention keeps the newest backups and never the newest verified one; sche
   const newestVerified = left.find((b) => b.verification?.status === 'passed');
   assert.ok(newestVerified, 'the newest verified backup survives pruning');
   assert.ok(removed.length > 0);
-  assert.ok(left.length <= 3);
+  // Two by the count, plus the newest verified one; safety backups don't count.
+  assert.ok(left.filter((b) => b.kind !== 'safety').length <= 3);
+
+  // A safety backup (taken just before an in-place restore) never pushes a real backup out: the
+  // oldest kept backup may be the one about to be restored.
+  const real = async () => (await s.backups.list()).filter((b) => b.kind !== 'safety').map((b) => b.id);
+  const kept = await real();
+  const safety = await s.backups.create('safety', { verify: false });
+  assert.deepEqual(await real(), kept);
+  await s.backups.prune();
+  assert.deepEqual(await real(), kept);
+  await s.backups.remove(safety.id);
   cfg.retentionCount = 7;
 
   // Scheduling: two "servers" (service instances) tick at the same moment; one backup is made.

@@ -24,7 +24,7 @@ Keep a copy of `BACKUP_ENCRYPTION_KEY` somewhere safe and separate, such as a pa
 | `BACKUP_ENCRYPTION_KEY`  | —                                       | Encrypt backups (AES-256-GCM). Recommended; Sentinel flags its absence in production.                                                                                      |
 | `PG_BIN_DIR`             | on `PATH`                               | Folder with `pg_dump` and `pg_restore`. They must be at least as new as your PostgreSQL server. The Docker image includes version 17, which works for PostgreSQL 14 to 17. |
 
-Retention never deletes the newest backup, or the newest one that passed its restore test.
+Retention never deletes the newest backup, or the newest one that passed its restore test. Safety backups (taken just before an in-place restore or an upgrade) are not counted in `BACKUP_RETENTION_COUNT`, so they never push out a backup you may want to restore; they expire after `BACKUP_RETENTION_DAYS`.
 
 ## What is in a backup
 
