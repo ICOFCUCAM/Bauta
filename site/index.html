@@ -153,12 +153,35 @@
                     <stop class="hw-s-side-hi" offset="0" />
                     <stop class="hw-s-side-lo" offset="1" />
                   </linearGradient>
+                  <filter id="hw-brushed" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+                    <feTurbulence type="fractalNoise" baseFrequency="0.008 0.9" numOctaves="2" seed="7" result="n" />
+                    <feColorMatrix
+                      in="n"
+                      type="matrix"
+                      values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.06 0"
+                      result="grain"
+                    />
+                    <feComposite in="grain" in2="SourceGraphic" operator="in" result="g" />
+                    <feMerge>
+                      <feMergeNode in="SourceGraphic" />
+                      <feMergeNode in="g" />
+                    </feMerge>
+                  </filter>
                 </defs>
-                <path class="hw-face hw-face-side" d="M0 108L-26 90V688Q-26 698 -15.6 705.2L0 716Z" />
-                <path class="hw-face hw-face-top" d="M0 108L-26 90H676Q686 90 696.4 97.2L707.2 108Z" />
+                <path
+                  class="hw-face hw-face-side"
+                  d="M0 108L-26 90V688Q-26 698 -15.6 705.2L0 716Z"
+                  filter="url(#hw-brushed)"
+                />
+                <path
+                  class="hw-face hw-face-top"
+                  d="M0 108L-26 90H676Q686 90 696.4 97.2L707.2 108Z"
+                  filter="url(#hw-brushed)"
+                />
                 <path
                   class="hw-face hw-face-front"
                   d="M16 108H696Q712 108 712 124V700Q712 716 696 716H16Q0 716 0 700V124Q0 108 16 108Z"
+                  filter="url(#hw-brushed)"
                 />
                 <path
                   class="hw-bay"
