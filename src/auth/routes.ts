@@ -88,9 +88,16 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   }
 
   /** Create a one-time code and text it, after the SMS-pumping checks. */
-  async function sendSmsCode(c: DbLike, user: UserRow, kind: TokenKind, phone: string, req: FastifyRequest) {
+  async function sendSmsCode(
+    c: DbLike,
+    user: UserRow,
+    kind: TokenKind,
+    phone: string,
+    req: FastifyRequest,
+    purpose: 'signin' | null = null,
+  ) {
     await sms.check(c, phone, req.ip);
-    const { code } = await tokens.create(c, user.id, kind, { phone });
+    const { code } = await tokens.create(c, user.id, kind, { phone }, null, purpose);
     await sms.send({ to: phone, body: sms.message(code), code, kind });
     await sms.record(c, phone, req.ip, kind);
   }
@@ -300,6 +307,17 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
 
   // ------------------------------------------------------------------ email verification
 
+  /**
+   * Account pre-hijacking: someone signs up with another person's email or phone and a password
+   * of their choosing, and the account waits unconfirmed. When the real owner later proves the
+   * address by magic link, recovery or SMS code, the pre-set password must not keep working:
+   * drop it and end every session (the owner can set a password once signed in).
+   */
+  async function discardUnprovenCredentials(c: DbLike, userId: string) {
+    await c.query(`UPDATE auth.users SET password_hash = NULL, updated_at = now() WHERE id = $1`, [userId]);
+    await c.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE user_id = $1 AND NOT revoked`, [userId]);
+  }
+
   /** Apply the effect of a verified token and start a session. */
   async function completeVerification(c: DbLike, tok: TokenRow, req: FastifyRequest) {
     let user = await findUserById(c, tok.user_id);
@@ -316,6 +334,8 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         )
       ).rows[0] as UserRow;
     } else if (tok.kind === 'sms') {
+      // An SMS sign-in code (not a sign-up confirmation) that first proves the phone.
+      if (!user.phone_confirmed_at && tok.purpose === 'signin') await discardUnprovenCredentials(c, user.id);
       user = (
         await c.query(
           `UPDATE auth.users SET phone_confirmed_at = coalesce(phone_confirmed_at, now()), last_sign_in_at = now(),
@@ -334,6 +354,10 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         )
       ).rows[0] as UserRow;
     } else {
+      // A magic link or recovery code that is the first proof of owning this address: whatever
+      // password was set before (an unconfirmed sign-up) was set by someone who didn't prove it.
+      if (!user.email_confirmed_at && (tok.kind === 'magiclink' || tok.kind === 'recovery'))
+        await discardUnprovenCredentials(c, user.id);
       user = (
         await c.query(
           `UPDATE auth.users SET email_confirmed_at = coalesce(email_confirmed_at, now()), last_sign_in_at = now(),
@@ -449,7 +473,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
             ])
           ).rows[0] as UserRow;
         }
-        if (user && !isBanned(user)) await sendSmsCode(c, user, 'sms', phone, req);
+        if (user && !isBanned(user)) await sendSmsCode(c, user, 'sms', phone, req, 'signin');
       }).catch((e) => {
         // When accounts aren't auto-created, the per-number limit would reveal which numbers have one.
         if (body.create_user === false && e instanceof ApiError && e.code === 'over_sms_send_rate_limit') return;

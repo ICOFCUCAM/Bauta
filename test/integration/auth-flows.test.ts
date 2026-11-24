@@ -74,6 +74,43 @@ test('signup requires email confirmation by link; password sign-in waits for it'
   assert.equal(ok.statusCode, 200);
 });
 
+test('pre-hijacking: a password set before the owner proved the email stops working', async () => {
+  // Someone signs up with another person's address and a password of their choosing...
+  const atk = 'attacker chosen passphrase';
+  const up = await post('/auth/v1/signup', { email: 'victim@example.com', password: atk });
+  assert.equal(up.statusCode, 200, up.body);
+  // ...and later the real owner signs in with an email code.
+  assert.equal((await post('/auth/v1/otp', { email: 'victim@example.com' })).statusCode, 200);
+  const v = await post('/auth/v1/verify', {
+    type: 'email',
+    email: 'victim@example.com',
+    token: codeOf('victim@example.com'),
+  });
+  assert.equal(v.statusCode, 200, v.body);
+  assert.ok(v.json().access_token);
+  const login = await post('/auth/v1/token?grant_type=password', { email: 'victim@example.com', password: atk });
+  assert.equal(login.statusCode, 400, login.body);
+  assert.equal(login.json().error, 'invalid_credentials');
+  // The owner's own session works, and they can set a password of their own.
+  const set = await s.app.inject({
+    method: 'PUT',
+    url: '/auth/v1/user',
+    payload: { password: 'the real owner passphrase' },
+    remoteAddress: newIp(),
+    headers: { apikey: anon, authorization: `Bearer ${v.json().access_token}` },
+  });
+  assert.equal(set.statusCode, 200, set.body);
+
+  // A signup confirmation keeps the password: the person confirming chose it.
+  await post('/auth/v1/signup', { email: 'keeper@example.com', password: PW });
+  const link = linkOf('keeper@example.com');
+  assert.equal((await s.app.inject({ url: link.pathname + link.search, remoteAddress: newIp() })).statusCode, 303);
+  assert.equal(
+    (await post('/auth/v1/token?grant_type=password', { email: 'keeper@example.com', password: PW })).statusCode,
+    200,
+  );
+});
+
 test('custom access token hook adds claims but cannot escalate the role', async () => {
   const r = await post('/auth/v1/token?grant_type=password', { email: 'uma@example.com', password: PW });
   const claims = claimsOf(r.json().access_token);
