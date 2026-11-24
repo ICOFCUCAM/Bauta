@@ -282,7 +282,9 @@ jobs:
       fail-fast: false
       matrix:
         # Linux checks everything except realtime (its libcurl lacks WebSockets); macOS runs it all.
-        os: [ubuntu-24.04, macos-latest]
+        # macOS minutes cost 10x on a private repository, so pull requests run Linux only and macOS
+        # runs on pushes to main.
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-24.04"]') || fromJSON('["ubuntu-24.04", "macos-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

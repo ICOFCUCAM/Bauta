@@ -9,7 +9,7 @@ on:
 
 permissions:
   contents: read
-  security-events: write
+  actions: read
 
 jobs:
   analyze:
@@ -20,4 +20,31 @@ jobs:
         with:
           languages: javascript-typescript
           queries: security-extended
+      # The repository is private, and GitHub code scanning (the Security tab) needs GitHub Advanced
+      # Security there. So results are not uploaded: they are kept as a run artifact, listed in the
+      # run summary, and any error-level finding fails the job.
       - uses: github/codeql-action/analyze@v3
+        with:
+          upload: never
+          output: codeql-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: codeql-results
+          path: codeql-results
+      - name: Fail on error-level findings
+        run: |
+          jq -r '.runs[].results[] | "\(.level // "warning")\t\(.ruleId)\t\(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine)"' \
+            codeql-results/*.sarif > findings.tsv
+          {
+            echo "### CodeQL: $(wc -l < findings.tsv) findings"
+            echo
+            echo '| Level | Rule | Location |'
+            echo '|---|---|---|'
+            sed 's/\t/ | /g; s/^/| /; s/$/ |/' findings.tsv
+          } >> "$GITHUB_STEP_SUMMARY"
+          errors=$(grep -c '^error' findings.tsv || true)
+          if [ "$errors" -gt 0 ]; then
+            echo "::error::CodeQL found $errors error-level issues (see the run summary)"
+            exit 1
+          fi

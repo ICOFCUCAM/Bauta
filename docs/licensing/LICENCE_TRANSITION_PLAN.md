@@ -22,11 +22,11 @@ should confirm §1 and §2 in particular.
 
 These commits, and everything before them, stay available under Apache-2.0 to anyone who obtained them.
 
-**What going private changes (check right after the switch):**
+**What going private changed (checked 2026-11-24):**
 
-1. **CI minutes.** Private repositories use the account's Actions minutes. `ci.yml` runs a macOS job (Swift client), and macOS minutes count 10× on GitHub's plans. Consider running it on a schedule or by hand only.
-2. **CodeQL.** Code scanning on a private repository needs GitHub Advanced Security (paid). Without it, `codeql.yml` fails. Disable it, or license GHAS.
-3. **Deploys.** deploypro must still be able to read the repository. Run one deploy and check it succeeds.
+1. **CI minutes.** Private repositories use the account's Actions minutes, and macOS minutes count 10×. **Handled:** the macOS Swift job now runs on pushes to `main` only; pull requests run the Linux Swift job.
+2. **CodeQL.** GitHub turned code scanning off when the repository went private (the API answers "Code scanning is not enabled"); it needs GitHub Advanced Security. **Handled:** CodeQL still runs the `security-extended` queries, but no longer uploads. Results are kept as a run artifact and listed in the run summary, and any error-level finding fails the job. If GHAS is licensed later, restore the upload.
+3. **Deploys.** **Checked:** deploypro still builds from the private repository (`stopalava-bb8cb1d9`, `main` at `be2d407`, ready and live).
 4. **SDK installation from GitHub stops working for the public:**
    - the Swift Package URL (`Package.swift`, `clients/swift/README.md`);
    - `pip install git+https://…` (Python);
