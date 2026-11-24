@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **The hard-drive platter drawing is the Self-hosting page's main image** (`/platform/self-hosting`), beside "Your infrastructure. Your data.": applications, Sentinel and PostgreSQL with the five services on the platter labelled _Your infrastructure: self-hosted, Docker, your data, your control_. It is a WebP image (87 KB) with a full text description, its edges fade into the page, and on phones it follows the headline.
 - **Licensing** (`docs/licence.md`, published at `/docs/licence`):
   - **Licence files:** self-hosted licences are signed files (Ed25519) that each installation verifies itself. Activation works offline, sends nothing anywhere and gives no one access.
   - **Installation identity:** every installation has an id, created once in its database, that survives restores and upgrades. Licences are bound to these ids.

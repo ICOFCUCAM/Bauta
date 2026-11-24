@@ -8053,3 +8053,23 @@ h2 {
     text-align: left;
   }
 }
+
+/* A raster main image on a platform page (Self-hosting: the platter drawing). */
+.page-art.page-art-image {
+  max-width: 560px;
+}
+/* The drawing has its own light background: fade its cut-off left and bottom edges into the page. */
+.page-art.page-art-image img {
+  -webkit-mask-image:
+    linear-gradient(to right, transparent 0, #000 14%), linear-gradient(to top, transparent 0, #000 12%);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to right, transparent 0, #000 14%), linear-gradient(to top, transparent 0, #000 12%);
+  mask-composite: intersect;
+}
+@media (max-width: 960px) {
+  .page-art.page-art-image {
+    order: 0;
+    justify-self: center;
+    max-width: 520px;
+  }
+}

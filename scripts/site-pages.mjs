@@ -64,6 +64,7 @@ const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, 
  *   how: { h2: string, lede: string, diagram: string, caption: string },
  *   caps: Cap[], code?: { label: string, h2: string, lede: string, html: string },
  *   facts?: [string, string][],
+ *   heroImage?: { src: string, width: number, height: number, alt: string },
  * }} Page
  */
 
@@ -531,6 +532,13 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
     lede: 'One command writes a secure deployment for a single server with Docker. Nothing leaves your infrastructure unless you configure it to.',
     art: 'feature-selfhost',
     artW: 380,
+    // The page's main image: the platter drawing (design/hero-platter/), Stopalava on your own infrastructure.
+    heroImage: {
+      src: '/site/art/selfhost-platter.webp',
+      width: 638,
+      height: 629,
+      alt: 'Stopalava on your own infrastructure: web, mobile, server and internal applications send requests through Sentinel, which inspects each one, to PostgreSQL; Auth, Storage, Realtime, Edge Functions and Webhooks run on it, all self-hosted with Docker, with your data and under your control',
+    },
     docs: `${DOCS}/deployment`,
     docsLabel: 'Read the deployment guide',
     how: {
@@ -715,9 +723,15 @@ ${serviceCards(p.slug)}
               <a class="btn btn-line btn-lg" href="${p.docs}">${p.docsLabel}</a>
             </div>
           </div>
-          <figure class="page-art">
+          ${
+            p.heroImage
+              ? `<figure class="page-art page-art-image">
+            <img src="${p.heroImage.src}" width="${p.heroImage.width}" height="${p.heroImage.height}" alt="${esc(p.heroImage.alt)}" fetchpriority="high" decoding="async" />
+          </figure>`
+              : `<figure class="page-art">
             <img src="/site/art/${p.art}.svg" width="${p.artW}" height="240" alt="${artTitle(p.art)}" decoding="async" />
-          </figure>
+          </figure>`
+          }
         </div>
       </section>
 
