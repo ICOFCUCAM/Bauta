@@ -11,7 +11,7 @@ let service: string;
 const PASSWORD = 'Studio-Owner-Passphrase-42';
 
 before(async () => {
-  s = await freshServer('stopalava_test_members');
+  s = await freshServer('bauta_test_members');
   service = await s.ctx.jwt.serviceKey;
   await s.ctx.db.query(`CREATE TABLE public.notes (id serial PRIMARY KEY, body text);`);
   await s.ctx.schema.load();
@@ -84,7 +84,7 @@ test('invite by link (and email), accept once with a strong password, sign in', 
   assert.equal(me.kind, 'member');
   assert.deepEqual(me.member, { id: body.id, email: 'ada@example.com', role: 'owner', mfa: 'ok' });
   assert.ok(me.permissions.includes('access:manage'));
-  const stored = await s.ctx.db.query(`SELECT token_hash FROM stopalava.admin_sessions LIMIT 1`);
+  const stored = await s.ctx.db.query(`SELECT token_hash FROM bauta.admin_sessions LIMIT 1`);
   assert.ok(!JSON.stringify(stored.rows).includes(session), 'sessions are stored hashed');
 });
 
@@ -94,10 +94,9 @@ test('roles decide what members can do; the audit log names the member', async (
   assert.equal((await call('POST', '/rest/v1/notes', dev.session, { body: 'hi' })).statusCode, 201);
   assert.equal((await call('GET', '/admin/v1/members', dev.session)).statusCode, 403);
   assert.equal((await call('POST', '/admin/v1/backups/x/restore', dev.session, {})).statusCode, 403);
-  const inv = await s.ctx.db.query(
-    `SELECT actor FROM stopalava.audit_log WHERE action = 'member.invite' AND target = $1`,
-    [dev.id],
-  );
+  const inv = await s.ctx.db.query(`SELECT actor FROM bauta.audit_log WHERE action = 'member.invite' AND target = $1`, [
+    dev.id,
+  ]);
   assert.equal(inv.rows[0].actor, 'member:ada@example.com');
 });
 
@@ -154,7 +153,7 @@ test('MFA: required for owners and admins in production; set up, then a code at 
   const setup = first.access_token as string;
   assert.equal((await call('GET', '/admin/v1/overview', setup)).statusCode, 403, 'nothing until MFA is set up');
   const enroll = json(await call('POST', '/admin/v1/me/mfa', setup));
-  assert.match(enroll.uri, /^otpauth:\/\/totp\/Stopalava%20Studio:ada%40example\.com\?/);
+  assert.match(enroll.uri, /^otpauth:\/\/totp\/Bauta%20Studio:ada%40example\.com\?/);
   const secret = base32Decode(enroll.secret);
   assert.equal((await call('POST', '/admin/v1/me/mfa/verify', setup, { code: '000000' })).statusCode, 400);
   const v = await call('POST', '/admin/v1/me/mfa/verify', setup, { code: totp(secret, currentStep()) });
@@ -220,7 +219,7 @@ test('sessions: listed, revocable, end after an hour idle; a password change end
   const idle = await signIn('ada@example.com', `${PASSWORD}-new`);
   // Idle for two hours (checked before it was ever used, so nothing is cached).
   await s.ctx.db.query(
-    `UPDATE stopalava.admin_sessions SET last_seen_at = now() - interval '2 hours' WHERE token_hash = encode(sha256($1::bytea), 'hex')`,
+    `UPDATE bauta.admin_sessions SET last_seen_at = now() - interval '2 hours' WHERE token_hash = encode(sha256($1::bytea), 'hex')`,
     [idle],
   );
   assert.equal((await call('GET', '/admin/v1/me', idle)).statusCode, 401);
@@ -288,6 +287,6 @@ test('a password alone (MFA pending) can’t see or end sessions; only owners to
     role: 'read_only',
   });
   assert.equal(hijack.statusCode, 403, hijack.body);
-  const still = await s.ctx.db.query(`SELECT role FROM stopalava.admin_members WHERE email = 'next-owner@example.com'`);
+  const still = await s.ctx.db.query(`SELECT role FROM bauta.admin_members WHERE email = 'next-owner@example.com'`);
   assert.equal(still.rows[0].role, 'owner');
 });

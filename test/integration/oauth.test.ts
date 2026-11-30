@@ -42,7 +42,7 @@ before(async () => {
   });
   await new Promise<void>((r) => fake.listen(0, '127.0.0.1', () => r()));
   fakeUrl = `http://127.0.0.1:${(fake.address() as { port: number }).port}`;
-  s = await freshServer('stopalava_test_oauth', {
+  s = await freshServer('bauta_test_oauth', {
     SITE_URL: 'https://app.example.com',
     AUTH_GITHUB_CLIENT_ID: 'gh-client',
     AUTH_GITHUB_SECRET: 'gh-secret',
@@ -87,7 +87,7 @@ test('implicit flow: new user is created with a verified email and linked identi
   assert.equal(landing.origin + landing.pathname, 'https://app.example.com/after');
   const f = new URLSearchParams(landing.hash.slice(1));
   assert.ok(f.get('access_token'), landing.hash);
-  // Stopalava used PKCE with the provider too.
+  // Bauta used PKCE with the provider too.
   assert.ok(seen.tokenRequests.at(-1)!.get('code_verifier'));
 
   const me = await s.app.inject({

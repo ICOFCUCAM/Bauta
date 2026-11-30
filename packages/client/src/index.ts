@@ -1,5 +1,5 @@
 /**
- * @stopalava/client: the official JavaScript/TypeScript client for Stopalava.
+ * @bauta/client: the official JavaScript/TypeScript client for Bauta.
  *
  * Zero dependencies. Works in browsers, Node.js 20+, Deno and Bun (uses the
  * global `fetch`, `WebSocket` and `crypto`). Every call resolves to
@@ -42,11 +42,11 @@ export {
   type RealtimeStatus,
 } from './realtime.js';
 
-export function createClient<DB = any>(url: string, apiKey: string, options: ClientOptions = {}): StopalavaClient<DB> {
-  return new StopalavaClient<DB>(url, apiKey, options);
+export function createClient<DB = any>(url: string, apiKey: string, options: ClientOptions = {}): BautaClient<DB> {
+  return new BautaClient<DB>(url, apiKey, options);
 }
 
-export class StopalavaClient<DB = any> {
+export class BautaClient<DB = any> {
   readonly auth: AuthClient;
   readonly storage: StorageClient;
   readonly realtime: RealtimeClient;
@@ -55,8 +55,8 @@ export class StopalavaClient<DB = any> {
   readonly http: Http;
 
   constructor(url: string, apiKey: string, options: ClientOptions = {}) {
-    if (!url) throw new Error('Stopalava URL is required');
-    if (!apiKey) throw new Error('Stopalava API key is required');
+    if (!url) throw new Error('Bauta URL is required');
+    if (!apiKey) throw new Error('Bauta API key is required');
     this.http = new Http(url.replace(/\/+$/, ''), apiKey, options);
     this.auth = new AuthClient(this.http, options);
     this.http.auth = this.auth;

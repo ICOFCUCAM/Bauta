@@ -295,7 +295,7 @@ export class RedisBackend implements CounterBackend {
   }
 
   private k(key: string, windowStart: number) {
-    return `stopalava:${this.prefix}:counter:${key}:${windowStart}`;
+    return `bauta:${this.prefix}:counter:${key}:${windowStart}`;
   }
 
   async push(deltas: Delta[]) {

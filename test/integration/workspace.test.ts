@@ -4,7 +4,7 @@ import type { Server } from '../../src/server.js';
 import { freshServer, newIp } from './helpers.js';
 
 /** Design 09: saved SQL queries, the Connect page and the getting-started checklist. */
-const DB = 'stopalava_test_workspace';
+const DB = 'bauta_test_workspace';
 let s: Server;
 let service: string;
 let ada: string;
@@ -116,7 +116,7 @@ test('connect: API URL, public key, connection strings without the password', as
   assert.equal(c.database.host, 'db.example.com');
   assert.match(
     c.database.direct,
-    /^postgresql:\/\/postgres:\[YOUR-PASSWORD\]@db\.example\.com:5432\/stopalava_test_workspace/,
+    /^postgresql:\/\/postgres:\[YOUR-PASSWORD\]@db\.example\.com:5432\/bauta_test_workspace/,
   );
   assert.match(c.database.pooler.url, /@pool\.internal:6432\//);
   assert.equal(c.database.pooler.mode, 'transaction');

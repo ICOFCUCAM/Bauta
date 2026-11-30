@@ -13,7 +13,7 @@ import { VERSION } from './version.js';
  * on anything missed while a server was disconnected.
  */
 
-const CHANNEL = 'stopalava_coordination';
+const CHANNEL = 'bauta_coordination';
 /** NOTIFY payloads are limited to 8000 bytes. */
 const MAX_PAYLOAD = 7900;
 
@@ -60,7 +60,7 @@ export class Coordinator {
   }
 
   private async connect() {
-    const client = new pg.Client({ connectionString: this.databaseUrl, application_name: 'stopalava-coordination' });
+    const client = new pg.Client({ connectionString: this.databaseUrl, application_name: 'bauta-coordination' });
     client.on('error', (e) => this.log(`coordination: listener error: ${e.message}`));
     client.on('end', () => {
       if (this.listener === client) {

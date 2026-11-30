@@ -10,7 +10,7 @@ import { freshServer, newIp } from './helpers.js';
 let s: Server;
 
 before(async () => {
-  s = await freshServer('stopalava_test_typegen');
+  s = await freshServer('bauta_test_typegen');
   await s.ctx.db.query(`
     CREATE TYPE public.mood AS ENUM ('happy', 'sad');
     CREATE TABLE public.people (
@@ -57,7 +57,7 @@ test('generated types match the schema and compile, rejecting wrong usage', asyn
     /people_named: \{\n\s+Args: \{ q: string \};\n\s+Returns: Database\['public'\]\['Tables'\]\['people'\]\['Row'\]\[\];/,
   );
 
-  const dir = mkdtempSync(path.join(tmpdir(), 'stopalava-types-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'bauta-types-'));
   writeFileSync(path.join(dir, 'database.types.ts'), types);
   writeFileSync(
     path.join(dir, 'usage.ts'),

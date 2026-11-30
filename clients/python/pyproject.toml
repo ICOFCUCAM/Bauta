@@ -3,14 +3,14 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [project]
-name = "stopalava"
+name = "bauta"
 version = "0.10.0"
-description = "Python client for Stopalava: database, auth, storage, realtime and Edge Functions"
+description = "Python client for Bauta: database, auth, storage, realtime and Edge Functions"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
 dependencies = ["httpx>=0.27,<1", "websockets>=13"]
-keywords = ["stopalava", "postgres", "supabase", "client", "realtime", "auth"]
+keywords = ["bauta", "postgres", "supabase", "client", "realtime", "auth"]
 classifiers = [
   "Programming Language :: Python :: 3",
   "Typing :: Typed",
@@ -24,7 +24,7 @@ dev = ["pytest>=8", "mypy>=1.10", "ruff>=0.6"]
 Source = "https://github.com/ICOFCUCAM/stopalava"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/stopalava"]
+packages = ["src/bauta"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

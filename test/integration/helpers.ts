@@ -14,11 +14,11 @@ export async function freshServer(dbName: string, overrides: Record<string, stri
   url.pathname = `/${dbName}`;
   Object.assign(process.env, {
     DATABASE_URL: url.toString(),
-    STOPALAVA_JWT_SECRET: 'test-secret-Kq8#vN2$pL5@wR9!zX3&mT6^bY1*cF4-hJ7',
-    STORAGE_DIR: `/tmp/stopalava-test-storage-${dbName}`,
+    BAUTA_JWT_SECRET: 'test-secret-Kq8#vN2$pL5@wR9!zX3&mT6^bY1*cF4-hJ7',
+    STORAGE_DIR: `/tmp/bauta-test-storage-${dbName}`,
     SENTINEL_AUDIT_INTERVAL: '3600',
     MAIL_TRANSPORT: 'memory',
-    BACKUP_DIR: `/tmp/stopalava-test-backups-${dbName}`,
+    BACKUP_DIR: `/tmp/bauta-test-backups-${dbName}`,
     BACKUP_SCHEDULE: 'off',
     ...overrides,
   });

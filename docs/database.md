@@ -2,11 +2,11 @@
 
 ![Every API reaches PostgreSQL as the caller, inside a transaction with the caller’s role](images/architecture/database.svg)
 
-Stopalava's database tools let you see your schema, change it safely and keep migrations honest. You can use them in Studio (**Database** and the **SQL editor**), from the CLI (`stopalava schema` and `stopalava migration`) or over the admin API (`/admin/v1/database/*`). The design is in [design 08](roadmap/designs/08-database-tools.md); the source is in `src/schema/`.
+Bauta's database tools let you see your schema, change it safely and keep migrations honest. You can use them in Studio (**Database** and the **SQL editor**), from the CLI (`bauta schema` and `bauta migration`) or over the admin API (`/admin/v1/database/*`). The design is in [design 08](roadmap/designs/08-database-tools.md); the source is in `src/schema/`.
 
 ## The schema as data
 
-`GET /admin/v1/database/snapshot` describes your schema as JSON. Platform schemas (`auth`, `storage`, `realtime`, `stopalava`, `sentinel`) and objects that belong to extensions are left out.
+`GET /admin/v1/database/snapshot` describes your schema as JSON. Platform schemas (`auth`, `storage`, `realtime`, `bauta`, `sentinel`) and objects that belong to extensions are left out.
 
 The snapshot covers:
 
@@ -36,7 +36,7 @@ Descriptions are stored as PostgreSQL comments (`COMMENT ON`), so they also show
 
 ### Export
 
-`GET /admin/v1/database/export?format=...` (Studio: the export buttons; CLI: `stopalava schema export`):
+`GET /admin/v1/database/export?format=...` (Studio: the export buttons; CLI: `bauta schema export`):
 
 | Format     | What you get                                                                                    |
 | ---------- | ----------------------------------------------------------------------------------------------- |
@@ -86,13 +86,13 @@ Nothing is kept:
 
 ## Migrations
 
-Migrations live in `stopalava/migrations/NNNN_description.sql`. Each one is applied once, in its own transaction, and recorded with a checksum. Editing a migration that has already been applied is refused. See [cli.md](cli.md).
+Migrations live in `bauta/migrations/NNNN_description.sql`. Each one is applied once, in its own transaction, and recorded with a checksum. Editing a migration that has already been applied is refused. See [cli.md](cli.md).
 
 ### Down migrations and rollback
 
 A down migration is a file next to its migration, named `NNNN_description.down.sql`. It is stored when the migration is applied.
 
-- **CLI:** `stopalava migration down --yes`
+- **CLI:** `bauta migration down --yes`
 - **Studio:** Database → Migrations → _Roll back_
 - **API:** `POST /admin/v1/migrations/rollback {name, confirm}`
 
@@ -107,7 +107,7 @@ Before applying, every pending migration is checked. If one is `danger` (it drop
 `CREATE INDEX CONCURRENTLY`, for example, can't run inside a transaction. Start such a migration with:
 
 ```sql
--- stopalava:no-transaction
+-- bauta:no-transaction
 CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_customer_idx ON public.orders (customer_id);
 ```
 
@@ -123,11 +123,11 @@ Studio → Database → Migrations and `GET /admin/v1/migrations` show, for each
 
 ### Drift, pull and declarative schemas
 
-- **`stopalava migration diff`** compares the database with what your migrations produce, line by line.
-- **`stopalava migration drift`** (or `schema diff`) does the same as structured changes, each with its risk. It applies your migrations to a scratch database on the local server, takes snapshots of both, and diffs them.
-- **`stopalava migration pull <description>`** writes the drift as a new migration, together with its down migration when every change can be undone. Use it after changing the schema in Studio or the SQL editor. The pulled migration is recorded as applied on the database it came from, without running there, since its changes are already in place (the API's `record_only`). Apply pending migrations before pulling; otherwise `pull` refuses, because the pulled migration would undo them.
-- **`stopalava migration generate <description>`** works declaratively:
-  1. Describe the schema you want in `stopalava/schema/*.sql` (plain `CREATE TABLE ...`, run in name order on an empty database).
+- **`bauta migration diff`** compares the database with what your migrations produce, line by line.
+- **`bauta migration drift`** (or `schema diff`) does the same as structured changes, each with its risk. It applies your migrations to a scratch database on the local server, takes snapshots of both, and diffs them.
+- **`bauta migration pull <description>`** writes the drift as a new migration, together with its down migration when every change can be undone. Use it after changing the schema in Studio or the SQL editor. The pulled migration is recorded as applied on the database it came from, without running there, since its changes are already in place (the API's `record_only`). Apply pending migrations before pulling; otherwise `pull` refuses, because the pulled migration would undo them.
+- **`bauta migration generate <description>`** works declaratively:
+  1. Describe the schema you want in `bauta/schema/*.sql` (plain `CREATE TABLE ...`, run in name order on an empty database).
   2. The command writes the migration from your current migrations to that schema.
 
   `schema diff --declared` shows the changes without writing anything.
@@ -223,17 +223,17 @@ A branch is a separate database on the same server, holding a copy of the schema
 
 **Create one:**
 
-- **Where:** `stopalava branch create feature-x` (or Studio → Database → Branches, or `POST /admin/v1/branches {name, with_data, hours}`).
+- **Where:** `bauta branch create feature-x` (or Studio → Database → Branches, or `POST /admin/v1/branches {name, with_data, hours}`).
 - **What's copied:**
   - grants, policies and the migration history are copied with the schema;
   - with `with_data`, the app's data is copied too, but never the platform's: users, keys, sessions, audit and storage records.
-- **Connecting:** the branch's connection string is listed (without the password), for an ORM, psql or a second Stopalava server.
+- **Connecting:** the branch's connection string is listed (without the password), for an ORM, psql or a second Bauta server.
 - **Requirements:** `pg_dump` and `psql` (`PG_BIN_DIR`), and a role allowed to create databases.
 
 **Compare and merge:**
 
-- `stopalava branch diff feature-x` lists what changed on the branch since it was created, what changed on main meanwhile, and the **conflicts**: objects changed on both sides. Identical changes on both sides are not conflicts.
-- `stopalava branch merge feature-x add_tags` applies the branch's changes to main as an ordinary, recorded migration, refused while there are conflicts. It writes the migration (and its `.down.sql`) into `stopalava/migrations`, so the repository stays the source of truth.
+- `bauta branch diff feature-x` lists what changed on the branch since it was created, what changed on main meanwhile, and the **conflicts**: objects changed on both sides. Identical changes on both sides are not conflicts.
+- `bauta branch merge feature-x add_tags` applies the branch's changes to main as an ordinary, recorded migration, refused while there are conflicts. It writes the migration (and its `.down.sql`) into `bauta/migrations`, so the repository stays the source of truth.
 - Merges that drop data need `--allow-danger`.
 - After a merge, the branch keeps comparing from the merge point.
 
@@ -242,17 +242,17 @@ A branch is a separate database on the same server, holding a copy of the schema
 - Branches expire after `BRANCH_DEFAULT_HOURS` (72) unless created with `--hours 0`.
 - Merged branches are removed a day after merging.
 - `BRANCH_MAX` (10) limits how many exist at once.
-- `stopalava ci github --preview-branches` gives every pull request its own branch, deleted when it closes.
+- `bauta ci github --preview-branches` gives every pull request its own branch, deleted when it closes.
 
-**Not included:** a branch is a database, not a separate Stopalava server. To run the API against a branch, point a Stopalava instance's `DATABASE_URL` at it.
+**Not included:** a branch is a database, not a separate Bauta server. To run the API against a branch, point a Bauta instance's `DATABASE_URL` at it.
 
 ## Vault
 
 Use the vault for secrets that SQL needs, such as API keys used by functions and triggers. They're stored encrypted in `vault.secrets` (pgcrypto).
 
-- **Reading:** `SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'stripe_key'` works only on Stopalava's own connections, which carry the key (`VAULT_KEY`) as a session setting. Backups, replicas and direct connections see ciphertext only.
+- **Reading:** `SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'stripe_key'` works only on Bauta's own connections, which carry the key (`VAULT_KEY`) as a session setting. Backups, replicas and direct connections see ciphertext only.
 - **Managing:** use Studio → Database → Vault, or `/admin/v1/vault`. Values are sent as parameters, so they never appear in SQL text, the audit log or query statistics, and they're never shown again. `vault.create_secret(secret, name, description)` and `vault.update_secret(...)` work for the service role in SQL. In the SQL editor, the query text (and so the value) is recorded in the audit log, so prefer Studio's form.
-- **Keep the key safe:** set `VAULT_KEY` and back it up. Without it, the vault's key is derived from `STOPALAVA_JWT_SECRET`, so rotating that secret would make existing secrets unreadable.
+- **Keep the key safe:** set `VAULT_KEY` and back it up. Without it, the vault's key is derived from `BAUTA_JWT_SECRET`, so rotating that secret would make existing secrets unreadable.
 - **Requires pgcrypto:** a PostgreSQL contrib extension available nearly everywhere. Without it, the vault isn't created.
 
 ## Queues
@@ -272,11 +272,11 @@ SELECT * FROM pgmq.metrics('emails');
 - **Delayed messages:** `pgmq.send(queue, msg, delay)`.
 - **From clients:** the `pgmq_public` functions (`send`, `read`, `pop`, `archive`, `delete`) are what Supabase's clients call. Add `pgmq_public` to `API_SCHEMAS` and grant EXECUTE to the roles that may use queues; only the service role can by default.
 - **In Studio:** Database → Queues shows queue lengths and ages, peeks at messages, and sends, purges and drops.
-- **Real pgmq:** if the pgmq extension is installed, Stopalava's queues aren't created and the extension is used.
+- **Real pgmq:** if the pgmq extension is installed, Bauta's queues aren't created and the extension is used.
 
 ## Connection encryption
 
-Database → Connections shows whether Stopalava's own connection is encrypted (protocol and cipher), whether the server has `ssl` on, and how many client connections don't use TLS (`GET /admin/v1/database/tls`). Choose TLS in `DATABASE_URL` with `sslmode=verify-full` and `sslrootcert`, and set `DATABASE_REQUIRE_TLS=true` so the server refuses to start over an unencrypted connection. The posture audit flags an unencrypted connection to a database on another machine (high in production).
+Database → Connections shows whether Bauta's own connection is encrypted (protocol and cipher), whether the server has `ssl` on, and how many client connections don't use TLS (`GET /admin/v1/database/tls`). Choose TLS in `DATABASE_URL` with `sslmode=verify-full` and `sslrootcert`, and set `DATABASE_REQUIRE_TLS=true` so the server refuses to start over an unencrypted connection. The posture audit flags an unencrypted connection to a database on another machine (high in production).
 
 ## Permissions
 

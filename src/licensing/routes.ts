@@ -32,7 +32,7 @@ export function licenceRoutes(app: FastifyInstance, ctx: Ctx, licences: LicenceS
     if (typeof text !== 'string' || !text.trim() || text.length > 64_000) {
       throw new ApiError(
         400,
-        'Send the licence text as { "licence": "-----BEGIN STOPALAVA LICENCE-----…" }',
+        'Send the licence text as { "licence": "-----BEGIN BAUTA LICENCE-----…" }',
         'invalid_request',
       );
     }

@@ -5,8 +5,8 @@ import type pg from 'pg';
  * documentation needs, from one query, as plain JSON (so the CLI can compare a local database,
  * a scratch database and a remote project the same way).
  *
- * Platform schemas (auth, storage, stopalava, sentinel, realtime, system catalogs) are left out:
- * they belong to Stopalava's own migrations. Objects that belong to extensions are left out too.
+ * Platform schemas (auth, storage, bauta, sentinel, realtime, system catalogs) are left out:
+ * they belong to Bauta's own migrations. Objects that belong to extensions are left out too.
  */
 
 export const PLATFORM_SCHEMAS = [
@@ -15,7 +15,7 @@ export const PLATFORM_SCHEMAS = [
   'auth',
   'storage',
   'realtime',
-  'stopalava',
+  'bauta',
   'sentinel',
   'vault',
   'pgmq',

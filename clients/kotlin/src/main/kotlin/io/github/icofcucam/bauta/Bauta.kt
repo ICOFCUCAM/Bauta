@@ -1,4 +1,4 @@
-package io.github.icofcucam.stopalava
+package io.github.icofcucam.bauta
 
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -6,26 +6,26 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 /**
- * The Stopalava client.
+ * The Bauta client.
  * ```
- * val db = Stopalava("https://api.example.com", anonKey)
+ * val db = Bauta("https://api.example.com", anonKey)
  * db.auth.signInWithPassword(email = "ada@example.com", password = "...")
  * val todos = db.from("todos").select().eq("done", false).execute().decodeList<Todo>()
  * ```
  * Thread-safe. All network calls are suspend functions.
  */
-public class Stopalava(
+public class Bauta(
     url: String,
     key: String,
     sessionStorage: SessionStorage = MemorySessionStorage(),
-    storageKey: String = "stopalava.session",
+    storageKey: String = "bauta.session",
     autoRefreshToken: Boolean = true,
     headers: Map<String, String> = emptyMap(),
     httpClient: OkHttpClient = OkHttpClient.Builder().readTimeout(60, TimeUnit.SECONDS).build(),
 ) {
     init {
-        require(url.isNotEmpty()) { "Stopalava URL is required" }
-        require(key.isNotEmpty()) { "Stopalava API key is required" }
+        require(url.isNotEmpty()) { "Bauta URL is required" }
+        require(key.isNotEmpty()) { "Bauta API key is required" }
     }
 
     private val http = Http(url, key, headers, httpClient)

@@ -110,7 +110,7 @@ export function signPayload(secret: string, timestamp: number, body: string) {
   return createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
 }
 
-/** What a webhook looks like to the worker (a row of stopalava.webhooks). */
+/** What a webhook looks like to the worker (a row of bauta.webhooks). */
 export interface HookRow {
   id: string;
   name: string;
@@ -143,15 +143,15 @@ export function deliveryRequest(
   });
   const headers: Record<string, string> = {
     ...hook.headers,
-    'user-agent': 'Stopalava-Webhooks/1',
-    'x-stopalava-webhook': hook.name,
-    'x-stopalava-delivery': String(deliveryId),
+    'user-agent': 'Bauta-Webhooks/1',
+    'x-bauta-webhook': hook.name,
+    'x-bauta-delivery': String(deliveryId),
     // Stable across retries and replays of the same delivery: receivers dedupe on it.
-    'x-stopalava-idempotency-key': `${hook.id}:${deliveryId}`,
-    'x-stopalava-signature': `t=${timestamp},v1=${signPayload(hook.secret, timestamp, body)}`,
+    'x-bauta-idempotency-key': `${hook.id}:${deliveryId}`,
+    'x-bauta-signature': `t=${timestamp},v1=${signPayload(hook.secret, timestamp, body)}`,
   };
-  if (opts.replay) headers['x-stopalava-replay'] = String(opts.replay);
-  if (opts.test) headers['x-stopalava-test'] = '1';
+  if (opts.replay) headers['x-bauta-replay'] = String(opts.replay);
+  if (opts.test) headers['x-bauta-test'] = '1';
   return { body, headers };
 }
 
@@ -243,14 +243,14 @@ export class WebhookWorker {
     this.running = true;
     try {
       const { rows } = await this.ctx.db.query(
-        `UPDATE stopalava.webhook_deliveries d
+        `UPDATE bauta.webhook_deliveries d
             SET attempts = attempts + 1, next_attempt_at = now() + interval '2 minutes'
           WHERE d.id IN (
-                SELECT id FROM stopalava.webhook_deliveries
+                SELECT id FROM bauta.webhook_deliveries
                  WHERE status = 'pending' AND next_attempt_at <= now()
                  ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED)
         RETURNING d.id, d.event, d.attempts, d.replays, d.webhook_id,
-                  (SELECT row_to_json(w) FROM stopalava.webhooks w WHERE w.id = d.webhook_id) AS hook`,
+                  (SELECT row_to_json(w) FROM bauta.webhooks w WHERE w.id = d.webhook_id) AS hook`,
         [BATCH],
       );
       await Promise.all(rows.map((r) => this.deliver(r)));
@@ -302,7 +302,7 @@ export class WebhookWorker {
     });
     if (!error) {
       await this.ctx.db.query(
-        `UPDATE stopalava.webhook_deliveries SET status = 'delivered', delivered_at = now(), last_status = $2, last_error = NULL,
+        `UPDATE bauta.webhook_deliveries SET status = 'delivered', delivered_at = now(), last_status = $2, last_error = NULL,
                 last_duration_ms = $3
           WHERE id = $1 AND attempts = $4`,
         [row.id, status, ms, row.attempts],
@@ -312,7 +312,7 @@ export class WebhookWorker {
     // By default 10s, 20s, 40s ... capped at 1 hour; each webhook can set its own policy.
     const delay = retryDelay(hook, row.attempts);
     await this.ctx.db.query(
-      `UPDATE stopalava.webhook_deliveries
+      `UPDATE bauta.webhook_deliveries
           SET status = $2, last_status = $3, last_error = $4, next_attempt_at = now() + make_interval(secs => $5),
               last_duration_ms = $6
         WHERE id = $1 AND attempts = $7 AND status = 'pending'`,
@@ -342,7 +342,7 @@ const safeHost = (url: string) => {
 // ---------------------------------------------------------------------------- admin API
 
 const EVENTS = ['INSERT', 'UPDATE', 'DELETE'];
-const triggerName = (id: string) => `stopalava_webhook_${id.replace(/-/g, '').slice(0, 16)}`;
+const triggerName = (id: string) => `bauta_webhook_${id.replace(/-/g, '').slice(0, 16)}`;
 
 export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: boolean) {
   const { db, schema, cfg } = ctx;
@@ -362,7 +362,7 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
     if (h.enabled) {
       await db.query(
         `CREATE TRIGGER ${ident(triggerName(h.id))} AFTER ${h.events.join(' OR ')} ON ${table}
-         FOR EACH ROW EXECUTE FUNCTION stopalava.enqueue_webhook('${h.id}')`,
+         FOR EACH ROW EXECUTE FUNCTION bauta.enqueue_webhook('${h.id}')`,
       );
     }
   }
@@ -380,7 +380,7 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
     if (typeof v !== 'object' || Array.isArray(v)) throw new ApiError(400, 'headers must be an object');
     const out: Record<string, string> = {};
     for (const [k, val] of Object.entries(v)) {
-      if (!HEADER_NAME.test(k) || RESERVED_HEADERS.has(k.toLowerCase()) || k.toLowerCase().startsWith('x-stopalava')) {
+      if (!HEADER_NAME.test(k) || RESERVED_HEADERS.has(k.toLowerCase()) || k.toLowerCase().startsWith('x-bauta')) {
         throw new ApiError(400, `Header "${k}" is not allowed`);
       }
       if (typeof val !== 'string' || /[\r\n]/.test(val) || val.length > 1000)
@@ -410,7 +410,7 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
   }
 
   async function hookById(id: string): Promise<HookRow & Record<string, any>> {
-    const { rows } = await db.query(`SELECT * FROM stopalava.webhooks WHERE id::text = $1`, [id]);
+    const { rows } = await db.query(`SELECT * FROM bauta.webhooks WHERE id::text = $1`, [id]);
     if (!rows[0]) throw new ApiError(404, 'Webhook not found');
     return rows[0];
   }
@@ -457,7 +457,7 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
     };
     const { rows } = await db
       .query(
-        `INSERT INTO stopalava.webhooks (name, table_schema, table_name, events, url, secret, headers,
+        `INSERT INTO bauta.webhooks (name, table_schema, table_name, events, url, secret, headers,
                                          max_attempts, backoff_seconds, max_backoff_seconds, timeout_ms)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
         [
@@ -487,18 +487,18 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
 
   app.get('/webhooks/v1/hooks', async (req) => {
     await requireService(ctx, req);
-    const { rows } = await db.query(`SELECT * FROM stopalava.webhooks ORDER BY created_at`);
+    const { rows } = await db.query(`SELECT * FROM bauta.webhooks ORDER BY created_at`);
     return rows.map(publicHook);
   });
 
   app.get('/webhooks/v1/hooks/:id', async (req) => {
     await requireService(ctx, req);
-    const { rows } = await db.query(`SELECT * FROM stopalava.webhooks WHERE id::text = $1`, [
+    const { rows } = await db.query(`SELECT * FROM bauta.webhooks WHERE id::text = $1`, [
       (req.params as { id: string }).id,
     ]);
     if (!rows[0]) throw new ApiError(404, 'Webhook not found');
     const stats = await db.query(
-      `SELECT status, count(*)::int AS n FROM stopalava.webhook_deliveries WHERE webhook_id = $1 GROUP BY status`,
+      `SELECT status, count(*)::int AS n FROM bauta.webhook_deliveries WHERE webhook_id = $1 GROUP BY status`,
       [rows[0].id],
     );
     return { ...publicHook(rows[0]), deliveries: Object.fromEntries(stats.rows.map((r) => [r.status, r.n])) };
@@ -521,7 +521,7 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
     for (const [k, v] of Object.entries(parsePolicy(b))) set(k, v);
     if (!sets.length) throw new ApiError(400, 'Nothing to update');
     const { rows } = await db.query(
-      `UPDATE stopalava.webhooks SET ${sets.join(', ')}, updated_at = now() WHERE id::text = $1 RETURNING *`,
+      `UPDATE bauta.webhooks SET ${sets.join(', ')}, updated_at = now() WHERE id::text = $1 RETURNING *`,
       vals,
     );
     if (!rows[0]) throw new ApiError(404, 'Webhook not found');
@@ -534,7 +534,7 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
     const admin = await requireService(ctx, req);
     const { id } = req.params as { id: string };
     const secret = randomBytes(32).toString('base64url');
-    const r = await db.query(`UPDATE stopalava.webhooks SET secret = $2, updated_at = now() WHERE id::text = $1`, [
+    const r = await db.query(`UPDATE bauta.webhooks SET secret = $2, updated_at = now() WHERE id::text = $1`, [
       id,
       secret,
     ]);
@@ -546,7 +546,7 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
   app.delete('/webhooks/v1/hooks/:id', async (req, reply) => {
     const admin = await requireService(ctx, req);
     const { id } = req.params as { id: string };
-    const { rows } = await db.query(`DELETE FROM stopalava.webhooks WHERE id::text = $1 RETURNING *`, [id]);
+    const { rows } = await db.query(`DELETE FROM bauta.webhooks WHERE id::text = $1 RETURNING *`, [id]);
     if (!rows[0]) throw new ApiError(404, 'Webhook not found');
     await syncTrigger({ ...rows[0], enabled: false });
     await audit(ctx, req, admin, 'webhook.delete', id, { name: rows[0].name });
@@ -559,7 +559,7 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
     const q = req.query as Record<string, string>;
     const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 500);
     const { rows } = await db.query(
-      `SELECT * FROM stopalava.webhook_deliveries WHERE webhook_id::text = $1 AND ($2::text IS NULL OR status = $2)
+      `SELECT * FROM bauta.webhook_deliveries WHERE webhook_id::text = $1 AND ($2::text IS NULL OR status = $2)
         ORDER BY id DESC LIMIT $3`,
       [id, q.status ?? null, limit],
     );
@@ -570,7 +570,7 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
     const admin = await requireService(ctx, req);
     const { id } = req.params as { id: string };
     const r = await db.query(
-      `UPDATE stopalava.webhook_deliveries SET status = 'pending', next_attempt_at = now(), attempts = 0
+      `UPDATE bauta.webhook_deliveries SET status = 'pending', next_attempt_at = now(), attempts = 0
         WHERE id::text = $1 AND status <> 'delivered' RETURNING id`,
       [id],
     );
@@ -583,7 +583,7 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
    * Replay deliveries: by default every dead one of this webhook; or the given ids, statuses or time
    * window. Replaying deliveries that already succeeded repeats their side effects at the receiver,
    * so it needs confirm: true. Replays keep the delivery id and idempotency key and are marked with
-   * x-stopalava-replay, so receivers that dedupe are safe.
+   * x-bauta-replay, so receivers that dedupe are safe.
    */
   app.post('/webhooks/v1/hooks/:id/replay', async (req, reply) => {
     const admin = await requireService(ctx, req);
@@ -601,7 +601,7 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
     const params = [hook.id, statuses, ids, since, until];
     const counts = await db.query(
       `SELECT count(*)::int AS n, count(*) FILTER (WHERE status = 'delivered')::int AS delivered
-         FROM stopalava.webhook_deliveries WHERE ${where}`,
+         FROM bauta.webhook_deliveries WHERE ${where}`,
       params,
     );
     const { n, delivered } = counts.rows[0];
@@ -616,7 +616,7 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
         already_delivered: delivered,
       });
     const r = await db.query(
-      `UPDATE stopalava.webhook_deliveries
+      `UPDATE bauta.webhook_deliveries
           SET status = 'pending', attempts = 0, next_attempt_at = now(), replays = replays + 1, replayed_at = now()
         WHERE ${where} RETURNING id`,
       params,

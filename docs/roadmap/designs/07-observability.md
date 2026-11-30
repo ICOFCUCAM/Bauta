@@ -8,11 +8,11 @@ Register items: ST-OBS-01 to ST-OBS-18, X-12, OPS-15 to OPS-21, OPS-33, AUTH-22,
 
 ## 1. Three stores, sized for their job
 
-| Table                     | Written                                                                                                    | Read by                            | Kept                     |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------- | ------------------------ |
-| `stopalava.logs`          | Every request and event, batched (1 s)                                                                     | Explorer, traces, drains, advisors | `LOG_RETENTION_DAYS`     |
-| `stopalava.request_stats` | Per minute, route, status class, with a latency histogram; each server adds its counts every 30 s (upsert) | Dashboards, alerts, health, usage  | `METRICS_RETENTION_DAYS` |
-| `stopalava.metric_points` | Every minute per server, plus one project-wide sample (advisory lock)                                      | Dashboards, alerts, metrics API    | `METRICS_RETENTION_DAYS` |
+| Table                 | Written                                                                                                    | Read by                            | Kept                     |
+| --------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------- | ------------------------ |
+| `bauta.logs`          | Every request and event, batched (1 s)                                                                     | Explorer, traces, drains, advisors | `LOG_RETENTION_DAYS`     |
+| `bauta.request_stats` | Per minute, route, status class, with a latency histogram; each server adds its counts every 30 s (upsert) | Dashboards, alerts, health, usage  | `METRICS_RETENTION_DAYS` |
+| `bauta.metric_points` | Every minute per server, plus one project-wide sample (advisory lock)                                      | Dashboards, alerts, metrics API    | `METRICS_RETENTION_DAYS` |
 
 Dashboards over months read rollups, not millions of log rows. Percentiles come from summed histograms (linear interpolation inside a bucket), which compose across servers and minutes, unlike averages of percentiles.
 

@@ -18,7 +18,7 @@ export interface FakeS3 {
 
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export async function startFakeS3(bucket = 'stopalava-test'): Promise<FakeS3> {
+export async function startFakeS3(bucket = 'bauta-test'): Promise<FakeS3> {
   const accessKeyId = 'FAKEACCESSKEY';
   const secretAccessKey = 'fake-secret-key-for-tests';
   const objects = new Map<string, { body: Buffer; type: string }>();

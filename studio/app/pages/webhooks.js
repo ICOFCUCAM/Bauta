@@ -25,7 +25,7 @@ function showSecret(secret) {
         'p',
         null,
         'Use this secret to verify the ',
-        h('code', null, 'x-stopalava-signature'),
+        h('code', null, 'x-bauta-signature'),
         ' header. It is shown only once.',
       ),
       h('pre', { class: 'secret' }, secret),
@@ -171,7 +171,7 @@ export async function webhookPage(params) {
       const dup = dry.already_delivered;
       const ok = await confirmDialog(
         dup
-          ? `Replay ${dry.matched} deliver${dry.matched === 1 ? 'y' : 'ies'}? ${dup} already succeeded: the receiver gets ${dup === 1 ? 'it' : 'them'} again, marked x-stopalava-replay with the same idempotency key. Only continue if the receiver deduplicates or the repeat is harmless.`
+          ? `Replay ${dry.matched} deliver${dry.matched === 1 ? 'y' : 'ies'}? ${dup} already succeeded: the receiver gets ${dup === 1 ? 'it' : 'them'} again, marked x-bauta-replay with the same idempotency key. Only continue if the receiver deduplicates or the repeat is harmless.`
           : `Replay ${dry.matched} failed deliver${dry.matched === 1 ? 'y' : 'ies'}?`,
         'Replay',
       );
@@ -349,7 +349,7 @@ export async function webhookPage(params) {
       h(
         'p',
         { class: 'muted' },
-        `Up to ${w.max_attempts} attempts, ${w.timeout_ms / 1000}s each. Retries wait ${w.backoff_seconds}s, doubling to at most ${w.max_backoff_seconds}s; then the delivery is marked dead. Every delivery carries x-stopalava-idempotency-key, the same on retries and replays.`,
+        `Up to ${w.max_attempts} attempts, ${w.timeout_ms / 1000}s each. Retries wait ${w.backoff_seconds}s, doubling to at most ${w.max_backoff_seconds}s; then the delivery is marked dead. Every delivery carries x-bauta-idempotency-key, the same on retries and replays.`,
       ),
     ),
     h(

@@ -1,6 +1,6 @@
 # Archived hero: the stepped emerald foundation
 
-The homepage hero as it was from commit `2312f10` to `9780fd2` (live as deploy `stopalava-2989f9f8`):
+The homepage hero as it was from commit `2312f10` to `9780fd2` (live as deploy `bauta-2989f9f8`):
 applications, Sentinel and PostgreSQL standing on a four-tier emerald foundation (your
 infrastructure, Sentinel security, services, PostgreSQL). It was replaced by the earlier
 framed-card hero (from commit `e49298e`), which is the one in `site/` now.

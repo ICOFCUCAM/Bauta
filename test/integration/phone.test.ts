@@ -10,7 +10,7 @@ let anon: string;
 let service: string;
 
 before(async () => {
-  s = await freshServer('stopalava_test_phone', {
+  s = await freshServer('bauta_test_phone', {
     SMS_PROVIDER: 'memory',
     AUTH_SMS_RATE_LIMIT: '0',
     SMS_TEMPLATE: 'Your Example code: {code}',
@@ -274,7 +274,7 @@ test('the Twilio, Vonage and webhook senders send the right requests', async () 
     const body = JSON.parse(w.body);
     assert.equal(body.phone, '+14155550172');
     assert.match(body.otp, /^\d{6}$/);
-    const [, ts, sig] = /^t=(\d+),v1=([0-9a-f]+)$/.exec(String(w.headers['x-stopalava-signature']))!;
+    const [, ts, sig] = /^t=(\d+),v1=([0-9a-f]+)$/.exec(String(w.headers['x-bauta-signature']))!;
     assert.equal(sig, createHmac('sha256', secret).update(`${ts}.${w.body}`).digest('hex'));
 
     // A provider failure is reported, and no code is left behind.
@@ -304,7 +304,7 @@ test('admins can create phone users', async () => {
   assert.equal(r.json().phone, '+14155550180');
   assert.ok(r.json().phone_confirmed_at);
   assert.equal(r.json().email, null);
-  const audit = await s.ctx.db.query(`SELECT detail FROM stopalava.audit_log WHERE action = 'user.create'`);
+  const audit = await s.ctx.db.query(`SELECT detail FROM bauta.audit_log WHERE action = 'user.create'`);
   assert.equal(audit.rows[0].detail.phone, '+14*****0180', 'the audit log masks the number');
 });
 

@@ -21,8 +21,8 @@ const SHOTS = process.env.STUDIO_SCREENSHOTS;
 
 before(async () => {
   // Every request comes from 127.0.0.1: without this the run trips Sentinel's per-IP rate limit.
-  s = await freshServer('stopalava_test_studio', {
-    FUNCTIONS_DIR: '/tmp/stopalava-test-functions-studio',
+  s = await freshServer('bauta_test_studio', {
+    FUNCTIONS_DIR: '/tmp/bauta-test-functions-studio',
     SENTINEL_ALLOWLIST: '127.0.0.1',
   });
   await s.ctx.db.query(`
@@ -120,7 +120,7 @@ test('a server error on reload keeps the session and offers to retry', async () 
     }),
   );
   await page.reload();
-  await page.waitForSelector("text=Can't reach Stopalava");
+  await page.waitForSelector("text=Can't reach Bauta");
   // The browser logs the 503 itself; that one is expected.
   problems.splice(0, problems.length, ...problems.filter((p) => !/status of 503/.test(p)));
   assert.ok(await page.evaluate(() => Object.keys(sessionStorage).length > 0), 'the key was kept');
@@ -677,10 +677,8 @@ test('SQL workspace: tabs, autocomplete, save and share, history search, chart',
   await page.locator('dialog[open]').getByRole('button', { name: 'Close', exact: true }).last().click();
 
   // A link to the saved query opens it.
-  const id = await page.evaluate(
-    () => JSON.parse(localStorage.getItem('stopalava.studio.sql.tabs')!).tabs[1].snippetId,
-  );
-  await page.evaluate(() => localStorage.removeItem('stopalava.studio.sql.tabs'));
+  const id = await page.evaluate(() => JSON.parse(localStorage.getItem('bauta.studio.sql.tabs')!).tabs[1].snippetId);
+  await page.evaluate(() => localStorage.removeItem('bauta.studio.sql.tabs'));
   await go(`sql?snippet=${id}`);
   await page.waitForSelector('[role=tab][aria-selected=true]:has-text("Budgets")');
   assert.match(await editor.inputValue(), /select name, budget/);
@@ -688,9 +686,9 @@ test('SQL workspace: tabs, autocomplete, save and share, history search, chart',
 
 test('connect page, getting started checklist and infrastructure, database advisor', async () => {
   await go('connect');
-  await page.waitForSelector('pre.code:has-text("NEXT_PUBLIC_STOPALAVA_URL")');
+  await page.waitForSelector('pre.code:has-text("NEXT_PUBLIC_BAUTA_URL")');
   await page.getByRole('link', { name: 'Python' }).click();
-  await page.waitForSelector('pre.code:has-text("pip install stopalava")');
+  await page.waitForSelector('pre.code:has-text("pip install bauta")');
   await page.waitForSelector('pre.code:has-text("[YOUR-PASSWORD]")');
   await page.waitForSelector('pre.code:has-text("Only the anon (public) key goes into client code")');
   await shot('connect');
@@ -715,7 +713,7 @@ test('assistant setup, MCP setup, branches, vault and queues', async () => {
   await page.waitForSelector('h2:has-text("AI agents (MCP)")');
   await page.waitForSelector('pre.code:has-text("claude mcp add --transport http")');
   await page.getByRole('button', { name: 'Create a read-only token' }).click();
-  await page.waitForSelector('pre.code:has-text("export STOPALAVA_MCP_TOKEN=stp_pat_")');
+  await page.waitForSelector('pre.code:has-text("export BAUTA_MCP_TOKEN=stp_pat_")');
 
   await go('database/~vault');
   await page.getByRole('button', { name: 'New secret' }).click();
@@ -774,14 +772,14 @@ test('edge functions: create, edit, deploy, invoke, see logs', async () => {
   await page.locator('dialog[open]').getByRole('button', { name: 'Save' }).click();
   await page.waitForSelector('text=undeployed edits are still in the editor');
   assert.equal(await page.inputValue('textarea[aria-label="Function source"]'), '// a draft, not deployed');
-  const live = (await s.ctx.db.query(`SELECT source FROM stopalava.functions WHERE name = 'greet'`)).rows[0].source;
+  const live = (await s.ctx.db.query(`SELECT source FROM bauta.functions WHERE name = 'greet'`)).rows[0].source;
   assert.match(live, /hello: name/);
   await go('functions');
   await page.getByRole('button', { name: 'New function' }).click();
   await fillDialog({ Name: 'greet' }, 'Create');
   await page.waitForSelector('text=already exists');
   assert.match(
-    (await s.ctx.db.query(`SELECT source FROM stopalava.functions WHERE name = 'greet'`)).rows[0].source,
+    (await s.ctx.db.query(`SELECT source FROM bauta.functions WHERE name = 'greet'`)).rows[0].source,
     /hello: name/,
   );
   await page.waitForSelector('h1:has-text("greet")');
@@ -892,8 +890,8 @@ test('audit log shows Studio actions; sign-out clears the key and SQL history', 
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
   await page.waitForSelector('input[name=email]');
   const stored = await page.evaluate(() => ({
-    key: sessionStorage.getItem('stopalava.studio.key'),
-    history: localStorage.getItem('stopalava.studio.sql.history'),
+    key: sessionStorage.getItem('bauta.studio.key'),
+    history: localStorage.getItem('bauta.studio.sql.history'),
   }));
   assert.deepEqual(stored, { key: null, history: null });
 });

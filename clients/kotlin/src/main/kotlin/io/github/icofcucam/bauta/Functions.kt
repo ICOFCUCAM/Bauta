@@ -1,4 +1,4 @@
-package io.github.icofcucam.stopalava
+package io.github.icofcucam.bauta
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow

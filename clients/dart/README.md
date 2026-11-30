@@ -1,12 +1,12 @@
-# stopalava (Dart & Flutter)
+# bauta (Dart & Flutter)
 
-The Dart client for [Stopalava](https://github.com/ICOFCUCAM/stopalava): database queries, auth, storage, realtime and Edge Functions. Pure Dart, so it works in Flutter apps (iOS, Android, web, desktop) and on the server.
+The Dart client for [Bauta](https://github.com/ICOFCUCAM/stopalava): database queries, auth, storage, realtime and Edge Functions. Pure Dart, so it works in Flutter apps (iOS, Android, web, desktop) and on the server.
 
 Not yet on pub.dev. Depend on it from the repository:
 
 ```yaml
 dependencies:
-  stopalava:
+  bauta:
     git:
       url: https://github.com/ICOFCUCAM/stopalava
       path: clients/dart
@@ -15,9 +15,9 @@ dependencies:
 ## Quick start
 
 ```dart
-import 'package:stopalava/stopalava.dart';
+import 'package:bauta/bauta.dart';
 
-final db = Stopalava('https://api.example.com', anonKey);
+final db = Bauta('https://api.example.com', anonKey);
 
 await db.auth.signInWithPassword(email: 'ada@example.com', password: 'correct horse battery staple');
 
@@ -25,7 +25,7 @@ await db.from('todos').insert({'title': 'Write docs'});
 final todos = await db.from('todos').select('id,title,done').eq('done', false).order('id', ascending: false).limit(10);
 ```
 
-Errors throw `StopalavaException` with `status`, `code` (e.g. `invalid_credentials`) and `requestId`.
+Errors throw `BautaException` with `status`, `code` (e.g. `invalid_credentials`) and `requestId`.
 
 ## Database
 
@@ -66,7 +66,7 @@ await db.auth.signOut();
 Access tokens are refreshed automatically before they expire. Sessions live in memory by default; implement `SessionStorage` (`read`, `write`, `delete`) with e.g. `flutter_secure_storage` to keep users signed in between launches:
 
 ```dart
-final db = Stopalava(url, anonKey, sessionStorage: SecureSessionStorage());
+final db = Bauta(url, anonKey, sessionStorage: SecureSessionStorage());
 ```
 
 MFA: `db.auth.mfa.enroll()`, `challengeAndVerify(factorId:, code:)`, `listFactors()`, `unenroll()`.
@@ -115,5 +115,5 @@ The connection reconnects by itself and re-subscribes everything.
 ```bash
 dart pub get
 dart analyze && dart format --set-exit-if-changed -l 120 lib test
-dart test   # starts a real Stopalava server (needs Node and PostgreSQL, like the main test suite)
+dart test   # starts a real Bauta server (needs Node and PostgreSQL, like the main test suite)
 ```

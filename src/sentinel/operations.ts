@@ -93,7 +93,7 @@ export function securityOperationsRoutes(app: FastifyInstance, ctx: Ctx) {
     }
     const hours = Math.min(Math.max(Number(b.hours) || 24, 1), 24 * 30);
     const { rows } = await db.query(
-      `SELECT at, method, path, status, ip, user_agent FROM stopalava.logs
+      `SELECT at, method, path, status, ip, user_agent FROM bauta.logs
         WHERE (event = 'http' OR event LIKE 'auth.%') AND at > now() - make_interval(hours => $1)
         ORDER BY id DESC LIMIT $2`,
       [hours, SIMULATE_MAX_ROWS],

@@ -12,8 +12,8 @@ const files = {
   'src/version.ts': [/(VERSION = ')([^']+)(')/],
   // The lock file names the root package twice: at the top and under packages[""].
   'package-lock.json': [
-    /^(\{\s*"name":\s*"stopalava",\s*"version":\s*")([^"]+)(")/,
-    /("":\s*\{\s*"name":\s*"stopalava",\s*"version":\s*")([^"]+)(")/,
+    /^(\{\s*"name":\s*"bauta",\s*"version":\s*")([^"]+)(")/,
+    /("":\s*\{\s*"name":\s*"bauta",\s*"version":\s*")([^"]+)(")/,
   ],
 };
 

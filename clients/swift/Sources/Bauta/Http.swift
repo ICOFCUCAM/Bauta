@@ -3,8 +3,8 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// An error returned by the Stopalava API (or a network failure, with status 0).
-public struct StopalavaError: Error, LocalizedError, Sendable {
+/// An error returned by the Bauta API (or a network failure, with status 0).
+public struct BautaError: Error, LocalizedError, Sendable {
     public let message: String
     /// HTTP status, or 0 for network failures.
     public let status: Int
@@ -56,7 +56,7 @@ final class Http: @unchecked Sendable {
         return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
     }
 
-    /// Send a request. Throws `StopalavaError` for network failures and error responses.
+    /// Send a request. Throws `BautaError` for network failures and error responses.
     func send(
         _ method: String,
         _ path: String,
@@ -83,9 +83,9 @@ final class Http: @unchecked Sendable {
         do {
             (data, response) = try await session.data(for: req)
         } catch {
-            throw StopalavaError(error.localizedDescription, code: "network_error")
+            throw BautaError(error.localizedDescription, code: "network_error")
         }
-        guard let http = response as? HTTPURLResponse else { throw StopalavaError("Invalid response", code: "network_error") }
+        guard let http = response as? HTTPURLResponse else { throw BautaError("Invalid response", code: "network_error") }
         if http.statusCode >= 400 { throw Self.error(from: data, http) }
         return (data, http)
     }
@@ -104,7 +104,7 @@ final class Http: @unchecked Sendable {
         return bytes.isEmpty ? .null : try JSONDecoder().decode(JSONValue.self, from: bytes)
     }
 
-    static func error(from data: Data, _ res: HTTPURLResponse) -> StopalavaError {
+    static func error(from data: Data, _ res: HTTPURLResponse) -> BautaError {
         var code = "http_error"
         var message = HTTPURLResponse.localizedString(forStatusCode: res.statusCode)
         var requestId = res.value(forHTTPHeaderField: "x-request-id")
@@ -113,7 +113,7 @@ final class Http: @unchecked Sendable {
             message = body["message"]?.stringValue ?? message
             requestId = body["request_id"]?.stringValue ?? requestId
         }
-        return StopalavaError(message, status: res.statusCode, code: code, requestId: requestId)
+        return BautaError(message, status: res.statusCode, code: code, requestId: requestId)
     }
 }
 

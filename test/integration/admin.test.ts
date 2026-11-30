@@ -9,7 +9,7 @@ let service: string;
 let anon: string;
 
 before(async () => {
-  s = await freshServer('stopalava_test_admin');
+  s = await freshServer('bauta_test_admin');
   service = await s.ctx.jwt.serviceKey;
   anon = await s.ctx.jwt.anonKey;
 });
@@ -130,13 +130,13 @@ test('overview summarizes the project', async () => {
 });
 
 test('Studio is off by default in production', () => {
-  const prod = loadConfig({ NODE_ENV: 'production', STOPALAVA_JWT_SECRET: 'z'.repeat(20) + 'Q8#mP2$vL9@kX4!t' });
+  const prod = loadConfig({ NODE_ENV: 'production', BAUTA_JWT_SECRET: 'z'.repeat(20) + 'Q8#mP2$vL9@kX4!t' });
   assert.equal(prod.studioEnabled, false);
   assert.equal(loadConfig({}).studioEnabled, true);
   assert.equal(
     loadConfig({
       NODE_ENV: 'production',
-      STOPALAVA_JWT_SECRET: 'z'.repeat(20) + 'Q8#mP2$vL9@kX4!t',
+      BAUTA_JWT_SECRET: 'z'.repeat(20) + 'Q8#mP2$vL9@kX4!t',
       STUDIO_ENABLED: 'true',
     }).studioEnabled,
     true,

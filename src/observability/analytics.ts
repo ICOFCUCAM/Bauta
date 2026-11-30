@@ -76,10 +76,10 @@ async function totals(db: Database, r: Range, service?: string) {
     }>(
       `SELECT status_class, sum(count) AS count, sum(bytes_in) AS bytes_in, sum(bytes_out) AS bytes_out,
               sum(duration_sum) AS duration_sum,
-              ARRAY(SELECT sum(b) FROM stopalava.request_stats s2, unnest(s2.buckets) WITH ORDINALITY AS u(b, i)
+              ARRAY(SELECT sum(b) FROM bauta.request_stats s2, unnest(s2.buckets) WITH ORDINALITY AS u(b, i)
                      WHERE s2.minute >= $1 AND s2.minute < $2 AND ($3::text IS NULL OR s2.service = $3)
                        AND s2.status_class = s.status_class GROUP BY i ORDER BY i) AS buckets
-         FROM stopalava.request_stats s
+         FROM bauta.request_stats s
         WHERE minute >= $1 AND minute < $2 AND ($3::text IS NULL OR service = $3)
         GROUP BY status_class`,
       [r.from, r.to, service ?? null],
@@ -108,7 +108,7 @@ async function series(db: Database, r: Range, service?: string, routePrefix?: st
       `SELECT to_timestamp(floor(extract(epoch FROM minute) / $4) * $4) AS t, sum(count) AS count,
               sum(count) FILTER (WHERE status_class = 5) AS errors, sum(count) FILTER (WHERE status_class = 4) AS client_errors,
               array_agg(buckets) AS buckets
-         FROM stopalava.request_stats
+         FROM bauta.request_stats
         WHERE minute >= $1 AND minute < $2 AND ($3::text IS NULL OR service = $3) AND ($5::text IS NULL OR starts_with(route, $5))
         GROUP BY 1 ORDER BY 1`,
       [r.from, r.to, service ?? null, r.step, routePrefix ?? null],
@@ -143,12 +143,12 @@ export async function serviceDashboard(db: Database, r: Range, service: string) 
     db.query<{ route: string; method: string; count: string; errors: string; bytes_out: string; buckets: string[][] }>(
       `SELECT route, method, sum(count) AS count, sum(count) FILTER (WHERE status_class = 5) AS errors,
               sum(bytes_out) AS bytes_out, array_agg(buckets) AS buckets
-         FROM stopalava.request_stats WHERE minute >= $1 AND minute < $2 AND service = $3
+         FROM bauta.request_stats WHERE minute >= $1 AND minute < $2 AND service = $3
         GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 50`,
       [r.from, r.to, service],
     ),
     db.query<{ status_class: number; count: string }>(
-      `SELECT status_class, sum(count) AS count FROM stopalava.request_stats
+      `SELECT status_class, sum(count) AS count FROM bauta.request_stats
         WHERE minute >= $1 AND minute < $2 AND service = $3 GROUP BY 1 ORDER BY 1`,
       [r.from, r.to, service],
     ),
@@ -179,7 +179,7 @@ export async function serviceDashboard(db: Database, r: Range, service: string) 
 export async function authDashboard(db: Database, r: Range) {
   const rows = (
     await db.query<{ route: string; status_class: number; count: string }>(
-      `SELECT route, status_class, sum(count) AS count FROM stopalava.request_stats
+      `SELECT route, status_class, sum(count) AS count FROM bauta.request_stats
         WHERE minute >= $1 AND minute < $2 AND service = 'auth' AND method IN ('POST', 'GET')
         GROUP BY 1, 2`,
       [r.from, r.to],
@@ -272,7 +272,7 @@ export async function metricSeries(
     await db.query<{ t: Date; node: string; labels: Record<string, string>; value: number }>(
       `WITH per_minute AS (
          SELECT date_trunc('minute', at) AS m, ${opts.byNode ? 'node' : "''::text"} AS node, labels, ${agg === 'max' ? 'max' : 'sum'}(value) AS value
-           FROM stopalava.metric_points
+           FROM bauta.metric_points
           WHERE name = $1 AND at >= $2 AND at < $3 AND ($5::jsonb IS NULL OR labels @> $5::jsonb)
           GROUP BY 1, 2, 3)
        SELECT to_timestamp(floor(extract(epoch FROM m) / $4) * $4) AS t, node, labels, ${agg === 'sum' ? 'sum' : agg}(value) AS value
@@ -359,8 +359,8 @@ export async function functionsDashboard(db: Database, r: Range) {
               round(percentile_cont(0.5) WITHIN GROUP (ORDER BY l.duration_ms)::numeric, 1) AS p50_ms,
               round(percentile_cont(0.95) WITHIN GROUP (ORDER BY l.duration_ms)::numeric, 1) AS p95_ms,
               max(l.duration_ms) AS max_ms
-         FROM stopalava.functions f
-         LEFT JOIN stopalava.function_logs l ON l.function = f.name AND l.at >= $1 AND l.at < $2
+         FROM bauta.functions f
+         LEFT JOIN bauta.function_logs l ON l.function = f.name AND l.at >= $1 AND l.at < $2
         GROUP BY 1, 2 ORDER BY 3 DESC`,
       [r.from, r.to],
     ),
@@ -368,7 +368,7 @@ export async function functionsDashboard(db: Database, r: Range) {
       `SELECT to_timestamp(floor(extract(epoch FROM at) / $3) * $3) AS t, count(*)::int AS invocations,
               count(*) FILTER (WHERE status >= 500 OR error IS NOT NULL)::int AS errors,
               round(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms)::numeric, 1) AS p95_ms
-         FROM stopalava.function_logs WHERE at >= $1 AND at < $2 GROUP BY 1 ORDER BY 1`,
+         FROM bauta.function_logs WHERE at >= $1 AND at < $2 GROUP BY 1 ORDER BY 1`,
       [r.from, r.to, r.step],
     ),
     metricSeries(db, r, 'function_instances', { agg: 'max' }),
@@ -407,14 +407,14 @@ export async function webhooksDashboard(db: Database, r: Range) {
               round(percentile_cont(0.95) WITHIN GROUP (ORDER BY d.last_duration_ms)::numeric) AS p95_ms,
               max(d.delivered_at) AS last_success_at,
               (array_agg(d.last_error ORDER BY d.id DESC) FILTER (WHERE d.last_error IS NOT NULL))[1] AS last_error
-         FROM stopalava.webhooks w
-         LEFT JOIN stopalava.webhook_deliveries d ON d.webhook_id = w.id AND d.created_at >= $1 AND d.created_at < $2
+         FROM bauta.webhooks w
+         LEFT JOIN bauta.webhook_deliveries d ON d.webhook_id = w.id AND d.created_at >= $1 AND d.created_at < $2
         GROUP BY w.id ORDER BY 3 DESC`,
       [r.from, r.to],
     ),
     db.query(
       `SELECT coalesce(last_status::text, 'network error') AS code, count(*)::int AS deliveries
-         FROM stopalava.webhook_deliveries WHERE created_at >= $1 AND created_at < $2 AND last_error IS NOT NULL
+         FROM bauta.webhook_deliveries WHERE created_at >= $1 AND created_at < $2 AND last_error IS NOT NULL
         GROUP BY 1 ORDER BY 2 DESC LIMIT 20`,
       [r.from, r.to],
     ),
@@ -424,13 +424,13 @@ export async function webhooksDashboard(db: Database, r: Range) {
               count(*) FILTER (WHERE status = 'pending' AND next_attempt_at > now())::int AS delayed,
               count(*) FILTER (WHERE status = 'dead')::int AS dead,
               min(created_at) FILTER (WHERE status = 'pending') AS oldest_pending
-         FROM stopalava.webhook_deliveries`,
+         FROM bauta.webhook_deliveries`,
     ),
     db.query(
       `SELECT to_timestamp(floor(extract(epoch FROM created_at) / $3) * $3) AS t, count(*)::int AS deliveries,
               count(*) FILTER (WHERE status = 'delivered')::int AS delivered,
               count(*) FILTER (WHERE status = 'dead')::int AS dead
-         FROM stopalava.webhook_deliveries WHERE created_at >= $1 AND created_at < $2 GROUP BY 1 ORDER BY 1`,
+         FROM bauta.webhook_deliveries WHERE created_at >= $1 AND created_at < $2 GROUP BY 1 ORDER BY 1`,
       [r.from, r.to, r.step],
     ),
   ]);
@@ -479,7 +479,7 @@ export async function infraDashboard(db: Database, r: Range) {
   ).rows;
   const latest = (
     await db.query(
-      `SELECT DISTINCT ON (node, name, labels) node, name, labels, value, at FROM stopalava.metric_points
+      `SELECT DISTINCT ON (node, name, labels) node, name, labels, value, at FROM bauta.metric_points
         WHERE at > now() - interval '5 minutes' AND node <> 'project' ORDER BY node, name, labels, at DESC`,
     )
   ).rows;
@@ -496,15 +496,13 @@ export async function usageReport(db: Database, month?: string) {
   const [req, fn, wh, peak, size, users, storage] = await Promise.all([
     q(`SELECT coalesce(sum(count), 0)::bigint AS requests, coalesce(sum(bytes_out), 0)::bigint AS egress_bytes,
               coalesce(sum(bytes_in), 0)::bigint AS ingress_bytes
-         FROM stopalava.request_stats WHERE minute >= $1 AND minute < $2`),
+         FROM bauta.request_stats WHERE minute >= $1 AND minute < $2`),
     q(
-      `SELECT count(*)::int AS invocations, coalesce(sum(duration_ms), 0)::bigint AS duration_ms FROM stopalava.function_logs WHERE at >= $1 AND at < $2`,
+      `SELECT count(*)::int AS invocations, coalesce(sum(duration_ms), 0)::bigint AS duration_ms FROM bauta.function_logs WHERE at >= $1 AND at < $2`,
     ),
+    q(`SELECT count(*)::int AS deliveries FROM bauta.webhook_deliveries WHERE created_at >= $1 AND created_at < $2`),
     q(
-      `SELECT count(*)::int AS deliveries FROM stopalava.webhook_deliveries WHERE created_at >= $1 AND created_at < $2`,
-    ),
-    q(
-      `SELECT coalesce(max(value), 0) AS connections FROM stopalava.metric_points WHERE name = 'realtime_connections' AND at >= $1 AND at < $2`,
+      `SELECT coalesce(max(value), 0) AS connections FROM bauta.metric_points WHERE name = 'realtime_connections' AND at >= $1 AND at < $2`,
     ),
     q(`SELECT pg_database_size(current_database())::bigint AS bytes`, []),
     q(`SELECT count(*) FILTER (WHERE last_sign_in_at >= $1 AND last_sign_in_at < $2)::int AS monthly_active,

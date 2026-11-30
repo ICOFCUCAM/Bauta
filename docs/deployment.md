@@ -1,23 +1,23 @@
 # Deploying to production
 
-![Self-hosting: Stopalava, Sentinel, PostgreSQL, storage, backups and Caddy on your own server with Docker](images/architecture/self-hosting.svg)
+![Self-hosting: Bauta, Sentinel, PostgreSQL, storage, backups and Caddy on your own server with Docker](images/architecture/self-hosting.svg)
 
-## The quick way: `stopalava deploy init`
+## The quick way: `bauta deploy init`
 
 For a single server with Docker, one command writes a secure deployment. See [design 04](roadmap/designs/04-deployment-and-upgrades.md) for the reasoning.
 
 ```bash
-npx stopalava deploy init --domain api.example.com --email you@example.com   # add --pitr for point-in-time recovery
+npx bauta deploy init --domain api.example.com --email you@example.com   # add --pitr for point-in-time recovery
 scp -r deploy you@server:
 ssh you@server 'cd deploy && docker compose up -d'
-ssh you@server 'cd deploy && docker compose exec stopalava node dist/index.js invite-owner you@example.com'
+ssh you@server 'cd deploy && docker compose exec bauta node dist/index.js invite-owner you@example.com'
 ```
 
 What you get:
 
 - **Network:** PostgreSQL 17 is never exposed to the internet. Caddy is the only public service, with automatic HTTPS (Let's Encrypt) and security headers.
-- **Stopalava runs locked down:** pinned version, read-only root filesystem, no Linux capabilities, `no-new-privileges`.
-- **Database access:** Stopalava connects as a **non-superuser** owner role created on first start. The app container never sees the superuser password: `.env` is for Compose, `stopalava.env` for the app, and both are mode `0600`.
+- **Bauta runs locked down:** pinned version, read-only root filesystem, no Linux capabilities, `no-new-privileges`.
+- **Database access:** Bauta connects as a **non-superuser** owner role created on first start. The app container never sees the superuser password: `.env` is for Compose, `bauta.env` for the app, and both are mode `0600`.
 - **Generated secrets:** database passwords, a 64-character JWT secret, and a backup encryption key.
 - **Production defaults:** daily encrypted backups with restore tests, MFA required for owners and admins, `NODE_ENV=production`.
 - **The first owner** is created with a one-time invitation from `invite-owner`, so no key needs copying.
@@ -26,11 +26,11 @@ CI deploys exactly this (with `--domain localhost`), checks HTTPS and the diagno
 
 ## Diagnostics
 
-| Where                                          | Command                                                                                |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------- |
-| On the server, even when Stopalava won't start | `docker compose run --rm stopalava node dist/index.js check` (`exec` needs it running) |
-| From your machine, against a running server    | `stopalava doctor --remote` (after `stopalava link`; the token needs `security:read`)  |
-| A settings file, before the first start        | `stopalava doctor --env-file deploy/stopalava.env`                                     |
+| Where                                       | Command                                                                            |
+| ------------------------------------------- | ---------------------------------------------------------------------------------- |
+| On the server, even when Bauta won't start  | `docker compose run --rm bauta node dist/index.js check` (`exec` needs it running) |
+| From your machine, against a running server | `bauta doctor --remote` (after `bauta link`; the token needs `security:read`)      |
+| A settings file, before the first start     | `bauta doctor --env-file deploy/bauta.env`                                         |
 
 It checks the configuration, the database (reachability, version, superuser, roles, `CREATEDB`, PITR readiness, connections, clock skew), migrations, HTTPS, the JWT secret, writable folders and free disk space, `pg_dump`, the Deno runtime, SMTP and Redis. Every failure comes with the exact fix, and the exit code is 1 if anything fails.
 
@@ -39,7 +39,7 @@ It checks the configuration, the database (reachability, version, superuser, rol
 In the deployment folder:
 
 ```bash
-stopalava upgrade --to 0.18.0
+bauta upgrade --to 0.18.0
 ```
 
 1. **Preflight:** the server is healthy, and the diagnostics pass (`--force` to ignore failures).
@@ -52,15 +52,15 @@ stopalava upgrade --to 0.18.0
 Every step is recorded in `.upgrade.json`. To undo the last upgrade later:
 
 ```bash
-stopalava upgrade --rollback                  # start the previous version again
-stopalava upgrade --rollback --restore-data   # ...and restore its safety backup
+bauta upgrade --rollback                  # start the previous version again
+bauta upgrade --rollback --restore-data   # ...and restore its safety backup
 ```
 
 ## Checklist
 
 - [ ] `NODE_ENV=production`. The server refuses to start without a JWT secret, or with Sentinel disabled.
-- [ ] `STOPALAVA_JWT_SECRET` set to at least 48 random bytes (`openssl rand -base64 48`) and stored in a secret manager.
-- [ ] Stopalava connects as a **dedicated, non-superuser** database role (see below).
+- [ ] `BAUTA_JWT_SECRET` set to at least 48 random bytes (`openssl rand -base64 48`) and stored in a secret manager.
+- [ ] Bauta connects as a **dedicated, non-superuser** database role (see below).
 - [ ] PostgreSQL is not reachable from the internet.
 - [ ] TLS terminates at a reverse proxy or load balancer. `TRUST_PROXY=true` only if that proxy overwrites `X-Forwarded-For`.
 - [ ] `CORS_ORIGINS` lists your web app's origins instead of `*`.
@@ -72,20 +72,20 @@ stopalava upgrade --rollback --restore-data   # ...and restore its safety backup
 
 ## Database role
 
-Run Stopalava as a dedicated **non-superuser** owner. A superuser connection lets any injection flaw in your own SQL functions read files and run programs on the database host, so the audit reports it as a finding.
+Run Bauta as a dedicated **non-superuser** owner. A superuser connection lets any injection flaw in your own SQL functions read files and run programs on the database host, so the audit reports it as a finding.
 
 Run the bootstrap script once as a superuser. It creates the owner and the `anon`, `authenticated` and `service_role` roles. `service_role` needs `BYPASSRLS`, which only a superuser can grant.
 
 ```bash
-psql "$SUPERUSER_URL" -v owner=stopalava -v password="'<strong password>'" -v db=app \
+psql "$SUPERUSER_URL" -v owner=bauta -v password="'<strong password>'" -v db=app \
      -f scripts/bootstrap-roles.sql
 ```
 
-Then point `DATABASE_URL` at the new role, for example `postgres://stopalava:…@db:5432/app?sslmode=require`. If the roles are missing, startup fails with a message pointing back to this step.
+Then point `DATABASE_URL` at the new role, for example `postgres://bauta:…@db:5432/app?sslmode=require`. If the roles are missing, startup fails with a message pointing back to this step.
 
 ## Your own schema
 
-Put your migrations in a directory, named `NNNN_description.sql`, and set `MIGRATIONS_DIR`. They run after Stopalava's core migrations, each in a transaction, and are recorded with a checksum:
+Put your migrations in a directory, named `NNNN_description.sql`, and set `MIGRATIONS_DIR`. They run after Bauta's core migrations, each in a transaction, and are recorded with a checksum:
 
 ```
 migrations-app/
@@ -100,7 +100,7 @@ Never edit a migration that has been applied; add a new one. The server refuses 
 ```bash
 cp .env.example .env     # fill in secrets
 docker compose up -d
-docker compose exec stopalava node -e "fetch('http://127.0.0.1:8000/health/ready').then(async r => console.log(r.status, await r.text()))"
+docker compose exec bauta node -e "fetch('http://127.0.0.1:8000/health/ready').then(async r => console.log(r.status, await r.text()))"
 ```
 
 The container runs as a non-root user with a read-only root filesystem and `no-new-privileges`.
@@ -113,25 +113,25 @@ readinessProbe: { httpGet: { path: /health/ready, port: 8000 }, periodSeconds: 5
 terminationGracePeriodSeconds: 30 # greater than SHUTDOWN_TIMEOUT (default 20)
 ```
 
-On `SIGTERM`, Stopalava stops background jobs and accepting connections, closes realtime sockets, lets requests in flight finish (including Edge Function invocations), then stops the function and image workers, flushes the security events and exits. If draining takes longer than `SHUTDOWN_TIMEOUT`, it exits anyway.
+On `SIGTERM`, Bauta stops background jobs and accepting connections, closes realtime sockets, lets requests in flight finish (including Edge Function invocations), then stops the function and image workers, flushes the security events and exits. If draining takes longer than `SHUTDOWN_TIMEOUT`, it exits anyway.
 
 ## Observability
 
 - **Logs**: JSON (pino) on stdout, one line per request, with `reqId`, method, redacted URL, IP, status and latency. Credentials are redacted.
 - **Metrics** (`GET /metrics`, service key):
 
-  | Metric                                               | Type      |
-  | ---------------------------------------------------- | --------- |
-  | `stopalava_http_requests_total{method,route,status}` | counter   |
-  | `stopalava_http_request_duration_seconds{route}`     | histogram |
-  | `stopalava_sentinel_events_total{kind}`              | counter   |
-  | `stopalava_sentinel_blocked_ips`                     | gauge     |
-  | `stopalava_sentinel_rules`                           | gauge     |
-  | `stopalava_realtime_connections`                     | gauge     |
-  | `stopalava_db_pool_total`, `_idle`, `_waiting`       | gauge     |
-  | `stopalava_uptime_seconds`                           | gauge     |
+  | Metric                                           | Type      |
+  | ------------------------------------------------ | --------- |
+  | `bauta_http_requests_total{method,route,status}` | counter   |
+  | `bauta_http_request_duration_seconds{route}`     | histogram |
+  | `bauta_sentinel_events_total{kind}`              | counter   |
+  | `bauta_sentinel_blocked_ips`                     | gauge     |
+  | `bauta_sentinel_rules`                           | gauge     |
+  | `bauta_realtime_connections`                     | gauge     |
+  | `bauta_db_pool_total`, `_idle`, `_waiting`       | gauge     |
+  | `bauta_uptime_seconds`                           | gauge     |
 
-  Example alerts: `rate(stopalava_sentinel_events_total{kind="ip_blocked"}[5m]) > 0` (active attack) and `stopalava_db_pool_waiting > 5` (pool exhausted).
+  Example alerts: `rate(bauta_sentinel_events_total{kind="ip_blocked"}[5m]) > 0` (active attack) and `bauta_db_pool_waiting > 5` (pool exhausted).
 
 ## Scaling out
 
@@ -145,4 +145,4 @@ Several instances can run behind a load balancer.
 
 ## Backups
 
-Stopalava backs up the database and storage files together every day, and test-restores each backup. For production, set `BACKUP_DIR` to another disk or a network volume, and set `BACKUP_ENCRYPTION_KEY`. See [backups.md](backups.md), which also covers point-in-time recovery.
+Bauta backs up the database and storage files together every day, and test-restores each backup. For production, set `BACKUP_DIR` to another disk or a network volume, and set `BACKUP_ENCRYPTION_KEY`. See [backups.md](backups.md), which also covers point-in-time recovery.

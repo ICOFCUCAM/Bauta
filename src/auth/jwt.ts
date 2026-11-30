@@ -3,6 +3,9 @@ import type { Claims, Role } from '../db/index.js';
 import { ApiError } from '../rest/query.js';
 import type { KeyRing, RevokedSessions } from './keys.js';
 
+/** Tokens issued before the rename from Stopalava to Bauta stay valid until they expire. */
+const ISSUERS = ['bauta', 'stopalava'];
+
 /** A trusted external issuer of user tokens (Clerk, Auth0, Firebase, Cognito, WorkOS...). */
 export interface ThirdPartyIssuer {
   issuer: string;
@@ -25,7 +28,7 @@ export class Jwt {
     secret: string,
     private ttlSec: number,
   ) {
-    if (secret.length < 32) throw new Error('STOPALAVA_JWT_SECRET must be at least 32 characters');
+    if (secret.length < 32) throw new Error('BAUTA_JWT_SECRET must be at least 32 characters');
     this.key = new TextEncoder().encode(secret);
     // API keys are deterministic for a given secret, so they survive restarts.
     this.anonKey = this.signApiKey('anon');
@@ -35,7 +38,7 @@ export class Jwt {
   private signApiKey(role: Role) {
     return new SignJWT({ role })
       .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
-      .setIssuer('stopalava')
+      .setIssuer('bauta')
       .setIssuedAt(1_700_000_000)
       .sign(this.key);
   }
@@ -58,7 +61,7 @@ export class Jwt {
       .setProtectedHeader(
         signer ? { alg: signer.algorithm, typ: 'JWT', kid: signer.kid } : { alg: 'HS256', typ: 'JWT' },
       )
-      .setIssuer('stopalava')
+      .setIssuer('bauta')
       .setSubject(String(sub))
       .setAudience('authenticated')
       .setIssuedAt()
@@ -70,7 +73,7 @@ export class Jwt {
   signStorageUrl(bucket: string, name: string, expiresInSec: number, transform?: Record<string, unknown>) {
     return new SignJWT({ bucket, name, ...(transform && { transform }) })
       .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
-      .setIssuer('stopalava-storage')
+      .setIssuer('bauta-storage')
       .setIssuedAt()
       .setExpirationTime(Math.floor(Date.now() / 1000) + expiresInSec)
       .sign(this.key);
@@ -79,7 +82,10 @@ export class Jwt {
   /** Verifies a signed URL token; returns the transform it was signed with, if any. */
   async verifyStorageUrl(token: string, bucket: string, name: string): Promise<Record<string, unknown> | undefined> {
     try {
-      const { payload } = await jwtVerify(token, this.key, { issuer: 'stopalava-storage', algorithms: ['HS256'] });
+      const { payload } = await jwtVerify(token, this.key, {
+        issuer: ['bauta-storage', 'stopalava-storage'],
+        algorithms: ['HS256'],
+      });
       if (payload.bucket !== bucket || payload.name !== name) throw new Error('mismatch');
       return payload.transform as Record<string, unknown> | undefined;
     } catch {
@@ -95,7 +101,7 @@ export class Jwt {
   signUploadToken(bucket: string, name: string, owner: string | null, upsert: boolean, replaces: string | null) {
     return new SignJWT({ bucket, name, owner, upsert, replaces })
       .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
-      .setIssuer('stopalava-storage-upload')
+      .setIssuer('bauta-storage-upload')
       .setIssuedAt()
       .setExpirationTime(Math.floor(Date.now() / 1000) + 2 * 3600)
       .sign(this.key);
@@ -108,7 +114,7 @@ export class Jwt {
   ): Promise<{ owner: string | null; upsert: boolean; replaces: string | null }> {
     try {
       const { payload } = await jwtVerify(token, this.key, {
-        issuer: 'stopalava-storage-upload',
+        issuer: ['bauta-storage-upload', 'stopalava-storage-upload'],
         algorithms: ['HS256'],
       });
       if (payload.bucket !== bucket || payload.name !== name) throw new Error('mismatch');
@@ -145,11 +151,11 @@ export class Jwt {
   private async verifySignature(token: string): Promise<Record<string, unknown>> {
     const header = decodeProtectedHeader(token);
     if (header.alg === 'HS256') {
-      return (await jwtVerify(token, this.key, { issuer: 'stopalava', algorithms: ['HS256'] })).payload;
+      return (await jwtVerify(token, this.key, { issuer: ISSUERS, algorithms: ['HS256'] })).payload;
     }
     const own = header.kid ? this.ring?.verifier(header.kid) : undefined;
     if (own) {
-      return (await jwtVerify(token, own.publicKey, { issuer: 'stopalava', algorithms: [own.algorithm] })).payload;
+      return (await jwtVerify(token, own.publicKey, { issuer: ISSUERS, algorithms: [own.algorithm] })).payload;
     }
     // An external identity provider's token: only ever a signed-in user, never a privileged role.
     const iss = decodeJwt(token).iss;

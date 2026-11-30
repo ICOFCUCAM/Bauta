@@ -161,7 +161,7 @@ class QueryBuilder implements Future<dynamic> {
     dynamic data = res.body.isEmpty ? null : jsonDecode(utf8.decode(res.bodyBytes));
     if (_single != null && data is List) {
       if (data.length > 1 || (data.isEmpty && _single == 'single')) {
-        throw StopalavaException('Expected one row, got ${data.length}', status: 406, code: 'not_single');
+        throw BautaException('Expected one row, got ${data.length}', status: 406, code: 'not_single');
       }
       data = data.isEmpty ? null : data.first;
     }

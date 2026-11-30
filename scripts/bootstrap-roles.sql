@@ -1,7 +1,7 @@
--- One-time setup, run as a PostgreSQL superuser, so that Stopalava can run as
+-- One-time setup, run as a PostgreSQL superuser, so that Bauta can run as
 -- a dedicated non-superuser owner role (recommended for production).
 --
---   psql "$SUPERUSER_URL" -v owner=stopalava -v password="'<strong password>'" -v db=app \
+--   psql "$SUPERUSER_URL" -v owner=bauta -v password="'<strong password>'" -v db=app \
 --        -f scripts/bootstrap-roles.sql
 --
 -- service_role needs BYPASSRLS, which only a superuser can grant.

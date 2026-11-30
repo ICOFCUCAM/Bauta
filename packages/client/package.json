@@ -1,7 +1,7 @@
 {
-  "name": "@stopalava/client",
+  "name": "@bauta/client",
   "version": "0.26.0",
-  "description": "Official JavaScript/TypeScript client for Stopalava: database, auth, storage, realtime and Edge Functions.",
+  "description": "Official JavaScript/TypeScript client for Bauta: database, auth, storage, realtime and Edge Functions.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -47,7 +47,7 @@
     "prepack": "node build.mjs && node -e \"require('node:fs').copyFileSync('../../LICENSE', 'LICENSE')\""
   },
   "keywords": [
-    "stopalava",
+    "bauta",
     "postgres",
     "client",
     "rest",

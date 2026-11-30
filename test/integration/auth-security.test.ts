@@ -48,9 +48,9 @@ before(async () => {
   await new Promise<void>((r) => ext.listen(0, '127.0.0.1', r));
   extUrl = `http://127.0.0.1:${(ext.address() as AddressInfo).port}`;
 
-  s = await freshServer('stopalava_test_auth_security', {
+  s = await freshServer('bauta_test_auth_security', {
     AUTH_THIRD_PARTY_ISSUERS: JSON.stringify([
-      { issuer: 'https://idp.example.com', jwks_url: `${extUrl}/jwks`, audience: 'stopalava-app' },
+      { issuer: 'https://idp.example.com', jwks_url: `${extUrl}/jwks`, audience: 'bauta-app' },
     ]),
     AUTH_CAPTCHA_PROVIDER: 'turnstile',
     AUTH_CAPTCHA_SECRET: 'cap-secret',
@@ -178,7 +178,7 @@ test('signing keys: tokens get a kid, the JWKS verifies them, rotation keeps old
   assert.equal(h.alg, 'ES256');
   assert.equal(h.kid, k1.kid);
   jwks = (await req('GET', '/auth/v1/.well-known/jwks.json')).json();
-  const { payload } = await jwtVerify(a.access_token, createLocalJWKSet(jwks), { issuer: 'stopalava' });
+  const { payload } = await jwtVerify(a.access_token, createLocalJWKSet(jwks), { issuer: 'bauta' });
   assert.equal(payload.sub, a.user.id);
   assert.equal((await req('GET', '/auth/v1/user', { token: a.access_token })).statusCode, 200);
   assert.equal(
@@ -222,7 +222,7 @@ test('signing keys: tokens get a kid, the JWKS verifies them, rotation keeps old
 });
 
 test('third-party auth: tokens from a trusted issuer are users, never privileged roles', async () => {
-  const sign = (claims: Record<string, unknown>, iss = 'https://idp.example.com', aud = 'stopalava-app') =>
+  const sign = (claims: Record<string, unknown>, iss = 'https://idp.example.com', aud = 'bauta-app') =>
     new SignJWT(claims)
       .setProtectedHeader({ alg: 'RS256', kid: 'idp-1' })
       .setIssuer(iss)
@@ -257,7 +257,7 @@ test('third-party auth: tokens from a trusted issuer are users, never privileged
   const forged = await new SignJWT({})
     .setProtectedHeader({ alg: 'RS256', kid: 'idp-1' })
     .setIssuer('https://idp.example.com')
-    .setAudience('stopalava-app')
+    .setAudience('bauta-app')
     .setSubject('x')
     .setExpirationTime('5m')
     .sign(stranger.privateKey);
@@ -370,7 +370,7 @@ test('email templates: saved templates are used, values escaped; the send-email 
 test('the security overview reports signing, issuers and hooks without secrets', async () => {
   const r = (await admin('GET', '/admin/v1/auth/security')).json();
   assert.equal(r.signing.mode, 'shared_secret');
-  assert.deepEqual(r.third_party_issuers, [{ issuer: 'https://idp.example.com', audience: 'stopalava-app' }]);
+  assert.deepEqual(r.third_party_issuers, [{ issuer: 'https://idp.example.com', audience: 'bauta-app' }]);
   assert.deepEqual(r.hooks, {
     before_user_created: true,
     before_user_login: true,

@@ -146,7 +146,7 @@ export class AlertEngine {
     };
     const latestMetric = (name: string, agg: 'min' | 'max' = 'max') =>
       one(
-        `SELECT ${agg}(value) AS v FROM (SELECT DISTINCT ON (node, labels) value FROM stopalava.metric_points
+        `SELECT ${agg}(value) AS v FROM (SELECT DISTINCT ON (node, labels) value FROM bauta.metric_points
            WHERE name = $1 AND at > now() - make_interval(mins => $2) ORDER BY node, labels, at DESC) x`,
         [name, Math.max(w, 3)],
       );
@@ -155,7 +155,7 @@ export class AlertEngine {
         const r = (
           await this.db.query(
             `SELECT coalesce(sum(count), 0) AS total, coalesce(sum(count) FILTER (WHERE status_class = 5), 0) AS errors
-               FROM stopalava.request_stats WHERE minute > now() - make_interval(mins => $1) AND ($2::text IS NULL OR service = $2)`,
+               FROM bauta.request_stats WHERE minute > now() - make_interval(mins => $1) AND ($2::text IS NULL OR service = $2)`,
             [w, p.service ?? null],
           )
         ).rows[0];
@@ -166,7 +166,7 @@ export class AlertEngine {
       case 'latency_p95': {
         const rows = (
           await this.db.query<{ buckets: string[] }>(
-            `SELECT buckets FROM stopalava.request_stats WHERE minute > now() - make_interval(mins => $1)
+            `SELECT buckets FROM bauta.request_stats WHERE minute > now() - make_interval(mins => $1)
                AND ($2::text IS NULL OR service = $2)`,
             [w, p.service ?? null],
           )
@@ -177,7 +177,7 @@ export class AlertEngine {
       }
       case 'failed_logins':
         return one(
-          `SELECT coalesce(sum(count), 0) AS v FROM stopalava.request_stats WHERE minute > now() - make_interval(mins => $1)
+          `SELECT coalesce(sum(count), 0) AS v FROM bauta.request_stats WHERE minute > now() - make_interval(mins => $1)
              AND service = 'auth' AND starts_with(route, '/auth/v1/token?grant_type=') AND route <> '/auth/v1/token?grant_type=refresh_token'
              AND status_class = 4`,
           [w],
@@ -189,17 +189,17 @@ export class AlertEngine {
         );
       case 'function_errors':
         return one(
-          `SELECT count(*) AS v FROM stopalava.function_logs WHERE at > now() - make_interval(mins => $1)
+          `SELECT count(*) AS v FROM bauta.function_logs WHERE at > now() - make_interval(mins => $1)
              AND (status >= 500 OR error IS NOT NULL) AND ($2::text IS NULL OR function = $2)`,
           [w, p.function ?? null],
         );
       case 'webhook_dead':
         return one(
-          `SELECT count(*) AS v FROM stopalava.webhook_deliveries WHERE status = 'dead' AND next_attempt_at > now() - make_interval(mins => $1)`,
+          `SELECT count(*) AS v FROM bauta.webhook_deliveries WHERE status = 'dead' AND next_attempt_at > now() - make_interval(mins => $1)`,
           [w],
         );
       case 'webhook_backlog':
-        return one(`SELECT count(*) AS v FROM stopalava.webhook_deliveries WHERE status = 'pending'`);
+        return one(`SELECT count(*) AS v FROM bauta.webhook_deliveries WHERE status = 'pending'`);
       case 'disk_free_percent':
         return latestMetric('disk_free_percent', 'min');
       case 'db_connections_percent':
@@ -222,13 +222,13 @@ export class AlertEngine {
         return one(`SELECT count(*) AS v FROM auth.users WHERE last_sign_in_at > now() - interval '30 days'`);
       case 'egress_bytes_month':
         return one(
-          `SELECT coalesce(sum(bytes_out), 0) AS v FROM stopalava.request_stats WHERE minute >= date_trunc('month', now())`,
+          `SELECT coalesce(sum(bytes_out), 0) AS v FROM bauta.request_stats WHERE minute >= date_trunc('month', now())`,
         );
       case 'log_count': {
         const levels = ['debug', 'info', 'warn', 'error'];
         const lvl = p.level ? levels.slice(levels.indexOf(String(p.level))) : null;
         return one(
-          `SELECT count(*) AS v FROM stopalava.logs WHERE at > now() - make_interval(mins => $1)
+          `SELECT count(*) AS v FROM bauta.logs WHERE at > now() - make_interval(mins => $1)
              AND ($2::text IS NULL OR service = $2) AND ($3::text[] IS NULL OR level = ANY($3))
              AND ($4::text IS NULL OR (CASE WHEN right($4, 1) = '*' THEN starts_with(event, rtrim($4, '*')) ELSE event = $4 END))`,
           [w, p.service ?? null, lvl, p.event ?? null],
@@ -255,7 +255,7 @@ export class AlertEngine {
       if (!(await lock.query(`SELECT pg_try_advisory_lock($1) AS ok`, [LOCK])).rows[0].ok)
         return { ran: false, opened, resolved };
       try {
-        const rules = (await this.db.query<AlertRule>(`SELECT * FROM stopalava.alert_rules WHERE enabled`)).rows;
+        const rules = (await this.db.query<AlertRule>(`SELECT * FROM bauta.alert_rules WHERE enabled`)).rows;
         for (const rule of rules) {
           let value: number | null;
           try {
@@ -269,13 +269,13 @@ export class AlertEngine {
             });
             continue;
           }
-          await this.db.query(
-            `UPDATE stopalava.alert_rules SET last_value = $2, last_checked_at = now() WHERE id = $1`,
-            [rule.id, value],
-          );
+          await this.db.query(`UPDATE bauta.alert_rules SET last_value = $2, last_checked_at = now() WHERE id = $1`, [
+            rule.id,
+            value,
+          ]);
           const open = (
             await this.db.query<Incident>(
-              `SELECT * FROM stopalava.alert_incidents WHERE rule_id = $1 AND resolved_at IS NULL`,
+              `SELECT * FROM bauta.alert_incidents WHERE rule_id = $1 AND resolved_at IS NULL`,
               [rule.id],
             )
           ).rows[0];
@@ -284,7 +284,7 @@ export class AlertEngine {
             const message = `${rule.name}: ${RULE_KINDS[rule.kind]?.label ?? rule.kind} is ${format(value!, rule.kind)} (threshold ${format(rule.threshold, rule.kind)})`;
             const inc = (
               await this.db.query<Incident>(
-                `INSERT INTO stopalava.alert_incidents (rule_id, rule_name, severity, peak_value, last_value, message)
+                `INSERT INTO bauta.alert_incidents (rule_id, rule_name, severity, peak_value, last_value, message)
                  VALUES ($1, $2, $3, $4, $4, $5) RETURNING *`,
                 [rule.id, rule.name, rule.severity, value, message],
               )
@@ -299,14 +299,14 @@ export class AlertEngine {
             await this.notify(rule, inc, 'firing');
           } else if (open && fire) {
             await this.db.query(
-              `UPDATE stopalava.alert_incidents SET last_value = $2,
+              `UPDATE bauta.alert_incidents SET last_value = $2,
                       peak_value = CASE WHEN $3 = 'below' THEN least(peak_value, $2) ELSE greatest(peak_value, $2) END WHERE id = $1`,
               [open.id, value, RULE_KINDS[rule.kind]?.direction ?? 'above'],
             );
           } else if (open && !fire) {
             const inc = (
               await this.db.query<Incident>(
-                `UPDATE stopalava.alert_incidents SET resolved_at = now(), last_value = $2 WHERE id = $1 RETURNING *`,
+                `UPDATE bauta.alert_incidents SET resolved_at = now(), last_value = $2 WHERE id = $1 RETURNING *`,
                 [open.id, value],
               )
             ).rows[0];
@@ -322,8 +322,8 @@ export class AlertEngine {
         }
         // Incidents of deleted or disabled rules resolve.
         await this.db.query(
-          `UPDATE stopalava.alert_incidents i SET resolved_at = now() WHERE resolved_at IS NULL
-              AND NOT EXISTS (SELECT 1 FROM stopalava.alert_rules r WHERE r.id = i.rule_id AND r.enabled)`,
+          `UPDATE bauta.alert_incidents i SET resolved_at = now() WHERE resolved_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM bauta.alert_rules r WHERE r.id = i.rule_id AND r.enabled)`,
         );
       } finally {
         await lock.query(`SELECT pg_advisory_unlock($1)`, [LOCK]).catch(() => {});
@@ -340,7 +340,7 @@ export class AlertEngine {
     if (!rule.channels.length) return;
     const channels = (
       await this.db.query<{ id: string; name: string; kind: string; target_sealed: string }>(
-        `SELECT id, name, kind, target_sealed FROM stopalava.alert_channels WHERE id = ANY($1)`,
+        `SELECT id, name, kind, target_sealed FROM bauta.alert_channels WHERE id = ANY($1)`,
         [rule.channels],
       )
     ).rows;
@@ -348,18 +348,17 @@ export class AlertEngine {
     for (const c of channels) {
       try {
         await this.send(c.kind, this.box.open(c.target_sealed).toString(), rule, inc, state);
-        await this.db.query(
-          `UPDATE stopalava.alert_channels SET last_sent_at = now(), last_error = NULL WHERE id = $1`,
-          [c.id],
-        );
+        await this.db.query(`UPDATE bauta.alert_channels SET last_sent_at = now(), last_error = NULL WHERE id = $1`, [
+          c.id,
+        ]);
       } catch (e) {
         const msg = (e as Error).message.slice(0, 300);
         errors.push(`${c.name}: ${msg}`);
-        await this.db.query(`UPDATE stopalava.alert_channels SET last_error = $2 WHERE id = $1`, [c.id, msg]);
+        await this.db.query(`UPDATE bauta.alert_channels SET last_error = $2 WHERE id = $1`, [c.id, msg]);
       }
     }
     await this.db.query(
-      `UPDATE stopalava.alert_incidents SET notified_at = now(), notify_errors = notify_errors || $2::jsonb WHERE id = $1`,
+      `UPDATE bauta.alert_incidents SET notified_at = now(), notify_errors = notify_errors || $2::jsonb WHERE id = $1`,
       [inc.id, JSON.stringify(errors)],
     );
   }
@@ -374,10 +373,10 @@ export class AlertEngine {
   ) {
     const title =
       state === 'test'
-        ? `[Stopalava] Test alert: ${rule.name}`
+        ? `[Bauta] Test alert: ${rule.name}`
         : state === 'resolved'
-          ? `[Stopalava] Resolved: ${rule.name}`
-          : `[Stopalava] ${rule.severity === 'critical' ? 'CRITICAL' : 'Alert'}: ${rule.name}`;
+          ? `[Bauta] Resolved: ${rule.name}`
+          : `[Bauta] ${rule.severity === 'critical' ? 'CRITICAL' : 'Alert'}: ${rule.name}`;
     const text = state === 'resolved' ? `${inc.message}\nResolved at ${new Date().toISOString()}.` : inc.message;
     const link = `${this.deps.siteUrl.replace(/\/+$/, '')}/studio/#/observability/~alerts`;
     const post = async (url: string, body: unknown, headers: Record<string, string> = {}) => {
@@ -410,11 +409,11 @@ export class AlertEngine {
         return post(this.deps.pagerDutyUrl, {
           routing_key: target,
           event_action: state === 'resolved' ? 'resolve' : 'trigger',
-          dedup_key: `stopalava-${rule.id}-${inc.id}`,
+          dedup_key: `bauta-${rule.id}-${inc.id}`,
           payload: {
             summary: text.slice(0, 1000),
             severity: rule.severity === 'critical' ? 'critical' : rule.severity === 'info' ? 'info' : 'warning',
-            source: 'stopalava',
+            source: 'bauta',
           },
           links: [{ href: link, text: 'Studio' }],
         });
@@ -438,7 +437,7 @@ export class AlertEngine {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
-            'x-stopalava-signature': `t=${ts},v1=${createHmac('sha256', secret).update(`${ts}.${raw}`).digest('hex')}`,
+            'x-bauta-signature': `t=${ts},v1=${createHmac('sha256', secret).update(`${ts}.${raw}`).digest('hex')}`,
           },
           body: raw,
           signal: AbortSignal.timeout(10_000),

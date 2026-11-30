@@ -1,8 +1,8 @@
-"""Stopalava client for Python: database, auth, storage, realtime and Edge Functions."""
+"""Bauta client for Python: database, auth, storage, realtime and Edge Functions."""
 
 from .auth import AdminApi, AuthClient, MemoryStorage, MfaApi, Session, SessionStorage
 from .client import Client, create_client
-from .errors import StopalavaError
+from .errors import BautaError
 from .functions import FunctionsClient
 from .query import APIResponse, QueryBuilder, Table
 from .realtime import RealtimeChannel, RealtimeClient
@@ -24,7 +24,7 @@ __all__ = [
     "RealtimeClient",
     "Session",
     "SessionStorage",
-    "StopalavaError",
+    "BautaError",
     "StorageClient",
     "Table",
     "TransformOptions",

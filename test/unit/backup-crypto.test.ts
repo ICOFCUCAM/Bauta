@@ -41,10 +41,7 @@ test('a modified file, a truncated file or the wrong key is refused', async () =
   await assert.rejects(through(enc.subarray(0, enc.length - 5), decryptStream(key)), /failed authentication/);
   const wrong = await deriveKey('another passphrase!!', salt);
   await assert.rejects(through(enc, decryptStream(wrong)), /failed authentication/);
-  await assert.rejects(
-    through(Buffer.from('plain text, not encrypted'), decryptStream(key)),
-    /not a Stopalava encrypted/,
-  );
+  await assert.rejects(through(Buffer.from('plain text, not encrypted'), decryptStream(key)), /not a Bauta encrypted/);
 });
 
 test('restoring into an older server drops only unsupported settings from the script header', async () => {
@@ -73,7 +70,7 @@ test('restoring into an older server drops only unsupported settings from the sc
 test('PostgreSQL tools get the TLS settings of the URL, and HOME for libpq defaults', () => {
   const env = pgEnvFromUrl(
     'postgres://app:p%40ss@db.example.com:6543/main?sslmode=verify-full&sslrootcert=/etc/ca.pem&sslcert=/etc/c.pem&sslkey=/etc/k.pem',
-    { appName: 'stopalava-backup' },
+    { appName: 'bauta-backup' },
   );
   assert.equal(env.PGHOST, 'db.example.com');
   assert.equal(env.PGPORT, '6543');

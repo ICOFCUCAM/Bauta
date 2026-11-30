@@ -39,7 +39,7 @@ const INVITE_DAYS = 7;
 const SESSION_HOURS = 12;
 const MFA_PENDING_MINUTES = 5;
 const MAX_MFA_ATTEMPTS = 5;
-const ISSUER = 'Stopalava Studio';
+const ISSUER = 'Bauta Studio';
 
 const MEMBER_COLUMNS = `id, email, name, role, status, (totp_secret_enc IS NOT NULL) AS mfa, invited_by, created_at,
                         last_sign_in_at, invite_expires_at`;
@@ -74,13 +74,13 @@ export class MemberService {
   }
 
   async list(): Promise<Member[]> {
-    const r = await this.db.query(`SELECT ${MEMBER_COLUMNS} FROM stopalava.admin_members ORDER BY created_at`);
+    const r = await this.db.query(`SELECT ${MEMBER_COLUMNS} FROM bauta.admin_members ORDER BY created_at`);
     return r.rows.map(memberRow);
   }
 
   async get(id: string): Promise<Member> {
     if (!/^[0-9a-f-]{36}$/.test(id)) throw new ApiError(404, 'Member not found', 'member_not_found');
-    const r = await this.db.query(`SELECT ${MEMBER_COLUMNS} FROM stopalava.admin_members WHERE id = $1`, [id]);
+    const r = await this.db.query(`SELECT ${MEMBER_COLUMNS} FROM bauta.admin_members WHERE id = $1`, [id]);
     if (!r.rowCount) throw new ApiError(404, 'Member not found', 'member_not_found');
     return memberRow(r.rows[0]);
   }
@@ -106,13 +106,13 @@ export class MemberService {
     const role = this.checkRole(roleIn);
     // Re-inviting replaces a pending invitation's role and link: only owners may touch an owner's.
     const pending = await this.db.query<{ role: RoleName }>(
-      `SELECT role FROM stopalava.admin_members WHERE email = $1 AND status = 'invited'`,
+      `SELECT role FROM bauta.admin_members WHERE email = $1 AND status = 'invited'`,
       [email],
     );
     this.guardOwner(by, role, pending.rows[0]?.role);
     const token = `stp_inv_${randomBytes(32).toString('base64url')}`;
     const r = await this.db.query(
-      `INSERT INTO stopalava.admin_members (email, role, invited_by, invite_token_hash, invite_expires_at)
+      `INSERT INTO bauta.admin_members (email, role, invited_by, invite_token_hash, invite_expires_at)
        VALUES ($1, $2, $3, $4, now() + make_interval(days => $5))
        ON CONFLICT (email) DO UPDATE SET role = EXCLUDED.role, invite_token_hash = EXCLUDED.invite_token_hash,
          invite_expires_at = EXCLUDED.invite_expires_at, invited_by = EXCLUDED.invited_by
@@ -132,7 +132,7 @@ export class MemberService {
     if (!/^stp_inv_[A-Za-z0-9_-]{43}$/.test(token))
       throw new ApiError(400, 'This invitation link is invalid', 'invalid_invite');
     const found = await this.db.query(
-      `SELECT id, email FROM stopalava.admin_members
+      `SELECT id, email FROM bauta.admin_members
         WHERE invite_token_hash = $1 AND status = 'invited' AND invite_expires_at > now()`,
       [hashToken(token)],
     );
@@ -143,7 +143,7 @@ export class MemberService {
       .trim()
       .slice(0, 100);
     const r = await this.db.query(
-      `UPDATE stopalava.admin_members SET status = 'active', name = nullif($2, ''), password_hash = $3,
+      `UPDATE bauta.admin_members SET status = 'active', name = nullif($2, ''), password_hash = $3,
               invite_token_hash = NULL, invite_expires_at = NULL
         WHERE id = $1 AND status = 'invited' RETURNING ${MEMBER_COLUMNS}`,
       [found.rows[0].id, name, await hashPassword(String(password))],
@@ -169,7 +169,7 @@ export class MemberService {
     if (wait > 0)
       throw new ApiError(429, `Too many failed sign-in attempts. Try again in ${wait}s.`, 'too_many_attempts');
     const r = await this.db.query(
-      `SELECT id, role, password_hash, (totp_secret_enc IS NOT NULL) AS has_mfa FROM stopalava.admin_members
+      `SELECT id, role, password_hash, (totp_secret_enc IS NOT NULL) AS has_mfa FROM bauta.admin_members
         WHERE email = $1 AND status = 'active'`,
       [email],
     );
@@ -184,19 +184,18 @@ export class MemberService {
     const token = SESSION_PREFIX + randomBytes(32).toString('base64url');
     const pending = Boolean(m.has_mfa);
     const s = await this.db.query(
-      `INSERT INTO stopalava.admin_sessions (member_id, token_hash, mfa_pending, ip, user_agent, expires_at)
+      `INSERT INTO bauta.admin_sessions (member_id, token_hash, mfa_pending, ip, user_agent, expires_at)
        VALUES ($1, $2, $3, $4, $5, now() + ${pending ? `interval '${MFA_PENDING_MINUTES} minutes'` : `interval '${SESSION_HOURS} hours'`})
        RETURNING expires_at`,
       [m.id, hashToken(token), pending, req.ip, String(req.headers['user-agent'] ?? '').slice(0, 300)],
     );
-    if (!pending)
-      await this.db.query(`UPDATE stopalava.admin_members SET last_sign_in_at = now() WHERE id = $1`, [m.id]);
+    if (!pending) await this.db.query(`UPDATE bauta.admin_members SET last_sign_in_at = now() WHERE id = $1`, [m.id]);
     const mfa = pending ? 'pending' : this.access.mfaRequired(m.role) ? 'setup' : 'ok';
     return { token, expires_at: iso(s.rows[0].expires_at)!, mfa };
   }
 
   private async sealedSecret(memberId: string, column: 'totp_secret_enc' | 'totp_pending_enc'): Promise<Buffer | null> {
-    const r = await this.db.query(`SELECT ${column} AS s FROM stopalava.admin_members WHERE id = $1`, [memberId]);
+    const r = await this.db.query(`SELECT ${column} AS s FROM bauta.admin_members WHERE id = $1`, [memberId]);
     return r.rows[0]?.s ? this.box.open(r.rows[0].s) : null;
   }
 
@@ -205,7 +204,7 @@ export class MemberService {
     const step = verifyTotp(secret, String(code ?? '').trim());
     if (step === null) return false;
     const r = await this.db.query(
-      `UPDATE stopalava.admin_members SET totp_last_step = $2
+      `UPDATE bauta.admin_members SET totp_last_step = $2
         WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id`,
       [memberId, step],
     );
@@ -223,7 +222,7 @@ export class MemberService {
     if (!m?.sessionId || m.mfa !== 'pending')
       throw new ApiError(400, 'No sign-in is waiting for a code', 'no_mfa_pending');
     const s = await this.db.query(
-      `UPDATE stopalava.admin_sessions SET mfa_attempts = mfa_attempts + 1 WHERE id = $1 RETURNING mfa_attempts`,
+      `UPDATE bauta.admin_sessions SET mfa_attempts = mfa_attempts + 1 WHERE id = $1 RETURNING mfa_attempts`,
       [m.sessionId],
     );
     if (s.rows[0].mfa_attempts > MAX_MFA_ATTEMPTS) {
@@ -236,11 +235,11 @@ export class MemberService {
       throw new ApiError(400, 'That code is not valid', 'invalid_code');
     }
     const r = await this.db.query(
-      `UPDATE stopalava.admin_sessions SET mfa_pending = false, aal = 'aal2', expires_at = now() + interval '${SESSION_HOURS} hours'
+      `UPDATE bauta.admin_sessions SET mfa_pending = false, aal = 'aal2', expires_at = now() + interval '${SESSION_HOURS} hours'
         WHERE id = $1 RETURNING expires_at`,
       [m.sessionId],
     );
-    await this.db.query(`UPDATE stopalava.admin_members SET last_sign_in_at = now() WHERE id = $1`, [m.id]);
+    await this.db.query(`UPDATE bauta.admin_members SET last_sign_in_at = now() WHERE id = $1`, [m.id]);
     this.access.forget(hashToken(token));
     return { expires_at: iso(r.rows[0].expires_at)! };
   }
@@ -250,7 +249,7 @@ export class MemberService {
     const m = actor.member;
     if (!m || m.mfa === 'pending') throw new ApiError(403, 'Only a signed-in member can set up MFA', 'member_required');
     const secret = randomBytes(20);
-    await this.db.query(`UPDATE stopalava.admin_members SET totp_pending_enc = $2 WHERE id = $1`, [
+    await this.db.query(`UPDATE bauta.admin_members SET totp_pending_enc = $2 WHERE id = $1`, [
       m.id,
       this.box.seal(secret),
     ]);
@@ -268,11 +267,10 @@ export class MemberService {
     if (!secret) throw new ApiError(400, 'Start the MFA setup first', 'no_mfa_setup');
     if (!(await this.useCode(m.id, secret, code))) throw new ApiError(400, 'That code is not valid', 'invalid_code');
     await this.db.query(
-      `UPDATE stopalava.admin_members SET totp_secret_enc = totp_pending_enc, totp_pending_enc = NULL WHERE id = $1`,
+      `UPDATE bauta.admin_members SET totp_secret_enc = totp_pending_enc, totp_pending_enc = NULL WHERE id = $1`,
       [m.id],
     );
-    if (m.sessionId)
-      await this.db.query(`UPDATE stopalava.admin_sessions SET aal = 'aal2' WHERE id = $1`, [m.sessionId]);
+    if (m.sessionId) await this.db.query(`UPDATE bauta.admin_sessions SET aal = 'aal2' WHERE id = $1`, [m.sessionId]);
     if (token) this.access.forget(hashToken(token));
   }
 
@@ -280,12 +278,12 @@ export class MemberService {
     const m = actor.member;
     if (!m || m.mfa !== 'ok')
       throw new ApiError(403, 'Only a signed-in member can change their password', 'member_required');
-    const r = await this.db.query(`SELECT password_hash FROM stopalava.admin_members WHERE id = $1`, [m.id]);
+    const r = await this.db.query(`SELECT password_hash FROM bauta.admin_members WHERE id = $1`, [m.id]);
     if (!(await verifyPassword(String(current ?? ''), r.rows[0].password_hash)))
       throw new ApiError(400, 'The current password is wrong', 'invalid_credentials');
     const problem = passwordProblem(next, m.email);
     if (problem) throw new ApiError(422, problem, 'weak_password');
-    await this.db.query(`UPDATE stopalava.admin_members SET password_hash = $2 WHERE id = $1`, [
+    await this.db.query(`UPDATE bauta.admin_members SET password_hash = $2 WHERE id = $1`, [
       m.id,
       await hashPassword(String(next)),
     ]);
@@ -295,7 +293,7 @@ export class MemberService {
 
   async sessions(memberId: string) {
     const r = await this.db.query(
-      `SELECT id, host(ip) AS ip, user_agent, aal, created_at, last_seen_at, expires_at FROM stopalava.admin_sessions
+      `SELECT id, host(ip) AS ip, user_agent, aal, created_at, last_seen_at, expires_at FROM bauta.admin_sessions
         WHERE member_id = $1 AND revoked_at IS NULL AND expires_at > now()
           AND last_seen_at > now() - interval '${SESSION_IDLE}' AND NOT mfa_pending
         ORDER BY last_seen_at DESC`,
@@ -312,7 +310,7 @@ export class MemberService {
   /** End sessions of a member (all, or all but one), and forget them in this server's cache. */
   async revokeSessions(memberId: string, except?: string, only?: string) {
     const r = await this.db.query(
-      `UPDATE stopalava.admin_sessions SET revoked_at = now()
+      `UPDATE bauta.admin_sessions SET revoked_at = now()
         WHERE member_id = $1 AND revoked_at IS NULL AND ($2::uuid IS NULL OR id <> $2) AND ($3::uuid IS NULL OR id = $3)
         RETURNING token_hash`,
       [memberId, except ?? null, only ?? null],
@@ -322,13 +320,13 @@ export class MemberService {
   }
 
   async endSession(sessionId: string, token: string) {
-    await this.db.query(`UPDATE stopalava.admin_sessions SET revoked_at = now() WHERE id = $1`, [sessionId]);
+    await this.db.query(`UPDATE bauta.admin_sessions SET revoked_at = now() WHERE id = $1`, [sessionId]);
     this.access.forget(hashToken(token));
   }
 
   private async activeOwners(): Promise<number> {
     const r = await this.db.query(
-      `SELECT count(*)::int AS n FROM stopalava.admin_members WHERE role = 'owner' AND status = 'active'`,
+      `SELECT count(*)::int AS n FROM bauta.admin_members WHERE role = 'owner' AND status = 'active'`,
     );
     return r.rows[0].n;
   }
@@ -352,7 +350,7 @@ export class MemberService {
     if (losesOwner && (await this.activeOwners()) <= 1)
       throw new ApiError(409, 'The last active owner cannot be demoted or disabled', 'last_owner');
     const r = await this.db.query(
-      `UPDATE stopalava.admin_members SET role = coalesce($2, role), status = coalesce($3, status)
+      `UPDATE bauta.admin_members SET role = coalesce($2, role), status = coalesce($3, status)
         WHERE id = $1 RETURNING ${MEMBER_COLUMNS}`,
       [id, role ?? null, status ?? null],
     );
@@ -368,7 +366,7 @@ export class MemberService {
     if (target.role === 'owner' && target.status === 'active' && (await this.activeOwners()) <= 1)
       throw new ApiError(409, 'The last active owner cannot be removed', 'last_owner');
     await this.revokeSessions(id);
-    await this.db.query(`DELETE FROM stopalava.admin_members WHERE id = $1`, [id]);
+    await this.db.query(`DELETE FROM bauta.admin_members WHERE id = $1`, [id]);
     this.access.forgetAll();
     return target;
   }
@@ -378,7 +376,7 @@ export class MemberService {
     const target = await this.get(id);
     this.guardOwner(by, target.role);
     await this.db.query(
-      `UPDATE stopalava.admin_members SET totp_secret_enc = NULL, totp_pending_enc = NULL, totp_last_step = NULL WHERE id = $1`,
+      `UPDATE bauta.admin_members SET totp_secret_enc = NULL, totp_pending_enc = NULL, totp_last_step = NULL WHERE id = $1`,
       [id],
     );
     await this.revokeSessions(id);

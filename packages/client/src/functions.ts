@@ -1,5 +1,5 @@
 import { toError, type Http } from './http.js';
-import { StopalavaError, type Result } from './types.js';
+import { BautaError, type Result } from './types.js';
 
 export interface InvokeOptions {
   /** JSON-serializable value, string, Blob, ArrayBuffer or FormData. Default: none. */
@@ -38,7 +38,7 @@ export class FunctionsClient {
       raw,
       headers,
     });
-    if (res instanceof StopalavaError) return { data: null, error: res };
+    if (res instanceof BautaError) return { data: null, error: res };
     if (!res.ok) return { data: null, error: await toError(res) };
     const type = res.headers.get('content-type') ?? '';
     const data = type.includes('application/json')

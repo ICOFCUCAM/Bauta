@@ -8,7 +8,7 @@ import { start } from '../../src/cli/local.js';
 import type { Io } from '../../src/cli/out.js';
 
 /**
- * `stopalava start` with its own PostgreSQL in Docker, as a developer would run it.
+ * `bauta start` with its own PostgreSQL in Docker, as a developer would run it.
  * Needs Docker, so it runs where TEST_CLI_DOCKER=1 (in CI).
  */
 const capture = (): Io & { text: () => string } => {
@@ -26,17 +26,17 @@ test(
   async () => {
     const cwd = process.cwd();
     const saved = { ...process.env };
-    const dir = await mkdtemp(path.join(tmpdir(), 'stopalava-cli-docker-'));
+    const dir = await mkdtemp(path.join(tmpdir(), 'bauta-cli-docker-'));
     process.chdir(dir);
     let stop: (() => Promise<void>) | undefined;
     try {
       const io = capture();
       assert.equal(await main(['init', '.', '--name', 'docker-check'], io), 0, io.text());
-      const cfg = JSON.parse(await readFile('stopalava/config.json', 'utf8'));
+      const cfg = JSON.parse(await readFile('bauta/config.json', 'utf8'));
       cfg.api.port = 55_431;
       cfg.db.port = 55_432;
-      await writeFile('stopalava/config.json', JSON.stringify(cfg));
-      await appendFile('stopalava/.env', 'SENTINEL_STORE=memory\n');
+      await writeFile('bauta/config.json', JSON.stringify(cfg));
+      await appendFile('bauta/.env', 'SENTINEL_STORE=memory\n');
 
       const out = capture();
       stop = await start(out, { stopAfterStart: true, noWatch: true });

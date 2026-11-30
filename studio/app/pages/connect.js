@@ -41,47 +41,47 @@ export const TARGETS = {
   nextjs: {
     label: 'Next.js',
     group: 'Frameworks',
-    install: 'npm install @stopalava/client',
+    install: 'npm install @bauta/client',
     envFile: '.env.local',
-    env: (u, k) => `NEXT_PUBLIC_STOPALAVA_URL=${u}\nNEXT_PUBLIC_STOPALAVA_ANON_KEY=${k}`,
+    env: (u, k) => `NEXT_PUBLIC_BAUTA_URL=${u}\nNEXT_PUBLIC_BAUTA_ANON_KEY=${k}`,
     lang: 'ts',
-    code: `// lib/stopalava.ts
-import { createClient } from '@stopalava/client';
-import type { Database } from './database.types'; // stopalava types > lib/database.types.ts
+    code: `// lib/bauta.ts
+import { createClient } from '@bauta/client';
+import type { Database } from './database.types'; // bauta types > lib/database.types.ts
 
-export const stopalava = createClient<Database>(
-  process.env.NEXT_PUBLIC_STOPALAVA_URL!,
-  process.env.NEXT_PUBLIC_STOPALAVA_ANON_KEY!,
+export const bauta = createClient<Database>(
+  process.env.NEXT_PUBLIC_BAUTA_URL!,
+  process.env.NEXT_PUBLIC_BAUTA_ANON_KEY!,
 );
 
 // app/page.tsx (a server component)
-import { stopalava } from '@/lib/stopalava';
+import { bauta } from '@/lib/bauta';
 
 export default async function Page() {
-  const { data: todos } = await stopalava.from('todos').select('id, title');
+  const { data: todos } = await bauta.from('todos').select('id, title');
   return <ul>{todos?.map((t) => <li key={t.id}>{t.title}</li>)}</ul>;
 }`,
   },
   react: {
     label: 'React (Vite)',
     group: 'Frameworks',
-    install: 'npm install @stopalava/client',
+    install: 'npm install @bauta/client',
     envFile: '.env.local',
-    env: (u, k) => `VITE_STOPALAVA_URL=${u}\nVITE_STOPALAVA_ANON_KEY=${k}`,
+    env: (u, k) => `VITE_BAUTA_URL=${u}\nVITE_BAUTA_ANON_KEY=${k}`,
     lang: 'tsx',
-    code: `// src/stopalava.ts
-import { createClient } from '@stopalava/client';
+    code: `// src/bauta.ts
+import { createClient } from '@bauta/client';
 
-export const stopalava = createClient(import.meta.env.VITE_STOPALAVA_URL, import.meta.env.VITE_STOPALAVA_ANON_KEY);
+export const bauta = createClient(import.meta.env.VITE_BAUTA_URL, import.meta.env.VITE_BAUTA_ANON_KEY);
 
 // src/Todos.tsx
 import { useEffect, useState } from 'react';
-import { stopalava } from './stopalava';
+import { bauta } from './bauta';
 
 export function Todos() {
   const [todos, setTodos] = useState<{ id: number; title: string }[]>([]);
   useEffect(() => {
-    stopalava.from('todos').select('id, title').then(({ data }) => setTodos(data ?? []));
+    bauta.from('todos').select('id, title').then(({ data }) => setTodos(data ?? []));
   }, []);
   return <ul>{todos.map((t) => <li key={t.id}>{t.title}</li>)}</ul>;
 }`,
@@ -89,19 +89,19 @@ export function Todos() {
   vue: {
     label: 'Vue',
     group: 'Frameworks',
-    install: 'npm install @stopalava/client',
+    install: 'npm install @bauta/client',
     envFile: '.env.local',
-    env: (u, k) => `VITE_STOPALAVA_URL=${u}\nVITE_STOPALAVA_ANON_KEY=${k}`,
+    env: (u, k) => `VITE_BAUTA_URL=${u}\nVITE_BAUTA_ANON_KEY=${k}`,
     lang: 'vue',
     code: `<!-- src/components/Todos.vue -->
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
-import { createClient } from '@stopalava/client';
+import { createClient } from '@bauta/client';
 
-const stopalava = createClient(import.meta.env.VITE_STOPALAVA_URL, import.meta.env.VITE_STOPALAVA_ANON_KEY);
+const bauta = createClient(import.meta.env.VITE_BAUTA_URL, import.meta.env.VITE_BAUTA_ANON_KEY);
 const todos = ref<{ id: number; title: string }[]>([]);
 onMounted(async () => {
-  const { data } = await stopalava.from('todos').select('id, title');
+  const { data } = await bauta.from('todos').select('id, title');
   todos.value = data ?? [];
 });
 </script>
@@ -113,52 +113,52 @@ onMounted(async () => {
   svelte: {
     label: 'SvelteKit',
     group: 'Frameworks',
-    install: 'npm install @stopalava/client',
+    install: 'npm install @bauta/client',
     envFile: '.env',
-    env: (u, k) => `PUBLIC_STOPALAVA_URL=${u}\nPUBLIC_STOPALAVA_ANON_KEY=${k}`,
+    env: (u, k) => `PUBLIC_BAUTA_URL=${u}\nPUBLIC_BAUTA_ANON_KEY=${k}`,
     lang: 'ts',
-    code: `// src/lib/stopalava.ts
-import { createClient } from '@stopalava/client';
-import { PUBLIC_STOPALAVA_URL, PUBLIC_STOPALAVA_ANON_KEY } from '$env/static/public';
+    code: `// src/lib/bauta.ts
+import { createClient } from '@bauta/client';
+import { PUBLIC_BAUTA_URL, PUBLIC_BAUTA_ANON_KEY } from '$env/static/public';
 
-export const stopalava = createClient(PUBLIC_STOPALAVA_URL, PUBLIC_STOPALAVA_ANON_KEY);
+export const bauta = createClient(PUBLIC_BAUTA_URL, PUBLIC_BAUTA_ANON_KEY);
 
 // src/routes/+page.ts
-import { stopalava } from '$lib/stopalava';
+import { bauta } from '$lib/bauta';
 
 export async function load() {
-  const { data: todos } = await stopalava.from('todos').select('id, title');
+  const { data: todos } = await bauta.from('todos').select('id, title');
   return { todos: todos ?? [] };
 }`,
   },
   node: {
     label: 'Node.js (server)',
     group: 'Frameworks',
-    install: 'npm install @stopalava/client',
+    install: 'npm install @bauta/client',
     envFile: '.env',
     env: (u, k) =>
-      `STOPALAVA_URL=${u}\nSTOPALAVA_ANON_KEY=${k}\n# Server-only code that must bypass row level security uses the service key instead.\n# Keep it in your secret manager; never ship it to a browser or app.\n# STOPALAVA_SERVICE_KEY=...`,
+      `BAUTA_URL=${u}\nBAUTA_ANON_KEY=${k}\n# Server-only code that must bypass row level security uses the service key instead.\n# Keep it in your secret manager; never ship it to a browser or app.\n# BAUTA_SERVICE_KEY=...`,
     lang: 'ts',
-    code: `import { createClient } from '@stopalava/client';
+    code: `import { createClient } from '@bauta/client';
 
-const stopalava = createClient(process.env.STOPALAVA_URL!, process.env.STOPALAVA_ANON_KEY!);
+const bauta = createClient(process.env.BAUTA_URL!, process.env.BAUTA_ANON_KEY!);
 
 // Act as the signed-in user (row level security applies to them):
-const { data } = await stopalava.auth.signInWithPassword({ email, password });
-const { data: todos } = await stopalava.from('todos').select('*');`,
+const { data } = await bauta.auth.signInWithPassword({ email, password });
+const { data: todos } = await bauta.from('todos').select('*');`,
   },
   flutter: {
     label: 'Flutter / Dart',
     group: 'Mobile',
-    install: 'flutter pub add stopalava',
+    install: 'flutter pub add bauta',
     envFile: '--dart-define (or a config file kept out of git)',
-    env: (u, k) => `flutter run --dart-define=STOPALAVA_URL=${u} --dart-define=STOPALAVA_ANON_KEY=${k}`,
+    env: (u, k) => `flutter run --dart-define=BAUTA_URL=${u} --dart-define=BAUTA_ANON_KEY=${k}`,
     lang: 'dart',
-    code: `import 'package:stopalava/stopalava.dart';
+    code: `import 'package:bauta/bauta.dart';
 
-final db = Stopalava(
-  const String.fromEnvironment('STOPALAVA_URL'),
-  const String.fromEnvironment('STOPALAVA_ANON_KEY'),
+final db = Bauta(
+  const String.fromEnvironment('BAUTA_URL'),
+  const String.fromEnvironment('BAUTA_ANON_KEY'),
   sessionStorage: SecureSessionStorage(), // keeps the session in the Keychain / Keystore
 );
 
@@ -167,11 +167,11 @@ final todos = await db.from('todos').select('id,title').order('id', ascending: f
   kotlin: {
     label: 'Kotlin / Android',
     group: 'Mobile',
-    install: 'implementation("io.github.icofcucam:stopalava-kotlin:0.10.0")',
+    install: 'implementation("io.github.icofcucam:bauta-kotlin:0.10.0")',
     envFile: 'local.properties → BuildConfig',
-    env: (u, k) => `stopalava.url=${u}\nstopalava.anonKey=${k}`,
+    env: (u, k) => `bauta.url=${u}\nbauta.anonKey=${k}`,
     lang: 'kotlin',
-    code: `val db = Stopalava(BuildConfig.STOPALAVA_URL, BuildConfig.STOPALAVA_ANON_KEY)
+    code: `val db = Bauta(BuildConfig.BAUTA_URL, BuildConfig.BAUTA_ANON_KEY)
 
 @Serializable data class Todo(val id: Int, val title: String)
 
@@ -182,12 +182,12 @@ val todos = db.from("todos").select("id,title").execute().decodeList<Todo>()`,
     group: 'Mobile',
     install: '.package(url: "https://github.com/ICOFCUCAM/stopalava", branch: "main")',
     envFile: 'Config.xcconfig (not committed)',
-    env: (u, k) => `STOPALAVA_URL = ${u.replace('://', ':/$()/')}\nSTOPALAVA_ANON_KEY = ${k}`,
+    env: (u, k) => `BAUTA_URL = ${u.replace('://', ':/$()/')}\nBAUTA_ANON_KEY = ${k}`,
     lang: 'swift',
-    code: `import Stopalava
+    code: `import Bauta
 
-let db = Stopalava(url: Bundle.main.object(forInfoDictionaryKey: "STOPALAVA_URL") as! String,
-                   key: Bundle.main.object(forInfoDictionaryKey: "STOPALAVA_ANON_KEY") as! String)
+let db = Bauta(url: Bundle.main.object(forInfoDictionaryKey: "BAUTA_URL") as! String,
+                   key: Bundle.main.object(forInfoDictionaryKey: "BAUTA_ANON_KEY") as! String)
 
 struct Todo: Codable { let id: Int; let title: String }
 let todos: [Todo] = try await db.from("todos").select("id,title").execute().decode()`,
@@ -195,28 +195,28 @@ let todos: [Todo] = try await db.from("todos").select("id,title").execute().deco
   python: {
     label: 'Python',
     group: 'Languages',
-    install: 'pip install stopalava',
+    install: 'pip install bauta',
     envFile: '.env',
-    env: (u, k) => `STOPALAVA_URL=${u}\nSTOPALAVA_ANON_KEY=${k}`,
+    env: (u, k) => `BAUTA_URL=${u}\nBAUTA_ANON_KEY=${k}`,
     lang: 'python',
     code: `import os
-from stopalava import create_client
+from bauta import create_client
 
-db = create_client(os.environ["STOPALAVA_URL"], os.environ["STOPALAVA_ANON_KEY"])
+db = create_client(os.environ["BAUTA_URL"], os.environ["BAUTA_ANON_KEY"])
 
 todos = db.table("todos").select("id,title").order("id", desc=True).limit(10).execute().data`,
   },
   javascript: {
     label: 'JavaScript / TypeScript',
     group: 'Languages',
-    install: 'npm install @stopalava/client',
+    install: 'npm install @bauta/client',
     envFile: '.env',
-    env: (u, k) => `STOPALAVA_URL=${u}\nSTOPALAVA_ANON_KEY=${k}`,
+    env: (u, k) => `BAUTA_URL=${u}\nBAUTA_ANON_KEY=${k}`,
     lang: 'ts',
-    code: `import { createClient } from '@stopalava/client';
+    code: `import { createClient } from '@bauta/client';
 
-const stopalava = createClient(STOPALAVA_URL, STOPALAVA_ANON_KEY);
-const { data, error } = await stopalava.from('todos').select('*').eq('done', false);`,
+const bauta = createClient(BAUTA_URL, BAUTA_ANON_KEY);
+const { data, error } = await bauta.from('todos').select('*').eq('done', false);`,
   },
   prisma: {
     label: 'Prisma',
@@ -233,8 +233,8 @@ datasource db {
 }
 
 // Prisma connects as a database role, not as an API user: row level security
-// only applies if that role is subject to it. Keep schema changes in Stopalava
-// migrations (stopalava migration new) rather than prisma migrate.`,
+// only applies if that role is subject to it. Keep schema changes in Bauta
+// migrations (bauta migration new) rather than prisma migrate.`,
   },
   drizzle: {
     label: 'Drizzle',
@@ -282,13 +282,13 @@ with engine.connect() as conn:
 
 /** Instructions for AI coding assistants (AGENTS.md / CLAUDE.md / .cursorrules). @param {any} c */
 export function agentInstructions(c) {
-  return `# Backend: Stopalava
+  return `# Backend: Bauta
 
-This app uses Stopalava (a self-hosted, Supabase-compatible backend): PostgreSQL with a REST API,
+This app uses Bauta (a self-hosted, Supabase-compatible backend): PostgreSQL with a REST API,
 auth, storage, realtime and Edge Functions.
 
 - API URL: ${c.api_url}
-- Client: \`@stopalava/client\` (JS/TS), \`stopalava\` (Python, Dart), \`stopalava-kotlin\`, Swift package \`Stopalava\`.
+- Client: \`@bauta/client\` (JS/TS), \`bauta\` (Python, Dart), \`bauta-kotlin\`, Swift package \`Bauta\`.
   The API follows Supabase's conventions: \`createClient(url, anonKey)\`, \`.from('table').select()\`, \`auth.signInWithPassword\`.
 - Exposed schemas: ${c.schemas.join(', ')} (others with \`Accept-Profile\` / \`Content-Profile\`).
 
@@ -298,24 +298,24 @@ auth, storage, realtime and Edge Functions.
    security: never put it in a browser, mobile app, repository or log.
 2. **Every table the API exposes needs row level security and policies.** Write the policy with
    the table: \`alter table x enable row level security;\` then \`create policy ... using (auth.uid() = user_id)\`.
-3. **Schema changes go in migrations**, never ad hoc: \`stopalava migration new <description>\` writes
-   \`stopalava/migrations/NNNN_description.sql\` (with an optional \`.down.sql\`); \`stopalava migration up --dry-run\`
-   checks it; \`stopalava migration up\` applies it. After changing the schema in Studio, \`stopalava migration pull <description>\`.
-4. Regenerate types after schema changes: \`stopalava types > src/database.types.ts\`.
+3. **Schema changes go in migrations**, never ad hoc: \`bauta migration new <description>\` writes
+   \`bauta/migrations/NNNN_description.sql\` (with an optional \`.down.sql\`); \`bauta migration up --dry-run\`
+   checks it; \`bauta migration up\` applies it. After changing the schema in Studio, \`bauta migration pull <description>\`.
+4. Regenerate types after schema changes: \`bauta types > src/database.types.ts\`.
 5. Destructive SQL (DROP, TRUNCATE, DELETE/UPDATE without WHERE, disabling RLS) needs a human's review;
-   \`stopalava migration up\` refuses it without \`--allow-danger\`.
-6. Server-side secrets for Edge Functions: \`stopalava secrets set NAME=value\`; read them with \`Deno.env.get\`.
+   \`bauta migration up\` refuses it without \`--allow-danger\`.
+6. Server-side secrets for Edge Functions: \`bauta secrets set NAME=value\`; read them with \`Deno.env.get\`.
 
 ## Useful commands
 
-- \`stopalava start\`: the local stack (API on :54321, Studio at /studio)
-- \`stopalava schema export --format markdown\`: the schema, documented
-- \`stopalava migration drift\`: what differs between the database and the migrations
+- \`bauta start\`: the local stack (API on :54321, Studio at /studio)
+- \`bauta schema export --format markdown\`: the schema, documented
+- \`bauta migration drift\`: what differs between the database and the migrations
 `;
 }
 
 /**
- * MCP client configurations for the Stopalava MCP server (design 10). The token goes in an
+ * MCP client configurations for the Bauta MCP server (design 10). The token goes in an
  * environment variable, so configuration files can be committed without it.
  * @param {string} url the API URL
  */
@@ -323,16 +323,16 @@ export function mcpConfigs(url) {
   const endpoint = `${url}/mcp`;
   return {
     'Claude Code': {
-      note: 'Run in your project; Claude Code reads STOPALAVA_MCP_TOKEN from your environment.',
+      note: 'Run in your project; Claude Code reads BAUTA_MCP_TOKEN from your environment.',
       file: 'terminal',
-      text: `claude mcp add --transport http --scope project stopalava ${endpoint} --header "Authorization: Bearer \${STOPALAVA_MCP_TOKEN}"`,
+      text: `claude mcp add --transport http --scope project bauta ${endpoint} --header "Authorization: Bearer \${BAUTA_MCP_TOKEN}"`,
     },
     Cursor: {
       note: 'Cursor expands ${env:...} from your environment.',
       file: '.cursor/mcp.json',
       text: JSON.stringify(
         {
-          mcpServers: { stopalava: { url: endpoint, headers: { Authorization: 'Bearer ${env:STOPALAVA_MCP_TOKEN}' } } },
+          mcpServers: { bauta: { url: endpoint, headers: { Authorization: 'Bearer ${env:BAUTA_MCP_TOKEN}' } } },
         },
         null,
         2,
@@ -343,9 +343,9 @@ export function mcpConfigs(url) {
       file: '.vscode/mcp.json',
       text: JSON.stringify(
         {
-          inputs: [{ type: 'promptString', id: 'stopalava-token', description: 'Stopalava MCP token', password: true }],
+          inputs: [{ type: 'promptString', id: 'bauta-token', description: 'Bauta MCP token', password: true }],
           servers: {
-            stopalava: { type: 'http', url: endpoint, headers: { Authorization: 'Bearer ${input:stopalava-token}' } },
+            bauta: { type: 'http', url: endpoint, headers: { Authorization: 'Bearer ${input:bauta-token}' } },
           },
         },
         null,
@@ -359,7 +359,7 @@ export function mcpConfigs(url) {
 Header:  Authorization: Bearer <token>
 
 # stdio bridge:
-npx mcp-remote ${endpoint} --header "Authorization: Bearer \${STOPALAVA_MCP_TOKEN}"`,
+npx mcp-remote ${endpoint} --header "Authorization: Bearer \${BAUTA_MCP_TOKEN}"`,
     },
   };
 }
@@ -379,9 +379,9 @@ export async function connectPage() {
     .join('\n');
   const env = isOrm ? dbEnv : t.env(c.api_url, c.anon_key);
   const all = [
-    `# Stopalava: ${c.api_url}`,
-    `STOPALAVA_URL=${c.api_url}`,
-    `STOPALAVA_ANON_KEY=${c.anon_key}`,
+    `# Bauta: ${c.api_url}`,
+    `BAUTA_URL=${c.api_url}`,
+    `BAUTA_ANON_KEY=${c.anon_key}`,
     `# Direct database access (replace [YOUR-PASSWORD]; prefer a dedicated role per app)`,
     dbEnv,
   ].join('\n');
@@ -429,7 +429,7 @@ export async function connectPage() {
           });
           replace(
             mcpTokenOut,
-            block('Read-only MCP token (shown once; expires in 90 days)', `export STOPALAVA_MCP_TOKEN=${t.token}`),
+            block('Read-only MCP token (shown once; expires in 90 days)', `export BAUTA_MCP_TOKEN=${t.token}`),
           );
         } catch (e) {
           replace(
@@ -539,8 +539,8 @@ export async function connectPage() {
           block(
             name,
             name === 'Local'
-              ? `# stopalava start prints these\nSTOPALAVA_URL=http://localhost:54321\nSTOPALAVA_ANON_KEY=<from stopalava status>`
-              : `STOPALAVA_URL=${name === 'Production' ? c.api_url : '<your staging server URL>'}\nSTOPALAVA_ANON_KEY=${name === 'Production' ? c.anon_key : '<staging anon key>'}`,
+              ? `# bauta start prints these\nBAUTA_URL=http://localhost:54321\nBAUTA_ANON_KEY=<from bauta status>`
+              : `BAUTA_URL=${name === 'Production' ? c.api_url : '<your staging server URL>'}\nBAUTA_ANON_KEY=${name === 'Production' ? c.anon_key : '<staging anon key>'}`,
           ),
         ),
       ),
@@ -552,7 +552,7 @@ export async function connectPage() {
       h(
         'p',
         { class: 'muted' },
-        'Let coding agents (Claude Code, Cursor, VS Code...) read your schema, run read-only SQL, explain queries, read the advisor and logs, and generate types, through Stopalava’s MCP server. Each agent uses its own access token, so it can do only what the token allows, and everything it does is in the audit log.',
+        'Let coding agents (Claude Code, Cursor, VS Code...) read your schema, run read-only SQL, explain queries, read the advisor and logs, and generate types, through Bauta’s MCP server. Each agent uses its own access token, so it can do only what the token allows, and everything it does is in the audit log.',
       ),
       h(
         'ol',
@@ -568,7 +568,7 @@ export async function connectPage() {
           'li',
           null,
           'Put it in your environment: ',
-          h('code', null, 'export STOPALAVA_MCP_TOKEN=stp_pat_…'),
+          h('code', null, 'export BAUTA_MCP_TOKEN=stp_pat_…'),
           ' (never commit it).',
         ),
         h('li', null, 'Add the server to your agent:'),
@@ -588,7 +588,7 @@ export async function connectPage() {
       h(
         'p',
         { class: 'muted' },
-        'Save this as AGENTS.md, CLAUDE.md or .cursorrules in your repository so coding agents use Stopalava safely: the public key only, row level security on every table, schema changes as migrations.',
+        'Save this as AGENTS.md, CLAUDE.md or .cursorrules in your repository so coding agents use Bauta safely: the public key only, row level security on every table, schema changes as migrations.',
       ),
       block('AGENTS.md', agentInstructions(c)),
     ),

@@ -41,7 +41,7 @@ export async function supportBundle(
   const q = async (sql: string) => (await db.query(sql)).rows;
   const files: Record<string, unknown> = {
     'manifest.json': {
-      stopalava_version: VERSION,
+      bauta_version: VERSION,
       created_at: new Date().toISOString(),
       node: extra.nodeId,
       node_version: process.version,
@@ -69,40 +69,40 @@ export async function supportBundle(
            FROM pg_stat_user_tables ORDER BY 3 DESC LIMIT 20`,
       ),
     },
-    'migrations.json': await q(`SELECT source, name, applied_at FROM stopalava.schema_migrations ORDER BY applied_at`),
+    'migrations.json': await q(`SELECT source, name, applied_at FROM bauta.schema_migrations ORDER BY applied_at`),
     'servers.json': await q(
       `SELECT id, hostname, version, store, started_at, last_seen, sync_error FROM sentinel.nodes ORDER BY last_seen DESC LIMIT 50`,
     ),
     'metrics.json': await q(
-      `SELECT DISTINCT ON (node, name, labels) node, name, labels, value, at FROM stopalava.metric_points
+      `SELECT DISTINCT ON (node, name, labels) node, name, labels, value, at FROM bauta.metric_points
         WHERE at > now() - interval '10 minutes' ORDER BY node, name, labels, at DESC`,
     ),
     'alerts.json': {
       rules: await q(
-        `SELECT id, name, kind, params, threshold, window_min, severity, enabled, last_value, last_checked_at FROM stopalava.alert_rules`,
+        `SELECT id, name, kind, params, threshold, window_min, severity, enabled, last_value, last_checked_at FROM bauta.alert_rules`,
       ),
       incidents: await q(
-        `SELECT rule_name, severity, started_at, resolved_at, message FROM stopalava.alert_incidents ORDER BY started_at DESC LIMIT 100`,
+        `SELECT rule_name, severity, started_at, resolved_at, message FROM bauta.alert_incidents ORDER BY started_at DESC LIMIT 100`,
       ),
     },
     'request-stats-24h.json': await q(
-      `SELECT service, route, method, status_class, sum(count)::bigint AS requests FROM stopalava.request_stats
+      `SELECT service, route, method, status_class, sum(count)::bigint AS requests FROM bauta.request_stats
         WHERE minute > now() - interval '24 hours' GROUP BY 1, 2, 3, 4 ORDER BY 5 DESC LIMIT 200`,
     ),
   };
   const logs = (
     await db.query(
       `SELECT at, service, level, event, request_id, trace_id, method, route, path, status, duration_ms, role, ip, message, data
-         FROM stopalava.logs WHERE level IN ('warn', 'error') AND at > now() - interval '24 hours' ORDER BY id DESC LIMIT 5000`,
+         FROM bauta.logs WHERE level IN ('warn', 'error') AND at > now() - interval '24 hours' ORDER BY id DESC LIMIT 5000`,
     )
   ).rows.map((r) => JSON.stringify(sanitize({ ...r, ip: hashIp(r.ip) })));
   const entries: TarEntry[] = Object.entries(files).map(([name, value]) => {
     const body = Buffer.from(JSON.stringify(value, null, 2));
-    return { name: `stopalava-support/${name}`, size: body.length, body: async () => body };
+    return { name: `bauta-support/${name}`, size: body.length, body: async () => body };
   });
   const ndjson = Buffer.from(logs.join('\n') + (logs.length ? '\n' : ''));
   entries.push({
-    name: 'stopalava-support/logs-warnings-and-errors.ndjson',
+    name: 'bauta-support/logs-warnings-and-errors.ndjson',
     size: ndjson.length,
     body: async () => ndjson,
   });

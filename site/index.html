@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Stopalava: the backend platform you control</title>
+    <title>Bauta: the backend platform you control</title>
     <meta
       name="description"
-      content="Stopalava turns PostgreSQL into a complete backend: REST and GraphQL APIs, authentication, storage, realtime and Edge Functions, with Sentinel security in every request. Self-hosted, on infrastructure you control."
+      content="Bauta turns PostgreSQL into a complete backend: REST and GraphQL APIs, authentication, storage, realtime and Edge Functions, with Sentinel security in every request. Self-hosted, on infrastructure you control."
     />
     <meta name="theme-color" content="#f5f2ea" />
     <link rel="icon" href="/site/mark.svg" type="image/svg+xml" />
@@ -21,12 +21,12 @@
     <!-- 01 Navigation -->
     <header class="nav" data-nav>
       <div class="wrap nav-inner">
-        <a class="brand" href="/" aria-label="Stopalava home">
+        <a class="brand" href="/" aria-label="Bauta home">
           <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
             <path class="bm-shield" d="M16 2.5 4.5 6.9v8.4c0 7.2 4.9 11.8 11.5 14.2 6.6-2.4 11.5-7 11.5-14.2V6.9z" />
             <path class="bm-check" d="m10.6 15.9 3.7 3.7 7.1-7.4" />
           </svg>
-          <span class="brand-word">Stopalava</span>
+          <span class="brand-word">Bauta</span>
         </a>
         <nav class="nav-links" id="nav-menu" aria-label="Primary">
           <div class="nav-drop" data-drop>
@@ -488,16 +488,15 @@
               src="/site/art/feature-platform.svg"
               width="380"
               height="240"
-              alt="PostgreSQL connected to the five Stopalava services: Auth, Storage, Realtime, Edge Functions and Webhooks"
+              alt="PostgreSQL connected to the five Bauta services: Auth, Storage, Realtime, Edge Functions and Webhooks"
               loading="lazy"
               decoding="async"
             />
             <p class="kicker"><span>02</span>Platform</p>
             <h2 id="platform-title">Everything your application needs. <em>One backend.</em></h2>
             <p class="section-lede">
-              No stitching together six services and six permission models. Every Stopalava service reads the same
-              users, the same database and the same row level security policies, so a rule you write once applies
-              everywhere.
+              No stitching together six services and six permission models. Every Bauta service reads the same users,
+              the same database and the same row level security policies, so a rule you write once applies everywhere.
             </p>
           </header>
 
@@ -586,10 +585,10 @@
                 <pre
                   class="code"
                   aria-label="Authentication example"
-                ><code><span class="k">await</span> stopalava.auth.<span class="f">signInWithOAuth</span>({ provider: <span class="s">'github'</span> });
+                ><code><span class="k">await</span> bauta.auth.<span class="f">signInWithOAuth</span>({ provider: <span class="s">'github'</span> });
 
 <span class="c">// Require a second factor: the session becomes aal2</span>
-<span class="k">await</span> stopalava.auth.mfa.<span class="f">challengeAndVerify</span>({
+<span class="k">await</span> bauta.auth.mfa.<span class="f">challengeAndVerify</span>({
   factorId: factor.id,
   code: <span class="s">'123456'</span>,
 });</code></pre>
@@ -614,11 +613,11 @@
                 <pre
                   class="code"
                   aria-label="Storage example"
-                ><code><span class="k">const</span> avatars = stopalava.storage.<span class="f">from</span>(<span class="s">'avatars'</span>);
+                ><code><span class="k">const</span> avatars = bauta.storage.<span class="f">from</span>(<span class="s">'avatars'</span>);
 <span class="k">await</span> avatars.<span class="f">upload</span>(<span class="s">`${userId}/me.png`</span>, file, { upsert: <span class="t">true</span> });
 
 <span class="c">// Resized on the fly: WebP, 200px wide</span>
-stopalava.storage.<span class="f">from</span>(<span class="s">'public-assets'</span>)
+bauta.storage.<span class="f">from</span>(<span class="s">'public-assets'</span>)
   .<span class="f">getPublicUrl</span>(<span class="s">'hero.jpg'</span>, { transform: { width: <span class="t">200</span>, format: <span class="s">'webp'</span> } });</code></pre>
               </article>
 
@@ -631,15 +630,12 @@ stopalava.storage.<span class="f">from</span>(<span class="s">'public-assets'</s
                   </p>
                   <a class="more" href="/docs/api">Realtime in the API reference</a>
                 </div>
-                <pre
-                  class="code"
-                  aria-label="Realtime example"
-                ><code>stopalava.realtime.<span class="f">subscribe</span>(
+                <pre class="code" aria-label="Realtime example"><code>bauta.realtime.<span class="f">subscribe</span>(
   { table: <span class="s">'todos'</span>, event: <span class="s">'INSERT'</span>, filter: { done: <span class="s">'eq.false'</span> } },
   (change) =&gt; <span class="f">render</span>(change.record),
 );
 
-<span class="k">const</span> room = stopalava.<span class="f">channel</span>(<span class="s">'room:42'</span>, { private: <span class="t">true</span> });
+<span class="k">const</span> room = bauta.<span class="f">channel</span>(<span class="s">'room:42'</span>, { private: <span class="t">true</span> });
 room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <span class="s">'cursor'</span> }, ({ payload }) =&gt; <span class="f">move</span>(payload));</code></pre>
               </article>
 
@@ -662,7 +658,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
 });
 
 <span class="c">// From the app</span>
-<span class="k">await</span> stopalava.functions.<span class="f">invoke</span>(<span class="s">'hello'</span>, { body: { name: <span class="s">'Ada'</span> } });</code></pre>
+<span class="k">await</span> bauta.functions.<span class="f">invoke</span>(<span class="s">'hello'</span>, { body: { name: <span class="s">'Ada'</span> } });</code></pre>
               </article>
             </div>
           </div>
@@ -684,15 +680,15 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
               src="/site/art/feature-database.svg"
               width="360"
               height="240"
-              alt="PostgreSQL at the centre of Stopalava, standing on its own plinth"
+              alt="PostgreSQL at the centre of Bauta, standing on its own plinth"
               loading="lazy"
               decoding="async"
             />
             <p class="kicker"><span>03</span>Database</p>
             <h2 id="db-title">Your data is more than <em>a database.</em></h2>
             <p class="section-lede">
-              Stopalava starts from your schema and adds nothing that hides it. Relationships become API joins, and
-              policies become the rules every service follows. You can always open SQL and see exactly what is there.
+              Bauta starts from your schema and adds nothing that hides it. Relationships become API joins, and policies
+              become the rules every service follows. You can always open SQL and see exactly what is there.
             </p>
             <dl class="specs">
               <div>
@@ -835,7 +831,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
               </figure>
             </div>
             <p class="shot-source">
-              Screenshots of Studio on a running Stopalava with example data, captured automatically from the product
+              Screenshots of Studio on a running Bauta with example data, captured automatically from the product
               itself.
             </p>
           </div>
@@ -858,9 +854,9 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
             <p class="kicker kicker-sentinel"><span>05</span>Sentinel</p>
             <h2 id="sec-title">Security isn’t a plugin. <em>It’s in the request path.</em></h2>
             <p class="section-lede">
-              Sentinel is Stopalava's built-in security layer. It inspects every request before it reaches an API,
-              learns what attacks look like without needing a signature, and audits your own configuration for the
-              mistakes attackers look for.
+              Sentinel is Bauta's built-in security layer. It inspects every request before it reaches an API, learns
+              what attacks look like without needing a signature, and audits your own configuration for the mistakes
+              attackers look for.
             </p>
           </header>
 
@@ -914,8 +910,8 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
                   alt="Studio's Recent security events table, in Sentinel's dark workspace: a UNION-based SQL injection and a script injection recorded with severity 4; path traversal, a sensitive-file probe and a JNDI (Log4Shell) injection blocked with severity 5; an address blocked after probing /wp-login.php, /.git/config and /.env; failed sign-ins."
               /></a>
               <figcaption id="events-cap">
-                Studio → Security, on a running Stopalava after real attack requests. Blocked requests never reach the
-                API; detections are recorded and add to the sender's reputation.
+                Studio → Security, on a running Bauta after real attack requests. Blocked requests never reach the API;
+                detections are recorded and add to the sender's reputation.
               </figcaption>
             </figure>
           </div>
@@ -958,7 +954,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
 }],
 "recommendations": [
   "[rce] Patch Java services behind
-   this API; Stopalava itself is
+   this API; Bauta itself is
    not affected but the attacker
    is hostile.", …
 ]</code></pre>
@@ -986,7 +982,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
               <span class="topo-label">Your server · your network</span>
               <div class="topo-node topo-edge">Caddy <small>automatic HTTPS</small></div>
               <div class="topo-node topo-main">
-                Stopalava <small>read-only container · no capabilities · non-root</small>
+                Bauta <small>read-only container · no capabilities · non-root</small>
               </div>
               <div class="topo-private">
                 <span class="topo-label">Private network</span>
@@ -996,8 +992,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
               </div>
             </div>
             <figcaption id="topo-cap">
-              What <code>stopalava deploy init</code> writes for one server. The database is never exposed to the
-              internet.
+              What <code>bauta deploy init</code> writes for one server. The database is never exposed to the internet.
             </figcaption>
           </figure>
 
@@ -1007,15 +1002,15 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
               src="/site/art/feature-selfhost.svg"
               width="380"
               height="240"
-              alt="The Stopalava foundation: database, services and Sentinel security on infrastructure you host"
+              alt="The Bauta foundation: database, services and Sentinel security on infrastructure you host"
               loading="lazy"
               decoding="async"
             />
             <p class="kicker"><span>06</span>Self-hosting</p>
             <h2 id="deploy-title">Deploy where your infrastructure <em>lives.</em></h2>
             <p class="section-lede">
-              Stopalava is software you run, not a service you rent. One command writes a hardened Docker Compose
-              deployment for your server. Your data never leaves infrastructure you chose.
+              Bauta is software you run, not a service you rent. One command writes a hardened Docker Compose deployment
+              for your server. Your data never leaves infrastructure you chose.
             </p>
             <ul class="ticks">
               <li>Generated secrets, a non-superuser database role and production defaults</li>
@@ -1041,19 +1036,19 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
               <div class="editor-bar"><span>app.ts</span><span class="editor-lang">TypeScript</span></div>
               <pre
                 class="code code-flat"
-              ><code><span class="k">import</span> { createClient } <span class="k">from</span> <span class="s">'@stopalava/client'</span>;
+              ><code><span class="k">import</span> { createClient } <span class="k">from</span> <span class="s">'@bauta/client'</span>;
 <span class="k">import type</span> { Database } <span class="k">from</span> <span class="s">'./database.types'</span>; <span class="c">// generated</span>
 
-<span class="k">const</span> stopalava = <span class="f">createClient</span>&lt;Database&gt;(URL, PUBLIC_KEY);
+<span class="k">const</span> bauta = <span class="f">createClient</span>&lt;Database&gt;(URL, PUBLIC_KEY);
 
-<span class="k">await</span> stopalava.auth.<span class="f">signInWithPassword</span>({ email, password });
+<span class="k">await</span> bauta.auth.<span class="f">signInWithPassword</span>({ email, password });
 
-<span class="k">const</span> { data, error } = <span class="k">await</span> stopalava
+<span class="k">const</span> { data, error } = <span class="k">await</span> bauta
   .<span class="f">from</span>(<span class="s">'tasks'</span>)
   .<span class="f">select</span>(<span class="s">'id, title, project(name)'</span>)
   .<span class="f">eq</span>(<span class="s">'done'</span>, <span class="t">false</span>);
 
-stopalava.realtime.<span class="f">subscribe</span>({ table: <span class="s">'tasks'</span> }, (change) =&gt;
+bauta.realtime.<span class="f">subscribe</span>({ table: <span class="s">'tasks'</span> }, (change) =&gt;
   <span class="f">render</span>(change),
 );</code></pre>
             </div>
@@ -1084,7 +1079,7 @@ stopalava.realtime.<span class="f">subscribe</span>({ table: <span class="s">'ta
                 <h3>Coming from Supabase?</h3>
                 <p>
                   <code>@supabase/supabase-js</code> works unchanged, and is tested against every release.
-                  <code>stopalava compat</code> scans your project and says what to change.
+                  <code>bauta compat</code> scans your project and says what to change.
                 </p>
               </div>
               <div class="dev-item dev-item-optional">
@@ -1181,10 +1176,10 @@ stopalava.realtime.<span class="f">subscribe</span>({ table: <span class="s">'ta
               <span>Terminal</span>
               <button class="copy" type="button" data-copy="#quickstart">Copy</button>
             </div>
-            <pre class="code code-flat"><code id="quickstart">git clone https://github.com/ICOFCUCAM/stopalava
-cd stopalava
+            <pre class="code code-flat"><code id="quickstart">git clone https://github.com/ICOFCUCAM/stopalava bauta
+cd bauta
 cp .env.example .env
-<span class="c"># set STOPALAVA_JWT_SECRET and POSTGRES_PASSWORD</span>
+<span class="c"># set BAUTA_JWT_SECRET and POSTGRES_PASSWORD</span>
 docker compose up -d</code></pre>
             <p class="copy-status" role="status" aria-live="polite"></p>
           </div>
@@ -1201,15 +1196,14 @@ docker compose up -d</code></pre>
               <span class="path-k">On your server</span>
               <h3>Deploy for production</h3>
               <p>
-                <code>stopalava deploy init</code> writes a hardened deployment with HTTPS, backups and generated
-                secrets.
+                <code>bauta deploy init</code> writes a hardened deployment with HTTPS, backups and generated secrets.
               </p>
               <a class="more" href="/docs/deployment">Deployment guide</a>
             </li>
             <li>
               <span class="path-k">From Supabase</span>
               <h3>Bring an existing app</h3>
-              <p><code>stopalava compat</code> scans your project; <code>supabase-js</code> keeps working.</p>
+              <p><code>bauta compat</code> scans your project; <code>supabase-js</code> keeps working.</p>
               <a class="more" href="/docs/supabase-comparison#moving-from-supabase">Moving from Supabase</a>
             </li>
           </ol>
@@ -1221,12 +1215,12 @@ docker compose up -d</code></pre>
     <footer class="footer">
       <div class="wrap footer-grid">
         <div class="footer-brand">
-          <a class="brand" href="/" aria-label="Stopalava home">
+          <a class="brand" href="/" aria-label="Bauta home">
             <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
               <path d="M16 3 5 7.2v8.1C5 22.2 9.7 26.6 16 29c6.3-2.4 11-6.8 11-13.7V7.2z" />
               <path d="M10.5 15.5h11M10.5 11.5h11M10.5 19.5h7" />
             </svg>
-            <span>Stopalava</span>
+            <span>Bauta</span>
           </a>
           <p>The backend platform on PostgreSQL, with security built in.</p>
         </div>
@@ -1277,7 +1271,7 @@ docker compose up -d</code></pre>
         </nav>
       </div>
       <div class="wrap footer-base">
-        <span>Apache-2.0 · <span data-version>Stopalava</span></span>
+        <span>Apache-2.0 · <span data-version>Bauta</span></span>
         <span>Fonts: Instrument Sans, Instrument Serif and JetBrains Mono (SIL OFL 1.1)</span>
       </div>
     </footer>

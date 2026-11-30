@@ -1,21 +1,21 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from 'node:crypto';
 
 /**
- * Stopalava licence files (BEFORE-STRIPE L1, L2): a JSON payload signed with Ed25519 by the
+ * Bauta licence files (BEFORE-STRIPE L1, L2): a JSON payload signed with Ed25519 by the
  * licensor, wrapped in a text block a customer can paste or upload. Verification needs only the
  * licensor's public key, so activation works offline and a licence service outage can never stop a
  * running backend.
  *
- *   -----BEGIN STOPALAVA LICENCE-----
+ *   -----BEGIN BAUTA LICENCE-----
  *   <base64url(payload JSON)>.<base64url(signature)>
- *   -----END STOPALAVA LICENCE-----
+ *   -----END BAUTA LICENCE-----
  *
- * The signature covers `stopalava-licence-v1\n` followed by the exact payload bytes.
+ * The signature covers `bauta-licence-v1\n` followed by the exact payload bytes.
  */
 
-export const BEGIN = '-----BEGIN STOPALAVA LICENCE-----';
-export const END = '-----END STOPALAVA LICENCE-----';
-const DOMAIN = Buffer.from('stopalava-licence-v1\n');
+export const BEGIN = '-----BEGIN BAUTA LICENCE-----';
+export const END = '-----END BAUTA LICENCE-----';
+const DOMAIN = Buffer.from('bauta-licence-v1\n');
 
 export interface Entitlements {
   /** Production installations the licence covers (each listed in `installations`). */
@@ -102,7 +102,7 @@ export function verifyLicence(text: string, trusted: Record<string, string>): Li
   const start = t.indexOf(BEGIN);
   const end = t.indexOf(END);
   if (start < 0 || end < start)
-    throw new LicenceError('malformed', 'Not a Stopalava licence: the BEGIN/END lines are missing');
+    throw new LicenceError('malformed', 'Not a Bauta licence: the BEGIN/END lines are missing');
   const token = t.slice(start + BEGIN.length, end).replace(/\s+/g, '');
   const [body, sig, extra] = token.split('.');
   if (!body || !sig || extra !== undefined || !/^[A-Za-z0-9_-]+$/.test(body + sig)) {

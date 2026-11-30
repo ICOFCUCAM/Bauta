@@ -13,11 +13,11 @@ Access tokens stay stateless on the hot path; a revoked-session set makes them s
 - `auth.session_revocations` is filled by triggers on `auth.refresh_tokens`: a family revoked or deleted becomes a revoked session. The database is the source of truth, so every path (sign-out, admin, ban, delete, SQL) is covered.
 - The trigger sends `session_revoked` on the coordination channel. Each server holds the set in memory, seeded on start and re-synced periodically; entries older than the access token lifetime are dropped, because those tokens have expired anyway.
 - The request that revoked a session re-syncs before answering, so a client that signs out and immediately retries its old token is refused even before the notification arrives.
-- MFA upgrades a session in place by rotating its refresh-token family. That is not a sign-out, so it sets `stopalava.session_upgrade` for the transaction and the trigger skips it.
+- MFA upgrades a session in place by rotating its refresh-token family. That is not a sign-out, so it sets `bauta.session_upgrade` for the transaction and the trigger skips it.
 
 ## 2. Signing keys
 
-- `auth.signing_keys` holds ES256 or RS256 keys in four states: standby, current (at most one, enforced by a unique index), previous and revoked. Private keys are encrypted with a key derived from `STOPALAVA_JWT_SECRET`.
+- `auth.signing_keys` holds ES256 or RS256 keys in four states: standby, current (at most one, enforced by a unique index), previous and revoked. Private keys are encrypted with a key derived from `BAUTA_JWT_SECRET`.
 - Tokens carry `kid`. Verification picks HS256, a key of ours by `kid`, or a third-party issuer by `iss`. Standby and previous keys verify; revoked ones don't. Changes are broadcast (`keys`) so every server reloads.
 - The JWKS lists every non-revoked key, so verifiers learn a new key before any token uses it. Rotation is create → activate → revoke the old one later; nobody is signed out.
 
@@ -41,7 +41,7 @@ One engine, two policies: security events (with optional archive) and finished w
 
 ## 7. Function versions
 
-A trigger on `stopalava.functions` records each deploy (a version change), so the API, CLI and Studio can't bypass it; the newest 50 are kept. Rollback re-deploys through the normal deploy route, so it is checked and prepared like any other deploy and becomes a new version.
+A trigger on `bauta.functions` records each deploy (a version change), so the API, CLI and Studio can't bypass it; the newest 50 are kept. Rollback re-deploys through the normal deploy route, so it is checked and prepared like any other deploy and becomes a new version.
 
 ## 8. Table editor
 
@@ -50,4 +50,4 @@ Advanced filters build one PostgREST `and=(...)` logic tree with nested `or(...)
 ## Not in this design
 
 - **Old-row DELETE payloads (RT-01).** Row level security can't be evaluated on a row that no longer exists, so sending the old row would leak data to subscribers who couldn't read it. A safe design would evaluate the subscriber's policy inside the deleting transaction; it's deferred.
-- **Location estimates for sessions.** That needs an IP geolocation database, which Stopalava doesn't ship.
+- **Location estimates for sessions.** That needs an IP geolocation database, which Bauta doesn't ship.

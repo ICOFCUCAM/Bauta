@@ -5,7 +5,7 @@ import { freshServer, newIp } from './helpers.js';
 import { parseRange, toCsv } from '../../src/rest/routes.js';
 
 /** REST: exposed schemas (Accept-Profile / Content-Profile), aggregates, CSV and Range. */
-const DB = 'stopalava_test_rest_extras';
+const DB = 'bauta_test_rest_extras';
 let s: Server;
 let anon: string;
 let service: string;
@@ -80,7 +80,7 @@ test('API_SCHEMAS refuses platform schemas', async () => {
   const old = process.env.API_SCHEMAS;
   process.env.API_SCHEMAS = 'public,auth';
   try {
-    assert.throws(() => loadConfig(), /"auth" is managed by Stopalava/);
+    assert.throws(() => loadConfig(), /"auth" is managed by Bauta/);
   } finally {
     process.env.API_SCHEMAS = old;
   }

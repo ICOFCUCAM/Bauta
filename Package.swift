@@ -5,12 +5,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "Stopalava",
+    name: "Bauta",
     platforms: [.iOS(.v15), .macOS(.v12), .tvOS(.v15), .watchOS(.v8)],
     products: [
-        .library(name: "Stopalava", targets: ["Stopalava"]),
+        .library(name: "Bauta", targets: ["Bauta"]),
     ],
     targets: [
-        .target(name: "Stopalava", path: "clients/swift/Sources/Stopalava"),
+        .target(name: "Bauta", path: "clients/swift/Sources/Bauta"),
     ]
 )

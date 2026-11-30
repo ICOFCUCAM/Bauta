@@ -92,12 +92,12 @@ export function render(reg: Register): string {
   const items = reg.items;
   const count = (f: (i: Item) => boolean) => items.filter(f).length;
   const out: string[] = [];
-  out.push('# Stopalava roadmap register');
+  out.push('# Bauta roadmap register');
   out.push('');
   out.push(
     '<!-- Generated from register.json by `npm run roadmap`. Edit register.json, not this file. -->',
     '',
-    `Every feature, gap and risk from the [external review](chatgpt-review.md), each checked against the code. This register is the single queue that work is taken from. Baseline: Stopalava ${reg.baseline_version}. Last updated: ${reg.updated}.`,
+    `Every feature, gap and risk from the [external review](chatgpt-review.md), each checked against the code. This register is the single queue that work is taken from. Baseline: Bauta ${reg.baseline_version}. Last updated: ${reg.updated}.`,
     '',
     '## How the register works',
     '',

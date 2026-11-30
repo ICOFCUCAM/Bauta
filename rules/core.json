@@ -8,7 +8,7 @@
       "targets": ["query", "body", "path"],
       "pattern": "\\bunion\\b[\\s\\S]{0,40}?\\bselect\\b",
       "description": "UNION-based SQL injection",
-      "mitigation": "All Stopalava queries are parameterized; keep custom RPC functions free of dynamic SQL (use format() with %I/%L or EXECUTE ... USING)."
+      "mitigation": "All Bauta queries are parameterized; keep custom RPC functions free of dynamic SQL (use format() with %I/%L or EXECUTE ... USING)."
     },
     {
       "id": "sqli-tautology",
@@ -44,7 +44,7 @@
       "targets": ["query", "body", "path", "headers"],
       "pattern": "\\b(pg_sleep|sleep|benchmark|waitfor\\s+delay)\\s*\\(",
       "description": "Time-based blind SQL injection",
-      "mitigation": "Keep statement_timeout low (Stopalava sets 15s per request)."
+      "mitigation": "Keep statement_timeout low (Bauta sets 15s per request)."
     },
     {
       "id": "sqli-pg-dangerous",
@@ -116,7 +116,7 @@
       "targets": ["path", "query", "body"],
       "pattern": "(/etc/(passwd|shadow|hosts)|/proc/self/|\\bid_rsa\\b|\\.aws/credentials|web\\.config|\\.htpasswd)",
       "description": "Access to sensitive system files",
-      "mitigation": "Run Stopalava as an unprivileged user in a container with a read-only filesystem."
+      "mitigation": "Run Bauta as an unprivileged user in a container with a read-only filesystem."
     },
     {
       "id": "cmd-injection",
@@ -152,7 +152,7 @@
       "targets": ["query", "body", "path", "headers", "ua"],
       "pattern": "\\$\\{[^}]{0,40}(jndi|ldap|rmi|dns)\\s*:",
       "description": "JNDI lookup injection (Log4Shell family)",
-      "mitigation": "Patch Java services behind this API; Stopalava itself is not affected but the attacker is hostile."
+      "mitigation": "Patch Java services behind this API; Bauta itself is not affected but the attacker is hostile."
     },
     {
       "id": "expr-lookup",
@@ -179,7 +179,7 @@
       "targets": ["query", "body"],
       "pattern": "(__proto__)|(constructor[\"'\\]\\s.]{0,4}\\[?[\"']?prototype)",
       "description": "JavaScript prototype pollution",
-      "mitigation": "Stopalava parses JSON with prototype-poisoning protection; keep that on for any custom code."
+      "mitigation": "Bauta parses JSON with prototype-poisoning protection; keep that on for any custom code."
     },
     {
       "id": "nosql-operator",
@@ -215,7 +215,7 @@
       "targets": ["path"],
       "pattern": "^/(wp-admin|wp-login\\.php|wp-content|phpmyadmin|pma|\\.env|\\.git|\\.svn|\\.ds_store|cgi-bin|actuator|server-status|admin\\.php|xmlrpc\\.php|vendor/phpunit|boaform|hnap1|console|solr|_ignition|telescope|debug/pprof|\\.aws)",
       "description": "Probing for common vulnerable software",
-      "mitigation": "Automatically blocked; these paths do not exist in Stopalava."
+      "mitigation": "Automatically blocked; these paths do not exist in Bauta."
     },
     {
       "id": "jwt-none-alg",
@@ -224,7 +224,7 @@
       "targets": ["auth"],
       "pattern": "eyjhbgcioijub25li|eyjhbgcioijob25li|eyjhbgcioijor05fi|\"alg\"\\s*:\\s*\"none\"",
       "description": "JWT with alg=none (signature bypass attempt)",
-      "mitigation": "Stopalava only accepts HS256 tokens signed with your secret."
+      "mitigation": "Bauta only accepts HS256 tokens signed with your secret."
     },
     {
       "id": "jwt-alg-confusion",
@@ -233,7 +233,7 @@
       "targets": ["auth"],
       "pattern": "^bearer\\s+eyjhbgcioijsuz|^bearer\\s+eyjhbgcioijfuz|^bearer\\s+eyj0exaioijkv1qilcjhbgcioijsuz",
       "description": "JWT using RS/ES algorithm against an HMAC-only server (key confusion attempt)",
-      "mitigation": "Stopalava pins the HS256 algorithm when verifying."
+      "mitigation": "Bauta pins the HS256 algorithm when verifying."
     }
   ]
 }

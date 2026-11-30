@@ -62,7 +62,7 @@ export class FunctionScheduler {
     try {
       await client.query('BEGIN');
       const { rows } = await client.query<ScheduleRow>(
-        `SELECT id, function, name, cron, method, body FROM stopalava.function_schedules
+        `SELECT id, function, name, cron, method, body FROM bauta.function_schedules
           WHERE enabled AND next_run_at <= now()
           ORDER BY next_run_at LIMIT $1 FOR UPDATE SKIP LOCKED`,
         [BATCH],
@@ -80,7 +80,7 @@ export class FunctionScheduler {
           // Validated on write, so only reachable if edited by hand in SQL: switch it off.
         }
         await client.query(
-          `UPDATE stopalava.function_schedules
+          `UPDATE bauta.function_schedules
               SET next_run_at = coalesce($2, next_run_at), enabled = $3, last_run_at = now(),
                   last_error = CASE WHEN $3 THEN last_error ELSE 'invalid cron expression' END
             WHERE id = $1`,
@@ -110,7 +110,7 @@ export class FunctionScheduler {
       error = (e as Error).message;
     }
     await this.ctx.db
-      .query(`UPDATE stopalava.function_schedules SET last_status = $2, last_error = $3 WHERE id = $1`, [
+      .query(`UPDATE bauta.function_schedules SET last_status = $2, last_error = $3 WHERE id = $1`, [
         s.id,
         status,
         error?.slice(0, 2000) ?? null,

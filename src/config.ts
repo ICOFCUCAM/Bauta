@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
 import { parseCron } from './functions/cron.js';
+import { adoptLegacyEnv } from './legacy-name.js';
 
 /** Built-in sign-in providers (names as in Supabase where it has them). */
 export const BUILTIN_PROVIDERS = [
@@ -24,6 +25,8 @@ export type SecurityProfile = 'standard' | 'public' | 'internal' | 'enterprise' 
 
 export interface Config {
   env: 'development' | 'production' | 'test';
+  /** Settings still set under their pre-Bauta names (STOPALAVA_*), to be renamed. */
+  legacyEnv: string[];
   /** Hardened defaults for the kind of project (design 11). */
   securityProfile: SecurityProfile;
   /** Retention for security events and webhook history (design 11). */
@@ -33,7 +36,7 @@ export interface Config {
   logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
   databaseUrl: string;
   dbPoolMax: number;
-  /** Directory of the project's own SQL migrations, applied after Stopalava's core migrations. */
+  /** Directory of the project's own SQL migrations, applied after Bauta's core migrations. */
   migrationsDir?: string;
   jwtSecret: string;
   /** Require TOTP for owners and admins signing in to Studio (default: on in production). */
@@ -52,7 +55,7 @@ export interface Config {
       accessKeyId: string;
       secretAccessKey: string;
       forcePathStyle: boolean;
-      /** Key prefix inside the bucket, e.g. "stopalava/" (empty: the bucket root). */
+      /** Key prefix inside the bucket, e.g. "bauta/" (empty: the bucket root). */
       prefix: string;
       /** Server-side encryption requested from the bucket (S3_SSE). */
       sse?: 'AES256' | 'aws:kms';
@@ -60,7 +63,7 @@ export interface Config {
     };
     /** Largest file accepted through resumable (TUS) and multipart (S3) uploads. */
     maxResumableBytes: number;
-    /** Encryption of file contents by Stopalava (design 06). */
+    /** Encryption of file contents by Bauta (design 06). */
     encryption: {
       /** STORAGE_ENCRYPTION_KEYS: "id:base64key,…" (first = active). */
       localKeys?: string;
@@ -104,7 +107,7 @@ export interface Config {
   apiSchemas: string[];
   /** REST API: aggregate functions in select (count(), sum(), avg(), min(), max()). */
   apiAggregates: boolean;
-  /** What Studio's Connect page shows (design 09); each defaults to what Stopalava itself uses. */
+  /** What Studio's Connect page shows (design 09); each defaults to what Bauta itself uses. */
   connect: {
     apiUrl?: string;
     databaseHost?: string;
@@ -235,7 +238,7 @@ export interface OAuthProviderConfig {
 export interface AuthConfig {
   /** Your app's URL: default redirect target after email links and OAuth. */
   siteUrl: string;
-  /** Public URL of this Stopalava server, used in email links and OAuth callbacks. */
+  /** Public URL of this Bauta server, used in email links and OAuth callbacks. */
   externalUrl: string;
   /** Additional allowed redirect targets. Entries ending in * match by prefix. */
   redirectUrls: string[];
@@ -343,6 +346,8 @@ export interface S3Target {
  */
 export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   const problems: string[] = [];
+  // Settings named before the rename from Stopalava (STOPALAVA_*) still work, with a warning.
+  const legacyEnv = adoptLegacyEnv(source);
   const str = (name: string, fallback: string) => {
     const v = source[name];
     return v === undefined || v === '' ? fallback : v;
@@ -408,11 +413,11 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     problems.push('DATABASE_URL is not a valid URL');
   }
 
-  const jwtSecretRaw = opt('STOPALAVA_JWT_SECRET');
+  const jwtSecretRaw = opt('BAUTA_JWT_SECRET');
   const jwtSecret = jwtSecretRaw ?? randomBytes(48).toString('base64url');
-  if (jwtSecretRaw && jwtSecretRaw.length < 32) problems.push('STOPALAVA_JWT_SECRET must be at least 32 characters');
+  if (jwtSecretRaw && jwtSecretRaw.length < 32) problems.push('BAUTA_JWT_SECRET must be at least 32 characters');
   if (!jwtSecretRaw && env === 'production') {
-    problems.push('STOPALAVA_JWT_SECRET is required when NODE_ENV=production (generate one: openssl rand -base64 48)');
+    problems.push('BAUTA_JWT_SECRET is required when NODE_ENV=production (generate one: openssl rand -base64 48)');
   }
 
   const ruleFeedUrl = opt('SENTINEL_RULE_FEED_URL');
@@ -461,7 +466,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     'auth',
     'storage',
     'realtime',
-    'stopalava',
+    'bauta',
     'sentinel',
     'vault',
     'pgmq',
@@ -471,7 +476,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   for (const s of apiSchemas) {
     if (!/^[a-z_][a-z0-9_]*$/.test(s)) problems.push(`API_SCHEMAS: "${s}" is not a valid schema name (lowercase)`);
     if (PLATFORM.includes(s) || s.startsWith('pg_'))
-      problems.push(`API_SCHEMAS: "${s}" is managed by Stopalava or PostgreSQL and can't be exposed`);
+      problems.push(`API_SCHEMAS: "${s}" is managed by Bauta or PostgreSQL and can't be exposed`);
   }
   if (new Set(apiSchemas).size !== apiSchemas.length) problems.push('API_SCHEMAS lists a schema twice');
   const accessTokenHook = opt('AUTH_HOOK_CUSTOM_ACCESS_TOKEN');
@@ -722,7 +727,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     pitr: {
       enabled: bool('PITR_ENABLED', false),
       replicationUrl: opt('PITR_REPLICATION_URL') ?? databaseUrl,
-      slot: str('PITR_SLOT', 'stopalava_pitr'),
+      slot: str('PITR_SLOT', 'bauta_pitr'),
       baseSchedule: str('PITR_BASE_SCHEDULE', '@weekly').trim(),
       retentionDays: int('PITR_RETENTION_DAYS', 7, 1, 3650),
     },
@@ -836,6 +841,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       );
   }
   const cfg: Config = {
+    legacyEnv,
     securityProfile,
     retention: {
       securityEventDays: int(
@@ -884,7 +890,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       emailConfirm,
       anonymousEnabled: bool('AUTH_ANONYMOUS_ENABLED', false),
       mailTransport,
-      mailFrom: str('MAIL_FROM', 'Stopalava <no-reply@localhost>'),
+      mailFrom: str('MAIL_FROM', 'Bauta <no-reply@localhost>'),
       otpTtlSec: int('AUTH_OTP_TTL', 3600, 60, 86_400),
       emailRateLimitSec: int('AUTH_EMAIL_RATE_LIMIT', 60, 0, 3600),
       accessTokenHook,

@@ -23,7 +23,7 @@ export interface Finding {
   object?: string;
 }
 
-const PLATFORM = `('auth', 'storage', 'realtime', 'stopalava', 'sentinel', 'vault', 'pgmq', 'pgmq_public', 'pg_catalog', 'information_schema', 'extensions')`;
+const PLATFORM = `('auth', 'storage', 'realtime', 'bauta', 'sentinel', 'vault', 'pgmq', 'pgmq_public', 'pg_catalog', 'information_schema', 'extensions')`;
 const USER_NS = `n.nspname NOT IN ${PLATFORM} AND n.nspname NOT LIKE 'pg\\_%'`;
 
 const bytes = (n: number) =>
@@ -331,7 +331,7 @@ export async function analyze(db: Database, opts: { poolMax?: number } = {}): Pr
         category: 'configuration',
         level: 'warn',
         title: `${used} of ${maxConn} connections are in use`,
-        detail: `New connections are refused at the limit. Each Stopalava server uses up to ${opts.poolMax ?? 10} (DB_POOL_MAX); lower it, add a pooler, or raise max_connections.`,
+        detail: `New connections are refused at the limit. Each Bauta server uses up to ${opts.poolMax ?? 10} (DB_POOL_MAX); lower it, add a pooler, or raise max_connections.`,
       });
     if (s.track_io_timing?.setting === 'off')
       add({
@@ -397,15 +397,15 @@ export class Advisor {
         }
         const keys = findings.map((f) => f.key);
         const before = new Set(
-          (
-            await c.query<{ key: string }>(`SELECT key FROM stopalava.advisor_findings WHERE resolved_at IS NULL`)
-          ).rows.map((r) => r.key),
+          (await c.query<{ key: string }>(`SELECT key FROM bauta.advisor_findings WHERE resolved_at IS NULL`)).rows.map(
+            (r) => r.key,
+          ),
         );
         await c.query('BEGIN');
         const fresh: Finding[] = [];
         for (const f of findings) {
           const r = await c.query(
-            `INSERT INTO stopalava.advisor_findings (key, kind, category, level, title, detail, sql, object)
+            `INSERT INTO bauta.advisor_findings (key, kind, category, level, title, detail, sql, object)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
              ON CONFLICT (key) DO UPDATE SET level = EXCLUDED.level, title = EXCLUDED.title, detail = EXCLUDED.detail,
                sql = EXCLUDED.sql, last_seen = now(),
@@ -419,15 +419,15 @@ export class Advisor {
         const resolved =
           (
             await c.query(
-              `UPDATE stopalava.advisor_findings SET resolved_at = now() WHERE resolved_at IS NULL AND NOT (key = ANY($1))`,
+              `UPDATE bauta.advisor_findings SET resolved_at = now() WHERE resolved_at IS NULL AND NOT (key = ANY($1))`,
               [keys],
             )
           ).rowCount ?? 0;
         await c.query(
-          `INSERT INTO stopalava.advisor_runs (findings, new, resolved, duration_ms, analyzed) VALUES ($1, $2, $3, $4, $5)`,
+          `INSERT INTO bauta.advisor_runs (findings, new, resolved, duration_ms, analyzed) VALUES ($1, $2, $3, $4, $5)`,
           [findings.length, fresh.length, resolved, Math.round(performance.now() - started), analyzed],
         );
-        await c.query(`DELETE FROM stopalava.advisor_runs WHERE at < now() - interval '90 days'`);
+        await c.query(`DELETE FROM bauta.advisor_runs WHERE at < now() - interval '90 days'`);
         await c.query('COMMIT');
         if (fresh.length) this.opts.onNew?.(fresh);
         return { findings: findings.length, new: fresh.length, resolved, analyzed };

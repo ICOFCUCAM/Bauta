@@ -4,7 +4,7 @@ import type { Server } from '../../src/server.js';
 import { freshServer, newIp } from './helpers.js';
 
 /** The GraphQL API (design 10): pg_graphql-shaped queries and mutations under RLS. */
-const DB = 'stopalava_test_graphql';
+const DB = 'bauta_test_graphql';
 let s: Server;
 let anon: string;
 let service: string;

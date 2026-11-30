@@ -60,13 +60,13 @@ export class Histogram {
 }
 
 export class Metrics {
-  readonly httpRequests = new Counter('stopalava_http_requests_total', 'HTTP requests by method, route and status.');
+  readonly httpRequests = new Counter('bauta_http_requests_total', 'HTTP requests by method, route and status.');
   readonly httpDuration = new Histogram(
-    'stopalava_http_request_duration_seconds',
+    'bauta_http_request_duration_seconds',
     'HTTP request latency by route.',
     [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
   );
-  readonly securityEvents = new Counter('stopalava_sentinel_events_total', 'Security events recorded by Sentinel.');
+  readonly securityEvents = new Counter('bauta_sentinel_events_total', 'Security events recorded by Sentinel.');
   private gauges: { name: string; help: string; read: () => number }[] = [];
 
   /** Register a gauge whose value is read at scrape time. */

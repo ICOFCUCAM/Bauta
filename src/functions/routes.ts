@@ -26,7 +26,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
   const cleanup = setInterval(
     () =>
       void db
-        .query(`DELETE FROM stopalava.function_logs WHERE at < now() - make_interval(days => $1)`, [LOG_RETENTION_DAYS])
+        .query(`DELETE FROM bauta.function_logs WHERE at < now() - make_interval(days => $1)`, [LOG_RETENTION_DAYS])
         .catch(() => {}),
     3_600_000,
   );
@@ -34,7 +34,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
   app.addHook('onClose', async () => clearInterval(cleanup));
 
   const getFn = async (name: string): Promise<FunctionRow | undefined> =>
-    (await db.query(`SELECT * FROM stopalava.functions WHERE name = $1`, [name])).rows[0];
+    (await db.query(`SELECT * FROM bauta.functions WHERE name = $1`, [name])).rows[0];
 
   const publicFn = (f: FunctionRow & Record<string, unknown>, withSource = false) => {
     const { source, lockfile, ...rest } = f;
@@ -46,7 +46,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
 
   app.get('/admin/v1/functions', async (req) => {
     await requireService(ctx, req);
-    const { rows } = await db.query(`SELECT * FROM stopalava.functions ORDER BY name`);
+    const { rows } = await db.query(`SELECT * FROM bauta.functions ORDER BY name`);
     const warm = runtime.warmStats();
     return {
       available: runtime.available,
@@ -71,7 +71,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     if (!fn) throw new ApiError(404, 'Function not found', 'function_not_found');
     const { rows } = await db.query(
       `SELECT version, hash, settings, deployed_at, octet_length(source) AS bytes
-         FROM stopalava.function_versions WHERE function = $1 ORDER BY version DESC`,
+         FROM bauta.function_versions WHERE function = $1 ORDER BY version DESC`,
       [name],
     );
     return rows.map((r) => ({ ...r, current: r.version === fn.version }));
@@ -81,7 +81,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     await requireService(ctx, req);
     const { name, version } = req.params as { name: string; version: string };
     const { rows } = await db.query(
-      `SELECT version, hash, settings, deployed_at, source FROM stopalava.function_versions WHERE function = $1 AND version = $2`,
+      `SELECT version, hash, settings, deployed_at, source FROM bauta.function_versions WHERE function = $1 AND version = $2`,
       [name, Number(version) || 0],
     );
     if (!rows[0]) throw new ApiError(404, 'No such version', 'version_not_found');
@@ -96,7 +96,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     const admin = await requireService(ctx, req);
     const { name, version } = req.params as { name: string; version: string };
     const { rows } = await db.query(
-      `SELECT source, settings, lockfile FROM stopalava.function_versions WHERE function = $1 AND version = $2`,
+      `SELECT source, settings, lockfile FROM bauta.function_versions WHERE function = $1 AND version = $2`,
       [name, Number(version) || 0],
     );
     if (!rows[0]) throw new ApiError(404, 'No such version', 'version_not_found');
@@ -179,12 +179,12 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     // Fails the deploy on syntax errors, unavailable imports, or dependencies that don't match a lockfile.
     const lockfile = await runtime.prepare(fn);
     const { rows } = await db.query(
-      `INSERT INTO stopalava.functions (name, source, hash, verify_jwt, timeout_ms, memory_mb, allowed_hosts, service_key, warm_instances, lockfile)
+      `INSERT INTO bauta.functions (name, source, hash, verify_jwt, timeout_ms, memory_mb, allowed_hosts, service_key, warm_instances, lockfile)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        ON CONFLICT (name) DO UPDATE SET source = EXCLUDED.source, hash = EXCLUDED.hash, verify_jwt = EXCLUDED.verify_jwt,
          timeout_ms = EXCLUDED.timeout_ms, memory_mb = EXCLUDED.memory_mb, allowed_hosts = EXCLUDED.allowed_hosts,
          service_key = EXCLUDED.service_key, warm_instances = EXCLUDED.warm_instances, lockfile = EXCLUDED.lockfile,
-         version = stopalava.functions.version + 1, updated_at = now()
+         version = bauta.functions.version + 1, updated_at = now()
        RETURNING *`,
       [
         fn.name,
@@ -214,7 +214,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
   app.delete('/admin/v1/functions/:name', async (req, reply) => {
     const admin = await requireService(ctx, req);
     const name = (req.params as { name: string }).name;
-    const r = await db.query(`DELETE FROM stopalava.functions WHERE name = $1`, [name]);
+    const r = await db.query(`DELETE FROM bauta.functions WHERE name = $1`, [name]);
     if (!r.rowCount) throw new ApiError(404, 'Function not found', 'function_not_found');
     runtime.evict(name);
     await audit(ctx, req, admin, 'function.delete', name);
@@ -225,10 +225,10 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     await requireService(ctx, req);
     const q = req.query as Record<string, string>;
     const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 500);
-    const { rows } = await db.query(
-      `SELECT * FROM stopalava.function_logs WHERE function = $1 ORDER BY id DESC LIMIT $2`,
-      [(req.params as { name: string }).name, limit],
-    );
+    const { rows } = await db.query(`SELECT * FROM bauta.function_logs WHERE function = $1 ORDER BY id DESC LIMIT $2`, [
+      (req.params as { name: string }).name,
+      limit,
+    ]);
     return rows;
   });
 
@@ -242,9 +242,9 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     return (
       await db.query(
         `SELECT s.name, s.description, s.version, s.functions, s.created_at, s.updated_at, s.last_used_at,
-                coalesce((SELECT array_agg(v.version ORDER BY v.version DESC) FROM stopalava.function_secret_versions v
+                coalesce((SELECT array_agg(v.version ORDER BY v.version DESC) FROM bauta.function_secret_versions v
                            WHERE v.name = s.name), '{}') AS previous_versions
-           FROM stopalava.function_secrets s ORDER BY s.name`,
+           FROM bauta.function_secrets s ORDER BY s.name`,
       )
     ).rows;
   });
@@ -259,11 +259,11 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
   app.put('/admin/v1/function-secrets/:name', async (req) => {
     const admin = await requireService(ctx, req);
     const name = (req.params as { name: string }).name;
-    if (!SECRET_RE.test(name) || /^(STOPALAVA_|DENO_)/.test(name)) {
-      throw new ApiError(400, 'Secret names: A-Z, 0-9 and _; STOPALAVA_ and DENO_ prefixes are reserved');
+    if (!SECRET_RE.test(name) || /^(BAUTA_|DENO_)/.test(name)) {
+      throw new ApiError(400, 'Secret names: A-Z, 0-9 and _; BAUTA_ and DENO_ prefixes are reserved');
     }
     const b = (req.body ?? {}) as { value?: unknown; description?: unknown; functions?: unknown };
-    const current = (await db.query(`SELECT * FROM stopalava.function_secrets WHERE name = $1`, [name])).rows[0];
+    const current = (await db.query(`SELECT * FROM bauta.function_secrets WHERE name = $1`, [name])).rows[0];
     if (b.value === undefined && !current) throw new ApiError(400, 'value is required for a new secret');
     if (b.value !== undefined && (typeof b.value !== 'string' || b.value.length > 16_384))
       throw new ApiError(400, 'value must be a string up to 16 KB');
@@ -272,28 +272,28 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     const scope = b.functions === undefined ? (current?.functions ?? null) : parseScope(b.functions);
     if (!current) {
       await db.query(
-        `INSERT INTO stopalava.function_secrets (name, value_enc, description, functions) VALUES ($1, $2, $3, $4)`,
+        `INSERT INTO bauta.function_secrets (name, value_enc, description, functions) VALUES ($1, $2, $3, $4)`,
         [name, box.seal(Buffer.from(b.value as string)), description, scope],
       );
     } else if (b.value !== undefined) {
       // A new value: keep the old one as a version that can be restored.
       await db.query(
-        `INSERT INTO stopalava.function_secret_versions (name, version, value_enc) VALUES ($1, $2, $3)
+        `INSERT INTO bauta.function_secret_versions (name, version, value_enc) VALUES ($1, $2, $3)
          ON CONFLICT DO NOTHING`,
         [name, current.version, current.value_enc],
       );
-      await db.query(`DELETE FROM stopalava.function_secret_versions WHERE name = $1 AND version <= $2`, [
+      await db.query(`DELETE FROM bauta.function_secret_versions WHERE name = $1 AND version <= $2`, [
         name,
         current.version - SECRET_VERSIONS_KEPT,
       ]);
       await db.query(
-        `UPDATE stopalava.function_secrets SET value_enc = $2, description = $3, functions = $4,
+        `UPDATE bauta.function_secrets SET value_enc = $2, description = $3, functions = $4,
                 version = version + 1, updated_at = now() WHERE name = $1`,
         [name, box.seal(Buffer.from(b.value as string)), description, scope],
       );
     } else {
       await db.query(
-        `UPDATE stopalava.function_secrets SET description = $2, functions = $3, updated_at = now() WHERE name = $1`,
+        `UPDATE bauta.function_secrets SET description = $2, functions = $3, updated_at = now() WHERE name = $1`,
         [name, description, scope],
       );
     }
@@ -302,9 +302,8 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
       functions: scope,
       rotated: !!current && b.value !== undefined,
     });
-    const row = (
-      await db.query(`SELECT name, version, functions FROM stopalava.function_secrets WHERE name = $1`, [name])
-    ).rows[0];
+    const row = (await db.query(`SELECT name, version, functions FROM bauta.function_secrets WHERE name = $1`, [name]))
+      .rows[0];
     return row;
   });
 
@@ -313,21 +312,21 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     const admin = await requireService(ctx, req);
     const name = (req.params as { name: string }).name;
     const version = Number((req.body as { version?: unknown } | undefined)?.version);
-    const current = (await db.query(`SELECT * FROM stopalava.function_secrets WHERE name = $1`, [name])).rows[0];
+    const current = (await db.query(`SELECT * FROM bauta.function_secrets WHERE name = $1`, [name])).rows[0];
     if (!current) throw new ApiError(404, 'Secret not found');
     const old = (
-      await db.query(`SELECT value_enc FROM stopalava.function_secret_versions WHERE name = $1 AND version = $2`, [
+      await db.query(`SELECT value_enc FROM bauta.function_secret_versions WHERE name = $1 AND version = $2`, [
         name,
         version,
       ])
     ).rows[0];
     if (!old) throw new ApiError(404, 'No such earlier version of this secret');
     await db.query(
-      `INSERT INTO stopalava.function_secret_versions (name, version, value_enc) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+      `INSERT INTO bauta.function_secret_versions (name, version, value_enc) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
       [name, current.version, current.value_enc],
     );
     await db.query(
-      `UPDATE stopalava.function_secrets SET value_enc = $2, version = version + 1, updated_at = now() WHERE name = $1`,
+      `UPDATE bauta.function_secrets SET value_enc = $2, version = version + 1, updated_at = now() WHERE name = $1`,
       [name, old.value_enc],
     );
     runtime.evict();
@@ -338,9 +337,9 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
   app.delete('/admin/v1/function-secrets/:name', async (req, reply) => {
     const admin = await requireService(ctx, req);
     const name = (req.params as { name: string }).name;
-    const r = await db.query(`DELETE FROM stopalava.function_secrets WHERE name = $1`, [name]);
+    const r = await db.query(`DELETE FROM bauta.function_secrets WHERE name = $1`, [name]);
     if (!r.rowCount) throw new ApiError(404, 'Secret not found');
-    await db.query(`DELETE FROM stopalava.function_secret_versions WHERE name = $1`, [name]);
+    await db.query(`DELETE FROM bauta.function_secret_versions WHERE name = $1`, [name]);
     runtime.evict();
     await audit(ctx, req, admin, 'function.secret.delete', name);
     return reply.code(204).send();
@@ -376,7 +375,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
 
   async function previewById(name: string, id: string) {
     const { rows } = await db.query(
-      `SELECT * FROM stopalava.function_previews WHERE id = $1 AND function = $2 AND expires_at > now()`,
+      `SELECT * FROM bauta.function_previews WHERE id = $1 AND function = $2 AND expires_at > now()`,
       [id, name],
     );
     return rows[0];
@@ -384,7 +383,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
 
   /**
    * Build new code beside production. It runs only for requests carrying its preview id in the
-   * x-stopalava-preview header, until promoted, deleted or expired.
+   * x-bauta-preview header, until promoted, deleted or expired.
    */
   app.post('/admin/v1/functions/:name/previews', async (req) => {
     const admin = await requireService(ctx, req);
@@ -400,17 +399,17 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     const id = randomBytes(18).toString('base64url');
     const { name: _n, source, hash, lockfile: _l, ...settings } = fn;
     const { rows } = await db.query(
-      `INSERT INTO stopalava.function_previews (id, function, source, hash, settings, lockfile, created_by, expires_at)
+      `INSERT INTO bauta.function_previews (id, function, source, hash, settings, lockfile, created_by, expires_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(hours => $8))
        RETURNING id, function, hash, settings, created_by, created_at, expires_at`,
       [id, name, source, hash, settings, lockfile, req.adminActor?.label ?? 'service_role', hours],
     );
-    await db.query(`DELETE FROM stopalava.function_previews WHERE expires_at < now()`);
+    await db.query(`DELETE FROM bauta.function_previews WHERE expires_at < now()`);
     await audit(ctx, req, admin, 'function.preview.create', name, { hash, expires_in_hours: hours });
     return {
       ...rows[0],
       url: `${ctx.cfg.auth.externalUrl}/functions/v1/${name}`,
-      header: { 'x-stopalava-preview': id },
+      header: { 'x-bauta-preview': id },
       dependencies: FunctionRuntime.dependencies(lockfile).length,
     };
   });
@@ -419,7 +418,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     await requireService(ctx, req);
     const { rows } = await db.query(
       `SELECT id, function, hash, settings, created_by, created_at, expires_at, octet_length(source) AS bytes
-         FROM stopalava.function_previews WHERE function = $1 AND expires_at > now() ORDER BY created_at DESC`,
+         FROM bauta.function_previews WHERE function = $1 AND expires_at > now() ORDER BY created_at DESC`,
       [(req.params as { name: string }).name],
     );
     return rows;
@@ -428,7 +427,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
   app.delete('/admin/v1/functions/:name/previews/:id', async (req, reply) => {
     const admin = await requireService(ctx, req);
     const { name, id } = req.params as { name: string; id: string };
-    const r = await db.query(`DELETE FROM stopalava.function_previews WHERE id = $1 AND function = $2`, [id, name]);
+    const r = await db.query(`DELETE FROM bauta.function_previews WHERE id = $1 AND function = $2`, [id, name]);
     if (!r.rowCount) throw new ApiError(404, 'No such preview');
     runtime.evict(`${name}~preview`);
     await audit(ctx, req, admin, 'function.preview.delete', name);
@@ -444,7 +443,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     const skip = (req.body as { skip_tests?: unknown } | undefined)?.skip_tests === true;
     let tests = null;
     if (!skip) {
-      const saved = (await db.query(`SELECT cases FROM stopalava.function_tests WHERE function = $1`, [name])).rows[0];
+      const saved = (await db.query(`SELECT cases FROM bauta.function_tests WHERE function = $1`, [name])).rows[0];
       if (saved) {
         tests = await runCases(previewRow(p), name, saved.cases);
         if (tests.failed)
@@ -470,7 +469,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
       const err = res.json() as { message?: string; code?: string };
       throw new ApiError(res.statusCode, err.message ?? 'Promotion failed', err.code);
     }
-    await db.query(`DELETE FROM stopalava.function_previews WHERE id = $1`, [id]);
+    await db.query(`DELETE FROM bauta.function_previews WHERE id = $1`, [id]);
     runtime.evict(`${name}~preview`);
     await audit(ctx, req, admin, 'function.preview.promote', name, {
       tests: tests && { passed: tests.passed, failed: tests.failed },
@@ -536,7 +535,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
             method,
             url: url.toString(),
             headers: [
-              ['user-agent', 'Stopalava-Function-Tests'],
+              ['user-agent', 'Bauta-Function-Tests'],
               ...Object.entries(c.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)] as [string, string]),
               ...(isJson ? ([['content-type', 'application/json']] as [string, string][]) : []),
             ],
@@ -580,7 +579,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
   app.get('/admin/v1/functions/:name/tests', async (req) => {
     await requireService(ctx, req);
     const row = (
-      await db.query(`SELECT cases, updated_at FROM stopalava.function_tests WHERE function = $1`, [
+      await db.query(`SELECT cases, updated_at FROM bauta.function_tests WHERE function = $1`, [
         (req.params as { name: string }).name,
       ])
     ).rows[0];
@@ -593,7 +592,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     if (!(await getFn(name))) throw new ApiError(404, 'Function not found', 'function_not_found');
     const cases = parseCases((req.body as { cases?: unknown } | undefined)?.cases);
     await db.query(
-      `INSERT INTO stopalava.function_tests (function, cases) VALUES ($1, $2)
+      `INSERT INTO bauta.function_tests (function, cases) VALUES ($1, $2)
        ON CONFLICT (function) DO UPDATE SET cases = EXCLUDED.cases, updated_at = now()`,
       [name, JSON.stringify(cases)],
     );
@@ -617,8 +616,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     const cases =
       b.cases !== undefined
         ? parseCases(b.cases)
-        : ((await db.query(`SELECT cases FROM stopalava.function_tests WHERE function = $1`, [name])).rows[0]?.cases ??
-          []);
+        : ((await db.query(`SELECT cases FROM bauta.function_tests WHERE function = $1`, [name])).rows[0]?.cases ?? []);
     if (!cases.length) throw new ApiError(400, 'No tests saved for this function; send cases or save some first');
     return {
       target: typeof b.preview === 'string' ? `preview ${b.preview}` : `v${live.version}`,
@@ -660,7 +658,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
   app.get('/admin/v1/functions/:name/schedules', async (req) => {
     await requireService(ctx, req);
     return (
-      await db.query(`SELECT * FROM stopalava.function_schedules WHERE function = $1 ORDER BY name`, [
+      await db.query(`SELECT * FROM bauta.function_schedules WHERE function = $1 ORDER BY name`, [
         (req.params as { name: string }).name,
       ])
     ).rows;
@@ -673,7 +671,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     const v = scheduleBody((req.body ?? {}) as Record<string, unknown>);
     try {
       const { rows } = await db.query(
-        `INSERT INTO stopalava.function_schedules (function, name, cron, method, body, enabled, next_run_at)
+        `INSERT INTO bauta.function_schedules (function, name, cron, method, body, enabled, next_run_at)
          VALUES ($1, $2, $3, coalesce($4, 'POST'), $5::jsonb, coalesce($6, true), $7) RETURNING *`,
         [fnName, v.name, v.cron, v.method ?? null, v.body ?? null, v.enabled ?? null, v.next_run_at],
       );
@@ -688,7 +686,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
 
   const getSchedule = async (id: string) => {
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ApiError(404, 'Schedule not found');
-    const row = (await db.query(`SELECT * FROM stopalava.function_schedules WHERE id = $1`, [id])).rows[0];
+    const row = (await db.query(`SELECT * FROM bauta.function_schedules WHERE id = $1`, [id])).rows[0];
     if (!row) throw new ApiError(404, 'Schedule not found');
     return row;
   };
@@ -700,7 +698,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     const cols = Object.keys(v);
     if (!cols.length) return existing;
     const { rows } = await db.query(
-      `UPDATE stopalava.function_schedules
+      `UPDATE bauta.function_schedules
           SET ${cols.map((c, i) => `${c} = $${i + 2}${c === 'body' ? '::jsonb' : ''}`).join(', ')}, updated_at = now()
         WHERE id = $1 RETURNING *`,
       [existing.id, ...cols.map((c) => v[c])],
@@ -714,7 +712,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
   app.delete('/admin/v1/function-schedules/:id', async (req, reply) => {
     const admin = await requireService(ctx, req);
     const existing = await getSchedule((req.params as { id: string }).id);
-    await db.query(`DELETE FROM stopalava.function_schedules WHERE id = $1`, [existing.id]);
+    await db.query(`DELETE FROM bauta.function_schedules WHERE id = $1`, [existing.id]);
     await audit(ctx, req, admin, 'function.schedule.delete', `${existing.function}/${existing.name}`);
     return reply.code(204).send();
   });
@@ -726,7 +724,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     await audit(ctx, req, admin, 'function.schedule.run', `${s.function}/${s.name}`);
     const r = await runSchedule(s, req.id);
     await db.query(
-      `UPDATE stopalava.function_schedules SET last_run_at = now(), last_status = $2, last_error = $3 WHERE id = $1`,
+      `UPDATE bauta.function_schedules SET last_run_at = now(), last_status = $2, last_error = $3 WHERE id = $1`,
       [s.id, r.status, r.error ?? null],
     );
     return r;
@@ -737,12 +735,12 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
   const secretUse = new Map<string, number>();
   async function envFor(fn: FunctionRow): Promise<Record<string, string>> {
     const env: Record<string, string> = {
-      STOPALAVA_URL: ctx.cfg.auth.externalUrl,
-      STOPALAVA_ANON_KEY: await ctx.jwt.anonKey,
+      BAUTA_URL: ctx.cfg.auth.externalUrl,
+      BAUTA_ANON_KEY: await ctx.jwt.anonKey,
     };
-    if (fn.service_key) env.STOPALAVA_SERVICE_ROLE_KEY = await ctx.jwt.serviceKey;
+    if (fn.service_key) env.BAUTA_SERVICE_ROLE_KEY = await ctx.jwt.serviceKey;
     const given: string[] = [];
-    const all = (await db.query(`SELECT name, value_enc, functions FROM stopalava.function_secrets`)).rows;
+    const all = (await db.query(`SELECT name, value_enc, functions FROM bauta.function_secrets`)).rows;
     runtime.secretNames = new Set(all.map((s) => s.name as string));
     for (const s of all) {
       // A secret limited to some functions is invisible to the others.
@@ -756,7 +754,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     if (due.length) {
       for (const n of due) secretUse.set(n, now);
       void db
-        .query(`UPDATE stopalava.function_secrets SET last_used_at = now() WHERE name = ANY($1)`, [due])
+        .query(`UPDATE bauta.function_secrets SET last_used_at = now() WHERE name = ANY($1)`, [due])
         .catch(() => {});
     }
     return env;
@@ -814,7 +812,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
       });
     void db
       .query(
-        `INSERT INTO stopalava.function_logs
+        `INSERT INTO bauta.function_logs
            (function, version, method, path, status, duration_ms, logs, egress, error, request_id, trigger, cold_start, trace_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
         [
@@ -847,8 +845,8 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
         method: s.method,
         url: url.toString(),
         headers: [
-          ['user-agent', 'Stopalava-Scheduler'],
-          ['x-stopalava-schedule', s.name],
+          ['user-agent', 'Bauta-Scheduler'],
+          ['x-bauta-schedule', s.name],
           ...(hasBody ? ([['content-type', 'application/json']] as [string, string][]) : []),
         ],
         body: hasBody ? Buffer.from(JSON.stringify(s.body)) : undefined,
@@ -865,7 +863,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     if (!live) throw new ApiError(404, `Function "${name}" not found`, 'function_not_found');
     // A deployment preview, chosen by its id (design 12). The id is the credential for the code; the
     // function's own key requirement still applies.
-    const previewId = req.headers['x-stopalava-preview'];
+    const previewId = req.headers['x-bauta-preview'];
     let fn: FunctionRow = live;
     if (typeof previewId === 'string' && previewId) {
       const p = await previewById(name, previewId);
@@ -877,9 +875,9 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
 
     const url = new URL(req.url, ctx.cfg.auth.externalUrl);
     const headers = Object.entries(req.headers).flatMap(([k, v]) =>
-      // x-stopalava-* headers are set by the platform (e.g. x-stopalava-schedule); callers can't forge them.
+      // x-bauta-* headers are set by the platform (e.g. x-bauta-schedule); callers can't forge them.
       // An admin access token never reaches function code: the function sees an anonymous request.
-      k.startsWith('x-stopalava-') || ((k === 'authorization' || k === 'apikey') && req.adminActor)
+      k.startsWith('x-bauta-') || ((k === 'authorization' || k === 'apikey') && req.adminActor)
         ? []
         : (Array.isArray(v) ? v : [v ?? '']).map((x) => [k, String(x)] as [string, string]),
     );
@@ -918,7 +916,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
       return reply.code(result.status).send({ error: 'function_error', message: result.error, request_id: req.id });
     }
     for (const [k, v] of result.headers) if (!RESPONSE_HEADER_BLOCKLIST.has(k.toLowerCase())) reply.header(k, v);
-    reply.header('x-stopalava-function-version', fn === live ? String(fn.version) : 'preview');
+    reply.header('x-bauta-function-version', fn === live ? String(fn.version) : 'preview');
     // Streamed: each chunk goes to the client as soon as the function writes it.
     return reply.code(result.status).send(result.body);
   }

@@ -87,7 +87,7 @@ String _b64url(List<int> b) => base64Url.encode(b).replaceAll('=', '');
 
 /// Sign-up, sign-in and the user's session. Access tokens are refreshed automatically.
 class AuthClient {
-  AuthClient(this._http, {SessionStorage? storage, this.storageKey = 'stopalava.session', this.autoRefreshToken = true})
+  AuthClient(this._http, {SessionStorage? storage, this.storageKey = 'bauta.session', this.autoRefreshToken = true})
       : _storage = storage ?? MemorySessionStorage() {
     mfa = MfaApi._(_http, this);
     admin = AdminApi._(_http);
@@ -127,7 +127,7 @@ class AuthClient {
     if (autoRefreshToken && s.isExpiring) {
       try {
         await refreshSession();
-      } on StopalavaException catch (e) {
+      } on BautaException catch (e) {
         if ([400, 401, 403].contains(e.status)) {
           await _setSession(null, AuthEvent.signedOut);
           return null;
@@ -159,7 +159,7 @@ class AuthClient {
       try {
         await _restore();
         final s = _session;
-        if (s == null) throw StopalavaException('Not signed in', status: 401, code: 'not_signed_in');
+        if (s == null) throw BautaException('Not signed in', status: 401, code: 'not_signed_in');
         final data = await _http.requestJson('POST', '/auth/v1/token',
             query: {'grant_type': 'refresh_token'}, json: {'refresh_token': s.refreshToken}, anonymous: true);
         return await _setSession(Session.fromJson(data as Json), AuthEvent.tokenRefreshed);
@@ -262,7 +262,7 @@ class AuthClient {
   Future<Session> exchangeCodeForSession(String authCode) async {
     final verifier = await _storage.read('$storageKey.code_verifier');
     if (verifier == null) {
-      throw StopalavaException('No PKCE code verifier: call getOAuthSignInUrl first',
+      throw BautaException('No PKCE code verifier: call getOAuthSignInUrl first',
           status: 400, code: 'pkce_missing');
     }
     final s = await _grant('pkce', {'auth_code': authCode, 'code_verifier': verifier});
@@ -312,7 +312,7 @@ class AuthClient {
       if (token != null && token.isNotEmpty) {
         await _http.request('POST', '/auth/v1/logout', query: {'scope': scope}, token: token);
       }
-    } on StopalavaException catch (e) {
+    } on BautaException catch (e) {
       if (e.status != 401 && e.status != 403) rethrow;
     } finally {
       if (scope != 'others') await _setSession(null, AuthEvent.signedOut);

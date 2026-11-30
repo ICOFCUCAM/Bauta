@@ -15,7 +15,7 @@ import type { Io } from '../../src/cli/out.js';
  * function hot-deploy, migrations (dry run, drift), secrets, linking with a scoped token, reset.
  */
 const ADMIN_URL = process.env.TEST_ADMIN_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5432/postgres';
-const DB = 'stopalava_test_cli';
+const DB = 'bauta_test_cli';
 const cwd = process.cwd();
 let dir: string;
 let port: number;
@@ -67,8 +67,8 @@ async function until(what: string, fn: () => Promise<boolean>, ms = 10_000) {
 }
 
 before(async () => {
-  dir = await mkdtemp(path.join(tmpdir(), 'stopalava-cli-'));
-  process.env.STOPALAVA_CONFIG_DIR = path.join(dir, '.config');
+  dir = await mkdtemp(path.join(tmpdir(), 'bauta-cli-'));
+  process.env.BAUTA_CONFIG_DIR = path.join(dir, '.config');
   await admin(`DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`);
   await admin(`CREATE DATABASE ${DB}`);
   port = await freePort();
@@ -88,7 +88,7 @@ test('help, version and unknown commands', async () => {
   assert.match((await run('help')).text, /migration diff/);
   assert.equal((await run('nope')).code, 2);
   assert.equal((await run('migration', 'list')).code, 1, 'outside a project');
-  assert.match((await run('migration', 'list')).text, /stopalava init/);
+  assert.match((await run('migration', 'list')).text, /bauta init/);
   // --version and -v, as with most tools; after a command --version keeps its own meaning.
   for (const flag of ['--version', '-v']) {
     const v = await run(flag);
@@ -108,26 +108,26 @@ test('init creates the project; a second init refuses, --force adds only what is
     '.env',
     '.gitignore',
   ])
-    assert.ok(existsSync(path.join(dir, 'stopalava', f)), f);
-  const cfg = JSON.parse(await readFile('stopalava/config.json', 'utf8'));
+    assert.ok(existsSync(path.join(dir, 'bauta', f)), f);
+  const cfg = JSON.parse(await readFile('bauta/config.json', 'utf8'));
   assert.equal(cfg.name, 'demo-app');
-  const env = await readFile('stopalava/.env', 'utf8');
-  assert.match(env, /^STOPALAVA_JWT_SECRET=[\w-]{64}$/m);
-  assert.match(await readFile('stopalava/.gitignore', 'utf8'), /\.env/);
+  const env = await readFile('bauta/.env', 'utf8');
+  assert.match(env, /^BAUTA_JWT_SECRET=[\w-]{64}$/m);
+  assert.match(await readFile('bauta/.gitignore', 'utf8'), /\.env/);
   assert.equal((await run('init')).code, 1);
-  await rm('stopalava/seed.sql');
+  await rm('bauta/seed.sql');
   assert.equal((await run('init', '--force')).code, 0);
-  assert.ok(existsSync('stopalava/seed.sql'));
-  assert.equal(await readFile('stopalava/.env', 'utf8'), env, 'existing files are kept');
+  assert.ok(existsSync('bauta/seed.sql'));
+  assert.equal(await readFile('bauta/.env', 'utf8'), env, 'existing files are kept');
 
   // Use the test PostgreSQL instead of Docker, on a free port.
   const url = new URL(ADMIN_URL);
   url.pathname = `/${DB}`;
-  await appendFile('stopalava/.env', `DATABASE_URL=${url}\nSENTINEL_STORE=memory\n`);
+  await appendFile('bauta/.env', `DATABASE_URL=${url}\nSENTINEL_STORE=memory\n`);
   cfg.api.port = port;
-  await writeFile('stopalava/config.json', JSON.stringify(cfg));
+  await writeFile('bauta/config.json', JSON.stringify(cfg));
   await writeFile(
-    'stopalava/seed.sql',
+    'bauta/seed.sql',
     `INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-00000000000a', 'dev@example.com');\n     INSERT INTO public.todos (user_id, title) VALUES ('00000000-0000-0000-0000-00000000000a', 'Seeded todo');\n`,
   );
 });
@@ -135,7 +135,7 @@ test('init creates the project; a second init refuses, --force adds only what is
 test('start: migrations, seed, functions deployed and redeployed on change', async () => {
   const io = capture();
   stopStack = await start(io, { stopAfterStart: true });
-  assert.match(io.text(), /Stopalava is running: demo-app/);
+  assert.match(io.text(), /Bauta is running: demo-app/);
   assert.match(io.text(), /deployed hello/);
   assert.match(io.text(), /Seeded/);
   assert.equal((await admin(`SELECT 1`)).rowCount, 1);
@@ -152,7 +152,7 @@ test('start: migrations, seed, functions deployed and redeployed on change', asy
   assert.match(hi.text, /Hello, Ada!/);
 
   // Edit the function: it is redeployed automatically.
-  await writeFile('stopalava/functions/hello/index.ts', `Deno.serve(() => Response.json({ message: 'edited' }));\n`);
+  await writeFile('bauta/functions/hello/index.ts', `Deno.serve(() => Response.json({ message: 'edited' }));\n`);
   await until('the edited function', async () => /edited/.test((await run('functions', 'invoke', 'hello')).text));
   const list = await run('functions', 'list');
   assert.match(list.text, /hello\s+v2\s+deployed/);
@@ -160,7 +160,7 @@ test('start: migrations, seed, functions deployed and redeployed on change', asy
 
 test('migrations: new, list, dry run (rolled back), up, and protection of applied files', async () => {
   assert.equal((await run('migration', 'new', 'Add priority to todos')).code, 0);
-  const file = 'stopalava/migrations/0002_add_priority_to_todos.sql';
+  const file = 'bauta/migrations/0002_add_priority_to_todos.sql';
   assert.ok(existsSync(file));
   await appendFile(file, `ALTER TABLE public.todos ADD COLUMN priority int NOT NULL DEFAULT 0;\n`);
   assert.match((await run('migration', 'list')).text, /0002_add_priority_to_todos\.sql\s+pending/);
@@ -179,15 +179,12 @@ test('migrations: new, list, dry run (rolled back), up, and protection of applie
     assert.match((await run('migration', 'list')).text, /Up to date/);
 
     // A broken migration is reported with its line, and changes nothing.
-    await writeFile(
-      'stopalava/migrations/0003_broken.sql',
-      `CREATE TABLE public.ok_table (id int);\nSELEC nonsense;\n`,
-    );
+    await writeFile('bauta/migrations/0003_broken.sql', `CREATE TABLE public.ok_table (id int);\nSELEC nonsense;\n`);
     const bad = await run('migration', 'validate');
     assert.equal(bad.code, 1);
     assert.match(bad.text, /0003_broken\.sql failed at line 2/);
     assert.equal((await c.query(`SELECT to_regclass('public.ok_table') IS NULL AS gone`)).rows[0].gone, true);
-    await rm('stopalava/migrations/0003_broken.sql');
+    await rm('bauta/migrations/0003_broken.sql');
 
     // Editing an applied migration is refused.
     await appendFile(file, `-- edited later\n`);
@@ -223,7 +220,7 @@ test('migration drift, pull (recorded as applied), down and schema export', asyn
 
   const pulled = await run('migration', 'pull', 'Capture notes');
   assert.equal(pulled.code, 0, pulled.text);
-  const name = 'stopalava/migrations/0003_capture_notes.sql';
+  const name = 'bauta/migrations/0003_capture_notes.sql';
   assert.match(await readFile(name, 'utf8'), /ADD COLUMN "notes" text/);
   assert.match(await readFile(name.replace(/\.sql$/, '.down.sql'), 'utf8'), /DROP COLUMN "notes"/);
   assert.match(pulled.text, /Recorded 0003_capture_notes\.sql as applied/);
@@ -334,7 +331,7 @@ test('storage commands: buckets, upload (resumable for large files), list, downl
 test('link to a project with a scoped token; --remote commands; insufficient permissions explained', async () => {
   // A token as an admin would create in Studio → Access.
   const keys = await run('keys');
-  const service = /STOPALAVA_SERVICE_ROLE_KEY=(\S+)/.exec(keys.text)![1];
+  const service = /BAUTA_SERVICE_ROLE_KEY=(\S+)/.exec(keys.text)![1];
   const url = `http://127.0.0.1:${port}`;
   const mk = async (scopes: string[]) =>
     (
@@ -350,7 +347,7 @@ test('link to a project with a scoped token; --remote commands; insufficient per
   const r = await run('link', '--url', url, '--token', readOnly);
   assert.equal(r.code, 0, r.text);
   assert.match(r.text, /Linked to/);
-  assert.ok(!(await readFile('stopalava/.link.json', 'utf8')).includes('stp_pat_'), 'no token in the repository');
+  assert.ok(!(await readFile('bauta/.link.json', 'utf8')).includes('stp_pat_'), 'no token in the repository');
   const creds = await readFile(path.join(dir, '.config', 'credentials.json'), 'utf8');
   assert.ok(creds.includes(readOnly));
 
@@ -362,11 +359,11 @@ test('link to a project with a scoped token; --remote commands; insufficient per
   assert.match(denied.text, /Studio → Access/);
 
   const deployer = await mk(['functions:read', 'functions:write', 'project:read']);
-  process.env.STOPALAVA_TOKEN = deployer; // CI style: the env var wins over the stored token
+  process.env.BAUTA_TOKEN = deployer; // CI style: the env var wins over the stored token
   const dep = await run('functions', 'deploy', 'hello', '--remote');
   assert.equal(dep.code, 0, dep.text);
   assert.match(dep.text, /deployed hello v3 → remote/);
-  delete process.env.STOPALAVA_TOKEN;
+  delete process.env.BAUTA_TOKEN;
   assert.equal((await run('unlink')).code, 0);
   assert.equal((await run('whoami', '--remote')).code, 1);
 });
@@ -395,15 +392,15 @@ test(
     const merged = await run('branch', 'merge', 'cli-feature', 'add due dates');
     assert.equal(merged.code, 0, merged.text);
     assert.match(merged.text, /merged cli-feature into main as 0003_add_due_dates\.sql/);
-    assert.match(await readFile('stopalava/migrations/0003_add_due_dates.sql', 'utf8'), /ADD COLUMN "due" date/);
+    assert.match(await readFile('bauta/migrations/0003_add_due_dates.sql', 'utf8'), /ADD COLUMN "due" date/);
     assert.match((await run('migration', 'list')).text, /Up to date/);
     assert.match((await run('branch', 'list')).text, /merged as 0003_add_due_dates\.sql/);
     assert.match((await run('branch', 'delete', 'cli-feature')).text, /--yes/);
     assert.match((await run('branch', 'delete', 'cli-feature', '--yes')).text, /deleted cli-feature/);
     // Undo for the tests that follow (db reset expects the original migrations).
     assert.equal((await run('migration', 'down', '--yes')).code, 0);
-    await rm('stopalava/migrations/0003_add_due_dates.sql');
-    await rm('stopalava/migrations/0003_add_due_dates.down.sql');
+    await rm('bauta/migrations/0003_add_due_dates.sql');
+    await rm('bauta/migrations/0003_add_due_dates.down.sql');
   },
 );
 

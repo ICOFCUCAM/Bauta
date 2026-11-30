@@ -1,5 +1,5 @@
 /**
- * A real Stopalava server for client-library tests (Python, Dart, Swift,
+ * A real Bauta server for client-library tests (Python, Dart, Swift,
  * Kotlin). Starts on a fresh database, creates a few test tables, and prints
  * one JSON line: {url, anon_key, service_key, outbox}. `outbox` is a tiny side
  * server exposing sent emails and SMS so tests can read sign-in codes.
@@ -10,7 +10,7 @@
 import { createServer } from 'node:http';
 import { freshServer } from '../test/integration/helpers.js';
 
-const name = process.argv[2] ?? 'stopalava_test_clients';
+const name = process.argv[2] ?? 'bauta_test_clients';
 const s = await freshServer(name, {
   AUTH_ANONYMOUS_ENABLED: 'true',
   AUTH_EMAIL_RATE_LIMIT: '0',
@@ -20,7 +20,7 @@ const s = await freshServer(name, {
   AUTH_SMS_MAX_PER_HOUR: '100000',
   SENTINEL_RATE_LIMIT_PER_MIN: '100000',
   SENTINEL_BRUTE_FORCE_THRESHOLD: '1000',
-  FUNCTIONS_DIR: `/tmp/stopalava-${name}-functions`,
+  FUNCTIONS_DIR: `/tmp/bauta-${name}-functions`,
 });
 await s.ctx.db.query(`
   CREATE TABLE public.todos (

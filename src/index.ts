@@ -22,15 +22,20 @@ try {
 const server = await createServer(cfg);
 const log = server.app.log;
 
+if (cfg.legacyEnv.length) {
+  log.warn(
+    `Settings still use the old name (Stopalava): ${cfg.legacyEnv.join(', ')}. They keep working; rename them to BAUTA_*.`,
+  );
+}
 if (cfg.jwtSecretIsEphemeral) {
-  log.warn('STOPALAVA_JWT_SECRET is not set: using a random secret. API keys will change on restart.');
+  log.warn('BAUTA_JWT_SECRET is not set: using a random secret. API keys will change on restart.');
 }
 log.info(`anon key: ${await server.ctx.jwt.anonKey}`);
 // From a checkout: npm run keys. In the Docker image (no sources, no tsx): node dist/keys.js.
 log.info('service_role key: run "node dist/keys.js" (or "npm run keys" in a checkout) to print it (keep it secret)');
 
 await server.app.listen({ port: cfg.port, host: cfg.host });
-log.info(`Stopalava ${VERSION} ready (${cfg.env})`);
+log.info(`Bauta ${VERSION} ready (${cfg.env})`);
 
 let shuttingDown = false;
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {

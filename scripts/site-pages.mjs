@@ -83,10 +83,10 @@ const PAGES = [
     nav: 'Overview',
     title: 'Platform overview',
     description:
-      'How Stopalava works: every request passes Sentinel, reaches PostgreSQL under row level security, and is served by Auth, Storage, Realtime, Edge Functions and Webhooks on your own infrastructure.',
+      'How Bauta works: every request passes Sentinel, reaches PostgreSQL under row level security, and is served by Auth, Storage, Realtime, Edge Functions and Webhooks on your own infrastructure.',
     kicker: 'Platform',
     h1: 'One database. <em>Every backend service.</em>',
-    lede: 'Stopalava turns PostgreSQL into a complete backend. Each service reads the same users, the same tables and the same row level security policies, so a rule you write once applies to every API.',
+    lede: 'Bauta turns PostgreSQL into a complete backend. Each service reads the same users, the same tables and the same row level security policies, so a rule you write once applies to every API.',
     art: 'feature-platform',
     artW: 380,
     docs: `${DOCS}/architecture`,
@@ -115,7 +115,7 @@ const PAGES = [
       'PostgreSQL with row level security, a REST API generated from your schema, GraphQL, RPC, typed clients and versioned migrations.',
     kicker: 'Database &amp; APIs',
     h1: 'Your schema <em>is the API.</em>',
-    lede: 'Tables, relationships, functions and policies in plain SQL. Stopalava generates the REST and GraphQL APIs from them and runs every request as the caller’s role, so row level security is enforced by PostgreSQL itself.',
+    lede: 'Tables, relationships, functions and policies in plain SQL. Bauta generates the REST and GraphQL APIs from them and runs every request as the caller’s role, so row level security is enforced by PostgreSQL itself.',
     art: 'feature-database',
     artW: 360,
     docs: `${DOCS}/database`,
@@ -221,10 +221,10 @@ const PAGES = [
       label: 'Authentication example',
       h2: 'Sign in, then step up',
       lede: 'One client call starts a provider flow with PKCE; a verified second factor upgrades the same session.',
-      html: `<span class="k">await</span> stopalava.auth.<span class="f">signInWithOAuth</span>({ provider: <span class="s">'github'</span> });
+      html: `<span class="k">await</span> bauta.auth.<span class="f">signInWithOAuth</span>({ provider: <span class="s">'github'</span> });
 
 <span class="c">// Require a second factor: the session becomes aal2</span>
-<span class="k">await</span> stopalava.auth.mfa.<span class="f">challengeAndVerify</span>({
+<span class="k">await</span> bauta.auth.mfa.<span class="f">challengeAndVerify</span>({
   factorId: factor.id,
   code: <span class="s">'123456'</span>,
 });`,
@@ -280,11 +280,11 @@ const PAGES = [
       label: 'Storage example',
       h2: 'Upload, then serve a resized copy',
       lede: 'The upload is allowed or refused by your bucket’s policies; the transformation happens on request.',
-      html: `<span class="k">const</span> avatars = stopalava.storage.<span class="f">from</span>(<span class="s">'avatars'</span>);
+      html: `<span class="k">const</span> avatars = bauta.storage.<span class="f">from</span>(<span class="s">'avatars'</span>);
 <span class="k">await</span> avatars.<span class="f">upload</span>(<span class="s">\`\${userId}/me.png\`</span>, file, { upsert: <span class="t">true</span> });
 
 <span class="c">// Resized on the fly: WebP, 200px wide</span>
-stopalava.storage.<span class="f">from</span>(<span class="s">'public-assets'</span>)
+bauta.storage.<span class="f">from</span>(<span class="s">'public-assets'</span>)
   .<span class="f">getPublicUrl</span>(<span class="s">'hero.jpg'</span>, { transform: { width: <span class="t">200</span>, format: <span class="s">'webp'</span> } });`,
     },
   },
@@ -338,12 +338,12 @@ stopalava.storage.<span class="f">from</span>(<span class="s">'public-assets'</s
       label: 'Realtime example',
       h2: 'Subscribe to rows and rooms',
       lede: "Turn a table on with SELECT realtime.enable('public.todos'), then listen from the client.",
-      html: `stopalava.realtime.<span class="f">subscribe</span>(
+      html: `bauta.realtime.<span class="f">subscribe</span>(
   { table: <span class="s">'todos'</span>, event: <span class="s">'INSERT'</span>, filter: { done: <span class="s">'eq.false'</span> } },
   (change) =&gt; <span class="f">render</span>(change.record),
 );
 
-<span class="k">const</span> room = stopalava.<span class="f">channel</span>(<span class="s">'room:42'</span>, { private: <span class="t">true</span> });
+<span class="k">const</span> room = bauta.<span class="f">channel</span>(<span class="s">'room:42'</span>, { private: <span class="t">true</span> });
 room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <span class="s">'cursor'</span> }, ({ payload }) =&gt; <span class="f">move</span>(payload));`,
     },
   },
@@ -356,7 +356,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
       'TypeScript functions in a locked-down Deno sandbox: no file or network access except through an egress gateway, time and memory limits, schedules and streaming.',
     kicker: 'Edge Functions',
     h1: 'Server-side logic, <em>in a locked-down sandbox.</em>',
-    lede: 'TypeScript functions for payments, email and third-party APIs. Each request runs in a fresh Deno process with no permissions, and outbound calls go through Stopalava’s egress gateway.',
+    lede: 'TypeScript functions for payments, email and third-party APIs. Each request runs in a fresh Deno process with no permissions, and outbound calls go through Bauta’s egress gateway.',
     art: 'feature-functions',
     artW: 360,
     docs: `${DOCS}/functions`,
@@ -403,7 +403,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
 });
 
 <span class="c">// From the app</span>
-<span class="k">await</span> stopalava.functions.<span class="f">invoke</span>(<span class="s">'hello'</span>, { body: { name: <span class="s">'Ada'</span> } });`,
+<span class="k">await</span> bauta.functions.<span class="f">invoke</span>(<span class="s">'hello'</span>, { body: { name: <span class="s">'Ada'</span> } });`,
     },
   },
   {
@@ -422,7 +422,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
     docsLabel: 'Read the webhooks reference',
     how: {
       h2: 'Queued with the change, delivered after commit',
-      lede: 'The event is written in the same transaction as the row change. After commit, Stopalava delivers it signed and retries failures with exponential backoff.',
+      lede: 'The event is written in the same transaction as the row change. After commit, Bauta delivers it signed and retries failures with exponential backoff.',
       diagram: 'webhooks',
       caption: 'Committed changes only; signed, retried and recorded.',
     },
@@ -433,7 +433,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
       },
       {
         h: 'Signed deliveries',
-        p: 'HMAC-SHA256 over the timestamp and body in x-stopalava-signature; secrets can be rotated.',
+        p: 'HMAC-SHA256 over the timestamp and body in x-bauta-signature; secrets can be rotated.',
       },
       {
         h: 'Retries',
@@ -456,7 +456,7 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
       label: 'Webhook signature check',
       h2: 'Verify every delivery',
       lede: 'Your endpoint recomputes the signature from the timestamp and the raw body before trusting the payload.',
-      html: `<span class="c">// x-stopalava-signature: t=&lt;timestamp&gt;,v1=&lt;hex HMAC-SHA256&gt;</span>
+      html: `<span class="c">// x-bauta-signature: t=&lt;timestamp&gt;,v1=&lt;hex HMAC-SHA256&gt;</span>
 <span class="k">const</span> { t, v1 } = Object.<span class="f">fromEntries</span>(
   header.<span class="f">split</span>(<span class="s">','</span>).<span class="f">map</span>((p) =&gt; p.<span class="f">split</span>(<span class="s">'='</span>)),
 );
@@ -533,26 +533,26 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
     nav: 'Self-hosting',
     title: 'Self-hosting',
     description:
-      'Run Stopalava on your own server with Docker: PostgreSQL never exposed, automatic HTTPS, locked-down containers, encrypted backups with restore tests, and scaling out behind a load balancer.',
+      'Run Bauta on your own server with Docker: PostgreSQL never exposed, automatic HTTPS, locked-down containers, encrypted backups with restore tests, and scaling out behind a load balancer.',
     kicker: 'Self-hosting',
     h1: 'Your infrastructure. <em>Your data.</em>',
     lede: 'One command writes a secure deployment for a single server with Docker. Nothing leaves your infrastructure unless you configure it to.',
     art: 'feature-selfhost',
     artW: 380,
-    // The page's main visual: the live platter drawing (design/hero-platter/), Stopalava on your own infrastructure.
+    // The page's main visual: the live platter drawing (design/hero-platter/), Bauta on your own infrastructure.
     heroLive: true,
     docs: `${DOCS}/deployment`,
     docsLabel: 'Read the deployment guide',
     how: {
       h2: 'What runs on your server',
-      lede: 'Caddy is the only public service. Stopalava runs behind it with a read-only filesystem; PostgreSQL, file storage and backups stay on your private network.',
+      lede: 'Caddy is the only public service. Bauta runs behind it with a read-only filesystem; PostgreSQL, file storage and backups stay on your private network.',
       diagram: 'self-hosting',
       caption: 'Only Caddy faces the internet.',
     },
     caps: [
       {
         h: 'Private database',
-        p: 'PostgreSQL 17 is never exposed. Stopalava connects as a non-superuser owner role and never sees the superuser password.',
+        p: 'PostgreSQL 17 is never exposed. Bauta connects as a non-superuser owner role and never sees the superuser password.',
       },
       {
         h: 'Automatic HTTPS',
@@ -579,10 +579,10 @@ room.<span class="f">on</span>(<span class="s">'broadcast'</span>, { event: <spa
       label: 'Deployment commands',
       h2: 'From nothing to HTTPS',
       lede: 'Generate the deployment, copy it to your server and start it. The first owner is created with a one-time invitation.',
-      html: `npx stopalava deploy init --domain api.example.com --email you@example.com
+      html: `npx bauta deploy init --domain api.example.com --email you@example.com
 scp -r deploy you@server:
 ssh you@server <span class="s">'cd deploy &amp;&amp; docker compose up -d'</span>
-ssh you@server <span class="s">'cd deploy &amp;&amp; docker compose exec stopalava node dist/index.js invite-owner you@example.com'</span>`,
+ssh you@server <span class="s">'cd deploy &amp;&amp; docker compose exec bauta node dist/index.js invite-owner you@example.com'</span>`,
     },
   },
 ];
@@ -684,7 +684,7 @@ ${serviceCards(null)}
         <div class="wrap">
           <header class="section-head">
             <p class="kicker"><span>04</span>Platform</p>
-            <h2 id="related-title">Works with the rest of Stopalava</h2>
+            <h2 id="related-title">Works with the rest of Bauta</h2>
           </header>
           <ul class="svc-grid">
 ${serviceCards(p.slug)}
@@ -697,7 +697,7 @@ ${serviceCards(p.slug)}
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>${esc(p.title)} · Stopalava</title>
+    <title>${esc(p.title)} · Bauta</title>
     <meta name="description" content="${esc(p.description)}" />
     <meta name="theme-color" content="#f5f2ea" />
     <link rel="icon" href="/site/mark.svg" type="image/svg+xml" />
@@ -779,7 +779,7 @@ const PLAN_DEPLOYMENT = { label: 'Plan your deployment', href: '/platform/self-h
 
 const CATALOGUE = {
   cloud: {
-    label: 'Stopalava Cloud',
+    label: 'Bauta Cloud',
     short: 'Cloud',
     lede: 'We run the infrastructure, upgrades, backups and monitoring. You build your application.',
     plans: [
@@ -891,9 +891,9 @@ const CATALOGUE = {
     note: 'Alerts at 50%, 80%, 90% and 100% of every allowance. Choose automatic overage, a spending cap or a hard limit. Data is never deleted and Sentinel stays on.',
   },
   selfHosted: {
-    label: 'Stopalava Self-Hosted',
+    label: 'Bauta Self-Hosted',
     short: 'Self-Hosted',
-    lede: 'Run Stopalava on servers you choose and pay for. We provide the software, signed updates and support, never charge for your own compute, storage or bandwidth.',
+    lede: 'Run Bauta on servers you choose and pay for. We provide the software, signed updates and support, never charge for your own compute, storage or bandwidth.',
     plans: [
       {
         id: 'sh-developer',
@@ -994,7 +994,7 @@ const CATALOGUE = {
       unit: 'one-time',
       measure: 'One server, one installation',
       includes: [
-        'One Ubuntu server and one Stopalava installation',
+        'One Ubuntu server and one Bauta installation',
         'Docker and PostgreSQL configuration',
         'Domain and TLS configuration',
         'Licence activation and initial health checks',
@@ -1112,10 +1112,10 @@ const CATALOGUE = {
   faq: [
     [
       'Cloud or Self-Hosted?',
-      'Cloud if you’d rather we run the servers. Self-Hosted to run Stopalava on infrastructure you choose, with a licence from us. Both run the same platform.',
+      'Cloud if you’d rather we run the servers. Self-Hosted to run Bauta on infrastructure you choose, with a licence from us. Both run the same platform.',
     ],
     [
-      'Do I pay Stopalava for my own servers?',
+      'Do I pay Bauta for my own servers?',
       'No. On Self-Hosted you pay your provider for compute, storage and bandwidth. We charge for the licence, updates and support, never per request.',
     ],
     [
@@ -1216,8 +1216,8 @@ ${compareTable(model, model.compare)}
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Pricing · Stopalava</title>
-    <meta name="description" content="Stopalava pricing: Cloud from free to $399 a month, Self-Hosted licences from $49 a month on your own servers, Enterprise from $1,500 a month. Annual billing gives two months free." />
+    <title>Pricing · Bauta</title>
+    <meta name="description" content="Bauta pricing: Cloud from free to $399 a month, Self-Hosted licences from $49 a month on your own servers, Enterprise from $1,500 a month. Annual billing gives two months free." />
     <meta name="theme-color" content="#f5f2ea" />
     <link rel="icon" href="/site/mark.svg" type="image/svg+xml" />
     <link rel="preload" href="/site/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin />
@@ -1239,7 +1239,7 @@ ${compareTable(model, model.compare)}
           <p class="lede">The complete backend platform on every plan. Let us run it, or license it for your own servers.</p>
           <div class="pc-controls" data-pricing hidden>
             <div class="pc-switch" role="tablist" aria-label="Deployment model">
-              <button type="button" role="tab" id="tab-cloud" aria-controls="plans-cloud" aria-selected="true" data-model="cloud">Stopalava Cloud</button>
+              <button type="button" role="tab" id="tab-cloud" aria-controls="plans-cloud" aria-selected="true" data-model="cloud">Bauta Cloud</button>
               <button type="button" role="tab" id="tab-self-hosted" aria-controls="plans-self-hosted" aria-selected="false" tabindex="-1" data-model="self-hosted">Self-Hosted</button>
             </div>
             <div class="pc-billing" role="group" aria-label="Billing period">
@@ -1270,7 +1270,7 @@ ${platform.map((x) => `              <li>${esc(x)}</li>`).join('\n')}
       <section class="pc-enterprise" aria-labelledby="ent-title">
         <div class="wrap pc-ent-grid">
           <div>
-            <p class="pc-eyebrow">Stopalava Enterprise</p>
+            <p class="pc-eyebrow">Bauta Enterprise</p>
             <h2 id="ent-title">From ${usd(C.enterprise.from)} <span>a month</span></h2>
             <p>${esc(C.enterprise.lede)}</p>
             <a class="btn btn-lg pc-ent-cta" href="${PLAN_DEPLOYMENT.href}">${PLAN_DEPLOYMENT.label} <span aria-hidden="true">→</span></a>
@@ -1427,7 +1427,7 @@ function docImage(fromFile, src) {
 
 function docLink(fromFile, slug, href) {
   if (/^mailto:/.test(href)) return href;
-  const gh = href.match(/^https:\/\/github\.com\/ICOFCUCAM\/stopalava(?:\/(?:blob|tree)\/main\/([^#]*))?(#.*)?$/i);
+  const gh = href.match(/^https:\/\/github\.com\/ICOFCUCAM\/bauta(?:\/(?:blob|tree)\/main\/([^#]*))?(#.*)?$/i);
   if (/^https?:/.test(href) && !gh) return href;
   if (href.startsWith('#')) return href;
   let [p, hash = ''] = gh ? [gh[1] ?? '', (gh[2] ?? '').slice(1)] : href.split('#');
@@ -1483,7 +1483,7 @@ function docShell({ title, description, crumbs, body, current }) {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>${esc(title)} · Stopalava docs</title>
+    <title>${esc(title)} · Bauta docs</title>
     <meta name="description" content="${esc(description)}" />
     <meta name="theme-color" content="#f5f2ea" />
     <link rel="icon" href="/site/mark.svg" type="image/svg+xml" />
@@ -1561,7 +1561,7 @@ ${tocHtml}${html}
 function renderDocsIndex() {
   const body = `          <div class="docs-body">
 <h1>Documentation</h1>
-<p class="lede">Guides and references for building on Stopalava and running it in production. New here? Start with the <a href="/docs/quick-start">quick start</a>.</p>
+<p class="lede">Guides and references for building on Bauta and running it in production. New here? Start with the <a href="/docs/quick-start">quick start</a>.</p>
 ${DOC_GROUPS.map(
   ([group, docs]) => `<h2 id="${group.toLowerCase().replace(/\s+/g, '-')}">${esc(group)}</h2>
 <ul class="docs-cards">
@@ -1572,7 +1572,7 @@ ${docs.map(([slug, label]) => `<li><a href="/docs/${slug}">${esc(label)}</a></li
   return docShell({
     title: 'Documentation',
     description:
-      'Stopalava documentation: quick start, API reference, client libraries, platform guides, operations and the changelog.',
+      'Bauta documentation: quick start, API reference, client libraries, platform guides, operations and the changelog.',
     crumbs: `<li><a href="/">Home</a></li><li aria-current="page">Docs</li>`,
     body,
     current: '',

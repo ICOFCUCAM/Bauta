@@ -79,7 +79,7 @@ export async function searchLogs(db: Database, f: LogFilter) {
     await db.query(
       `SELECT id, at, service, level, event, request_id, trace_id, method, route, path, status, duration_ms, bytes_in,
               bytes_out, user_id, role, ip, user_agent, message, data
-         FROM stopalava.logs ${where} ORDER BY id ${order} LIMIT ${limit}`,
+         FROM bauta.logs ${where} ORDER BY id ${order} LIMIT ${limit}`,
       values,
     )
   ).rows;
@@ -93,7 +93,7 @@ export async function logHistogram(db: Database, f: LogFilter, step: number) {
   return (
     await db.query(
       `SELECT to_timestamp(floor(extract(epoch FROM at) / $${values.length}) * $${values.length}) AS t, level, count(*)::int AS n
-         FROM stopalava.logs ${where} GROUP BY 1, 2 ORDER BY 1`,
+         FROM bauta.logs ${where} GROUP BY 1, 2 ORDER BY 1`,
       values,
     )
   ).rows;
@@ -105,7 +105,7 @@ export async function traceView(db: Database, id: string) {
   let traceId = /^[0-9a-f]{32}$/.test(id) ? id : null;
   if (!traceId) {
     const r = await db.query<{ trace_id: string | null }>(
-      `SELECT trace_id FROM stopalava.logs WHERE request_id = $1 AND trace_id IS NOT NULL LIMIT 1`,
+      `SELECT trace_id FROM bauta.logs WHERE request_id = $1 AND trace_id IS NOT NULL LIMIT 1`,
       [id],
     );
     traceId = r.rows[0]?.trace_id ?? null;
@@ -113,14 +113,14 @@ export async function traceView(db: Database, id: string) {
   const [spans, logs] = await Promise.all([
     traceId
       ? db.query(
-          `SELECT span_id, parent_id, name, service, start_at, duration_ms, status, attrs FROM stopalava.spans
+          `SELECT span_id, parent_id, name, service, start_at, duration_ms, status, attrs FROM bauta.spans
             WHERE trace_id = $1 ORDER BY start_at, span_id`,
           [traceId],
         )
       : { rows: [] },
     db.query(
       `SELECT id, at, service, level, event, request_id, method, route, path, status, duration_ms, message, data
-         FROM stopalava.logs WHERE ${traceId ? 'trace_id = $2 OR request_id = $1' : 'request_id = $1'} ORDER BY at, id LIMIT 500`,
+         FROM bauta.logs WHERE ${traceId ? 'trace_id = $2 OR request_id = $1' : 'request_id = $1'} ORDER BY at, id LIMIT 500`,
       traceId ? [id, traceId] : [id],
     ),
   ]);

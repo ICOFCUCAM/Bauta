@@ -1,4 +1,4 @@
-package io.github.icofcucam.stopalava
+package io.github.icofcucam.bauta
 
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
@@ -20,8 +20,8 @@ import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** An error returned by the Stopalava API (or a network failure, with status 0). */
-public class StopalavaException(
+/** An error returned by the Bauta API (or a network failure, with status 0). */
+public class BautaException(
     message: String,
     /** HTTP status, or 0 for network failures. */
     public val status: Int = 0,
@@ -48,7 +48,7 @@ internal class Http(baseUrl: String, val apiKey: String, private val extraHeader
         return b.build()
     }
 
-    /** Send a request. Throws [StopalavaException] for network failures and error responses. The caller closes the response. */
+    /** Send a request. Throws [BautaException] for network failures and error responses. The caller closes the response. */
     suspend fun send(
         method: String,
         path: String,
@@ -67,7 +67,7 @@ internal class Http(baseUrl: String, val apiKey: String, private val extraHeader
         val res = try {
             client.newCall(b.build()).await()
         } catch (e: IOException) {
-            throw StopalavaException(e.message ?: "Network error", 0, "network_error")
+            throw BautaException(e.message ?: "Network error", 0, "network_error")
         }
         if (res.code >= 400) throw res.use { errorFrom(it) }
         return res
@@ -100,7 +100,7 @@ internal class Http(baseUrl: String, val apiKey: String, private val extraHeader
     }
 
     companion object {
-        fun errorFrom(res: Response): StopalavaException {
+        fun errorFrom(res: Response): BautaException {
             var code = "http_error"
             var message = res.message.ifEmpty { "HTTP ${res.code}" }
             var requestId = res.header("x-request-id")
@@ -114,7 +114,7 @@ internal class Http(baseUrl: String, val apiKey: String, private val extraHeader
             } catch (_: Exception) {
                 // not JSON
             }
-            return StopalavaException(message, res.code, code, requestId)
+            return BautaException(message, res.code, code, requestId)
         }
     }
 }

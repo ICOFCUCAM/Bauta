@@ -1,6 +1,6 @@
 # AI assistants and AI agents
 
-Stopalava works with AI in two ways:
+Bauta works with AI in two ways:
 
 - **The assistant** in Studio answers questions about your database and helps change it. It uses Claude and reads your actual schema, statistics and query plans.
 - **The MCP server** lets the AI coding agents you already use (Claude Code, Cursor, VS Code and others) inspect and work on the project.
@@ -37,7 +37,7 @@ The assistant runs a tool loop on the Claude Messages API. It can call these too
 
 **Changes are proposals.** Each one shows the SQL with a _Review & run…_ button. That opens the same review as every change in Studio: risk check, preview on a copy or live (rolled back), then run.
 
-**What it can read.** Queries run as `service_role`, so they see app tables (RLS bypassed). They can't reach Stopalava's own schema (keys, sessions, tokens) or superuser functions such as `pg_read_file`.
+**What it can read.** Queries run as `service_role`, so they see app tables (RLS bypassed). They can't reach Bauta's own schema (keys, sessions, tokens) or superuser functions such as `pg_read_file`.
 
 **What it sends to the provider.** It sends your questions and the schema. By default it never sends row values: `run_query` returns the column names and row count only. `AI_ALLOW_DATA=true` lets it see up to 50 rows per query.
 
@@ -86,7 +86,7 @@ Everything runs in one transaction that is always rolled back. The result says w
 To set it up, go to Studio → **Connect → AI agents (MCP)**. It creates a read-only token and shows the configuration for Claude Code, Cursor, VS Code and other clients. For example, with Claude Code:
 
 ```bash
-claude mcp add --transport http --scope project stopalava https://api.example.com/mcp --header "Authorization: Bearer ${STOPALAVA_MCP_TOKEN}"
+claude mcp add --transport http --scope project bauta https://api.example.com/mcp --header "Authorization: Bearer ${BAUTA_MCP_TOKEN}"
 ```
 
 **Tools**
@@ -101,11 +101,11 @@ claude mcp add --transport http --scope project stopalava https://api.example.co
 | `apply_migration`                             | Apply a migration; dangerous ones are refused     | `sql:write`, offered only with `MCP_ALLOW_WRITES`        |
 | `get_advisors`                                | The advisor's open findings                       | `metrics:read`                                           |
 | `get_logs`                                    | Recent logs                                       | `logs:read`                                              |
-| `generate_typescript_types`                   | Types for `@stopalava/client`                     | `project:read`                                           |
+| `generate_typescript_types`                   | Types for `@bauta/client`                         | `project:read`                                           |
 | `get_project_config`                          | URL, public key, connection strings (no password) | `project:read`                                           |
 | `list_edge_functions`, `list_storage_buckets` |                                                   | `functions:read`, `storage:read`                         |
 
-**Prompts.** The server also offers four prompts, which are recipes for safe work on Stopalava: `add_table`, `secure_tables`, `debug_slow_query` and `write_migration`.
+**Prompts.** The server also offers four prompts, which are recipes for safe work on Bauta: `add_table`, `secure_tables`, `debug_slow_query` and `write_migration`.
 
 **Permission controls.** Each tool call is an internal request made with the agent's own token, so the same rules apply as for any client:
 
@@ -122,7 +122,7 @@ Two more protections:
 
 ## Instructions for coding agents
 
-Studio → Connect also shows an `AGENTS.md` (or `CLAUDE.md`, `.cursorrules`) for your repository. It tells coding agents how to use Stopalava safely:
+Studio → Connect also shows an `AGENTS.md` (or `CLAUDE.md`, `.cursorrules`) for your repository. It tells coding agents how to use Bauta safely:
 
 - only the public key in client code;
 - row level security on every table;

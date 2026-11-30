@@ -11,11 +11,11 @@ let service: string;
 let anon: string;
 
 before(async () => {
-  s = await freshServer('stopalava_test_functions', { FUNCTIONS_DIR: '/tmp/stopalava-test-functions' });
+  s = await freshServer('bauta_test_functions', { FUNCTIONS_DIR: '/tmp/bauta-test-functions' });
   await s.app.listen({ port: 0, host: '127.0.0.1' });
   base = `http://127.0.0.1:${(s.app.server.address() as { port: number }).port}`;
   process.env.API_EXTERNAL_URL = base;
-  s.ctx.cfg.auth.externalUrl = base; // so functions can call this API via STOPALAVA_URL
+  s.ctx.cfg.auth.externalUrl = base; // so functions can call this API via BAUTA_URL
   service = await s.ctx.jwt.serviceKey;
   anon = await s.ctx.jwt.anonKey;
   await s.ctx.db
@@ -140,7 +140,7 @@ test('the sandbox blocks escape attempts', async () => {
        await t('write file', () => Deno.writeTextFile('/tmp/pwned', 'x'));
        await t('env HOME', () => { if (Deno.env.get('HOME') === undefined) throw new Error(); });
        await t('env DATABASE_URL', () => { if (Deno.env.get('DATABASE_URL') === undefined) throw new Error(); });
-       await t('service key without opt-in', () => { if (!Deno.env.get('STOPALAVA_SERVICE_ROLE_KEY')) throw new Error(); });
+       await t('service key without opt-in', () => { if (!Deno.env.get('BAUTA_SERVICE_ROLE_KEY')) throw new Error(); });
        await t('tcp to postgres', () => Deno.connect({ hostname: '127.0.0.1', port: 5432 }));
        await t('run shell', () => new Deno.Command('sh', { args: ['-c', 'id'] }).output());
        await t('ffi', () => Deno.dlopen('libc.so.6', {}));
@@ -153,7 +153,7 @@ test('the sandbox blocks escape attempts', async () => {
        await t('remote import at runtime', () => import(['https://deno.land/std@0.223.0/fmt', 'colors.ts'].join('/')));
        // Try to forge a result: the nonce is unknown, so this is ignored.
        console.log = () => {};
-       Deno.stdout.writeSync(new TextEncoder().encode('\\n@@stopalava-result-0000@@{"status":200,"headers":[],"body":"cHduZWQ="}\\n'));
+       Deno.stdout.writeSync(new TextEncoder().encode('\\n@@bauta-result-0000@@{"status":200,"headers":[],"body":"cHduZWQ="}\\n'));
        return Response.json(out);
      });`,
   );
@@ -180,7 +180,7 @@ test('outbound request bodies count against the egress budget and are refused pa
     `Deno.serve(async () => {
        const body = new Uint8Array(25 * 1024 * 1024); // past the 20 MB per-invocation budget
        try {
-         const r = await fetch(Deno.env.get('STOPALAVA_URL') + '/rest/v1/', { method: 'POST', body });
+         const r = await fetch(Deno.env.get('BAUTA_URL') + '/rest/v1/', { method: 'POST', body });
          return Response.json({ status: r.status });
        } catch (e) {
          return Response.json({ error: String(e) });
@@ -199,11 +199,11 @@ test('outbound request bodies count against the egress budget and are refused pa
   );
 });
 
-test('functions can call this Stopalava API with the injected URL and anon key', async () => {
+test('functions can call this Bauta API with the injected URL and anon key', async () => {
   await deploy(
     'notes',
     `Deno.serve(async () => {
-       const r = await fetch(Deno.env.get('STOPALAVA_URL') + '/rest/v1/notes?select=body', { headers: { apikey: Deno.env.get('STOPALAVA_ANON_KEY') } });
+       const r = await fetch(Deno.env.get('BAUTA_URL') + '/rest/v1/notes?select=body', { headers: { apikey: Deno.env.get('BAUTA_ANON_KEY') } });
        return new Response(await r.text(), { status: r.status, headers: { 'content-type': 'application/json' } });
      });`,
   );
@@ -212,13 +212,13 @@ test('functions can call this Stopalava API with the injected URL and anon key',
 });
 
 test('the service key is injected only when the function opts in', async () => {
-  const src = `Deno.serve(() => new Response(Deno.env.get('STOPALAVA_SERVICE_ROLE_KEY') ? 'has key' : 'no key'))`;
+  const src = `Deno.serve(() => new Response(Deno.env.get('BAUTA_SERVICE_ROLE_KEY') ? 'has key' : 'no key'))`;
   await deploy('privileged', src);
   assert.equal(await (await call('privileged')).text(), 'no key');
   await deploy('privileged', src, { service_key: true });
   assert.equal(await (await call('privileged')).text(), 'has key');
   const log = await s.ctx.db.query(
-    `SELECT detail FROM stopalava.audit_log WHERE action = 'function.update' AND target = 'privileged'`,
+    `SELECT detail FROM bauta.audit_log WHERE action = 'function.update' AND target = 'privileged'`,
   );
   assert.equal(log.rows[0].detail.service_key, true);
 });
@@ -241,11 +241,11 @@ test('secrets are encrypted at rest, never listed with values, and available as 
     'updated_at',
     'version',
   ]);
-  const raw = await s.ctx.db.query(`SELECT value_enc FROM stopalava.function_secrets`);
+  const raw = await s.ctx.db.query(`SELECT value_enc FROM bauta.function_secrets`);
   assert.ok(!raw.rows[0].value_enc.includes('supersecret'));
   await deploy('uses-secret', `Deno.serve(() => new Response(Deno.env.get('API_TOKEN')))`);
   assert.equal(await (await call('uses-secret')).text(), 'sk_live_supersecret');
-  const reserved = await fetch(`${base}/admin/v1/function-secrets/STOPALAVA_URL`, {
+  const reserved = await fetch(`${base}/admin/v1/function-secrets/BAUTA_URL`, {
     method: 'PUT',
     headers: { apikey: service, 'content-type': 'application/json' },
     body: JSON.stringify({ value: 'x' }),
@@ -318,8 +318,8 @@ test('egress to public hosts works through the gateway and honours allowed_hosts
     });
     await new Promise<void>((r) => upstream!.listen(0, '127.0.0.1', () => r()));
     const up = `http://127.0.0.1:${(upstream.address() as { port: number }).port}`;
-    s2 = await freshServer('stopalava_test_functions_egress', {
-      FUNCTIONS_DIR: '/tmp/stopalava-test-functions-2',
+    s2 = await freshServer('bauta_test_functions_egress', {
+      FUNCTIONS_DIR: '/tmp/bauta-test-functions-2',
       WEBHOOK_ALLOW_PRIVATE_NETWORKS: 'true',
     });
     const key = await s2.ctx.jwt.serviceKey;
@@ -486,7 +486,7 @@ test('scheduled runs: cron validation, run now, and exactly one run per occurren
   const src = `
     Deno.serve(async (req) => {
       const body = req.method === 'POST' ? await req.json() : null;
-      console.log('run', req.headers.get('x-stopalava-schedule'), JSON.stringify(body));
+      console.log('run', req.headers.get('x-bauta-schedule'), JSON.stringify(body));
       return new Response('ok');
     });`;
   assert.equal((await deploy('nightly', src)).status, 200); // verify_jwt on: schedules still run
@@ -519,16 +519,15 @@ test('scheduled runs: cron validation, run now, and exactly one run per occurren
   assert.match(logs[0].logs[0].msg, /run report \{"kind":"daily"\}/);
 
   // Callers can't pretend to be the scheduler.
-  const forged = await call('nightly', { method: 'POST', body: '{}', headers: { 'x-stopalava-schedule': 'report' } });
+  const forged = await call('nightly', { method: 'POST', body: '{}', headers: { 'x-bauta-schedule': 'report' } });
   assert.equal(forged.status, 200);
   logs = await logsFor('nightly', 2);
   assert.match(logs[0].logs[0].msg, /^run null/);
 
   // Make it due, then let two schedulers (as if two servers) race for it.
-  await s.ctx.db.query(
-    `UPDATE stopalava.function_schedules SET next_run_at = now() - interval '1 minute' WHERE id = $1`,
-    [sched.id],
-  );
+  await s.ctx.db.query(`UPDATE bauta.function_schedules SET next_run_at = now() - interval '1 minute' WHERE id = $1`, [
+    sched.id,
+  ]);
   const { FunctionScheduler } = await import('../../src/functions/scheduler.js');
   let runs = 0;
   const other = new FunctionScheduler(s.ctx, async () => {
@@ -546,7 +545,7 @@ test('scheduled runs: cron validation, run now, and exactly one run per occurren
   const after = await logsFor('nightly', before + 1 - runs);
   assert.equal(after.length + runs, before + 1);
 
-  const row = (await s.ctx.db.query(`SELECT * FROM stopalava.function_schedules WHERE id = $1`, [sched.id])).rows[0];
+  const row = (await s.ctx.db.query(`SELECT * FROM bauta.function_schedules WHERE id = $1`, [sched.id])).rows[0];
   assert.ok(row.next_run_at > new Date(), 'moved to the next occurrence');
   assert.equal(row.last_status, 200);
 
@@ -566,7 +565,7 @@ test('scheduled runs: cron validation, run now, and exactly one run per occurren
   assert.equal((await admin('DELETE', `/admin/v1/function-schedules/${sched.id}`)).status, 404);
 
   const audit = await s.ctx.db.query(
-    `SELECT action FROM stopalava.audit_log WHERE action LIKE 'function.schedule.%' ORDER BY id`,
+    `SELECT action FROM bauta.audit_log WHERE action LIKE 'function.schedule.%' ORDER BY id`,
   );
   // The rejected update (invalid cron) changed nothing and isn't audited.
   assert.deepEqual(
@@ -576,8 +575,8 @@ test('scheduled runs: cron validation, run now, and exactly one run per occurren
 });
 
 test('shutting down lets in-flight invocations finish', async () => {
-  const s3 = await freshServer('stopalava_test_functions_shutdown', {
-    FUNCTIONS_DIR: '/tmp/stopalava-test-functions-shutdown',
+  const s3 = await freshServer('bauta_test_functions_shutdown', {
+    FUNCTIONS_DIR: '/tmp/bauta-test-functions-shutdown',
   });
   let closed = false;
   try {
@@ -608,7 +607,7 @@ test('shutting down lets in-flight invocations finish', async () => {
 test('schedules run once per occurrence even when this server’s clock is behind the database’s', async () => {
   await deploy('ticker', `Deno.serve(() => new Response('ok'))`);
   await s.ctx.db.query(
-    `INSERT INTO stopalava.function_schedules (function, name, cron, next_run_at)
+    `INSERT INTO bauta.function_schedules (function, name, cron, next_run_at)
      VALUES ('ticker', 'every-minute', '* * * * *', date_trunc('minute', now()))`,
   );
   const { FunctionScheduler } = await import('../../src/functions/scheduler.js');

@@ -10,7 +10,7 @@ let alice: Record<string, string>;
 let bob: Record<string, string>;
 
 before(async () => {
-  s = await freshServer('stopalava_test_storage2');
+  s = await freshServer('bauta_test_storage2');
   anon = await s.ctx.jwt.anonKey;
   service = await s.ctx.jwt.serviceKey;
   const user = async (email: string) => {

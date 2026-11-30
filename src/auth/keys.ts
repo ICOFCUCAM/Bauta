@@ -12,7 +12,7 @@ import { ApiError } from '../rest/query.js';
  * - **previous** keys still verify the tokens they signed (the rotation grace period) until revoked;
  * - **revoked** keys verify nothing.
  *
- * Private keys are stored encrypted (AES-256-GCM, key derived from STOPALAVA_JWT_SECRET) and never
+ * Private keys are stored encrypted (AES-256-GCM, key derived from BAUTA_JWT_SECRET) and never
  * leave the server. The API keys (anon and service_role) stay HS256 tokens of the shared secret.
  */
 

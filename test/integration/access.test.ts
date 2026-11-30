@@ -10,7 +10,7 @@ let service: string;
 let base: string;
 
 before(async () => {
-  s = await freshServer('stopalava_test_access', { FUNCTIONS_DIR: '/tmp/stopalava-test-functions-access' });
+  s = await freshServer('bauta_test_access', { FUNCTIONS_DIR: '/tmp/bauta-test-functions-access' });
   service = await s.ctx.jwt.serviceKey;
   await s.ctx.db.query(`
     CREATE TABLE public.invoices (id serial PRIMARY KEY, customer text NOT NULL, total numeric NOT NULL);
@@ -58,7 +58,7 @@ test('a token is shown once, stored hashed, and lists its permissions', async ()
   assert.ok(days > 89 && days <= 90, 'expires in 90 days by default');
   const list = await call('GET', '/admin/v1/tokens', service);
   assert.ok(!list.body.includes(t.token), 'the token itself is never returned again');
-  const stored = await s.ctx.db.query(`SELECT token_hash FROM stopalava.access_tokens WHERE id = $1`, [t.id]);
+  const stored = await s.ctx.db.query(`SELECT token_hash FROM bauta.access_tokens WHERE id = $1`, [t.id]);
   assert.notEqual(stored.rows[0].token_hash, t.token);
   const me = JSON.parse((await call('GET', '/admin/v1/me', t.token)).body);
   assert.deepEqual(me.permissions, ['data:read']);
@@ -149,7 +149,7 @@ test('revoked, expired and unknown tokens get 401, and Sentinel records their us
 
   const e = await token(['project:read']);
   await s.ctx.db.query(
-    `UPDATE stopalava.access_tokens SET created_at = now() - interval '2 days', expires_at = now() - interval '1 day' WHERE id = $1`,
+    `UPDATE bauta.access_tokens SET created_at = now() - interval '2 days', expires_at = now() - interval '1 day' WHERE id = $1`,
     [e.id],
   );
   assert.equal((await call('GET', '/admin/v1/overview', e.token)).statusCode, 401);
@@ -171,7 +171,7 @@ test('the audit log names the token, and usage is recorded', async () => {
   });
   assert.equal(r.statusCode, 200, r.body);
   const a = await s.ctx.db.query(
-    `SELECT actor FROM stopalava.audit_log WHERE action LIKE 'user.%' ORDER BY at DESC LIMIT 1`,
+    `SELECT actor FROM bauta.audit_log WHERE action LIKE 'user.%' ORDER BY at DESC LIMIT 1`,
   );
   assert.equal(a.rows[0].actor, `token:onboarding-bot (${t.prefix}…)`);
   const tok = (await call('GET', '/admin/v1/tokens', service).then((x) => JSON.parse(x.body))).tokens.find(
@@ -179,7 +179,7 @@ test('the audit log names the token, and usage is recorded', async () => {
   );
   assert.ok(tok.last_used_at, 'last use is recorded');
   const created = await s.ctx.db.query(
-    `SELECT actor, detail FROM stopalava.audit_log WHERE action = 'token.create' AND target = $1`,
+    `SELECT actor, detail FROM bauta.audit_log WHERE action = 'token.create' AND target = $1`,
     [t.id],
   );
   assert.equal(created.rows[0].actor, 'service_role');
@@ -207,9 +207,7 @@ test('an access token is never passed on to Edge Function code', async () => {
 
 test('posture: access tokens with every permission, or unused for 90 days, are flagged', async () => {
   const t = await token({ role: 'owner' }, 'too-powerful');
-  await s.ctx.db.query(`UPDATE stopalava.access_tokens SET created_at = now() - interval '100 days' WHERE id = $1`, [
-    t.id,
-  ]);
+  await s.ctx.db.query(`UPDATE bauta.access_tokens SET created_at = now() - interval '100 days' WHERE id = $1`, [t.id]);
   const ids = (await s.ctx.auditor.audit()).map((f) => f.id);
   assert.ok(ids.includes('access-tokens-all-permissions'));
   assert.ok(ids.includes('access-tokens-unused'));

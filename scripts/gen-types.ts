@@ -1,13 +1,13 @@
-// Write TypeScript types for your Stopalava schema.
+// Write TypeScript types for your Bauta schema.
 //
-//   STOPALAVA_URL=http://localhost:8000 STOPALAVA_SERVICE_ROLE_KEY=... npm run gen:types -- src/database.types.ts
+//   BAUTA_URL=http://localhost:8000 BAUTA_SERVICE_ROLE_KEY=... npm run gen:types -- src/database.types.ts
 import { writeFileSync } from 'node:fs';
 
-const url = process.env.STOPALAVA_URL ?? 'http://localhost:8000';
-const key = process.env.STOPALAVA_SERVICE_ROLE_KEY;
+const url = process.env.BAUTA_URL ?? 'http://localhost:8000';
+const key = process.env.BAUTA_SERVICE_ROLE_KEY;
 const out = process.argv[2];
 if (!key) {
-  console.error('Set STOPALAVA_SERVICE_ROLE_KEY (see `npm run keys`).');
+  console.error('Set BAUTA_SERVICE_ROLE_KEY (see `npm run keys`).');
   process.exit(1);
 }
 const res = await fetch(`${url.replace(/\/+$/, '')}/rest/v1/_types`, { headers: { apikey: key } });

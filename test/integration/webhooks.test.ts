@@ -28,7 +28,7 @@ before(async () => {
   });
   await new Promise<void>((r) => receiver.listen(0, '127.0.0.1', () => r()));
   receiverUrl = `http://127.0.0.1:${(receiver.address() as { port: number }).port}/hook`;
-  s = await freshServer('stopalava_test_webhooks', { WEBHOOK_ALLOW_PRIVATE_NETWORKS: 'true' });
+  s = await freshServer('bauta_test_webhooks', { WEBHOOK_ALLOW_PRIVATE_NETWORKS: 'true' });
   service = await s.ctx.jwt.serviceKey;
   await s.ctx.db.query(`
     CREATE TABLE public.orders (id serial PRIMARY KEY, user_id uuid DEFAULT auth.uid(), total int);
@@ -51,7 +51,7 @@ const admin = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload
 
 async function drain() {
   // Make all pending deliveries due, then run the worker.
-  await s.ctx.db.query(`UPDATE stopalava.webhook_deliveries SET next_attempt_at = now() WHERE status = 'pending'`);
+  await s.ctx.db.query(`UPDATE bauta.webhook_deliveries SET next_attempt_at = now() WHERE status = 'pending'`);
   await s.webhooks.tick();
 }
 
@@ -94,7 +94,7 @@ test('a row change by a user (under RLS) is delivered, signed, with record and o
   assert.equal(first.headers.authorization, 'Bearer downstream-token');
 
   // The receiver can verify the signature.
-  const [, t, v1] = /^t=(\d+),v1=([0-9a-f]+)$/.exec(String(first.headers['x-stopalava-signature']))!;
+  const [, t, v1] = /^t=(\d+),v1=([0-9a-f]+)$/.exec(String(first.headers['x-bauta-signature']))!;
   assert.equal(v1, signPayload(secret, Number(t), first.body));
 });
 
@@ -143,7 +143,7 @@ test('disable, rotate secret, delete', async () => {
   const rotated = await admin('POST', `/webhooks/v1/hooks/${hookId}/rotate-secret`);
   assert.notEqual(rotated.json().secret, secret);
   assert.equal((await admin('DELETE', `/webhooks/v1/hooks/${hookId}`)).statusCode, 204);
-  const triggers = await s.ctx.db.query(`SELECT 1 FROM pg_trigger WHERE tgname LIKE 'stopalava_webhook_%'`);
+  const triggers = await s.ctx.db.query(`SELECT 1 FROM pg_trigger WHERE tgname LIKE 'bauta_webhook_%'`);
   assert.equal(triggers.rowCount, 0);
 });
 
@@ -163,7 +163,7 @@ test('validation: unknown tables, bad events, reserved headers, admin only', asy
     table: 'orders',
     events: ['INSERT'],
     url: receiverUrl,
-    headers: { 'X-Stopalava-Signature': 'forged' },
+    headers: { 'X-Bauta-Signature': 'forged' },
   });
   assert.equal(hdr.statusCode, 400);
   const anonTry = await s.app.inject({
@@ -247,8 +247,8 @@ test('replay: dead deliveries by default; replaying delivered ones needs confirm
   const replayed = received.slice(before);
   assert.equal(replayed.length, 2);
   for (const r of replayed) {
-    assert.equal(r.headers['x-stopalava-replay'], '1');
-    assert.equal(r.headers['x-stopalava-idempotency-key'], `${h.id}:${r.headers['x-stopalava-delivery']}`);
+    assert.equal(r.headers['x-bauta-replay'], '1');
+    assert.equal(r.headers['x-bauta-idempotency-key'], `${h.id}:${r.headers['x-bauta-delivery']}`);
   }
 
   // Everything is delivered now: replaying again would repeat side effects.
@@ -258,15 +258,13 @@ test('replay: dead deliveries by default; replaying delivered ones needs confirm
   assert.equal(unconfirmed.json().already_delivered, 3);
   const confirmed = await admin('POST', `/webhooks/v1/hooks/${h.id}/replay`, {
     statuses: ['delivered'],
-    ids: [Number(replayed[0].headers['x-stopalava-delivery'])],
+    ids: [Number(replayed[0].headers['x-bauta-delivery'])],
     confirm: true,
   });
   assert.deepEqual(confirmed.json(), { matched: 1, already_delivered: 1, replayed: 1 });
   await drain();
-  assert.equal(received.at(-1)!.headers['x-stopalava-replay'], '2');
-  const audit = await s.ctx.db.query(
-    `SELECT count(*)::int AS n FROM stopalava.audit_log WHERE action = 'webhook.replay'`,
-  );
+  assert.equal(received.at(-1)!.headers['x-bauta-replay'], '2');
+  const audit = await s.ctx.db.query(`SELECT count(*)::int AS n FROM bauta.audit_log WHERE action = 'webhook.replay'`);
   assert.equal(audit.rows[0].n, 2);
   await admin('DELETE', `/webhooks/v1/hooks/${h.id}`);
 });
@@ -277,7 +275,7 @@ test('payload preview shows exactly what is sent; test events reach the endpoint
   assert.equal(draft.statusCode, 200, draft.body);
   assert.equal(draft.json().body.type, 'UPDATE');
   assert.equal(typeof draft.json().body.record.total, 'number');
-  assert.ok(draft.json().headers['x-stopalava-signature'].startsWith('t='));
+  assert.ok(draft.json().headers['x-bauta-signature'].startsWith('t='));
 
   const h = (
     await admin('POST', '/webhooks/v1/hooks', { name: 'tested', table: 'orders', events: ['INSERT'], url: receiverUrl })
@@ -286,7 +284,7 @@ test('payload preview shows exactly what is sent; test events reach the endpoint
   assert.equal(pv.json().body.webhook, 'tested');
   assert.equal(pv.json().body.type, 'INSERT');
   assert.equal(
-    pv.json().headers['x-stopalava-signature'].split('v1=')[1],
+    pv.json().headers['x-bauta-signature'].split('v1=')[1],
     signPayload(h.secret, pv.json().body.timestamp, JSON.stringify(pv.json().body)),
     'the preview is signed exactly as a delivery would be',
   );
@@ -302,15 +300,14 @@ test('payload preview shows exactly what is sent; test events reach the endpoint
   assert.equal(t.json().ok, true);
   assert.equal(t.json().status, 200);
   assert.equal(received.length, before + 1);
-  assert.equal(received.at(-1)!.headers['x-stopalava-test'], '1');
+  assert.equal(received.at(-1)!.headers['x-bauta-test'], '1');
   assert.equal(JSON.parse(received.at(-1)!.body).test, true);
   failNext = 1;
   const failed = (await admin('POST', `/webhooks/v1/hooks/${h.id}/test`, {})).json();
   assert.deepEqual([failed.ok, failed.error], [false, 'HTTP 503']);
-  const queued = await s.ctx.db.query(
-    `SELECT count(*)::int AS n FROM stopalava.webhook_deliveries WHERE webhook_id = $1`,
-    [h.id],
-  );
+  const queued = await s.ctx.db.query(`SELECT count(*)::int AS n FROM bauta.webhook_deliveries WHERE webhook_id = $1`, [
+    h.id,
+  ]);
   assert.equal(queued.rows[0].n, 0, 'test events are not queued or retried');
 });
 
@@ -354,8 +351,8 @@ test('a receiver that answers with a huge body or trickles bytes never wedges th
     assert.equal(outcome, 'done');
     const rows = (
       await s.ctx.db.query(
-        `SELECT w.name, d.status, d.last_error FROM stopalava.webhook_deliveries d
-           JOIN stopalava.webhooks w ON w.id = d.webhook_id WHERE w.name IN ('huge-body', 'trickle') ORDER BY w.name`,
+        `SELECT w.name, d.status, d.last_error FROM bauta.webhook_deliveries d
+           JOIN bauta.webhooks w ON w.id = d.webhook_id WHERE w.name IN ('huge-body', 'trickle') ORDER BY w.name`,
       )
     ).rows;
     assert.deepEqual(rows, [

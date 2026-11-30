@@ -4,10 +4,10 @@ import path from 'node:path';
 import { bold, CliError, dim, green, red, table, yellow, type Io } from './out.js';
 
 /**
- * `stopalava compat [dir]` (design 10): scan a Supabase project (code, SQL migrations, edge
- * functions, config) for the Supabase features it uses, and say how each works on Stopalava.
+ * `bauta compat [dir]` (design 10): scan a Supabase project (code, SQL migrations, edge
+ * functions, config) for the Supabase features it uses, and say how each works on Bauta.
  * The runtime half of the compatibility lab is the CI suite that runs @supabase/supabase-js
- * against Stopalava (test/integration/supabase-compat.test.ts).
+ * against Bauta (test/integration/supabase-compat.test.ts).
  */
 
 type Status = 'supported' | 'partial' | 'unsupported';
@@ -136,7 +136,7 @@ export const RULES: Rule[] = [
     id: 'functions',
     feature: 'Edge Functions (functions.invoke)',
     status: 'supported',
-    note: 'deploy with stopalava functions deploy',
+    note: 'deploy with bauta functions deploy',
     code: /functions\.invoke\(/,
   },
   {
@@ -330,7 +330,7 @@ export async function compatCommand(io: Io, dir: string, opts: { json?: boolean 
       io.out(l);
   if (r.edgeFunctions.length)
     io.out(
-      `\n${green('works')}  ${r.edgeFunctions.length} Edge Function(s): ${r.edgeFunctions.join(', ')} ${dim('(copy to stopalava/functions; Deno APIs and npm: imports are supported)')}`,
+      `\n${green('works')}  ${r.edgeFunctions.length} Edge Function(s): ${r.edgeFunctions.join(', ')} ${dim('(copy to bauta/functions; Deno APIs and npm: imports are supported)')}`,
     );
   if (r.supabaseConfig)
     io.out(
@@ -340,8 +340,8 @@ export async function compatCommand(io: Io, dir: string, opts: { json?: boolean 
   io.out('');
   io.out(
     missing.length
-      ? red(`${missing.length} feature(s) need changes before moving to Stopalava.`)
-      : green('Everything found works on Stopalava (check the notes).'),
+      ? red(`${missing.length} feature(s) need changes before moving to Bauta.`)
+      : green('Everything found works on Bauta (check the notes).'),
   );
   return r;
 }

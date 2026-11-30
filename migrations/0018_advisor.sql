@@ -1,6 +1,6 @@
 -- Database advisor (design 09): findings kept across runs, so new, ongoing, resolved and
 -- dismissed problems can be told apart.
-CREATE TABLE IF NOT EXISTS stopalava.advisor_findings (
+CREATE TABLE IF NOT EXISTS bauta.advisor_findings (
   key          text PRIMARY KEY,           -- kind + object, stable between runs
   kind         text NOT NULL,
   category     text NOT NULL,              -- performance | schema | configuration | security
@@ -15,8 +15,8 @@ CREATE TABLE IF NOT EXISTS stopalava.advisor_findings (
   dismissed_at timestamptz,
   dismissed_by text
 );
-CREATE INDEX IF NOT EXISTS advisor_findings_open ON stopalava.advisor_findings (resolved_at, level);
-CREATE TABLE IF NOT EXISTS stopalava.advisor_runs (
+CREATE INDEX IF NOT EXISTS advisor_findings_open ON bauta.advisor_findings (resolved_at, level);
+CREATE TABLE IF NOT EXISTS bauta.advisor_runs (
   id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   at          timestamptz NOT NULL DEFAULT now(),
   findings    int NOT NULL,
@@ -33,7 +33,7 @@ CREATE INDEX IF NOT EXISTS identities_user_id_idx ON auth.identities (user_id);
 CREATE INDEX IF NOT EXISTS mfa_challenges_factor_id_idx ON auth.mfa_challenges (factor_id);
 CREATE INDEX IF NOT EXISTS refresh_tokens_user_id_idx ON auth.refresh_tokens (user_id);
 CREATE INDEX IF NOT EXISTS webauthn_challenges_user_id_idx ON auth.webauthn_challenges (user_id);
-CREATE INDEX IF NOT EXISTS access_tokens_member_id_idx ON stopalava.access_tokens (member_id);
+CREATE INDEX IF NOT EXISTS access_tokens_member_id_idx ON bauta.access_tokens (member_id);
 CREATE INDEX IF NOT EXISTS lifecycle_rules_bucket_id_idx ON storage.lifecycle_rules (bucket_id);
 CREATE INDEX IF NOT EXISTS lifecycle_rules_target_bucket_idx ON storage.lifecycle_rules (target_bucket);
 CREATE INDEX IF NOT EXISTS uploads_bucket_id_idx ON storage.uploads (bucket_id);

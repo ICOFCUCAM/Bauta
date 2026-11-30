@@ -31,8 +31,8 @@ const capture = (): Io & { text: () => string } => {
 };
 
 before(async () => {
-  work = await mkdtemp(path.join(tmpdir(), 'stopalava-deploy-'));
-  s = await freshServer('stopalava_test_deploy');
+  work = await mkdtemp(path.join(tmpdir(), 'bauta-deploy-'));
+  s = await freshServer('bauta_test_deploy');
 });
 
 after(async () => {
@@ -50,31 +50,25 @@ test('deploy init writes a secure deployment; secrets are private and valid prod
     io,
   );
   assert.equal(code, 0, io.text());
-  for (const f of ['.env', 'stopalava.env'])
+  for (const f of ['.env', 'bauta.env'])
     assert.equal((await stat(path.join(dir, f))).mode & 0o777, 0o600, `${f} is private`);
-  assert.equal((await stat(path.join(dir, 'initdb/01-stopalava.sh'))).mode & 0o111, 0o111);
+  assert.equal((await stat(path.join(dir, 'initdb/01-bauta.sh'))).mode & 0o111, 0o111);
   const compose = await readFile(path.join(dir, 'docker-compose.yml'), 'utf8');
-  assert.match(compose, /env_file: stopalava\.env/);
-  assert.doesNotMatch(compose.split('db:')[1].split('stopalava:')[0], /ports:/, 'the database is not published');
+  assert.match(compose, /env_file: bauta\.env/);
+  assert.doesNotMatch(compose.split('db:')[1].split('bauta:')[0], /ports:/, 'the database is not published');
   assert.match(compose, /read_only: true/);
   const composeEnv = parseEnv(await readFile(path.join(dir, '.env'), 'utf8'));
-  const app = parseEnv(await readFile(path.join(dir, 'stopalava.env'), 'utf8'));
+  const app = parseEnv(await readFile(path.join(dir, 'bauta.env'), 'utf8'));
   assert.ok(!('POSTGRES_PASSWORD' in app), 'the app never gets the superuser password');
-  assert.match(
-    app.DATABASE_URL,
-    new RegExp(`^postgres://stopalava:${composeEnv.STOPALAVA_DB_PASSWORD}@db:5432/stopalava$`),
-  );
-  assert.ok(app.STOPALAVA_JWT_SECRET.length >= 48 && app.BACKUP_ENCRYPTION_KEY.length >= 30);
+  assert.match(app.DATABASE_URL, new RegExp(`^postgres://bauta:${composeEnv.BAUTA_DB_PASSWORD}@db:5432/bauta$`));
+  assert.ok(app.BAUTA_JWT_SECRET.length >= 48 && app.BACKUP_ENCRYPTION_KEY.length >= 30);
   // The generated settings are valid production settings.
   const cfg = loadConfig(app);
   assert.equal(cfg.env, 'production');
   assert.equal(cfg.auth.externalUrl, 'https://api.example.com');
   assert.equal(cfg.backups.pitr.enabled, true);
   assert.equal(cfg.adminRequireMfa, true);
-  assert.match(
-    await readFile(path.join(dir, 'initdb/01-stopalava.sh'), 'utf8'),
-    /CREATE ROLE stopalava LOGIN CREATEDB/,
-  );
+  assert.match(await readFile(path.join(dir, 'initdb/01-bauta.sh'), 'utf8'), /CREATE ROLE bauta LOGIN CREATEDB/);
   assert.match(await readFile(path.join(dir, 'Caddyfile'), 'utf8'), /email ops@example\.com/);
   const local = path.join(work, 'local');
   assert.equal(await main(['deploy', 'init', local, '--domain', 'localhost', '--yes'], capture()), 0);
@@ -107,13 +101,13 @@ test('diagnostics: invalid settings, an unreachable database, and a healthy setu
   assert.match(db.fix!, /DATABASE_URL/);
 
   const u = new URL(ADMIN_URL);
-  u.pathname = '/stopalava_test_deploy';
+  u.pathname = '/bauta_test_deploy';
   const good = await diagnoseEnv({
     DATABASE_URL: u.toString(),
     STORAGE_DIR: path.join(work, 'storage'),
     FUNCTIONS_DIR: path.join(work, 'functions'),
     BACKUP_DIR: path.join(work, 'backups'),
-    STOPALAVA_JWT_SECRET: 'x'.repeat(48),
+    BAUTA_JWT_SECRET: 'x'.repeat(48),
     // The client tools to check, as the environment points at them (CI installs newer ones).
     ...(process.env.PG_BIN_DIR ? { PG_BIN_DIR: process.env.PG_BIN_DIR } : {}),
   });
@@ -133,7 +127,7 @@ test('diagnostics: invalid settings, an unreachable database, and a healthy setu
   const prod = await diagnoseEnv({
     DATABASE_URL: u.toString(),
     NODE_ENV: 'production',
-    STOPALAVA_JWT_SECRET: 'y'.repeat(48),
+    BAUTA_JWT_SECRET: 'y'.repeat(48),
     API_EXTERNAL_URL: 'http://api.example.com',
     SITE_URL: 'https://example.com',
     STORAGE_DIR: path.join(work, 'storage'),
@@ -166,7 +160,7 @@ test('GET /admin/v1/diagnostics needs security:read; doctor --env-file checks of
   assert.equal((await s.app.inject({ url: '/admin/v1/diagnostics', headers: { apikey: t } })).statusCode, 403);
 
   const io = capture();
-  const code = await main(['doctor', '--env-file', path.join(work, 'deploy', 'stopalava.env')], io);
+  const code = await main(['doctor', '--env-file', path.join(work, 'deploy', 'bauta.env')], io);
   assert.equal(code, 1, 'the generated deployment points at host "db", unreachable from here');
   assert.match(io.text(), /Cannot connect to the database at db:5432/);
 });
@@ -184,14 +178,14 @@ test('server commands: migrate, check, invite-owner, restore-backup', async () =
   const c = new pg.Client({ connectionString: process.env.DATABASE_URL });
   await c.connect();
   try {
-    const m = await c.query(`SELECT role, status FROM stopalava.admin_members WHERE email = 'first@example.com'`);
+    const m = await c.query(`SELECT role, status FROM bauta.admin_members WHERE email = 'first@example.com'`);
     assert.deepEqual(m.rows[0], { role: 'owner', status: 'invited' });
   } finally {
     await c.end();
   }
 });
 
-test('the compose runtime issues the expected docker commands and edits only STOPALAVA_VERSION', async () => {
+test('the compose runtime issues the expected docker commands and edits only BAUTA_VERSION', async () => {
   const dir = path.join(work, 'deploy');
   const calls: string[] = [];
   const exec: Exec = async (cmd, args) => {
@@ -201,31 +195,27 @@ test('the compose runtime issues the expected docker commands and edits only STO
   const rt = new ComposeRuntime(dir, exec);
   assert.equal(await rt.currentVersion(), (await import('../../src/version.js')).VERSION);
   await rt.pull('9.1.0');
-  const r = await rt.rehearse('9.1.0', 'stopalava_upgrade_x');
+  const r = await rt.rehearse('9.1.0', 'bauta_upgrade_x');
   assert.ok(r.ok);
-  await rt.dropDatabase('stopalava_upgrade_x');
-  await assert.rejects(rt.dropDatabase('stopalava; DROP'), /Refusing/);
+  await rt.dropDatabase('bauta_upgrade_x');
+  await assert.rejects(rt.dropDatabase('bauta; DROP'), /Refusing/);
   await rt.switchTo('9.1.0');
   await rt.restoreBackup('9.0.0', '20261123T120000Z-abcdef');
-  assert.match(
-    calls[0],
-    /^docker image inspect ghcr\.io\/icofcucam\/stopalava:9\.1\.0$/,
-    'a local image is used as it is',
-  );
+  assert.match(calls[0], /^docker image inspect ghcr\.io\/icofcucam\/bauta:9\.1\.0$/, 'a local image is used as it is');
   assert.match(
     calls[1],
-    /docker run --rm --network stopalava_default --env-file stopalava\.env -e DATABASE_URL=postgres:\/\/stopalava:.*@db:5432\/stopalava_upgrade_x ghcr\.io\/icofcucam\/stopalava:9\.1\.0 node dist\/index\.js migrate/,
+    /docker run --rm --network bauta_default --env-file bauta\.env -e DATABASE_URL=postgres:\/\/bauta:.*@db:5432\/bauta_upgrade_x ghcr\.io\/icofcucam\/bauta:9\.1\.0 node dist\/index\.js migrate/,
   );
   assert.match(
     calls[2],
-    /compose exec -T db psql -U postgres -d stopalava -c DROP DATABASE IF EXISTS "stopalava_upgrade_x" WITH \(FORCE\)/,
+    /compose exec -T db psql -U postgres -d bauta -c DROP DATABASE IF EXISTS "bauta_upgrade_x" WITH \(FORCE\)/,
   );
-  assert.equal(calls[3], 'docker compose up -d --no-deps stopalava');
+  assert.equal(calls[3], 'docker compose up -d --no-deps bauta');
   assert.equal(
     calls.at(-1),
-    'docker compose run --rm --no-deps stopalava node dist/index.js restore-backup 20261123T120000Z-abcdef',
+    'docker compose run --rm --no-deps bauta node dist/index.js restore-backup 20261123T120000Z-abcdef',
   );
   const env = await readFile(path.join(dir, '.env'), 'utf8');
-  assert.match(env, /^STOPALAVA_VERSION=9\.0\.0$/m);
-  assert.match(env, /^STOPALAVA_DOMAIN=api\.example\.com$/m, 'other settings untouched');
+  assert.match(env, /^BAUTA_VERSION=9\.0\.0$/m);
+  assert.match(env, /^BAUTA_DOMAIN=api\.example\.com$/m, 'other settings untouched');
 });

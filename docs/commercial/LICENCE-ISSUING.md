@@ -1,6 +1,6 @@
 # Issuing licences (internal)
 
-How Wankong LLC, the licensor, issues Stopalava licences. Internal: not published. The customer side
+How Wankong LLC, the licensor, issues Bauta licences. Internal: not published. The customer side
 is in `docs/licence.md` (published at `/docs/licence`).
 
 ## Format
@@ -70,5 +70,5 @@ npx tsx scripts/licence-issuer.ts inspect acme.txt
 ## Still to build
 
 Tracked in `docs/roadmap/BEFORE-STRIPE.md`: issuing from Stripe subscriptions through a customer
-portal (L4), enforcing entitlements in the server (L3), and `stopalava upgrade` checking
+portal (L4), enforcing entitlements in the server (L3), and `bauta upgrade` checking
 `updates_authorised` before installing a release (L10).

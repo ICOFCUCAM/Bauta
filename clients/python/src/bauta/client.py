@@ -14,7 +14,7 @@ from .storage import StorageClient
 
 class Client:
     """
-    The Stopalava client::
+    The Bauta client::
 
         db = create_client("https://api.example.com", ANON_KEY)
         db.auth.sign_in_with_password(email="ada@example.com", password="...")
@@ -29,16 +29,16 @@ class Client:
         key: str,
         *,
         session_storage: Optional[SessionStorage] = None,
-        storage_key: str = "stopalava.session",
+        storage_key: str = "bauta.session",
         auto_refresh_token: bool = True,
         headers: Optional[Mapping[str, str]] = None,
         timeout: float = 30.0,
         transport: Optional[httpx.BaseTransport] = None,
     ) -> None:
         if not url:
-            raise ValueError("Stopalava URL is required")
+            raise ValueError("Bauta URL is required")
         if not key:
-            raise ValueError("Stopalava API key is required")
+            raise ValueError("Bauta API key is required")
         self._http = Http(url, key, headers=headers, timeout=timeout, transport=transport)
         self.auth = AuthClient(
             self._http, storage=session_storage, storage_key=storage_key, auto_refresh_token=auto_refresh_token

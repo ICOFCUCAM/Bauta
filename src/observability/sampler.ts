@@ -5,7 +5,7 @@ import type { Database } from '../db/index.js';
 import { realtimeStats } from '../realtime/stats.js';
 
 /**
- * Samples measurements every minute into stopalava.metric_points (design 07):
+ * Samples measurements every minute into bauta.metric_points (design 07):
  *  - per server: CPU, memory, event-loop delay, connection pool, disks, realtime and functions;
  *  - once per minute for the whole project (one server, advisory lock): database connections by
  *    state, waits on locks, transaction and cache rates, the longest running query, database size.
@@ -103,7 +103,7 @@ export class MetricsSampler {
   private async write(points: { name: string; labels: Record<string, string>; value: number }[], node: string) {
     if (!points.length) return;
     await this.db.query(
-      `INSERT INTO stopalava.metric_points (node, name, labels, value)
+      `INSERT INTO bauta.metric_points (node, name, labels, value)
        SELECT $1, name, labels, value FROM jsonb_to_recordset($2::jsonb) AS x(name text, labels jsonb, value double precision)`,
       [node, JSON.stringify(points)],
     );
@@ -118,7 +118,7 @@ export class MetricsSampler {
       const got = (await c.query(`SELECT pg_try_advisory_xact_lock($1) AS ok`, [DB_LOCK])).rows[0].ok;
       const recent = (
         await c.query(
-          `SELECT 1 FROM stopalava.metric_points WHERE node = 'project' AND at > now() - interval '50 seconds' LIMIT 1`,
+          `SELECT 1 FROM bauta.metric_points WHERE node = 'project' AND at > now() - interval '50 seconds' LIMIT 1`,
         )
       ).rowCount;
       if (!got || recent) {

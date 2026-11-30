@@ -42,7 +42,7 @@ function licence(installation: string, over: Partial<LicencePayload> = {}) {
 }
 
 before(async () => {
-  s = await freshServer('stopalava_test_licence');
+  s = await freshServer('bauta_test_licence');
   service = await s.ctx.jwt.serviceKey;
 });
 after(async () => {
@@ -91,7 +91,7 @@ test('activate, renew and remove a licence; billing can read but not change it',
   });
   assert.equal(renewed.json().licence.id, 'lic_integration2');
   assert.equal(renewed.json().state, 'expiring');
-  const active = await s.ctx.db.query(`SELECT id FROM stopalava.licences WHERE deactivated_at IS NULL`);
+  const active = await s.ctx.db.query(`SELECT id FROM bauta.licences WHERE deactivated_at IS NULL`);
   assert.deepEqual(active.rows, [{ id: 'lic_integration2' }]);
 
   const removed = await call('DELETE', '/admin/v1/licence', service);
@@ -104,9 +104,7 @@ test('activate, renew and remove a licence; billing can read but not change it',
     events.map((e: { action: string }) => e.action),
     ['deactivated', 'renewed', 'activated'],
   );
-  const audit = await s.ctx.db.query(
-    `SELECT action FROM stopalava.audit_log WHERE action LIKE 'licence.%' ORDER BY id`,
-  );
+  const audit = await s.ctx.db.query(`SELECT action FROM bauta.audit_log WHERE action LIKE 'licence.%' ORDER BY id`);
   assert.deepEqual(
     audit.rows.map((x) => x.action),
     ['licence.activate', 'licence.activate', 'licence.deactivate'],
@@ -126,7 +124,7 @@ test('an expired licence is reported once in the history and never stops the ser
   await s.licences.tick();
   await s.licences.tick();
   const n = await s.ctx.db.query(
-    `SELECT count(*)::int AS n FROM stopalava.licence_events WHERE licence_id = 'lic_integration3' AND action = 'expired'`,
+    `SELECT count(*)::int AS n FROM bauta.licence_events WHERE licence_id = 'lic_integration3' AND action = 'expired'`,
   );
   assert.equal(n.rows[0].n, 1);
   // Everything else keeps working.
@@ -136,7 +134,7 @@ test('an expired licence is reported once in the history and never stops the ser
 test('a database copied to another installation identity reports unlicensed', async () => {
   const id = (await call('GET', '/admin/v1/licence', service)).json().installation_id;
   await call('PUT', '/admin/v1/licence', service, { licence: licence(id, { id: 'lic_integration4' }) });
-  await s.ctx.db.query(`UPDATE stopalava.installation SET installation_id = gen_random_uuid()`);
+  await s.ctx.db.query(`UPDATE bauta.installation SET installation_id = gen_random_uuid()`);
   const r = (await call('GET', '/admin/v1/licence', service)).json();
   assert.equal(r.state, 'unlicensed');
   assert.notEqual(r.installation_id, id);
@@ -147,7 +145,7 @@ test('server commands: installation id, activate from a file, status, deactivate
   const io = { out: (x: string) => lines.push(x), err: (x: string) => lines.push(`ERR ${x}`) };
   const env = { ...process.env };
   process.env.DATABASE_URL = s.ctx.cfg.databaseUrl;
-  process.env.STOPALAVA_JWT_SECRET = s.ctx.cfg.jwtSecret;
+  process.env.BAUTA_JWT_SECRET = s.ctx.cfg.jwtSecret;
   try {
     assert.equal(await runServerCommand('licence', ['installation-id'], io), 0);
     const id = lines.pop()!;

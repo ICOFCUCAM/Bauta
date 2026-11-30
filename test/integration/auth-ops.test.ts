@@ -42,13 +42,13 @@ before(async () => {
   });
   await new Promise<void>((r) => idp.listen(0, '127.0.0.1', () => r()));
   issuer = `http://127.0.0.1:${(idp.address() as { port: number }).port}`;
-  s = await freshServer('stopalava_test_auth_ops', {
+  s = await freshServer('bauta_test_auth_ops', {
     AUTH_OIDC_PROVIDERS: 'corp,wrongsecret',
     AUTH_OIDC_CORP_ISSUER: issuer,
-    AUTH_OIDC_CORP_CLIENT_ID: 'stopalava-app',
+    AUTH_OIDC_CORP_CLIENT_ID: 'bauta-app',
     AUTH_OIDC_CORP_SECRET: 'right-secret',
     AUTH_OIDC_WRONGSECRET_ISSUER: issuer,
-    AUTH_OIDC_WRONGSECRET_CLIENT_ID: 'stopalava-app',
+    AUTH_OIDC_WRONGSECRET_CLIENT_ID: 'bauta-app',
     AUTH_OIDC_WRONGSECRET_SECRET: 'stale-secret',
   });
   service = await s.ctx.jwt.serviceKey;
@@ -130,7 +130,7 @@ test('impersonation: reason required, read-only by default, sees what the user s
   assert.equal(ins.statusCode, 201, ins.body);
   await new Promise((r) => setTimeout(r, 100));
   const audit = await s.ctx.db.query(
-    `SELECT action, detail FROM stopalava.audit_log WHERE action LIKE 'auth.impersonation.%' ORDER BY id`,
+    `SELECT action, detail FROM bauta.audit_log WHERE action LIKE 'auth.impersonation.%' ORDER BY id`,
   );
   assert.deepEqual(
     audit.rows.map((r) => r.action),

@@ -187,7 +187,7 @@ export async function functionsPage() {
     h(
       'p',
       { class: 'muted' },
-      'Encrypted at rest and write-only: values are never shown again. STOPALAVA_URL and STOPALAVA_ANON_KEY are always available.',
+      'Encrypted at rest and write-only: values are never shown again. BAUTA_URL and BAUTA_ANON_KEY are always available.',
     ),
     secrets.length === 0
       ? empty('No secrets.')
@@ -922,9 +922,9 @@ function previewsCard(name) {
           { class: 'muted' },
           `${tests.cases.length} saved test${tests.cases.length === 1 ? '' : 's'}. `,
           'Deploy a preview with ',
-          h('code', null, `stopalava functions deploy ${name} --as-preview`),
+          h('code', null, `bauta functions deploy ${name} --as-preview`),
           ' or the API; it runs beside production for requests carrying its ',
-          h('code', null, 'x-stopalava-preview'),
+          h('code', null, 'x-bauta-preview'),
           ' header.',
         ),
         previews.length === 0

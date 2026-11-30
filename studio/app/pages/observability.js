@@ -389,7 +389,7 @@ async function logs() {
         as: 'blob',
       });
       const url = URL.createObjectURL(blob);
-      const a = h('a', { href: url, download: `stopalava-logs.${format}` });
+      const a = h('a', { href: url, download: `bauta-logs.${format}` });
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1301,7 +1301,7 @@ async function alerts() {
           h(
             'div',
             { class: 'form' },
-            h('p', null, 'Messages are signed with this secret (X-Stopalava-Signature). It is shown once.'),
+            h('p', null, 'Messages are signed with this secret (X-Bauta-Signature). It is shown once.'),
             h('pre', { class: 'secret' }, c.signing_secret),
           ),
         );
@@ -1708,7 +1708,7 @@ async function usage() {
     try {
       const blob = await api.request('GET', '/admin/v1/support-bundle', { as: 'blob' });
       const url = URL.createObjectURL(blob);
-      const a = h('a', { href: url, download: `stopalava-support-${new Date().toISOString().slice(0, 10)}.tar.gz` });
+      const a = h('a', { href: url, download: `bauta-support-${new Date().toISOString().slice(0, 10)}.tar.gz` });
       document.body.appendChild(a);
       a.click();
       a.remove();

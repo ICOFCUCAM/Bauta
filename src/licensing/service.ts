@@ -44,8 +44,8 @@ export class LicenceService {
   async installationId(): Promise<string> {
     // The migration creates the row; this covers a database restored from before it.
     const r = await this.db.query<{ installation_id: string }>(
-      `WITH ins AS (INSERT INTO stopalava.installation DEFAULT VALUES ON CONFLICT DO NOTHING RETURNING installation_id)
-       SELECT installation_id FROM ins UNION ALL SELECT installation_id FROM stopalava.installation LIMIT 1`,
+      `WITH ins AS (INSERT INTO bauta.installation DEFAULT VALUES ON CONFLICT DO NOTHING RETURNING installation_id)
+       SELECT installation_id FROM ins UNION ALL SELECT installation_id FROM bauta.installation LIMIT 1`,
     );
     return r.rows[0].installation_id;
   }
@@ -70,19 +70,19 @@ export class LicenceService {
     try {
       await client.query('BEGIN');
       const prev = await client.query<{ id: string }>(
-        `UPDATE stopalava.licences SET deactivated_at = now(), deactivated_by = $1
+        `UPDATE bauta.licences SET deactivated_at = now(), deactivated_by = $1
           WHERE deactivated_at IS NULL RETURNING id`,
         [actor],
       );
       await client.query(
-        `INSERT INTO stopalava.licences (id, licence, payload, activated_by) VALUES ($1, $2, $3, $4)
+        `INSERT INTO bauta.licences (id, licence, payload, activated_by) VALUES ($1, $2, $3, $4)
          ON CONFLICT (id) DO UPDATE SET licence = EXCLUDED.licence, payload = EXCLUDED.payload,
            activated_at = now(), activated_by = EXCLUDED.activated_by, deactivated_at = NULL, deactivated_by = NULL`,
         [payload.id, text.trim(), payload, actor],
       );
       const replaced = prev.rows.map((r) => r.id).filter((id) => id !== payload.id);
       await client.query(
-        `INSERT INTO stopalava.licence_events (action, licence_id, actor, detail) VALUES ($1, $2, $3, $4)`,
+        `INSERT INTO bauta.licence_events (action, licence_id, actor, detail) VALUES ($1, $2, $3, $4)`,
         [
           replaced.length ? 'renewed' : 'activated',
           payload.id,
@@ -104,7 +104,7 @@ export class LicenceService {
   /** Remove the active licence (deactivation, e.g. before moving to new infrastructure). */
   async deactivate(actor: string): Promise<LicenceReport> {
     const r = await this.db.query<{ id: string }>(
-      `UPDATE stopalava.licences SET deactivated_at = now(), deactivated_by = $1
+      `UPDATE bauta.licences SET deactivated_at = now(), deactivated_by = $1
         WHERE deactivated_at IS NULL RETURNING id`,
       [actor],
     );
@@ -116,7 +116,7 @@ export class LicenceService {
 
   private async active(): Promise<{ payload: LicencePayload; activated_at: string; activated_by: string } | null> {
     const r = await this.db.query<{ licence: string; activated_at: Date; activated_by: string }>(
-      `SELECT licence, activated_at, activated_by FROM stopalava.licences WHERE deactivated_at IS NULL`,
+      `SELECT licence, activated_at, activated_by FROM bauta.licences WHERE deactivated_at IS NULL`,
     );
     const row = r.rows[0];
     if (!row) return null;
@@ -166,7 +166,7 @@ export class LicenceService {
 
   async events(limit = 100) {
     const r = await this.db.query(
-      `SELECT at, action, licence_id, actor, detail FROM stopalava.licence_events ORDER BY at DESC, id DESC LIMIT $1`,
+      `SELECT at, action, licence_id, actor, detail FROM bauta.licence_events ORDER BY at DESC, id DESC LIMIT $1`,
       [Math.min(Math.max(limit, 1), 500)],
     );
     return r.rows;
@@ -174,7 +174,7 @@ export class LicenceService {
 
   private async event(action: string, licenceId: string | null, actor: string, detail: Record<string, unknown> = {}) {
     await this.db.query(
-      `INSERT INTO stopalava.licence_events (action, licence_id, actor, detail) VALUES ($1, $2, $3, $4)`,
+      `INSERT INTO bauta.licence_events (action, licence_id, actor, detail) VALUES ($1, $2, $3, $4)`,
       [action, licenceId, actor, detail],
     );
   }
@@ -189,7 +189,7 @@ export class LicenceService {
     this.lastState = r.state;
     if (!r.licence || !['expiring', 'grace', 'expired'].includes(r.state)) return;
     const done = await this.db.query(
-      `SELECT 1 FROM stopalava.licence_events WHERE licence_id = $1 AND action = $2 AND actor = 'system'`,
+      `SELECT 1 FROM bauta.licence_events WHERE licence_id = $1 AND action = $2 AND actor = 'system'`,
       [r.licence.id, r.state],
     );
     if (done.rowCount) return;

@@ -1,4 +1,4 @@
-// Stopalava Edge Functions harness. Runs inside a Deno process with no
+// Bauta Edge Functions harness. Runs inside a Deno process with no
 // permissions except a connection to the egress gateway (and the env vars it
 // was explicitly given).
 //

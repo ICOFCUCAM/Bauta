@@ -25,7 +25,7 @@ export interface Manifest {
   kind: BackupKind;
   created_at: string;
   finished_at: string;
-  stopalava_version: string;
+  bauta_version: string;
   postgres_version: string;
   database: string;
   files: { name: string; bytes: number; sha256: string }[];
@@ -283,7 +283,7 @@ export class BackupService {
 
   /** Connection details for pg_dump/pg_restore as environment variables, so the password never appears in a process list. */
   pgEnv(database?: string): NodeJS.ProcessEnv {
-    return pgEnvFromUrl(this.cfg.databaseUrl, { database, appName: 'stopalava-backup' });
+    return pgEnvFromUrl(this.cfg.databaseUrl, { database, appName: 'bauta-backup' });
   }
 
   private databaseName() {
@@ -497,7 +497,7 @@ export class BackupService {
           rowCounts[`${t.schema}.${t.name}`] = Number((await client.query(q)).rows[0].n);
         }
         migrations = (
-          await client.query(`SELECT source, name, checksum FROM stopalava.schema_migrations ORDER BY source, name`)
+          await client.query(`SELECT source, name, checksum FROM bauta.schema_migrations ORDER BY source, name`)
         ).rows;
         await client.query('COMMIT');
       } catch (e) {
@@ -561,7 +561,7 @@ export class BackupService {
         kind,
         created_at: status.started_at,
         finished_at: new Date().toISOString(),
-        stopalava_version: VERSION,
+        bauta_version: VERSION,
         postgres_version: pgVersion,
         database: this.databaseName(),
         files,
@@ -786,7 +786,7 @@ export class BackupService {
         if (bad.length) throw new Error(bad.join('; '));
         details.push(`All ${manifest.files.length} files match their SHA-256 checksums`);
 
-        const temp = `stopalava_verify_${randomBytes(4).toString('hex')}`;
+        const temp = `bauta_verify_${randomBytes(4).toString('hex')}`;
         try {
           await this.withTempDatabase(temp, async () => {
             const r = await this.restoreDatabase(id, manifest, temp, 'tolerant');
@@ -814,7 +814,7 @@ export class BackupService {
               details.push(
                 `Restored into a temporary database; all ${Object.keys(manifest.row_counts).length} tables have the expected row counts (${Object.values(manifest.row_counts).reduce((a, b) => a + b, 0)} rows)`,
               );
-              const mig = await c.query(`SELECT count(*)::int AS n FROM stopalava.schema_migrations`);
+              const mig = await c.query(`SELECT count(*)::int AS n FROM bauta.schema_migrations`);
               if (mig.rows[0].n !== manifest.migrations.length)
                 throw new Error('The migrations table does not match the manifest');
             } finally {
@@ -869,7 +869,7 @@ export class BackupService {
   private clientConfig(database: string): pg.ClientConfig {
     const u = new URL(this.cfg.databaseUrl);
     u.pathname = `/${database}`;
-    return { connectionString: u.toString(), application_name: 'stopalava-backup' };
+    return { connectionString: u.toString(), application_name: 'bauta-backup' };
   }
 
   // ------------------------------------------------------------------ restore

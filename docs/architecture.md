@@ -2,10 +2,10 @@
 
 ![Applications reach PostgreSQL through Sentinel; Auth, Storage, Realtime, Edge Functions and Webhooks run on it, on your own infrastructure](images/architecture/overview.svg)
 
-Stopalava is a single Node.js process in front of PostgreSQL. All authorization lives in the database. The HTTP layer handles authentication, translation and defence.
+Bauta is a single Node.js process in front of PostgreSQL. All authorization lives in the database. The HTTP layer handles authentication, translation and defence.
 
 ```
-             ┌──────────────────────────── Stopalava ────────────────────────────┐
+             ┌──────────────────────────── Bauta ────────────────────────────┐
  client ───▶ │ Sentinel (onRequest)  →  route  →  Sentinel (preHandler, body)  →  │
              │   blocklist · rate limit · WAF on path/query/headers              │
              │                                                                   │
@@ -38,7 +38,7 @@ The REST layer introspects the exposed schema (`SchemaCache`). Every table, colu
 
 ![Realtime: only the primary key travels through NOTIFY and each row is re-read as the subscriber, so RLS applies](images/architecture/realtime.svg)
 
-Tables opt in with `SELECT realtime.enable('public.t')`. That installs an `AFTER` row trigger which sends `pg_notify('stopalava_realtime', {schema, table, type, pk})`. Only the primary key travels through NOTIFY: this avoids the 8 KB payload limit and keeps row data out of the notification channel. One dedicated connection `LISTEN`s and reconnects with exponential backoff. For each subscriber, the row is re-read **as that subscriber** with their subscription filter applied, so RLS governs realtime exactly as it governs REST. Expired tokens are disconnected.
+Tables opt in with `SELECT realtime.enable('public.t')`. That installs an `AFTER` row trigger which sends `pg_notify('bauta_realtime', {schema, table, type, pk})`. Only the primary key travels through NOTIFY: this avoids the 8 KB payload limit and keeps row data out of the notification channel. One dedicated connection `LISTEN`s and reconnects with exponential backoff. For each subscriber, the row is re-read **as that subscriber** with their subscription filter applied, so RLS governs realtime exactly as it governs REST. Expired tokens are disconnected.
 
 ## Storage
 
@@ -59,7 +59,7 @@ State that must survive restarts or be shared between instances is stored in the
 
 ## Migrations
 
-`src/db/migrate.ts` applies `migrations/NNNN_*.sql` (source `core`), then the project's own `MIGRATIONS_DIR` (source `app`). Each migration runs in its own transaction under a Postgres advisory lock, so several instances can boot at once. Applied migrations are recorded in `stopalava.schema_migrations` with a SHA-256 checksum. Editing an applied migration stops the server from starting.
+`src/db/migrate.ts` applies `migrations/NNNN_*.sql` (source `core`), then the project's own `MIGRATIONS_DIR` (source `app`). Each migration runs in its own transaction under a Postgres advisory lock, so several instances can boot at once. Applied migrations are recorded in `bauta.schema_migrations` with a SHA-256 checksum. Editing an applied migration stops the server from starting.
 
 ## Source map
 

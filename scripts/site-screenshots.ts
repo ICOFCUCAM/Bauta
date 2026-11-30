@@ -1,6 +1,6 @@
 /**
  * Captures the product screenshots used on the homepage (site/shots/) from a real, running
- * Stopalava: a demo schema with row level security, real data, and real attack requests that
+ * Bauta: a demo schema with row level security, real data, and real attack requests that
  * Sentinel really inspects, detects and blocks. Nothing on these images is mocked.
  *
  *   PG_BIN_DIR=/usr/lib/postgresql/16/bin npx tsx scripts/site-screenshots.ts
@@ -17,9 +17,9 @@ import { freshServer } from '../test/integration/helpers.js';
 const OUT = path.resolve('site/shots');
 const RAW = process.env.SHOTS_RAW_DIR ?? '';
 
-const s = await freshServer('stopalava_site_shots', {
+const s = await freshServer('bauta_site_shots', {
   TRUST_PROXY: 'true',
-  FUNCTIONS_DIR: '/tmp/stopalava-site-shots-functions',
+  FUNCTIONS_DIR: '/tmp/bauta-site-shots-functions',
 });
 await s.ctx.db.query(`
   CREATE TABLE public.teams (

@@ -10,8 +10,8 @@ import { chromium, type Browser, type Page } from 'playwright';
 import type { Server } from '../../src/server.js';
 import { freshServer } from '../integration/helpers.js';
 
-const DB = 'stopalava_test_pitr_e2e';
-const SLOT = 'stopalava_test_pitr_e2e';
+const DB = 'bauta_test_pitr_e2e';
+const SLOT = 'bauta_test_pitr_e2e';
 const ADMIN_URL = process.env.TEST_ADMIN_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5432/postgres';
 let s: Server;
 let base: string;
@@ -31,7 +31,7 @@ async function admin(sql: string, params: unknown[] = []) {
 }
 
 before(async () => {
-  await rm(`/tmp/stopalava-test-backups-${DB}`, { recursive: true, force: true });
+  await rm(`/tmp/bauta-test-backups-${DB}`, { recursive: true, force: true });
   await admin(
     `SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = $1 AND NOT active`,
     [SLOT],
@@ -60,7 +60,7 @@ after(async () => {
   await admin(`SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = $1`, [
     SLOT,
   ]).catch(() => {});
-  await rm(`/tmp/stopalava-test-backups-${DB}`, { recursive: true, force: true });
+  await rm(`/tmp/bauta-test-backups-${DB}`, { recursive: true, force: true });
   assert.deepEqual(problems, [], 'browser reported problems');
 });
 

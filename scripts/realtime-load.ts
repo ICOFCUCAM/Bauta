@@ -8,15 +8,15 @@ import { runLoad } from '../src/realtime/load.js';
 
 const { values } = parseArgs({
   options: {
-    url: { type: 'string', default: process.env.STOPALAVA_URL ?? 'http://localhost:8000' },
-    key: { type: 'string', default: process.env.STOPALAVA_ANON_KEY },
+    url: { type: 'string', default: process.env.BAUTA_URL ?? 'http://localhost:8000' },
+    key: { type: 'string', default: process.env.BAUTA_ANON_KEY },
     connections: { type: 'string', default: '1000' },
     messages: { type: 'string', default: '50' },
     interval: { type: 'string', default: '50' },
   },
 });
 if (!values.key) {
-  console.error('Pass --key with the anon key (or set STOPALAVA_ANON_KEY).');
+  console.error('Pass --key with the anon key (or set BAUTA_ANON_KEY).');
   process.exit(2);
 }
 const result = await runLoad({

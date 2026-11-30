@@ -161,7 +161,7 @@ export class SmsSender {
     const c = await pool.connect();
     try {
       await c.query('BEGIN');
-      await c.query(`SELECT pg_advisory_xact_lock(hashtext('stopalava:sms'))`);
+      await c.query(`SELECT pg_advisory_xact_lock(hashtext('bauta:sms'))`);
       await this.check(c, phone, ip);
       await this.record(c, phone, ip, kind);
       await c.query('COMMIT');
@@ -246,7 +246,7 @@ export class SmsSender {
     const sig = createHmac('sha256', w.secret!).update(`${ts}.${body}`).digest('hex');
     const res = await fetch(w.url!, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-stopalava-signature': `t=${ts},v1=${sig}` },
+      headers: { 'content-type': 'application/json', 'x-bauta-signature': `t=${ts},v1=${sig}` },
       body,
       redirect: 'error',
       signal: AbortSignal.timeout(10_000),

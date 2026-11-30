@@ -2,13 +2,13 @@
 import PackageDescription
 
 let package = Package(
-    name: "Stopalava",
+    name: "Bauta",
     platforms: [.iOS(.v15), .macOS(.v12), .tvOS(.v15), .watchOS(.v8)],
     products: [
-        .library(name: "Stopalava", targets: ["Stopalava"]),
+        .library(name: "Bauta", targets: ["Bauta"]),
     ],
     targets: [
-        .target(name: "Stopalava", swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]),
-        .testTarget(name: "StopalavaTests", dependencies: ["Stopalava"]),
+        .target(name: "Bauta", swiftSettings: [.enableExperimentalFeature("StrictConcurrency")]),
+        .testTarget(name: "BautaTests", dependencies: ["Bauta"]),
     ]
 )

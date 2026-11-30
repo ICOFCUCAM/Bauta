@@ -15,7 +15,7 @@ let anon: string;
 let service: string;
 
 before(async () => {
-  s = await freshServer('stopalava_test_realtime_ops', {
+  s = await freshServer('bauta_test_realtime_ops', {
     REALTIME_MAX_CONNECTIONS_PER_IP: '400',
     REALTIME_MAX_CONNECTIONS_PER_USER: '2',
     REALTIME_MAX_CHANNELS_PER_CONNECTION: '3',
@@ -96,7 +96,7 @@ test('channel debugger: connections, channels and a log of joins, denials and pu
       c.channels.some((ch) => ch.topic === 'lobby') && c.messages_in >= 3,
   );
   assert.ok(mine, 'the talker is listed with its channels and message count');
-  assert.equal(mine.protocol, 'stopalava');
+  assert.equal(mine.protocol, 'bauta');
   const channels = (await admin('GET', '/admin/v1/realtime/channels')).json();
   assert.deepEqual(
     channels.find((c: { topic: string }) => c.topic === 'lobby'),
@@ -163,7 +163,7 @@ test('after a database outage the listener comes back once: one LISTEN connectio
     (
       await s.ctx.db.query(
         `SELECT count(*)::int AS n FROM pg_stat_activity
-          WHERE datname = current_database() AND query = 'LISTEN stopalava_broadcast'`,
+          WHERE datname = current_database() AND query = 'LISTEN bauta_broadcast'`,
       )
     ).rows[0].n;
   assert.equal(await listeners(), 1);

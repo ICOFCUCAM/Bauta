@@ -28,7 +28,7 @@ public struct Session: Codable, Sendable {
 
     init(json: JSONValue) throws {
         guard let access = json["access_token"]?.stringValue, let refresh = json["refresh_token"]?.stringValue else {
-            throw StopalavaError("Invalid session response", code: "invalid_response")
+            throw BautaError("Invalid session response", code: "invalid_response")
         }
         accessToken = access
         refreshToken = refresh
@@ -135,7 +135,7 @@ public actor AuthClient {
         if autoRefreshToken && s.isExpiring {
             do {
                 _ = try await refreshSession()
-            } catch let e as StopalavaError where [400, 401, 403].contains(e.status) {
+            } catch let e as BautaError where [400, 401, 403].contains(e.status) {
                 await setSession(nil, .signedOut)
                 return nil
             }
@@ -154,7 +154,7 @@ public actor AuthClient {
         if let running = refreshing { return try await running.value }
         let task = Task { () throws -> Session in
             await self.restore()
-            guard let s = self.session else { throw StopalavaError("Not signed in", status: 401, code: "not_signed_in") }
+            guard let s = self.session else { throw BautaError("Not signed in", status: 401, code: "not_signed_in") }
             let data = try await self.http.json("POST", "/auth/v1/token", body: ["refresh_token": .string(s.refreshToken)],
                                                 query: [("grant_type", "refresh_token")], anonymous: true)
             return try await self.setSession(Session(json: data), .tokenRefreshed)!
@@ -265,7 +265,7 @@ public actor AuthClient {
     @discardableResult
     public func exchangeCodeForSession(_ authCode: String) async throws -> Session {
         guard let verifier = await storage.read("\(storageKey).code_verifier") else {
-            throw StopalavaError("No PKCE code verifier: call getOAuthSignInURL first", status: 400, code: "pkce_missing")
+            throw BautaError("No PKCE code verifier: call getOAuthSignInURL first", status: 400, code: "pkce_missing")
         }
         let s = try await grant("pkce", ["auth_code": .string(authCode), "code_verifier": .string(verifier)])
         await storage.delete("\(storageKey).code_verifier")
@@ -310,7 +310,7 @@ public actor AuthClient {
         if let token = session?.accessToken, !token.isEmpty {
             do {
                 _ = try await http.json("POST", "/auth/v1/logout", query: [("scope", scope)], token: token)
-            } catch let e as StopalavaError where e.status == 401 || e.status == 403 {
+            } catch let e as BautaError where e.status == 401 || e.status == 403 {
                 // already signed out on the server
             } catch {
                 if scope != "others" { await setSession(nil, .signedOut) }

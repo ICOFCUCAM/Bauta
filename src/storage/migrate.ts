@@ -21,7 +21,7 @@ const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
  * Copy every stored file from one backend to another (design 05), e.g. from the local disk to an
  * S3 bucket before switching STORAGE_BACKEND. The database is the list of what should exist; each
  * file is checked against the SHA-256 recorded when it was uploaded, before and after copying.
- * Files encrypted by Stopalava are copied as stored: their recorded checksum is of the plaintext,
+ * Files encrypted by Bauta are copied as stored: their recorded checksum is of the plaintext,
  * so their stored bytes are compared before and after instead. Safe to run again: files already
  * copied are skipped. The source is never modified.
  */

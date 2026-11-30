@@ -7,7 +7,7 @@ import { readFile, writeFile } from 'node:fs/promises';
  */
 
 export interface UpgradeRuntime {
-  /** The version running now (STOPALAVA_VERSION). */
+  /** The version running now (BAUTA_VERSION). */
   currentVersion(): Promise<string>;
   /** Fetch the new version (docker pull), so a missing release fails before anything changes. */
   pull(version: string): Promise<void>;
@@ -142,7 +142,7 @@ export async function upgrade(rt: UpgradeRuntime, api: Api, o: UpgradeOptions): 
   await record('backup', true, `backup ${started.id} (restore test ${backup.verification?.status})`);
 
   // 4. Rehearsal: the new version's migrations on a restored copy of today's data.
-  const copy = `stopalava_upgrade_${Date.now().toString(36)}`;
+  const copy = `bauta_upgrade_${Date.now().toString(36)}`;
   try {
     await api.request('POST', `/admin/v1/backups/${started.id}/restore`, {
       mode: 'new_database',

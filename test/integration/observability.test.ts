@@ -9,7 +9,7 @@ import { freshServer, newIp } from './helpers.js';
 import { startFakeS3, type FakeS3 } from './fake-s3.js';
 
 /** Observability (design 07): logs, statistics, traces, dashboards, alerts, drains, health, status, bundle. */
-const DB = 'stopalava_test_observability';
+const DB = 'bauta_test_observability';
 let s: Server;
 let anon: string;
 let service: string;
@@ -154,7 +154,7 @@ test('exports, histograms and request statistics with latency percentiles', asyn
 test('traces: a traced request records its database queries; incoming traceparent is continued', async () => {
   const traceId = 'a'.repeat(32);
   const r = await req('GET', '/admin/v1/overview', undefined, {
-    'x-stopalava-trace': '1',
+    'x-bauta-trace': '1',
     traceparent: `00-${traceId}-${'b'.repeat(16)}-01`,
   });
   assert.equal(r.statusCode, 200);
@@ -268,7 +268,7 @@ test('alerts: a rule fires, notifies every channel (signed), and resolves', asyn
   let ev = (await req('POST', '/admin/v1/alerts/evaluate')).json();
   assert.equal(ev.opened.length, 1, JSON.stringify(ev));
   const signed = hits.find((h) => h.path === '/alerts')!;
-  const [, t, v1] = /t=(\d+),v1=([0-9a-f]{64})/.exec(String(signed.headers['x-stopalava-signature']))!;
+  const [, t, v1] = /t=(\d+),v1=([0-9a-f]{64})/.exec(String(signed.headers['x-bauta-signature']))!;
   assert.equal(createHmac('sha256', hook.signing_secret).update(`${t}.${signed.body}`).digest('hex'), v1);
   assert.equal(JSON.parse(signed.body).type, 'alert.firing');
   assert.match(hits.find((h) => h.path === '/slack')!.body, /CRITICAL: Password guessing/);
@@ -322,7 +322,7 @@ test('log drains: HTTP (signed), Loki, OTLP, Datadog and S3 receive the log; fil
   await mk({
     name: 'bucket',
     kind: 's3',
-    config: { endpoint: fake.url, bucket: 'logs', access_key_id: fake.accessKeyId, prefix: 'stopalava/' },
+    config: { endpoint: fake.url, bucket: 'logs', access_key_id: fake.accessKeyId, prefix: 'bauta/' },
     secret: fake.secretAccessKey,
   });
   assert.equal(
@@ -351,7 +351,7 @@ test('log drains: HTTP (signed), Loki, OTLP, Datadog and S3 receive the log; fil
     .map((l) => JSON.parse(l));
   assert.equal(lines.length, 2, 'only auth warnings');
   assert.ok(lines.every((l) => l.service === 'auth' && l.level === 'warn'));
-  const [, ts, sig] = /t=(\d+),v1=([0-9a-f]{64})/.exec(String(nd[0].headers['x-stopalava-signature']))!;
+  const [, ts, sig] = /t=(\d+),v1=([0-9a-f]{64})/.exec(String(nd[0].headers['x-bauta-signature']))!;
   assert.equal(createHmac('sha256', 'drain-secret').update(`${ts}.${nd[0].body}`).digest('hex'), sig);
   const loki = JSON.parse(hits.find((h) => h.path === '/loki/loki/api/v1/push')!.body);
   assert.ok(loki.streams.some((st: { stream: { service: string } }) => st.stream.service === 'auth'));
@@ -359,7 +359,7 @@ test('log drains: HTTP (signed), Loki, OTLP, Datadog and S3 receive the log; fil
   assert.ok(otel.resourceLogs[0].scopeLogs[0].logRecords.length >= 3);
   const dd = hits.find((h) => h.path === '/dd')!;
   assert.equal(dd.headers['dd-api-key'], 'dd-key');
-  const keys = [...fake.objects.keys()].filter((k) => k.startsWith('stopalava/') && k.endsWith('.ndjson.gz'));
+  const keys = [...fake.objects.keys()].filter((k) => k.startsWith('bauta/') && k.endsWith('.ndjson.gz'));
   assert.equal(keys.length, 1);
   assert.ok(gunzipSync(fake.objects.get(keys[0])!.body).toString().includes('"service":"auth"'));
 
@@ -427,10 +427,10 @@ test('health score, advisors, and the support bundle', async () => {
     'database.json',
     'logs-warnings-and-errors.ndjson',
   ])
-    assert.ok(files[`stopalava-support/${f}`] !== undefined, f);
+    assert.ok(files[`bauta-support/${f}`] !== undefined, f);
   const all = Object.values(files).join('\n');
   assert.ok(!all.includes(s.ctx.cfg.jwtSecret), 'no JWT secret');
-  assert.match(files['stopalava-support/config.json'], /"jwtSecret": "\[redacted\]"/);
+  assert.match(files['bauta-support/config.json'], /"jwtSecret": "\[redacted\]"/);
   assert.ok(!all.includes('10.9.9.9'), 'IP addresses are hashed');
 });
 

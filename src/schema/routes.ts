@@ -196,7 +196,7 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
               array_remove(ARRAY[CASE WHEN t.tgtype & 4 = 4 THEN 'INSERT' END, CASE WHEN t.tgtype & 16 = 16 THEN 'UPDATE' END,
                                  CASE WHEN t.tgtype & 8 = 8 THEN 'DELETE' END, CASE WHEN t.tgtype & 32 = 32 THEN 'TRUNCATE' END], NULL) AS events,
               CASE WHEN t.tgtype & 1 = 1 THEN 'ROW' ELSE 'STATEMENT' END AS level,
-              n.nspname IN (${SYS}) OR t.tgname LIKE 'stopalava\\_%' AS platform
+              n.nspname IN (${SYS}) OR t.tgname LIKE 'bauta\\_%' AS platform
          FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
          JOIN pg_proc p ON p.oid = t.tgfoid JOIN pg_namespace fn ON fn.oid = p.pronamespace
         WHERE NOT t.tgisinternal AND n.nspname NOT LIKE 'pg\\_%' ORDER BY platform, 1, 2, 3`,
@@ -560,7 +560,7 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
     }
     if (!exists.length) throw new ApiError(404, 'Object not found', 'not_found');
     if (PLATFORM_SCHEMAS.includes(schema))
-      throw new ApiError(403, 'Platform schemas are managed by Stopalava', 'platform_schema');
+      throw new ApiError(403, 'Platform schemas are managed by Bauta', 'platform_schema');
     await db.query(`COMMENT ON ${target} IS ${comment === null ? 'NULL' : ql(comment)}`);
     await ctx.schema.load();
     await audit(ctx, req, admin, 'database.comment', target, { comment });
@@ -575,20 +575,20 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
    */
   app.get('/admin/v1/database/advisor', async (req) => {
     await requireService(ctx, req);
-    let last = (await q(`SELECT * FROM stopalava.advisor_runs ORDER BY id DESC LIMIT 1`))[0];
+    let last = (await q(`SELECT * FROM bauta.advisor_runs ORDER BY id DESC LIMIT 1`))[0];
     if (!last && advisor) {
       await advisor.run();
-      last = (await q(`SELECT * FROM stopalava.advisor_runs ORDER BY id DESC LIMIT 1`))[0];
+      last = (await q(`SELECT * FROM bauta.advisor_runs ORDER BY id DESC LIMIT 1`))[0];
     }
     const findings = await q(
       `SELECT key, kind, category, level, title, detail, sql, object, first_seen, last_seen, resolved_at, dismissed_at, dismissed_by,
               resolved_at IS NULL AND first_seen > now() - interval '24 hours' AS new
-         FROM stopalava.advisor_findings
+         FROM bauta.advisor_findings
         WHERE resolved_at IS NULL OR resolved_at > now() - interval '7 days'
         ORDER BY resolved_at IS NOT NULL, dismissed_at IS NOT NULL, level = 'info', category, title`,
     );
     const runs = await q(
-      `SELECT at, findings, new, resolved, duration_ms, analyzed FROM stopalava.advisor_runs ORDER BY id DESC LIMIT 30`,
+      `SELECT at, findings, new, resolved, duration_ms, analyzed FROM bauta.advisor_runs ORDER BY id DESC LIMIT 30`,
     );
     return {
       last_run: last ?? null,
@@ -615,7 +615,7 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
     if (action !== 'dismiss' && action !== 'restore') throw new ApiError(404, 'Not found', 'not_found');
     const key = String(((req.body ?? {}) as { key?: unknown }).key ?? '');
     const r = await q(
-      `UPDATE stopalava.advisor_findings SET dismissed_at = ${action === 'dismiss' ? 'now()' : 'NULL'}, dismissed_by = $2
+      `UPDATE bauta.advisor_findings SET dismissed_at = ${action === 'dismiss' ? 'now()' : 'NULL'}, dismissed_by = $2
         WHERE key = $1 RETURNING key`,
       [key, action === 'dismiss' ? String(admin.actor ?? admin.sub ?? admin.role) : null],
     );
@@ -634,7 +634,7 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
     const admin = await requireService(ctx, req);
     const b = (req.body ?? {}) as { name?: unknown; confirm?: unknown };
     const last = (
-      await q(`SELECT name, down_sql FROM stopalava.schema_migrations WHERE source = 'app' ORDER BY name DESC LIMIT 1`)
+      await q(`SELECT name, down_sql FROM bauta.schema_migrations WHERE source = 'app' ORDER BY name DESC LIMIT 1`)
     )[0] as { name: string; down_sql: string | null } | undefined;
     if (!last) throw new ApiError(404, 'No app migration has been applied', 'not_found');
     if (b.name !== undefined && b.name !== last.name)
@@ -656,7 +656,7 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
     try {
       await c.query('BEGIN');
       await c.query(last.down_sql);
-      await c.query(`DELETE FROM stopalava.schema_migrations WHERE source = 'app' AND name = $1`, [last.name]);
+      await c.query(`DELETE FROM bauta.schema_migrations WHERE source = 'app' AND name = $1`, [last.name]);
       await c.query('COMMIT');
     } catch (e) {
       await c.query('ROLLBACK').catch(() => {});

@@ -220,7 +220,7 @@ export async function backupsPage() {
                 ? h(
                     'p',
                     { class: 'muted' },
-                    `${Object.keys(b.manifest.row_counts).length} tables, ${Object.values(b.manifest.row_counts).reduce((/** @type {number} */ a, /** @type {number} */ n) => a + n, 0)} rows, ${b.manifest.storage.files} files · Stopalava ${b.manifest.stopalava_version} · PostgreSQL ${b.manifest.postgres_version}${b.manifest.encryption ? ' · encrypted' : ''}`,
+                    `${Object.keys(b.manifest.row_counts).length} tables, ${Object.values(b.manifest.row_counts).reduce((/** @type {number} */ a, /** @type {number} */ n) => a + n, 0)} rows, ${b.manifest.storage.files} files · Bauta ${b.manifest.bauta_version} · PostgreSQL ${b.manifest.postgres_version}${b.manifest.encryption ? ' · encrypted' : ''}`,
                   )
                 : null,
               b.verification

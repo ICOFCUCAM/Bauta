@@ -1,6 +1,6 @@
 # Licence and activation
 
-Self-hosted Stopalava is licensed per production installation. Development and evaluation need no
+Self-hosted Bauta is licensed per production installation. Development and evaluation need no
 licence: install it, build and test as long as you like. When you go live, activate a licence on
 the production installation.
 
@@ -10,7 +10,7 @@ Licensing is designed so it can never get in your way:
   itself, so activation works offline, behind firewalls and on air-gapped networks.
 - **Nothing is sent anywhere.** Checking a licence sends no data about your installation, your
   users or your application, and gives no one access to your servers.
-- **Your backend never stops.** An expired, missing or removed licence never stops Stopalava from
+- **Your backend never stops.** An expired, missing or removed licence never stops Bauta from
   serving requests. When a licence expires you have a grace period (normally 30 days). After it,
   updates, security patches and support need a renewed licence; your backend keeps running and
   your data stays where it is.
@@ -24,7 +24,7 @@ give us.
 Find it in Studio under **Settings → Licence**, or on the server:
 
 ```bash
-docker compose exec stopalava node dist/index.js licence installation-id
+docker compose exec bauta node dist/index.js licence installation-id
 ```
 
 Send the id with your order. You receive a licence file in return.
@@ -32,13 +32,13 @@ Send the id with your order. You receive a licence file in return.
 ## Activate a licence
 
 In Studio, open **Settings → Licence**, choose **Activate licence** and paste the whole licence
-block, including the `-----BEGIN STOPALAVA LICENCE-----` and `-----END STOPALAVA LICENCE-----` lines.
+block, including the `-----BEGIN BAUTA LICENCE-----` and `-----END BAUTA LICENCE-----` lines.
 Activating needs the `licence:manage` permission, which owners and admins have.
 
 On the server, from the licence file:
 
 ```bash
-docker compose exec -T stopalava node dist/index.js licence activate - < licence.txt
+docker compose exec -T bauta node dist/index.js licence activate - < licence.txt
 ```
 
 With the API (service key or an access token with `licence:manage`):
@@ -62,7 +62,7 @@ Activating a new licence (a renewal or an upgrade) replaces the current one.
 | Expired         | The grace period has ended. The backend keeps running; updates and support need renewal.  |
 
 ```bash
-docker compose exec stopalava node dist/index.js licence status
+docker compose exec bauta node dist/index.js licence status
 ```
 
 `GET /admin/v1/licence` returns the same, with the licence's entitlements (production
@@ -77,7 +77,7 @@ moves with it. To move a licence to a different installation, remove it from the
 for a licence for the new installation id:
 
 ```bash
-docker compose exec stopalava node dist/index.js licence deactivate
+docker compose exec bauta node dist/index.js licence deactivate
 ```
 
 A copy of the database running under a different installation id reports itself unlicensed.

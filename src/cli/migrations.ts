@@ -36,7 +36,7 @@ export async function newMigration(io: Io, p: Project, description: string) {
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .slice(0, 60);
-  if (!slug) throw new CliError('Describe the migration, e.g. `stopalava migration new add_profiles`');
+  if (!slug) throw new CliError('Describe the migration, e.g. `bauta migration new add_profiles`');
   await mkdir(p.migrationsDir, { recursive: true });
   const existing = (await readdir(p.migrationsDir)).map((f) => MIGRATION_NAME_RE.exec(f)?.[1]).filter(Boolean);
   const next = Math.max(0, ...existing.map(Number)) + 1;
@@ -81,14 +81,14 @@ export async function listMigrationStatus(io: Io, t: Target, p: Project) {
     }
     return [n, state, a ? new Date(a.applied_at).toLocaleString() : ''];
   });
-  if (!rows.length) return io.out(dim(`No migrations yet. Create one with \`stopalava migration new <description>\`.`));
+  if (!rows.length) return io.out(dim(`No migrations yet. Create one with \`bauta migration new <description>\`.`));
   for (const l of table(rows, ['Migration', `Status (${t.kind})`, 'Applied'])) io.out(l);
   io.out('');
   io.out(
     problems
       ? red(`${problems} problem${problems > 1 ? 's' : ''}: the database and ${DIR}/migrations disagree.`)
       : pending
-        ? yellow(`${pending} pending: apply with \`stopalava migration up${t.kind === 'remote' ? ' --remote' : ''}\`.`)
+        ? yellow(`${pending} pending: apply with \`bauta migration up${t.kind === 'remote' ? ' --remote' : ''}\`.`)
         : green('Up to date.'),
   );
   return { pending, problems };
@@ -113,7 +113,7 @@ export async function migrateUp(io: Io, t: Target, p: Project, opts: { dryRun?: 
   } catch (e) {
     if (/dangerous|migration_dangerous/i.test((e as Error).message))
       throw new CliError(
-        `${(e as Error).message}\nReview it, then apply with \`stopalava migration up --allow-danger${t.kind === 'remote' ? ' --remote' : ''}\`.`,
+        `${(e as Error).message}\nReview it, then apply with \`bauta migration up --allow-danger${t.kind === 'remote' ? ' --remote' : ''}\`.`,
       );
     throw e;
   }
@@ -135,8 +135,8 @@ export async function migrateUp(io: Io, t: Target, p: Project, opts: { dryRun?: 
 
 // ---------------------------------------------------------------------------- drift (diff)
 
-/** Schemas Stopalava manages itself: not compared. */
-const SYSTEM_SCHEMAS = ['pg_catalog', 'information_schema', 'auth', 'storage', 'realtime', 'stopalava', 'sentinel'];
+/** Schemas Bauta manages itself: not compared. */
+const SYSTEM_SCHEMAS = ['pg_catalog', 'information_schema', 'auth', 'storage', 'realtime', 'bauta', 'sentinel'];
 
 /**
  * One row, one JSON array: every user-visible schema object as a line of text, so two databases
@@ -192,7 +192,7 @@ async function scratchSchema(p: Project, io: Io, files: MigrationFile[]): Promis
   const db = await ensureDatabase(p, io);
   void db;
   const { url } = localDatabaseUrl(p);
-  const name = `stopalava_diff_${randomBytes(4).toString('hex')}`;
+  const name = `bauta_diff_${randomBytes(4).toString('hex')}`;
   const admin = new pg.Client({ connectionString: url });
   await admin.connect();
   try {
@@ -258,7 +258,7 @@ export async function diffMigrations(io: Io, t: Target, p: Project) {
     for (const x of missing) io.out(`  ${yellow('-')} ${x}`);
   }
   io.out('');
-  io.out(dim('Capture changes made outside migrations in a new migration: `stopalava migration new <description>`.'));
+  io.out(dim('Capture changes made outside migrations in a new migration: `bauta migration new <description>`.'));
   return { extra, missing };
 }
 
@@ -268,7 +268,7 @@ export async function diffMigrations(io: Io, t: Target, p: Project) {
 async function withScratch<T>(p: Project, io: Io, fn: (pool: pg.Pool) => Promise<T>): Promise<T> {
   await ensureDatabase(p, io);
   const { url } = localDatabaseUrl(p);
-  const name = `stopalava_scratch_${randomBytes(4).toString('hex')}`;
+  const name = `bauta_scratch_${randomBytes(4).toString('hex')}`;
   const admin = new pg.Client({ connectionString: url });
   await admin.connect();
   try {
@@ -304,7 +304,7 @@ async function migrationsSnapshot(p: Project, io: Io): Promise<Snapshot> {
   });
 }
 
-/** stopalava/schema/*.sql, in name order: the schema as you want it (declarative). */
+/** bauta/schema/*.sql, in name order: the schema as you want it (declarative). */
 export async function declaredSnapshot(p: Project, io: Io): Promise<Snapshot> {
   const dir = path.join(p.dir, 'schema');
   if (!existsSync(dir))
@@ -343,7 +343,7 @@ async function writeMigration(io: Io, p: Project, description: string, changes: 
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .slice(0, 60);
-  if (!slug) throw new CliError('Describe the migration, e.g. `stopalava migration pull add_profiles`');
+  if (!slug) throw new CliError('Describe the migration, e.g. `bauta migration pull add_profiles`');
   await mkdir(p.migrationsDir, { recursive: true });
   const existing = (await readdir(p.migrationsDir)).map((f) => MIGRATION_NAME_RE.exec(f)?.[1]).filter(Boolean);
   const next = String(Math.max(0, ...existing.map(Number)) + 1).padStart(4, '0');
@@ -382,9 +382,7 @@ export async function schemaDiff(io: Io, t: Target, p: Project, opts: { declared
   io.out(bold(`${where} differs from ${DIR}/migrations:`));
   printChanges(io, changes);
   io.out('');
-  io.out(
-    dim(`Capture it in a migration: \`stopalava migration ${opts.declared ? 'generate' : 'pull'} <description>\`.`),
-  );
+  io.out(dim(`Capture it in a migration: \`bauta migration ${opts.declared ? 'generate' : 'pull'} <description>\`.`));
   return changes;
 }
 
@@ -403,7 +401,7 @@ export async function pullMigration(io: Io, t: Target, p: Project, description: 
   if (pending.length)
     throw new CliError(
       `Apply pending migrations first (${pending.join(', ')}): otherwise the pulled migration would undo them.`,
-      `Run \`stopalava migration up${t.kind === 'remote' ? ' --remote' : ''}\`.`,
+      `Run \`bauta migration up${t.kind === 'remote' ? ' --remote' : ''}\`.`,
     );
   const changes = diff(await migrationsSnapshot(p, io), await remoteSnapshot(t));
   if (!changes.length) return io.out(green(`Nothing to pull: the ${t.kind} database matches ${DIR}/migrations.`));
@@ -418,7 +416,7 @@ export async function pullMigration(io: Io, t: Target, p: Project, description: 
   return name;
 }
 
-/** `migration generate`: a migration from stopalava/schema/*.sql (the schema as you want it). */
+/** `migration generate`: a migration from bauta/schema/*.sql (the schema as you want it). */
 export async function generateMigration(io: Io, p: Project, description: string) {
   const [from, to] = await Promise.all([migrationsSnapshot(p, io), declaredSnapshot(p, io)]);
   const changes = diff(from, to);

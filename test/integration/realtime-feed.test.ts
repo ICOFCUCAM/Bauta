@@ -32,7 +32,7 @@ before(async () => {
       mitigation: 'y',
     },
   ]);
-  s = await freshServer('stopalava_test_rt', {
+  s = await freshServer('bauta_test_rt', {
     SENTINEL_RULE_FEED_URL: `http://127.0.0.1:${port}/feed.json`,
     SENTINEL_RULE_FEED_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
   });

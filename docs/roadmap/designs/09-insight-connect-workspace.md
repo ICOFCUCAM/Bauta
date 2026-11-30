@@ -28,13 +28,13 @@ Register items: DB-35, X-09 (build order #11); ST-CONN-01 to ST-CONN-07, ST-CONN
 
 `analyze()` runs independent checks, each in its own `try`. A check that can't run (no permission on a view, an old version) becomes an informational finding, not a failure of the whole report. Findings have a stable key (kind + object), so they can be tracked across runs:
 
-- **Storage:** findings are upserted into `stopalava.advisor_findings`. Each has `first_seen`, `last_seen`, `resolved_at` and `dismissed_at`.
+- **Storage:** findings are upserted into `bauta.advisor_findings`. Each has `first_seen`, `last_seen`, `resolved_at` and `dismissed_at`.
 - **Resolution:** a finding absent from a run is marked resolved, and one that comes back is reopened as new.
 - **Coordination:** one server runs at a time (`pg_try_advisory_lock`), and each run is recorded in `advisor_runs`.
 
 The autopilot recommends; the only change it may make by itself is `ANALYZE` (opt-in). `ANALYZE` is cheap, takes no locks that block writes, and only improves plans. Everything else goes through the reviewed change flow (design 08), because an index or a type change is a decision with costs.
 
-**Platform tables are excluded** from the checks. Building this surfaced nine unindexed foreign keys in Stopalava's own tables. Migration 0018 adds those indexes, which also speeds up deleting users, factors, members and buckets.
+**Platform tables are excluded** from the checks. Building this surfaced nine unindexed foreign keys in Bauta's own tables. Migration 0018 adds those indexes, which also speeds up deleting users, factors, members and buckets.
 
 ## 3. Connect and the home page
 

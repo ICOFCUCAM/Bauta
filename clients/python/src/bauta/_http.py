@@ -4,13 +4,13 @@ from typing import Any, Callable, Mapping, Sequence, Tuple, Union
 
 import httpx
 
-from .errors import StopalavaError
+from .errors import BautaError
 
 Params = Union[Mapping[str, str], Sequence[Tuple[str, str]], None]
 _MISSING: Any = object()
 
 
-def error_from(res: httpx.Response) -> StopalavaError:
+def error_from(res: httpx.Response) -> BautaError:
     code, message = "http_error", res.reason_phrase or f"HTTP {res.status_code}"
     request_id = res.headers.get("x-request-id")
     try:
@@ -21,7 +21,7 @@ def error_from(res: httpx.Response) -> StopalavaError:
             request_id = body.get("request_id") or request_id
     except ValueError:
         pass
-    return StopalavaError(message, res.status_code, code, request_id)
+    return BautaError(message, res.status_code, code, request_id)
 
 
 class Http:
@@ -56,7 +56,7 @@ class Http:
         token: str | None = None,
         stream: bool = False,
     ) -> httpx.Response:
-        """Send a request. Raises StopalavaError for network failures and error responses."""
+        """Send a request. Raises BautaError for network failures and error responses."""
         h = {"apikey": self.api_key, **self.extra_headers, **(headers or {})}
         bearer = token or (None if anonymous or self.token_source is None else self.token_source())
         if bearer:
@@ -70,7 +70,7 @@ class Http:
             req = self.client.build_request(method, f"{self.base_url}{path}", **kwargs)
             res = self.client.send(req, stream=stream)
         except httpx.HTTPError as e:
-            raise StopalavaError(str(e) or "Network error", 0, "network_error") from e
+            raise BautaError(str(e) or "Network error", 0, "network_error") from e
         if res.status_code >= 400:
             if stream:
                 res.read()

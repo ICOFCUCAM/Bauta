@@ -34,7 +34,7 @@ Files in buckets, with access decided by row level security (RLS) on `storage.ob
 | `retention_mode`, `retention_days`      | Lock new files against deletion and replacement (`governance` or `compliance`)               |
 | `quota_bytes`, `quota_objects`          | Limits for the whole bucket (previous versions count)                                        |
 | `user_quota_bytes`                      | Space each user (file owner) may use in the bucket                                           |
-| `encrypted`                             | Encrypt new files with Stopalava's key (see [Encryption](#encryption))                       |
+| `encrypted`                             | Encrypt new files with Bauta's key (see [Encryption](#encryption))                           |
 | `replicate`                             | Copy every change to the replica store (see [Replication](#replication))                     |
 | `cors_origins`                          | The only sites allowed to use the bucket from a browser (`["*"]` for any)                    |
 | `cache_control`                         | Default `Cache-Control` for public files (a file's own setting wins)                         |
@@ -57,7 +57,7 @@ Every way goes through the same checks: RLS, the bucket's size and type rules, q
 
 ```js
 new tus.Upload(file, {
-  endpoint: `${STOPALAVA_URL}/storage/v1/upload/resumable`,
+  endpoint: `${BAUTA_URL}/storage/v1/upload/resumable`,
   headers: { apikey: ANON_KEY, authorization: `Bearer ${accessToken}` },
   chunkSize: 6 * 1024 * 1024, // each chunk is stored; a resume repeats at most one
   metadata: { bucketName: 'videos', objectName: 'trip.mp4', contentType: 'video/mp4' },
@@ -143,7 +143,7 @@ Rules run every `STORAGE_LIFECYCLE_INTERVAL` seconds (an hour by default) on one
 Two independent layers:
 
 1. **By the storage service** (S3 backends): `S3_SSE=AES256` or `S3_SSE=aws:kms` (with `S3_SSE_KMS_KEY_ID`) asks the bucket to encrypt what it stores.
-2. **By Stopalava**, before anything leaves the server: buckets with `encrypted` (or every bucket, with `STORAGE_ENCRYPT_ALL=true`). Each file gets its own random key, which is wrapped by:
+2. **By Bauta**, before anything leaves the server: buckets with `encrypted` (or every bucket, with `STORAGE_ENCRYPT_ALL=true`). Each file gets its own random key, which is wrapped by:
    - a local key: `STORAGE_ENCRYPTION_KEYS=k2:<base64>,k1:<base64>` (32 random bytes each, e.g. `openssl rand -base64 32`). The first key encrypts new files; the others still decrypt older files, so keys can be rotated by adding a new one in front.
    - or AWS KMS: `STORAGE_KMS_KEY_ID`, `STORAGE_KMS_REGION`, `STORAGE_KMS_ACCESS_KEY_ID`, `STORAGE_KMS_SECRET_ACCESS_KEY` (`STORAGE_KMS_ENDPOINT` for compatible services). Both can be configured at once while moving from one to the other.
 
@@ -155,9 +155,9 @@ By default every bucket follows `CORS_ORIGINS`. A bucket with `cors_origins` onl
 
 ## CDN
 
-Stopalava acts as the origin for a CDN (Cloudflare, Fastly, Bunny, CloudFront, or any other pull CDN):
+Bauta acts as the origin for a CDN (Cloudflare, Fastly, Bunny, CloudFront, or any other pull CDN):
 
-1. Point the CDN at your Stopalava URL, and set `STORAGE_CDN_URL` to the CDN's public address.
+1. Point the CDN at your Bauta URL, and set `STORAGE_CDN_URL` to the CDN's public address.
 2. Public files are already cacheable (`Cache-Control`, `ETag`, `Last-Modified`, `Cache-Tag`, `Surrogate-Key`). Set a bucket's `cache_control` to choose how long.
 3. To drop stale copies as soon as a file changes, set `STORAGE_CDN_PROVIDER`:
 
@@ -214,7 +214,7 @@ Storage → Imports, or `POST /admin/v1/storage/imports`. Imports run in the bac
 { "type": "url", "bucket": "files", "files": [{ "url": "https://example.com/a.pdf", "name": "docs/a.pdf" }] }
 ```
 
-Addresses on private or internal networks are refused (as for webhooks; `WEBHOOK_ALLOW_PRIVATE_NETWORKS=true` allows them, e.g. for a MinIO on the same network). A Stopalava server works as a `supabase` source too. Database rows (including `storage.objects` RLS policies) are migrated with your database, not by this tool.
+Addresses on private or internal networks are refused (as for webhooks; `WEBHOOK_ALLOW_PRIVATE_NETWORKS=true` allows them, e.g. for a MinIO on the same network). A Bauta server works as a `supabase` source too. Database rows (including `storage.objects` RLS policies) are migrated with your database, not by this tool.
 
 ## Logs, usage and analytics
 

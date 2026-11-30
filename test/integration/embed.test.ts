@@ -8,7 +8,7 @@ let service: string;
 let anon: string;
 
 before(async () => {
-  s = await freshServer('stopalava_test_embed');
+  s = await freshServer('bauta_test_embed');
   service = await s.ctx.jwt.serviceKey;
   anon = await s.ctx.jwt.anonKey;
   await s.ctx.db.query(`

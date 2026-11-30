@@ -1,5 +1,5 @@
 import type { Http } from './http.js';
-import type { Result, StopalavaError } from './types.js';
+import type { Result, BautaError } from './types.js';
 
 const encodePath = (p: string) => p.split('/').map(encodeURIComponent).join('/');
 
@@ -82,7 +82,7 @@ export class StorageClient {
   }
 
   /** Requires the service_role key. The bucket must be empty. */
-  async deleteBucket(id: string): Promise<{ error: StopalavaError | null }> {
+  async deleteBucket(id: string): Promise<{ error: BautaError | null }> {
     return { error: (await this.http.request('DELETE', `/storage/v1/bucket/${encodeURIComponent(id)}`)).error };
   }
 }
@@ -140,7 +140,7 @@ export class BucketClient {
     );
   }
 
-  async remove(path: string): Promise<{ error: StopalavaError | null }> {
+  async remove(path: string): Promise<{ error: BautaError | null }> {
     return { error: (await this.http.request('DELETE', this.url(path))).error };
   }
 

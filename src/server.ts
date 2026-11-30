@@ -141,7 +141,7 @@ function pgStatus(code: string): [number, string] | undefined {
   return undefined;
 }
 
-/** PostgREST's error codes for the equivalent Stopalava errors, for Supabase clients (design 10). */
+/** PostgREST's error codes for the equivalent Bauta errors, for Supabase clients (design 10). */
 const POSTGREST_CODES: Record<string, string> = {
   not_single: 'PGRST116',
   unknown_relation: 'PGRST205',
@@ -193,7 +193,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     for (const m of [r.method].flat()) routes.push(`${m} ${r.url}`);
   });
 
-  const db = new Database(cfg.databaseUrl, cfg.dbPoolMax, { 'stopalava.vault_key': cfg.vaultKey });
+  const db = new Database(cfg.databaseUrl, cfg.dbPoolMax, { 'bauta.vault_key': cfg.vaultKey });
   if (cfg.databaseRequireTls) {
     // DATABASE_REQUIRE_TLS (design 12): never run over an unencrypted database connection.
     const mine = await db.query(`SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()`);
@@ -268,12 +268,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   await coordinator.start();
   await sentinel.start();
   metrics.gauge(
-    'stopalava_sentinel_servers',
+    'bauta_sentinel_servers',
     'Servers of this project seen in the last minute.',
     () => coordinator.servers,
   );
   metrics.gauge(
-    'stopalava_sentinel_sync_failures_total',
+    'bauta_sentinel_sync_failures_total',
     'Failed syncs of the shared security counters since start.',
     () => counters.syncFailures,
   );
@@ -321,31 +321,31 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   auditor.backups = backups;
   auditor.pitr = pitr;
   metrics.gauge(
-    'stopalava_pitr_last_wal_timestamp_seconds',
+    'bauta_pitr_last_wal_timestamp_seconds',
     'When WAL was last received for point-in-time recovery (0: never or off).',
     () => Math.floor(pitr.stats.lastWalAt / 1000),
   );
   metrics.gauge(
-    'stopalava_pitr_streaming',
+    'bauta_pitr_streaming',
     'Whether the WAL stream for point-in-time recovery is connected (1) or not (0).',
     () => (pitr.stats.slotActive ? 1 : 0),
   );
   metrics.gauge(
-    'stopalava_pitr_slot_retained_bytes',
+    'bauta_pitr_slot_retained_bytes',
     'WAL the database server keeps for the point-in-time recovery slot (-1: no slot).',
     () => pitr.stats.retainedBytes,
   );
   metrics.gauge(
-    'stopalava_backup_last_success_timestamp_seconds',
+    'bauta_backup_last_success_timestamp_seconds',
     'When the last completed backup started (0: none).',
     () => Math.floor(backups.stats.lastSuccessAt / 1000),
   );
   metrics.gauge(
-    'stopalava_backup_last_verify_success',
+    'bauta_backup_last_verify_success',
     'Whether the latest verified backup passed its restore test (1), failed (0) or none was verified (-1).',
     () => backups.stats.lastVerifyOk,
   );
-  metrics.gauge('stopalava_backup_size_bytes', 'Size of the last completed backup.', () => backups.stats.lastSizeBytes);
+  metrics.gauge('bauta_backup_size_bytes', 'Size of the last completed backup.', () => backups.stats.lastSizeBytes);
   // Signing keys, instant session revocation and trusted external issuers (design 11).
   const keys = new KeyRing(db, cfg.jwtSecret);
   await keys.load();
@@ -530,28 +530,20 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const realtime = new Realtime(ctx);
   await realtime.start();
 
-  metrics.gauge('stopalava_db_pool_total', 'Open database connections.', () => db.pool.totalCount);
-  metrics.gauge('stopalava_db_pool_idle', 'Idle database connections.', () => db.pool.idleCount);
-  metrics.gauge('stopalava_db_pool_waiting', 'Requests waiting for a database connection.', () => db.pool.waitingCount);
-  metrics.gauge(
-    'stopalava_realtime_connections',
-    'Open realtime WebSocket connections.',
-    () => realtime.connectionCount,
-  );
-  metrics.gauge(
-    'stopalava_sentinel_blocked_ips',
-    'Currently blocked IP addresses.',
-    () => sentinel.listBlocks().length,
-  );
-  metrics.gauge('stopalava_sentinel_rules', 'Active Sentinel rules.', () => sentinel.rules.length);
-  metrics.gauge('stopalava_uptime_seconds', 'Process uptime.', () => Math.round(process.uptime()));
+  metrics.gauge('bauta_db_pool_total', 'Open database connections.', () => db.pool.totalCount);
+  metrics.gauge('bauta_db_pool_idle', 'Idle database connections.', () => db.pool.idleCount);
+  metrics.gauge('bauta_db_pool_waiting', 'Requests waiting for a database connection.', () => db.pool.waitingCount);
+  metrics.gauge('bauta_realtime_connections', 'Open realtime WebSocket connections.', () => realtime.connectionCount);
+  metrics.gauge('bauta_sentinel_blocked_ips', 'Currently blocked IP addresses.', () => sentinel.listBlocks().length);
+  metrics.gauge('bauta_sentinel_rules', 'Active Sentinel rules.', () => sentinel.rules.length);
+  metrics.gauge('bauta_uptime_seconds', 'Process uptime.', () => Math.round(process.uptime()));
 
   // Health: liveness says the process is up; readiness says it can serve traffic.
   // release: the deployed image tag (set by deploy init's compose file), which upgrades wait for.
   app.get('/health', async () => ({
     status: 'ok',
     version: VERSION,
-    release: process.env.STOPALAVA_RELEASE || VERSION,
+    release: process.env.BAUTA_RELEASE || VERSION,
   }));
   app.get('/health/live', async () => ({ status: 'ok' }));
   const readiness = async () => {
@@ -703,14 +695,14 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const housekeeping = setInterval(() => {
     const o = cfg.observability;
     void (async () => {
-      await db.query(`DELETE FROM stopalava.logs WHERE at < now() - make_interval(days => $1)`, [o.logRetentionDays]);
-      await db.query(`DELETE FROM stopalava.spans WHERE start_at < now() - make_interval(days => $1)`, [
+      await db.query(`DELETE FROM bauta.logs WHERE at < now() - make_interval(days => $1)`, [o.logRetentionDays]);
+      await db.query(`DELETE FROM bauta.spans WHERE start_at < now() - make_interval(days => $1)`, [
         o.logRetentionDays,
       ]);
-      await db.query(`DELETE FROM stopalava.request_stats WHERE minute < now() - make_interval(days => $1)`, [
+      await db.query(`DELETE FROM bauta.request_stats WHERE minute < now() - make_interval(days => $1)`, [
         o.metricsRetentionDays,
       ]);
-      await db.query(`DELETE FROM stopalava.metric_points WHERE at < now() - make_interval(days => $1)`, [
+      await db.query(`DELETE FROM bauta.metric_points WHERE at < now() - make_interval(days => $1)`, [
         o.metricsRetentionDays,
       ]);
     })().catch((e) => warn(`observability retention: ${(e as Error).message}`));
@@ -725,7 +717,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   telemetry.log({
     service: 'system',
     event: 'system.start',
-    message: `Stopalava ${VERSION} started on ${coordinator.nodeId}`,
+    message: `Bauta ${VERSION} started on ${coordinator.nodeId}`,
     data: { version: VERSION, node: coordinator.nodeId },
   });
 

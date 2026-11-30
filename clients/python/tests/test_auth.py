@@ -7,7 +7,7 @@ from typing import Any, Dict
 
 import pytest
 
-from stopalava import MemoryStorage, StopalavaError, create_client
+from bauta import MemoryStorage, BautaError, create_client
 
 from .conftest import outbox
 
@@ -30,7 +30,7 @@ def test_sign_up_sign_in_and_claims(client: Any) -> None:
     assert session.claims()["role"] == "authenticated"
     assert client.auth.get_user()["user_metadata"]["plan"] == "free"
 
-    with pytest.raises(StopalavaError) as e:
+    with pytest.raises(BautaError) as e:
         client.auth.sign_in_with_password(email=addr, password="wrong password 123")
     assert e.value.code == "invalid_credentials"
     assert e.value.status == 400
@@ -60,7 +60,7 @@ def test_session_storage_events_and_refresh(server: Dict[str, Any]) -> None:
     events = []
     c.auth.on_auth_state_change(lambda e, s: events.append(e))
     c.auth.sign_up(email=email(), password=PW)
-    assert storage.get_item("stopalava.session")
+    assert storage.get_item("bauta.session")
 
     # A second client restores the session from storage.
     c2 = create_client(server["url"], server["anon_key"], session_storage=storage)
@@ -79,7 +79,7 @@ def test_session_storage_events_and_refresh(server: Dict[str, Any]) -> None:
     assert events[-1] == "USER_UPDATED"
     c.auth.sign_out()
     assert events[-1] == "SIGNED_OUT"
-    assert storage.get_item("stopalava.session") is None
+    assert storage.get_item("bauta.session") is None
     c.close()
     c2.close()
 
@@ -87,9 +87,9 @@ def test_session_storage_events_and_refresh(server: Dict[str, Any]) -> None:
 def test_anonymous_and_oauth_url(client: Any) -> None:
     s = client.auth.sign_in_anonymously()
     assert s.claims()["is_anonymous"] is True
-    with pytest.raises(StopalavaError):  # no provider configured on the test server
+    with pytest.raises(BautaError):  # no provider configured on the test server
         client.auth.sign_in_with_oauth(provider="github", redirect_to="http://localhost:3000/cb")
-        raise StopalavaError("unreachable")
+        raise BautaError("unreachable")
     oauth = client.auth.sign_in_with_oauth(provider="github")
     assert "/auth/v1/authorize?provider=github" in oauth["url"]
     assert "code_challenge=" in oauth["url"]
@@ -101,6 +101,6 @@ def test_admin_api(admin: Any) -> None:
     admin.auth.admin.update_user_by_id(u["id"], app_metadata={"role": "editor"})
     assert any(x["id"] == u["id"] for x in admin.auth.admin.list_users(per_page=1000))
     admin.auth.admin.delete_user(u["id"])
-    with pytest.raises(StopalavaError) as e:
+    with pytest.raises(BautaError) as e:
         admin.auth.admin.get_user_by_id(u["id"])
     assert e.value.status == 404

@@ -8,7 +8,7 @@ import { freshServer, newIp } from './helpers.js';
 import { startFakeS3, type FakeS3 } from './fake-s3.js';
 
 /** Image presets and format negotiation, video thumbnails, and off-site backups (design 06). */
-const DB = 'stopalava_test_storage_media';
+const DB = 'bauta_test_storage_media';
 let s: Server;
 let service: string;
 let fake: FakeS3;
@@ -94,7 +94,7 @@ test('presets name a transformation; a bucket can be limited to its presets', as
 });
 
 test('video thumbnails and media metadata (ffmpeg)', { skip: !hasFfmpeg && 'ffmpeg is not installed' }, async () => {
-  const file = '/tmp/stopalava-test-clip.mp4';
+  const file = '/tmp/bauta-test-clip.mp4';
   execFileSync('ffmpeg', [
     '-y',
     '-loglevel',
@@ -148,7 +148,7 @@ test('off-site backups: copied after each backup, listed, fetched back after los
   assert.ok(listed.backups.some((x: { id: string; local: boolean }) => x.id === b.id && x.local));
 
   // The server's disk is lost: only the off-site copy remains.
-  await rm(`/tmp/stopalava-test-backups-${DB}/${b.id}`, { recursive: true, force: true });
+  await rm(`/tmp/bauta-test-backups-${DB}/${b.id}`, { recursive: true, force: true });
   assert.equal((await req('GET', `/admin/v1/backups/${b.id}`)).statusCode, 404);
   const fetched = await req('POST', `/admin/v1/backups/${b.id}/fetch`);
   assert.equal(fetched.statusCode, 200, fetched.body);

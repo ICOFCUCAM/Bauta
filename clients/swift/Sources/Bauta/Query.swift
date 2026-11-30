@@ -169,7 +169,7 @@ public final class QueryBuilder: @unchecked Sendable {
         var json: JSONValue = data.isEmpty ? .null : try JSONDecoder().decode(JSONValue.self, from: data)
         if let singleMode, case .array(let rows) = json {
             if rows.count > 1 || (rows.isEmpty && singleMode == "single") {
-                throw StopalavaError("Expected one row, got \(rows.count)", status: 406, code: "not_single")
+                throw BautaError("Expected one row, got \(rows.count)", status: 406, code: "not_single")
             }
             json = rows.first ?? .null
         }

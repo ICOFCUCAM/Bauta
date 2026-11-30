@@ -69,7 +69,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     await audit(ctx, req, admin, 'logs.export', null, { ...q });
     return reply
       .type(format === 'csv' ? 'text/csv; charset=utf-8' : 'application/x-ndjson')
-      .header('Content-Disposition', `attachment; filename="stopalava-logs.${format}"`)
+      .header('Content-Disposition', `attachment; filename="bauta-logs.${format}"`)
       .send(await exportLogs(db, q, format));
   });
 
@@ -118,7 +118,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     if (!q.name) {
       return (
         await db.query(
-          `SELECT name, count(DISTINCT node)::int AS sources, max(at) AS last_at FROM stopalava.metric_points
+          `SELECT name, count(DISTINCT node)::int AS sources, max(at) AS last_at FROM bauta.metric_points
             WHERE at > now() - interval '1 day' GROUP BY 1 ORDER BY 1`,
         )
       ).rows;
@@ -160,7 +160,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '');
     return reply
       .type('application/gzip')
-      .header('Content-Disposition', `attachment; filename="stopalava-support-${stamp}.tar.gz"`)
+      .header('Content-Disposition', `attachment; filename="bauta-support-${stamp}.tar.gz"`)
       .send(gz);
   });
 
@@ -227,8 +227,8 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     await requireService(ctx, req);
     return (
       await db.query(
-        `SELECT r.*, (SELECT row_to_json(i) FROM stopalava.alert_incidents i WHERE i.rule_id = r.id AND i.resolved_at IS NULL LIMIT 1) AS incident
-           FROM stopalava.alert_rules r ORDER BY r.created_at`,
+        `SELECT r.*, (SELECT row_to_json(i) FROM bauta.alert_incidents i WHERE i.rule_id = r.id AND i.resolved_at IS NULL LIMIT 1) AS incident
+           FROM bauta.alert_rules r ORDER BY r.created_at`,
       )
     ).rows;
   });
@@ -239,7 +239,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     const cols = Object.keys(r);
     const row = (
       await db.query(
-        `INSERT INTO stopalava.alert_rules (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING *`,
+        `INSERT INTO bauta.alert_rules (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING *`,
         Object.values(r),
       )
     ).rows[0];
@@ -255,7 +255,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     if (!keys.length) throw new ApiError(400, 'Nothing to update');
     const row = (
       await db.query(
-        `UPDATE stopalava.alert_rules SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1 RETURNING *`,
+        `UPDATE bauta.alert_rules SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1 RETURNING *`,
         [id, ...Object.values(r)],
       )
     ).rows[0];
@@ -267,10 +267,10 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
   app.delete('/admin/v1/alerts/rules/:id', async (req, reply) => {
     const admin = await requireService(ctx, req);
     const id = uuid((req.params as { id: string }).id);
-    const r = await db.query(`DELETE FROM stopalava.alert_rules WHERE id = $1`, [id]);
+    const r = await db.query(`DELETE FROM bauta.alert_rules WHERE id = $1`, [id]);
     if (!r.rowCount) throw new ApiError(404, 'Rule not found', 'not_found');
     await db.query(
-      `UPDATE stopalava.alert_incidents SET resolved_at = now() WHERE rule_id IS NULL AND resolved_at IS NULL`,
+      `UPDATE bauta.alert_incidents SET resolved_at = now() WHERE rule_id IS NULL AND resolved_at IS NULL`,
     );
     await audit(ctx, req, admin, 'alerts.rule.delete', id);
     return reply.code(204).send();
@@ -287,7 +287,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     const open = (req.query as { open?: string }).open === 'true';
     return (
       await db.query(
-        `SELECT * FROM stopalava.alert_incidents ${open ? 'WHERE resolved_at IS NULL' : ''} ORDER BY started_at DESC LIMIT 200`,
+        `SELECT * FROM bauta.alert_incidents ${open ? 'WHERE resolved_at IS NULL' : ''} ORDER BY started_at DESC LIMIT 200`,
       )
     ).rows;
   });
@@ -296,7 +296,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     await requireService(ctx, req);
     return (
       await db.query(
-        `SELECT id, name, kind, created_at, last_sent_at, last_error FROM stopalava.alert_channels ORDER BY created_at`,
+        `SELECT id, name, kind, created_at, last_sent_at, last_error FROM bauta.alert_channels ORDER BY created_at`,
       )
     ).rows;
   });
@@ -313,7 +313,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     const stored = secret ? JSON.stringify({ url: target, secret }) : target;
     const row = (
       await db.query(
-        `INSERT INTO stopalava.alert_channels (name, kind, target_sealed) VALUES ($1, $2, $3) RETURNING id, name, kind, created_at`,
+        `INSERT INTO bauta.alert_channels (name, kind, target_sealed) VALUES ($1, $2, $3) RETURNING id, name, kind, created_at`,
         [b.name.trim().slice(0, 100), b.kind, deps.alerts.seal(stored)],
       )
     ).rows[0];
@@ -324,9 +324,9 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
   app.delete('/admin/v1/alerts/channels/:id', async (req, reply) => {
     const admin = await requireService(ctx, req);
     const id = uuid((req.params as { id: string }).id);
-    const r = await db.query(`DELETE FROM stopalava.alert_channels WHERE id = $1`, [id]);
+    const r = await db.query(`DELETE FROM bauta.alert_channels WHERE id = $1`, [id]);
     if (!r.rowCount) throw new ApiError(404, 'Channel not found', 'not_found');
-    await db.query(`UPDATE stopalava.alert_rules SET channels = array_remove(channels, $1::uuid)`, [id]);
+    await db.query(`UPDATE bauta.alert_rules SET channels = array_remove(channels, $1::uuid)`, [id]);
     await audit(ctx, req, admin, 'alerts.channel.delete', id);
     return reply.code(204).send();
   });
@@ -334,7 +334,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
   app.post('/admin/v1/alerts/channels/:id/test', async (req) => {
     await requireService(ctx, req);
     const id = uuid((req.params as { id: string }).id);
-    const c = (await db.query(`SELECT * FROM stopalava.alert_channels WHERE id = $1`, [id])).rows[0];
+    const c = (await db.query(`SELECT * FROM bauta.alert_channels WHERE id = $1`, [id])).rows[0];
     if (!c) throw new ApiError(404, 'Channel not found', 'not_found');
     try {
       await deps.alerts.send(
@@ -343,16 +343,16 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
         { id: 'test', name: 'Test alert', severity: 'info' } as Pick<AlertRule, 'id' | 'name' | 'severity'>,
         {
           id: '0',
-          message: 'This is a test message from Stopalava: the channel works.',
+          message: 'This is a test message from Bauta: the channel works.',
           started_at: new Date(),
           resolved_at: null,
         },
         'test',
       );
-      await db.query(`UPDATE stopalava.alert_channels SET last_sent_at = now(), last_error = NULL WHERE id = $1`, [id]);
+      await db.query(`UPDATE bauta.alert_channels SET last_sent_at = now(), last_error = NULL WHERE id = $1`, [id]);
       return { sent: true };
     } catch (e) {
-      await db.query(`UPDATE stopalava.alert_channels SET last_error = $2 WHERE id = $1`, [
+      await db.query(`UPDATE bauta.alert_channels SET last_error = $2 WHERE id = $1`, [
         id,
         (e as Error).message.slice(0, 300),
       ]);
@@ -367,8 +367,8 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     return (
       await db.query(
         `SELECT d.id, d.name, d.kind, d.config, d.services, d.min_level, d.enabled, d.shipped, d.last_shipped_at, d.last_error, d.created_at,
-                (SELECT count(*) FROM stopalava.logs l WHERE l.id > d.cursor)::int AS behind
-           FROM stopalava.log_drains d ORDER BY d.created_at`,
+                (SELECT count(*) FROM bauta.logs l WHERE l.id > d.cursor)::int AS behind
+           FROM bauta.log_drains d ORDER BY d.created_at`,
       )
     ).rows;
   });
@@ -401,8 +401,8 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     const extra = drainFields(b);
     const row = (
       await db.query(
-        `INSERT INTO stopalava.log_drains (name, kind, config, secret_sealed, services, min_level, enabled, cursor)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, (SELECT coalesce(max(id), 0) FROM stopalava.logs))
+        `INSERT INTO bauta.log_drains (name, kind, config, secret_sealed, services, min_level, enabled, cursor)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, (SELECT coalesce(max(id), 0) FROM bauta.logs))
          RETURNING id, name, kind, config, services, min_level, enabled, created_at`,
         [
           b.name.trim().slice(0, 100),
@@ -427,7 +427,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     if (typeof b.name === 'string' && b.name.trim()) sets.name = b.name.trim().slice(0, 100);
     if (typeof b.secret === 'string' && b.secret) sets.secret_sealed = deps.drains.seal(b.secret);
     if (b.config !== undefined) {
-      const kind = (await db.query(`SELECT kind FROM stopalava.log_drains WHERE id = $1`, [id])).rows[0]?.kind;
+      const kind = (await db.query(`SELECT kind FROM bauta.log_drains WHERE id = $1`, [id])).rows[0]?.kind;
       if (!kind) throw new ApiError(404, 'Drain not found', 'not_found');
       sets.config = deps.drains.validate(kind, b.config as Record<string, unknown>);
     }
@@ -435,7 +435,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     if (!keys.length) throw new ApiError(400, 'Nothing to update');
     const row = (
       await db.query(
-        `UPDATE stopalava.log_drains SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1
+        `UPDATE bauta.log_drains SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1
          RETURNING id, name, kind, config, services, min_level, enabled`,
         [id, ...Object.values(sets)],
       )
@@ -451,7 +451,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
   app.delete('/admin/v1/log-drains/:id', async (req, reply) => {
     const admin = await requireService(ctx, req);
     const id = uuid((req.params as { id: string }).id);
-    const r = await db.query(`DELETE FROM stopalava.log_drains WHERE id = $1`, [id]);
+    const r = await db.query(`DELETE FROM bauta.log_drains WHERE id = $1`, [id]);
     if (!r.rowCount) throw new ApiError(404, 'Drain not found', 'not_found');
     await audit(ctx, req, admin, 'log_drain.delete', id);
     return reply.code(204).send();
@@ -460,7 +460,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
   app.post('/admin/v1/log-drains/:id/test', async (req) => {
     await requireService(ctx, req);
     const id = uuid((req.params as { id: string }).id);
-    const d = (await db.query(`SELECT * FROM stopalava.log_drains WHERE id = $1`, [id])).rows[0];
+    const d = (await db.query(`SELECT * FROM bauta.log_drains WHERE id = $1`, [id])).rows[0];
     if (!d) throw new ApiError(404, 'Drain not found', 'not_found');
     try {
       await deps.drains.send(d, [
@@ -470,7 +470,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
           service: 'system',
           level: 'info',
           event: 'drain.test',
-          message: `Test entry from Stopalava for the drain "${d.name}"`,
+          message: `Test entry from Bauta for the drain "${d.name}"`,
           data: {},
         },
       ]);

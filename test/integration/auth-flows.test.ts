@@ -8,7 +8,7 @@ let anon: string;
 let service: string;
 
 before(async () => {
-  s = await freshServer('stopalava_test_authflows', {
+  s = await freshServer('bauta_test_authflows', {
     AUTH_EMAIL_CONFIRM: 'true',
     AUTH_ANONYMOUS_ENABLED: 'true',
     SITE_URL: 'https://app.example.com',

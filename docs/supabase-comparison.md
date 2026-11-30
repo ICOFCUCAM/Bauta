@@ -1,12 +1,12 @@
-# Stopalava compared with Supabase
+# Bauta compared with Supabase
 
-This page compares Stopalava with Supabase's open-source stack, feature by feature. It also lists, plainly, what Stopalava doesn't do yet.
+This page compares Bauta with Supabase's open-source stack, feature by feature. It also lists, plainly, what Bauta doesn't do yet.
 
-✅ supported · 🟡 partial · ❌ not yet · ➕ Stopalava-only
+✅ supported · 🟡 partial · ❌ not yet · ➕ Bauta-only
 
 ## Database API (PostgREST equivalent)
 
-| Feature                                                                                                                                          | Stopalava                                                                                                                                                   |
+| Feature                                                                                                                                          | Bauta                                                                                                                                                       |
 | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | CRUD, filters, `or`/`and`/`not`, ordering, paging, counts, upsert, single-object responses                                                       | ✅                                                                                                                                                          |
 | Resource embedding through foreign keys (many-to-one, one-to-many, many-to-many), nested, with `!inner`, hints, and embedded filters/order/limit | ✅                                                                                                                                                          |
@@ -22,7 +22,7 @@ This page compares Stopalava with Supabase's open-source stack, feature by featu
 
 ## Auth (GoTrue equivalent)
 
-| Feature                                                                                                     | Stopalava                                                       |
+| Feature                                                                                                     | Bauta                                                           |
 | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | Email + password, refresh tokens, sign out (local, global, others)                                          | ✅                                                              |
 | Email confirmation, password recovery, magic links and email OTP codes, invites, email change, resend       | ✅                                                              |
@@ -50,7 +50,7 @@ This page compares Stopalava with Supabase's open-source stack, feature by featu
 
 ## Realtime
 
-| Feature                                                                                     | Stopalava                                                                                  |
+| Feature                                                                                     | Bauta                                                                                      |
 | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | Postgres changes over WebSocket, with filters                                               | ✅                                                                                         |
 | Supabase’s client protocol (Phoenix channels, realtime-js 2.x, including binary broadcasts) | ✅ `@supabase/supabase-js` works unchanged                                                 |
@@ -65,7 +65,7 @@ This page compares Stopalava with Supabase's open-source stack, feature by featu
 
 ## Storage
 
-| Feature                                                                                                                                | Stopalava                                                                             |
+| Feature                                                                                                                                | Bauta                                                                                 |
 | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | Public and private buckets, size and MIME limits, RLS on objects                                                                       | ✅                                                                                    |
 | Upload, download, list, delete, move, copy, object info                                                                                | ✅                                                                                    |
@@ -81,10 +81,10 @@ This page compares Stopalava with Supabase's open-source stack, feature by featu
 
 ## Platform
 
-| Feature                                                                                                                                          | Stopalava                                                                                                                                                                                                                      |
+| Feature                                                                                                                                          | Bauta                                                                                                                                                                                                                          |
 | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Database webhooks                                                                                                                                | ✅ signed, retried, dead-lettered, with SSRF protection                                                                                                                                                                        |
-| Official JavaScript/TypeScript client                                                                                                            | ✅ `@stopalava/client` (not yet published to npm)                                                                                                                                                                              |
+| Official JavaScript/TypeScript client                                                                                                            | ✅ `@bauta/client` (not yet published to npm)                                                                                                                                                                                  |
 | Clients for Python, Dart/Flutter, Swift, Kotlin                                                                                                  | ✅ in [clients/](../clients), all tested against a real server                                                                                                                                                                 |
 | Studio dashboard: table editor, SQL editor, users, storage, webhooks, policies, audit log                                                        | ✅ [docs/studio.md](studio.md)                                                                                                                                                                                                 |
 | Studio extras: schema visualizer, logs explorer, usage reports, AI assistant                                                                     | ✅ ERD and object managers, logs explorer and dashboards, usage, an AI assistant (schema, SQL, security review, tested RLS policies, docs, performance)                                                                        |
@@ -96,27 +96,27 @@ This page compares Stopalava with Supabase's open-source stack, feature by featu
 | Edge Function sandbox: no files/env/subprocess, egress gateway with SSRF protection and host allow-lists, egress audit trail, opt-in service key | ➕                                                                                                                                                                                                                             |
 | Edge Functions: warm instances, streaming responses, scheduled invocations (cron, exactly-once across servers, no `pg_cron` setup needed)        | ✅                                                                                                                                                                                                                             |
 | GraphQL (`pg_graphql`)                                                                                                                           | ✅ built in at `/graphql/v1` (see the Database API section)                                                                                                                                                                    |
-| Vault (encrypted secrets in the database)                                                                                                        | ✅ `vault.secrets`, `vault.create_secret()`, `vault.decrypted_secrets` (pgcrypto; readable only through Stopalava’s connections)                                                                                               |
+| Vault (encrypted secrets in the database)                                                                                                        | ✅ `vault.secrets`, `vault.create_secret()`, `vault.decrypted_secrets` (pgcrypto; readable only through Bauta’s connections)                                                                                                   |
 | Cron and queues (`pg_cron`, `pgmq`)                                                                                                              | ✅ queues: pgmq’s SQL API and `pgmq_public` built in; 🟡 cron: Edge Function schedules, or install `pg_cron`                                                                                                                   |
 | Vector search (`pgvector`)                                                                                                                       | 🟡 install the extension; it works through REST and RPC                                                                                                                                                                        |
-| CLI for local development, migrations, functions, secrets, linking                                                                               | ✅ `stopalava` CLI: local stack, migrations (dry runs on the real target, drift, pull, generate, rollback), branches, users, templates, CI pipelines. [docs/cli.md](cli.md)                                                    |
+| CLI for local development, migrations, functions, secrets, linking                                                                               | ✅ `bauta` CLI: local stack, migrations (dry runs on the real target, drift, pull, generate, rollback), branches, users, templates, CI pipelines. [docs/cli.md](cli.md)                                                        |
 | Logs explorer                                                                                                                                    | ✅ every service’s log with traces, dashboards, alerts and drains; [observability.md](observability.md)                                                                                                                        |
 | Daily backups                                                                                                                                    | ✅ scheduled, encrypted, and **test-restored after every backup** (➕); restore into a new database or in place. [docs/backups.md](backups.md)                                                                                 |
 | Point-in-time recovery                                                                                                                           | ✅ WAL streaming, base backups, named restore points, recovery to any second, and **recovery drills that prove it** (➕). Self-hosted PostgreSQL with replication access. [docs/backups.md](backups.md#point-in-time-recovery) |
-| Multi-project hosting                                                                                                                            | ❌ one Stopalava instance per project                                                                                                                                                                                          |
+| Multi-project hosting                                                                                                                            | ❌ one Bauta instance per project                                                                                                                                                                                              |
 | Database branching                                                                                                                               | ✅ branches as separate databases, merged back as reviewed migrations with conflict detection; per-PR branches from CI. 🟡 no separate API server per branch                                                                   |
 | MCP server for AI coding agents                                                                                                                  | ✅ `/mcp` with scoped tokens; writes off unless `MCP_ALLOW_WRITES`                                                                                                                                                             |
-| Moving from Supabase: compatibility checks                                                                                                       | ➕ `stopalava compat` scans a project; CI runs `@supabase/supabase-js` against Stopalava                                                                                                                                       |
+| Moving from Supabase: compatibility checks                                                                                                       | ➕ `bauta compat` scans a project; CI runs `@supabase/supabase-js` against Bauta                                                                                                                                               |
 
 ## Moving from Supabase
 
-1. Run `npx stopalava compat path/to/your-app` in your Supabase project. It lists the Supabase features the code and migrations use, and says how each works on Stopalava (and what to change).
-2. Copy `supabase/migrations` into `stopalava/migrations` (renamed `NNNN_description.sql`), and `supabase/functions` into `stopalava/functions`.
-3. Point `@supabase/supabase-js` at Stopalava's URL and anon key, or switch to `@stopalava/client`. Supabase's own client is tested against every Stopalava release: auth, the query builder, RPC, schemas, storage, auth admin, realtime broadcast and database changes (`test/integration/supabase-compat.test.ts`).
+1. Run `npx bauta compat path/to/your-app` in your Supabase project. It lists the Supabase features the code and migrations use, and says how each works on Bauta (and what to change).
+2. Copy `supabase/migrations` into `bauta/migrations` (renamed `NNNN_description.sql`), and `supabase/functions` into `bauta/functions`.
+3. Point `@supabase/supabase-js` at Bauta's URL and anon key, or switch to `@bauta/client`. Supabase's own client is tested against every Bauta release: auth, the query builder, RPC, schemas, storage, auth admin, realtime broadcast and database changes (`test/integration/supabase-compat.test.ts`).
 
-## Security (Stopalava-only)
+## Security (Bauta-only)
 
-Stopalava has security features Supabase doesn't ship as part of its stack. These are covered in [security.md](security.md):
+Bauta has security features Supabase doesn't ship as part of its stack. These are covered in [security.md](security.md):
 
 - WAF with evasion-resistant normalization
 - behavioural attack detection and automatic IP blocking

@@ -10,7 +10,7 @@ let anon: string;
 let service: string;
 
 before(async () => {
-  s = await freshServer('stopalava_test_channels');
+  s = await freshServer('bauta_test_channels');
   await s.ctx.db.query(`
     -- Members of a room may read and send; everyone else is refused.
     CREATE TABLE public.room_members (room text, user_id uuid, PRIMARY KEY (room, user_id));

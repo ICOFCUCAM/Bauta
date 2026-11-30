@@ -1,4 +1,4 @@
-package io.github.icofcucam.stopalava
+package io.github.icofcucam.bauta
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject

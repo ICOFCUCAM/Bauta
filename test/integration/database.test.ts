@@ -8,8 +8,8 @@ import { applyMigrations } from '../../src/db/migrate.js';
 import { freshServer, newIp } from './helpers.js';
 
 /** Database tools (design 08): schema data, diff, risk, previews, objects, plans, rollback. */
-const DB = 'stopalava_test_database';
-const SCRATCH = 'stopalava_test_database_copy';
+const DB = 'bauta_test_database';
+const SCRATCH = 'bauta_test_database_copy';
 const ADMIN_URL = process.env.TEST_ADMIN_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5432/postgres';
 let s: Server;
 let service: string;
@@ -79,7 +79,7 @@ test('snapshot describes tables, keys, policies, views, functions and enums', as
   assert.ok(snap.views.some((v: { name: string }) => v.name === 'published'));
   assert.deepEqual(snap.enums[0].values, ['draft', 'published']);
   // Platform schemas are not part of the user's schema.
-  assert.ok(!snap.tables.some((t: { schema: string }) => ['auth', 'storage', 'stopalava'].includes(t.schema)));
+  assert.ok(!snap.tables.some((t: { schema: string }) => ['auth', 'storage', 'bauta'].includes(t.schema)));
   assert.equal(snap.tables.find((t: { name: string }) => t.name === 'authors').comment, 'People who write');
 });
 
@@ -168,9 +168,7 @@ test(
     assert.equal(p.mode, 'scratch');
     assert.equal(p.ok, true, JSON.stringify(p.error));
     assert.ok(p.changes.some((x: { object: string }) => /posts\.slug/.test(x.object)));
-    const dbs = await s.ctx.db.query(
-      `SELECT count(*)::int AS n FROM pg_database WHERE datname LIKE 'stopalava_preview_%'`,
-    );
+    const dbs = await s.ctx.db.query(`SELECT count(*)::int AS n FROM pg_database WHERE datname LIKE 'bauta_preview_%'`);
     assert.equal(dbs.rows[0].n, 0, 'the scratch database is dropped');
   },
 );
@@ -335,7 +333,7 @@ test('migrations: risk gate, down migrations, rollback, no-transaction migration
   // A no-transaction migration (CREATE INDEX CONCURRENTLY) with a down migration.
   const m3 = {
     name: '0003_tags_idx.sql',
-    sql: '-- stopalava:no-transaction\nCREATE INDEX CONCURRENTLY IF NOT EXISTS tags_id_idx ON public.tags (id);',
+    sql: '-- bauta:no-transaction\nCREATE INDEX CONCURRENTLY IF NOT EXISTS tags_id_idx ON public.tags (id);',
     down: 'DROP INDEX public.tags_id_idx;',
   };
   const r3 = await up([m1, m2, m3]);
@@ -380,7 +378,7 @@ test('no-transaction migrations report a failing statement; applyMigrations reco
       files: [
         {
           name: '0100_bad.sql',
-          sql: '-- stopalava:no-transaction\nCREATE INDEX CONCURRENTLY x_idx ON public.nope (id);',
+          sql: '-- bauta:no-transaction\nCREATE INDEX CONCURRENTLY x_idx ON public.nope (id);',
           checksum: 'a',
         },
       ],

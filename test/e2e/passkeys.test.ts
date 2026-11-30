@@ -1,7 +1,7 @@
 /**
  * Passkeys in a real browser: Chromium's virtual authenticator (the same
  * WebAuthn stack as Touch ID / Windows Hello, minus the hardware) creating and
- * using a passkey through the @stopalava/client library.
+ * using a passkey through the @bauta/client library.
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,18 +16,18 @@ let page: Page;
 let origin: string;
 
 before(async () => {
-  s = await freshServer('stopalava_test_passkeys_e2e');
+  s = await freshServer('bauta_test_passkeys_e2e');
   await s.app.listen({ port: 0, host: '127.0.0.1' });
   const port = (s.app.server.address() as { port: number }).port;
   origin = `http://localhost:${port}`;
   // Passkeys are bound to a domain; browsers allow plain http only on localhost.
-  Object.assign(s.ctx.cfg.auth.passkeys, { rpId: 'localhost', rpName: 'Stopalava test', origins: [origin] });
+  Object.assign(s.ctx.cfg.auth.passkeys, { rpId: 'localhost', rpName: 'Bauta test', origins: [origin] });
 
   const bundle = await build({
     entryPoints: ['packages/client/src/index.ts'],
     bundle: true,
     format: 'iife',
-    globalName: 'Stopalava',
+    globalName: 'Bauta',
     write: false,
     target: 'es2022',
   });
@@ -42,7 +42,7 @@ before(async () => {
         : {
             contentType: 'text/html',
             body: `<!doctype html><script src="/demo/client.js"></script>
-                   <script>window.db = Stopalava.createClient(${JSON.stringify(origin)}, ${JSON.stringify(anon)});</script>`,
+                   <script>window.db = Bauta.createClient(${JSON.stringify(origin)}, ${JSON.stringify(anon)});</script>`,
           },
     ),
   );

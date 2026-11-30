@@ -38,8 +38,8 @@ jobs:
       TEST_REDIS_URL: redis://127.0.0.1:6379
       # Stored files in an S3 bucket (STORAGE_BACKEND=s3) are tested against a third-party S3 implementation.
       TEST_S3_ENDPOINT: http://127.0.0.1:9090
-      TEST_S3_BUCKET: stopalava-test
-      # The CLI's Docker-managed database (stopalava start) is tested once.
+      TEST_S3_BUCKET: bauta-test
+      # The CLI's Docker-managed database (bauta start) is tested once.
       TEST_CLI_DOCKER: ${{ matrix.postgres == '17' && '1' || '' }}
     strategy:
       fail-fast: false
@@ -62,7 +62,7 @@ jobs:
       s3:
         image: adobe/s3mock:3.12.0
         env:
-          COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: stopalava-test
+          COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: bauta-test
         ports: ['9090:9090']
     steps:
       - uses: actions/checkout@v4
@@ -73,8 +73,8 @@ jobs:
       - name: Wait for the S3 service and create the test bucket
         run: |
           for i in $(seq 60); do curl -sS -o /dev/null http://127.0.0.1:9090/ && break; sleep 2; done
-          curl -sS -X PUT -o /dev/null -w '%{http_code}\n' http://127.0.0.1:9090/stopalava-test
-          curl -fsS -o /dev/null http://127.0.0.1:9090/stopalava-test
+          curl -sS -X PUT -o /dev/null -w '%{http_code}\n' http://127.0.0.1:9090/bauta-test
+          curl -fsS -o /dev/null http://127.0.0.1:9090/bauta-test
       - name: Install PostgreSQL tools (17 client for backups; same-version server binaries for recovery drills)
         run: |
           sudo apt-get install -y --no-install-recommends postgresql-common
@@ -138,9 +138,9 @@ jobs:
       - run: npm ci
       - name: Build the image (as two versions, to upgrade between them)
         run: |
-          docker build -t ghcr.io/icofcucam/stopalava:ci-1 .
-          docker tag ghcr.io/icofcucam/stopalava:ci-1 ghcr.io/icofcucam/stopalava:ci-2
-      - name: stopalava deploy init
+          docker build -t ghcr.io/icofcucam/bauta:ci-1 .
+          docker tag ghcr.io/icofcucam/bauta:ci-1 ghcr.io/icofcucam/bauta:ci-2
+      - name: bauta deploy init
         run: npx tsx src/cli/bin.ts deploy init /tmp/dep --domain localhost --version ci-1 --pitr --yes
       - name: Start the stack and wait until every service is healthy
         working-directory: /tmp/dep
@@ -151,15 +151,15 @@ jobs:
           docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt /tmp/caddy-root.crt
           curl -fsS --retry 10 --retry-all-errors --retry-delay 2 --cacert /tmp/caddy-root.crt https://localhost/health
           curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --cacert /tmp/caddy-root.crt https://localhost/health/ready
-          docker compose exec -T stopalava node dist/index.js check
-          docker compose exec -T stopalava node dist/index.js invite-owner ci@example.com | grep -q 'stp_inv_'
-      - name: stopalava upgrade (backup, rehearsal on a copy, switch)
+          docker compose exec -T bauta node dist/index.js check
+          docker compose exec -T bauta node dist/index.js invite-owner ci@example.com | grep -q 'stp_inv_'
+      - name: bauta upgrade (backup, rehearsal on a copy, switch)
         env:
           NODE_EXTRA_CA_CERTS: /tmp/caddy-root.crt
         run: |
           npx tsx src/cli/bin.ts upgrade --to ci-2 --dir /tmp/dep
           grep -q '"status": "completed"' /tmp/dep/.upgrade.json
-          grep -q '^STOPALAVA_VERSION=ci-2$' /tmp/dep/.env
+          grep -q '^BAUTA_VERSION=ci-2$' /tmp/dep/.env
       - if: failure()
         working-directory: /tmp/dep
         run: docker compose ps; docker compose logs --tail 200
@@ -181,7 +181,7 @@ jobs:
           cd packages/client
           npx --yes publint@0.3.25
           npm pack --pack-destination /tmp
-          npx --yes @arethetypeswrong/cli@0.18.5 /tmp/stopalava-client-*.tgz
+          npx --yes @arethetypeswrong/cli@0.18.5 /tmp/bauta-client-*.tgz
       - run: node scripts/check-packages.mjs
 
   python-client:
@@ -320,6 +320,6 @@ jobs:
         with:
           context: .
           push: false
-          tags: stopalava:ci
+          tags: bauta:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max

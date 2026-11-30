@@ -19,7 +19,7 @@ const png = (w: number, h: number, color = '#c33') =>
     .toBuffer();
 
 before(async () => {
-  s = await freshServer('stopalava_test_images', { STORAGE_DIR: '/tmp/stopalava-test-images' });
+  s = await freshServer('bauta_test_images', { STORAGE_DIR: '/tmp/bauta-test-images' });
   service = await s.ctx.jwt.serviceKey;
   anon = await s.ctx.jwt.anonKey;
   const user = async (email: string) => {
@@ -146,7 +146,7 @@ test('a crashed worker is replaced and the server keeps serving', async () => {
 test('deleting an image removes its cached variants', async () => {
   await get('/storage/v1/render/image/authenticated/private/alice/me.png?width=32', alice);
   const id = (await s.ctx.db.query(`SELECT id FROM storage.objects WHERE name = 'alice/me.png'`)).rows[0].id;
-  const dir = path.join('/tmp/stopalava-test-images', '.transforms', 'private', id);
+  const dir = path.join('/tmp/bauta-test-images', '.transforms', 'private', id);
   assert.ok(existsSync(dir));
   assert.equal(
     (await s.app.inject({ method: 'DELETE', url: '/storage/v1/object/private/alice/me.png', headers: alice }))

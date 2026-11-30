@@ -1,4 +1,4 @@
-package io.github.icofcucam.stopalava
+package io.github.icofcucam.bauta
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -138,7 +138,7 @@ public class QueryBuilder internal constructor(private val http: Http, private v
         if (single != null && data is JsonArray) {
             val rows = data
             if (rows.size > 1 || (rows.isEmpty() && single == "single")) {
-                throw StopalavaException("Expected one row, got ${rows.size}", 406, "not_single")
+                throw BautaException("Expected one row, got ${rows.size}", 406, "not_single")
             }
             data = rows.firstOrNull() ?: JsonNull
         }

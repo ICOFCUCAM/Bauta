@@ -1,6 +1,6 @@
-/// An error returned by the Stopalava API (or a network failure, with status 0).
-class StopalavaException implements Exception {
-  StopalavaException(this.message, {this.status = 0, this.code = 'http_error', this.requestId});
+/// An error returned by the Bauta API (or a network failure, with status 0).
+class BautaException implements Exception {
+  BautaException(this.message, {this.status = 0, this.code = 'http_error', this.requestId});
 
   final String message;
 
@@ -14,5 +14,5 @@ class StopalavaException implements Exception {
   final String? requestId;
 
   @override
-  String toString() => 'StopalavaException($status $code): $message';
+  String toString() => 'BautaException($status $code): $message';
 }

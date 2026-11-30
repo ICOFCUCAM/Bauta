@@ -29,7 +29,7 @@ function suite(store: 'postgres' | 'redis', redisUrl?: string) {
     let a: Server;
     let b: Server;
     let service: string;
-    const db = `stopalava_test_coord_${store}`;
+    const db = `bauta_test_coord_${store}`;
     let ipSeq = 1;
     const newIp = () => `198.51.100.${ipSeq++}`;
 
@@ -39,7 +39,7 @@ function suite(store: 'postgres' | 'redis', redisUrl?: string) {
         const { createClient } = await import('redis');
         const r = createClient({ url: redisUrl });
         await r.connect();
-        const keys = await r.keys(`stopalava:${db}:*`);
+        const keys = await r.keys(`bauta:${db}:*`);
         if (keys.length) await r.del(keys);
         await r.close();
       }
@@ -162,7 +162,7 @@ function suite(store: 'postgres' | 'redis', redisUrl?: string) {
       assert.equal(c.listener_connected, true);
       assert.equal(c.sync_error, null);
       const metrics = await a.app.inject({ url: '/metrics', headers: { apikey: service }, remoteAddress: newIp() });
-      assert.match(metrics.body, /stopalava_sentinel_servers 2/);
+      assert.match(metrics.body, /bauta_sentinel_servers 2/);
     });
   });
 }
@@ -171,7 +171,7 @@ suite('postgres');
 if (process.env.TEST_REDIS_URL) suite('redis', process.env.TEST_REDIS_URL);
 
 test('per-server counters with several servers running are flagged', async () => {
-  const s = await freshServer('stopalava_test_coord_memory', { SENTINEL_STORE: 'memory' });
+  const s = await freshServer('bauta_test_coord_memory', { SENTINEL_STORE: 'memory' });
   try {
     const co = s.ctx.auditor.coordination!;
     await s.ctx.db.query(

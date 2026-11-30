@@ -1,4 +1,4 @@
-"""Starts a real Stopalava server (clients/test-server.ts) for the whole test session."""
+"""Starts a real Bauta server (clients/test-server.ts) for the whole test session."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from typing import Any, Dict, Iterator
 import httpx
 import pytest
 
-from stopalava import Client, create_client
+from bauta import Client, create_client
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[3]
 @pytest.fixture(scope="session")
 def server() -> Iterator[Dict[str, Any]]:
     proc = subprocess.Popen(
-        ["npx", "tsx", "clients/test-server.ts", "stopalava_test_python"],
+        ["npx", "tsx", "clients/test-server.ts", "bauta_test_python"],
         cwd=ROOT,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -31,7 +31,7 @@ def server() -> Iterator[Dict[str, Any]]:
     line = proc.stdout.readline()
     if not line:
         proc.kill()
-        raise RuntimeError("the Stopalava test server did not start")
+        raise RuntimeError("the Bauta test server did not start")
     info = json.loads(line)
     yield info
     assert proc.stdin is not None

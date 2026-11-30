@@ -2,7 +2,7 @@
 -- Separate from auth.users: an app's own sign-up, account deletion or auth settings never touch
 -- the people who run it.
 
-CREATE TABLE stopalava.admin_members (
+CREATE TABLE bauta.admin_members (
   id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   email              text NOT NULL UNIQUE CHECK (email = lower(email)),
   name               text,
@@ -21,9 +21,9 @@ CREATE TABLE stopalava.admin_members (
   CHECK (status = 'invited' OR password_hash IS NOT NULL)
 );
 
-CREATE TABLE stopalava.admin_sessions (
+CREATE TABLE bauta.admin_sessions (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  member_id     uuid NOT NULL REFERENCES stopalava.admin_members (id) ON DELETE CASCADE,
+  member_id     uuid NOT NULL REFERENCES bauta.admin_members (id) ON DELETE CASCADE,
   token_hash    text NOT NULL UNIQUE,
   -- Signed in with the password, waiting for the TOTP code.
   mfa_pending   boolean NOT NULL DEFAULT false,
@@ -36,8 +36,8 @@ CREATE TABLE stopalava.admin_sessions (
   expires_at    timestamptz NOT NULL,
   revoked_at    timestamptz
 );
-CREATE INDEX admin_sessions_member_idx ON stopalava.admin_sessions (member_id, created_at DESC);
+CREATE INDEX admin_sessions_member_idx ON bauta.admin_sessions (member_id, created_at DESC);
 
 -- A member's tokens can never do more than the member's role allows, and stop with the member.
-ALTER TABLE stopalava.access_tokens
-  ADD COLUMN member_id uuid REFERENCES stopalava.admin_members (id) ON DELETE CASCADE;
+ALTER TABLE bauta.access_tokens
+  ADD COLUMN member_id uuid REFERENCES bauta.admin_members (id) ON DELETE CASCADE;

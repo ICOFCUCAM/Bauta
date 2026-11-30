@@ -40,7 +40,7 @@ BEGIN
   IF octet_length(msg) > 7000 THEN
     RAISE EXCEPTION 'realtime.send payload too large (max ~6KB)';
   END IF;
-  PERFORM pg_notify('stopalava_broadcast', msg);
+  PERFORM pg_notify('bauta_broadcast', msg);
 END $$;
 REVOKE EXECUTE ON FUNCTION realtime.send(jsonb, text, text, boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION realtime.send(jsonb, text, text, boolean) TO service_role;

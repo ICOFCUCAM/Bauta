@@ -4,7 +4,7 @@ import type { Server } from '../../src/server.js';
 import { freshServer, newIp } from './helpers.js';
 
 /** The MCP server for AI agents (design 10). */
-const DB = 'stopalava_test_mcp';
+const DB = 'bauta_test_mcp';
 let s: Server;
 let service: string;
 let readToken: string;
@@ -56,7 +56,7 @@ test('initialize, tools and prompts', async () => {
   });
   assert.equal(init.status, 200);
   assert.equal(init.body.result.protocolVersion, '2025-06-18');
-  assert.equal(init.body.result.serverInfo.name, 'stopalava');
+  assert.equal(init.body.result.serverInfo.name, 'bauta');
   assert.ok(init.body.result.capabilities.tools && init.body.result.capabilities.prompts);
   assert.equal((await rpc('initialize', { protocolVersion: '1999-01-01' })).body.result.protocolVersion, '2025-06-18');
 
@@ -132,7 +132,7 @@ test('writes only when allowed, and then still checked', async () => {
     assert.equal(ro.isError, true);
     assert.match(ro.content[0].text, /^403/);
     const audit = await s.ctx.db.query(
-      `SELECT count(*)::int AS n FROM stopalava.audit_log WHERE action = 'migration.apply'`,
+      `SELECT count(*)::int AS n FROM bauta.audit_log WHERE action = 'migration.apply'`,
     );
     assert.equal(audit.rows[0].n, 1, 'MCP actions are audited like any other');
   } finally {

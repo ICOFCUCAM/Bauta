@@ -33,8 +33,8 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
       one(`SELECT count(*) FILTER (WHERE severity >= 3)::int AS serious_24h, count(*)::int AS total_24h
              FROM sentinel.events WHERE at > now() - interval '24 hours'`),
       one(`SELECT count(*)::int AS hooks,
-                  (SELECT count(*)::int FROM stopalava.webhook_deliveries WHERE status = 'dead') AS dead_deliveries
-             FROM stopalava.webhooks`),
+                  (SELECT count(*)::int FROM bauta.webhook_deliveries WHERE status = 'dead') AS dead_deliveries
+             FROM bauta.webhooks`),
     ]);
     const findings = ctx.auditor.lastFindings;
     return {
@@ -84,7 +84,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
       db.query(
         `SELECT c.relname AS name, c.relrowsecurity AS rls, c.reltuples::bigint AS estimate,
                 obj_description(c.oid) AS comment,
-                EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgname = 'stopalava_realtime') AS realtime
+                EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgname = 'bauta_realtime') AS realtime
            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm')`,
       ),
@@ -255,7 +255,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
     await requireService(ctx, req);
     const r = await db.query(
       `SELECT source, name, checksum, applied_at, applied_by, duration_ms, down_sql IS NOT NULL AS has_down
-         FROM stopalava.schema_migrations ORDER BY source, name`,
+         FROM bauta.schema_migrations ORDER BY source, name`,
     );
     return r.rows;
   });
@@ -292,7 +292,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
     const dryRun = b.dry_run === true;
     // The risk of what is pending: statement by statement (design 08).
     const applied = new Set(
-      (await db.query<{ name: string }>(`SELECT name FROM stopalava.schema_migrations WHERE source = 'app'`)).rows.map(
+      (await db.query<{ name: string }>(`SELECT name FROM bauta.schema_migrations WHERE source = 'app'`)).rows.map(
         (r) => r.name,
       ),
     );
@@ -358,7 +358,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
     }
   });
 
-  // ------------------------------------------------------------------ diagnostics (stopalava doctor)
+  // ------------------------------------------------------------------ diagnostics (bauta doctor)
 
   app.get('/admin/v1/diagnostics', async (req) => {
     await requireService(ctx, req);

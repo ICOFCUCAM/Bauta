@@ -150,7 +150,7 @@ export function sentinelRoutes(app: FastifyInstance, ctx: Ctx) {
     vals.push(limit);
     const where = conds.length ? 'WHERE ' + conds.join(' AND ') : '';
     const { rows } = await db.query(
-      `SELECT * FROM stopalava.audit_log ${where} ORDER BY id DESC LIMIT $${vals.length}`,
+      `SELECT * FROM bauta.audit_log ${where} ORDER BY id DESC LIMIT $${vals.length}`,
       vals,
     );
     return rows;

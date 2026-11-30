@@ -12,7 +12,7 @@ services:
       interval: 5s
       retries: 10
 
-  stopalava:
+  bauta:
     build: .
     depends_on:
       db:
@@ -25,7 +25,7 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
-      STOPALAVA_JWT_SECRET: ${STOPALAVA_JWT_SECRET:?set STOPALAVA_JWT_SECRET in .env}
+      BAUTA_JWT_SECRET: ${BAUTA_JWT_SECRET:?set BAUTA_JWT_SECRET in .env}
       SENTINEL_RULE_FEED_URL: ${SENTINEL_RULE_FEED_URL:-}
       SENTINEL_RULE_FEED_PUBLIC_KEY: ${SENTINEL_RULE_FEED_PUBLIC_KEY:-}
       TRUST_PROXY: ${TRUST_PROXY:-false}

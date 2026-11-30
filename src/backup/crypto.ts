@@ -57,7 +57,7 @@ export function decryptStream(key: Buffer): Transform {
         if (!decipher) {
           header = Buffer.concat([header, data]);
           if (header.length < MAGIC.length + IV_LEN) return done();
-          if (!header.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error('not a Stopalava encrypted backup file');
+          if (!header.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error('not a Bauta encrypted backup file');
           decipher = createDecipheriv('aes-256-gcm', key, header.subarray(MAGIC.length, MAGIC.length + IV_LEN));
           data = header.subarray(MAGIC.length + IV_LEN);
         }

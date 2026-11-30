@@ -21,7 +21,7 @@ ALTER TABLE storage.buckets
 ALTER TABLE storage.objects
   ADD COLUMN retain_until  timestamptz,
   ADD COLUMN legal_hold    boolean NOT NULL DEFAULT false,
-  -- How the stored contents are encrypted by Stopalava: NULL (not), or the key that wraps them.
+  -- How the stored contents are encrypted by Bauta: NULL (not), or the key that wraps them.
   ADD COLUMN encryption    text,
   ADD COLUMN version       int NOT NULL DEFAULT 1,
   -- MD5 of the contents (S3 clients compare it with the ETag of single-part uploads).

@@ -61,7 +61,7 @@ const channelKey = (topic: string, priv: boolean) => `${priv ? 'p' : 'o'}:${topi
 
 /**
  * Broadcast and Presence. Messages fan out through Postgres NOTIFY so every
- * Stopalava instance delivers them; presence is gossiped the same way with
+ * Bauta instance delivers them; presence is gossiped the same way with
  * periodic re-announcement, and entries from instances that stop announcing
  * expire. Private channels are authorized by RLS on realtime.messages.
  */
@@ -270,7 +270,7 @@ export class Channels {
   // ------------------------------------------------------------------ fan-out
 
   private async publish(w: Wire) {
-    await this.ctx.db.query(`SELECT pg_notify('stopalava_broadcast', $1)`, [JSON.stringify(w)]);
+    await this.ctx.db.query(`SELECT pg_notify('bauta_broadcast', $1)`, [JSON.stringify(w)]);
   }
 
   /** Every instance (including the sender's) receives every message here. */

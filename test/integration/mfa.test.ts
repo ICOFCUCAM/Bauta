@@ -8,7 +8,7 @@ let s: Server;
 let anon: string;
 
 before(async () => {
-  s = await freshServer('stopalava_test_mfa');
+  s = await freshServer('bauta_test_mfa');
   anon = await s.ctx.jwt.anonKey;
   await s.ctx.db.query(`
     CREATE TABLE public.vault (id int PRIMARY KEY, secret text);

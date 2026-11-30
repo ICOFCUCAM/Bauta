@@ -25,7 +25,7 @@ test('homepage: served at / with a strict CSP and the running version', async ()
   assert.equal(res.headers['content-security-policy'], SITE_CSP);
   assert.match(SITE_CSP, /script-src 'self'/);
   assert.doesNotMatch(SITE_CSP, /unsafe/);
-  assert.match(res.body, new RegExp(`Stopalava ${VERSION.replace(/\./g, '\\.')}`));
+  assert.match(res.body, new RegExp(`Bauta ${VERSION.replace(/\./g, '\\.')}`));
   await a.close();
 });
 

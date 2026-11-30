@@ -1,7 +1,7 @@
 import type { Database } from './index.js';
 
 /**
- * Database connection encryption (design 12): whether Stopalava's own connection uses TLS, how the
+ * Database connection encryption (design 12): whether Bauta's own connection uses TLS, how the
  * server is configured, and which clients are connected without it. TLS is chosen in DATABASE_URL
  * (sslmode=require or verify-full, with sslrootcert for your CA); DATABASE_REQUIRE_TLS makes the
  * server refuse to start on an unencrypted connection.

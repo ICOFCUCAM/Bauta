@@ -1,11 +1,11 @@
-# stopalava (Python)
+# bauta (Python)
 
-The Python client for [Stopalava](https://github.com/ICOFCUCAM/stopalava): database queries, auth, storage, realtime and Edge Functions.
+The Python client for [Bauta](https://github.com/ICOFCUCAM/stopalava): database queries, auth, storage, realtime and Edge Functions.
 
 Not yet on PyPI. Install it from the repository:
 
 ```bash
-pip install "stopalava @ git+https://github.com/ICOFCUCAM/stopalava#subdirectory=clients/python"
+pip install "bauta @ git+https://github.com/ICOFCUCAM/stopalava#subdirectory=clients/python"
 ```
 
 Python 3.10+. Dependencies: `httpx` and `websockets`.
@@ -13,7 +13,7 @@ Python 3.10+. Dependencies: `httpx` and `websockets`.
 ## Quick start
 
 ```python
-from stopalava import create_client
+from bauta import create_client
 
 db = create_client("https://api.example.com", ANON_KEY)
 
@@ -23,7 +23,7 @@ db.table("todos").insert({"title": "Write docs"}).execute()
 todos = db.table("todos").select("id,title,done").eq("done", False).order("id", desc=True).limit(10).execute().data
 ```
 
-Errors raise `StopalavaError` with `.status`, `.code` (e.g. `invalid_credentials`) and `.request_id`.
+Errors raise `BautaError` with `.status`, `.code` (e.g. `invalid_credentials`) and `.request_id`.
 
 ## Database
 
@@ -114,6 +114,6 @@ Realtime runs on a background thread and reconnects by itself; callbacks are cal
 
 ```bash
 python -m venv .venv && .venv/bin/pip install -e '.[dev]'
-.venv/bin/pytest     # starts a real Stopalava server (needs Node and PostgreSQL, like the main test suite)
+.venv/bin/pytest     # starts a real Bauta server (needs Node and PostgreSQL, like the main test suite)
 .venv/bin/mypy && .venv/bin/ruff check src tests
 ```

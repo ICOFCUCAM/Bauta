@@ -129,7 +129,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'apply_migration',
     description:
-      'Apply a migration (name NNNN_description.sql) in a transaction, recorded like the CLI does. Migrations that drop data or disable row level security are refused. Also add the file to stopalava/migrations in the repository so environments stay in sync.',
+      'Apply a migration (name NNNN_description.sql) in a transaction, recorded like the CLI does. Migrations that drop data or disable row level security are refused. Also add the file to bauta/migrations in the repository so environments stay in sync.',
     inputSchema: obj(
       {
         name: { type: 'string' },
@@ -203,7 +203,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'generate_typescript_types',
-    description: 'TypeScript types for the database (Database, Tables<...>, Enums), for @stopalava/client.',
+    description: 'TypeScript types for the database (Database, Tables<...>, Enums), for @bauta/client.',
     inputSchema: obj(),
     annotations: { title: 'Generate TypeScript types', readOnlyHint: true },
     run: () => ({ method: 'GET', url: '/rest/v1/_types' }),
@@ -232,7 +232,7 @@ export const TOOLS: Tool[] = [
   },
 ];
 
-/** Recipes for agents (MCP prompts): safe ways to do common work on Stopalava. */
+/** Recipes for agents (MCP prompts): safe ways to do common work on Bauta. */
 export const PROMPTS: {
   name: string;
   description: string;
@@ -243,12 +243,12 @@ export const PROMPTS: {
     name: 'add_table',
     description: 'Add a table with row level security, policies, indexes and a migration',
     arguments: [{ name: 'description', description: 'What the table holds and who may use it', required: true }],
-    text: (a) => `Add a table to this Stopalava project: ${a.description}
+    text: (a) => `Add a table to this Bauta project: ${a.description}
 
 1. Call get_schema to see the existing tables, naming and key conventions.
 2. Write a migration: the table (bigint identity or uuid primary key, timestamptz times, NOT NULL where it should be), foreign keys with an index each, ENABLE ROW LEVEL SECURITY, policies for each operation the app needs (usually comparing an owner column with auth.uid()), and GRANTs to authenticated (and anon only if signed-out users need it).
 3. Check it with check_sql and fix anything rated danger.
-4. Save it as stopalava/migrations/NNNN_<description>.sql (the next number), with a .down.sql that undoes it, and apply it with \`stopalava migration up\` (or apply_migration when allowed).
+4. Save it as bauta/migrations/NNNN_<description>.sql (the next number), with a .down.sql that undoes it, and apply it with \`bauta migration up\` (or apply_migration when allowed).
 5. Regenerate types with generate_typescript_types.`,
   },
   {
@@ -274,7 +274,7 @@ ${a.query}
 
 1. Call explain_query with analyze=true (it rolls back) and read where the time goes.
 2. Check the tables' indexes with get_schema and the advisor's findings with get_advisors.
-3. Propose the smallest fix: an index (CREATE INDEX CONCURRENTLY, in a migration marked -- stopalava:no-transaction), a rewrite, or ANALYZE. Show the expected plan change.`,
+3. Propose the smallest fix: an index (CREATE INDEX CONCURRENTLY, in a migration marked -- bauta:no-transaction), a rewrite, or ANALYZE. Show the expected plan change.`,
   },
   {
     name: 'write_migration',
@@ -282,7 +282,7 @@ ${a.query}
     arguments: [{ name: 'change', description: 'The change to make', required: true }],
     text: (a) => `Make this schema change as a migration: ${a.change}
 
-Read the schema first (get_schema). Write the SQL with safe forms (ADD COLUMN with a default is cheap; CREATE INDEX CONCURRENTLY in a separate no-transaction migration; NOT VALID foreign keys then VALIDATE), check it with check_sql, write a .down.sql, and save it in stopalava/migrations. Explain the locking and data risks before it is applied.`,
+Read the schema first (get_schema). Write the SQL with safe forms (ADD COLUMN with a default is cheap; CREATE INDEX CONCURRENTLY in a separate no-transaction migration; NOT VALID foreign keys then VALIDATE), check it with check_sql, write a .down.sql, and save it in bauta/migrations. Explain the locking and data risks before it is applied.`,
   },
 ];
 
@@ -324,7 +324,7 @@ export function mcpRoutes(app: FastifyInstance, ctx: Ctx) {
       'user-agent',
     ])
       if (typeof req.headers[h] === 'string') headers[h] = req.headers[h] as string;
-    headers['x-stopalava-via'] = 'mcp';
+    headers['x-bauta-via'] = 'mcp';
     const res = await app.inject({
       method: spec.method,
       url: spec.url,
@@ -365,9 +365,9 @@ export function mcpRoutes(app: FastifyInstance, ctx: Ctx) {
         return {
           protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
           capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
-          serverInfo: { name: 'stopalava', title: 'Stopalava', version: VERSION },
+          serverInfo: { name: 'bauta', title: 'Bauta', version: VERSION },
           instructions:
-            'Tools for this Stopalava project (PostgreSQL with a REST API, auth, storage and Edge Functions). Read the schema before writing SQL; keep schema changes in migrations under stopalava/migrations; every API table needs row level security; never put the service key in client code.',
+            'Tools for this Bauta project (PostgreSQL with a REST API, auth, storage and Edge Functions). Read the schema before writing SQL; keep schema changes in migrations under bauta/migrations; every API table needs row level security; never put the service key in client code.',
         };
       }
       case 'ping':

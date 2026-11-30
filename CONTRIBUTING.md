@@ -1,4 +1,4 @@
-# Contributing to Stopalava
+# Contributing to Bauta
 
 Thanks for helping. This guide covers how to get set up and what we expect from a change.
 
@@ -8,11 +8,11 @@ Requirements: Node.js 20+ (`.nvmrc` pins 22) and PostgreSQL 14+.
 
 ```bash
 npm install
-docker run -d --name stopalava-pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 5432:5432 postgres:16
+docker run -d --name bauta-pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 5432:5432 postgres:16
 npm run dev            # starts on :8000, reloads on change
 ```
 
-Integration tests create and drop databases named `stopalava_test_*`. Point them at a disposable server with
+Integration tests create and drop databases named `bauta_test_*`. Point them at a disposable server with
 `TEST_ADMIN_DATABASE_URL` (default `postgres://postgres@127.0.0.1:5432/postgres`).
 
 ## Before opening a pull request

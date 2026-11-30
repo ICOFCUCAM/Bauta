@@ -9,14 +9,14 @@ Register items: WH-03, WH-04, WH-06, WH-07, WH-08 (webhooks), SEC-02, SEC-03, SE
 ## 1. Webhooks
 
 - **One request builder** (`deliveryRequest`) serves deliveries, previews and test events, so a preview is byte-for-byte what receivers get (with a placeholder id and the current timestamp).
-- **Idempotency key** `<webhook id>:<delivery id>` is stable across retries and replays; replays add `x-stopalava-replay: n`. Receivers that dedupe are safe by construction.
+- **Idempotency key** `<webhook id>:<delivery id>` is stable across retries and replays; replays add `x-bauta-replay: n`. Receivers that dedupe are safe by construction.
 - **Retry policy per webhook** (attempts, first backoff, cap, timeout) replaces the constants; the defaults keep the old behaviour.
 - **Replay** is bounded (1,000), counts first (`dry_run`), and refuses to repeat successful deliveries without `confirm`: the server, not the UI, enforces the warning.
 
 ## 2. Sentinel
 
 - **Stages** live in `sentinel.rule_modes` and are loaded by every server (the existing `rules` coordination message). `off` rules are not evaluated; `observe` matches are recorded at severity 1 and excluded from the score. The previous stage is kept for one-step rollback.
-- **Simulator** replays a rule over `stopalava.logs` (path with query, user agent). Bodies and most headers are deliberately not logged, so those targets are reported as not replayable rather than silently ignored.
+- **Simulator** replays a rule over `bauta.logs` (path with query, user agent). Bodies and most headers are deliberately not logged, so those targets are reported as not replayable rather than silently ignored.
 - **Exceptions** are narrow by construction (a rule plus a path prefix or an IP, with a note and optional expiry). A global exception would hide a rule switched off; that is what `off` is for, and it shows in coverage and the audit.
 - **Coverage** runs `rules/corpus.json` against the live rule set, modes and overrides included. The same corpus drives the unit tests, so adding a rule means adding a sample.
 - **Incidents** copy events in as JSON, so evidence outlives event retention; status changes and actions are written to the timeline automatically.

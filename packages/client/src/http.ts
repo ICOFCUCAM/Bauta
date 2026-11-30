@@ -1,4 +1,4 @@
-import { StopalavaError, type ClientOptions, type Result } from './types.js';
+import { BautaError, type ClientOptions, type Result } from './types.js';
 
 export interface RequestOptions {
   body?: unknown;
@@ -30,7 +30,7 @@ export class Http {
     this.fetchImpl = options.fetch ?? ((...a) => fetch(...a));
   }
 
-  async raw(method: string, path: string, opts: RequestOptions = {}): Promise<Response | StopalavaError> {
+  async raw(method: string, path: string, opts: RequestOptions = {}): Promise<Response | BautaError> {
     const headers: Record<string, string> = { apikey: this.apiKey, ...this.options.headers, ...opts.headers };
     const token = opts.token ?? (opts.anonymous ? undefined : await this.auth?.accessToken());
     if (token) headers.authorization = `Bearer ${token}`;
@@ -43,13 +43,13 @@ export class Http {
     try {
       return await this.fetchImpl(`${this.baseUrl}${path}${qs ? `?${qs}` : ''}`, { method, headers, body });
     } catch (e) {
-      return new StopalavaError((e as Error).message || 'Network error', 0, 'network_error');
+      return new BautaError((e as Error).message || 'Network error', 0, 'network_error');
     }
   }
 
   async request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<Result<T>> {
     const res = await this.raw(method, path, opts);
-    if (res instanceof StopalavaError) return { data: null, error: res };
+    if (res instanceof BautaError) return { data: null, error: res };
     if (!res.ok) return { data: null, error: await toError(res) };
     if (opts.blob) return { data: (await res.blob()) as T, error: null };
     const text = await res.text();
@@ -57,7 +57,7 @@ export class Http {
   }
 }
 
-export async function toError(res: Response): Promise<StopalavaError> {
+export async function toError(res: Response): Promise<BautaError> {
   let code = 'http_error';
   let message = res.statusText || `HTTP ${res.status}`;
   let requestId = res.headers.get('x-request-id') ?? undefined;
@@ -69,5 +69,5 @@ export async function toError(res: Response): Promise<StopalavaError> {
   } catch {
     /* non-JSON error body */
   }
-  return new StopalavaError(message, res.status, code, requestId);
+  return new BautaError(message, res.status, code, requestId);
 }

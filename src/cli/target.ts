@@ -4,7 +4,7 @@ import { localApiUrl, readLink, readToken, type Project } from './project.js';
 
 /**
  * Where an API command acts: the local stack (with the local service key), or the linked remote
- * project (with an access token from `stopalava link` or STOPALAVA_TOKEN).
+ * project (with an access token from `bauta link` or BAUTA_TOKEN).
  */
 export interface Target {
   kind: 'local' | 'remote';
@@ -17,18 +17,16 @@ export async function resolveTarget(p: Project, remote: boolean): Promise<Target
   let url: string;
   let key: string;
   if (remote) {
-    const link = process.env.STOPALAVA_URL ? { url: process.env.STOPALAVA_URL } : await readLink(p);
+    const link = process.env.BAUTA_URL ? { url: process.env.BAUTA_URL } : await readLink(p);
     if (!link?.url)
-      throw new CliError('This project is not linked to a remote project.', 'Run `stopalava link --url <url>`.');
+      throw new CliError('This project is not linked to a remote project.', 'Run `bauta link --url <url>`.');
     url = link.url.replace(/\/+$/, '');
     const token = await readToken(url);
-    if (!token)
-      throw new CliError(`No access token for ${url}.`, 'Run `stopalava link` again, or set STOPALAVA_TOKEN.');
+    if (!token) throw new CliError(`No access token for ${url}.`, 'Run `bauta link` again, or set BAUTA_TOKEN.');
     key = token;
   } else {
-    const secret = p.env.STOPALAVA_JWT_SECRET;
-    if (!secret)
-      throw new CliError('STOPALAVA_JWT_SECRET is missing from stopalava/.env', 'Run `stopalava init` again.');
+    const secret = p.env.BAUTA_JWT_SECRET;
+    if (!secret) throw new CliError('BAUTA_JWT_SECRET is missing from bauta/.env', 'Run `bauta init` again.');
     url = localApiUrl(p);
     key = await new Jwt(secret, 3600).serviceKey;
   }
@@ -59,7 +57,7 @@ export async function apiRequest<T>(
   } catch (e) {
     throw new CliError(
       `Cannot reach ${base}: ${(e as Error).cause ? String((e as { cause: Error }).cause.message) : (e as Error).message}`,
-      remote ? 'Check the URL and your network.' : 'Is the local stack running? Start it with `stopalava start`.',
+      remote ? 'Check the URL and your network.' : 'Is the local stack running? Start it with `bauta start`.',
     );
   }
   const text = await res.text();
@@ -73,7 +71,7 @@ export async function apiRequest<T>(
     const d = (data ?? {}) as { message?: string; error?: string };
     const hint =
       res.status === 401
-        ? 'The token is invalid, expired or revoked: run `stopalava link` with a new one.'
+        ? 'The token is invalid, expired or revoked: run `bauta link` with a new one.'
         : res.status === 403 && d.error === 'insufficient_permission'
           ? 'Create a token with this permission in Studio → Access.'
           : undefined;

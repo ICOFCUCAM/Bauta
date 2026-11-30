@@ -1,7 +1,7 @@
 -- Supabase compatibility (design 10): the supabase_realtime publication and storage helpers.
 -- Apps enable change events with
 --   ALTER PUBLICATION supabase_realtime ADD TABLE public.todos;
--- Stopalava's change feed uses a trigger per table (realtime.enable). This creates the publication
+-- Bauta's change feed uses a trigger per table (realtime.enable). This creates the publication
 -- (if it doesn't exist) and an event trigger that enables the change feed for every table added
 -- to it. Event triggers need a superuser: without one, this part is skipped, and
 -- SELECT realtime.enable('public.todos') does the same by hand.
@@ -27,7 +27,7 @@ BEGIN
      WHERE pt.pubname = 'supabase_realtime'
        AND NOT EXISTS (
          SELECT 1 FROM pg_trigger t
-          WHERE t.tgrelid = format('%I.%I', pt.schemaname, pt.tablename)::regclass AND t.tgname = 'stopalava_realtime')
+          WHERE t.tgrelid = format('%I.%I', pt.schemaname, pt.tablename)::regclass AND t.tgname = 'bauta_realtime')
   LOOP
     PERFORM realtime.enable(r.tbl);
   END LOOP;
@@ -42,8 +42,8 @@ END $f$;
 DO $evt$
 BEGIN
   IF (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
-    DROP EVENT TRIGGER IF EXISTS stopalava_realtime_publication;
-    CREATE EVENT TRIGGER stopalava_realtime_publication ON ddl_command_end
+    DROP EVENT TRIGGER IF EXISTS bauta_realtime_publication;
+    CREATE EVENT TRIGGER bauta_realtime_publication ON ddl_command_end
       WHEN TAG IN ('CREATE PUBLICATION', 'ALTER PUBLICATION')
       EXECUTE FUNCTION realtime.on_publication_change();
   ELSE

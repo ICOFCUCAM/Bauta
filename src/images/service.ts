@@ -87,7 +87,7 @@ class Worker {
     // execArgv carries the TypeScript loader in development; the compiled build needs none.
     const child = fork(file, [], {
       serialization: 'advanced',
-      env: { ...process.env, STOPALAVA_IMAGE_WORKER: '1' },
+      env: { ...process.env, BAUTA_IMAGE_WORKER: '1' },
       execArgv: process.execArgv,
       stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
     });

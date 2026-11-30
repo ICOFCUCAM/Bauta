@@ -115,9 +115,9 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx, members: MemberServ
     const sent = await ctx.auth.mailer
       .send({
         to: member.email,
-        subject: 'You are invited to Stopalava Studio',
-        text: `You have been invited to administer a Stopalava project as ${member.role}.\n\nAccept within 7 days: ${invite_url}\n`,
-        html: `<p>You have been invited to administer a Stopalava project as <strong>${member.role}</strong>.</p><p><a href="${invite_url}">Accept the invitation</a> within 7 days.</p>`,
+        subject: 'You are invited to Bauta Studio',
+        text: `You have been invited to administer a Bauta project as ${member.role}.\n\nAccept within 7 days: ${invite_url}\n`,
+        html: `<p>You have been invited to administer a Bauta project as <strong>${member.role}</strong>.</p><p><a href="${invite_url}">Accept the invitation</a> within 7 days.</p>`,
       })
       .then(
         () => ctx.cfg.auth.mailTransport.startsWith('smtp'),

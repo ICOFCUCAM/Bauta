@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Generic, List, Literal, Optional, Tuple, TypeVar, Union
 
 from ._http import Http
-from .errors import StopalavaError
+from .errors import BautaError
 
 T = TypeVar("T")
 FilterOp = Literal["eq", "neq", "gt", "gte", "lt", "lte", "like", "ilike", "is", "in", "cs", "cd", "fts", "wfts"]
@@ -215,7 +215,7 @@ class QueryBuilder:
         data: Any = res.json() if res.content else None
         if self._single and isinstance(data, list):
             if len(data) > 1 or (not data and self._single == "single"):
-                raise StopalavaError(f"Expected one row, got {len(data)}", 406, "not_single")
+                raise BautaError(f"Expected one row, got {len(data)}", 406, "not_single")
             data = data[0] if data else None
         return APIResponse(data=data, count=count, status=res.status_code)
 

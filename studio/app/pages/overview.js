@@ -22,7 +22,7 @@ export async function overviewPage() {
   return h(
     'div',
     null,
-    pageHeader('Overview', null, `Stopalava ${o.version} · ${o.env} · PostgreSQL ${o.database.version}`),
+    pageHeader('Overview', null, `Bauta ${o.version} · ${o.env} · PostgreSQL ${o.database.version}`),
     quickActions(),
     start && start.done < start.total ? checklist(start) : null,
     start ? infrastructure(start.infrastructure) : null,

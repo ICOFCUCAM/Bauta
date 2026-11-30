@@ -55,7 +55,7 @@ export class Retention {
       },
       {
         name: 'webhook_deliveries',
-        table: 'stopalava.webhook_deliveries',
+        table: 'bauta.webhook_deliveries',
         time: 'created_at',
         days: () => this.cfg.webhookDeliveryDays,
         where: `status IN ('delivered', 'dead')`,

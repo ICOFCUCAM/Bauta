@@ -59,7 +59,7 @@ public actor RealtimeClient {
         let reply = try await request(sub.message)
         if reply["type"]?.stringValue == "error" {
             subs[sub.id] = nil
-            throw StopalavaError("Realtime subscribe failed: \(reply["message"]?.stringValue ?? "")", code: "realtime_error")
+            throw BautaError("Realtime subscribe failed: \(reply["message"]?.stringValue ?? "")", code: "realtime_error")
         }
         return { [weak self] in await self?.unsubscribe(sub.id) }
     }
@@ -129,7 +129,7 @@ public actor RealtimeClient {
         }
         let timeout = Task { [weak self] in
             try await Task.sleep(nanoseconds: 10_000_000_000)
-            await self?.failWaiters(StopalavaError("Could not connect to Stopalava Realtime", code: "realtime_timeout"))
+            await self?.failWaiters(BautaError("Could not connect to Bauta Realtime", code: "realtime_timeout"))
         }
         defer { timeout.cancel() }
         try await withCheckedThrowingContinuation { waiters.append($0) }
@@ -185,13 +185,13 @@ public actor RealtimeClient {
         guard gen == generation else { return }
         // Failing before ever opening (e.g. a platform without WebSocket support): tell the callers why.
         if status != .open, let error {
-            failWaiters(StopalavaError("Realtime connection failed: \(error.localizedDescription)", code: "realtime_unavailable"))
+            failWaiters(BautaError("Realtime connection failed: \(error.localizedDescription)", code: "realtime_unavailable"))
         }
         task = nil
         status = .closed
         for ch in channels.values { Task { await ch.markDisconnected() } }
         if closedByUser || (subs.isEmpty && channels.isEmpty) {
-            for w in waiters { w.resume(throwing: StopalavaError("Realtime disconnected", code: "realtime_closed")) }
+            for w in waiters { w.resume(throwing: BautaError("Realtime disconnected", code: "realtime_closed")) }
             waiters = []
             return
         }

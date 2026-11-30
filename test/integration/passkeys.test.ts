@@ -9,7 +9,7 @@ let anon: string;
 let service: string;
 
 before(async () => {
-  s = await freshServer('stopalava_test_passkeys', {
+  s = await freshServer('bauta_test_passkeys', {
     SITE_URL: 'https://app.example.com',
     AUTH_ANONYMOUS_ENABLED: 'true',
     AUTH_EMAIL_RATE_LIMIT: '0',
@@ -212,7 +212,7 @@ test('admins can remove a lost passkey (audited); banned users cannot sign in', 
 
   const del = await admin('DELETE', `/auth/v1/admin/users/${user.id}/passkeys/${verify.json().id}`);
   assert.equal(del.statusCode, 204);
-  const audit = await s.ctx.db.query(`SELECT * FROM stopalava.audit_log WHERE action = 'user.passkey.delete'`);
+  const audit = await s.ctx.db.query(`SELECT * FROM bauta.audit_log WHERE action = 'user.passkey.delete'`);
   assert.equal(audit.rowCount, 1);
   assert.equal((await signIn(credential)).r.json().error, 'invalid_credentials');
 });

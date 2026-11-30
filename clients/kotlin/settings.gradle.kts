@@ -1,1 +1,1 @@
-rootProject.name = "stopalava-kotlin"
+rootProject.name = "bauta-kotlin"

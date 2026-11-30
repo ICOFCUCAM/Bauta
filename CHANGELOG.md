@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Stopalava is now called Bauta.** The name changed everywhere: the website, Studio, docs, messages, the `bauta` command, packages and client libraries (`@bauta/client`, Python `bauta`, Dart, Swift, Kotlin), the Docker image, settings (`BAUTA_*`), API headers (`x-bauta-*`), the database schema (`bauta`) and the licence format.
+  - **Existing installations need no changes.** On the first start, the database's `stopalava` schema, and the functions, triggers and constraints that name it, are renamed to `bauta` in one transaction; migrations already applied are recognised, not run again.
+  - **Settings named `STOPALAVA_*` keep working.** The server logs which ones to rename to `BAUTA_*`.
+  - **Keys and links already issued stay valid** until they expire: API keys, access tokens and signed storage URLs. Encrypted data (two-factor secrets, signing keys, vault secrets) is unaffected.
+  - The GitHub repository keeps its address (`ICOFCUCAM/stopalava`) until it is renamed.
+
 ### Added
 
 - **The live hard-drive platter drawing is on the Self-hosting page** (`/platform/self-hosting`), beside "Your infrastructure. Your data.":
@@ -31,7 +39,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - **Pricing page** at `/pricing`, linked from the header and footer, with the owner's commercial catalogue (`docs/commercial/STRATEGY.md`):
-  - **Layout:** one decision at a time. A switch chooses Stopalava Cloud or Self-Hosted, and another chooses monthly or annual billing (annual is two months free).
+  - **Layout:** one decision at a time. A switch chooses Bauta Cloud or Self-Hosted, and another chooses monthly or annual billing (annual is two months free).
   - **Plan cards:** each shows its price and four key points.
   - **Cloud:** Free $0, Developer $19, Pro $49, Scale $149 and Business $399.
   - **Self-Hosted:** Developer $49, Professional $149 and Business $399.
@@ -62,7 +70,7 @@ All notable changes to this project are documented here. The format follows
 - **The homepage and platform pages link to the website's documentation** instead of files in the GitHub repository, which is now private. The site test checks that links to a heading on another page reach a heading that exists.
 - **The four-tier architecture drawing is on the platform overview** (`/platform`, new "Architecture" section): applications, Sentinel and PostgreSQL on the stepped foundation (services, Sentinel security, your infrastructure), the former homepage hero. A caption says it is a logical view: in a standard deployment the services and Sentinel run together in one server. Its five service ports are the five real services; its motion is decorative and off with reduced motion; on phones it stacks.
 - **Homepage hero: back to the framed-card design** (from commit `e49298e`): applications, Sentinel and PostgreSQL in a card with the five services and "your infrastructure". The stepped-foundation hero that replaced it is kept in `design/hero-foundation/` (markup, stylesheet, screenshot and how to restore it).
-- **Stopalava is no longer described as open source** on the website, in the README or in the package description.
+- **Bauta is no longer described as open source** on the website, in the README or in the package description.
 
 - **Homepage hero: proportion and balance pass.**
   - The architecture is 87% of its previous size, scaled as one drawing, so the headline leads and the drawing has room at the edges.
@@ -103,7 +111,7 @@ All notable changes to this project are documented here. The format follows
 - **Webhooks you can operate.**
   - A retry policy per webhook: attempts, backoff and timeout.
   - Replay dead deliveries in bulk; replaying ones that already succeeded needs confirmation.
-  - A stable `x-stopalava-idempotency-key` on every delivery, so receivers can deduplicate retries and replays.
+  - A stable `x-bauta-idempotency-key` on every delivery, so receivers can deduplicate retries and replays.
   - A payload preview that shows exactly what is sent, and test events.
 - **Sentinel operations.**
   - Rule stages (observe, enforce, off) with rollback, and a simulator that runs a rule over recorded traffic.
@@ -130,7 +138,7 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - **Function secrets** are listed with more fields (`description`, `version`, `functions`, `last_used_at`, `previous_versions`).
-- **Webhook deliveries** carry an `x-stopalava-idempotency-key` header.
+- **Webhook deliveries** carry an `x-bauta-idempotency-key` header.
 - **Realtime limits** are configuration (`REALTIME_MAX_*`); the defaults are unchanged except a new limit of 20 connections per signed-in user.
 
 ## [0.25.0] - 2026-11-24
@@ -155,7 +163,7 @@ All notable changes to this project are documented here. The format follows
   - The architecture is the centrepiece: a layered console with the real service endpoints, Sentinel's rule names, PostgreSQL and the infrastructure boundary, and animated request flow (off with reduced motion).
   - A new header and layered brand mark, with the section in view highlighted.
   - A wider frame, firmer type, and the architecture section moved directly under the hero.
-- **Homepage** at `/` (`HOMEPAGE_ENABLED`, on by default): what Stopalava is, its services, Sentinel, self-hosting, the developer workflow and the architecture.
+- **Homepage** at `/` (`HOMEPAGE_ENABLED`, on by default): what Bauta is, its services, Sentinel, self-hosting, the developer workflow and the architecture.
   - Every claim on the page is a shipped feature, and links go to the repository's docs.
   - Links to Studio and the status page appear only when those are turned on.
   - The page is static, under a strict Content Security Policy, with no third-party requests (fonts are bundled).
@@ -163,7 +171,7 @@ All notable changes to this project are documented here. The format follows
   - Studio and Sentinel are shown with real screenshots: example data, real attack requests and Sentinel's own events, captured from a running server by `scripts/site-screenshots.ts`.
 
 - **Studio, redesigned.**
-  - A design system on the Stopalava brand, with light and dark themes; Sentinel security has its own dark workspace.
+  - A design system on the Bauta brand, with light and dark themes; Sentinel security has its own dark workspace.
   - Grouped, collapsible navigation; breadcrumbs; and a project block showing the server, environment and version.
   - Search with Ctrl K or ⌘K.
   - An account menu that explains what the current credential can do and never shows a key.
@@ -185,7 +193,7 @@ All notable changes to this project are documented here. The format follows
 
 - **REST:** `date` columns are returned as the calendar date (`"2026-11-27"`), as in PostgREST, instead of a timestamp at midnight UTC, which could show the wrong day.
 - **Sentinel** now inspects the User-Agent header for Log4Shell lookups (`jndi-injection`, `expr-lookup`), the most common place they are sent.
-- **Schema diff and generated migrations** no longer include extensions installed in Stopalava's own schemas. Since 0.24.0, pgcrypto in `vault` made a generated migration fail on databases without the vault.
+- **Schema diff and generated migrations** no longer include extensions installed in Bauta's own schemas. Since 0.24.0, pgcrypto in `vault` made a generated migration fail on databases without the vault.
 - **Docs:** SQL comments used as spaces (`UNION/**/SELECT`) are normalized before matching. A keyword split by a comment (`UN/**/ION`) is not, and the docs no longer say it is.
 
 ## [0.24.0] - 2026-11-24
@@ -210,25 +218,25 @@ AI assistants, MCP, GraphQL, branches, vault and queues, and Supabase compatibil
   - collections with filters, ordering and cursors, relationships, `node(nodeId)`;
   - mutations with `atMost`, all or nothing per request;
   - runs under RLS.
-- **Database branches** (`stopalava branch`, Studio → Database → Branches, `/admin/v1/branches`):
+- **Database branches** (`bauta branch`, Studio → Database → Branches, `/admin/v1/branches`):
   - copies of the schema, optionally with app data;
   - three-way diff with conflict detection;
   - merge as a recorded migration written to the repository;
   - expiry and limits (`BRANCH_MAX`, `BRANCH_DEFAULT_HOURS`).
-- **Vault:** encrypted secrets readable from SQL on Stopalava's connections only (`vault.create_secret`, `vault.decrypted_secrets`; `VAULT_KEY`). Managed in Studio → Database → Vault.
+- **Vault:** encrypted secrets readable from SQL on Bauta's connections only (`vault.create_secret`, `vault.decrypted_secrets`; `VAULT_KEY`). Managed in Studio → Database → Vault.
 - **Queues:** pgmq's SQL API (`pgmq.create`, `send`, `read`, `pop`, `archive`, `delete`, `metrics`) and `pgmq_public` for clients. Managed in Studio → Database → Queues.
 - **Supabase compatibility:**
-  - CI runs `@supabase/supabase-js` against Stopalava: auth, queries, RPC, storage, auth admin, broadcast, database changes;
+  - CI runs `@supabase/supabase-js` against Bauta: auth, queries, RPC, storage, auth admin, broadcast, database changes;
   - realtime speaks Supabase's Phoenix protocol;
   - the `supabase_realtime` publication enables the change feed;
   - `storage.foldername()`, `filename()` and `extension()` work in policies;
   - multipart form uploads.
-- **`stopalava compat`:** scans a Supabase project and reports how each feature it uses works on Stopalava.
+- **`bauta compat`:** scans a Supabase project and reports how each feature it uses works on Bauta.
 - **Templates and starters:**
-  - `stopalava init --template todo|blog|team|chat` creates projects with RLS and seed data;
+  - `bauta init --template todo|blog|team|chat` creates projects with RLS and seed data;
   - `--framework nextjs|react|vue|sveltekit|node|flutter|python` writes the client file and example env;
-  - `stopalava templates` lists both.
-- **CI pipelines:** `stopalava ci github|gitlab [--preview-branches]`.
+  - `bauta templates` lists both.
+- **CI pipelines:** `bauta ci github|gitlab [--preview-branches]`.
 - **Client:** server-side rendering helpers `createServerClient`, `createBrowserClient`, `cookieStorage` and `serializeCookie`.
 
 ### Changed
@@ -272,13 +280,13 @@ Database insight, connecting apps, and the SQL workspace: see [design 09](docs/r
   - history search over the last 100 queries;
   - charts of results.
 - **CLI:**
-  - `stopalava users list|create|invite|link|ban|unban|delete`;
-  - `stopalava auth status`.
+  - `bauta users list|create|invite|link|ban|unban|delete`;
+  - `bauta auth status`.
 
 ### Changed
 
-- Indexes on the platform's own foreign keys (`auth.identities`, `auth.refresh_tokens`, `auth.flow_state`, `auth.mfa_challenges`, `auth.webauthn_challenges`, `stopalava.access_tokens`, `storage.lifecycle_rules`, `storage.uploads`; migration 0018). The advisor found them; deleting users, members and buckets no longer scans these tables.
-- The performance advisor no longer reports Stopalava's own tables.
+- Indexes on the platform's own foreign keys (`auth.identities`, `auth.refresh_tokens`, `auth.flow_state`, `auth.mfa_challenges`, `auth.webauthn_challenges`, `bauta.access_tokens`, `storage.lifecycle_rules`, `storage.uploads`; migration 0018). The advisor found them; deleting users, members and buckets no longer scans these tables.
+- The performance advisor no longer reports Bauta's own tables.
 
 ## [0.22.0] - 2026-11-24
 
@@ -288,7 +296,7 @@ Database tools: see [docs/database.md](docs/database.md) and [design 08](docs/ro
 
 - **The schema as data:** `GET /admin/v1/database/snapshot` describes every user table, column, constraint (foreign keys with their targets), index, policy, trigger, view, function, enum, sequence and extension, with comments.
 - **Schema documentation:**
-  - Exports: `GET /admin/v1/database/export?format=markdown|mermaid|dbml|json`, and `stopalava schema export`.
+  - Exports: `GET /admin/v1/database/export?format=markdown|mermaid|dbml|json`, and `bauta schema export`.
   - Descriptions: `PUT /admin/v1/database/comment`.
 - **Studio → Database:**
   - an entity-relationship diagram;
@@ -307,11 +315,11 @@ Database tools: see [docs/database.md](docs/database.md) and [design 08](docs/ro
   - New CLI commands:
     - `migration drift`, or `schema diff`: the drift as rated changes.
     - `migration pull <description>`: writes changes made in Studio or SQL as a migration, and records it as applied where the changes already are (`record_only`).
-    - `migration generate <description>`: writes a migration from declarative `stopalava/schema/*.sql`.
+    - `migration generate <description>`: writes a migration from declarative `bauta/schema/*.sql`.
 - **Migration recovery:**
   - Down migrations (`NNNN_name.down.sql`) are stored when the migration is applied.
   - `migration down --yes` and `POST /admin/v1/migrations/rollback` roll back the last migration in one transaction.
-  - `-- stopalava:no-transaction` migrations allow statements like `CREATE INDEX CONCURRENTLY`.
+  - `-- bauta:no-transaction` migrations allow statements like `CREATE INDEX CONCURRENTLY`.
   - Migrations now record who applied them and how long they took (migration `0017_database_tools.sql`).
 - **Dangerous migrations are refused** (`409 migration_dangerous`) unless `allow_danger` is set (`migration up --allow-danger`). The response lists each pending migration with its risk.
 - **Explain:** `POST /admin/v1/database/explain` returns the plan with insights: where the time goes, full scans that an index would avoid, misestimates, spills and repeated loops. With `analyze`, the query runs in a transaction that is rolled back.
@@ -328,14 +336,14 @@ Observability: see [docs/observability.md](docs/observability.md) and [design 07
 
 ### Added
 
-- **One log for every service** (`stopalava.logs`):
+- **One log for every service** (`bauta.logs`):
   - It records requests (status, timing, bytes, user, role, IP, user agent; credentials redacted), sign-in events, security events, function invocations (including cold starts), webhook deliveries, and alerts.
   - Written in batches, so requests pay no extra round trip.
   - The explorer filters by time, service, level, event, status, request, trace, user, IP and text, with live tail and CSV/NDJSON export.
 - **Traces** with W3C `traceparent`:
   - Database queries and Edge Function invocations are recorded as spans.
   - Functions receive the trace context.
-  - Spans are kept for errors, slow requests, sampled requests and administrator requests (`X-Stopalava-Trace: 1`), and Studio shows them as a waterfall.
+  - Spans are kept for errors, slow requests, sampled requests and administrator requests (`X-Bauta-Trace: 1`), and Studio shows them as a waterfall.
 - **Dashboards** with time ranges and comparison to the previous period:
   - Overview, and each service and route, with p50/p90/p95/p99 latency.
   - Auth: sign-ups, sign-ins by method, failures, the account funnel, active users.
@@ -375,7 +383,7 @@ The storage platform: see [docs/storage.md](docs/storage.md) and [design 06](doc
 - **Retention:** governance and compliance locks, and legal holds, enforced in the database (`423 Locked`).
 - **Quotas** per bucket (bytes, number of files) and per user.
 - **Lifecycle rules:** delete or move old files, and expire old versions, with a preview.
-- **Encryption** by Stopalava: per-file keys, AES-256-GCM in 64 KiB segments (ranges still work), local keys with rotation or AWS KMS. Also S3 server-side encryption (`S3_SSE`).
+- **Encryption** by Bauta: per-file keys, AES-256-GCM in 64 KiB segments (ranges still work), local keys with rotation or AWS KMS. Also S3 server-side encryption (`S3_SSE`).
 - **Per-bucket CORS** and default cache settings.
 - **Downloads:** ranges, `304` revalidation, `Last-Modified`, CDN cache tags, and bulk signed URLs.
 - **CDN purges** when public files change: Cloudflare, Fastly, Bunny, or a signed webhook.
@@ -387,7 +395,7 @@ The storage platform: see [docs/storage.md](docs/storage.md) and [design 06](doc
 - **Listing:** folders, search, type filter and sorting, plus bulk delete.
 - **Off-site backups** (`BACKUP_S3_*`): every backup is copied to an S3-compatible bucket and checked. Copies can be listed, fetched back after losing the server's disk, and are pruned with the local backups.
 - **Studio:** the bucket browser has search, filters, sorting, bulk actions, resumable uploads with progress, file history and a signed URL generator. New Storage tabs: Usage, Logs, Lifecycle, Access, S3 & delivery, Image presets, Imports.
-- **CLI:** `stopalava storage buckets | bucket create|delete | ls | cp | rm` (`ss:///bucket/path`).
+- **CLI:** `bauta storage buckets | bucket create|delete | ls | cp | rm` (`ss:///bucket/path`).
 - **Diagnostics:** the replica and off-site bucket are reachable; off-site copies are encrypted; ffmpeg is available.
 
 ### Changed
@@ -415,14 +423,14 @@ The storage platform: see [docs/storage.md](docs/storage.md) and [design 06](doc
 
 ### Added
 
-- **`stopalava deploy init`**: a secure single-server deployment.
-  - PostgreSQL stays private; Caddy provides automatic HTTPS; Stopalava runs read-only, without Linux capabilities, as a non-superuser database role.
+- **`bauta deploy init`**: a secure single-server deployment.
+  - PostgreSQL stays private; Caddy provides automatic HTTPS; Bauta runs read-only, without Linux capabilities, as a non-superuser database role.
   - Secrets are generated and split, so the app never sees the superuser password.
   - Encrypted daily backups and required MFA by default.
-- **Diagnostics:** `GET /admin/v1/diagnostics`, `stopalava doctor` (also offline with `--env-file`), and `node dist/index.js check`. They cover configuration, database, migrations, HTTPS, disks, tools and services, each failure with its fix.
-- **`stopalava upgrade`:** safety backup with restore test; a rehearsal of the new version's migrations on a restored copy; switch; automatic rollback, with an exact restore as the last resort. `--rollback` undoes it on request. See [docs/deployment.md](docs/deployment.md#upgrades).
+- **Diagnostics:** `GET /admin/v1/diagnostics`, `bauta doctor` (also offline with `--env-file`), and `node dist/index.js check`. They cover configuration, database, migrations, HTTPS, disks, tools and services, each failure with its fix.
+- **`bauta upgrade`:** safety backup with restore test; a rehearsal of the new version's migrations on a restored copy; switch; automatic rollback, with an exact restore as the last resort. `--rollback` undoes it on request. See [docs/deployment.md](docs/deployment.md#upgrades).
 - Server commands: `migrate`, `check`, `invite-owner <email>`, `restore-backup <id>` (an exact database replacement that keeps the replaced database).
-- `/health` reports `release` (`STOPALAVA_RELEASE`, the deployed image tag).
+- `/health` reports `release` (`BAUTA_RELEASE`, the deployed image tag).
 - The backup restore API takes `skip_files` (restore only the database).
 - CI deploys the stack with Docker Compose, checks HTTPS and the diagnostics, and runs a real upgrade.
 
@@ -431,15 +439,15 @@ The storage platform: see [docs/storage.md](docs/storage.md) and [design 06](doc
 - An invalid `SITE_URL` made configuration loading crash instead of being listed with the other problems.
 - Backup and PITR status files are written atomically: a read during a write could see half a file (`500`).
 - A point-in-time recovery or drill could not be looked up right after it was started (`404`): its record is now written before the id is returned, and marked failed if it never starts.
-- Generated deployments: Caddy waits for Stopalava to be healthy and checks it every 5 seconds, so the first requests after a start no longer get `503`.
+- Generated deployments: Caddy waits for Bauta to be healthy and checks it every 5 seconds, so the first requests after a start no longer get `503`.
 
 ## [0.17.0] - 2026-11-23
 
 ### Added
 
 - **npm packages ready to publish:**
-  - `@stopalava/client` now ships ES module and CommonJS builds, with type declarations for both, plus package metadata and provenance settings;
-  - `stopalava` (the server and the `stopalava` CLI) is publishable, so `npx stopalava init` works once published.
+  - `@bauta/client` now ships ES module and CommonJS builds, with type declarations for both, plus package metadata and provenance settings;
+  - `bauta` (the server and the `bauta` CLI) is publishable, so `npx bauta init` works once published.
 - The release workflow publishes both to npm with provenance when the `NPM_TOKEN` secret is set (see [docs/releasing.md](docs/releasing.md)).
 - `scripts/check-packages.mjs` installs the packed packages into a fresh project and checks ESM, CommonJS and TypeScript (`node16` and `bundler`) and the CLI. It runs in CI with publint and Are the types wrong?.
 - `scripts/version.mjs` sets and checks the version everywhere; releases fail if the tag doesn't match.
@@ -449,12 +457,12 @@ The storage platform: see [docs/storage.md](docs/storage.md) and [design 06](doc
 
 ### Added
 
-- **The `stopalava` CLI** (`bin: stopalava`). See [docs/cli.md](docs/cli.md).
-  - `init`: a `stopalava/` project folder.
+- **The `bauta` CLI** (`bin: bauta`). See [docs/cli.md](docs/cli.md).
+  - `init`: a `bauta/` project folder.
   - `start`: the whole stack locally, with PostgreSQL in Docker or your own, the seed on the first start, and functions redeployed as you save them. Also `stop`, `status`, `db reset | seed | url`.
   - `migration new | list | up | validate | diff`: dry runs on the real target in a rolled-back transaction; drift detection between a database and the migrations.
   - `functions new | list | deploy | invoke | logs` and `secrets list | set | unset`.
-  - `link` to a server with a scoped access token, stored outside the repository; `--remote`, or `STOPALAVA_URL` and `STOPALAVA_TOKEN` for CI. Also `types`, `keys`, `whoami`.
+  - `link` to a server with a scoped access token, stored outside the repository; `--remote`, or `BAUTA_URL` and `BAUTA_TOKEN` for CI. Also `types`, `keys`, `whoami`.
 - `GET/POST /admin/v1/migrations`: list applied migrations; apply the project's migrations or dry-run them.
 - Migration errors name the line that failed.
 
@@ -464,7 +472,7 @@ The storage platform: see [docs/storage.md](docs/storage.md) and [design 06](doc
 
 - **Security limits shared between servers.** Rate limits, auth limits, password-guess lockouts, reputation and scan and token-guessing detection now count requests on every server, through Postgres (default) or Redis (`SENTINEL_STORE=redis`, `REDIS_URL`). Limits no longer multiply with the number of servers. See [design 03](docs/roadmap/designs/03-distributed-coordination.md).
 - **Instant propagation** over Postgres `LISTEN`/`NOTIFY`: IP blocks and unblocks, custom rules, and revoked access tokens and ended sessions apply on every server within a second (blocks used to take up to 30 seconds, rules a restart, revocations up to 10 seconds).
-- Server heartbeats: the threat report, Studio's Security page and `stopalava_sentinel_servers` show the servers running. `stopalava_sentinel_sync_failures_total` counts failed syncs.
+- Server heartbeats: the threat report, Studio's Security page and `bauta_sentinel_servers` show the servers running. `bauta_sentinel_sync_failures_total` counts failed syncs.
 - Posture findings for per-server counters with several servers running, and for syncs failing over a minute.
 - `SENTINEL_SYNC_MS`, `SENTINEL_STORE` and `REDIS_URL` settings. CI also runs the multi-server tests against Redis.
 
@@ -512,7 +520,7 @@ The storage platform: see [docs/storage.md](docs/storage.md) and [design 06](doc
 
 ### Added
 
-- **Point-in-time recovery** (`PITR_ENABLED`): continuous WAL streaming through a replication slot, an encrypted WAL archive, scheduled base backups, and recovery to any second. Stopalava prepares a complete PostgreSQL data directory that replays to the chosen moment, without touching anything running. See [docs/backups.md](docs/backups.md#point-in-time-recovery).
+- **Point-in-time recovery** (`PITR_ENABLED`): continuous WAL streaming through a replication slot, an encrypted WAL archive, scheduled base backups, and recovery to any second. Bauta prepares a complete PostgreSQL data directory that replays to the chosen moment, without touching anything running. See [docs/backups.md](docs/backups.md#point-in-time-recovery).
 - **Restore points**: name a moment ("before the pricing migration") and recover to just before it.
 - **Recovery drills**: recover to a moment between two writes 50 ms apart, start the copy, and prove the first write is there and the second isn't, measuring how long recovery takes.
 - Studio: a point-in-time recovery section on the Backups page. API under `/admin/v1/backups/pitr`. Prometheus metrics, and posture findings for stopped streaming, no base backup, a failed drill and a leftover replication slot.
@@ -578,7 +586,7 @@ The storage platform: see [docs/storage.md](docs/storage.md) and [design 06](doc
 ### Security
 
 - Warm processes are single-use, so no state can pass between requests or users. Tests check that module state never carries over and that a warm process can't read the request meant for it ahead of time.
-- `x-stopalava-*` request headers from callers are dropped, so functions can trust `x-stopalava-schedule`.
+- `x-bauta-*` request headers from callers are dropped, so functions can trust `x-bauta-schedule`.
 - Redeploys and secret changes discard warm processes holding old code or old secret values.
 
 ## [0.7.0] - 2026-11-23
@@ -599,7 +607,7 @@ The storage platform: see [docs/storage.md](docs/storage.md) and [design 06](doc
 
 ### Added
 
-- **Edge Functions**: Supabase-compatible `Deno.serve` functions at `/functions/v1/<name>`, deployed from Studio or the admin API, invoked with `stopalava.functions.invoke()`.
+- **Edge Functions**: Supabase-compatible `Deno.serve` functions at `/functions/v1/<name>`, deployed from Studio or the admin API, invoked with `bauta.functions.invoke()`.
   - Each request runs in a fresh Deno process with no file, environment, subprocess, FFI, listen or direct network permissions.
   - Outbound `fetch` goes through an egress gateway with SSRF protection (including at connection time), per-function `allowed_hosts`, credential-safe redirects and size caps. Every outbound call is logged, and blocked ones raise Sentinel events.
   - Dependencies are fetched only at deploy time, from npm and allowed registries.
@@ -667,9 +675,9 @@ Closes most of the feature gap with Supabase. See `docs/supabase-comparison.md`.
 
 ### Added
 
-- `@stopalava/client`: an official, dependency-free TypeScript client covering auth (with automatic token refresh and persistence), a chainable query builder, RPC, storage and realtime (with reconnection).
+- `@bauta/client`: an official, dependency-free TypeScript client covering auth (with automatic token refresh and persistence), a chainable query builder, RPC, storage and realtime (with reconnection).
 - OpenAPI 3.1 document at `GET /openapi.json`. A test fails if any route is undocumented.
-- Append-only admin audit log (`stopalava.audit_log`, `GET /sentinel/v1/audit-log`) recording user, bucket, block, rule and feed changes, with actor, IP and request id.
+- Append-only admin audit log (`bauta.audit_log`, `GET /sentinel/v1/audit-log`) recording user, bucket, block, rule and feed changes, with actor, IP and request id.
 - Standard `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` headers on every response.
 - Type checking now covers tests, scripts and the client, not only server code.
 

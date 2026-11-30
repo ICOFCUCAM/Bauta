@@ -101,7 +101,7 @@ const HISTORY_RE = /^[0-9A-F]{8}\.history$/;
 const ARCHIVED_RE = /^([0-9A-F]{24}|[0-9A-F]{8}\.history)\.gz(\.enc)?$/;
 const ID_RE = /^\d{8}T\d{6}Z-[a-f0-9]{6}$/;
 /** Rows written by drills and recoveries; hidden from the list of restore points. */
-const MARKER_PREFIX = '__stopalava ';
+const MARKER_PREFIX = '__bauta ';
 
 export function parseLsn(lsn: string): bigint {
   const [hi, lo] = lsn.split('/');
@@ -204,7 +204,7 @@ export class PitrService {
   }
 
   private replEnv(): NodeJS.ProcessEnv {
-    return pgEnvFromUrl(this.cfg.backups.pitr.replicationUrl, { appName: 'stopalava-pitr' });
+    return pgEnvFromUrl(this.cfg.backups.pitr.replicationUrl, { appName: 'bauta-pitr' });
   }
 
   private requireEnabled() {
@@ -288,7 +288,7 @@ export class PitrService {
   }
 
   private async tryLead() {
-    const c = new pg.Client({ connectionString: this.cfg.databaseUrl, application_name: 'stopalava-pitr-leader' });
+    const c = new pg.Client({ connectionString: this.cfg.databaseUrl, application_name: 'bauta-pitr-leader' });
     c.on('error', () => {});
     try {
       await c.connect();
@@ -547,7 +547,7 @@ export class PitrService {
 
   async points(limit = 100): Promise<RecoveryPoint[]> {
     const r = await this.db.query(
-      `SELECT id::int, name, ${isoUs('created_at')} AS created_at, lsn::text, created_by FROM stopalava.recovery_points
+      `SELECT id::int, name, ${isoUs('created_at')} AS created_at, lsn::text, created_by FROM bauta.recovery_points
         WHERE name NOT LIKE '${MARKER_PREFIX}%' ORDER BY recovery_points.created_at DESC LIMIT $1`,
       [limit],
     );
@@ -559,7 +559,7 @@ export class PitrService {
     if (!clean || clean.length > 200 || clean.startsWith('__'))
       throw new ApiError(400, 'name must be 1-200 characters and not start with __');
     const r = await this.db.query(
-      `INSERT INTO stopalava.recovery_points (name, created_by) VALUES ($1, $2)
+      `INSERT INTO bauta.recovery_points (name, created_by) VALUES ($1, $2)
        RETURNING id::int, name, ${isoUs('created_at')} AS created_at, lsn::text, created_by`,
       [clean, by],
     );
@@ -643,7 +643,7 @@ export class PitrService {
           '--wal-method=none',
           '--checkpoint=fast',
           '--no-password',
-          `--label=stopalava-${id}`,
+          `--label=bauta-${id}`,
         ],
         this.replEnv(),
         { stdout: head as Writable },
@@ -754,7 +754,7 @@ export class PitrService {
   /** Write a marker row and wait until its WAL has been received, so the archive reaches past `target`. */
   private async markAndWait(label: string, timeoutMs = 30_000): Promise<{ id: number; at: Date; lsn: string }> {
     const r = await this.db.query(
-      `INSERT INTO stopalava.recovery_points (name) VALUES ($1) RETURNING id::int, created_at`,
+      `INSERT INTO bauta.recovery_points (name) VALUES ($1) RETURNING id::int, created_at`,
       [`${MARKER_PREFIX}${label}`],
     );
     const lsn = (await this.db.query(`SELECT pg_current_wal_lsn()::text AS l`)).rows[0].l as string;
@@ -802,7 +802,7 @@ export class PitrService {
     let point: Recovery['point'];
     if (opts.pointId !== undefined) {
       const p = await this.db.query(
-        `SELECT id::int, name, ${isoUs('created_at')} AS at FROM stopalava.recovery_points WHERE id = $1`,
+        `SELECT id::int, name, ${isoUs('created_at')} AS at FROM bauta.recovery_points WHERE id = $1`,
         [opts.pointId],
       );
       if (!p.rowCount) throw new ApiError(404, 'Restore point not found', 'point_not_found');
@@ -901,7 +901,7 @@ export class PitrService {
     // 2. Every WAL segment from the base backup's start, from the archive and the live stream folder.
     const size = base.wal_segment_size;
     const first = lsnSegment(base.start_lsn, size);
-    const walOut = path.join(directory, 'stopalava_wal');
+    const walOut = path.join(directory, 'bauta_wal');
     await mkdir(walOut, { mode: 0o700 });
     const have = new Map<string, () => Promise<void>>();
     for (const f of await readdir(this.walDir)) {
@@ -934,14 +934,14 @@ export class PitrService {
     rec.wal_segments = segments.length;
     rec.details.push(`${segments.length} WAL segments copied, without gaps`);
 
-    // 3. Recovery settings: replay from stopalava_wal (relative to the data directory) and stop at the target.
+    // 3. Recovery settings: replay from bauta_wal (relative to the data directory) and stop at the target.
     for (const f of ['standby.signal', 'postmaster.pid', 'postmaster.opts'])
       await rm(path.join(directory, f), { force: true });
     await writeFile(path.join(directory, 'recovery.signal'), '');
     if (!existsSync(path.join(directory, 'postgresql.conf'))) {
       await writeFile(
         path.join(directory, 'postgresql.conf'),
-        "# Created by Stopalava: the source server keeps its configuration outside the data directory.\nlisten_addresses = 'localhost'\n",
+        "# Created by Bauta: the source server keeps its configuration outside the data directory.\nlisten_addresses = 'localhost'\n",
       );
       rec.details.push('The source keeps postgresql.conf outside its data directory: a minimal one was written');
     }
@@ -955,8 +955,8 @@ export class PitrService {
       path.join(directory, 'postgresql.auto.conf'),
       [
         '',
-        `# Added by Stopalava point-in-time recovery ${rec.id}`,
-        `restore_command = 'test -f "stopalava_wal/%f" && cp "stopalava_wal/%f" "%p"'`,
+        `# Added by Bauta point-in-time recovery ${rec.id}`,
+        `restore_command = 'test -f "bauta_wal/%f" && cp "bauta_wal/%f" "%p"'`,
         `recovery_target_time = '${pgRecoveryTime(rec.target_time)}'`,
         `recovery_target_action = 'promote'`,
         '',
@@ -998,16 +998,14 @@ export class PitrService {
       let stopServer: (() => Promise<void>) | null = null;
       const cleanups: (() => Promise<void>)[] = [];
       try {
-        const before = await this.db.query(
-          `INSERT INTO stopalava.recovery_points (name) VALUES ($1) RETURNING id::int`,
-          [`${MARKER_PREFIX}drill ${id} before`],
-        );
+        const before = await this.db.query(`INSERT INTO bauta.recovery_points (name) VALUES ($1) RETURNING id::int`, [
+          `${MARKER_PREFIX}drill ${id} before`,
+        ]);
         const target = (await this.db.query(`SELECT ${isoUs('clock_timestamp()')} AS t`)).rows[0].t as string;
         await sleep(50);
-        const after = await this.db.query(
-          `INSERT INTO stopalava.recovery_points (name) VALUES ($1) RETURNING id::int`,
-          [`${MARKER_PREFIX}drill ${id} after`],
-        );
+        const after = await this.db.query(`INSERT INTO bauta.recovery_points (name) VALUES ($1) RETURNING id::int`, [
+          `${MARKER_PREFIX}drill ${id} after`,
+        ]);
         rec.target_time = target;
         await this.build(rec, base, directory, true);
 
@@ -1059,7 +1057,7 @@ export class PitrService {
             if ((await c.query(`SELECT pg_is_in_recovery() AS r`)).rows[0].r)
               throw new Error('The recovered database did not finish recovery');
             const ids = (
-              await c.query(`SELECT id::int FROM stopalava.recovery_points WHERE id = ANY($1::bigint[])`, [
+              await c.query(`SELECT id::int FROM bauta.recovery_points WHERE id = ANY($1::bigint[])`, [
                 [before.rows[0].id, after.rows[0].id],
               ])
             ).rows.map((x) => x.id);
@@ -1080,7 +1078,7 @@ export class PitrService {
           }
           rec.state = 'completed';
         }
-        await this.db.query(`DELETE FROM stopalava.recovery_points WHERE id = ANY($1::bigint[])`, [
+        await this.db.query(`DELETE FROM bauta.recovery_points WHERE id = ANY($1::bigint[])`, [
           [before.rows[0].id, after.rows[0].id],
         ]);
       } catch (e) {
@@ -1186,7 +1184,7 @@ This folder is a PostgreSQL ${major} data directory that recovers to **${rec.tar
   } and then opens for writes.
 
 - Base backup: ${base.id} (consistent at ${base.consistent_at})
-- WAL segments: ${rec.wal_segments} in \`stopalava_wal/\`
+- WAL segments: ${rec.wal_segments} in \`bauta_wal/\`
 
 ## Check it
 
@@ -1201,11 +1199,11 @@ It replays the WAL to the target time, then promotes itself. Look at the data.
 
 ## Switch over
 
-1. Stop Stopalava (or put it behind a maintenance page) and stop the old PostgreSQL.
+1. Stop Bauta (or put it behind a maintenance page) and stop the old PostgreSQL.
 2. Either run PostgreSQL on this folder in place of the old data directory (for Docker: copy it into the
    database volume, owned by the postgres user, mode 0700), or keep it where it is and point
    \`DATABASE_URL\` at it.
-3. Start Stopalava. Take a new base backup from Studio (Backups → Point-in-time recovery): recovery
+3. Start Bauta. Take a new base backup from Studio (Backups → Point-in-time recovery): recovery
    started a new timeline.
 
 Stored files are not part of point-in-time recovery: keep the current \`STORAGE_DIR\`, or restore the

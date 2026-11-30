@@ -51,8 +51,8 @@ export function connectRoutes(app: FastifyInstance, ctx: Ctx) {
         max_connections: info.max_connections,
         ssl: {
           server: info.server_ssl,
-          // What Stopalava itself uses to connect.
-          stopalava_sslmode: sslMode,
+          // What Bauta itself uses to connect.
+          bauta_sslmode: sslMode,
         },
         direct: conn(dbHost, String(dbPort), info.server_ssl ? '?sslmode=require' : ''),
         pooler: pooler
@@ -65,7 +65,7 @@ export function connectRoutes(app: FastifyInstance, ctx: Ctx) {
         reachable_hint: cfg.connect.databaseHost
           ? null
           : ['localhost', '127.0.0.1', 'db', 'postgres'].includes(u.hostname)
-            ? 'This is the address Stopalava uses; apps outside its network need the public host (CONNECT_DATABASE_HOST).'
+            ? 'This is the address Bauta uses; apps outside its network need the public host (CONNECT_DATABASE_HOST).'
             : null,
       },
     };
@@ -87,12 +87,12 @@ export function connectRoutes(app: FastifyInstance, ctx: Ctx) {
         (SELECT count(*)::int FROM pg_policy) AS policies,
         (SELECT count(*)::int FROM auth.users) AS users,
         (SELECT count(*)::int FROM storage.buckets) AS buckets,
-        (SELECT count(*)::int FROM stopalava.functions) AS functions,
-        (SELECT count(*)::int FROM stopalava.schema_migrations WHERE source = 'app') AS migrations,
-        (SELECT name FROM stopalava.schema_migrations ORDER BY applied_at DESC, name DESC LIMIT 1) AS last_migration,
-        (SELECT applied_at FROM stopalava.schema_migrations ORDER BY applied_at DESC LIMIT 1) AS last_migration_at,
-        (SELECT count(*)::int FROM stopalava.admin_members) AS members,
-        (SELECT count(*)::int FROM stopalava.alert_rules) AS alert_rules`,
+        (SELECT count(*)::int FROM bauta.functions) AS functions,
+        (SELECT count(*)::int FROM bauta.schema_migrations WHERE source = 'app') AS migrations,
+        (SELECT name FROM bauta.schema_migrations ORDER BY applied_at DESC, name DESC LIMIT 1) AS last_migration,
+        (SELECT applied_at FROM bauta.schema_migrations ORDER BY applied_at DESC LIMIT 1) AS last_migration_at,
+        (SELECT count(*)::int FROM bauta.admin_members) AS members,
+        (SELECT count(*)::int FROM bauta.alert_rules) AS alert_rules`,
         [cfg.apiSchemas],
       )
     ).rows[0];
@@ -126,7 +126,7 @@ export function connectRoutes(app: FastifyInstance, ctx: Ctx) {
         title: 'Keep the schema in migrations',
         done: s.migrations > 0,
         href: '#/database/~migrations',
-        detail: 'stopalava migration pull',
+        detail: 'bauta migration pull',
       },
       {
         id: 'backups',
@@ -146,7 +146,7 @@ export function connectRoutes(app: FastifyInstance, ctx: Ctx) {
     const metrics = Object.fromEntries(
       (
         await db.query<{ name: string; value: number }>(
-          `SELECT DISTINCT ON (name) name, value FROM stopalava.metric_points
+          `SELECT DISTINCT ON (name) name, value FROM bauta.metric_points
             WHERE name IN ('process_cpu_percent', 'process_memory_rss_bytes', 'db_connections_total', 'db_connections_max')
               AND at > now() - interval '10 minutes'
             ORDER BY name, at DESC`,
@@ -155,7 +155,7 @@ export function connectRoutes(app: FastifyInstance, ctx: Ctx) {
     );
     const disk = (
       await db.query<{ dir: string; value: number }>(
-        `SELECT DISTINCT ON (labels->>'dir') labels->>'dir' AS dir, value FROM stopalava.metric_points
+        `SELECT DISTINCT ON (labels->>'dir') labels->>'dir' AS dir, value FROM bauta.metric_points
           WHERE name = 'disk_free_percent' AND at > now() - interval '10 minutes' ORDER BY labels->>'dir', at DESC`,
       )
     ).rows;

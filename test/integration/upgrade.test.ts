@@ -16,7 +16,7 @@ import { freshServer } from './helpers.js';
  * The upgrade's safety logic against real servers, backups and restores. Each "version" is the
  * same code with its own migrations folder; a version can be made to fail at start-up.
  */
-const DB = 'stopalava_test_upgrade';
+const DB = 'bauta_test_upgrade';
 const ADMIN_URL = process.env.TEST_ADMIN_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5432/postgres';
 let work: string;
 let rt: TestRuntime;
@@ -164,7 +164,7 @@ const notes = async () => {
 };
 
 before(async () => {
-  work = await mkdtemp(path.join(tmpdir(), 'stopalava-upgrade-'));
+  work = await mkdtemp(path.join(tmpdir(), 'bauta-upgrade-'));
   rt = new TestRuntime();
   const first = await freshServer(DB, { MIGRATIONS_DIR: await rt.dirFor('1.0.0'), BACKUP_SCHEDULE: 'off' });
   rt.server = first;

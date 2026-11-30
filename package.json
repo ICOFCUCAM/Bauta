@@ -1,10 +1,10 @@
 {
-  "name": "stopalava",
+  "name": "bauta",
   "version": "0.26.0",
   "description": "Backend platform on PostgreSQL: auto REST API, auth, realtime, storage, plus the Sentinel self-defending security layer.",
   "main": "dist/index.js",
   "bin": {
-    "stopalava": "dist/cli/bin.js"
+    "bauta": "dist/cli/bin.js"
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",

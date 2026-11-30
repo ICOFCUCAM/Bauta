@@ -4,14 +4,14 @@ import { VERSION } from '../version.js';
 import { diagnoseEnv, type Check } from './diagnostics.js';
 
 /**
- * Commands of the server binary, for operators and for `stopalava upgrade` (design 04):
+ * Commands of the server binary, for operators and for `bauta upgrade` (design 04):
  *
  *   node dist/index.js migrate               apply pending migrations and exit
  *   node dist/index.js check                 diagnose the installation (exit 1 on failures)
  *   node dist/index.js invite-owner <email>  print a one-time invitation for the first owner
  *   node dist/index.js restore-backup <id>   replace the database with a backup, exactly (last-resort rollback)
  *   node dist/index.js copy-storage <fs|s3> <fs|s3>  copy every stored file between backends (design 05)
- *   node dist/index.js licence <status|installation-id|activate <file|->|deactivate>  the Stopalava licence, offline
+ *   node dist/index.js licence <status|installation-id|activate <file|->|deactivate>  the Bauta licence, offline
  */
 export async function runServerCommand(
   command: string,
@@ -46,11 +46,7 @@ export async function runServerCommand(
     if (command === 'migrate') {
       const applied = await db.migrate(cfg.migrationsDir);
       for (const m of applied) out(`applied ${m.source}/${m.name}`);
-      out(
-        applied.length
-          ? `${applied.length} migrations applied (Stopalava ${VERSION})`
-          : `Up to date (Stopalava ${VERSION})`,
-      );
+      out(applied.length ? `${applied.length} migrations applied (Bauta ${VERSION})` : `Up to date (Bauta ${VERSION})`);
       return 0;
     }
     if (command === 'invite-owner') {

@@ -87,8 +87,8 @@ export function snippetRoutes(app: FastifyInstance, ctx: Ctx) {
     const rows = (
       await db.query(
         `SELECT ${COLUMNS}, f.actor IS NOT NULL AS favorite, s.owner = $1 AS mine
-           FROM stopalava.sql_snippets s
-           LEFT JOIN stopalava.sql_snippet_favorites f ON f.snippet_id = s.id AND f.actor = $1
+           FROM bauta.sql_snippets s
+           LEFT JOIN bauta.sql_snippet_favorites f ON f.snippet_id = s.id AND f.actor = $1
           WHERE ${conds.join(' AND ')}
           ORDER BY f.actor IS NULL, s.folder NULLS FIRST, lower(s.name) LIMIT 500`,
         values,
@@ -96,7 +96,7 @@ export function snippetRoutes(app: FastifyInstance, ctx: Ctx) {
     ).rows;
     const folders = (
       await db.query(
-        `SELECT DISTINCT folder FROM stopalava.sql_snippets WHERE (owner = $1 OR shared) AND folder IS NOT NULL ORDER BY 1`,
+        `SELECT DISTINCT folder FROM bauta.sql_snippets WHERE (owner = $1 OR shared) AND folder IS NOT NULL ORDER BY 1`,
         [me],
       )
     ).rows.map((r) => r.folder);
@@ -109,8 +109,8 @@ export function snippetRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!UUID.test(id)) throw new ApiError(404, 'No such query', 'not_found');
     const r = (
       await db.query(
-        `SELECT ${COLUMNS}, f.actor IS NOT NULL AS favorite, s.owner = $2 AS mine FROM stopalava.sql_snippets s
-           LEFT JOIN stopalava.sql_snippet_favorites f ON f.snippet_id = s.id AND f.actor = $2
+        `SELECT ${COLUMNS}, f.actor IS NOT NULL AS favorite, s.owner = $2 AS mine FROM bauta.sql_snippets s
+           LEFT JOIN bauta.sql_snippet_favorites f ON f.snippet_id = s.id AND f.actor = $2
           WHERE s.id = $1 AND (s.owner = $2 OR s.shared)`,
         [id, me],
       )
@@ -124,12 +124,12 @@ export function snippetRoutes(app: FastifyInstance, ctx: Ctx) {
     const admin = await requireService(ctx, req);
     const me = who(admin);
     const v = validate((req.body ?? {}) as Body, false);
-    const count = (await db.query(`SELECT count(*)::int AS n FROM stopalava.sql_snippets WHERE owner = $1`, [me]))
-      .rows[0].n;
+    const count = (await db.query(`SELECT count(*)::int AS n FROM bauta.sql_snippets WHERE owner = $1`, [me])).rows[0]
+      .n;
     if (count >= 2000) throw new ApiError(409, 'At most 2000 saved queries per person', 'too_many');
     const r = (
       await db.query(
-        `INSERT INTO stopalava.sql_snippets (name, sql, description, folder, tags, shared, owner, updated_by)
+        `INSERT INTO bauta.sql_snippets (name, sql, description, folder, tags, shared, owner, updated_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING id`,
         [v.name, v.sql, v.description ?? null, v.folder ?? null, v.tags ?? [], v.shared ?? false, me],
       )
@@ -145,10 +145,7 @@ export function snippetRoutes(app: FastifyInstance, ctx: Ctx) {
     const { id } = req.params as { id: string };
     if (!UUID.test(id)) throw new ApiError(404, 'No such query', 'not_found');
     const cur = (
-      await db.query(`SELECT owner, shared FROM stopalava.sql_snippets WHERE id = $1 AND (owner = $2 OR shared)`, [
-        id,
-        me,
-      ])
+      await db.query(`SELECT owner, shared FROM bauta.sql_snippets WHERE id = $1 AND (owner = $2 OR shared)`, [id, me])
     ).rows[0];
     if (!cur) throw new ApiError(404, 'No such query', 'not_found');
     const v = validate((req.body ?? {}) as Body, true);
@@ -158,7 +155,7 @@ export function snippetRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!keys.length) throw new ApiError(400, 'Nothing to change');
     const sets = keys.map((k, i) => `${k} = $${i + 3}`);
     await db.query(
-      `UPDATE stopalava.sql_snippets SET ${sets.join(', ')}, updated_at = now(), updated_by = $2 WHERE id = $1`,
+      `UPDATE bauta.sql_snippets SET ${sets.join(', ')}, updated_at = now(), updated_by = $2 WHERE id = $1`,
       [id, me, ...keys.map((k) => v[k])],
     );
     if (v.shared !== undefined && v.shared !== cur.shared)
@@ -171,10 +168,10 @@ export function snippetRoutes(app: FastifyInstance, ctx: Ctx) {
     const me = who(admin);
     const { id } = req.params as { id: string };
     if (!UUID.test(id)) throw new ApiError(404, 'No such query', 'not_found');
-    const cur = (await db.query(`SELECT owner, shared FROM stopalava.sql_snippets WHERE id = $1`, [id])).rows[0];
+    const cur = (await db.query(`SELECT owner, shared FROM bauta.sql_snippets WHERE id = $1`, [id])).rows[0];
     if (!cur || (cur.owner !== me && !cur.shared)) throw new ApiError(404, 'No such query', 'not_found');
     if (cur.owner !== me) throw new ApiError(403, 'Only its owner can delete a query', 'not_owner');
-    await db.query(`DELETE FROM stopalava.sql_snippets WHERE id = $1`, [id]);
+    await db.query(`DELETE FROM bauta.sql_snippets WHERE id = $1`, [id]);
     return reply.code(204).send();
   });
 
@@ -184,16 +181,15 @@ export function snippetRoutes(app: FastifyInstance, ctx: Ctx) {
     const { id } = req.params as { id: string };
     const fav = ((req.body ?? {}) as { favorite?: unknown }).favorite !== false;
     if (!UUID.test(id)) throw new ApiError(404, 'No such query', 'not_found');
-    const ok = (
-      await db.query(`SELECT 1 FROM stopalava.sql_snippets WHERE id = $1 AND (owner = $2 OR shared)`, [id, me])
-    ).rowCount;
+    const ok = (await db.query(`SELECT 1 FROM bauta.sql_snippets WHERE id = $1 AND (owner = $2 OR shared)`, [id, me]))
+      .rowCount;
     if (!ok) throw new ApiError(404, 'No such query', 'not_found');
     if (fav)
       await db.query(
-        `INSERT INTO stopalava.sql_snippet_favorites (snippet_id, actor) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+        `INSERT INTO bauta.sql_snippet_favorites (snippet_id, actor) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
         [id, me],
       );
-    else await db.query(`DELETE FROM stopalava.sql_snippet_favorites WHERE snippet_id = $1 AND actor = $2`, [id, me]);
+    else await db.query(`DELETE FROM bauta.sql_snippet_favorites WHERE snippet_id = $1 AND actor = $2`, [id, me]);
     return { id, favorite: fav };
   });
 }

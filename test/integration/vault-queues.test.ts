@@ -5,7 +5,7 @@ import type { Server } from '../../src/server.js';
 import { freshServer, newIp } from './helpers.js';
 
 /** Vault and queues (design 10). */
-const DB = 'stopalava_test_vault_queues';
+const DB = 'bauta_test_vault_queues';
 let s: Server;
 let service: string;
 
@@ -21,7 +21,7 @@ after(async () => {
 const req = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) =>
   s.app.inject({ method, url, headers: { apikey: service }, remoteAddress: newIp(), ...(payload ? { payload } : {}) });
 
-test('vault: secrets are encrypted at rest, readable only through Stopalava, never listed or logged', async () => {
+test('vault: secrets are encrypted at rest, readable only through Bauta, never listed or logged', async () => {
   const c = await req('POST', '/admin/v1/vault', {
     name: 'stripe_key',
     secret: 'sk_live_very_secret',
@@ -41,7 +41,7 @@ test('vault: secrets are encrypted at rest, readable only through Stopalava, nev
   // Stored encrypted.
   const raw = (await s.ctx.db.query(`SELECT encode(secret, 'escape') AS v FROM vault.secrets`)).rows[0].v;
   assert.ok(!raw.includes('sk_live'));
-  // SQL on Stopalava's connections can read it (e.g. a function using an API key) ...
+  // SQL on Bauta's connections can read it (e.g. a function using an API key) ...
   const dec = (await s.ctx.db.query(`SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'stripe_key'`))
     .rows[0];
   assert.equal(dec.decrypted_secret, 'sk_live_very_secret');
@@ -50,7 +50,7 @@ test('vault: secrets are encrypted at rest, readable only through Stopalava, nev
   await direct.connect();
   await assert.rejects(
     direct.query(`SELECT decrypted_secret FROM vault.decrypted_secrets`),
-    /only be read through Stopalava/,
+    /only be read through Bauta/,
   );
   await direct.end();
   // API users can't reach the vault at all.
@@ -69,7 +69,7 @@ test('vault: secrets are encrypted at rest, readable only through Stopalava, nev
     'sk_live_rotated',
   );
   const audit = await s.ctx.db.query(
-    `SELECT action, target, detail FROM stopalava.audit_log WHERE action LIKE 'vault.%' ORDER BY id`,
+    `SELECT action, target, detail FROM bauta.audit_log WHERE action LIKE 'vault.%' ORDER BY id`,
   );
   assert.deepEqual(
     audit.rows.map((r) => r.action),
@@ -159,7 +159,7 @@ test('sql:read can neither decrypt the vault nor read its key', async () => {
   assert.ok(!r.body.includes('sk_ro_probe_value'), r.body);
   const key = await as(t, 'POST', '/admin/v1/sql', {
     read_only: true,
-    query: `SELECT current_setting('stopalava.vault_key', true) AS k, (SELECT reset_val FROM pg_settings WHERE name = 'stopalava.vault_key') AS r`,
+    query: `SELECT current_setting('bauta.vault_key', true) AS k, (SELECT reset_val FROM pg_settings WHERE name = 'bauta.vault_key') AS r`,
   });
   assert.ok(!key.body.includes('test-vault-key'), key.body);
 });

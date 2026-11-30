@@ -2,7 +2,7 @@
 
 ![Edge Functions run behind Sentinel and reach PostgreSQL through the same APIs and rules as your app](images/architecture/functions.svg)
 
-Edge Functions run your own server-side TypeScript or JavaScript on Stopalava: payment webhooks, emails, calls to third-party APIs, and anything else that shouldn't run in a browser. They're written exactly like Supabase Edge Functions:
+Edge Functions run your own server-side TypeScript or JavaScript on Bauta: payment webhooks, emails, calls to third-party APIs, and anything else that shouldn't run in a browser. They're written exactly like Supabase Edge Functions:
 
 ```ts
 Deno.serve(async (req) => {
@@ -30,26 +30,26 @@ curl -X PUT http://localhost:8000/admin/v1/functions/hello \
 | `memory_mb`      | `128`           | 32 – 1024 MB heap                                                                                                                                                                                                   |
 | `allowed_hosts`  | any public host | Restrict outbound `fetch` to specific hosts, e.g. `["api.stripe.com", "*.sendgrid.net"]`                                                                                                                            |
 | `warm_instances` | `0`             | 0 – 10 processes kept started and loaded while the function is in use. See [Warm instances](#warm-instances).                                                                                                       |
-| `service_key`    | `false`         | Inject `STOPALAVA_SERVICE_ROLE_KEY`. It bypasses RLS, so enable it only for functions that need admin access.                                                                                                       |
+| `service_key`    | `false`         | Inject `BAUTA_SERVICE_ROLE_KEY`. It bypasses RLS, so enable it only for functions that need admin access.                                                                                                           |
 
 Dependencies come from `npm:` and `jsr:` specifiers or the allowed registries (`FUNCTIONS_IMPORT_HOSTS`: jsr.io, deno.land, esm.sh and cdn.jsdelivr.net by default). They're **downloaded at deploy time**, and a deploy fails if the code doesn't parse or a dependency can't be fetched.
 
 ## Invoking
 
 ```ts
-const { data, error } = await stopalava.functions.invoke('hello', { body: { name: 'Ada' } });
+const { data, error } = await bauta.functions.invoke('hello', { body: { name: 'Ada' } });
 ```
 
 or `POST /functions/v1/hello`, with any method, sub-paths (`/functions/v1/hello/items/42`) and query strings. The function receives the caller's `Authorization` header, so it can call the API as that user.
 
 Inside a function:
 
-| Variable                     |                                                                                                                                   |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `STOPALAVA_URL`              | This project's API URL                                                                                                            |
-| `STOPALAVA_ANON_KEY`         | The anon key                                                                                                                      |
-| `STOPALAVA_SERVICE_ROLE_KEY` | Only when `service_key` is enabled                                                                                                |
-| Your secrets                 | Set them in Studio or with `PUT /admin/v1/function-secrets/NAME {"value": "…"}`. They're encrypted at rest and never shown again. |
+| Variable                 |                                                                                                                                   |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `BAUTA_URL`              | This project's API URL                                                                                                            |
+| `BAUTA_ANON_KEY`         | The anon key                                                                                                                      |
+| `BAUTA_SERVICE_ROLE_KEY` | Only when `service_key` is enabled                                                                                                |
+| Your secrets             | Set them in Studio or with `PUT /admin/v1/function-secrets/NAME {"value": "…"}`. They're encrypted at rest and never shown again. |
 
 ## Warm instances
 
@@ -92,8 +92,8 @@ curl -X POST http://localhost:8000/admin/v1/functions/report/schedules \
 ```
 
 - `cron` uses the standard 5 fields (minute, hour, day of month, month, day of week) in **UTC**: `*/15 * * * *` means every 15 minutes, `0 2 * * *` every night at 02:00, and `30 9 * * mon-fri` weekdays at 09:30. `@hourly`, `@daily`, `@weekly`, `@monthly` and `@yearly` also work.
-- Each run is a `POST` (or the `method` you set) with `body` as JSON and an `x-stopalava-schedule: <name>` header. The platform sets that header and strips it from outside requests, so a function can trust it. Scheduled runs don't need an API key, even when `verify_jwt` is on.
-- **One server runs each job.** When you run several Stopalava servers, each due run is claimed in the database (`FOR UPDATE SKIP LOCKED`), so exactly one of them runs it. Runs missed while every server was down happen once at start-up, not once per missed slot.
+- Each run is a `POST` (or the `method` you set) with `body` as JSON and an `x-bauta-schedule: <name>` header. The platform sets that header and strips it from outside requests, so a function can trust it. Scheduled runs don't need an API key, even when `verify_jwt` is on.
+- **One server runs each job.** When you run several Bauta servers, each due run is claimed in the database (`FOR UPDATE SKIP LOCKED`), so exactly one of them runs it. Runs missed while every server was down happen once at start-up, not once per missed slot.
 - Each run appears in the function's logs, marked as scheduled. The schedule shows its last status and next run time. **Run now** triggers it immediately, and schedules can be paused.
 - Set `FUNCTIONS_SCHEDULER_ENABLED=false` on servers that shouldn't run schedules.
 
@@ -101,16 +101,16 @@ curl -X POST http://localhost:8000/admin/v1/functions/report/schedules \
 
 Every invocation runs in **its own Deno process with no permissions**, which is never reused for another request:
 
-| A function cannot                                                            | Because                                                                                                                                                                                                                                                                                                        |
-| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Read or write files (including other functions' code or the server's config) | No filesystem permission. It runs from an empty working directory, with read access to its own source file only.                                                                                                                                                                                               |
-| Read environment variables                                                   | Only the variables listed above are visible                                                                                                                                                                                                                                                                    |
-| Run programs, load native code or open ports                                 | No subprocess, FFI or listen permission                                                                                                                                                                                                                                                                        |
-| Reach the database, cloud metadata or anything on your internal network      | Direct network access is denied. `fetch` goes through Stopalava's egress gateway, which refuses private, loopback, link-local and metadata addresses in every notation, re-checks DNS at connection time (defeating DNS rebinding), and enforces `allowed_hosts`. Calls to this project's own API are allowed. |
-| Load code at runtime                                                         | Runs `--cached-only`, so only dependencies resolved at deploy time load                                                                                                                                                                                                                                        |
-| Leak credentials through redirects                                           | Redirects are followed one validated hop at a time, and `Authorization` and `Cookie` are dropped when the origin changes                                                                                                                                                                                       |
-| Forge its result or crash the server                                         | Results are framed with a per-invocation secret. Crashes, `Deno.exit`, timeouts and out-of-memory errors are contained to the function's own process.                                                                                                                                                          |
-| Hide what it contacted                                                       | The gateway, not the function, records every outbound request in the invocation log. Blocked attempts raise Sentinel security events.                                                                                                                                                                          |
+| A function cannot                                                            | Because                                                                                                                                                                                                                                                                                                    |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read or write files (including other functions' code or the server's config) | No filesystem permission. It runs from an empty working directory, with read access to its own source file only.                                                                                                                                                                                           |
+| Read environment variables                                                   | Only the variables listed above are visible                                                                                                                                                                                                                                                                |
+| Run programs, load native code or open ports                                 | No subprocess, FFI or listen permission                                                                                                                                                                                                                                                                    |
+| Reach the database, cloud metadata or anything on your internal network      | Direct network access is denied. `fetch` goes through Bauta's egress gateway, which refuses private, loopback, link-local and metadata addresses in every notation, re-checks DNS at connection time (defeating DNS rebinding), and enforces `allowed_hosts`. Calls to this project's own API are allowed. |
+| Load code at runtime                                                         | Runs `--cached-only`, so only dependencies resolved at deploy time load                                                                                                                                                                                                                                    |
+| Leak credentials through redirects                                           | Redirects are followed one validated hop at a time, and `Authorization` and `Cookie` are dropped when the origin changes                                                                                                                                                                                   |
+| Forge its result or crash the server                                         | Results are framed with a per-invocation secret. Crashes, `Deno.exit`, timeouts and out-of-memory errors are contained to the function's own process.                                                                                                                                                      |
+| Hide what it contacted                                                       | The gateway, not the function, records every outbound request in the invocation log. Blocked attempts raise Sentinel security events.                                                                                                                                                                      |
 
 The test suite deploys a function that tries 15 of these escapes and requires every one to fail (`test/integration/functions.test.ts`).
 
@@ -124,7 +124,7 @@ At deploy, dependencies (`npm:`, `jsr:`, URL imports) are resolved and recorded 
 
 ## Previews and tests
 
-- **Preview:** `POST /admin/v1/functions/<name>/previews {source, …settings}` builds new code beside production. It runs only for requests with the header `x-stopalava-preview: <id>` (the function's key requirement still applies), for 24 hours by default (`expires_in_hours`, up to 168). Production is untouched.
+- **Preview:** `POST /admin/v1/functions/<name>/previews {source, …settings}` builds new code beside production. It runs only for requests with the header `x-bauta-preview: <id>` (the function's key requirement still applies), for 24 hours by default (`expires_in_hours`, up to 168). Production is untouched.
 - **Tests:** `PUT /admin/v1/functions/<name>/tests {cases}` saves request-level tests; `POST …/tests/run {preview?}` runs them in the real sandbox against production or a preview. A case is `{name, method?, path?, headers?, body?, expect: {status?, body_includes?, json?}}`, where `json` must be contained in the response.
 - **Promote:** `POST …/previews/<id>/promote` runs the saved tests against the preview first and refuses (`409 tests_failed`, with the results) if any fail; `skip_tests: true` skips them. Promotion is a normal deploy, so it becomes a new version.
 

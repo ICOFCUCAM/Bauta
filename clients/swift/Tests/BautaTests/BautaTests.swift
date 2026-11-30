@@ -1,10 +1,10 @@
-// Runs against a real Stopalava server started from clients/test-server.ts.
+// Runs against a real Bauta server started from clients/test-server.ts.
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
 import XCTest
-@testable import Stopalava
+@testable import Bauta
 
 /// Thread-safe holder for values set from callbacks.
 final class Box<T>: @unchecked Sendable {
@@ -17,7 +17,7 @@ final class Box<T>: @unchecked Sendable {
     }
 }
 
-final class StopalavaTests: XCTestCase {
+final class BautaTests: XCTestCase {
     nonisolated(unsafe) static var server: Process?
     nonisolated(unsafe) static var stdin: Pipe?
     nonisolated(unsafe) static var info: JSONValue = .null
@@ -26,7 +26,7 @@ final class StopalavaTests: XCTestCase {
     override class func setUp() {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        p.arguments = ["npx", "tsx", "clients/test-server.ts", "stopalava_test_swift"]
+        p.arguments = ["npx", "tsx", "clients/test-server.ts", "bauta_test_swift"]
         p.currentDirectoryURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let out = Pipe(), input = Pipe()
@@ -60,7 +60,7 @@ final class StopalavaTests: XCTestCase {
     }
 
     func testSignUpSignInErrorsAndClaims() async throws {
-        let db = Stopalava(url: url, key: anon)
+        let db = Bauta(url: url, key: anon)
         let addr = email()
         let res = try await db.auth.signUp(email: addr, password: Self.pw, data: ["plan": "free"])
         XCTAssertNotNil(res.session)
@@ -77,7 +77,7 @@ final class StopalavaTests: XCTestCase {
         do {
             try await db.auth.signInWithPassword(email: addr, password: "wrong password 123")
             XCTFail("expected an error")
-        } catch let e as StopalavaError {
+        } catch let e as BautaError {
             XCTAssertEqual(e.code, "invalid_credentials")
             XCTAssertEqual(e.status, 400)
             XCTAssertNotNil(e.requestId)
@@ -85,7 +85,7 @@ final class StopalavaTests: XCTestCase {
     }
 
     func testPhoneCodeSignIn() async throws {
-        let db = Stopalava(url: url, key: anon)
+        let db = Bauta(url: url, key: anon)
         let phone = "+1415555" + String(format: "%04d", Int.random(in: 0..<10000))
         try await db.auth.signInWithOtp(phone: phone)
         let sms = try await outbox("sms").last { $0["to"]?.stringValue == phone }!
@@ -97,15 +97,15 @@ final class StopalavaTests: XCTestCase {
 
     func testSessionStorageEventsAndRefresh() async throws {
         let storage = MemorySessionStorage()
-        let db = Stopalava(url: url, key: anon, sessionStorage: storage)
+        let db = Bauta(url: url, key: anon, sessionStorage: storage)
         let events = Box<[AuthEvent]>([])
         let stream = await db.auth.onAuthStateChange()
         let collector = Task { for await c in stream { events.value.append(c.event) } }
         try await db.auth.signUp(email: email(), password: Self.pw)
-        let stored = await storage.data["stopalava.session"]
+        let stored = await storage.data["bauta.session"]
         XCTAssertNotNil(stored)
 
-        let db2 = Stopalava(url: url, key: anon, sessionStorage: storage)
+        let db2 = Bauta(url: url, key: anon, sessionStorage: storage)
         let u2 = try await db2.auth.getUser()
         let current = await db.auth.currentSession
         XCTAssertEqual(u2["id"], current?.user["id"])
@@ -122,13 +122,13 @@ final class StopalavaTests: XCTestCase {
         try await db.auth.signOut()
         try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertEqual(events.value, [.signedIn, .tokenRefreshed, .userUpdated, .signedOut])
-        let after = await storage.data["stopalava.session"]
+        let after = await storage.data["bauta.session"]
         XCTAssertNil(after)
         collector.cancel()
     }
 
     func testAnonymousOAuthURLAndAdmin() async throws {
-        let db = Stopalava(url: url, key: anon)
+        let db = Bauta(url: url, key: anon)
         let s = try await db.auth.signInAnonymously()
         XCTAssertEqual(s.claims["is_anonymous"]?.boolValue, true)
         let u = await db.auth.getOAuthSignInURL(provider: "github", redirectTo: "myapp://callback")
@@ -136,7 +136,7 @@ final class StopalavaTests: XCTestCase {
         XCTAssertTrue(u.absoluteString.contains("code_challenge="))
         XCTAssertEqual(AuthClient.s256("abc"), "ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0") // SHA-256 test vector
 
-        let admin = Stopalava(url: url, key: service)
+        let admin = Bauta(url: url, key: service)
         let user = try await admin.auth.admin.createUser(["email": .string(email()), "password": .string(Self.pw)])
         let id = user["id"]!.stringValue!
         _ = try await admin.auth.admin.updateUserById(id, ["app_metadata": ["role": "editor"]])
@@ -146,7 +146,7 @@ final class StopalavaTests: XCTestCase {
         do {
             _ = try await admin.auth.admin.getUserById(id)
             XCTFail("expected 404")
-        } catch let e as StopalavaError {
+        } catch let e as BautaError {
             XCTAssertEqual(e.status, 404)
         }
     }
@@ -159,7 +159,7 @@ final class StopalavaTests: XCTestCase {
     }
 
     func testQueriesFiltersCountAndTypedRows() async throws {
-        let db = Stopalava(url: url, key: anon)
+        let db = Bauta(url: url, key: anon)
         try await db.auth.signUp(email: email(), password: Self.pw)
         let todos = db.from("todos")
         let rows = try await todos.insert([
@@ -196,7 +196,7 @@ final class StopalavaTests: XCTestCase {
         do {
             _ = try await todos.select("id").single().execute()
             XCTFail("expected not_single")
-        } catch let e as StopalavaError {
+        } catch let e as BautaError {
             XCTAssertEqual(e.code, "not_single")
         }
         let sum = try await db.rpc("add", params: ["a": 2, "b": 3])
@@ -204,7 +204,7 @@ final class StopalavaTests: XCTestCase {
     }
 
     func testStorage() async throws {
-        let admin = Stopalava(url: url, key: service)
+        let admin = Bauta(url: url, key: service)
         try await admin.storage.createBucket("swift-files", isPublic: true)
         let b = admin.storage.from("swift-files")
         try await b.upload("docs/hello world.txt", data: Data("hi there".utf8), contentType: "text/plain")
@@ -232,7 +232,7 @@ final class StopalavaTests: XCTestCase {
 
     func testEdgeFunctions() async throws {
         guard Self.info["functions"]?.boolValue == true else { throw XCTSkip("Deno not available") }
-        let db = Stopalava(url: url, key: anon)
+        let db = Bauta(url: url, key: anon)
         try await db.auth.signInAnonymously()
         let out = try await db.functions.invokeJSON("echo", body: ["x": 1])
         XCTAssertEqual(out, ["method": "POST", "body": ["x": 1], "auth": true])
@@ -242,13 +242,13 @@ final class StopalavaTests: XCTestCase {
     }
 
     func testRealtimeChangesBroadcastAndPresence() async throws {
-        let db = Stopalava(url: url, key: anon)
+        let db = Bauta(url: url, key: anon)
         try await db.auth.signUp(email: email(), password: Self.pw)
         // Linux builds of Foundation use libcurl, which often lacks WebSockets; Apple platforms always have them.
         do {
             let probe = try await db.realtime.subscribe(table: "todos") { _ in }
             await probe()
-        } catch let e as StopalavaError where e.message.contains("not supported by libcurl") {
+        } catch let e as BautaError where e.message.contains("not supported by libcurl") {
             throw XCTSkip("This platform's URLSession has no WebSocket support: \(e.message)")
         }
 

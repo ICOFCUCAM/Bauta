@@ -16,7 +16,7 @@ Everything about how the project is running, in Studio under **Observability**, 
 
 ## Logs
 
-Every request to every service is logged (`stopalava.logs`): time, service, level, event, request id, trace id, method, route, path (with credentials removed), status, duration, bytes in and out, user, role, IP address, user agent. Other events are logged too:
+Every request to every service is logged (`bauta.logs`): time, service, level, event, request id, trace id, method, route, path (with credentials removed), status, duration, bytes in and out, user, role, IP address, user agent. Other events are logged too:
 
 | Service     | Events                                                                                                   |
 | ----------- | -------------------------------------------------------------------------------------------------------- |
@@ -34,7 +34,7 @@ Levels: `error` (5xx and failures), `warn` (4xx, retries), `info`. Health probes
 
 Each request carries a [W3C trace context](https://www.w3.org/TR/trace-context/): the `traceparent` header is accepted from the caller (so a trace can start in your app) or created, and returned in the response. Database queries add spans (every query slower than 20 ms, and a count and total for the others), and Edge Functions continue the trace: they receive `traceparent`, and their invocation becomes a span with its outbound calls.
 
-Spans are stored for requests that failed (5xx), took `TRACE_SLOW_MS` (1 s) or longer, were sampled (`TRACE_SAMPLE_RATE`, 1%), arrived with the sampled flag set, or were sent with `X-Stopalava-Trace: 1` by an administrator. `GET /admin/v1/traces/{trace id or request id}` returns the spans (Studio shows them as a waterfall) and every log entry of the request.
+Spans are stored for requests that failed (5xx), took `TRACE_SLOW_MS` (1 s) or longer, were sampled (`TRACE_SAMPLE_RATE`, 1%), arrived with the sampled flag set, or were sent with `X-Bauta-Trace: 1` by an administrator. `GET /admin/v1/traces/{trace id or request id}` returns the spans (Studio shows them as a waterfall) and every log entry of the request.
 
 ## Dashboards
 
@@ -51,11 +51,11 @@ Each has a time range (15 minutes to 90 days, or `from`/`to`) and, for requests,
 | Webhooks       | `/admin/v1/observability/webhooks`        | Per destination: success rate, retries, p50/p95 latency, last success and error; error codes; the queue (waiting, retrying, delayed, given up)                              |
 | Servers        | `/admin/v1/observability/infrastructure`  | Every server: up or down, CPU, memory, event loop delay, free disk, connection pool                                                                                         |
 
-Request figures come from per-minute statistics (`stopalava.request_stats`) with a latency histogram, so dashboards stay fast over months (`METRICS_RETENTION_DAYS`, 90). Percentiles are estimated from the histogram's buckets (1, 2, 5, 10, 25, 50, 100, 250, 500 ms, 1, 2.5, 5, 10, 30 s). Storage has its own dashboards under Storage → Usage.
+Request figures come from per-minute statistics (`bauta.request_stats`) with a latency histogram, so dashboards stay fast over months (`METRICS_RETENTION_DAYS`, 90). Percentiles are estimated from the histogram's buckets (1, 2, 5, 10, 25, 50, 100, 250, 500 ms, 1, 2.5, 5, 10, 30 s). Storage has its own dashboards under Storage → Usage.
 
 ## Metrics API
 
-Each server samples every minute (`stopalava.metric_points`): `process_cpu_percent`, `process_memory_rss_bytes`, `process_heap_used_bytes`, `event_loop_delay_p99_ms`, `db_pool_total|idle|waiting`, `disk_free_bytes` and `disk_free_percent` (labels `dir`: `storage`, `backups`), `realtime_connections`, `realtime_subscriptions`, `realtime_*_per_min`, `function_instances`. One server also records `db_connections` (by `state`), `db_connections_total|max|percent`, `db_lock_waits`, `db_longest_query_seconds`, `db_size_bytes`, `db_cache_hit_percent`, `db_commits|rollbacks|deadlocks_per_min`, `storage_bytes`, `storage_objects` and `auth_users` (node `project`).
+Each server samples every minute (`bauta.metric_points`): `process_cpu_percent`, `process_memory_rss_bytes`, `process_heap_used_bytes`, `event_loop_delay_p99_ms`, `db_pool_total|idle|waiting`, `disk_free_bytes` and `disk_free_percent` (labels `dir`: `storage`, `backups`), `realtime_connections`, `realtime_subscriptions`, `realtime_*_per_min`, `function_instances`. One server also records `db_connections` (by `state`), `db_connections_total|max|percent`, `db_lock_waits`, `db_longest_query_seconds`, `db_size_bytes`, `db_cache_hit_percent`, `db_commits|rollbacks|deadlocks_per_min`, `storage_bytes`, `storage_objects` and `auth_users` (node `project`).
 
 - `GET /admin/v1/observability/metrics` lists the metrics.
 - `GET /admin/v1/observability/metrics?name=disk_free_percent&labels={"dir":"storage"}&range=7d&agg=min&by_node=true` returns a series.
@@ -83,14 +83,14 @@ A rule measures something over a window and fires when it crosses its threshold 
 
 When a rule fires, an **incident** opens and its **channels** are told; while it keeps firing nothing more is sent; when it comes back, the incident resolves and the channels are told again. Channels:
 
-| Kind        | Target                    | Sends                                                                                                                  |
-| ----------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `email`     | Up to 20 addresses        | Through the project's mail settings                                                                                    |
-| `webhook`   | URL                       | JSON, signed with the channel's own secret (shown once): `X-Stopalava-Signature: t=…,v1=HMAC-SHA256(secret, "t.body")` |
-| `slack`     | Incoming webhook URL      | A message                                                                                                              |
-| `discord`   | Webhook URL               | A message                                                                                                              |
-| `teams`     | Incoming webhook URL      | A message                                                                                                              |
-| `pagerduty` | Integration (routing) key | Events API v2: trigger, then resolve (same dedup key)                                                                  |
+| Kind        | Target                    | Sends                                                                                                              |
+| ----------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `email`     | Up to 20 addresses        | Through the project's mail settings                                                                                |
+| `webhook`   | URL                       | JSON, signed with the channel's own secret (shown once): `X-Bauta-Signature: t=…,v1=HMAC-SHA256(secret, "t.body")` |
+| `slack`     | Incoming webhook URL      | A message                                                                                                          |
+| `discord`   | Webhook URL               | A message                                                                                                          |
+| `teams`     | Incoming webhook URL      | A message                                                                                                          |
+| `pagerduty` | Integration (routing) key | Events API v2: trigger, then resolve (same dedup key)                                                              |
 
 Targets are stored encrypted and never returned; URLs on private networks are refused (as for webhooks). **Send a test** checks a channel. Firing and resolution are also in the log (`alert.firing`, `alert.resolved`).
 

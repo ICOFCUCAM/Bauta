@@ -35,20 +35,20 @@ import { findProject, readLink, saveToken, writeLink } from './project.js';
 import { apiRequest, resolveTarget } from './target.js';
 import { copy, createBucket, deleteBucket, listBuckets, listFiles, remove as removeFiles } from './storage.js';
 
-const HELP = `${bold('stopalava')} ${VERSION}: develop and manage Stopalava projects
+const HELP = `${bold('bauta')} ${VERSION}: develop and manage Bauta projects
 
 ${bold('Local development')}
-  init [dir] [--name n]          Create stopalava/ (config, migrations, functions, seed, .env)
+  init [dir] [--name n]          Create bauta/ (config, migrations, functions, seed, .env)
   start [--verbose]              Start the local stack: PostgreSQL (Docker or DATABASE_URL), API, Studio,
                                  and deploy functions as you edit them
   stop [--delete-data]           Stop the local database (and delete it)
   status                         What is running
   db reset [--force]             Recreate the local database, apply migrations, load seed.sql
-  db seed                        Run stopalava/seed.sql
+  db seed                        Run bauta/seed.sql
   db url                         Print the local database URL
 
 ${bold('Migrations')}  (local stack, or the linked project with --remote)
-  migration new <description>    Create stopalava/migrations/NNNN_description.sql
+  migration new <description>    Create bauta/migrations/NNNN_description.sql
   migration list                 Applied, pending and changed migrations
   migration up [--dry-run]       Apply pending migrations (--dry-run: check, then roll back)
                [--allow-danger]  ...including ones that drop data (refused otherwise)
@@ -57,7 +57,7 @@ ${bold('Migrations')}  (local stack, or the linked project with --remote)
   migration diff                 Drift: differences between the database and your migrations
   migration drift                The same, as changes with their risk (what migration pull writes)
   migration pull <description>   Write changes made in Studio or SQL as a migration (+ down)
-  migration generate <desc>      Write a migration from stopalava/schema/*.sql (declarative)
+  migration generate <desc>      Write a migration from bauta/schema/*.sql (declarative)
 
 ${bold('Branches')}  (isolated copies of the database)
   branch list                    Branches, their size and expiry
@@ -67,7 +67,7 @@ ${bold('Branches')}  (isolated copies of the database)
   branch delete <name> --yes
 
 ${bold('Templates and CI')}
-  init --template <app> --framework <fw>   Start from a template (stopalava templates lists them)
+  init --template <app> --framework <fw>   Start from a template (bauta templates lists them)
   templates                      Project templates and framework starters
   ci github|gitlab [--preview-branches]   A pipeline: check migrations on PRs, deploy on merge
 
@@ -84,11 +84,11 @@ ${bold('Users and auth')}
   auth status                    How sign-in is configured
 
 ${bold('Schema')}
-  schema diff [--declared]       Changes from your migrations to the database (or to stopalava/schema)
+  schema diff [--declared]       Changes from your migrations to the database (or to bauta/schema)
   schema export [--format f] [--out file]  Documentation: markdown, mermaid, dbml or json
 
 ${bold('Edge Functions')}
-  functions new <name>           Create stopalava/functions/<name>
+  functions new <name>           Create bauta/functions/<name>
   functions list                 Local and deployed functions
   functions deploy [names...]    Deploy (all by default); settings come from function.json,
                                  dependencies are pinned by deno.lock, tests come from tests.json
@@ -124,11 +124,11 @@ ${bold('Other')}
   version
 
 Add ${bold('--remote')} to act on the linked project instead of the local stack.
-In CI, STOPALAVA_URL and STOPALAVA_TOKEN replace \`link\`.`;
+In CI, BAUTA_URL and BAUTA_TOKEN replace \`link\`.`;
 
 /** Run the CLI; returns the exit code. */
 export async function main(argv: string[], io: Io = consoleIo): Promise<number> {
-  // `stopalava --version` / `-v`, as with most tools. (After a command, --version keeps its own
+  // `bauta --version` / `-v`, as with most tools. (After a command, --version keeps its own
   // meaning: deploy init --version <tag>.)
   if (argv[0] === '--version' || argv[0] === '-v') {
     io.out(VERSION);
@@ -388,11 +388,11 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         const pathMod = await import('node:path');
         const { ComposeRuntime } = await import('../ops/compose-runtime.js');
         const { upgrade, rollback } = await import('../ops/upgrade.js');
-        const dir = o.dir ?? (existsSync('docker-compose.yml') && existsSync('stopalava.env') ? '.' : 'deploy');
-        if (!existsSync(pathMod.join(dir, 'stopalava.env')))
+        const dir = o.dir ?? (existsSync('docker-compose.yml') && existsSync('bauta.env') ? '.' : 'deploy');
+        if (!existsSync(pathMod.join(dir, 'bauta.env')))
           throw new CliError(
             `No deployment in ${pathMod.resolve(dir)}.`,
-            'Run this in the folder made by `stopalava deploy init`, or pass --dir.',
+            'Run this in the folder made by `bauta deploy init`, or pass --dir.',
           );
         const rt = new ComposeRuntime(pathMod.resolve(dir));
         const api = await rt.api(o.url);
@@ -439,7 +439,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
             '/admin/v1/diagnostics',
           );
           checks = r.checks;
-          io.out(dim(`Stopalava ${r.version} at ${t.url}`));
+          io.out(dim(`Bauta ${r.version} at ${t.url}`));
         }
         printChecks(checks, io.out);
         if (checks.some((c) => c.status === 'fail')) return 1;
@@ -465,15 +465,15 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
       }
       case 'keys': {
         const p = await project();
-        const jwt = new Jwt(required(p.env.STOPALAVA_JWT_SECRET, 'a STOPALAVA_JWT_SECRET in stopalava/.env'), 3600);
-        io.out(`STOPALAVA_URL=http://localhost:${p.config.api.port}`);
-        io.out(`STOPALAVA_ANON_KEY=${await jwt.anonKey}`);
-        io.out(`STOPALAVA_SERVICE_ROLE_KEY=${await jwt.serviceKey}`);
+        const jwt = new Jwt(required(p.env.BAUTA_JWT_SECRET, 'a BAUTA_JWT_SECRET in bauta/.env'), 3600);
+        io.out(`BAUTA_URL=http://localhost:${p.config.api.port}`);
+        io.out(`BAUTA_ANON_KEY=${await jwt.anonKey}`);
+        io.out(`BAUTA_SERVICE_ROLE_KEY=${await jwt.serviceKey}`);
         break;
       }
       default:
         io.err(red(`Unknown command: ${cmd}`));
-        io.err(dim('Run `stopalava help` for the list of commands.'));
+        io.err(dim('Run `bauta help` for the list of commands.'));
         return 2;
     }
     return 0;
@@ -489,7 +489,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
 }
 
 function usage(text: string) {
-  return new CliError(`Usage: stopalava ${text}`);
+  return new CliError(`Usage: bauta ${text}`);
 }
 
 function required<T>(v: T | undefined, what: string): T {
@@ -501,11 +501,11 @@ async function link(io: Io, url: string, tokenArg?: string) {
   const p = await findProject();
   const base = url.replace(/\/+$/, '');
   if (!/^https?:\/\//.test(base)) throw new CliError('The URL must start with https:// (or http:// for local tests)');
-  const token = tokenArg ?? process.env.STOPALAVA_TOKEN ?? (await readTokenFromStdin());
+  const token = tokenArg ?? process.env.BAUTA_TOKEN ?? (await readTokenFromStdin());
   if (!token)
     throw new CliError(
       'An access token is needed.',
-      'Create one in Studio → Access, then pass --token, set STOPALAVA_TOKEN, or pipe it in.',
+      'Create one in Studio → Access, then pass --token, set BAUTA_TOKEN, or pipe it in.',
     );
   const me = await apiRequest<{ label: string; permissions: string[] }>(base, token, 'GET', '/admin/v1/me');
   await writeLink(p, { url: base });
@@ -515,7 +515,7 @@ async function link(io: Io, url: string, tokenArg?: string) {
   io.out(dim('The token is stored in your user config folder, not in the repository.'));
 }
 
-/** A token piped in (`echo $TOKEN | stopalava link --url …`); never typed visibly at a terminal. */
+/** A token piped in (`echo $TOKEN | bauta link --url …`); never typed visibly at a terminal. */
 async function readTokenFromStdin(): Promise<string | undefined> {
   if (process.stdin.isTTY) return undefined;
   const chunks: Buffer[] = [];

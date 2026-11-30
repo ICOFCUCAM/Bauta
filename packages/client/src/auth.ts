@@ -1,6 +1,6 @@
 import type { Http } from './http.js';
 import {
-  StopalavaError,
+  BautaError,
   type AuthEvent,
   type ClientOptions,
   type Factor,
@@ -30,7 +30,7 @@ type AuthListener = (event: AuthEvent, session: Session | null) => void;
 
 const fail = <T>(message: string, code: string, status = 400): Result<T> => ({
   data: null,
-  error: new StopalavaError(message, status, code),
+  error: new BautaError(message, status, code),
 });
 
 function base64url(bytes: Uint8Array): string {
@@ -62,7 +62,7 @@ export class AuthClient {
     private http: Http,
     private options: ClientOptions,
   ) {
-    this.storageKey = options.storageKey ?? 'stopalava.session';
+    this.storageKey = options.storageKey ?? 'bauta.session';
     this.restored = this.restore();
     this.mfa = new MfaApi(http, this);
     this.admin = new AdminApi(http);
@@ -178,7 +178,7 @@ export class AuthClient {
         channel?: 'sms';
       };
     },
-  ): Promise<{ error: StopalavaError | null }> {
+  ): Promise<{ error: BautaError | null }> {
     const r = await this.http.request('POST', '/auth/v1/otp', {
       anonymous: true,
       body: {
@@ -389,8 +389,8 @@ export class AuthClient {
   }
 
   /** Sign out this device (`local`), every device (`global`), or every other device (`others`). */
-  async signOut(options: { scope?: 'local' | 'global' | 'others' } = {}): Promise<{ error: StopalavaError | null }> {
-    let error: StopalavaError | null = null;
+  async signOut(options: { scope?: 'local' | 'global' | 'others' } = {}): Promise<{ error: BautaError | null }> {
+    let error: BautaError | null = null;
     if (this.session) {
       const r = await this.http.request('POST', '/auth/v1/logout', {
         query: new URLSearchParams({ scope: options.scope ?? 'local' }),
@@ -515,7 +515,7 @@ export class PasskeyApi {
 }
 
 /** The user cancelled the passkey prompt, or the device doesn't support passkeys. */
-function passkeyError(e: unknown): { data: null; error: StopalavaError } {
+function passkeyError(e: unknown): { data: null; error: BautaError } {
   const name = (e as Error)?.name;
   return fail(
     (e as Error)?.message ?? String(e),
@@ -523,7 +523,7 @@ function passkeyError(e: unknown): { data: null; error: StopalavaError } {
     0,
   ) as {
     data: null;
-    error: StopalavaError;
+    error: BautaError;
   };
 }
 

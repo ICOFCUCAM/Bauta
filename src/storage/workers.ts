@@ -318,7 +318,7 @@ export const bucketTag = (bucket: string) => `bucket-${bucket}`;
 const enc = (name: string) => name.split('/').map(encodeURIComponent).join('/');
 
 /**
- * Tells the CDN in front of Stopalava to drop cached copies of a public object when it changes.
+ * Tells the CDN in front of Bauta to drop cached copies of a public object when it changes.
  * Providers: Cloudflare (purge by URL), Fastly (surrogate keys), Bunny (URL, with wildcard for
  * image variants), or a signed webhook for anything else.
  */
@@ -463,9 +463,9 @@ export class CdnPurger {
           tags,
         });
         const ts = Math.floor(Date.now() / 1000);
-        const headers: Record<string, string> = { 'x-stopalava-timestamp': String(ts) };
+        const headers: Record<string, string> = { 'x-bauta-timestamp': String(ts) };
         if (token)
-          headers['x-stopalava-signature'] = `v1=${createHmac('sha256', token).update(`${ts}.${body}`).digest('hex')}`;
+          headers['x-bauta-signature'] = `v1=${createHmac('sha256', token).update(`${ts}.${body}`).digest('hex')}`;
         const res = await fetch(apiUrl!, {
           method: 'POST',
           headers: { 'content-type': 'application/json', ...headers },

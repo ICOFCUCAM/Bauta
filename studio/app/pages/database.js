@@ -1740,7 +1740,7 @@ async function migrationsTab() {
       last && last.has_down && api.can('sql:write')
         ? h('button', { class: 'secondary', onclick: rollback }, `Roll back ${last.name}`)
         : null,
-      h('small', { class: 'muted' }, 'From the CLI: stopalava migration up | down | pull | generate'),
+      h('small', { class: 'muted' }, 'From the CLI: bauta migration up | down | pull | generate'),
     ),
     grid(
       ['Migration', 'Source', 'Applied', 'By', 'Duration', 'Checksum', 'Rollback'],
@@ -1748,7 +1748,7 @@ async function migrationsTab() {
         .sort((a, b) => (a.applied_at < b.applied_at ? 1 : -1))
         .map((/** @type {any} */ m) => [
           m.name,
-          m.source === 'core' ? h('span', { class: 'muted' }, 'Stopalava') : 'app',
+          m.source === 'core' ? h('span', { class: 'muted' }, 'Bauta') : 'app',
           when(m.applied_at),
           m.applied_by ?? '',
           m.duration_ms === null || m.duration_ms === undefined ? '' : `${m.duration_ms} ms`,
@@ -1892,7 +1892,7 @@ async function branchesTab() {
           label: 'Migration file',
           required: true,
           value: `${String(Date.now()).slice(-4)}_merge_${name.replace(/-/g, '_')}.sql`,
-          hint: 'NNNN_description.sql; add it to stopalava/migrations too',
+          hint: 'NNNN_description.sql; add it to bauta/migrations too',
         },
         { name: 'allow_danger', label: 'Allow changes that drop data', type: 'checkbox' },
       ],
@@ -1928,7 +1928,7 @@ async function branchesTab() {
       h(
         'small',
         { class: 'muted' },
-        'A branch is a separate copy of the database for feature work, previews and AI agents. Merge brings its schema changes to main as a migration. CLI: stopalava branch.',
+        'A branch is a separate copy of the database for feature work, previews and AI agents. Merge brings its schema changes to main as a migration. CLI: bauta branch.',
       ),
     ),
     rows.length
@@ -2048,7 +2048,7 @@ async function vaultTab() {
       h(
         'small',
         { class: 'muted' },
-        'Encrypted in the database; SQL reads them from vault.decrypted_secrets on Stopalava’s connections. Values are never shown again.',
+        'Encrypted in the database; SQL reads them from vault.decrypted_secrets on Bauta’s connections. Values are never shown again.',
       ),
     ),
     rows.length
@@ -2245,7 +2245,7 @@ function tlsCard(t) {
       'strong',
       null,
       c.encrypted
-        ? `Stopalava's database connection is encrypted (${c.protocol}, ${c.cipher}).`
+        ? `Bauta's database connection is encrypted (${c.protocol}, ${c.cipher}).`
         : c.local
           ? 'The database connection is not encrypted; it stays on this machine.'
           : `The database connection to ${c.host} is not encrypted.`,

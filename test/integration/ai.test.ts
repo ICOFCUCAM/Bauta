@@ -8,10 +8,10 @@ import { snapshot } from '../../src/schema/catalog.js';
 
 /**
  * AI assistants (design 10), against a fake Messages API that replays scripted model turns and
- * records what Stopalava sent: the tool loop, the tools' results, the data policy, proposals, the
+ * records what Bauta sent: the tool loop, the tools' results, the data policy, proposals, the
  * policy tester, and the request shape (model, effort, caching, fallbacks).
  */
-const DB = 'stopalava_test_ai';
+const DB = 'bauta_test_ai';
 let s: Server;
 let service: string;
 let fake: HttpServer;
@@ -151,9 +151,7 @@ test('the tool loop: schema, a read-only query without row values, a proposal', 
   // Nothing changed.
   assert.equal((await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.notes`)).rows[0].n, 2);
   const auditRow = (
-    await s.ctx.db.query(
-      `SELECT target, detail FROM stopalava.audit_log WHERE action = 'ai.chat' ORDER BY id DESC LIMIT 1`,
-    )
+    await s.ctx.db.query(`SELECT target, detail FROM bauta.audit_log WHERE action = 'ai.chat' ORDER BY id DESC LIMIT 1`)
   ).rows[0];
   assert.equal(auditRow.target, 'security');
   assert.deepEqual(auditRow.detail.proposals, ['Protect notes']);
@@ -161,7 +159,7 @@ test('the tool loop: schema, a read-only query without row values, a proposal', 
 
 test('read-only queries run as service_role: no internal schema, no server files', async () => {
   script = [
-    turn([use('run_query', { sql: 'select * from stopalava.access_tokens' })]),
+    turn([use('run_query', { sql: 'select * from bauta.access_tokens' })]),
     turn([use('run_query', { sql: "select pg_read_file('/etc/passwd')" })]),
     turn([use('explain_query', { sql: 'select * from public.notes where owner = gen_random_uuid()', analyze: true })]),
     turn([text('ok')], 'end_turn'),

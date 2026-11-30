@@ -119,7 +119,7 @@ class RealtimeClient {
     if (status == RealtimeStatus.open) return;
     if (_connecting == null) unawaited(_connect());
     return _connecting!.future.timeout(const Duration(seconds: 10),
-        onTimeout: () => throw StateError('Could not connect to Stopalava Realtime'));
+        onTimeout: () => throw StateError('Could not connect to Bauta Realtime'));
   }
 
   Future<void> _connect() async {

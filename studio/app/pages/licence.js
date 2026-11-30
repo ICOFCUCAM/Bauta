@@ -56,7 +56,7 @@ export async function licencePage() {
           label: 'Licence',
           type: 'textarea',
           required: true,
-          placeholder: '-----BEGIN STOPALAVA LICENCE-----\n…\n-----END STOPALAVA LICENCE-----',
+          placeholder: '-----BEGIN BAUTA LICENCE-----\n…\n-----END BAUTA LICENCE-----',
           hint: 'Paste the whole block from your licence file, including both marker lines. It is checked on this server; nothing is sent anywhere.',
         },
       ],
@@ -105,7 +105,7 @@ export async function licencePage() {
             l ? h('button', { class: 'ghost', onclick: remove }, 'Remove') : null,
           ]
         : [],
-      'Your Stopalava licence for this installation. Checked on this server: it works offline and never shares your data.',
+      'Your Bauta licence for this installation. Checked on this server: it works offline and never shares your data.',
     ),
     h(
       'div',

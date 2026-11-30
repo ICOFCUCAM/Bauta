@@ -20,8 +20,8 @@ export const realExec: Exec = (cmd, args, cwd) =>
   });
 
 /**
- * The UpgradeRuntime for a `stopalava deploy init` deployment: docker compose in `dir`, the version
- * in .env (STOPALAVA_VERSION), the server's settings in stopalava.env.
+ * The UpgradeRuntime for a `bauta deploy init` deployment: docker compose in `dir`, the version
+ * in .env (BAUTA_VERSION), the server's settings in bauta.env.
  */
 export class ComposeRuntime implements UpgradeRuntime {
   constructor(
@@ -29,7 +29,7 @@ export class ComposeRuntime implements UpgradeRuntime {
     private exec: Exec = realExec,
   ) {}
 
-  private async env(file: '.env' | 'stopalava.env') {
+  private async env(file: '.env' | 'bauta.env') {
     return parseEnv(await readFile(path.join(this.dir, file), 'utf8'));
   }
 
@@ -40,16 +40,16 @@ export class ComposeRuntime implements UpgradeRuntime {
   }
 
   async currentVersion() {
-    const v = (await this.env('.env')).STOPALAVA_VERSION;
-    if (!v) throw new Error('STOPALAVA_VERSION is missing from .env');
+    const v = (await this.env('.env')).BAUTA_VERSION;
+    if (!v) throw new Error('BAUTA_VERSION is missing from .env');
     return v;
   }
 
   async setVersion(version: string) {
     const file = path.join(this.dir, '.env');
     const text = await readFile(file, 'utf8');
-    if (!/^STOPALAVA_VERSION=.*$/m.test(text)) throw new Error('STOPALAVA_VERSION is missing from .env');
-    await writeFile(file, text.replace(/^STOPALAVA_VERSION=.*$/m, `STOPALAVA_VERSION=${version}`));
+    if (!/^BAUTA_VERSION=.*$/m.test(text)) throw new Error('BAUTA_VERSION is missing from .env');
+    await writeFile(file, text.replace(/^BAUTA_VERSION=.*$/m, `BAUTA_VERSION=${version}`));
   }
 
   async pull(version: string) {
@@ -60,7 +60,7 @@ export class ComposeRuntime implements UpgradeRuntime {
 
   /** The new version's migrations against the copy, from a one-off container on the deployment's network. */
   async rehearse(version: string, database: string) {
-    const url = new URL((await this.env('stopalava.env')).DATABASE_URL);
+    const url = new URL((await this.env('bauta.env')).DATABASE_URL);
     url.pathname = `/${database}`;
     const r = await this.exec(
       'docker',
@@ -68,9 +68,9 @@ export class ComposeRuntime implements UpgradeRuntime {
         'run',
         '--rm',
         '--network',
-        'stopalava_default',
+        'bauta_default',
         '--env-file',
-        'stopalava.env',
+        'bauta.env',
         '-e',
         `DATABASE_URL=${url}`,
         `${IMAGE}:${version}`,
@@ -95,7 +95,7 @@ export class ComposeRuntime implements UpgradeRuntime {
         '-U',
         'postgres',
         '-d',
-        'stopalava',
+        'bauta',
         '-c',
         `DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`,
       ],
@@ -105,15 +105,15 @@ export class ComposeRuntime implements UpgradeRuntime {
 
   async switchTo(version: string) {
     await this.setVersion(version);
-    await this.must(['compose', 'up', '-d', '--no-deps', 'stopalava'], `starting ${version}`);
+    await this.must(['compose', 'up', '-d', '--no-deps', 'bauta'], `starting ${version}`);
   }
 
   async restoreBackup(version: string, backupId: string) {
     await this.setVersion(version);
-    await this.exec('docker', ['compose', 'stop', 'stopalava'], this.dir);
+    await this.exec('docker', ['compose', 'stop', 'bauta'], this.dir);
     const r = await this.exec(
       'docker',
-      ['compose', 'run', '--rm', '--no-deps', 'stopalava', 'node', 'dist/index.js', 'restore-backup', backupId],
+      ['compose', 'run', '--rm', '--no-deps', 'bauta', 'node', 'dist/index.js', 'restore-backup', backupId],
       this.dir,
     );
     return { ok: r.code === 0, output: r.output };
@@ -121,9 +121,9 @@ export class ComposeRuntime implements UpgradeRuntime {
 
   /** The deployment's API, reached at its domain (or `url`), with its service key. */
   async api(url?: string): Promise<Api> {
-    const base = (url ?? `https://${(await this.env('.env')).STOPALAVA_DOMAIN}`).replace(/\/+$/, '');
-    const secret = (await this.env('stopalava.env')).STOPALAVA_JWT_SECRET;
-    if (!secret) throw new Error('STOPALAVA_JWT_SECRET is missing from stopalava.env');
+    const base = (url ?? `https://${(await this.env('.env')).BAUTA_DOMAIN}`).replace(/\/+$/, '');
+    const secret = (await this.env('bauta.env')).BAUTA_JWT_SECRET;
+    if (!secret) throw new Error('BAUTA_JWT_SECRET is missing from bauta.env');
     const key = await new Jwt(secret, 3600).serviceKey;
     return httpApi(base, key);
   }

@@ -8,7 +8,7 @@ import type { Server } from '../../src/server.js';
 import { freshServer, newIp } from './helpers.js';
 
 /** The storage platform (design 06): versions, retention, quotas, listing, ranges, CORS, encryption. */
-const DB = 'stopalava_test_storage_platform';
+const DB = 'bauta_test_storage_platform';
 const KEY = randomBytes(32).toString('base64');
 let s: Server;
 let anon: string;
@@ -19,7 +19,7 @@ let bob: Record<string, string>;
 
 before(async () => {
   // Files from an earlier run would be counted below.
-  await rm(`/tmp/stopalava-test-storage-${DB}`, { recursive: true, force: true });
+  await rm(`/tmp/bauta-test-storage-${DB}`, { recursive: true, force: true });
   s = await freshServer(DB, { STORAGE_ENCRYPTION_KEYS: `k1:${KEY}`, CORS_ORIGINS: '*' });
   anon = await s.ctx.jwt.anonKey;
   service = await s.ctx.jwt.serviceKey;
@@ -114,7 +114,7 @@ test('without versioning, an overwrite deletes the old file from storage', async
   await upload('plain', 'a.txt', 'one');
   const before = (await s.ctx.db.query(`SELECT id FROM storage.objects WHERE name = 'a.txt'`)).rows[0].id;
   await upload('plain', 'a.txt', 'two', svc, { 'x-upsert': 'true' });
-  const files = await readdir(path.join(`/tmp/stopalava-test-storage-${DB}`, 'plain'));
+  const files = await readdir(path.join(`/tmp/bauta-test-storage-${DB}`, 'plain'));
   assert.ok(!files.includes(before), 'the replaced file is gone');
   assert.equal(files.length, 1);
 });
@@ -137,9 +137,7 @@ test('retention: governance can be overridden by the service role, compliance an
     'x-bypass-governance-retention': 'true',
   });
   assert.equal(r.statusCode, 204, r.body);
-  const audited = await s.ctx.db.query(
-    `SELECT detail FROM stopalava.audit_log WHERE action = 'storage.retention_bypass'`,
-  );
+  const audited = await s.ctx.db.query(`SELECT detail FROM bauta.audit_log WHERE action = 'storage.retention_bypass'`);
   assert.equal(audited.rowCount, 1, 'the override is in the audit log');
   assert.equal(audited.rows[0].detail.deleted[0].name, 'invoice.pdf');
 
@@ -310,7 +308,7 @@ test('encryption: stored bytes are ciphertext; reads, ranges, copies and images 
   assert.equal(up.statusCode, 200, up.body);
   const row = (await s.ctx.db.query(`SELECT id, encryption FROM storage.objects WHERE name = 'report.txt'`)).rows[0];
   assert.equal(row.encryption, 'local:k1');
-  const stored = await readFile(path.join(`/tmp/stopalava-test-storage-${DB}`, 'secret', row.id));
+  const stored = await readFile(path.join(`/tmp/bauta-test-storage-${DB}`, 'secret', row.id));
   assert.ok(!stored.includes('confidential'), 'nothing readable on disk');
   assert.equal(stored.subarray(0, 4).toString(), 'STPE');
 
@@ -439,7 +437,7 @@ test('moving into another bucket applies its rules, its encryption and its quota
   assert.equal(m.statusCode, 200, m.body);
   const row = (await s.ctx.db.query(`SELECT id, encryption FROM storage.objects WHERE bucket_id = 'move-enc'`)).rows[0];
   assert.equal(row.encryption, 'local:k1');
-  const stored = await readFile(path.join(`/tmp/stopalava-test-storage-${DB}`, 'move-enc', row.id));
+  const stored = await readFile(path.join(`/tmp/bauta-test-storage-${DB}`, 'move-enc', row.id));
   assert.ok(!stored.includes('plaintext secret'));
   assert.equal((await req('GET', '/storage/v1/object/move-enc/plain.txt')).body, 'plaintext secret');
   assert.equal((await req('GET', '/storage/v1/object/move-src/plain.txt')).statusCode, 404);

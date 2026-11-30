@@ -5,7 +5,7 @@ import { analyze } from '../../src/schema/advisor.js';
 import { freshServer, newIp } from './helpers.js';
 
 /** The database advisor and its autopilot (design 09). */
-const DB = 'stopalava_test_advisor';
+const DB = 'bauta_test_advisor';
 let s: Server;
 let service: string;
 
@@ -53,7 +53,7 @@ test('analyze finds schema, performance, security and configuration problems', a
   // Warnings first.
   assert.equal(found[0].level, 'warn');
   // Platform tables are never reported.
-  assert.ok(!found.some((f) => /^(auth|storage|stopalava)\./.test(f.object ?? '')));
+  assert.ok(!found.some((f) => /^(auth|storage|bauta)\./.test(f.object ?? '')));
 });
 
 test('the autopilot remembers findings: new, resolved, dismissed; auto-analyze', async () => {
@@ -104,7 +104,7 @@ test('new findings are logged as advisor.finding events', async () => {
   await s.telemetry.flush();
   const rows = (
     await s.ctx.db.query(
-      `SELECT message, level FROM stopalava.logs WHERE event = 'advisor.finding' AND message LIKE '%public.loose%'`,
+      `SELECT message, level FROM bauta.logs WHERE event = 'advisor.finding' AND message LIKE '%public.loose%'`,
     )
   ).rows;
   assert.ok(

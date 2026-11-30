@@ -18,7 +18,7 @@ const SHOTS = process.env.STUDIO_SCREENSHOTS;
 const PASSWORD = 'Correct-Horse-Battery-77';
 
 before(async () => {
-  s = await freshServer('stopalava_test_members_e2e');
+  s = await freshServer('bauta_test_members_e2e');
   await s.app.listen({ port: 0, host: '127.0.0.1' });
   base = `http://127.0.0.1:${(s.app.server.address() as { port: number }).port}`;
   process.env.API_EXTERNAL_URL = base;
@@ -94,7 +94,7 @@ test('invite, accept, sign in by email, set up 2FA, sign in with a code', async 
   // Signing out ends the session on the server too.
   for (let i = 0; ; i++) {
     const live = await s.ctx.db.query(
-      `SELECT count(*)::int AS n FROM stopalava.admin_sessions WHERE revoked_at IS NULL AND NOT mfa_pending`,
+      `SELECT count(*)::int AS n FROM bauta.admin_sessions WHERE revoked_at IS NULL AND NOT mfa_pending`,
     );
     if (live.rows[0].n === 0) break;
     assert.ok(i < 50, 'signing out ends the session');
@@ -113,7 +113,7 @@ test('invite, accept, sign in by email, set up 2FA, sign in with a code', async 
   await page.waitForSelector('td .badge.good:has-text("on")');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/members.png` });
   const audit = await s.ctx.db.query(
-    `SELECT action, actor FROM stopalava.audit_log WHERE action LIKE 'member.%' ORDER BY at`,
+    `SELECT action, actor FROM bauta.audit_log WHERE action LIKE 'member.%' ORDER BY at`,
   );
   assert.deepEqual(
     audit.rows.map((r) => r.action),

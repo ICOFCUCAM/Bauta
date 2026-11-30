@@ -4,17 +4,18 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { CliError } from './out.js';
+import { adoptLegacyEnv } from '../legacy-name.js';
 
 /**
- * A Stopalava project in a repository: the `stopalava/` folder created by `stopalava init`.
+ * A Bauta project in a repository: the `bauta/` folder created by `bauta init`.
  *
- *   stopalava/config.json      name and local ports (committed)
- *   stopalava/migrations/      NNNN_description.sql (committed)
- *   stopalava/functions/<fn>/  index.ts and function.json (committed)
- *   stopalava/seed.sql         development data (committed)
- *   stopalava/.env             local secrets and settings (not committed)
- *   stopalava/.data/           local storage and backups (not committed)
- *   stopalava/.link.json       the linked remote project (not committed)
+ *   bauta/config.json      name and local ports (committed)
+ *   bauta/migrations/      NNNN_description.sql (committed)
+ *   bauta/functions/<fn>/  index.ts and function.json (committed)
+ *   bauta/seed.sql         development data (committed)
+ *   bauta/.env             local secrets and settings (not committed)
+ *   bauta/.data/           local storage and backups (not committed)
+ *   bauta/.link.json       the linked remote project (not committed)
  */
 
 export interface ProjectConfig {
@@ -35,7 +36,7 @@ export interface Project {
   dataDir: string;
 }
 
-export const DIR = 'stopalava';
+export const DIR = 'bauta';
 
 /** Parse a .env file: KEY=value lines, # comments, optional quotes. */
 export function parseEnv(text: string): Record<string, string> {
@@ -58,7 +59,7 @@ export async function findProject(from = process.cwd()): Promise<Project> {
   for (;;) {
     if (existsSync(path.join(dir, DIR, 'config.json'))) break;
     const up = path.dirname(dir);
-    if (up === dir) throw new CliError('No Stopalava project here.', 'Run `stopalava init` to create one.');
+    if (up === dir) throw new CliError('No Bauta project here.', 'Run `bauta init` to create one.');
     dir = up;
   }
   const pdir = path.join(dir, DIR);
@@ -66,12 +67,13 @@ export async function findProject(from = process.cwd()): Promise<Project> {
   try {
     config = JSON.parse(await readFile(path.join(pdir, 'config.json'), 'utf8'));
   } catch (e) {
-    throw new CliError(`stopalava/config.json is not valid JSON: ${(e as Error).message}`);
+    throw new CliError(`bauta/config.json is not valid JSON: ${(e as Error).message}`);
   }
   if (!config.name || !config.api?.port || !config.db?.port)
-    throw new CliError('stopalava/config.json needs name, api.port and db.port');
+    throw new CliError('bauta/config.json needs name, api.port and db.port');
   const envFile = path.join(pdir, '.env');
   const env = existsSync(envFile) ? parseEnv(await readFile(envFile, 'utf8')) : {};
+  adoptLegacyEnv(env); // STOPALAVA_* from before the rename to Bauta
   return {
     root: dir,
     dir: pdir,
@@ -87,16 +89,16 @@ export async function findProject(from = process.cwd()): Promise<Project> {
 /** Docker names for this project's local database. */
 export function dockerNames(p: Project) {
   const slug = p.config.name.toLowerCase().replace(/[^a-z0-9_.-]+/g, '-');
-  return { container: `stopalava-${slug}-db`, volume: `stopalava-${slug}-data` };
+  return { container: `bauta-${slug}-db`, volume: `bauta-${slug}-data` };
 }
 
-/** The local database: the user's own (DATABASE_URL in stopalava/.env) or the Docker one. */
+/** The local database: the user's own (DATABASE_URL in bauta/.env) or the Docker one. */
 export function localDatabaseUrl(p: Project): { url: string; managed: boolean } {
   if (p.env.DATABASE_URL) return { url: p.env.DATABASE_URL, managed: false };
   const pw = p.env.POSTGRES_PASSWORD;
-  if (!pw) throw new CliError('POSTGRES_PASSWORD is missing from stopalava/.env', 'Run `stopalava init` again.');
+  if (!pw) throw new CliError('POSTGRES_PASSWORD is missing from bauta/.env', 'Run `bauta init` again.');
   return {
-    url: `postgres://postgres:${encodeURIComponent(pw)}@127.0.0.1:${p.config.db.port}/stopalava`,
+    url: `postgres://postgres:${encodeURIComponent(pw)}@127.0.0.1:${p.config.db.port}/bauta`,
     managed: true,
   };
 }
@@ -124,10 +126,10 @@ export async function writeLink(p: Project, link: Link | null) {
 
 /** Tokens per project URL, in the user's config folder (never in the repository), readable only by them. */
 const credentialsFile = () =>
-  path.join(process.env.STOPALAVA_CONFIG_DIR ?? path.join(os.homedir(), '.config', 'stopalava'), 'credentials.json');
+  path.join(process.env.BAUTA_CONFIG_DIR ?? path.join(os.homedir(), '.config', 'bauta'), 'credentials.json');
 
 export async function readToken(url: string): Promise<string | undefined> {
-  if (process.env.STOPALAVA_TOKEN) return process.env.STOPALAVA_TOKEN;
+  if (process.env.BAUTA_TOKEN) return process.env.BAUTA_TOKEN;
   try {
     return (JSON.parse(await readFile(credentialsFile(), 'utf8')) as Record<string, { token: string }>)[url]?.token;
   } catch {

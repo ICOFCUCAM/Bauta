@@ -16,7 +16,7 @@ const hasDeno = !!deno && spawnSync(deno, ['--version']).status === 0;
 const skip = !hasDeno && 'Deno is not installed';
 
 before(async () => {
-  s = await freshServer('stopalava_test_function_ops', { FUNCTIONS_DIR: '/tmp/stopalava-test-function-ops' });
+  s = await freshServer('bauta_test_function_ops', { FUNCTIONS_DIR: '/tmp/bauta-test-function-ops' });
   await s.app.listen({ port: 0, host: '127.0.0.1' });
   base = `http://127.0.0.1:${(s.app.server.address() as { port: number }).port}`;
   s.ctx.cfg.auth.externalUrl = base;
@@ -70,7 +70,7 @@ test(
     assert.deepEqual(await (await call('locked')).json(), { ok: true });
 
     // The version history keeps the lockfile, so a rollback resolves exactly the same packages.
-    const v = await s.ctx.db.query(`SELECT lockfile FROM stopalava.function_versions WHERE function = 'locked'`);
+    const v = await s.ctx.db.query(`SELECT lockfile FROM bauta.function_versions WHERE function = 'locked'`);
     assert.match(v.rows[0].lockfile, /zod@3\.23\.8/);
 
     // A lockfile whose hash doesn't match what the registry serves is refused (supply-chain check).
@@ -103,7 +103,7 @@ test('previews run beside production until promoted; promotion runs the saved te
   assert.deepEqual(await (await call('greeter')).json(), { greeting: 'hello' }, 'production is untouched');
   const viaHeader = await call('greeter', bad.json.header);
   assert.deepEqual(await viaHeader.json(), { greeting: 'hi' });
-  assert.equal(viaHeader.headers.get('x-stopalava-function-version'), 'preview');
+  assert.equal(viaHeader.headers.get('x-bauta-function-version'), 'preview');
   const refused = await admin('POST', `/admin/v1/functions/greeter/previews/${bad.json.id}/promote`, {});
   assert.equal(refused.status, 409);
   assert.equal(refused.json.code, 'tests_failed');
@@ -129,7 +129,7 @@ test('previews run beside production until promoted; promotion runs the saved te
     [bad.json.id],
   );
   assert.equal((await admin('DELETE', `/admin/v1/functions/greeter/previews/${bad.json.id}`)).status, 204);
-  assert.equal((await call('greeter', { 'x-stopalava-preview': 'made-up' })).status, 404);
+  assert.equal((await call('greeter', { 'x-bauta-preview': 'made-up' })).status, 404);
 });
 
 test(
@@ -176,7 +176,7 @@ test(
 
 test('test cases are validated', async () => {
   await s.ctx.db.query(
-    `INSERT INTO stopalava.functions (name, source, hash) VALUES ('plain', 'Deno.serve(() => new Response("x"))', 'h') ON CONFLICT DO NOTHING`,
+    `INSERT INTO bauta.functions (name, source, hash) VALUES ('plain', 'Deno.serve(() => new Response("x"))', 'h') ON CONFLICT DO NOTHING`,
   );
   const r = await admin('PUT', '/admin/v1/functions/plain/tests', { cases: [{ name: 'x', path: 'nope', expect: {} }] });
   assert.equal(r.status, 400);

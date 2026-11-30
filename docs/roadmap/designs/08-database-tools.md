@@ -55,7 +55,7 @@ There are three levels, from cheapest to most certain:
    - **long locks:** type changes, `SET NOT NULL`, non-concurrent indexes, validated foreign keys
 
 2. **Scratch preview.**
-   1. `CREATE DATABASE stopalava_preview_<random>`.
+   1. `CREATE DATABASE bauta_preview_<random>`.
    2. `pg_dump --schema-only | psql` copies the schema into it.
    3. The SQL runs there, one statement at a time with savepoints, so the first error is attributed to its statement.
    4. Snapshots before and after are diffed.
@@ -72,7 +72,7 @@ The migration endpoint uses the static level as a **gate**: a `danger` migration
 Before this design, checksums detected an edited migration (RISK-14), but nothing helped you recover. Now:
 
 - **Down migrations.** `NNNN_x.down.sql` is stored with the migration (`schema_migrations.down_sql`), so the server can roll back without the project's files. Rollback is **last-only**, confirmed by name, and runs the down SQL in the same transaction as deleting the migration's record, so a failed rollback changes nothing.
-- **Statements that can't run in a transaction.** These migrations are marked `-- stopalava:no-transaction`. They run one statement at a time and are recorded only after every statement succeeds. A failed statement is named, along with the recovery: make the statements idempotent and drop the `INVALID` index.
+- **Statements that can't run in a transaction.** These migrations are marked `-- bauta:no-transaction`. They run one statement at a time and are recorded only after every statement succeeds. A failed statement is named, along with the recovery: make the statements idempotent and drop the `INVALID` index.
 - **Who and how long.** Each migration also records `applied_by` and `duration_ms`. The columns are added by migration 0017; the recording code checks that the columns exist, so it still runs on the very first boot, before 0017 has been applied.
 
 ## 5. From hand-made changes back to migrations
@@ -81,7 +81,7 @@ The CLI builds a scratch database on the local server and applies the project's 
 
 - `migration drift` and `schema diff` diff that schema with the target's snapshot.
 - `migration pull` writes the result as `NNNN_<description>.sql`, plus a `.down.sql` file when the changes can be undone.
-- `migration generate` does the same against `stopalava/schema/*.sql`, the declarative desired state, applied to a second scratch database.
+- `migration generate` does the same against `bauta/schema/*.sql`, the declarative desired state, applied to a second scratch database.
 
 The generated files are ordinary migrations: reviewed, committed, and applied with `migration up`.
 

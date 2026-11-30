@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import { signV4 } from './s3.js';
 
 /**
- * Encryption of stored files by Stopalava (design 06), on top of whatever the disk or bucket does.
+ * Encryption of stored files by Bauta (design 06), on top of whatever the disk or bucket does.
  *
  * Envelope encryption: each file gets a random 256-bit data key, which is wrapped by a key
  * provider (a local key from the environment, or AWS KMS) and stored in the file's header. The

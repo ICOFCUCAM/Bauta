@@ -21,7 +21,7 @@ const MODES = /** @type {const} */ ([
   ['optimize', 'Performance', 'Plans, indexes and maintenance for slow queries.'],
 ]);
 
-const STORE = 'stopalava.studio.assistant';
+const STORE = 'bauta.studio.assistant';
 
 /** @param {string} key @param {any} fallback */
 function loadJson(key, fallback) {
@@ -116,7 +116,7 @@ function inline(text) {
 /** The SQL in the active tab of the SQL editor (this browser). */
 function editorSql() {
   try {
-    const t = JSON.parse(localStorage.getItem('stopalava.studio.sql.tabs') ?? '');
+    const t = JSON.parse(localStorage.getItem('bauta.studio.sql.tabs') ?? '');
     return t.tabs.find((/** @type {any} */ x) => x.id === t.active)?.sql ?? '';
   } catch {
     return '';

@@ -5,7 +5,7 @@ from typing import Any, Dict, List
 
 import pytest
 
-from stopalava import StopalavaError
+from bauta import BautaError
 
 
 def test_crud_filters_and_count(user: Any) -> None:
@@ -41,13 +41,13 @@ def test_crud_filters_and_count(user: Any) -> None:
     t.delete().eq("done", True).execute()
     assert len(t.select("id").execute().data) == 2
 
-    with pytest.raises(StopalavaError) as e:
+    with pytest.raises(BautaError) as e:
         t.select("id").single().execute()
     assert e.value.code == "not_single"
 
 
 def test_rls_hides_other_users_rows(user: Any, client: Any, server: Dict[str, Any]) -> None:
-    from stopalava import create_client
+    from bauta import create_client
 
     user.table("todos").insert({"title": "private"}).execute()
     other = create_client(server["url"], server["anon_key"])

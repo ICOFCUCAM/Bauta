@@ -45,11 +45,11 @@ tasks.test {
 publishing {
     publications {
         create<MavenPublication>("maven") {
-            artifactId = "stopalava-kotlin"
+            artifactId = "bauta-kotlin"
             from(components["java"])
             pom {
-                name.set("Stopalava Kotlin client")
-                description.set("Kotlin/Android client for Stopalava: database, auth, storage, realtime and Edge Functions")
+                name.set("Bauta Kotlin client")
+                description.set("Kotlin/Android client for Bauta: database, auth, storage, realtime and Edge Functions")
                 url.set("https://github.com/ICOFCUCAM/stopalava")
                 licenses { license { name.set("Apache-2.0"); url.set("https://www.apache.org/licenses/LICENSE-2.0") } }
             }

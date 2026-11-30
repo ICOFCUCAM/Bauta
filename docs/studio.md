@@ -1,6 +1,6 @@
 # Studio
 
-Studio is Stopalava's built-in admin dashboard. Open `http://localhost:8000/studio/` and sign in with your project's `service_role` key (`node dist/keys.js` on the server, or `npm run keys` in a checkout).
+Studio is Bauta's built-in admin dashboard. Open `http://localhost:8000/studio/` and sign in with your project's `service_role` key (`node dist/keys.js` on the server, or `npm run keys` in a checkout).
 
 ![Studio's table editor showing the rows of a tasks table, with filters, row actions and its RLS status](images/studio/table-editor.png)
 
@@ -71,7 +71,7 @@ A foreign key value links to the referenced row, opened with a filter. When inse
 | Relationships | Foreign keys from this table and the tables that reference it                                                                                                                    |
 | Policies      | RLS policies, with create and delete, and a link to the policy builder                                                                                                           |
 | Indexes       | Definition, kind, size and scans                                                                                                                                                 |
-| Triggers      | Timing, events, function and state, including Stopalava's own                                                                                                                    |
+| Triggers      | Timing, events, function and state, including Bauta's own                                                                                                                        |
 
 **Your permissions apply.** Everything in the table editor goes through the REST API with your own credential, so it can never do more than that credential allows.
 
@@ -106,7 +106,7 @@ New tables are created **with row level security enabled** and an owner-only pol
 Studio holds the `service_role` key, which bypasses row level security, so it's locked down:
 
 - **Production default:** Studio is **off when `NODE_ENV=production`** unless you set `STUDIO_ENABLED=true`. When you do enable it, keep it behind a VPN, an SSO proxy or an IP allow-list.
-- **Strict Content-Security-Policy:** scripts load only from Stopalava itself, with no inline code, no `eval`, no third-party connections, and no framing (clickjacking).
+- **Strict Content-Security-Policy:** scripts load only from Bauta itself, with no inline code, no `eval`, no third-party connections, and no framing (clickjacking).
 - **No HTML from strings:** all data is shown with text nodes. A row containing `<script>` is displayed, never executed. ESLint rules forbid `innerHTML`, `eval` and similar APIs in Studio code, and the browser tests seed such payloads to prove it.
 - **Key storage:** the key lives in **tab session storage only**. It's gone when the tab closes and is never written to `localStorage`. Signing out also erases the SQL editor's draft and history.
 - **Auditing:** every SQL query and every admin action is recorded in the append-only audit log.

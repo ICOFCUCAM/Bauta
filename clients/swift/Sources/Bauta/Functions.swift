@@ -73,7 +73,7 @@ private final class Streamer: NSObject, URLSessionDataDelegate, @unchecked Senda
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if let error {
-            continuation.finish(throwing: StopalavaError(error.localizedDescription, code: "network_error"))
+            continuation.finish(throwing: BautaError(error.localizedDescription, code: "network_error"))
         } else if let body = errorBody, let res = task.response as? HTTPURLResponse {
             continuation.finish(throwing: Http.error(from: body, res))
         } else {

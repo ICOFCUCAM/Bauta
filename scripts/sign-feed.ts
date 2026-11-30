@@ -1,4 +1,4 @@
-// Sign a Sentinel rule feed so Stopalava instances will trust it.
+// Sign a Sentinel rule feed so Bauta instances will trust it.
 //
 //   npx tsx scripts/sign-feed.ts keygen                 -> writes feed-private.pem / feed-public.pem
 //   npx tsx scripts/sign-feed.ts sign rules.json out.json feed-private.pem

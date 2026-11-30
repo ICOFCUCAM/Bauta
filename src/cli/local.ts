@@ -36,11 +36,11 @@ CREATE POLICY "own todos" ON public.todos
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.todos TO authenticated;
 `;
 
-const SAMPLE_SEED = `-- Development data, loaded by \`stopalava db reset\` and on the first \`stopalava start\`.
+const SAMPLE_SEED = `-- Development data, loaded by \`bauta db reset\` and on the first \`bauta start\`.
 -- Runs as the database owner, so row level security doesn't apply here.
 `;
 
-const SAMPLE_FUNCTION = `// A Stopalava Edge Function (Deno). Deployed by \`stopalava start\` and \`stopalava functions deploy\`.
+const SAMPLE_FUNCTION = `// A Bauta Edge Function (Deno). Deployed by \`bauta start\` and \`bauta functions deploy\`.
 Deno.serve(async (req) => {
   const { name = 'world' } = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
   return Response.json({ message: \`Hello, \${name}!\` });
@@ -90,8 +90,8 @@ export async function init(
     [
       '.env',
       [
-        '# Local settings and secrets for `stopalava start`. Not committed.',
-        `STOPALAVA_JWT_SECRET=${newSecret()}`,
+        '# Local settings and secrets for `bauta start`. Not committed.',
+        `BAUTA_JWT_SECRET=${newSecret()}`,
         `POSTGRES_PASSWORD=${newSecret(24)}`,
         '# Use your own PostgreSQL instead of Docker:',
         '# DATABASE_URL=postgres://user:password@localhost:5432/myapp',
@@ -118,22 +118,20 @@ export async function init(
     await writeFile(f, content(`http://localhost:${config.api.port}`));
     created.push(rel);
   }
-  io.out(
-    green(`Created a Stopalava project "${name}" in ${pdir}${template ? ` from the ${opts.template} template` : ''}`),
-  );
+  io.out(green(`Created a Bauta project "${name}" in ${pdir}${template ? ` from the ${opts.template} template` : ''}`));
   for (const c of created) io.out(dim(`  + ${c}`));
   io.out('');
   io.out(bold('Next steps'));
   io.out(
-    `  1. ${bold('stopalava start')}  ${dim(`(needs Docker, or DATABASE_URL in ${DIR}/.env)`)}: the API, Studio and your migrations`,
+    `  1. ${bold('bauta start')}  ${dim(`(needs Docker, or DATABASE_URL in ${DIR}/.env)`)}: the API, Studio and your migrations`,
   );
   if (framework) io.out(`  2. ${framework.next}`);
   else io.out(`  2. Connect your app: Studio → Connect shows the code for your framework`);
   io.out(
-    `  3. Change the schema with ${bold('stopalava migration new <description>')}, or in Studio then ${bold('stopalava migration pull')}`,
+    `  3. Change the schema with ${bold('bauta migration new <description>')}, or in Studio then ${bold('bauta migration pull')}`,
   );
   io.out(
-    `  4. Deploy: ${bold('stopalava link --url <server>')}, then ${bold('stopalava migration up --remote')} (or ${bold('stopalava ci github')})`,
+    `  4. Deploy: ${bold('bauta link --url <server>')}, then ${bold('bauta migration up --remote')} (or ${bold('bauta ci github')})`,
   );
 }
 
@@ -201,13 +199,13 @@ export async function ensureDatabase(p: Project, io: Io): Promise<{ url: string;
       '-e',
       `POSTGRES_PASSWORD=${p.env.POSTGRES_PASSWORD}`,
       '-e',
-      'POSTGRES_DB=stopalava',
+      'POSTGRES_DB=bauta',
       '-p',
       `127.0.0.1:${p.config.db.port}:5432`,
       '-v',
       `${volume}:/var/lib/postgresql/data`,
       '--label',
-      'stopalava.project',
+      'bauta.project',
       p.config.db.image,
     ]);
     if (r.code !== 0) throw new CliError(`docker run failed: ${r.err}`);
@@ -224,7 +222,7 @@ export async function ensureDatabase(p: Project, io: Io): Promise<{ url: string;
 
 // ---------------------------------------------------------------------------- start
 
-/** The settings the local server runs with: safe local defaults, overridden by stopalava/.env. */
+/** The settings the local server runs with: safe local defaults, overridden by bauta/.env. */
 export function serverEnv(p: Project, databaseUrl: string): Record<string, string> {
   const { POSTGRES_PASSWORD: _pw, ...user } = p.env;
   void _pw;
@@ -277,9 +275,9 @@ export async function start(io: Io, opts: { verbose?: boolean; noWatch?: boolean
   await server.app.listen({ port: p.config.api.port, host: '127.0.0.1' });
   if (firstBoot) await runSeed(p, db.url, io);
 
-  const jwt = new Jwt(p.env.STOPALAVA_JWT_SECRET, 3600);
+  const jwt = new Jwt(p.env.BAUTA_JWT_SECRET, 3600);
   io.out('');
-  io.out(green(bold(`Stopalava is running: ${p.config.name}`)));
+  io.out(green(bold(`Bauta is running: ${p.config.name}`)));
   io.out(`  API        ${cyan(`http://localhost:${p.config.api.port}`)}`);
   io.out(`  Studio     ${cyan(`http://localhost:${p.config.api.port}/studio`)}`);
   io.out(`  Database   ${cyan(db.url.replace(/:[^:@/]+@/, ':****@'))}`);
@@ -316,7 +314,7 @@ export async function start(io: Io, opts: { verbose?: boolean; noWatch?: boolean
   if (opts.stopAfterStart) return stop;
   await new Promise<void>((resolve) => {
     const done = () => {
-      io.out(dim('\nStopping… (the database keeps running: `stopalava stop` stops it)'));
+      io.out(dim('\nStopping… (the database keeps running: `bauta stop` stops it)'));
       void stop().then(resolve);
     };
     process.once('SIGINT', done);
@@ -329,7 +327,7 @@ async function isFresh(url: string): Promise<boolean> {
   const c = new pg.Client({ connectionString: url });
   await c.connect();
   try {
-    return (await c.query(`SELECT to_regclass('stopalava.schema_migrations') IS NULL AS fresh`)).rows[0].fresh;
+    return (await c.query(`SELECT to_regclass('bauta.schema_migrations') IS NULL AS fresh`)).rows[0].fresh;
   } finally {
     await c.end();
   }
@@ -393,10 +391,7 @@ export async function dbReset(io: Io, opts: { force?: boolean }) {
   try {
     const r = await fetch(`${localApiUrl(p)}/health`, { signal: AbortSignal.timeout(1000) });
     if (r.ok)
-      throw new CliError(
-        'The local stack is running.',
-        'Stop it (Ctrl-C), run `stopalava db reset`, then start it again.',
-      );
+      throw new CliError('The local stack is running.', 'Stop it (Ctrl-C), run `bauta db reset`, then start it again.');
   } catch (e) {
     if (e instanceof CliError) throw e;
   }

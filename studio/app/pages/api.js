@@ -28,10 +28,10 @@ export async function apiPage() {
     }
   };
 
-  const snippet = `import { createClient } from '@stopalava/client';
+  const snippet = `import { createClient } from '@bauta/client';
 
-const stopalava = createClient('${origin}', '${anonKey ?? '<anon key>'}');
-const { data, error } = await stopalava.from('todos').select('*');`;
+const bauta = createClient('${origin}', '${anonKey ?? '<anon key>'}');
+const { data, error } = await bauta.from('todos').select('*');`;
 
   return h(
     'div',

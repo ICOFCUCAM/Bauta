@@ -66,7 +66,7 @@ export const PERMISSION_INFO: Record<Permission, string> = {
   'alerts:write': 'Manage alert rules, alert channels and log drains',
   'realtime:broadcast': 'Send server-side broadcasts',
   'access:manage': 'Create and revoke access tokens; manage members',
-  'licence:manage': 'Activate, renew and remove the Stopalava licence',
+  'licence:manage': 'Activate, renew and remove the Bauta licence',
 };
 
 const all = [...PERMISSIONS];
@@ -355,7 +355,7 @@ export class AccessService {
       throw new ApiError(400, `expires_in_days must be a whole number from 1 to ${MAX_DAYS}`, 'invalid_expiry');
     const token = TOKEN_PREFIX + randomBytes(32).toString('base64url');
     const r = await this.db.query(
-      `INSERT INTO stopalava.access_tokens (name, prefix, token_hash, scopes, created_by, expires_at, member_id)
+      `INSERT INTO bauta.access_tokens (name, prefix, token_hash, scopes, created_by, expires_at, member_id)
        VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6), $7)
        RETURNING ${COLUMNS}`,
       // A member's token (directly or through one of their tokens) belongs to the member.
@@ -375,7 +375,7 @@ export class AccessService {
   /** All tokens, or only one member's own. */
   async list(memberId?: string): Promise<AccessToken[]> {
     const r = await this.db.query(
-      `SELECT ${COLUMNS} FROM stopalava.access_tokens WHERE $1::uuid IS NULL OR member_id = $1 ORDER BY created_at DESC`,
+      `SELECT ${COLUMNS} FROM bauta.access_tokens WHERE $1::uuid IS NULL OR member_id = $1 ORDER BY created_at DESC`,
       [memberId ?? null],
     );
     return r.rows.map(row);
@@ -385,7 +385,7 @@ export class AccessService {
   async revoke(id: string, by: AdminActor, memberId?: string): Promise<AccessToken> {
     if (!/^[0-9a-f-]{36}$/.test(id)) throw new ApiError(404, 'Token not found', 'token_not_found');
     const r = await this.db.query(
-      `UPDATE stopalava.access_tokens SET revoked_at = coalesce(revoked_at, now()), revoked_by = coalesce(revoked_by, $2)
+      `UPDATE bauta.access_tokens SET revoked_at = coalesce(revoked_at, now()), revoked_by = coalesce(revoked_by, $2)
         WHERE id = $1 AND ($3::uuid IS NULL OR member_id = $3) RETURNING ${COLUMNS}, token_hash`,
       [id, by.label, memberId ?? null],
     );
@@ -434,7 +434,7 @@ export class AccessService {
         const r = await this.db.query(
           `SELECT t.id, t.name, t.prefix, t.scopes, t.expires_at, t.revoked_at, (t.expires_at <= now()) AS expired,
                   t.member_id, m.email, m.role, m.status
-             FROM stopalava.access_tokens t LEFT JOIN stopalava.admin_members m ON m.id = t.member_id
+             FROM bauta.access_tokens t LEFT JOIN bauta.admin_members m ON m.id = t.member_id
             WHERE t.token_hash = $1`,
           [hash],
         );
@@ -457,7 +457,7 @@ export class AccessService {
         const r = await this.db.query(
           `SELECT s.id AS session_id, s.mfa_pending, s.aal, s.expires_at, m.id, m.email, m.name, m.role,
                   (m.totp_secret_enc IS NOT NULL) AS has_mfa
-             FROM stopalava.admin_sessions s JOIN stopalava.admin_members m ON m.id = s.member_id
+             FROM bauta.admin_sessions s JOIN bauta.admin_members m ON m.id = s.member_id
             WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
               AND s.last_seen_at > now() - interval '${SESSION_IDLE}' AND m.status = 'active'`,
           [hash],
@@ -489,7 +489,7 @@ export class AccessService {
       } else if (actor.kind === 'token') {
         void this.db
           .query(
-            `UPDATE stopalava.access_tokens SET last_used_at = now(), last_used_ip = $2
+            `UPDATE bauta.access_tokens SET last_used_at = now(), last_used_ip = $2
               WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')`,
             [actor.id, req.ip],
           )
@@ -497,7 +497,7 @@ export class AccessService {
       } else if (actor.member?.sessionId) {
         void this.db
           .query(
-            `UPDATE stopalava.admin_sessions SET last_seen_at = now()
+            `UPDATE bauta.admin_sessions SET last_seen_at = now()
               WHERE id = $1 AND last_seen_at < now() - interval '1 minute'`,
             [actor.member.sessionId],
           )

@@ -536,7 +536,7 @@ export class Sentinel {
       const reason = this.blockedReason(ip);
       if (reason) {
         this.blockedHits.set(ip, (this.blockedHits.get(ip) ?? 0) + 1);
-        return deny(reply, 403, 'Your address is temporarily blocked by Stopalava Sentinel', 'blocked');
+        return deny(reply, 403, 'Your address is temporarily blocked by Bauta Sentinel', 'blocked');
       }
       // Standard rate-limit headers (IETF draft-ietf-httpapi-ratelimit-headers) on every response.
       const { count: n, resetSec } = this.hit(`rate:${ip}`, MINUTE);
@@ -679,7 +679,7 @@ export class Sentinel {
     }
     this.addReputation(ip, score, matches[0].ruleId);
     if (blocked) {
-      return deny(reply, 403, 'Request rejected by Stopalava Sentinel', 'waf_blocked');
+      return deny(reply, 403, 'Request rejected by Bauta Sentinel', 'waf_blocked');
     }
   }
 }

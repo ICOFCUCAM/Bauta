@@ -1,5 +1,5 @@
 // @ts-check
-/** Talks to the Stopalava API with an access token or the service_role key. */
+/** Talks to the Bauta API with an access token or the service_role key. */
 
 export class ApiError extends Error {
   /** @param {string} message @param {number} status @param {string} code @param {string} [requestId] */
@@ -11,7 +11,7 @@ export class ApiError extends Error {
   }
 }
 
-const KEY = 'stopalava.studio.key';
+const KEY = 'bauta.studio.key';
 
 export const api = {
   /** @type {string | null} */

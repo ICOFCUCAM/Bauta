@@ -1,6 +1,6 @@
-# Stopalava for Kotlin and Android
+# Bauta for Kotlin and Android
 
-The Kotlin client for [Stopalava](https://github.com/ICOFCUCAM/stopalava): database queries, auth, storage, realtime and Edge Functions. Runs on Android (API 26+) and any JVM 17+. Built on OkHttp, kotlinx.coroutines and kotlinx.serialization; every network call is a `suspend` function.
+The Kotlin client for [Bauta](https://github.com/ICOFCUCAM/stopalava): database queries, auth, storage, realtime and Edge Functions. Runs on Android (API 26+) and any JVM 17+. Built on OkHttp, kotlinx.coroutines and kotlinx.serialization; every network call is a `suspend` function.
 
 Not yet on Maven Central. Build it into your local Maven repository from a clone of the repository (`cd clients/kotlin && gradle publishToMavenLocal`), then:
 
@@ -9,14 +9,14 @@ repositories {
     mavenLocal()
 }
 dependencies {
-    implementation("io.github.icofcucam:stopalava-kotlin:0.10.0")
+    implementation("io.github.icofcucam:bauta-kotlin:0.10.0")
 }
 ```
 
 ## Quick start
 
 ```kotlin
-val db = Stopalava("https://api.example.com", anonKey)
+val db = Bauta("https://api.example.com", anonKey)
 
 db.auth.signInWithPassword(email = "ada@example.com", password = "correct horse battery staple")
 
@@ -27,7 +27,7 @@ val todos = db.from("todos").select("id,title,done").eq("done", false).order("id
     .execute().decodeList<Todo>()
 ```
 
-Errors throw `StopalavaException` with `status`, `code` (e.g. `invalid_credentials`) and `requestId`.
+Errors throw `BautaException` with `status`, `code` (e.g. `invalid_credentials`) and `requestId`.
 
 ## Database
 
@@ -107,5 +107,5 @@ The connection reconnects by itself and re-subscribes everything. Callbacks run 
 ## Development
 
 ```bash
-gradle test   # starts a real Stopalava server (needs Node and PostgreSQL, like the main test suite)
+gradle test   # starts a real Bauta server (needs Node and PostgreSQL, like the main test suite)
 ```

@@ -9,16 +9,16 @@ import { freshServer, newIp } from './helpers.js';
 
 let s: Server;
 let service: string;
-const DB = 'stopalava_test_backups';
-const DIR = `/tmp/stopalava-test-backups-${DB}`;
-const STORAGE = `/tmp/stopalava-test-storage-${DB}`;
+const DB = 'bauta_test_backups';
+const DIR = `/tmp/bauta-test-backups-${DB}`;
+const STORAGE = `/tmp/bauta-test-storage-${DB}`;
 const KEY = 'correct horse battery staple backup key';
 
 before(async () => {
   await rm(DIR, { recursive: true, force: true });
   await rm(STORAGE, { recursive: true, force: true });
   for (const n of await readdir('/tmp')) {
-    if (n.startsWith(`stopalava-test-storage-${DB}.`)) await rm(path.join('/tmp', n), { recursive: true, force: true });
+    if (n.startsWith(`bauta-test-storage-${DB}.`)) await rm(path.join('/tmp', n), { recursive: true, force: true });
   }
   s = await freshServer(DB, { BACKUP_ENCRYPTION_KEY: KEY });
   service = await s.ctx.jwt.serviceKey;
@@ -50,7 +50,7 @@ after(async () => {
   });
   await admin.connect();
   const dbs = await admin.query(
-    `SELECT datname FROM pg_database WHERE datname LIKE '${DB}_restore_%' OR datname LIKE 'stopalava_verify_%' OR datname = 'restored_copy'`,
+    `SELECT datname FROM pg_database WHERE datname LIKE '${DB}_restore_%' OR datname LIKE 'bauta_verify_%' OR datname = 'restored_copy'`,
   );
   for (const r of dbs.rows) await admin.query(`DROP DATABASE IF EXISTS "${r.datname}" WITH (FORCE)`);
   await admin.end();
@@ -62,7 +62,7 @@ const api = (method: string, url: string, payload?: object) =>
 test('a backup holds the database and files, encrypted, with exact row counts, and passes its restore test', async () => {
   // Other runs (or an interrupted one) may have left their own; only this backup's counts.
   const verifyDbsBefore = new Set(
-    (await s.ctx.db.query(`SELECT datname FROM pg_database WHERE datname LIKE 'stopalava_verify_%'`)).rows.map(
+    (await s.ctx.db.query(`SELECT datname FROM pg_database WHERE datname LIKE 'bauta_verify_%'`)).rows.map(
       (r) => r.datname as string,
     ),
   );
@@ -70,7 +70,7 @@ test('a backup holds the database and files, encrypted, with exact row counts, a
   assert.equal(b.state, 'completed', b.error);
   const m = b.manifest!;
   assert.equal(m.row_counts['public.orders'], 250);
-  assert.ok(m.row_counts['stopalava.schema_migrations'] >= 10);
+  assert.ok(m.row_counts['bauta.schema_migrations'] >= 10);
   assert.equal(m.storage.files, 1);
   assert.deepEqual(m.files.map((f) => f.name).sort(), ['database.dump.enc', 'storage.tar.enc']);
   assert.equal(m.encryption?.algorithm, 'aes-256-gcm');
@@ -86,7 +86,7 @@ test('a backup holds the database and files, encrypted, with exact row counts, a
   assert.equal(b.verification?.status, 'passed', JSON.stringify(b.verification));
   assert.ok(b.verification!.details.some((d) => /expected row counts/.test(d)));
   assert.ok(b.verification!.details.some((d) => /storage archive holds all 1 files/.test(d)));
-  const leftovers = await s.ctx.db.query(`SELECT datname FROM pg_database WHERE datname LIKE 'stopalava_verify_%'`);
+  const leftovers = await s.ctx.db.query(`SELECT datname FROM pg_database WHERE datname LIKE 'bauta_verify_%'`);
   const mine = leftovers.rows.filter((r) => !verifyDbsBefore.has(r.datname));
   assert.equal(mine.length, 0, 'the temporary database is dropped');
 });
@@ -209,12 +209,12 @@ test('the API: list, start, confirm-guarded restore, delete; all audited and ser
   assert.equal((await api('DELETE', `/admin/v1/backups/${id}`)).statusCode, 204);
   assert.equal((await api('GET', `/admin/v1/backups/${id}`)).statusCode, 404);
 
-  const audit = await s.ctx.db.query(`SELECT action FROM stopalava.audit_log WHERE action LIKE 'backup.%'`);
+  const audit = await s.ctx.db.query(`SELECT action FROM bauta.audit_log WHERE action LIKE 'backup.%'`);
   const actions = audit.rows.map((r) => r.action);
   assert.ok(actions.includes('backup.create') && actions.includes('backup.delete'));
 
   const metrics = await s.app.inject({ url: '/metrics', headers: { apikey: service } });
-  assert.match(metrics.body, /stopalava_backup_last_verify_success 1/);
+  assert.match(metrics.body, /bauta_backup_last_verify_success 1/);
 });
 
 test('retention keeps the newest backups and never the newest verified one; schedules run once across servers', async () => {

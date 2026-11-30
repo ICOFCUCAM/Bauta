@@ -6,11 +6,11 @@ import type { Database } from '../db/index.js';
 /**
  * Telemetry (design 07): the unified log, per-minute request rollups, and request traces.
  *
- * - Every request and every notable event from any service becomes a row in stopalava.logs.
+ * - Every request and every notable event from any service becomes a row in bauta.logs.
  *   Rows are buffered and inserted in batches (every second, or 500 rows), so logging costs a
  *   request no database round trip.
  * - Requests are also counted per minute, route and status class, with a latency histogram, in
- *   memory, and added to stopalava.request_stats every 30 seconds. Dashboards and percentiles read
+ *   memory, and added to bauta.request_stats every 30 seconds. Dashboards and percentiles read
  *   these rollups, which stay small for months.
  * - Each request carries a trace context (W3C traceparent, accepted from the caller or created).
  *   Database queries and function invocations add spans to it. The spans are stored when the
@@ -291,7 +291,7 @@ export class Telemetry {
       });
     }
     if (!ctx) return;
-    const forced = req.headers['x-stopalava-trace'] === '1' && claims?.role === 'service_role';
+    const forced = req.headers['x-bauta-trace'] === '1' && claims?.role === 'service_role';
     if (ctx.keep || forced || status >= 500 || duration >= this.cfg.traceSlowMs) {
       this.spans.push({
         trace_id: ctx.traceId,
@@ -364,7 +364,7 @@ export class Telemetry {
       try {
         if (rows.length)
           await this.db.query(
-            `INSERT INTO stopalava.logs (at, service, level, event, request_id, trace_id, method, route, path, status,
+            `INSERT INTO bauta.logs (at, service, level, event, request_id, trace_id, method, route, path, status,
                duration_ms, bytes_in, bytes_out, user_id, role, ip, user_agent, message, data)
              SELECT at, service, level, event, request_id, trace_id, method, route, path, status, duration_ms, bytes_in,
                     bytes_out, user_id, role, ip, user_agent, message, coalesce(data, '{}')
@@ -376,7 +376,7 @@ export class Telemetry {
         if (spans.length) {
           const origin = Date.now() - performance.now();
           await this.db.query(
-            `INSERT INTO stopalava.spans (trace_id, span_id, parent_id, name, service, start_at, duration_ms, status, attrs)
+            `INSERT INTO bauta.spans (trace_id, span_id, parent_id, name, service, start_at, duration_ms, status, attrs)
              SELECT trace_id, span_id, parent_id, name, service, to_timestamp(start_ms / 1000.0), duration_ms, status, attrs
                FROM jsonb_to_recordset($1::jsonb) AS x(trace_id text, span_id text, parent_id text, name text, service text,
                  start_ms double precision, duration_ms real, status text, attrs jsonb)
@@ -401,7 +401,7 @@ export class Telemetry {
     this.rollups.clear();
     try {
       await this.db.query(
-        `INSERT INTO stopalava.request_stats AS s (minute, service, route, method, status_class, count, bytes_in, bytes_out, duration_sum, buckets)
+        `INSERT INTO bauta.request_stats AS s (minute, service, route, method, status_class, count, bytes_in, bytes_out, duration_sum, buckets)
          SELECT to_timestamp(minute / 1000.0), service, route, method, cls, count, bytes_in, bytes_out, duration_sum,
                 ARRAY(SELECT jsonb_array_elements_text(buckets)::bigint)
            FROM jsonb_to_recordset($1::jsonb) AS x(minute bigint, service text, route text, method text, cls smallint,

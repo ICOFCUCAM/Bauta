@@ -19,12 +19,12 @@ Users can sign in with these providers. Each one is turned on by setting its cli
 In each provider's console, set the redirect (callback) URL to `<API_EXTERNAL_URL>/auth/v1/callback`.
 
 ```ts
-await stopalava.auth.signInWithOAuth({ provider: 'apple' });
+await bauta.auth.signInWithOAuth({ provider: 'apple' });
 ```
 
 ## Sign in with Apple
 
-Create a Services ID (the client id) and a Sign in with Apple key in your Apple developer account. Give Stopalava the key itself: it generates and renews the short-lived client secret Apple requires, so nothing expires on you after six months.
+Create a Services ID (the client id) and a Sign in with Apple key in your Apple developer account. Give Bauta the key itself: it generates and renews the short-lived client secret Apple requires, so nothing expires on you after six months.
 
 ```bash
 AUTH_APPLE_CLIENT_ID=com.example.web
@@ -33,27 +33,27 @@ AUTH_APPLE_KEY_ID=XYZ9876543
 AUTH_APPLE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
 ```
 
-Apple sends the user's name only on their first sign-in; Stopalava saves it as `full_name`. Users who choose "Hide my email" get a private relay address, which counts as verified.
+Apple sends the user's name only on their first sign-in; Bauta saves it as `full_name`. Users who choose "Hide my email" get a private relay address, which counts as verified.
 
 ## Microsoft
 
 Register an app in Microsoft Entra. Add the optional ID-token claims `email` and `xms_edov`.
 
-Stopalava trusts a Microsoft work or school email only when `xms_edov` says the domain owner verified it. Any Entra tenant admin can put any address on accounts in their own tenant, so an unverified email claim could otherwise be used to take over someone else's account (the "nOAuth" attack). Without `xms_edov`, those users still sign in, but they aren't linked to an existing account with the same email. Personal Microsoft accounts are always verified.
+Bauta trusts a Microsoft work or school email only when `xms_edov` says the domain owner verified it. Any Entra tenant admin can put any address on accounts in their own tenant, so an unverified email claim could otherwise be used to take over someone else's account (the "nOAuth" attack). Without `xms_edov`, those users still sign in, but they aren't linked to an existing account with the same email. Personal Microsoft accounts are always verified.
 
 With `AUTH_AZURE_TENANT=common` or `organizations`, each token must come from the user's own tenant: the issuer and the `tid` claim have to agree.
 
 ## Native sign-in with an ID token
 
-Mobile apps usually sign users in with the provider's own SDK (Sign in with Apple on iOS, Google on Android, Google One Tap on the web) and then hand the resulting ID token to Stopalava:
+Mobile apps usually sign users in with the provider's own SDK (Sign in with Apple on iOS, Google on Android, Google One Tap on the web) and then hand the resulting ID token to Bauta:
 
 ```ts
-await stopalava.auth.signInWithIdToken({ provider: 'apple', token: idToken, nonce: rawNonce });
+await bauta.auth.signInWithIdToken({ provider: 'apple', token: idToken, nonce: rawNonce });
 ```
 
 This works for every OpenID Connect provider: Apple, Google, Microsoft, GitLab, Slack, LinkedIn and custom ones. If your app's client id differs from the web one (iOS bundle ids, Android client ids), list them in `AUTH_<PROVIDER>_EXTRA_CLIENT_IDS`.
 
-Stopalava checks the token's signature against the provider's published keys, its issuer, its audience (one of your client ids) and its expiry. If the token contains a nonce, you must send the raw nonce (Stopalava also accepts its SHA-256 hash, as Apple and Google SDKs use). **Each ID token can be used only once**, so a token copied from a log, a proxy or another app can't be replayed.
+Bauta checks the token's signature against the provider's published keys, its issuer, its audience (one of your client ids) and its expiry. If the token contains a nonce, you must send the raw nonce (Bauta also accepts its SHA-256 hash, as Apple and Google SDKs use). **Each ID token can be used only once**, so a token copied from a log, a proxy or another app can't be replayed.
 
 ## Custom OpenID Connect providers
 
@@ -62,7 +62,7 @@ Keycloak, Okta, Auth0, Zitadel, Authentik, Microsoft Entra B2C and any other Ope
 ```bash
 AUTH_OIDC_PROVIDERS=keycloak
 AUTH_OIDC_KEYCLOAK_ISSUER=https://sso.example.com/realms/main
-AUTH_OIDC_KEYCLOAK_CLIENT_ID=stopalava
+AUTH_OIDC_KEYCLOAK_CLIENT_ID=bauta
 AUTH_OIDC_KEYCLOAK_SECRET=...
 AUTH_OIDC_KEYCLOAK_NAME=Company SSO          # optional display name
 AUTH_OIDC_KEYCLOAK_SCOPES=openid email profile  # optional
@@ -90,7 +90,7 @@ A failed check names what to fix. "Inconclusive" credentials mean the provider's
 
 | Step                         | Protection                                                                                                                                                                                            |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Starting the sign-in         | A single-use `state` (10 minutes); PKCE between Stopalava and providers that support it, and between your app and Stopalava                                                                           |
+| Starting the sign-in         | A single-use `state` (10 minutes); PKCE between Bauta and providers that support it, and between your app and Bauta                                                                                   |
 | OpenID Connect providers     | The identity comes from the **signed ID token**, never from an unsigned profile. The token must carry the random nonce of this very sign-in, which stops a token from another sign-in being injected. |
 | ID token checks              | Signature by a key the provider publishes (asymmetric algorithms only: no `none`, no HMAC confusion), issuer, audience, `azp` when there are several audiences, expiry                                |
 | Linking to existing accounts | Only when the provider verified the email **and** the existing account confirmed it (otherwise someone could pre-register a victim's email, or claim one they don't own)                              |

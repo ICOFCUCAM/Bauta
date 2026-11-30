@@ -120,7 +120,7 @@ export async function audit(
 ): Promise<void> {
   try {
     await ctx.db.query(
-      `INSERT INTO stopalava.audit_log (actor, action, target, ip, request_id, detail) VALUES ($1, $2, $3, $4, $5, $6)`,
+      `INSERT INTO bauta.audit_log (actor, action, target, ip, request_id, detail) VALUES ($1, $2, $3, $4, $5, $6)`,
       [(claims.actor as string | undefined) ?? claims.sub ?? claims.role, action, target, req.ip, req.id, detail],
     );
   } catch (err) {

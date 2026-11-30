@@ -5,7 +5,7 @@
 -- User access tokens can be signed with an asymmetric key (ES256 or RS256) instead of the shared
 -- secret. Keys move standby → current → previous → revoked. Tokens signed with a previous key stay
 -- valid until that key is revoked, which is the rotation grace period. Private keys are stored
--- encrypted with a key derived from STOPALAVA_JWT_SECRET; only public keys are ever served.
+-- encrypted with a key derived from BAUTA_JWT_SECRET; only public keys are ever served.
 CREATE TABLE IF NOT EXISTS auth.signing_keys (
   kid          text PRIMARY KEY,
   algorithm    text NOT NULL CHECK (algorithm IN ('ES256', 'RS256')),
@@ -39,7 +39,7 @@ DECLARE
   row auth.refresh_tokens;
 BEGIN
   -- A session upgraded in place (to aal2 after MFA) is not ended: it keeps its id.
-  IF coalesce(current_setting('stopalava.session_upgrade', true), '') = 'on' THEN
+  IF coalesce(current_setting('bauta.session_upgrade', true), '') = 'on' THEN
     RETURN NULL;
   END IF;
   row := CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
@@ -47,7 +47,7 @@ BEGIN
   ON CONFLICT (session_id) DO UPDATE SET revoked_at = now();
   -- Identical notifications in one transaction are delivered once, so a session with many
   -- refresh tokens is announced once.
-  PERFORM pg_notify('stopalava_coordination',
+  PERFORM pg_notify('bauta_coordination',
     json_build_object('type', 'session_revoked', 'id', row.family, 'from', 'database')::text);
   RETURN NULL;
 END;

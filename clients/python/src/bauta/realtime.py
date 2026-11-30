@@ -14,7 +14,7 @@ from websockets.sync.client import ClientConnection, connect
 from ._http import Http
 from .auth import AuthClient
 
-log = logging.getLogger("stopalava.realtime")
+log = logging.getLogger("bauta.realtime")
 
 ChangeEvent = Dict[str, Any]
 ChannelStatus = Literal["SUBSCRIBED", "CHANNEL_ERROR", "CLOSED"]
@@ -147,10 +147,10 @@ class RealtimeClient:
         with self._lock:
             if self._thread is None or not self._thread.is_alive():
                 self._stop.clear()
-                self._thread = threading.Thread(target=self._run, name="stopalava-realtime", daemon=True)
+                self._thread = threading.Thread(target=self._run, name="bauta-realtime", daemon=True)
                 self._thread.start()
         if not self._open.wait(timeout):
-            raise TimeoutError("Could not connect to Stopalava Realtime")
+            raise TimeoutError("Could not connect to Bauta Realtime")
 
     def _maybe_disconnect(self) -> None:
         with self._lock:

@@ -13,7 +13,7 @@ import { LEVELS } from './telemetry.js';
  * twice or skipped, also across restarts; a failing destination is retried on the next round,
  * from where it stopped. One server ships at a time (advisory lock).
  *
- *  http     NDJSON POST, signed (X-Stopalava-Signature), optional bearer token
+ *  http     NDJSON POST, signed (X-Bauta-Signature), optional bearer token
  *  datadog  Datadog Logs intake (DD-API-KEY)
  *  loki     Grafana Loki push API (bearer token or basic auth)
  *  otlp     OpenTelemetry OTLP/HTTP JSON logs (/v1/logs)
@@ -104,7 +104,7 @@ export class DrainShipper {
         c.bucket = str('bucket')!;
         c.access_key_id = str('access_key_id')!;
         c.region = str('region') ?? 'us-east-1';
-        c.prefix = (str('prefix') ?? 'stopalava-logs/').replace(/^\/+/, '');
+        c.prefix = (str('prefix') ?? 'bauta-logs/').replace(/^\/+/, '');
         break;
     }
     return c;
@@ -119,7 +119,7 @@ export class DrainShipper {
       try {
         if (!(await lock.query(`SELECT pg_try_advisory_lock($1) AS ok`, [LOCK])).rows[0].ok) return;
         try {
-          const drains = (await this.db.query<DrainRow>(`SELECT * FROM stopalava.log_drains WHERE enabled`)).rows;
+          const drains = (await this.db.query<DrainRow>(`SELECT * FROM bauta.log_drains WHERE enabled`)).rows;
           for (const d of drains) out[d.id] = await this.ship(d);
         } finally {
           await lock.query(`SELECT pg_advisory_unlock($1)`, [LOCK]).catch(() => {});
@@ -145,7 +145,7 @@ export class DrainShipper {
     // newest seconds could still gain rows with lower ids. Log batches commit within a second.
     const settled = (
       await this.db.query<{ id: string }>(
-        `SELECT coalesce(max(id), 0) AS id FROM stopalava.logs WHERE at < now() - make_interval(secs => $1)`,
+        `SELECT coalesce(max(id), 0) AS id FROM bauta.logs WHERE at < now() - make_interval(secs => $1)`,
         [this.opts.settleSeconds],
       )
     ).rows[0].id;
@@ -154,29 +154,30 @@ export class DrainShipper {
         await this.db.query(
           `SELECT id, at, service, level, event, request_id, trace_id, method, route, path, status, duration_ms, bytes_in,
                   bytes_out, user_id, role, ip, user_agent, message, data
-             FROM stopalava.logs WHERE id > $1 AND id <= $4 AND ($2::text[] IS NULL OR service = ANY($2)) AND level = ANY($3)
+             FROM bauta.logs WHERE id > $1 AND id <= $4 AND ($2::text[] IS NULL OR service = ANY($2)) AND level = ANY($3)
             ORDER BY id LIMIT ${BATCH}`,
           [d.cursor, d.services, LEVELS.slice(LEVELS.indexOf(d.min_level as (typeof LEVELS)[number])), settled],
         )
       ).rows;
       // Nothing matching up to the settled point: move the cursor there, so filters don't rescan.
       if (!rows.length) {
-        await this.db.query(
-          `UPDATE stopalava.log_drains SET cursor = greatest(cursor, $3) WHERE id = $1 AND cursor = $2`,
-          [d.id, d.cursor, settled],
-        );
+        await this.db.query(`UPDATE bauta.log_drains SET cursor = greatest(cursor, $3) WHERE id = $1 AND cursor = $2`, [
+          d.id,
+          d.cursor,
+          settled,
+        ]);
         break;
       }
       try {
         await this.send(d, rows);
       } catch (e) {
         const error = (e as Error).message.slice(0, 500);
-        await this.db.query(`UPDATE stopalava.log_drains SET last_error = $2 WHERE id = $1`, [d.id, error]);
+        await this.db.query(`UPDATE bauta.log_drains SET last_error = $2 WHERE id = $1`, [d.id, error]);
         return { sent, error };
       }
       const last = rows[rows.length - 1].id;
       await this.db.query(
-        `UPDATE stopalava.log_drains SET cursor = $2, shipped = shipped + $3, last_shipped_at = now(), last_error = NULL WHERE id = $1`,
+        `UPDATE bauta.log_drains SET cursor = $2, shipped = shipped + $3, last_shipped_at = now(), last_error = NULL WHERE id = $1`,
         [d.id, last, rows.length],
       );
       d.cursor = last;
@@ -205,10 +206,10 @@ export class DrainShipper {
       case 'http': {
         const body = rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
         const ts = Math.floor(Date.now() / 1000);
-        const headers: Record<string, string> = { 'content-type': 'application/x-ndjson', 'x-stopalava-drain': d.name };
+        const headers: Record<string, string> = { 'content-type': 'application/x-ndjson', 'x-bauta-drain': d.name };
         if (secret) {
           headers.authorization = `Bearer ${secret}`;
-          headers['x-stopalava-signature'] =
+          headers['x-bauta-signature'] =
             `t=${ts},v1=${createHmac('sha256', secret).update(`${ts}.${body}`).digest('hex')}`;
         }
         return this.post(c.url, body, headers);
@@ -218,8 +219,8 @@ export class DrainShipper {
           c.url ?? `https://http-intake.logs.${c.site}/api/v2/logs`,
           JSON.stringify(
             rows.map((r) => ({
-              ddsource: 'stopalava',
-              service: `stopalava-${r.service}`,
+              ddsource: 'bauta',
+              service: `bauta-${r.service}`,
               status: r.level,
               message: r.message ?? `${r.method ?? ''} ${r.path ?? r.event} ${r.status ?? ''}`.trim(),
               date: new Date(r.at as string).getTime(),
@@ -234,7 +235,7 @@ export class DrainShipper {
           const key = `${r.service}|${r.level}`;
           if (!streams.has(key))
             streams.set(key, {
-              stream: { app: 'stopalava', service: String(r.service), level: String(r.level) },
+              stream: { app: 'bauta', service: String(r.service), level: String(r.level) },
               values: [],
             });
           streams
@@ -259,7 +260,7 @@ export class DrainShipper {
           ...(r.trace_id ? { traceId: r.trace_id } : {}),
           attributes: Object.entries(flat(r))
             .filter(([, v]) => v !== null && v !== undefined && v !== '')
-            .map(([k, v]) => attr(`stopalava.${k}`, v)),
+            .map(([k, v]) => attr(`bauta.${k}`, v)),
         }));
         const headers: Record<string, string> = { 'content-type': 'application/json' };
         if (secret)
@@ -269,8 +270,8 @@ export class DrainShipper {
           JSON.stringify({
             resourceLogs: [
               {
-                resource: { attributes: [attr('service.name', 'stopalava')] },
-                scopeLogs: [{ scope: { name: 'stopalava' }, logRecords: records }],
+                resource: { attributes: [attr('service.name', 'bauta')] },
+                scopeLogs: [{ scope: { name: 'bauta' }, logRecords: records }],
               },
             ],
           }),

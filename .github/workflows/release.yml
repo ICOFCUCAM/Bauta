@@ -64,7 +64,7 @@ jobs:
         run: node scripts/version.mjs --check "${GITHUB_REF_NAME#v}"
       - name: Check the packages work as installed
         run: node scripts/check-packages.mjs
-      - name: Publish @stopalava/client and stopalava (with provenance)
+      - name: Publish @bauta/client and bauta (with provenance)
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |

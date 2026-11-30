@@ -1,5 +1,5 @@
 /**
- * OpenAPI 3.1 description of Stopalava's platform endpoints, served at
+ * OpenAPI 3.1 description of Bauta's platform endpoints, served at
  * GET /openapi.json. A test fails if a route exists without documentation here.
  * (Your own tables are described dynamically by GET /rest/v1/ with the service key.)
  */
@@ -44,7 +44,7 @@ export function openApiSpec(): Record<string, unknown> {
   return {
     openapi: '3.1.0',
     info: {
-      title: 'Stopalava',
+      title: 'Bauta',
       version: VERSION,
       description:
         'Backend platform on PostgreSQL with a built-in security layer (Sentinel). ' +
@@ -2157,7 +2157,7 @@ export function openApiSpec(): Record<string, unknown> {
       '/admin/v1/diagnostics': {
         get: op('Admin', 'Installation diagnostics: database, migrations, security, files, tools, services', SERVICE, {
           description:
-            'Each check is ok, warn or fail, with the fix. Needs security:read. Used by `stopalava doctor --remote`.',
+            'Each check is ok, warn or fail, with the fix. Needs security:read. Used by `bauta doctor --remote`.',
           responses: { 200: ok('{version, checked_at, summary, checks}'), ...errors(403) },
         }),
       },
@@ -2167,7 +2167,7 @@ export function openApiSpec(): Record<string, unknown> {
         }),
         post: op('Admin', 'Apply the project’s migrations, or check them with a rolled-back dry run', SERVICE, {
           description:
-            'Used by the CLI (stopalava migration up / validate). Pending migrations apply in order, each in its own transaction; editing an applied migration is refused (409).',
+            'Used by the CLI (bauta migration up / validate). Pending migrations apply in order, each in its own transaction; editing an applied migration is refused (409).',
           requestBody: body({
             type: 'object',
             required: ['migrations'],
@@ -2202,7 +2202,7 @@ export function openApiSpec(): Record<string, unknown> {
             m,
             op('Edge Functions', 'Invoke a function (key required unless verify_jwt is false)', KEY, {
               description:
-                'The response is streamed as the function produces it (e.g. text/event-stream). Request headers starting with x-stopalava- are dropped: they are reserved for the platform.',
+                'The response is streamed as the function produces it (e.g. text/event-stream). Request headers starting with x-bauta- are dropped: they are reserved for the platform.',
               responses: {
                 200: ok("The function's response"),
                 ...errors(401, 404),
@@ -2247,7 +2247,7 @@ export function openApiSpec(): Record<string, unknown> {
               },
               memory_mb: { type: 'integer', minimum: 32, maximum: 1024 },
               allowed_hosts: { type: ['array', 'null'], items: { type: 'string' } },
-              service_key: { type: 'boolean', description: 'Inject STOPALAVA_SERVICE_ROLE_KEY' },
+              service_key: { type: 'boolean', description: 'Inject BAUTA_SERVICE_ROLE_KEY' },
               warm_instances: {
                 type: 'integer',
                 minimum: 0,
@@ -2469,26 +2469,21 @@ export function openApiSpec(): Record<string, unknown> {
           parameters: [path('name', 'Function name')],
           responses: { 200: ok('OK') },
         }),
-        post: op(
-          'Edge Functions',
-          'Build new code as a preview beside production (x-stopalava-preview header)',
-          SERVICE,
-          {
-            parameters: [path('name', 'Function name')],
-            requestBody: body(
-              {
-                type: 'object',
-                properties: {
-                  source: { type: 'string' },
-                  lockfile: { type: 'string' },
-                  expires_in_hours: { type: 'integer', minimum: 1, maximum: 168 },
-                },
+        post: op('Edge Functions', 'Build new code as a preview beside production (x-bauta-preview header)', SERVICE, {
+          parameters: [path('name', 'Function name')],
+          requestBody: body(
+            {
+              type: 'object',
+              properties: {
+                source: { type: 'string' },
+                lockfile: { type: 'string' },
+                expires_in_hours: { type: 'integer', minimum: 1, maximum: 168 },
               },
-              false,
-            ),
-            responses: { 200: ok('OK'), ...errors(400, 404, 422) },
-          },
-        ),
+            },
+            false,
+          ),
+          responses: { 200: ok('OK'), ...errors(400, 404, 422) },
+        }),
       },
       '/admin/v1/functions/{name}/previews/{id}': {
         delete: op('Edge Functions', 'Discard a preview', SERVICE, {

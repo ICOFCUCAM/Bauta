@@ -375,7 +375,7 @@ export function s3Routes(app: FastifyInstance, ctx: Ctx, engine: StorageEngine, 
     const shown = rows.filter((r) => !caller.buckets || caller.buckets.includes(r.id));
     return sendXml(
       reply,
-      `<ListAllMyBucketsResult ${NS}><Owner><ID>stopalava</ID><DisplayName>stopalava</DisplayName></Owner><Buckets>${shown
+      `<ListAllMyBucketsResult ${NS}><Owner><ID>bauta</ID><DisplayName>bauta</DisplayName></Owner><Buckets>${shown
         .map((r) => `<Bucket><Name>${r.id}</Name><CreationDate>${iso(r.created_at)}</CreationDate></Bucket>`)
         .join('')}</Buckets></ListAllMyBucketsResult>`,
     );
@@ -404,7 +404,7 @@ export function s3Routes(app: FastifyInstance, ctx: Ctx, engine: StorageEngine, 
 
   async function auditS3(caller: Caller, action: string, target: string) {
     await db
-      .query(`INSERT INTO stopalava.audit_log (actor, action, target, detail) VALUES ($1, $2, $3, $4)`, [
+      .query(`INSERT INTO bauta.audit_log (actor, action, target, detail) VALUES ($1, $2, $3, $4)`, [
         caller.claims.actor ?? caller.claims.sub ?? caller.claims.role,
         action,
         target,

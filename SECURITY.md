@@ -1,6 +1,6 @@
 # Security Policy
 
-Stopalava is security infrastructure, so we take vulnerability reports seriously and handle them quickly.
+Bauta is security infrastructure, so we take vulnerability reports seriously and handle them quickly.
 
 ## Supported versions
 

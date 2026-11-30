@@ -168,10 +168,10 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
           body: new URLSearchParams({
             client_id: p.conf.clientId,
             ...(secret && { client_secret: secret }),
-            code: 'stopalava-diagnostic-not-a-real-code',
+            code: 'bauta-diagnostic-not-a-real-code',
             redirect_uri: callbackUrl,
             grant_type: 'authorization_code',
-            ...(p.def.pkce && { code_verifier: 'stopalava-diagnostic-verifier-0000000000000000000000' }),
+            ...(p.def.pkce && { code_verifier: 'bauta-diagnostic-verifier-0000000000000000000000' }),
           }),
         });
         const err = String(r.body.error ?? '');
@@ -234,7 +234,7 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
       challenge = q.code_challenge;
       method = (q.code_challenge_method ?? 's256').toLowerCase() === 'plain' ? 'plain' : 's256';
     }
-    const verifier = b64url(randomBytes(32)); // PKCE between Stopalava and the provider
+    const verifier = b64url(randomBytes(32)); // PKCE between Bauta and the provider
     const nonce = isOidc(p.def) ? b64url(randomBytes(24)) : null; // bound into the signed ID token
     const { authorize } = await endpoints(p);
     const { rows } = await db.query(

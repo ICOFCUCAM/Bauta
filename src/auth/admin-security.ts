@@ -21,7 +21,7 @@ export async function revokeImpersonation(ctx: Ctx, id: string, userId: string) 
     `INSERT INTO auth.session_revocations (session_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
     [id, userId],
   );
-  await ctx.db.query(`SELECT pg_notify('stopalava_coordination', $1)`, [
+  await ctx.db.query(`SELECT pg_notify('bauta_coordination', $1)`, [
     JSON.stringify({ type: 'session_revoked', id, from: 'database' }),
   ]);
   await ctx.jwt.revoked?.sync();

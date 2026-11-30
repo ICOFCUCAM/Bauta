@@ -13,8 +13,8 @@ import { startFakeS3, type FakeS3 } from './fake-s3.js';
  * Storage background work and imports (design 06): lifecycle rules, replication, CDN purges,
  * importing from URLs, an S3 bucket, and another project's Storage API (Supabase-compatible).
  */
-const DB = 'stopalava_test_storage_workers';
-const REPLICA = '/tmp/stopalava-test-replica-workers';
+const DB = 'bauta_test_storage_workers';
+const REPLICA = '/tmp/bauta-test-replica-workers';
 let s: Server;
 let service: string;
 let cdnHits: { path: string; headers: IncomingMessage['headers']; body: string }[] = [];
@@ -195,9 +195,9 @@ test('CDN purges: changes to public files are sent to the CDN, signed', async ()
   assert.ok(body.tags.some((t: string) => t.startsWith('object-')));
   const h = cdnHits.at(-1)!.headers;
   const want = createHmac('sha256', 'purge-secret')
-    .update(`${h['x-stopalava-timestamp']}.${cdnHits.at(-1)!.body}`)
+    .update(`${h['x-bauta-timestamp']}.${cdnHits.at(-1)!.body}`)
     .digest('hex');
-  assert.equal(h['x-stopalava-signature'], `v1=${want}`);
+  assert.equal(h['x-bauta-signature'], `v1=${want}`);
   // Private buckets are never purged (never cached publicly).
   cdnHits = [];
   await upload('uploads', 'private.txt', 'x');
@@ -280,8 +280,8 @@ test('imports refuse private addresses unless allowed', async () => {
 
 test('migrating a whole project’s Storage from a Supabase-compatible API', async () => {
   // The source: a second server, whose API is Supabase-compatible.
-  const src = await freshServer('stopalava_test_storage_source', {
-    STORAGE_DIR: '/tmp/stopalava-test-storage-source',
+  const src = await freshServer('bauta_test_storage_source', {
+    STORAGE_DIR: '/tmp/bauta-test-storage-source',
     STORAGE_REPLICA_BACKEND: '',
     STORAGE_CDN_PROVIDER: 'none',
   });

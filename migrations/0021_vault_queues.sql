@@ -1,8 +1,8 @@
 -- Vault and queues (design 10).
 --
 -- Vault: secrets stored encrypted in the database (pgcrypto), readable through vault.decrypted_secrets
--- only on Stopalava's own connections, which carry the key in the session setting
--- stopalava.vault_key (from VAULT_KEY). Backups and direct connections see ciphertext only.
+-- only on Bauta's own connections, which carry the key in the session setting
+-- bauta.vault_key (from VAULT_KEY). Backups and direct connections see ciphertext only.
 -- Needs the pgcrypto extension (PostgreSQL contrib); without it, the vault is not created.
 DO $vault$
 DECLARE
@@ -26,10 +26,10 @@ BEGIN
   );
 
   CREATE OR REPLACE FUNCTION vault._key() RETURNS text LANGUAGE plpgsql STABLE SET search_path = '' AS $f$
-  DECLARE k text := current_setting('stopalava.vault_key', true);
+  DECLARE k text := current_setting('bauta.vault_key', true);
   BEGIN
     IF k IS NULL OR k = '' THEN
-      RAISE EXCEPTION 'The vault can only be read through Stopalava (its connections carry the key)';
+      RAISE EXCEPTION 'The vault can only be read through Bauta (its connections carry the key)';
     END IF;
     RETURN k;
   END $f$;
@@ -70,7 +70,7 @@ $vault$;
 DO $queues$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pgmq') THEN
-    RAISE NOTICE 'the pgmq extension is installed: Stopalava''s queues are not created';
+    RAISE NOTICE 'the pgmq extension is installed: Bauta''s queues are not created';
     RETURN;
   END IF;
   CREATE SCHEMA IF NOT EXISTS pgmq;

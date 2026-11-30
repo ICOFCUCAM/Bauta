@@ -8,7 +8,7 @@ import { CliError, dim, green, table, type Io } from './out.js';
 import type { Target } from './target.js';
 
 /**
- * `stopalava storage`: buckets and files from the command line (local stack or --remote).
+ * `bauta storage`: buckets and files from the command line (local stack or --remote).
  * Remote paths are written ss:///bucket/path/to/file, as in the Supabase CLI.
  * Files of 6 MB and more are sent with resumable (TUS) uploads, in 8 MB chunks.
  */

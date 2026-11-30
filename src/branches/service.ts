@@ -28,7 +28,7 @@ export interface BranchRow {
   merged_as: string | null;
 }
 
-const PLATFORM_DATA = ['auth', 'storage', 'realtime', 'stopalava', 'sentinel'];
+const PLATFORM_DATA = ['auth', 'storage', 'realtime', 'bauta', 'sentinel'];
 const NAME = /^[a-z][a-z0-9-]{0,39}$/;
 
 export class Branches {
@@ -92,7 +92,7 @@ export class Branches {
       await this.db.query<BranchRow & { bytes: string | null }>(
         `SELECT b.name, b.database, b.with_data, b.created_at, b.created_by, b.expires_at, b.merged_at, b.merged_as,
                 (SELECT pg_database_size(d.oid) FROM pg_database d WHERE d.datname = b.database) AS bytes
-           FROM stopalava.branches b ORDER BY b.created_at DESC`,
+           FROM bauta.branches b ORDER BY b.created_at DESC`,
       )
     ).rows;
     const u = new URL(this.opts.databaseUrl);
@@ -106,7 +106,7 @@ export class Branches {
   async get(name: string) {
     const r = (
       await this.db.query<BranchRow & { base_snapshot: Snapshot; branch_base: Snapshot | null }>(
-        `SELECT * FROM stopalava.branches WHERE name = $1`,
+        `SELECT * FROM bauta.branches WHERE name = $1`,
         [name],
       )
     ).rows[0];
@@ -121,11 +121,11 @@ export class Branches {
   async create(name: string, opts: { withData?: boolean; hours?: number; createdBy: string }) {
     if (!NAME.test(name))
       throw new ApiError(400, 'name: lowercase letters, digits and -, starting with a letter (up to 40)');
-    const count = (await this.db.query(`SELECT count(*)::int AS n FROM stopalava.branches WHERE merged_at IS NULL`))
-      .rows[0].n;
+    const count = (await this.db.query(`SELECT count(*)::int AS n FROM bauta.branches WHERE merged_at IS NULL`)).rows[0]
+      .n;
     if (count >= this.opts.max)
       throw new ApiError(409, `At most ${this.opts.max} branches (BRANCH_MAX); delete one first`, 'too_many');
-    if ((await this.db.query(`SELECT 1 FROM stopalava.branches WHERE name = $1`, [name])).rowCount)
+    if ((await this.db.query(`SELECT 1 FROM bauta.branches WHERE name = $1`, [name])).rowCount)
       throw new ApiError(409, `Branch ${name} exists`, 'exists');
     const hours = opts.hours ?? this.opts.defaultHours;
     if (!Number.isFinite(hours) || hours < 0 || hours > 24 * 90)
@@ -149,18 +149,17 @@ export class Branches {
         this.urlFor(database),
       ]);
       // Main's migration history, so the branch knows what it already has.
-      const migrations = (
-        await this.db.query(`SELECT source, name, checksum, applied_at FROM stopalava.schema_migrations`)
-      ).rows;
+      const migrations = (await this.db.query(`SELECT source, name, checksum, applied_at FROM bauta.schema_migrations`))
+        .rows;
       await this.onBranch(database, async (c) => {
         for (const m of migrations)
           await c.query(
-            `INSERT INTO stopalava.schema_migrations (source, name, checksum, applied_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+            `INSERT INTO bauta.schema_migrations (source, name, checksum, applied_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
             [m.source, m.name, m.checksum, m.applied_at],
           );
       });
       await this.db.query(
-        `INSERT INTO stopalava.branches (name, database, with_data, base_snapshot, created_by, expires_at)
+        `INSERT INTO bauta.branches (name, database, with_data, base_snapshot, created_by, expires_at)
          VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::int > 0 THEN now() + make_interval(hours => $6::int) END)`,
         [name, database, Boolean(opts.withData), JSON.stringify(base), opts.createdBy, Math.round(hours)],
       );
@@ -178,14 +177,14 @@ export class Branches {
   async remove(name: string) {
     const b = await this.get(name);
     await this.withAdmin((c) => c.query(`DROP DATABASE IF EXISTS "${b.database.replace(/"/g, '')}" WITH (FORCE)`));
-    await this.db.query(`DELETE FROM stopalava.branches WHERE name = $1`, [name]);
+    await this.db.query(`DELETE FROM bauta.branches WHERE name = $1`, [name]);
   }
 
   /** Branches past their expiry (and merged ones a day after merging) are deleted. */
   async expire(): Promise<string[]> {
     const old = (
       await this.db.query<{ name: string }>(
-        `SELECT name FROM stopalava.branches WHERE expires_at < now() OR merged_at < now() - interval '1 day'`,
+        `SELECT name FROM bauta.branches WHERE expires_at < now() OR merged_at < now() - interval '1 day'`,
       )
     ).rows;
     for (const b of old)
@@ -242,9 +241,9 @@ export class Branches {
         'migration_dangerous',
       );
     const applied = new Set(
-      (
-        await this.db.query<{ name: string }>(`SELECT name FROM stopalava.schema_migrations WHERE source = 'app'`)
-      ).rows.map((r) => r.name),
+      (await this.db.query<{ name: string }>(`SELECT name FROM bauta.schema_migrations WHERE source = 'app'`)).rows.map(
+        (r) => r.name,
+      ),
     );
     if (applied.has(opts.migrationName)) throw new ApiError(409, `${opts.migrationName} is already applied`, 'exists');
     const file = {
@@ -258,13 +257,13 @@ export class Branches {
     const b = await this.get(name);
     await this.onBranch(b.database, (bc) =>
       bc.query(
-        `INSERT INTO stopalava.schema_migrations (source, name, checksum) VALUES ('app', $1, $2) ON CONFLICT DO NOTHING`,
+        `INSERT INTO bauta.schema_migrations (source, name, checksum) VALUES ('app', $1, $2) ON CONFLICT DO NOTHING`,
         [file.name, file.checksum],
       ),
     ).catch(() => {});
     // Later comparisons start from the merged state.
     await this.db.query(
-      `UPDATE stopalava.branches SET merged_at = now(), merged_as = $2, base_snapshot = $3, branch_base = $4 WHERE name = $1`,
+      `UPDATE bauta.branches SET merged_at = now(), merged_as = $2, base_snapshot = $3, branch_base = $4 WHERE name = $1`,
       [
         name,
         opts.migrationName,

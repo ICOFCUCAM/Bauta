@@ -139,7 +139,7 @@ let renderSeq = 0;
 
 // ---------------------------------------------------------------------------- preferences
 
-const PREFS = 'stopalava.studio.prefs';
+const PREFS = 'bauta.studio.prefs';
 /** @returns {{ theme?: 'light' | 'dark'; collapsed?: boolean; closedGroups?: string[] }} */
 function prefs() {
   try {
@@ -195,7 +195,7 @@ export async function signOut() {
   // SQL drafts and history may contain sensitive queries: don't leave them behind.
   try {
     for (const k of SQL_STORAGE_KEYS) localStorage.removeItem(k);
-    sessionStorage.removeItem('stopalava.studio.assistant');
+    sessionStorage.removeItem('bauta.studio.assistant');
   } catch {
     /* ignore */
   }
@@ -282,9 +282,9 @@ function shell() {
 
   const project = h(
     'div',
-    { class: 'side-project', title: 'This Stopalava server' },
+    { class: 'side-project', title: 'This Bauta server' },
     h('strong', null, location.host),
-    h('span', { 'data-project-meta': '' }, h('span', { class: 'env-dot' }), 'Stopalava'),
+    h('span', { 'data-project-meta': '' }, h('span', { class: 'env-dot' }), 'Bauta'),
   );
 
   const menu = h(
@@ -356,7 +356,7 @@ function shell() {
         'a',
         { class: 'brand brand-link', href: '#/overview' },
         h('span', { class: 'logo' }, icon('shield')),
-        h('span', null, 'Stopalava'),
+        h('span', null, 'Bauta'),
         h('span', { class: 'brand-tag' }, 'Studio'),
       ),
       h(
@@ -502,7 +502,7 @@ function renderCrumbs(path, m, nav) {
     el,
     parts.flatMap((p, i) => (i ? [h('span', { class: 'sep', 'aria-hidden': 'true' }, '/'), p] : [p])),
   );
-  document.title = `${param || label} · Stopalava Studio`;
+  document.title = `${param || label} · Bauta Studio`;
   void path;
 }
 
@@ -626,7 +626,7 @@ function resume() {
         h(
           'div',
           { class: 'card', role: 'alert' },
-          h('h1', null, "Can't reach Stopalava"),
+          h('h1', null, "Can't reach Bauta"),
           h('p', { class: 'muted' }, e.message ?? 'The server did not answer.'),
           h(
             'div',

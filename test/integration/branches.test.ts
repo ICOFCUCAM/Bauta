@@ -5,7 +5,7 @@ import type { Server } from '../../src/server.js';
 import { freshServer, newIp } from './helpers.js';
 
 /** Database branches (design 10): copy, diff, conflicts, merge as a migration, expiry. */
-const DB = 'stopalava_test_branches';
+const DB = 'bauta_test_branches';
 let s: Server;
 let service: string;
 
@@ -50,7 +50,7 @@ test(
     assert.equal(r.statusCode, 201, r.body);
     const b = r.json();
     assert.equal(b.database, `${DB}_branch_feature_a`);
-    assert.match(b.connection, /\[YOUR-PASSWORD\]@.*\/stopalava_test_branches_branch_feature_a$/);
+    assert.match(b.connection, /\[YOUR-PASSWORD\]@.*\/bauta_test_branches_branch_feature_a$/);
     assert.ok(b.expires_at, 'branches expire by default');
     assert.deepEqual(await onBranch(b.database, `SELECT count(*)::int AS n FROM public.items`), [{ n: 0 }]);
     assert.deepEqual(
@@ -61,7 +61,7 @@ test(
       { ok: true },
     ]);
     assert.ok(
-      (await onBranch(b.database, `SELECT count(*)::int AS n FROM stopalava.schema_migrations`))[0].n > 10,
+      (await onBranch(b.database, `SELECT count(*)::int AS n FROM bauta.schema_migrations`))[0].n > 10,
       'migration history copied',
     );
     // Right after creation, nothing differs.
@@ -134,7 +134,7 @@ test(
     assert.equal(cols.rows[0].data_type, 'numeric');
     assert.equal((await s.ctx.db.query(`SELECT to_regclass('public.tags') IS NOT NULL AS ok`)).rows[0].ok, true);
     const rec = await s.ctx.db.query(
-      `SELECT down_sql IS NOT NULL AS has_down FROM stopalava.schema_migrations WHERE name = '0001_feature_a.sql'`,
+      `SELECT down_sql IS NOT NULL AS has_down FROM bauta.schema_migrations WHERE name = '0001_feature_a.sql'`,
     );
     assert.equal(rec.rows[0].has_down, true, 'a reversible merge keeps its down migration');
     const listed = (await req('GET', '/admin/v1/branches'))
@@ -150,7 +150,7 @@ test(
 
 test('expiry removes old branches', { skip: !process.env.PG_BIN_DIR && 'PG_BIN_DIR not set' }, async () => {
   await req('POST', '/admin/v1/branches', { name: 'short', hours: 1 });
-  await s.ctx.db.query(`UPDATE stopalava.branches SET expires_at = now() - interval '1 minute' WHERE name = 'short'`);
+  await s.ctx.db.query(`UPDATE bauta.branches SET expires_at = now() - interval '1 minute' WHERE name = 'short'`);
   const removed = await s.branches.expire();
   assert.ok(removed.includes('short'));
   assert.equal((await req('GET', '/admin/v1/branches/short/diff')).statusCode, 404);

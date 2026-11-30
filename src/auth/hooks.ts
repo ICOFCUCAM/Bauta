@@ -122,7 +122,7 @@ export class AuthHooks {
           'webhook-id': id,
           'webhook-timestamp': ts,
           'webhook-signature': `v1,${sig}`,
-          'user-agent': 'Stopalava-Auth-Hook',
+          'user-agent': 'Bauta-Auth-Hook',
         },
         body,
         redirect: 'error',

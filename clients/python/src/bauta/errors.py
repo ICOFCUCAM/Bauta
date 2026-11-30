@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 
-class StopalavaError(Exception):
-    """An error returned by the Stopalava API (or a network failure, with status 0)."""
+class BautaError(Exception):
+    """An error returned by the Bauta API (or a network failure, with status 0)."""
 
     def __init__(
         self,
@@ -21,4 +21,4 @@ class StopalavaError(Exception):
         self.request_id = request_id
 
     def __repr__(self) -> str:
-        return f"StopalavaError({self.message!r}, status={self.status}, code={self.code!r})"
+        return f"BautaError({self.message!r}, status={self.status}, code={self.code!r})"

@@ -11,7 +11,7 @@ from typing import Any, Callable, Dict, List, Literal, Optional, Protocol
 from urllib.parse import urlencode
 
 from ._http import Http
-from .errors import StopalavaError
+from .errors import BautaError
 
 AuthEvent = Literal[
     "SIGNED_IN",
@@ -87,7 +87,7 @@ class AuthClient:
         http: Http,
         *,
         storage: SessionStorage | None = None,
-        storage_key: str = "stopalava.session",
+        storage_key: str = "bauta.session",
         auto_refresh_token: bool = True,
     ) -> None:
         self._http = http
@@ -117,7 +117,7 @@ class AuthClient:
             if self._auto_refresh and s.expires_at - time.time() < REFRESH_MARGIN:
                 try:
                     self.refresh_session()
-                except StopalavaError as e:
+                except BautaError as e:
                     if e.status in (400, 401, 403):  # the session is gone: sign out locally
                         self._set_session(None, "SIGNED_OUT")
                         return None
@@ -137,7 +137,7 @@ class AuthClient:
     def refresh_session(self) -> Session:
         with self._lock:
             if self._session is None:
-                raise StopalavaError("Not signed in", 401, "not_signed_in")
+                raise BautaError("Not signed in", 401, "not_signed_in")
             data = self._http.json(
                 "POST",
                 "/auth/v1/token",
@@ -269,7 +269,7 @@ class AuthClient:
     def exchange_code_for_session(self, auth_code: str, code_verifier: str | None = None) -> Session:
         verifier = code_verifier or self._storage.get_item(f"{self._key}.code_verifier")
         if not verifier:
-            raise StopalavaError("No PKCE code verifier: call sign_in_with_oauth first", 400, "pkce_missing")
+            raise BautaError("No PKCE code verifier: call sign_in_with_oauth first", 400, "pkce_missing")
         session = self._grant("pkce", {"auth_code": auth_code, "code_verifier": verifier})
         self._storage.remove_item(f"{self._key}.code_verifier")
         return session
@@ -325,7 +325,7 @@ class AuthClient:
         try:
             if token:
                 self._http.send("POST", "/auth/v1/logout", params={"scope": scope}, token=token)
-        except StopalavaError as e:
+        except BautaError as e:
             if e.status not in (401, 403):
                 raise
         finally:

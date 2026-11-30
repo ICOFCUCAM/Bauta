@@ -1,4 +1,4 @@
-package io.github.icofcucam.stopalava
+package io.github.icofcucam.bauta
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -130,7 +130,7 @@ public class RealtimeClient internal constructor(private val http: Http, private
                 connectJob = scope.launch { connect() }
             }
         }
-        withTimeoutOrNull(10_000) { wait.await() } ?: throw IllegalStateException("Could not connect to Stopalava Realtime")
+        withTimeoutOrNull(10_000) { wait.await() } ?: throw IllegalStateException("Could not connect to Bauta Realtime")
     }
 
     private suspend fun connect() {

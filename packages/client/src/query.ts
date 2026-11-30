@@ -1,4 +1,4 @@
-import { StopalavaError } from './types.js';
+import { BautaError } from './types.js';
 import type { Http } from './http.js';
 import { toError } from './http.js';
 
@@ -22,7 +22,7 @@ function opValue(op: FilterOp, value: unknown): string {
 
 export interface QueryResult<T> {
   data: T | null;
-  error: StopalavaError | null;
+  error: BautaError | null;
   /** Total rows matching the filters when `count: 'exact'` was requested. */
   count: number | null;
   status: number;
@@ -190,7 +190,7 @@ export class QueryBuilder<Row extends object, Result = Row[]> implements Promise
       body: this.body,
       headers,
     });
-    if (res instanceof StopalavaError) return { data: null, error: res, count: null, status: 0 };
+    if (res instanceof BautaError) return { data: null, error: res, count: null, status: 0 };
     if (!res.ok) return { data: null, error: await toError(res), count: null, status: res.status };
 
     const range = res.headers.get('content-range');
@@ -201,7 +201,7 @@ export class QueryBuilder<Row extends object, Result = Row[]> implements Promise
 
     if (this.singleMode && Array.isArray(data)) {
       if (data.length > 1 || (data.length === 0 && this.singleMode === 'single')) {
-        const err = new StopalavaError(`Expected one row, got ${data.length}`, 406, 'not_single');
+        const err = new BautaError(`Expected one row, got ${data.length}`, 406, 'not_single');
         return { data: null, error: err, count, status: 406 };
       }
       data = data[0] ?? null;

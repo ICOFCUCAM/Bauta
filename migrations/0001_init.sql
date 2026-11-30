@@ -164,7 +164,7 @@ BEGIN
     pk := pk || jsonb_build_object(c, rec -> c);
   END LOOP;
 
-  PERFORM pg_notify('stopalava_realtime', jsonb_build_object(
+  PERFORM pg_notify('bauta_realtime', jsonb_build_object(
     'schema', TG_TABLE_SCHEMA, 'table', TG_TABLE_NAME, 'type', TG_OP, 'pk', pk
   )::text);
   RETURN NULL;
@@ -173,9 +173,9 @@ END $$;
 CREATE OR REPLACE FUNCTION realtime.enable(tbl regclass) RETURNS void
 LANGUAGE plpgsql AS $$
 BEGIN
-  EXECUTE format('DROP TRIGGER IF EXISTS stopalava_realtime ON %s', tbl);
+  EXECUTE format('DROP TRIGGER IF EXISTS bauta_realtime ON %s', tbl);
   EXECUTE format(
-    'CREATE TRIGGER stopalava_realtime AFTER INSERT OR UPDATE OR DELETE ON %s
+    'CREATE TRIGGER bauta_realtime AFTER INSERT OR UPDATE OR DELETE ON %s
      FOR EACH ROW EXECUTE FUNCTION realtime.notify_change()', tbl);
 END $$;
 

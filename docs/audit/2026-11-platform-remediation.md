@@ -1,6 +1,6 @@
 # Platform-wide audit and remediation, November 2026
 
-Branch `stopalava/platform-wide-remediation`, 50 commits on top of `main`
+Branch `bauta/platform-wide-remediation`, 50 commits on top of `main`
 (`be2d407`). Each commit fixes defects that were reproduced first; its
 message gives the severity, the reproduction and the fix, and its test fails
 without the change (checked by stashing the fix and re-running the test).
@@ -81,7 +81,7 @@ The two P0s:
 | 35  | `aa43d71` | Docs and logs: commands that work in the shipped image                     |
 | 36  | `914ab59` | restore-backup works on a database named postgres, and reports errors      |
 | 37  | `aef1e9f` | Backups: an interrupted backup no longer stays "running" forever           |
-| 38  | `00dfa75` | CLI: stopalava --version and -v print the version                          |
+| 38  | `00dfa75` | CLI: bauta --version and -v print the version                              |
 | 39  | `794cb0f` | SDK READMEs: install instructions that work while packages are unpublished |
 | 40  | `e9671ed` | Function schedules: compute the next run with the database's clock         |
 | 41  | `920f914` | Storage imports: release skipped downloads; re-copy changed files          |

@@ -31,7 +31,7 @@ interface Conn extends ChannelConn {
   subs: Map<string, Subscription>;
   /** The underlying socket (ws is a Phoenix facade for Supabase clients). */
   socket: WebSocket;
-  protocol: 'stopalava' | 'phoenix';
+  protocol: 'bauta' | 'phoenix';
   connectedAt: Date;
   messagesIn: number;
   /** Closes the connection when its token expires (re-armed when the client sends a new token). */
@@ -134,15 +134,15 @@ export class Realtime {
     });
     try {
       await client.connect();
-      await client.query('LISTEN stopalava_realtime');
-      await client.query('LISTEN stopalava_broadcast');
+      await client.query('LISTEN bauta_realtime');
+      await client.query('LISTEN bauta_broadcast');
     } catch (e) {
       await client.end().catch(() => {});
       throw e;
     }
     client.on('notification', (n) => {
       if (!n.payload) return;
-      if (n.channel === 'stopalava_broadcast') return this.channels.onNotify(n.payload);
+      if (n.channel === 'bauta_broadcast') return this.channels.onNotify(n.payload);
       try {
         void this.dispatch(JSON.parse(n.payload));
       } catch {
@@ -386,7 +386,7 @@ export class Realtime {
         joins: new Map(),
         bucket: { tokens: 50, at: Date.now() },
         socket,
-        protocol: session ? 'phoenix' : 'stopalava',
+        protocol: session ? 'phoenix' : 'bauta',
         connectedAt: new Date(),
         messagesIn: 0,
       };

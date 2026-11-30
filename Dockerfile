@@ -12,7 +12,7 @@ RUN npm run build && npm prune --omit=dev --ignore-scripts \
   && chmod +x node_modules/deno/deno && node_modules/deno/deno --version
 
 FROM node:22-bookworm-slim
-LABEL org.opencontainers.image.title="Stopalava" \
+LABEL org.opencontainers.image.title="Bauta" \
       org.opencontainers.image.description="Self-defending backend platform on PostgreSQL" \
       org.opencontainers.image.licenses="Apache-2.0"
 WORKDIR /app

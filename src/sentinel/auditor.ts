@@ -170,7 +170,7 @@ export class Auditor {
     // 5. Realtime on tables without RLS broadcasts every change to every subscriber's role checks — make sure RLS exists.
     for (const t of await q(
       `SELECT c.relname AS name FROM pg_trigger tg JOIN pg_class c ON c.oid = tg.tgrelid
-        WHERE tg.tgname = 'stopalava_realtime' AND NOT c.relrowsecurity`,
+        WHERE tg.tgname = 'bauta_realtime' AND NOT c.relrowsecurity`,
     )) {
       f.push({
         id: `realtime-no-rls:${t.name}`,
@@ -187,10 +187,10 @@ export class Auditor {
       f.push({
         id: 'db-superuser',
         level: 'medium',
-        title: 'Stopalava connects to Postgres as a superuser',
+        title: 'Bauta connects to Postgres as a superuser',
         detail:
           'If any SQL injection exists in custom functions, a superuser connection allows reading files and running programs on the DB host.',
-        fix: 'Create a dedicated owner role (CREATE ROLE stopalava LOGIN CREATEROLE ...) and use it in DATABASE_URL.',
+        fix: 'Create a dedicated owner role (CREATE ROLE bauta LOGIN CREATEROLE ...) and use it in DATABASE_URL.',
       });
     }
 
@@ -224,15 +224,15 @@ export class Auditor {
       f.push({
         id: 'jwt-secret-ephemeral',
         level: 'high',
-        title: 'STOPALAVA_JWT_SECRET is not set; a random secret is used',
+        title: 'BAUTA_JWT_SECRET is not set; a random secret is used',
         detail: 'Tokens and API keys change on every restart and differ between instances.',
-        fix: 'Set STOPALAVA_JWT_SECRET to a random value of at least 32 characters (openssl rand -base64 48).',
+        fix: 'Set BAUTA_JWT_SECRET to a random value of at least 32 characters (openssl rand -base64 48).',
       });
     } else if (estimateEntropyBits(this.cfg.jwtSecret) < 128) {
       f.push({
         id: 'jwt-secret-weak',
         level: 'critical',
-        title: 'STOPALAVA_JWT_SECRET looks guessable',
+        title: 'BAUTA_JWT_SECRET looks guessable',
         detail:
           'A weak HMAC secret can be brute-forced offline from any issued token, giving full service-role access.',
         fix: 'Rotate to a random secret: openssl rand -base64 48',
@@ -280,7 +280,7 @@ export class Auditor {
         level: 'low',
         title: 'SMS codes can be sent to any country',
         detail:
-          'SMS pumping fraud usually targets expensive international destinations. Stopalava caps and detects it, but an allow-list removes the risk for countries you do not serve.',
+          'SMS pumping fraud usually targets expensive international destinations. Bauta caps and detects it, but an allow-list removes the risk for countries you do not serve.',
         fix: 'Set AUTH_SMS_ALLOWED_COUNTRIES to the calling codes of your users, e.g. 1,44,49.',
       });
     }
@@ -293,7 +293,7 @@ export class Auditor {
         level: 'info',
         title: 'Microsoft work accounts are linked by email only when Microsoft verified it',
         detail:
-          'Any Entra tenant admin can put any email on their accounts, so Stopalava trusts a work account email only with the xms_edov claim. Without it, those users get a separate account instead of being linked.',
+          'Any Entra tenant admin can put any email on their accounts, so Bauta trusts a work account email only with the xms_edov claim. Without it, those users get a separate account instead of being linked.',
         fix: 'In your Entra app registration, add the optional claims "email" and "xms_edov" to the ID token.',
       });
     }
@@ -394,7 +394,7 @@ export class Auditor {
         `SELECT name,
                 (coalesce(last_used_at, created_at) < now() - interval '90 days') AS stale,
                 (cardinality(scopes) >= $1) AS everything
-           FROM stopalava.access_tokens WHERE revoked_at IS NULL AND expires_at > now()`,
+           FROM bauta.access_tokens WHERE revoked_at IS NULL AND expires_at > now()`,
         [PERMISSIONS.length],
       )
       .catch(() => ({ rows: [] as { name: string; stale: boolean; everything: boolean }[] }));
@@ -422,7 +422,7 @@ export class Auditor {
     // Team members who can do everything should need more than a password.
     const noMfa = await this.db
       .query(
-        `SELECT email FROM stopalava.admin_members
+        `SELECT email FROM bauta.admin_members
           WHERE status = 'active' AND role IN ('owner', 'admin') AND totp_secret_enc IS NULL ORDER BY email`,
       )
       .catch(() => ({ rows: [] as { email: string }[] }));
@@ -510,7 +510,7 @@ export class Auditor {
         id: 'database-no-tls',
         level: this.cfg.env === 'production' ? 'high' : 'medium',
         title: 'The database connection is not encrypted',
-        detail: `Stopalava reaches the database at ${tls.connection.host} without TLS; queries, rows and credentials cross the network in clear text.`,
+        detail: `Bauta reaches the database at ${tls.connection.host} without TLS; queries, rows and credentials cross the network in clear text.`,
         fix: 'Enable ssl on the database server, add sslmode=verify-full (and sslrootcert=<CA file>) to DATABASE_URL, and set DATABASE_REQUIRE_TLS=true.',
       });
 
@@ -649,7 +649,7 @@ export class Auditor {
       );
     if (kinds.has('auth_bypass') || kinds.has('token_guessing'))
       recommendations.push(
-        '[tokens] Forged/guessed tokens observed: make sure STOPALAVA_JWT_SECRET is long and random; rotate it if it was ever committed.',
+        '[tokens] Forged/guessed tokens observed: make sure BAUTA_JWT_SECRET is long and random; rotate it if it was ever committed.',
       );
 
     const posture = this.lastFindings.filter((x) => x.level !== 'info');

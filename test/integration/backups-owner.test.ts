@@ -6,12 +6,12 @@ import { loadConfig } from '../../src/config.js';
 import { createServer, type Server } from '../../src/server.js';
 
 /**
- * Backups as the recommended production setup: Stopalava connected as a dedicated
+ * Backups as the recommended production setup: Bauta connected as a dedicated
  * non-superuser owner role (scripts/bootstrap-roles.sql), without CREATEDB.
  */
 const ADMIN_URL = process.env.TEST_ADMIN_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5432/postgres';
-const DB = 'stopalava_test_backups_owner';
-const OWNER = 'stopalava_test_owner';
+const DB = 'bauta_test_backups_owner';
+const OWNER = 'bauta_test_owner';
 let s: Server;
 
 async function asAdmin(sql: string, db = 'postgres') {
@@ -27,8 +27,8 @@ async function asAdmin(sql: string, db = 'postgres') {
 }
 
 before(async () => {
-  await rm(`/tmp/stopalava-test-backups-${DB}`, { recursive: true, force: true });
-  await rm(`/tmp/stopalava-test-storage-${DB}`, { recursive: true, force: true });
+  await rm(`/tmp/bauta-test-backups-${DB}`, { recursive: true, force: true });
+  await rm(`/tmp/bauta-test-storage-${DB}`, { recursive: true, force: true });
   await asAdmin(`DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`);
   await asAdmin(`
     DO $$ BEGIN
@@ -50,11 +50,11 @@ before(async () => {
   url.pathname = `/${DB}`;
   Object.assign(process.env, {
     DATABASE_URL: url.toString(),
-    STOPALAVA_JWT_SECRET: 'test-secret-Kq8#vN2$pL5@wR9!zX3&mT6^bY1*cF4-hJ7',
-    STORAGE_DIR: `/tmp/stopalava-test-storage-${DB}`,
+    BAUTA_JWT_SECRET: 'test-secret-Kq8#vN2$pL5@wR9!zX3&mT6^bY1*cF4-hJ7',
+    STORAGE_DIR: `/tmp/bauta-test-storage-${DB}`,
     SENTINEL_AUDIT_INTERVAL: '3600',
     MAIL_TRANSPORT: 'memory',
-    BACKUP_DIR: `/tmp/stopalava-test-backups-${DB}`,
+    BACKUP_DIR: `/tmp/bauta-test-backups-${DB}`,
     BACKUP_SCHEDULE: 'off',
   });
   s = await createServer(loadConfig(), { logger: false });

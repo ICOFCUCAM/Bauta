@@ -9,7 +9,7 @@ let s: Server;
 let service: string;
 
 before(async () => {
-  s = await freshServer('stopalava_test_sentinel_ops');
+  s = await freshServer('bauta_test_sentinel_ops');
   service = await s.ctx.jwt.serviceKey;
 });
 
@@ -213,7 +213,7 @@ test('event export as JSON lines and CSV, with spreadsheet formulas neutralised'
   const [head] = csv.body.split('\n');
   assert.equal(head, 'id,at,ip,kind,rule_id,category,severity,method,path,false_positive,detail');
   const audit = await s.ctx.db.query(
-    `SELECT count(*)::int AS n FROM stopalava.audit_log WHERE action = 'sentinel.events.export'`,
+    `SELECT count(*)::int AS n FROM bauta.audit_log WHERE action = 'sentinel.events.export'`,
   );
   assert.equal(audit.rows[0].n, 2, 'exports are audited');
 });
@@ -244,12 +244,12 @@ test('database TLS: status is reported, and DATABASE_REQUIRE_TLS refuses an unen
   assert.equal(t.connection.local, true);
   assert.equal(t.connection.encrypted, false, 'the test database is local and unencrypted');
   assert.equal(typeof t.server.ssl, 'boolean');
-  assert.ok(t.clients.some((c: { application: string }) => c.application === 'stopalava'));
+  assert.ok(t.clients.some((c: { application: string }) => c.application === 'bauta'));
   const findings = (await admin('GET', '/sentinel/v1/audit')).json().findings;
   assert.ok(!findings.some((f: { id: string }) => f.id === 'database-no-tls'), 'a local connection is not flagged');
 
   await assert.rejects(
-    freshServer('stopalava_test_sentinel_ops_tls', { DATABASE_REQUIRE_TLS: 'true' }),
+    freshServer('bauta_test_sentinel_ops_tls', { DATABASE_REQUIRE_TLS: 'true' }),
     /DATABASE_REQUIRE_TLS is on but the database connection is not encrypted/,
   );
   delete process.env.DATABASE_REQUIRE_TLS;

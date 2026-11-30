@@ -1,11 +1,11 @@
-// Runs against a real Stopalava server started from clients/test-server.ts.
+// Runs against a real Bauta server started from clients/test-server.ts.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
 import 'package:http/http.dart' as http;
-import 'package:stopalava/stopalava.dart';
+import 'package:bauta/bauta.dart';
 import 'package:test/test.dart';
 
 late Process server;
@@ -13,7 +13,7 @@ late Map<String, dynamic> info;
 const pw = 'correct horse battery staple';
 final rnd = Random();
 String email() => 'dart-${rnd.nextInt(1 << 32)}@example.com';
-Stopalava anonClient() => Stopalava(info['url'] as String, info['anon_key'] as String);
+Bauta anonClient() => Bauta(info['url'] as String, info['anon_key'] as String);
 
 Future<List<dynamic>> outbox(String kind) async =>
     jsonDecode((await http.get(Uri.parse('${info['outbox']}/$kind'))).body) as List<dynamic>;
@@ -21,7 +21,7 @@ Future<List<dynamic>> outbox(String kind) async =>
 void main() {
   setUpAll(() async {
     server =
-        await Process.start('npx', ['tsx', 'clients/test-server.ts', 'stopalava_test_dart'], workingDirectory: '../..');
+        await Process.start('npx', ['tsx', 'clients/test-server.ts', 'bauta_test_dart'], workingDirectory: '../..');
     unawaited(server.stderr.drain<void>());
     final line = await server.stdout.transform(utf8.decoder).transform(const LineSplitter()).first;
     info = jsonDecode(line) as Map<String, dynamic>;
@@ -51,7 +51,7 @@ void main() {
 
       await expectLater(
         db.auth.signInWithPassword(email: addr, password: 'wrong password 123'),
-        throwsA(isA<StopalavaException>()
+        throwsA(isA<BautaException>()
             .having((e) => e.code, 'code', 'invalid_credentials')
             .having((e) => e.status, 'status', 400)),
       );
@@ -71,14 +71,14 @@ void main() {
 
     test('session storage, auth events and refresh', () async {
       final storage = MemorySessionStorage();
-      final db = Stopalava(info['url'] as String, info['anon_key'] as String, sessionStorage: storage);
+      final db = Bauta(info['url'] as String, info['anon_key'] as String, sessionStorage: storage);
       final events = <AuthEvent>[];
       final sub = db.auth.onAuthStateChange.listen((c) => events.add(c.event));
       await db.auth.signUp(email: email(), password: pw);
-      expect(storage.data['stopalava.session'], isNotNull);
+      expect(storage.data['bauta.session'], isNotNull);
 
       // Another client restores the session from storage.
-      final db2 = Stopalava(info['url'] as String, info['anon_key'] as String, sessionStorage: storage);
+      final db2 = Bauta(info['url'] as String, info['anon_key'] as String, sessionStorage: storage);
       expect((await db2.auth.getUser())['id'], db.auth.currentSession!.user['id']);
 
       // A token about to expire is refreshed before use; concurrent calls share one refresh.
@@ -91,7 +91,7 @@ void main() {
       await db.auth.signOut();
       await Future<void>.delayed(Duration.zero);
       expect(events, [AuthEvent.signedIn, AuthEvent.tokenRefreshed, AuthEvent.userUpdated, AuthEvent.signedOut]);
-      expect(storage.data['stopalava.session'], isNull);
+      expect(storage.data['bauta.session'], isNull);
       await sub.cancel();
       await db.dispose();
       await db2.dispose();
@@ -105,7 +105,7 @@ void main() {
       expect(url.queryParameters['code_challenge'], isNotEmpty);
       await db.dispose();
 
-      final admin = Stopalava(info['url'] as String, info['service_key'] as String);
+      final admin = Bauta(info['url'] as String, info['service_key'] as String);
       final u = await admin.auth.admin.createUser({'email': email(), 'password': pw});
       await admin.auth.admin.updateUserById(u['id'] as String, {
         'app_metadata': {'role': 'editor'}
@@ -113,13 +113,13 @@ void main() {
       expect((await admin.auth.admin.getUserById(u['id'] as String))['app_metadata']['role'], 'editor');
       await admin.auth.admin.deleteUser(u['id'] as String);
       await expectLater(admin.auth.admin.getUserById(u['id'] as String),
-          throwsA(isA<StopalavaException>().having((e) => e.status, 'status', 404)));
+          throwsA(isA<BautaException>().having((e) => e.status, 'status', 404)));
       await admin.dispose();
     });
   });
 
   group('data', () {
-    late Stopalava db;
+    late Bauta db;
     setUp(() async {
       db = anonClient();
       await db.auth.signUp(email: email(), password: pw);
@@ -163,12 +163,12 @@ void main() {
       expect(await todos.select('id'), hasLength(2));
 
       await expectLater(
-          todos.select('id').single(), throwsA(isA<StopalavaException>().having((e) => e.code, 'code', 'not_single')));
+          todos.select('id').single(), throwsA(isA<BautaException>().having((e) => e.code, 'code', 'not_single')));
       expect(await db.rpc('add', {'a': 2, 'b': 3}), 5);
     });
 
     test('storage', () async {
-      final admin = Stopalava(info['url'] as String, info['service_key'] as String);
+      final admin = Bauta(info['url'] as String, info['service_key'] as String);
       await admin.storage.createBucket('dart-files', public: true);
       final b = admin.storage.from('dart-files');
       await b.upload('docs/hello world.txt', 'hi there', contentType: 'text/plain');

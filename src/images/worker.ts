@@ -79,7 +79,7 @@ export async function transform(job: Job): Promise<JobResult> {
 }
 
 // Started by ImageService: serve jobs from the parent.
-if (process.send && process.env.STOPALAVA_IMAGE_WORKER === '1') {
+if (process.send && process.env.BAUTA_IMAGE_WORKER === '1') {
   sharp.concurrency(1);
   sharp.cache(false);
   process.on('message', (job: Job) => {

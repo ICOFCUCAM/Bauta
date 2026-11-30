@@ -15,7 +15,7 @@ test('defaults are sensible for development', () => {
 
 test('all problems are reported together', () => {
   try {
-    loadConfig({ PORT: 'abc', SENTINEL_ENABLED: 'yes', STOPALAVA_JWT_SECRET: 'short', DATABASE_URL: 'mysql://x' });
+    loadConfig({ PORT: 'abc', SENTINEL_ENABLED: 'yes', BAUTA_JWT_SECRET: 'short', DATABASE_URL: 'mysql://x' });
     assert.fail('expected ConfigError');
   } catch (e) {
     assert.ok(e instanceof ConfigError);
@@ -24,12 +24,12 @@ test('all problems are reported together', () => {
 });
 
 test('production refuses an unset secret and disabled Sentinel', () => {
-  assert.throws(() => loadConfig({ NODE_ENV: 'production' }), /STOPALAVA_JWT_SECRET is required/);
+  assert.throws(() => loadConfig({ NODE_ENV: 'production' }), /BAUTA_JWT_SECRET is required/);
   assert.throws(
-    () => loadConfig({ NODE_ENV: 'production', STOPALAVA_JWT_SECRET: SECRET, SENTINEL_ENABLED: 'false' }),
+    () => loadConfig({ NODE_ENV: 'production', BAUTA_JWT_SECRET: SECRET, SENTINEL_ENABLED: 'false' }),
     /SENTINEL_ENABLED=false is not allowed/,
   );
-  assert.doesNotThrow(() => loadConfig({ NODE_ENV: 'production', STOPALAVA_JWT_SECRET: SECRET }));
+  assert.doesNotThrow(() => loadConfig({ NODE_ENV: 'production', BAUTA_JWT_SECRET: SECRET }));
 });
 
 test('a rule feed without a public key is refused', () => {
@@ -82,7 +82,7 @@ test('security profiles harden defaults; strict ones refuse the weakest settings
   assert.equal(dev.functions.defaultOutbound, 'any');
   assert.equal(dev.retention.securityEventDays, 90);
 
-  const prod = loadConfig({ NODE_ENV: 'production', STOPALAVA_JWT_SECRET: SECRET });
+  const prod = loadConfig({ NODE_ENV: 'production', BAUTA_JWT_SECRET: SECRET });
   assert.equal(prod.functions.defaultOutbound, 'none', 'functions are default-deny in production');
 
   const high = loadConfig({ SECURITY_PROFILE: 'high-risk' });
@@ -96,7 +96,7 @@ test('security profiles harden defaults; strict ones refuse the weakest settings
   // Explicit settings still win where they're not refused.
   assert.equal(loadConfig({ SECURITY_PROFILE: 'enterprise', ACCESS_TOKEN_TTL: '600' }).accessTokenTtlSec, 600);
 
-  const strict = { NODE_ENV: 'production', STOPALAVA_JWT_SECRET: SECRET, SECURITY_PROFILE: 'enterprise' };
+  const strict = { NODE_ENV: 'production', BAUTA_JWT_SECRET: SECRET, SECURITY_PROFILE: 'enterprise' };
   assert.throws(() => loadConfig(strict), /CORS_ORIGINS must list your app's origins/);
   const ok = { ...strict, CORS_ORIGINS: 'https://app.example.com' };
   assert.equal(loadConfig(ok).corsOrigins[0], 'https://app.example.com');

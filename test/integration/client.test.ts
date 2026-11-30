@@ -6,7 +6,7 @@ import {
   cookieStorage,
   serializeCookie,
   type SessionStorage,
-  type StopalavaClient,
+  type BautaClient,
 } from '../../packages/client/src/index.js';
 import type { Server } from '../../src/server.js';
 import { freshServer } from './helpers.js';
@@ -19,7 +19,7 @@ let serviceKey: string;
 type Note = { id: number; user_id: string; title: string; tags: string[]; pinned: boolean };
 
 before(async () => {
-  s = await freshServer('stopalava_test_client');
+  s = await freshServer('bauta_test_client');
   await s.ctx.db.query(`
     CREATE TABLE public.notes (
       id serial PRIMARY KEY,
@@ -60,7 +60,7 @@ class MemoryStorage implements SessionStorage {
   }
 }
 
-async function signedIn(email: string, storage?: SessionStorage): Promise<StopalavaClient> {
+async function signedIn(email: string, storage?: SessionStorage): Promise<BautaClient> {
   const c = createClient(url, anonKey, { storage });
   const { error } = await c.auth.signUp({ email, password: 'client test passphrase' });
   assert.equal(error, null);
@@ -84,7 +84,7 @@ test('auth: sign up, events, persistence, refresh, sign out', async () => {
     data: { name: 'Kim' },
   });
   assert.equal(up.data?.user.email, 'kim@example.com');
-  assert.ok(storage.data.get('stopalava.session'));
+  assert.ok(storage.data.get('bauta.session'));
 
   // A new client restores the session from storage.
   const restored = createClient(url, anonKey, { storage });
@@ -338,7 +338,7 @@ test('client: typed with a generated Database type (compile-time check)', async 
   const { tmpdir } = await import('node:os');
   const path = await import('node:path');
   const types = await (await fetch(`${url}/rest/v1/_types`, { headers: { apikey: serviceKey } })).text();
-  const dir = mkdtempSync(path.join(tmpdir(), 'stopalava-client-types-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'bauta-client-types-'));
   writeFileSync(path.join(dir, 'database.types.ts'), types);
   const clientEntry = path.resolve('packages/client/src/index.ts');
   writeFileSync(
@@ -455,7 +455,7 @@ test('server-side rendering: the session lives in cookies, shared between reques
   const up = await first.auth.signUp({ email: 'ssr@example.com', password: 'client test passphrase' });
   assert.equal(up.error, null);
   assert.ok(
-    [...jar.keys()].some((k) => k.startsWith('stopalava-session')),
+    [...jar.keys()].some((k) => k.startsWith('bauta-session')),
     'the session is in a cookie',
   );
   assert.ok(

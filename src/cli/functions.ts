@@ -26,7 +26,7 @@ export async function newFunction(io: Io, p: Project, name: string) {
   await mkdir(dir, { recursive: true });
   await writeFile(
     path.join(dir, 'index.ts'),
-    `// ${name}: a Stopalava Edge Function (Deno).\nDeno.serve(async (req) => {\n  return Response.json({ ok: true, method: req.method });\n});\n`,
+    `// ${name}: a Bauta Edge Function (Deno).\nDeno.serve(async (req) => {\n  return Response.json({ ok: true, method: req.method });\n});\n`,
   );
   await writeFile(path.join(dir, 'function.json'), `${JSON.stringify({ verify_jwt: true }, null, 2)}\n`);
   io.out(green(`Created ${DIR}/functions/${name}/index.ts`));
@@ -85,8 +85,8 @@ export async function deployFunctions(
         io.out(
           `${green('✓')} preview of ${bold(name)} ${dim(`→ ${t.kind}, until ${new Date(r.expires_at).toLocaleString()}`)}`,
         );
-        io.out(`  call ${r.url} with header ${bold(`x-stopalava-preview: ${r.id}`)}`);
-        io.out(dim(`  promote with: stopalava functions promote ${name} ${r.id}`));
+        io.out(`  call ${r.url} with header ${bold(`x-bauta-preview: ${r.id}`)}`);
+        io.out(dim(`  promote with: bauta functions promote ${name} ${r.id}`));
         continue;
       }
       const r = await t.request<{ version: number; dependencies?: number }>('PUT', `/admin/v1/functions/${name}`, {

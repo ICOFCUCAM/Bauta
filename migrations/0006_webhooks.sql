@@ -1,6 +1,6 @@
 -- 0006: database webhooks (HTTP calls on row changes) with a durable delivery queue.
 
-CREATE TABLE stopalava.webhooks (
+CREATE TABLE bauta.webhooks (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   name          text NOT NULL UNIQUE CHECK (name ~ '^[a-z0-9][a-z0-9_-]{0,62}$'),
   table_schema  text NOT NULL DEFAULT 'public',
@@ -14,9 +14,9 @@ CREATE TABLE stopalava.webhooks (
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE stopalava.webhook_deliveries (
+CREATE TABLE bauta.webhook_deliveries (
   id              bigserial PRIMARY KEY,
-  webhook_id      uuid NOT NULL REFERENCES stopalava.webhooks(id) ON DELETE CASCADE,
+  webhook_id      uuid NOT NULL REFERENCES bauta.webhooks(id) ON DELETE CASCADE,
   event           jsonb NOT NULL,
   status          text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'delivered', 'dead')),
   attempts        int NOT NULL DEFAULT 0,
@@ -26,17 +26,17 @@ CREATE TABLE stopalava.webhook_deliveries (
   created_at      timestamptz NOT NULL DEFAULT now(),
   delivered_at    timestamptz
 );
-CREATE INDEX webhook_deliveries_due_idx ON stopalava.webhook_deliveries (next_attempt_at) WHERE status = 'pending';
-CREATE INDEX webhook_deliveries_hook_idx ON stopalava.webhook_deliveries (webhook_id, id DESC);
+CREATE INDEX webhook_deliveries_due_idx ON bauta.webhook_deliveries (next_attempt_at) WHERE status = 'pending';
+CREATE INDEX webhook_deliveries_hook_idx ON bauta.webhook_deliveries (webhook_id, id DESC);
 
 -- Runs in the transaction that changed the row: the event is only queued if
 -- that transaction commits. SECURITY DEFINER because the writer (e.g. an
--- authenticated user) has no access to the stopalava schema; search_path is
+-- authenticated user) has no access to the bauta schema; search_path is
 -- pinned so the function can't be hijacked.
-CREATE FUNCTION stopalava.enqueue_webhook() RETURNS trigger
+CREATE FUNCTION bauta.enqueue_webhook() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
-  INSERT INTO stopalava.webhook_deliveries (webhook_id, event)
+  INSERT INTO bauta.webhook_deliveries (webhook_id, event)
   VALUES (
     TG_ARGV[0]::uuid,
     jsonb_build_object(
@@ -49,4 +49,4 @@ BEGIN
   );
   RETURN NULL;
 END $$;
-REVOKE EXECUTE ON FUNCTION stopalava.enqueue_webhook() FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION bauta.enqueue_webhook() FROM PUBLIC;

@@ -31,7 +31,7 @@ class HttpCore {
     return u.replace(queryParameters: query as Map<String, String>);
   }
 
-  /// Send a request. Throws [StopalavaException] for network failures and error responses.
+  /// Send a request. Throws [BautaException] for network failures and error responses.
   Future<http.StreamedResponse> send(
     String method,
     String path, {
@@ -56,7 +56,7 @@ class HttpCore {
     try {
       res = await client.send(req);
     } catch (e) {
-      throw StopalavaException('$e', code: 'network_error');
+      throw BautaException('$e', code: 'network_error');
     }
     if (res.statusCode >= 400) throw errorFrom(await http.Response.fromStream(res));
     return res;
@@ -89,7 +89,7 @@ class HttpCore {
     return res.body.isEmpty ? null : jsonDecode(utf8.decode(res.bodyBytes));
   }
 
-  static StopalavaException errorFrom(http.Response res) {
+  static BautaException errorFrom(http.Response res) {
     var code = 'http_error';
     var message = res.reasonPhrase ?? 'HTTP ${res.statusCode}';
     var requestId = res.headers['x-request-id'];
@@ -103,7 +103,7 @@ class HttpCore {
     } catch (_) {
       // not JSON
     }
-    return StopalavaException(message, status: res.statusCode, code: code, requestId: requestId);
+    return BautaException(message, status: res.statusCode, code: code, requestId: requestId);
   }
 
   void close() => client.close();

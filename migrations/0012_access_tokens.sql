@@ -1,6 +1,6 @@
 -- 0012: scoped, expiring access tokens for administration (design 02).
 
-CREATE TABLE stopalava.access_tokens (
+CREATE TABLE bauta.access_tokens (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   name          text NOT NULL,
   -- First 12 characters (stp_pat_ + 4), for recognising a token; the token itself is never stored.
@@ -16,4 +16,4 @@ CREATE TABLE stopalava.access_tokens (
   revoked_by    text,
   CHECK (expires_at > created_at)
 );
-CREATE INDEX access_tokens_created_idx ON stopalava.access_tokens (created_at DESC);
+CREATE INDEX access_tokens_created_idx ON bauta.access_tokens (created_at DESC);

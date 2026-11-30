@@ -64,7 +64,7 @@ Admin credentials then act with service-role power inside the database for that 
 
 ## Stage B: team members (shipped in v0.14.0)
 
-- `stopalava.admin_members`: email, name, role, password hash (scrypt, the project's password policy), TOTP secret (encrypted), status (`invited`, `active`, `disabled`), last sign-in.
+- `bauta.admin_members`: email, name, role, password hash (scrypt, the project's password policy), TOTP secret (encrypted), status (`invited`, `active`, `disabled`), last sign-in.
 - Separate from `auth.users`: an app's own sign-up, account deletion or auth settings never touch the people who run it.
 - Invite by email (or a one-time link shown once when email isn't configured), accept by setting a password.
 - Studio sign-in: email and password, then a TOTP code. MFA is required for owners and admins in production (`ADMIN_REQUIRE_MFA`, default on).

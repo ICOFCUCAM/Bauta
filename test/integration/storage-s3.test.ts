@@ -15,8 +15,8 @@ import { startFakeS3, type FakeS3 } from './fake-s3.js';
  * transformations, and backups/restores. Uses TEST_S3_ENDPOINT (a real S3 implementation, in CI)
  * when set, otherwise an in-process S3 server that checks every request's signature.
  */
-const DB = 'stopalava_test_storage_s3';
-const STORAGE_DIR = `/tmp/stopalava-test-storage-${DB}`;
+const DB = 'bauta_test_storage_s3';
+const STORAGE_DIR = `/tmp/bauta-test-storage-${DB}`;
 let fake: FakeS3 | undefined;
 let s: Server;
 let service: string;
@@ -29,7 +29,7 @@ before(async () => {
   if (process.env.TEST_S3_ENDPOINT) {
     s3env = {
       S3_ENDPOINT: process.env.TEST_S3_ENDPOINT,
-      S3_BUCKET: process.env.TEST_S3_BUCKET ?? 'stopalava-test',
+      S3_BUCKET: process.env.TEST_S3_BUCKET ?? 'bauta-test',
       S3_ACCESS_KEY_ID: process.env.TEST_S3_ACCESS_KEY_ID ?? 'test',
       S3_SECRET_ACCESS_KEY: process.env.TEST_S3_SECRET_ACCESS_KEY ?? 'test',
     };

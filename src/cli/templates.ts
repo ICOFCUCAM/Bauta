@@ -1,5 +1,5 @@
 /**
- * Project and framework templates (design 10): `stopalava init --template <app> --framework <fw>`.
+ * Project and framework templates (design 10): `bauta init --template <app> --framework <fw>`.
  * Each project template is a first migration (tables, keys, indexes, row level security with
  * policies, grants) and seed data that shows it working; each framework starter is a client file
  * and an example environment file in the app's own conventions.
@@ -32,10 +32,10 @@ CREATE POLICY "own todos" ON public.todos FOR ALL TO authenticated
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.todos TO authenticated;
 `,
     ],
-    seed: `-- Example data for local development (stopalava db seed).
+    seed: `-- Example data for local development (bauta db seed).
 INSERT INTO auth.users (id, email, email_confirmed_at)
 VALUES ('00000000-0000-0000-0000-000000000001', 'ada@example.com', now()) ON CONFLICT DO NOTHING;
-INSERT INTO public.todos (user_id, title) VALUES ('00000000-0000-0000-0000-000000000001', 'Try Stopalava');
+INSERT INTO public.todos (user_id, title) VALUES ('00000000-0000-0000-0000-000000000001', 'Try Bauta');
 `,
   },
   blog: {
@@ -221,9 +221,9 @@ export interface FrameworkStarter {
 }
 
 const envBlock = (prefix: string) => (url: string) =>
-  `# Copy to the real file (not committed) and fill in the key from \`stopalava status\` or Studio → Connect.
-${prefix}STOPALAVA_URL=${url}
-${prefix}STOPALAVA_ANON_KEY=
+  `# Copy to the real file (not committed) and fill in the key from \`bauta status\` or Studio → Connect.
+${prefix}BAUTA_URL=${url}
+${prefix}BAUTA_ANON_KEY=
 `;
 
 export const FRAMEWORK_STARTERS: Record<string, FrameworkStarter> = {
@@ -231,106 +231,106 @@ export const FRAMEWORK_STARTERS: Record<string, FrameworkStarter> = {
     description: 'Next.js (App Router)',
     files: [
       [
-        'lib/stopalava.ts',
-        () => `import { createClient } from '@stopalava/client';
+        'lib/bauta.ts',
+        () => `import { createClient } from '@bauta/client';
 
-export const stopalava = createClient(process.env.NEXT_PUBLIC_STOPALAVA_URL!, process.env.NEXT_PUBLIC_STOPALAVA_ANON_KEY!);
+export const bauta = createClient(process.env.NEXT_PUBLIC_BAUTA_URL!, process.env.NEXT_PUBLIC_BAUTA_ANON_KEY!);
 `,
       ],
       ['.env.local.example', envBlock('NEXT_PUBLIC_')],
     ],
-    next: 'npm install @stopalava/client, then cp .env.local.example .env.local',
+    next: 'npm install @bauta/client, then cp .env.local.example .env.local',
   },
   react: {
     description: 'React with Vite',
     files: [
       [
-        'src/stopalava.ts',
-        () => `import { createClient } from '@stopalava/client';
+        'src/bauta.ts',
+        () => `import { createClient } from '@bauta/client';
 
-export const stopalava = createClient(import.meta.env.VITE_STOPALAVA_URL, import.meta.env.VITE_STOPALAVA_ANON_KEY);
+export const bauta = createClient(import.meta.env.VITE_BAUTA_URL, import.meta.env.VITE_BAUTA_ANON_KEY);
 `,
       ],
       ['.env.local.example', envBlock('VITE_')],
     ],
-    next: 'npm install @stopalava/client, then cp .env.local.example .env.local',
+    next: 'npm install @bauta/client, then cp .env.local.example .env.local',
   },
   vue: {
     description: 'Vue with Vite',
     files: [
       [
-        'src/stopalava.ts',
-        () => `import { createClient } from '@stopalava/client';
+        'src/bauta.ts',
+        () => `import { createClient } from '@bauta/client';
 
-export const stopalava = createClient(import.meta.env.VITE_STOPALAVA_URL, import.meta.env.VITE_STOPALAVA_ANON_KEY);
+export const bauta = createClient(import.meta.env.VITE_BAUTA_URL, import.meta.env.VITE_BAUTA_ANON_KEY);
 `,
       ],
       ['.env.local.example', envBlock('VITE_')],
     ],
-    next: 'npm install @stopalava/client, then cp .env.local.example .env.local',
+    next: 'npm install @bauta/client, then cp .env.local.example .env.local',
   },
   sveltekit: {
     description: 'SvelteKit',
     files: [
       [
-        'src/lib/stopalava.ts',
-        () => `import { createClient } from '@stopalava/client';
-import { PUBLIC_STOPALAVA_URL, PUBLIC_STOPALAVA_ANON_KEY } from '$env/static/public';
+        'src/lib/bauta.ts',
+        () => `import { createClient } from '@bauta/client';
+import { PUBLIC_BAUTA_URL, PUBLIC_BAUTA_ANON_KEY } from '$env/static/public';
 
-export const stopalava = createClient(PUBLIC_STOPALAVA_URL, PUBLIC_STOPALAVA_ANON_KEY);
+export const bauta = createClient(PUBLIC_BAUTA_URL, PUBLIC_BAUTA_ANON_KEY);
 `,
       ],
       ['.env.example', envBlock('PUBLIC_')],
     ],
-    next: 'npm install @stopalava/client, then cp .env.example .env',
+    next: 'npm install @bauta/client, then cp .env.example .env',
   },
   node: {
     description: 'Node.js server',
     files: [
       [
-        'src/stopalava.ts',
-        () => `import { createClient } from '@stopalava/client';
+        'src/bauta.ts',
+        () => `import { createClient } from '@bauta/client';
 
 // The public key: requests run as anon, or as the user you sign in, under row level security.
-export const stopalava = createClient(process.env.STOPALAVA_URL!, process.env.STOPALAVA_ANON_KEY!);
+export const bauta = createClient(process.env.BAUTA_URL!, process.env.BAUTA_ANON_KEY!);
 `,
       ],
       ['.env.example', envBlock('')],
     ],
-    next: 'npm install @stopalava/client, then cp .env.example .env',
+    next: 'npm install @bauta/client, then cp .env.example .env',
   },
   flutter: {
     description: 'Flutter / Dart',
     files: [
       [
-        'lib/stopalava.dart',
-        () => `import 'package:stopalava/stopalava.dart';
+        'lib/bauta.dart',
+        () => `import 'package:bauta/bauta.dart';
 
-final stopalava = Stopalava(
-  const String.fromEnvironment('STOPALAVA_URL'),
-  const String.fromEnvironment('STOPALAVA_ANON_KEY'),
+final bauta = Bauta(
+  const String.fromEnvironment('BAUTA_URL'),
+  const String.fromEnvironment('BAUTA_ANON_KEY'),
   sessionStorage: SecureSessionStorage(),
 );
 `,
       ],
     ],
-    next: 'flutter pub add stopalava; run with --dart-define=STOPALAVA_URL=... --dart-define=STOPALAVA_ANON_KEY=...',
+    next: 'flutter pub add bauta; run with --dart-define=BAUTA_URL=... --dart-define=BAUTA_ANON_KEY=...',
   },
   python: {
     description: 'Python',
     files: [
       [
-        'stopalava_client.py',
+        'bauta_client.py',
         () => `import os
 
-from stopalava import create_client
+from bauta import create_client
 
-stopalava = create_client(os.environ["STOPALAVA_URL"], os.environ["STOPALAVA_ANON_KEY"])
+bauta = create_client(os.environ["BAUTA_URL"], os.environ["BAUTA_ANON_KEY"])
 `,
       ],
       ['.env.example', envBlock('')],
     ],
-    next: 'pip install stopalava, then cp .env.example .env',
+    next: 'pip install bauta, then cp .env.example .env',
   },
 };
 
@@ -342,10 +342,10 @@ stopalava = create_client(os.environ["STOPALAVA_URL"], os.environ["STOPALAVA_ANO
  * apply migrations and deploy Edge Functions. The server and token come from CI secrets.
  */
 export function githubWorkflow(opts: { previewBranches: boolean }) {
-  return `# Stopalava: check migrations on pull requests, deploy on merge.
-# Secrets: STOPALAVA_URL (your server) and STOPALAVA_TOKEN (an access token with
+  return `# Bauta: check migrations on pull requests, deploy on merge.
+# Secrets: BAUTA_URL (your server) and BAUTA_TOKEN (an access token with
 # project:read, sql:read, sql:write${opts.previewBranches ? '' : ''} and functions:write; create one in Studio → Access).
-name: stopalava
+name: bauta
 
 on:
   pull_request:${opts.previewBranches ? '\n    types: [opened, synchronize, reopened, closed]' : ''}
@@ -353,12 +353,12 @@ on:
     branches: [main]
 
 concurrency:
-  group: stopalava-\${{ github.ref }}
+  group: bauta-\${{ github.ref }}
   cancel-in-progress: false
 
 env:
-  STOPALAVA_URL: \${{ secrets.STOPALAVA_URL }}
-  STOPALAVA_TOKEN: \${{ secrets.STOPALAVA_TOKEN }}
+  BAUTA_URL: \${{ secrets.BAUTA_URL }}
+  BAUTA_TOKEN: \${{ secrets.BAUTA_TOKEN }}
 
 jobs:
   check:
@@ -370,13 +370,13 @@ jobs:
         with:
           node-version: 22
       - name: Migrations apply cleanly (checked on the real database, then rolled back)
-        run: npx stopalava migration up --dry-run --remote
+        run: npx bauta migration up --dry-run --remote
       - name: No drift between the database and the migrations
-        run: npx stopalava migration diff --remote
+        run: npx bauta migration diff --remote
 ${
   opts.previewBranches
     ? `      - name: A database branch for this pull request
-        run: npx stopalava branch create pr-\${{ github.event.number }} --hours 168 --remote || true
+        run: npx bauta branch create pr-\${{ github.event.number }} --hours 168 --remote || true
 `
     : ''
 }
@@ -389,8 +389,8 @@ ${
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npx stopalava migration up --remote
-      - run: npx stopalava functions deploy --remote
+      - run: npx bauta migration up --remote
+      - run: npx bauta functions deploy --remote
 ${
   opts.previewBranches
     ? `
@@ -402,49 +402,49 @@ ${
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npx stopalava branch delete pr-\${{ github.event.number }} --yes --remote || true
+      - run: npx bauta branch delete pr-\${{ github.event.number }} --yes --remote || true
 `
     : ''
 }`;
 }
 
 export function gitlabPipeline(opts: { previewBranches: boolean }) {
-  return `# Stopalava: check migrations on merge requests, deploy on the default branch.
-# CI/CD variables (masked): STOPALAVA_URL and STOPALAVA_TOKEN (an access token with project:read,
+  return `# Bauta: check migrations on merge requests, deploy on the default branch.
+# CI/CD variables (masked): BAUTA_URL and BAUTA_TOKEN (an access token with project:read,
 # sql:read, sql:write and functions:write; create one in Studio → Access).
 stages: [check, deploy, cleanup]
 
 default:
   image: node:22
 
-stopalava:check:
+bauta:check:
   stage: check
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   script:
-    - npx stopalava migration up --dry-run --remote
-    - npx stopalava migration diff --remote
-${opts.previewBranches ? '    - npx stopalava branch create mr-$CI_MERGE_REQUEST_IID --hours 168 --remote || true\n' : ''}
-stopalava:deploy:
+    - npx bauta migration up --dry-run --remote
+    - npx bauta migration diff --remote
+${opts.previewBranches ? '    - npx bauta branch create mr-$CI_MERGE_REQUEST_IID --hours 168 --remote || true\n' : ''}
+bauta:deploy:
   stage: deploy
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   environment: production
-  resource_group: stopalava-production
+  resource_group: bauta-production
   script:
-    - npx stopalava migration up --remote
-    - npx stopalava functions deploy --remote
+    - npx bauta migration up --remote
+    - npx bauta functions deploy --remote
 ${
   opts.previewBranches
     ? `
-stopalava:cleanup:
+bauta:cleanup:
   stage: cleanup
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       when: manual
   allow_failure: true
   script:
-    - npx stopalava branch delete mr-$CI_MERGE_REQUEST_IID --yes --remote
+    - npx bauta branch delete mr-$CI_MERGE_REQUEST_IID --yes --remote
 `
     : ''
 }`;

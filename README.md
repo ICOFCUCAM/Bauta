@@ -1,6 +1,6 @@
 <div align="center">
 
-# Stopalava
+# Bauta
 
 **The backend on PostgreSQL that defends itself.**
 
@@ -17,7 +17,7 @@ REST API · Auth · Realtime · Storage · Row Level Security · **Sentinel**: a
 
 ---
 
-Stopalava turns a PostgreSQL database into a complete backend for web and mobile apps: point it at your schema and you get an instant API, user accounts, live change feeds and file storage, all governed by the RLS policies you already write in SQL.
+Bauta turns a PostgreSQL database into a complete backend for web and mobile apps: point it at your schema and you get an instant API, user accounts, live change feeds and file storage, all governed by the RLS policies you already write in SQL.
 
 Unlike other backend platforms, it treats **attack detection as a core feature**. Sentinel inspects every request, catches known attacks even when they are disguised, spots attack behaviour that matches no signature, blocks offenders automatically, accepts new signatures from a signed feed, and audits your deployment for the mistakes attackers look for.
 
@@ -42,7 +42,7 @@ Unlike other backend platforms, it treats **attack detection as a core feature**
 - **Storage:** public and private buckets, size and type limits, signed download _and upload_ URLs, move and copy, per-object caching, and **on-the-fly image resizing and conversion** (WebP/AVIF), with location data stripped.
 - **Edge Functions:** Supabase-style `Deno.serve` functions in a locked-down sandbox. They have no file, environment or direct network access, and outbound calls are SSRF-checked and logged.
 - **Database webhooks:** signed, retried, SSRF-proof HTTP calls on row changes.
-- **Official clients** for TypeScript/JavaScript (`@stopalava/client`), [Python](clients/python/README.md), [Dart/Flutter](clients/dart/README.md), [Kotlin/Android](clients/kotlin/README.md) and [Swift](clients/swift/README.md).
+- **Official clients** for TypeScript/JavaScript (`@bauta/client`), [Python](clients/python/README.md), [Dart/Flutter](clients/dart/README.md), [Kotlin/Android](clients/kotlin/README.md) and [Swift](clients/swift/README.md).
 - **Migrations:** versioned and checksummed, including your project's own.
 
 See the [feature-by-feature comparison with Supabase](docs/supabase-comparison.md), including what isn't built yet.
@@ -68,16 +68,16 @@ See the [feature-by-feature comparison with Supabase](docs/supabase-comparison.m
 ## Quick start
 
 ```bash
-git clone https://github.com/ICOFCUCAM/stopalava && cd stopalava
+git clone https://github.com/ICOFCUCAM/stopalava bauta && cd bauta
 cp .env.example .env
-# Set STOPALAVA_JWT_SECRET and POSTGRES_PASSWORD, e.g. with: openssl rand -base64 48
+# Set BAUTA_JWT_SECRET and POSTGRES_PASSWORD, e.g. with: openssl rand -base64 48
 docker compose up -d
 ```
 
 Print your project API keys:
 
 ```bash
-docker compose exec stopalava node dist/keys.js
+docker compose exec bauta node dist/keys.js
 ```
 
 Create a table and protect it, exactly as you would in Supabase:
@@ -119,44 +119,44 @@ Each server shows the product homepage at `/` (turn it off with `HOMEPAGE_ENABLE
 
 A built-in admin dashboard at `/studio`: table editor, SQL editor, users, storage, webhooks, the security center and the audit log. It's locked down because it holds the service key. See [docs/studio.md](docs/studio.md).
 
-![Stopalava Studio](docs/images/studio/table-editor.png)
+![Bauta Studio](docs/images/studio/table-editor.png)
 
 ## Client library
 
 ```ts
-import { createClient } from '@stopalava/client';
+import { createClient } from '@bauta/client';
 
-const stopalava = createClient('http://localhost:8000', ANON_KEY, { storage: localStorage });
-await stopalava.auth.signInWithPassword({ email, password });
-const { data, error } = await stopalava.from('todos').select('id,title').eq('done', false);
-stopalava.realtime.subscribe({ table: 'todos' }, (change) => render(change));
+const bauta = createClient('http://localhost:8000', ANON_KEY, { storage: localStorage });
+await bauta.auth.signInWithPassword({ email, password });
+const { data, error } = await bauta.from('todos').select('id,title').eq('done', false);
+bauta.realtime.subscribe({ table: 'todos' }, (change) => render(change));
 ```
 
 Typed and dependency-free, with automatic token refresh and realtime reconnection. See [packages/client](packages/client/README.md).
 
 ## Documentation
 
-| Guide                                              |                                                                                                            |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| [API reference](docs/api.md)                       | Every endpoint, parameter, header and error code (also as OpenAPI at `/openapi.json`)                      |
-| [Client library](packages/client/README.md)        | `@stopalava/client` for browsers, Node, Deno and Bun                                                       |
-| [Python client](clients/python/README.md)          | `stopalava` for Python 3.10+, with realtime                                                                |
-| [Dart/Flutter client](clients/dart/README.md)      | `stopalava` for Flutter (iOS, Android, web, desktop) and Dart servers                                      |
-| [Kotlin/Android client](clients/kotlin/README.md)  | `stopalava-kotlin` for Android and the JVM, with coroutines                                                |
-| [Swift client](clients/swift/README.md)            | Swift package for iOS, macOS, tvOS, watchOS and Linux                                                      |
-| [Configuration](docs/configuration.md)             | All environment variables                                                                                  |
-| [CLI](docs/cli.md)                                 | `stopalava init/start`, migrations with dry runs and drift checks, functions, secrets, linking to a server |
-| [Releasing](docs/releasing.md)                     | Versioning, the npm and container release, one-time npm setup                                              |
-| [Deployment](docs/deployment.md)                   | Production checklist, database role, probes, metrics, scaling                                              |
-| [Backups](docs/backups.md)                         | Scheduled, encrypted, test-restored backups; restore; point-in-time recovery with drills                   |
-| [Team & access](docs/access.md)                    | Team members with 2FA and roles; scoped, expiring access tokens; permissions                               |
-| [Security model](docs/security.md)                 | Threats covered, Sentinel layers, tuning, known limitations                                                |
-| [Features](docs/features.md)                       | Everything Stopalava does today, with limits and defaults                                                  |
-| [Roadmap register](docs/roadmap/REGISTER.md)       | Every planned feature and its verified status, from the [external review](docs/roadmap/chatgpt-review.md)  |
-| [Studio](docs/studio.md)                           | The admin dashboard                                                                                        |
-| [Edge Functions](docs/functions.md)                | Server-side functions and their sandbox                                                                    |
-| [Supabase comparison](docs/supabase-comparison.md) | What matches Supabase, what goes further, and what's missing                                               |
-| [Architecture](docs/architecture.md)               | How a request flows through the system                                                                     |
+| Guide                                              |                                                                                                           |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| [API reference](docs/api.md)                       | Every endpoint, parameter, header and error code (also as OpenAPI at `/openapi.json`)                     |
+| [Client library](packages/client/README.md)        | `@bauta/client` for browsers, Node, Deno and Bun                                                          |
+| [Python client](clients/python/README.md)          | `bauta` for Python 3.10+, with realtime                                                                   |
+| [Dart/Flutter client](clients/dart/README.md)      | `bauta` for Flutter (iOS, Android, web, desktop) and Dart servers                                         |
+| [Kotlin/Android client](clients/kotlin/README.md)  | `bauta-kotlin` for Android and the JVM, with coroutines                                                   |
+| [Swift client](clients/swift/README.md)            | Swift package for iOS, macOS, tvOS, watchOS and Linux                                                     |
+| [Configuration](docs/configuration.md)             | All environment variables                                                                                 |
+| [CLI](docs/cli.md)                                 | `bauta init/start`, migrations with dry runs and drift checks, functions, secrets, linking to a server    |
+| [Releasing](docs/releasing.md)                     | Versioning, the npm and container release, one-time npm setup                                             |
+| [Deployment](docs/deployment.md)                   | Production checklist, database role, probes, metrics, scaling                                             |
+| [Backups](docs/backups.md)                         | Scheduled, encrypted, test-restored backups; restore; point-in-time recovery with drills                  |
+| [Team & access](docs/access.md)                    | Team members with 2FA and roles; scoped, expiring access tokens; permissions                              |
+| [Security model](docs/security.md)                 | Threats covered, Sentinel layers, tuning, known limitations                                               |
+| [Features](docs/features.md)                       | Everything Bauta does today, with limits and defaults                                                     |
+| [Roadmap register](docs/roadmap/REGISTER.md)       | Every planned feature and its verified status, from the [external review](docs/roadmap/chatgpt-review.md) |
+| [Studio](docs/studio.md)                           | The admin dashboard                                                                                       |
+| [Edge Functions](docs/functions.md)                | Server-side functions and their sandbox                                                                   |
+| [Supabase comparison](docs/supabase-comparison.md) | What matches Supabase, what goes further, and what's missing                                              |
+| [Architecture](docs/architecture.md)               | How a request flows through the system                                                                    |
 
 ## Development
 
@@ -175,7 +175,7 @@ In rough priority order:
 
 - resumable (TUS) uploads and S3 backends
 - aggregate functions in the REST API
-- publishing `@stopalava/client` to npm
+- publishing `@bauta/client` to npm
 - distributed rate limiting
 
 See [docs/supabase-comparison.md](docs/supabase-comparison.md).

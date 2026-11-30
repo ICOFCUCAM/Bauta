@@ -7,8 +7,8 @@ import { DIR, type Project } from './project.js';
 import type { Target } from './target.js';
 
 /**
- * `stopalava branch` (design 10): database branches on the local stack or the linked server.
- * Merging writes the migration into stopalava/migrations, so the repository stays the source of
+ * `bauta branch` (design 10): database branches on the local stack or the linked server.
+ * Merging writes the migration into bauta/migrations, so the repository stays the source of
  * truth, and applies it to main.
  */
 
@@ -39,7 +39,7 @@ async function nextName(p: Project, description: string) {
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .slice(0, 60);
-  if (!slug) throw new CliError('Describe the merge, e.g. `stopalava branch merge feature-x add_tags`');
+  if (!slug) throw new CliError('Describe the merge, e.g. `bauta branch merge feature-x add_tags`');
   const existing = existsSync(p.migrationsDir)
     ? (await readdir(p.migrationsDir)).map((f) => MIGRATION_NAME_RE.exec(f)?.[1]).filter(Boolean)
     : [];
@@ -58,7 +58,7 @@ export async function branchCommand(
     case undefined:
     case 'list': {
       const list = await t.request<Branch[]>('GET', '/admin/v1/branches');
-      if (!list.length) return io.out(dim('No branches. Create one with `stopalava branch create <name>`.'));
+      if (!list.length) return io.out(dim('No branches. Create one with `bauta branch create <name>`.'));
       for (const l of table(
         list.map((b) => [
           bold(b.name),

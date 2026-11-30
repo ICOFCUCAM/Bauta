@@ -12,16 +12,16 @@ import { freshServer } from './helpers.js';
 
 let s: Server;
 let service: string;
-const archiveDir = mkdtempSync(path.join(os.tmpdir(), 'stopalava-archive-'));
+const archiveDir = mkdtempSync(path.join(os.tmpdir(), 'bauta-archive-'));
 const hasDeno = spawnSync('deno', ['--version']).status === 0;
 
 before(async () => {
-  s = await freshServer('stopalava_test_trust_ops', {
+  s = await freshServer('bauta_test_trust_ops', {
     SECURITY_EVENT_RETENTION_DAYS: '30',
     SECURITY_EVENT_ARCHIVE: 'true',
     WEBHOOK_DELIVERY_RETENTION_DAYS: '7',
     RETENTION_ARCHIVE_DIR: archiveDir,
-    FUNCTIONS_DIR: '/tmp/stopalava-test-functions-trust',
+    FUNCTIONS_DIR: '/tmp/bauta-test-functions-trust',
   });
   service = await s.ctx.jwt.serviceKey;
 });
@@ -47,10 +47,10 @@ test('retention: old security events are archived then deleted; finished webhook
       (now() - interval '45 days', '203.0.113.1', 'waf_block', 'sqli-union', 4, '/old-1'),
       (now() - interval '40 days', '203.0.113.2', 'waf_block', 'xss-script', 4, '/old-2'),
       (now() - interval '2 days', '203.0.113.3', 'waf_block', 'probe-paths', 5, '/recent');
-    INSERT INTO stopalava.webhooks (id, name, url, table_name, events, secret)
+    INSERT INTO bauta.webhooks (id, name, url, table_name, events, secret)
       VALUES ('00000000-0000-0000-0000-0000000000aa', 'retention-test', 'https://hooks.example.com/x', 'x', '{INSERT}', 'test-secret')
       ON CONFLICT DO NOTHING;
-    INSERT INTO stopalava.webhook_deliveries (webhook_id, event, status, created_at) VALUES
+    INSERT INTO bauta.webhook_deliveries (webhook_id, event, status, created_at) VALUES
       ('00000000-0000-0000-0000-0000000000aa', '{}', 'delivered', now() - interval '10 days'),
       ('00000000-0000-0000-0000-0000000000aa', '{}', 'dead', now() - interval '9 days'),
       ('00000000-0000-0000-0000-0000000000aa', '{}', 'pending', now() - interval '20 days'),
@@ -72,7 +72,7 @@ test('retention: old security events are archived then deleted; finished webhook
     left.rows.map((r) => r.path),
     ['/recent'],
   );
-  const deliveries = await db.query(`SELECT status FROM stopalava.webhook_deliveries ORDER BY id`);
+  const deliveries = await db.query(`SELECT status FROM bauta.webhook_deliveries ORDER BY id`);
   assert.deepEqual(
     deliveries.rows.map((r) => r.status),
     ['pending', 'delivered'],
@@ -96,13 +96,13 @@ test('function versions: every deploy is recorded, with source and settings', as
   const db = s.ctx.db;
   // Recorded by the database itself, whichever way a function is deployed.
   await db.query(
-    `INSERT INTO stopalava.functions (name, source, hash) VALUES ('greet', 'Deno.serve(() => new Response("v1"))', 'h1')`,
+    `INSERT INTO bauta.functions (name, source, hash) VALUES ('greet', 'Deno.serve(() => new Response("v1"))', 'h1')`,
   );
   await db.query(
-    `UPDATE stopalava.functions SET source = 'Deno.serve(() => new Response("v2"))', hash = 'h2', timeout_ms = 5000,
+    `UPDATE bauta.functions SET source = 'Deno.serve(() => new Response("v2"))', hash = 'h2', timeout_ms = 5000,
        version = version + 1 WHERE name = 'greet'`,
   );
-  await db.query(`UPDATE stopalava.functions SET memory_mb = 256 WHERE name = 'greet'`); // settings only: not a deploy
+  await db.query(`UPDATE bauta.functions SET memory_mb = 256 WHERE name = 'greet'`); // settings only: not a deploy
   const list = await admin('GET', '/admin/v1/functions/greet/versions');
   assert.equal(list.statusCode, 200, list.body);
   assert.deepEqual(
@@ -165,8 +165,6 @@ test('configuration drift: approve the settings, then a change is reported, in t
   } finally {
     s.ctx.cfg.sentinel.blockScore = was;
   }
-  const audit = await s.ctx.db.query(
-    `SELECT action FROM stopalava.audit_log WHERE action = 'security.baseline.approve'`,
-  );
+  const audit = await s.ctx.db.query(`SELECT action FROM bauta.audit_log WHERE action = 'security.baseline.approve'`);
   assert.equal(audit.rowCount, 1);
 });

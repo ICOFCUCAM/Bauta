@@ -300,7 +300,7 @@ export async function previewScratch(
 ): Promise<PreviewResult> {
   const started = performance.now();
   const checks = checkStatements(sql);
-  const name = `stopalava_preview_${randomBytes(5).toString('hex')}`;
+  const name = `bauta_preview_${randomBytes(5).toString('hex')}`;
   const admin = new pg.Client({ connectionString: databaseUrl });
   admin.on('error', () => {});
   await admin.connect();

@@ -1,5 +1,5 @@
-name: stopalava
-description: Dart and Flutter client for Stopalava — database, auth, storage, realtime and Edge Functions.
+name: bauta
+description: Dart and Flutter client for Bauta — database, auth, storage, realtime and Edge Functions.
 version: 0.10.0
 repository: https://github.com/ICOFCUCAM/stopalava/tree/main/clients/dart
 topics: [database, postgres, auth, realtime, backend]

@@ -5,7 +5,7 @@ import type { SchemaCache } from '../rest/schema.js';
 /**
  * Supabase Realtime's wire protocol (design 10), so @supabase/supabase-js (realtime-js) works
  * unchanged: Phoenix channels (vsn 1.0.0 objects or 2.0.0 arrays, plus realtime-js's binary user
- * broadcasts), translated to and from Stopalava's realtime (same authorization, presence, change
+ * broadcasts), translated to and from Bauta's realtime (same authorization, presence, change
  * feed and fan-out).
  *
  * Inbound: phx_join (config: broadcast, presence, postgres_changes, private; access_token),
@@ -116,7 +116,7 @@ export interface PhoenixSession {
 export const channelName = (topic: string) => topic.replace(/^realtime:/, '');
 
 /**
- * A WebSocket-like facade: Stopalava's realtime code sends its own messages (broadcast,
+ * A WebSocket-like facade: Bauta's realtime code sends its own messages (broadcast,
  * presence_state, presence_diff, change) through it, and they leave as Phoenix frames.
  */
 export function phoenixFacade(ws: WebSocket, session: PhoenixSession, schema: SchemaCache): WebSocket {
@@ -186,7 +186,7 @@ export function phoenixFacade(ws: WebSocket, session: PhoenixSession, schema: Sc
           });
         }
         default:
-          // connected, joined, ack, pong and Stopalava-protocol errors have Phoenix equivalents
+          // connected, joined, ack, pong and Bauta-protocol errors have Phoenix equivalents
           // sent by the adapter itself (phx_reply), or none.
           return;
       }
@@ -195,7 +195,7 @@ export function phoenixFacade(ws: WebSocket, session: PhoenixSession, schema: Sc
   return facade as unknown as WebSocket;
 }
 
-/** Stopalava's presence map ({key: [{...meta, presence_ref}]}) as Phoenix's ({key: {metas: [...]}}). */
+/** Bauta's presence map ({key: [{...meta, presence_ref}]}) as Phoenix's ({key: {metas: [...]}}). */
 function presence(state: Record<string, { presence_ref?: string }[]> | undefined) {
   const out: Record<string, { metas: Record<string, unknown>[] }> = {};
   for (const [key, list] of Object.entries(state ?? {}))
@@ -203,7 +203,7 @@ function presence(state: Record<string, { presence_ref?: string }[]> | undefined
   return out;
 }
 
-/** "col=eq.value" (realtime-js filter) → {col: "eq.value"} (Stopalava's filter). */
+/** "col=eq.value" (realtime-js filter) → {col: "eq.value"} (Bauta's filter). */
 export function parseChangeFilter(filter: unknown): Record<string, string> {
   if (typeof filter !== 'string' || !filter) return {};
   const m = /^([A-Za-z_][A-Za-z0-9_]*)=(eq|neq|lt|lte|gt|gte|in)\.(.*)$/s.exec(filter);

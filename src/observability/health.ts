@@ -27,7 +27,7 @@ async function errorRate(db: Database, minutes: number, service?: string, offset
   const r = (
     await db.query(
       `SELECT coalesce(sum(count), 0) AS total, coalesce(sum(count) FILTER (WHERE status_class = 5), 0) AS errors
-         FROM stopalava.request_stats
+         FROM bauta.request_stats
         WHERE minute >= now() - make_interval(mins => $1::int + $3::int) AND minute < now() - make_interval(mins => $3::int)
           AND ($2::text IS NULL OR service = $2)`,
       [minutes, service ?? null, offsetMinutes],
@@ -43,7 +43,7 @@ export async function healthReport(db: Database, inputs: HealthInputs) {
 
   const incidents = (
     await db.query(
-      `SELECT rule_name, severity, started_at, message FROM stopalava.alert_incidents WHERE resolved_at IS NULL ORDER BY started_at`,
+      `SELECT rule_name, severity, started_at, message FROM bauta.alert_incidents WHERE resolved_at IS NULL ORDER BY started_at`,
     )
   ).rows;
   add(
@@ -70,7 +70,7 @@ export async function healthReport(db: Database, inputs: HealthInputs) {
 
   const lat = (
     await db.query<{ buckets: string[] }>(
-      `SELECT buckets FROM stopalava.request_stats WHERE minute > now() - interval '15 minutes' AND service <> 'admin'`,
+      `SELECT buckets FROM bauta.request_stats WHERE minute > now() - interval '15 minutes' AND service <> 'admin'`,
     )
   ).rows;
   const sum: number[] = [];
@@ -127,7 +127,7 @@ export async function healthReport(db: Database, inputs: HealthInputs) {
   const metric = async (name: string, agg: 'min' | 'max') =>
     (
       await db.query(
-        `SELECT ${agg}(value) AS v FROM (SELECT DISTINCT ON (node, labels) value FROM stopalava.metric_points
+        `SELECT ${agg}(value) AS v FROM (SELECT DISTINCT ON (node, labels) value FROM bauta.metric_points
            WHERE name = $1 AND at > now() - interval '5 minutes' ORDER BY node, labels, at DESC) x`,
         [name],
       )
@@ -165,7 +165,7 @@ export async function healthReport(db: Database, inputs: HealthInputs) {
   const dead = Number(
     (
       await db.query(
-        `SELECT count(*) AS n FROM stopalava.webhook_deliveries WHERE status = 'dead' AND created_at > now() - interval '24 hours'`,
+        `SELECT count(*) AS n FROM bauta.webhook_deliveries WHERE status = 'dead' AND created_at > now() - interval '24 hours'`,
       )
     ).rows[0].n,
   );
@@ -190,7 +190,7 @@ export async function healthReport(db: Database, inputs: HealthInputs) {
 export async function healthAdvisor(db: Database) {
   const services = (
     await db.query<{ service: string }>(
-      `SELECT DISTINCT service FROM stopalava.request_stats WHERE minute > now() - interval '1 hour'`,
+      `SELECT DISTINCT service FROM bauta.request_stats WHERE minute > now() - interval '1 hour'`,
     )
   ).rows;
   const advice = [];
@@ -202,14 +202,14 @@ export async function healthAdvisor(db: Database) {
     const routes = (
       await db.query(
         `SELECT route, method, sum(count) FILTER (WHERE status_class = 5)::int AS errors, sum(count)::int AS requests
-           FROM stopalava.request_stats WHERE minute > now() - interval '1 hour' AND service = $1
+           FROM bauta.request_stats WHERE minute > now() - interval '1 hour' AND service = $1
           GROUP BY 1, 2 HAVING sum(count) FILTER (WHERE status_class = 5) > 0 ORDER BY 3 DESC LIMIT 5`,
         [service],
       )
     ).rows;
     const samples = (
       await db.query(
-        `SELECT request_id, path, status, message, at FROM stopalava.logs
+        `SELECT request_id, path, status, message, at FROM bauta.logs
           WHERE service = $1 AND level = 'error' AND at > now() - interval '1 hour' ORDER BY id DESC LIMIT 5`,
         [service],
       )
@@ -269,7 +269,7 @@ export async function performanceAdvisor(db: Database) {
          CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, n)
          JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
          JOIN pg_namespace ns ON ns.oid = (SELECT relnamespace FROM pg_class WHERE oid = c.conrelid)
-        WHERE c.contype = 'f' AND ns.nspname NOT IN ('pg_catalog', 'information_schema', 'auth', 'storage', 'realtime', 'stopalava', 'sentinel')
+        WHERE c.contype = 'f' AND ns.nspname NOT IN ('pg_catalog', 'information_schema', 'auth', 'storage', 'realtime', 'bauta', 'sentinel')
           AND NOT EXISTS (
             SELECT 1 FROM pg_index i WHERE i.indrelid = c.conrelid
                AND (i.indkey::int2[])[0:array_length(c.conkey, 1) - 1] @> c.conkey AND (i.indkey::int2[])[0:array_length(c.conkey, 1) - 1] <@ c.conkey)
@@ -311,7 +311,7 @@ export async function performanceAdvisor(db: Database) {
               pg_relation_size(s.indexrelid) AS bytes
          FROM pg_stat_user_indexes s JOIN pg_index i ON i.indexrelid = s.indexrelid
         WHERE s.idx_scan = 0 AND NOT i.indisunique AND NOT i.indisprimary AND pg_relation_size(s.indexrelid) > 1048576
-          AND s.schemaname NOT IN ('auth', 'storage', 'stopalava', 'sentinel')
+          AND s.schemaname NOT IN ('auth', 'storage', 'bauta', 'sentinel')
         ORDER BY 3 DESC LIMIT 10`,
     )
   ).rows;
@@ -343,7 +343,7 @@ export async function performanceAdvisor(db: Database) {
 
   const routes = (
     await db.query<{ route: string; method: string; count: string; buckets: string[][] }>(
-      `SELECT route, method, sum(count) AS count, array_agg(buckets) AS buckets FROM stopalava.request_stats
+      `SELECT route, method, sum(count) AS count, array_agg(buckets) AS buckets FROM bauta.request_stats
         WHERE minute > now() - interval '24 hours' AND service IN ('api', 'storage', 'auth', 'functions')
         GROUP BY 1, 2 HAVING sum(count) > 20`,
     )
@@ -388,8 +388,8 @@ export async function statusPage(db: Database, ready: () => Promise<Record<strin
   components.push({ name: 'Database', status: checks.database ? 'operational' : 'outage' });
   const incidents = (
     await db.query(
-      `SELECT i.rule_name AS title, i.severity, i.started_at, i.resolved_at FROM stopalava.alert_incidents i
-         JOIN stopalava.alert_rules r ON r.id = i.rule_id
+      `SELECT i.rule_name AS title, i.severity, i.started_at, i.resolved_at FROM bauta.alert_incidents i
+         JOIN bauta.alert_rules r ON r.id = i.rule_id
         WHERE r.public AND (i.resolved_at IS NULL OR i.resolved_at > now() - interval '7 days')
         ORDER BY i.started_at DESC LIMIT 20`,
     )

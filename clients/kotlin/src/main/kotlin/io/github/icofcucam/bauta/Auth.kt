@@ -1,4 +1,4 @@
-package io.github.icofcucam.stopalava
+package io.github.icofcucam.bauta
 
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -127,7 +127,7 @@ public class AuthClient internal constructor(
             if (autoRefreshToken && s.isExpiring) {
                 try {
                     refreshLocked()
-                } catch (e: StopalavaException) {
+                } catch (e: BautaException) {
                     if (e.status in setOf(400, 401, 403)) {
                         setSession(null, AuthEvent.SIGNED_OUT)
                         return null
@@ -156,7 +156,7 @@ public class AuthClient internal constructor(
 
     private suspend fun refreshLocked(): Session {
         restore()
-        val s = session ?: throw StopalavaException("Not signed in", 401, "not_signed_in")
+        val s = session ?: throw BautaException("Not signed in", 401, "not_signed_in")
         val data = http.requestJson("POST", "/auth/v1/token", obj("refresh_token" to s.refreshToken),
             query = listOf("grant_type" to "refresh_token"), anonymous = true)
         return setSession(Session.from(data), AuthEvent.TOKEN_REFRESHED)!!
@@ -245,7 +245,7 @@ public class AuthClient internal constructor(
 
     public suspend fun exchangeCodeForSession(authCode: String): Session {
         val verifier = storage.read("$storageKey.code_verifier")
-            ?: throw StopalavaException("No PKCE code verifier: call getOAuthSignInUrl first", 400, "pkce_missing")
+            ?: throw BautaException("No PKCE code verifier: call getOAuthSignInUrl first", 400, "pkce_missing")
         val s = grant("pkce", obj("auth_code" to authCode, "code_verifier" to verifier))
         storage.delete("$storageKey.code_verifier")
         return s
@@ -288,7 +288,7 @@ public class AuthClient internal constructor(
         val token = session?.accessToken?.takeIf { it.isNotEmpty() }
         try {
             if (token != null) http.request("POST", "/auth/v1/logout", query = listOf("scope" to scope), token = token)
-        } catch (e: StopalavaException) {
+        } catch (e: BautaException) {
             if (e.status != 401 && e.status != 403) throw e
         } finally {
             if (scope != "others") lock.withLock { setSession(null, AuthEvent.SIGNED_OUT) }

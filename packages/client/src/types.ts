@@ -56,9 +56,9 @@ export interface Session {
   user: User;
 }
 
-export type Result<T> = { data: T; error: null } | { data: null; error: StopalavaError };
+export type Result<T> = { data: T; error: null } | { data: null; error: BautaError };
 
-export class StopalavaError extends Error {
+export class BautaError extends Error {
   constructor(
     message: string,
     /** HTTP status, or 0 for network failures. */
@@ -69,7 +69,7 @@ export class StopalavaError extends Error {
     readonly requestId?: string,
   ) {
     super(message);
-    this.name = 'StopalavaError';
+    this.name = 'BautaError';
   }
 }
 
@@ -86,7 +86,7 @@ export interface SessionStorage {
 export interface ClientOptions {
   /** Persist the session (e.g. `localStorage`). Default: memory only. */
   storage?: SessionStorage;
-  /** Storage key for the session. Default `stopalava.session`. */
+  /** Storage key for the session. Default `bauta.session`. */
   storageKey?: string;
   /** Refresh the access token shortly before it expires. Default true. */
   autoRefreshToken?: boolean;

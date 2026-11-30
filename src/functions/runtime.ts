@@ -503,7 +503,7 @@ export class FunctionRuntime {
       `--v8-flags=--max-old-space-size=${fn.memory_mb}`,
       // Declared names read as unset rather than throwing when absent (e.g. the opt-in service key).
       // So are secrets limited to other functions (design 12).
-      `--allow-env=${[...new Set([...Object.keys(env), 'STOPALAVA_SERVICE_ROLE_KEY', ...this.secretNames])].join(',')}`,
+      `--allow-env=${[...new Set([...Object.keys(env), 'BAUTA_SERVICE_ROLE_KEY', ...this.secretNames])].join(',')}`,
       harnessPath(),
     ];
     const childEnv = { DENO_DIR: this.denoDir, NO_COLOR: '1', DENO_NO_UPDATE_CHECK: '1', ...env };
@@ -615,7 +615,7 @@ export class FunctionRuntime {
     } catch {
       return deny((record.error = 'invalid URL'));
     }
-    // Calls to this Stopalava API are routed locally; everything else must be a public host.
+    // Calls to this Bauta API are routed locally; everything else must be a public host.
     const apiBase = new URL(this.opts.apiBase());
     const toSelf = url.origin === new URL(this.ctx.cfg.auth.externalUrl).origin;
     if (!toSelf) {
@@ -761,7 +761,7 @@ type Ready = { ok: true } | { ok: false; error?: string; logs: Log[]; reported: 
  */
 class Instance {
   readonly token = randomBytes(24).toString('base64url');
-  readonly nonce = `@@stopalava-${randomBytes(12).toString('hex')}@@`;
+  readonly nonce = `@@bauta-${randomBytes(12).toString('hex')}@@`;
   readonly inv: Invocation;
   readonly child: ChildProcess;
   readonly exited: Promise<void>;

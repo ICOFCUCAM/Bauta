@@ -8,7 +8,7 @@ let anon: string;
 let service: string;
 
 before(async () => {
-  s = await freshServer('stopalava_test_auth');
+  s = await freshServer('bauta_test_auth');
   anon = await s.ctx.jwt.anonKey;
   service = await s.ctx.jwt.serviceKey;
 });

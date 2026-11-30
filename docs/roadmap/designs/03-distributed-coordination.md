@@ -4,7 +4,7 @@ Register items: RISK-05, SEC-01, OPS-13 (build order #3).
 
 ## Problem
 
-Stopalava runs on several servers behind a load balancer, but Sentinel keeps its counters in each server's memory. With N servers:
+Bauta runs on several servers behind a load balancer, but Sentinel keeps its counters in each server's memory. With N servers:
 
 - An attacker gets N times every limit: requests per minute, auth requests, password guesses per account, 401s and 404s before a block.
 - IP blocks reach other servers only after up to 30 seconds (polling). Custom rules and revoked access tokens reach them only after a restart, or up to 10 seconds later.
@@ -36,7 +36,7 @@ Stopalava runs on several servers behind a load balancer, but Sentinel keeps its
 
 ## Instant messages between servers
 
-One Postgres connection per server `LISTEN`s on `stopalava_coordination`. Messages carry the sending server's id, so a server ignores its own.
+One Postgres connection per server `LISTEN`s on `bauta_coordination`. Messages carry the sending server's id, so a server ignores its own.
 
 | Message             | Effect on other servers                                                               |
 | ------------------- | ------------------------------------------------------------------------------------- |
@@ -49,5 +49,5 @@ It reconnects with backoff like the realtime listener. Messages missed while dis
 ## Visibility
 
 - Each server records a heartbeat in `sentinel.nodes`. The threat report and Studio's Security page show the store, the servers seen in the last minute, and the last sync error.
-- Metrics: `stopalava_sentinel_sync_failures_total` and `stopalava_sentinel_servers`.
+- Metrics: `bauta_sentinel_sync_failures_total` and `bauta_sentinel_servers`.
 - Posture: a finding when `memory` is used while other servers are active, and when syncing has failed for over a minute.

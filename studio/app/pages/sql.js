@@ -23,9 +23,9 @@ import { reportError } from '../main.js';
  * history, warnings before destructive statements, downloads and charts of results.
  */
 
-const DRAFT = 'stopalava.studio.sql';
-const TABS = 'stopalava.studio.sql.tabs';
-const HISTORY = 'stopalava.studio.sql.history';
+const DRAFT = 'bauta.studio.sql';
+const TABS = 'bauta.studio.sql.tabs';
+const HISTORY = 'bauta.studio.sql.history';
 const HISTORY_MAX = 100;
 
 /** Storage keys that may hold queries: erased at sign-out. */
@@ -156,7 +156,7 @@ export async function sqlPage() {
     })
   );
   const readOnly = /** @type {HTMLInputElement} */ (
-    h('input', { type: 'checkbox', checked: load('stopalava.studio.sql.ro') === '1' })
+    h('input', { type: 'checkbox', checked: load('bauta.studio.sql.ro') === '1' })
   );
   const output = h(
     'div',
@@ -245,7 +245,7 @@ export async function sqlPage() {
     const query = editor.value;
     if (!query.trim()) return;
     persist();
-    save('stopalava.studio.sql.ro', readOnly.checked ? '1' : '0');
+    save('bauta.studio.sql.ro', readOnly.checked ? '1' : '0');
     save(HISTORY, JSON.stringify([query, ...history().filter((q) => q !== query)].slice(0, HISTORY_MAX)));
     if (!readOnly.checked && !(await confirmRisky(query))) return;
     replace(status, 'Running…');

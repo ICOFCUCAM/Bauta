@@ -56,7 +56,7 @@ before(async () => {
     AUTH_DISCORD_TOKEN_URL: `${dc}/api/oauth2/token`,
     AUTH_DISCORD_USERINFO_URL: `${dc}/api/users/@me`,
   });
-  s = await freshServer('stopalava_test_oidc', ENV);
+  s = await freshServer('bauta_test_oidc', ENV);
   anon = await s.ctx.jwt.anonKey;
   service = await s.ctx.jwt.serviceKey;
 });

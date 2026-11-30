@@ -12,33 +12,33 @@ Phone sign-in is off until you choose an SMS provider:
 | -------------- | -------------------------------------------------------------------------------------------------------------- |
 | `twilio`       | `SMS_TWILIO_ACCOUNT_SID`, `SMS_TWILIO_AUTH_TOKEN`, and `SMS_TWILIO_FROM` or `SMS_TWILIO_MESSAGING_SERVICE_SID` |
 | `vonage`       | `SMS_VONAGE_API_KEY`, `SMS_VONAGE_API_SECRET`, `SMS_VONAGE_FROM`                                               |
-| `webhook`      | `SMS_WEBHOOK_URL` and `SMS_WEBHOOK_SECRET` (32+ characters): Stopalava POSTs each message to your own sender   |
+| `webhook`      | `SMS_WEBHOOK_URL` and `SMS_WEBHOOK_SECRET` (32+ characters): Bauta POSTs each message to your own sender       |
 | `log`          | Development only: codes are written to the server log                                                          |
 
-The webhook body is `{"type": "sms", "phone", "message", "otp", "kind"}`, signed like database webhooks: verify `x-stopalava-signature: t=<timestamp>,v1=<HMAC-SHA256 of "<timestamp>.<body>">` with your secret.
+The webhook body is `{"type": "sms", "phone", "message", "otp", "kind"}`, signed like database webhooks: verify `x-bauta-signature: t=<timestamp>,v1=<HMAC-SHA256 of "<timestamp>.<body>">` with your secret.
 
 Change the message with `SMS_TEMPLATE` (default `Your code is {code}`). Codes last `AUTH_SMS_OTP_TTL` seconds (default 5 minutes).
 
 ### Using it
 
 ```ts
-await stopalava.auth.signInWithOtp({ phone: '+14155550123' }); // texts a code
-await stopalava.auth.verifyOtp({ phone: '+14155550123', token: '123456', type: 'sms' });
+await bauta.auth.signInWithOtp({ phone: '+14155550123' }); // texts a code
+await bauta.auth.verifyOtp({ phone: '+14155550123', token: '123456', type: 'sms' });
 
 // Or with a password. The number is confirmed by SMS first (AUTH_PHONE_CONFIRM, on by default).
-await stopalava.auth.signUp({ phone: '+14155550123', password: '…' });
-await stopalava.auth.signInWithPassword({ phone: '+14155550123', password: '…' });
+await bauta.auth.signUp({ phone: '+14155550123', password: '…' });
+await bauta.auth.signInWithPassword({ phone: '+14155550123', password: '…' });
 
 // Change the number: a code goes to the new number, and it changes only once confirmed.
-await stopalava.auth.updateUser({ phone: '+447700900123' });
-await stopalava.auth.verifyOtp({ phone: '+447700900123', token: '123456', type: 'phone_change' });
+await bauta.auth.updateUser({ phone: '+447700900123' });
+await bauta.auth.verifyOtp({ phone: '+447700900123', token: '123456', type: 'phone_change' });
 ```
 
 Numbers must include the country code. Spaces, dashes and brackets are fine (`+1 (415) 555-0123`). Access tokens carry a `phone` claim.
 
 ### Protection against SMS pumping
 
-SMS pumping (also called toll fraud) is one of the most common attacks on phone sign-in today. Attackers trigger codes to number ranges they control, often expensive international ones, and take a share of what you pay per message. Stopalava defends against it in layers:
+SMS pumping (also called toll fraud) is one of the most common attacks on phone sign-in today. Attackers trigger codes to number ranges they control, often expensive international ones, and take a share of what you pay per message. Bauta defends against it in layers:
 
 | Defence                  | What it does                                                                                                                                                          |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -71,14 +71,14 @@ Browsers allow passkeys only on `https` (or `http://localhost` during developmen
 
 ```ts
 // A signed-in user adds a passkey (the browser shows its prompt).
-const { data: passkey } = await stopalava.auth.passkeys.register({ friendlyName: 'MacBook' });
+const { data: passkey } = await bauta.auth.passkeys.register({ friendlyName: 'MacBook' });
 
 // Later, sign in with it. No email needed: the passkey identifies the account.
-const { data: session } = await stopalava.auth.signInWithPasskey();
+const { data: session } = await bauta.auth.signInWithPasskey();
 
-await stopalava.auth.passkeys.list();
-await stopalava.auth.passkeys.rename(id, 'Work laptop');
-await stopalava.auth.passkeys.remove(id);
+await bauta.auth.passkeys.list();
+await bauta.auth.passkeys.rename(id, 'Work laptop');
+await bauta.auth.passkeys.remove(id);
 ```
 
 **Passwordless sign-up:** call `signInAnonymously()`, then `passkeys.register()`. The account becomes permanent, with a passkey as its only sign-in method.
@@ -97,4 +97,4 @@ In React Native or other runtimes without `navigator.credentials`, pass a passke
 | Stolen sessions can't add their own passkey | Once an account has a passkey or MFA, adding or removing passkeys needs an `aal2` session, and the owner is emailed whenever a passkey is added |
 | Lost devices                                | Users remove passkeys themselves; admins can remove them in Studio or with `DELETE /auth/v1/admin/users/{id}/passkeys/{passkey_id}` (audited)   |
 
-The passkey verification uses [SimpleWebAuthn](https://simplewebauthn.dev), a widely used and audited WebAuthn library. Stopalava's tests sign real WebAuthn responses with a software authenticator, and a browser test uses Chromium's virtual authenticator.
+The passkey verification uses [SimpleWebAuthn](https://simplewebauthn.dev), a widely used and audited WebAuthn library. Bauta's tests sign real WebAuthn responses with a software authenticator, and a browser test uses Chromium's virtual authenticator.

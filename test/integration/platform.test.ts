@@ -7,7 +7,7 @@ let s: Server;
 let service: string;
 
 before(async () => {
-  s = await freshServer('stopalava_test_platform', { SENTINEL_RATE_LIMIT_PER_MIN: '50' });
+  s = await freshServer('bauta_test_platform', { SENTINEL_RATE_LIMIT_PER_MIN: '50' });
   service = await s.ctx.jwt.serviceKey;
 });
 
@@ -116,6 +116,6 @@ test('admin actions are recorded in an append-only audit log', async () => {
   });
   assert.equal(filtered.json().length, 1);
 
-  await assert.rejects(s.ctx.db.query(`DELETE FROM stopalava.audit_log`), /append-only/);
-  await assert.rejects(s.ctx.db.query(`UPDATE stopalava.audit_log SET actor = 'x'`), /append-only/);
+  await assert.rejects(s.ctx.db.query(`DELETE FROM bauta.audit_log`), /append-only/);
+  await assert.rejects(s.ctx.db.query(`UPDATE bauta.audit_log SET actor = 'x'`), /append-only/);
 });

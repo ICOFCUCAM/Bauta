@@ -14,7 +14,7 @@ import { MediaTools } from '../images/video.js';
 
 /**
  * Installation diagnostics (design 04): every check says what is wrong and exactly how to fix it.
- * Used by GET /admin/v1/diagnostics, `node dist/index.js check` and `stopalava doctor`.
+ * Used by GET /admin/v1/diagnostics, `node dist/index.js check` and `bauta doctor`.
  */
 
 export type CheckStatus = 'ok' | 'warn' | 'fail';
@@ -225,12 +225,13 @@ async function databaseChecks(cfg: Config, prod: boolean): Promise<{ checks: Che
 }
 
 async function migrationChecks(c: pg.Client, cfg: Config): Promise<Check[]> {
-  const exists = (await c.query(`SELECT to_regclass('stopalava.schema_migrations') IS NOT NULL AS ok`)).rows[0].ok;
+  const exists = (await c.query(`SELECT to_regclass('bauta.schema_migrations') IS NOT NULL AS ok`)).rows[0].ok;
   const applied = new Map<string, string>(
     exists
-      ? (await c.query(`SELECT source || '/' || name AS k, checksum FROM stopalava.schema_migrations`)).rows.map(
-          (r) => [r.k, r.checksum],
-        )
+      ? (await c.query(`SELECT source || '/' || name AS k, checksum FROM bauta.schema_migrations`)).rows.map((r) => [
+          r.k,
+          r.checksum,
+        ])
       : [],
   );
   const sets: { source: string; dir: string }[] = [{ source: 'core', dir: coreMigrationsDir() }];
@@ -293,9 +294,9 @@ function securityChecks(cfg: Config, prod: boolean): Check[] {
       id: 'jwt-secret',
       area: 'security',
       status: prod ? 'fail' : 'warn',
-      title: 'STOPALAVA_JWT_SECRET is not set',
+      title: 'BAUTA_JWT_SECRET is not set',
       detail: 'A random secret is used: every API key and session changes at each restart.',
-      fix: 'Set STOPALAVA_JWT_SECRET to a random value of 48+ characters (openssl rand -base64 48).',
+      fix: 'Set BAUTA_JWT_SECRET to a random value of 48+ characters (openssl rand -base64 48).',
     });
   else out.push(ok('jwt-secret', 'security', 'The JWT secret is set'));
   for (const [name, url] of [
@@ -310,7 +311,7 @@ function securityChecks(cfg: Config, prod: boolean): Check[] {
         status: 'fail',
         title: `${name} is not HTTPS (${url})`,
         detail: 'Tokens and passwords would cross the network in clear text.',
-        fix: `Serve Stopalava behind HTTPS (stopalava deploy init sets up Caddy) and set ${name} to the https:// address.`,
+        fix: `Serve Bauta behind HTTPS (bauta deploy init sets up Caddy) and set ${name} to the https:// address.`,
       });
   }
   if (!out.some((c) => c.id.startsWith('https-')) && prod) out.push(ok('https', 'security', 'Public URLs use HTTPS'));

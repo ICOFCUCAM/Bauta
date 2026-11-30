@@ -16,7 +16,7 @@ const problems: string[] = [];
 const SHOTS = process.env.STUDIO_SCREENSHOTS;
 
 before(async () => {
-  s = await freshServer('stopalava_test_access_e2e');
+  s = await freshServer('bauta_test_access_e2e');
   await s.ctx.db.query(`CREATE TABLE public.orders (id serial PRIMARY KEY, item text NOT NULL);
                         INSERT INTO public.orders (item) VALUES ('widget'), ('gadget');`);
   await s.ctx.schema.load();
@@ -88,7 +88,7 @@ test('create a read-only token in Studio, sign in with it, and see only what it 
 
   await page.goto(`${base}/studio/#/access`);
   await page.waitForSelector('.error-card:has-text("access:manage")');
-  const audit = await s.ctx.db.query(`SELECT actor FROM stopalava.audit_log WHERE action = 'token.create'`);
+  const audit = await s.ctx.db.query(`SELECT actor FROM bauta.audit_log WHERE action = 'token.create'`);
   assert.equal(audit.rows[0].actor, 'service_role');
 });
 

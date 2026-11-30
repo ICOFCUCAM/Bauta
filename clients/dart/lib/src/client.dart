@@ -7,25 +7,25 @@ import 'query.dart';
 import 'realtime.dart';
 import 'storage.dart';
 
-/// The Stopalava client.
+/// The Bauta client.
 ///
 /// ```dart
-/// final db = Stopalava('https://api.example.com', anonKey);
+/// final db = Bauta('https://api.example.com', anonKey);
 /// await db.auth.signInWithPassword(email: 'ada@example.com', password: '...');
 /// final todos = await db.from('todos').select().eq('done', false);
 /// ```
-class Stopalava {
-  Stopalava(
+class Bauta {
+  Bauta(
     String url,
     String key, {
     SessionStorage? sessionStorage,
-    String storageKey = 'stopalava.session',
+    String storageKey = 'bauta.session',
     bool autoRefreshToken = true,
     Map<String, String>? headers,
     http.Client? httpClient,
   }) : _http = HttpCore(url, key, headers: headers, client: httpClient) {
-    if (url.isEmpty) throw ArgumentError('Stopalava URL is required');
-    if (key.isEmpty) throw ArgumentError('Stopalava API key is required');
+    if (url.isEmpty) throw ArgumentError('Bauta URL is required');
+    if (key.isEmpty) throw ArgumentError('Bauta API key is required');
     auth = AuthClient(_http, storage: sessionStorage, storageKey: storageKey, autoRefreshToken: autoRefreshToken);
     _http.tokenSource = auth.accessToken;
     storage = StorageClient(_http);

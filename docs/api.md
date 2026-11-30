@@ -5,7 +5,7 @@ All endpoints take credentials in one of two ways:
 - `apikey: <anon or service_role key>`: the project key.
 - `Authorization: Bearer <access_token>`: a signed-in user. This takes precedence over `apikey`.
 
-A machine-readable OpenAPI 3.1 description is served at `GET /openapi.json`. The official client library is [`@stopalava/client`](../packages/client/README.md).
+A machine-readable OpenAPI 3.1 description is served at `GET /openapi.json`. The official client library is [`@bauta/client`](../packages/client/README.md).
 
 Errors always have this shape:
 
@@ -107,9 +107,9 @@ A session is `{access_token, token_type, expires_in, expires_at, refresh_token, 
 
 **Login providers:** `GET /admin/v1/auth/providers` lists them with the redirect URI to register; `POST /admin/v1/auth/providers/{name}/test` checks one without signing anyone in (see [login-providers.md](login-providers.md#testing-a-provider)).
 
-**Signing.** Tokens are HS256 with `STOPALAVA_JWT_SECRET` until you create a signing key (`POST /admin/v1/auth/signing-keys`, `{algorithm: "ES256" | "RS256"}`) and activate it (`POST /admin/v1/auth/signing-keys/{kid}/activate`). Public keys: `GET /auth/v1/.well-known/jwks.json`. Revoke a key with `.../{kid}/revoke`; go back to the shared secret with `POST /admin/v1/auth/signing-keys/deactivate`.
+**Signing.** Tokens are HS256 with `BAUTA_JWT_SECRET` until you create a signing key (`POST /admin/v1/auth/signing-keys`, `{algorithm: "ES256" | "RS256"}`) and activate it (`POST /admin/v1/auth/signing-keys/{kid}/activate`). Public keys: `GET /auth/v1/.well-known/jwks.json`. Revoke a key with `.../{kid}/revoke`; go back to the shared secret with `POST /admin/v1/auth/signing-keys/deactivate`.
 
-**Third-party tokens.** With `AUTH_THIRD_PARTY_ISSUERS`, access tokens from those issuers are accepted everywhere a Stopalava token is, with role `authenticated`. `auth.uid()` returns NULL when their `sub` isn't a UUID; use `auth.jwt() ->> 'sub'` then.
+**Third-party tokens.** With `AUTH_THIRD_PARTY_ISSUERS`, access tokens from those issuers are accepted everywhere a Bauta token is, with role `authenticated`. `auth.uid()` returns NULL when their `sub` isn't a UUID; use `auth.jwt() ->> 'sub'` then.
 
 **Hooks.** `AUTH_HOOK_BEFORE_USER_CREATED`, `AUTH_HOOK_BEFORE_USER_LOGIN` and `AUTH_HOOK_SEND_EMAIL` take a SQL function `(event jsonb) returns jsonb` or an HTTPS URL. HTTP hooks get a JSON POST signed like Standard Webhooks: headers `webhook-id`, `webhook-timestamp` and `webhook-signature: v1,<base64 HMAC-SHA256 of "id.timestamp.body" with AUTH_HOOK_SECRET>`. Return `{"error": {"message": "...", "http_code": 403}}` to reject (the client gets `hook_rejected` with your message and status); anything else allows. A hook that fails or times out (5 s) fails the request. Events:
 
@@ -181,7 +181,7 @@ A session is `{access_token, token_type, expires_in, expires_at, refresh_token, 
 | `Accept-Profile: schema`                    | Read from another exposed schema (`API_SCHEMAS`)                     |
 | `Content-Profile: schema`                   | Write to (and call functions in) another exposed schema              |
 
-**Errors** carry PostgREST's fields as well as Stopalava's: `code` (the PostgreSQL SQLSTATE, such as `23505`, or PostgREST's code, such as `PGRST116` when `.single()` finds no row), `details`, `hint`, `message` and `error`. **Numbers**: `bigint` and `numeric` values come back as JSON numbers, as in PostgREST. Integers beyond 2^53 stay strings, so no digit is lost.
+**Errors** carry PostgREST's fields as well as Bauta's: `code` (the PostgreSQL SQLSTATE, such as `23505`, or PostgREST's code, such as `PGRST116` when `.single()` finds no row), `details`, `hint`, `message` and `error`. **Numbers**: `bigint` and `numeric` values come back as JSON numbers, as in PostgREST. Integers beyond 2^53 stay strings, so no digit is lost.
 
 **Database errors** map to HTTP like this: RLS or a missing grant → 403, unique violation → 409, foreign key → 409, not-null / check / bad value → 400, statement timeout (15 s) → 504.
 
@@ -225,7 +225,7 @@ Filters apply before grouping. Aggregates can't be combined with `*` or embedded
 - `Accept-Profile: inventory` for `GET` and `HEAD`;
 - `Content-Profile: inventory` for `POST`, `PATCH`, `DELETE` and RPC.
 
-The response names the schema in `Content-Profile`. An unexposed schema answers `406`. Platform schemas (`auth`, `storage`, `stopalava`, ...) can't be exposed. Grant `USAGE` on the schema, and privileges on its tables, to `anon` and `authenticated` as needed, and protect the tables with row level security.
+The response names the schema in `Content-Profile`. An unexposed schema answers `406`. Platform schemas (`auth`, `storage`, `bauta`, ...) can't be exposed. Grant `USAGE` on the schema, and privileges on its tables, to `anon` and `authenticated` as needed, and protect the tables with row level security.
 
 ### JSON paths and casts
 
@@ -437,11 +437,11 @@ A public and a private channel with the same name are separate channels.
 
 Each delivery is a `POST` with a JSON body `{type, schema, table, record, old_record, webhook, delivery_id, timestamp}` and these headers:
 
-- `x-stopalava-signature: t=<unix>,v1=<hex>`, where `v1 = HMAC-SHA256(secret, "<t>.<raw body>")`. Verify it, and reject old timestamps.
-- `x-stopalava-webhook`
-- `x-stopalava-delivery`
-- `x-stopalava-idempotency-key: <webhook id>:<delivery id>`, the same on every retry and replay. Deduplicate on it.
-- `x-stopalava-replay: <n>` on a replayed delivery, and `x-stopalava-test: 1` (with `"test": true` in the body) on a test event.
+- `x-bauta-signature: t=<unix>,v1=<hex>`, where `v1 = HMAC-SHA256(secret, "<t>.<raw body>")`. Verify it, and reject old timestamps.
+- `x-bauta-webhook`
+- `x-bauta-delivery`
+- `x-bauta-idempotency-key: <webhook id>:<delivery id>`, the same on every retry and replay. Deduplicate on it.
+- `x-bauta-replay: <n>` on a replayed delivery, and `x-bauta-test: 1` (with `"test": true` in the body) on a test event.
 
 Events are queued inside the transaction that changed the row, so nothing is sent for rolled-back changes. A delivery succeeds on any 2xx response.
 
@@ -453,18 +453,18 @@ Events are queued inside the transaction that changed the row, so nothing is sen
 
 ## Edge Functions
 
-| Method & path                                                                 | Auth                                    | Description                                                                                                                                                                             |
-| ----------------------------------------------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ANY /functions/v1/{name}[/{path}]`                                           | key/user (unless `verify_jwt` is false) | Invoke. The response is streamed. 404 for unknown functions, 500 for uncaught errors, 502 if the process exits or crashes, 504 on timeout. `x-stopalava-*` request headers are dropped. |
-| `GET /admin/v1/functions`                                                     | service                                 | List functions (and whether the Deno runtime is available)                                                                                                                              |
-| `GET /admin/v1/functions/{name}`                                              | service                                 | One function, with its source                                                                                                                                                           |
-| `PUT /admin/v1/functions/{name}`                                              | service                                 | Deploy `{source, verify_jwt?, timeout_ms?, memory_mb?, allowed_hosts?, service_key?, warm_instances?}`. 422 if the code doesn't build.                                                  |
-| `DELETE /admin/v1/functions/{name}`                                           | service                                 | Delete                                                                                                                                                                                  |
-| `GET /admin/v1/functions/{name}/logs?limit=`                                  | service                                 | Invocations with console output and outbound requests                                                                                                                                   |
-| `GET\|POST /admin/v1/functions/{name}/schedules`                              | service                                 | List, or create `{name, cron, method?, body?, enabled?}` (400 for an invalid cron, 409 for a duplicate name)                                                                            |
-| `PATCH\|DELETE /admin/v1/function-schedules/{id}`                             | service                                 | Update or delete a schedule                                                                                                                                                             |
-| `POST /admin/v1/function-schedules/{id}/run`                                  | service                                 | Run now. Returns `{status, error?}`; the next run is unchanged.                                                                                                                         |
-| `GET /admin/v1/function-secrets` · `PUT …/{NAME} {value}` · `DELETE …/{NAME}` | service                                 | Manage secrets. Values are write-only.                                                                                                                                                  |
+| Method & path                                                                 | Auth                                    | Description                                                                                                                                                                         |
+| ----------------------------------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ANY /functions/v1/{name}[/{path}]`                                           | key/user (unless `verify_jwt` is false) | Invoke. The response is streamed. 404 for unknown functions, 500 for uncaught errors, 502 if the process exits or crashes, 504 on timeout. `x-bauta-*` request headers are dropped. |
+| `GET /admin/v1/functions`                                                     | service                                 | List functions (and whether the Deno runtime is available)                                                                                                                          |
+| `GET /admin/v1/functions/{name}`                                              | service                                 | One function, with its source                                                                                                                                                       |
+| `PUT /admin/v1/functions/{name}`                                              | service                                 | Deploy `{source, verify_jwt?, timeout_ms?, memory_mb?, allowed_hosts?, service_key?, warm_instances?}`. 422 if the code doesn't build.                                              |
+| `DELETE /admin/v1/functions/{name}`                                           | service                                 | Delete                                                                                                                                                                              |
+| `GET /admin/v1/functions/{name}/logs?limit=`                                  | service                                 | Invocations with console output and outbound requests                                                                                                                               |
+| `GET\|POST /admin/v1/functions/{name}/schedules`                              | service                                 | List, or create `{name, cron, method?, body?, enabled?}` (400 for an invalid cron, 409 for a duplicate name)                                                                        |
+| `PATCH\|DELETE /admin/v1/function-schedules/{id}`                             | service                                 | Update or delete a schedule                                                                                                                                                         |
+| `POST /admin/v1/function-schedules/{id}/run`                                  | service                                 | Run now. Returns `{status, error?}`; the next run is unchanged.                                                                                                                     |
+| `GET /admin/v1/function-secrets` · `PUT …/{NAME} {value}` · `DELETE …/{NAME}` | service                                 | Manage secrets. Values are write-only.                                                                                                                                              |
 
 See [functions.md](functions.md) for the programming model and sandbox.
 

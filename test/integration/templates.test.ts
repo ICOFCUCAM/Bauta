@@ -11,7 +11,7 @@ import { main } from '../../src/cli/index.js';
 import { analyze } from '../../src/schema/advisor.js';
 
 /** Project templates, framework starters and CI pipelines (design 10). */
-const DB = 'stopalava_test_templates';
+const DB = 'bauta_test_templates';
 let s: Server;
 const ADA = '00000000-0000-0000-0000-000000000001';
 const BOB = '00000000-0000-0000-0000-000000000002';
@@ -89,7 +89,7 @@ test('chat: only room members read and post', async () => {
   assert.equal((await rest('POST', '/rest/v1/messages', ADA, { room_id: 1, body: 'hi' })).statusCode, 201);
   assert.equal((await rest('GET', '/rest/v1/messages', BOB)).json().length, 0);
   const trig = await s.ctx.db.query(
-    `SELECT 1 FROM pg_trigger WHERE tgname = 'stopalava_realtime' AND tgrelid = 'public.messages'::regclass`,
+    `SELECT 1 FROM pg_trigger WHERE tgname = 'bauta_realtime' AND tgrelid = 'public.messages'::regclass`,
   );
   assert.equal(trig.rowCount, 1, 'live updates on');
 });
@@ -101,14 +101,11 @@ test('init --template --framework, templates and ci commands', async () => {
   const cwd = process.cwd();
   try {
     assert.equal(await main(['init', dir, '--template', 'team', '--framework', 'nextjs'], io), 0, out.join('\n'));
-    assert.match(
-      await readFile(path.join(dir, 'stopalava', 'migrations', '0001_create_teams.sql'), 'utf8'),
-      /create_team/,
-    );
-    assert.match(await readFile(path.join(dir, 'lib', 'stopalava.ts'), 'utf8'), /NEXT_PUBLIC_STOPALAVA_URL/);
+    assert.match(await readFile(path.join(dir, 'bauta', 'migrations', '0001_create_teams.sql'), 'utf8'), /create_team/);
+    assert.match(await readFile(path.join(dir, 'lib', 'bauta.ts'), 'utf8'), /NEXT_PUBLIC_BAUTA_URL/);
     assert.match(
       await readFile(path.join(dir, '.env.local.example'), 'utf8'),
-      /NEXT_PUBLIC_STOPALAVA_URL=http:\/\/localhost:54321/,
+      /NEXT_PUBLIC_BAUTA_URL=http:\/\/localhost:54321/,
     );
     assert.ok(out.some((l) => /Next steps/.test(l)));
     assert.equal(await main(['init', path.join(dir, 'x'), '--template', 'nope'], io), 1);
@@ -117,7 +114,7 @@ test('init --template --framework, templates and ci commands', async () => {
     assert.ok(out.some((l) => /chat/.test(l)) && out.some((l) => /sveltekit/.test(l)));
     process.chdir(dir);
     assert.equal(await main(['ci', 'github', '--preview-branches'], io), 0, out.join('\n'));
-    const wf = await readFile(path.join(dir, '.github', 'workflows', 'stopalava.yml'), 'utf8');
+    const wf = await readFile(path.join(dir, '.github', 'workflows', 'bauta.yml'), 'utf8');
     assert.match(wf, /migration up --dry-run --remote/);
     assert.match(wf, /branch create pr-\$\{\{ github\.event\.number \}\}/);
     assert.equal(await main(['ci', 'github'], io), 1, 'refuses to overwrite');

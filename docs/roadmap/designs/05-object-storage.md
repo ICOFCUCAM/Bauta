@@ -45,7 +45,7 @@ Why no SDK: the AWS SDK adds dozens of packages to the server's dependency tree 
 
 ## 7. Self-hosted object storage (STO-05)
 
-The register asked for a MinIO backend. MinIO's open-source edition is no longer maintained or distributed as a ready-to-run server, so Stopalava does not depend on it. Any self-hosted S3-compatible service works through the same backend with `S3_FORCE_PATH_STYLE=true` (Garage, SeaweedFS, Ceph RGW, or an existing MinIO). Bundling one into `stopalava deploy init` is left for later (the item stays partial).
+The register asked for a MinIO backend. MinIO's open-source edition is no longer maintained or distributed as a ready-to-run server, so Bauta does not depend on it. Any self-hosted S3-compatible service works through the same backend with `S3_FORCE_PATH_STYLE=true` (Garage, SeaweedFS, Ceph RGW, or an existing MinIO). Bundling one into `bauta deploy init` is left for later (the item stays partial).
 
 ## 8. Testing
 

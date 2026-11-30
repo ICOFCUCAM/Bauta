@@ -1,6 +1,6 @@
-# Stopalava for Swift
+# Bauta for Swift
 
-The Swift client for [Stopalava](https://github.com/ICOFCUCAM/stopalava): database queries, auth, storage, realtime and Edge Functions, with `async`/`await`. iOS 15+, macOS 12+, tvOS 15+, watchOS 8+ and Linux. No dependencies beyond Foundation.
+The Swift client for [Bauta](https://github.com/ICOFCUCAM/stopalava): database queries, auth, storage, realtime and Edge Functions, with `async`/`await`. iOS 15+, macOS 12+, tvOS 15+, watchOS 8+ and Linux. No dependencies beyond Foundation.
 
 ```swift
 // Package.swift
@@ -10,9 +10,9 @@ The Swift client for [Stopalava](https://github.com/ICOFCUCAM/stopalava): databa
 ## Quick start
 
 ```swift
-import Stopalava
+import Bauta
 
-let db = Stopalava(url: "https://api.example.com", key: anonKey)
+let db = Bauta(url: "https://api.example.com", key: anonKey)
 
 try await db.auth.signInWithPassword(email: "ada@example.com", password: "correct horse battery staple")
 
@@ -23,7 +23,7 @@ let todos: [Todo] = try await db.from("todos").select("id,title,done").eq("done"
     .order("id", ascending: false).limit(10).execute().decode()
 ```
 
-Values are written as JSON literals (`["title": "Write docs", "tags": ["work"]]`) or `Encodable` types (`insert(encoding:)`). Errors throw `StopalavaError` with `status`, `code` (e.g. `invalid_credentials`) and `requestId`.
+Values are written as JSON literals (`["title": "Write docs", "tags": ["work"]]`) or `Encodable` types (`insert(encoding:)`). Errors throw `BautaError` with `status`, `code` (e.g. `invalid_credentials`) and `requestId`.
 
 ## Database
 
@@ -106,5 +106,5 @@ Realtime uses `URLSessionWebSocketTask`. It works on all Apple platforms; on Lin
 
 ```bash
 swift build
-swift test   # starts a real Stopalava server (needs Node and PostgreSQL, like the main test suite)
+swift test   # starts a real Bauta server (needs Node and PostgreSQL, like the main test suite)
 ```

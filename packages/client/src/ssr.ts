@@ -1,4 +1,4 @@
-import { createClient, type StopalavaClient } from './index.js';
+import { createClient, type BautaClient } from './index.js';
 import type { ClientOptions, SessionStorage } from './types.js';
 
 /**
@@ -100,7 +100,7 @@ export function createServerClient<DB = any>(
   url: string,
   apiKey: string,
   options: Omit<ClientOptions, 'storage'> & { cookies: CookieMethods; cookieOptions?: CookieOptions },
-): StopalavaClient<DB> {
+): BautaClient<DB> {
   const { cookies, cookieOptions, ...rest } = options;
   return createClient<DB>(url, apiKey, { ...rest, storage: cookieStorage(cookies, cookieOptions) });
 }
@@ -110,7 +110,7 @@ export function createBrowserClient<DB = any>(
   url: string,
   apiKey: string,
   options: Omit<ClientOptions, 'storage'> & { cookieOptions?: CookieOptions } = {},
-): StopalavaClient<DB> {
+): BautaClient<DB> {
   const { cookieOptions, ...rest } = options;
   const doc = (globalThis as { document?: { cookie: string } }).document;
   const cookies: CookieMethods = {

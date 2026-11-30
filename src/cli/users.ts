@@ -93,8 +93,7 @@ export async function usersCommand(
         email_confirm: Boolean(o.confirm),
       });
       io.out(`${green('✓')} created ${bold(u.email ?? email)} ${dim(u.id)}`);
-      if (!o.password)
-        io.out(dim('No password: send a sign-in link with `stopalava users link <email>`, or invite them.'));
+      if (!o.password) io.out(dim('No password: send a sign-in link with `bauta users link <email>`, or invite them.'));
       return u;
     }
     case 'invite': {

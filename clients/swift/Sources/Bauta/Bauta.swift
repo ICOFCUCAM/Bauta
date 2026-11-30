@@ -3,13 +3,13 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// The Stopalava client.
+/// The Bauta client.
 /// ```
-/// let db = Stopalava(url: "https://api.example.com", key: anonKey)
+/// let db = Bauta(url: "https://api.example.com", key: anonKey)
 /// try await db.auth.signInWithPassword(email: "ada@example.com", password: "...")
 /// let todos: [Todo] = try await db.from("todos").select().eq("done", false).execute().decode()
 /// ```
-public final class Stopalava: Sendable {
+public final class Bauta: Sendable {
     let http: Http
     public let auth: AuthClient
     public let storage: StorageClient
@@ -20,13 +20,13 @@ public final class Stopalava: Sendable {
         url: String,
         key: String,
         sessionStorage: SessionStorage = MemorySessionStorage(),
-        storageKey: String = "stopalava.session",
+        storageKey: String = "bauta.session",
         autoRefreshToken: Bool = true,
         headers: [String: String] = [:],
         session: URLSession = .shared
     ) {
-        precondition(!url.isEmpty, "Stopalava URL is required")
-        precondition(!key.isEmpty, "Stopalava API key is required")
+        precondition(!url.isEmpty, "Bauta URL is required")
+        precondition(!key.isEmpty, "Bauta API key is required")
         http = Http(baseURL: url, apiKey: key, headers: headers, session: session)
         auth = AuthClient(http: http, storage: sessionStorage, storageKey: storageKey, autoRefreshToken: autoRefreshToken)
         storage = StorageClient(http: http)

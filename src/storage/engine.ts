@@ -160,7 +160,7 @@ export class StorageEngine {
     return b;
   }
 
-  /** Should new files in this bucket be encrypted by Stopalava? */
+  /** Should new files in this bucket be encrypted by Bauta? */
   private encrypts(b: BucketRow) {
     if (!(b.encrypted || this.cfg.storage.encryption.all)) return false;
     if (!this.keys)
@@ -345,7 +345,7 @@ export class StorageEngine {
       const locked = rows.filter((r) => r.retain_until && new Date(r.retain_until).getTime() > Date.now());
       if (locked.length)
         await this.db
-          .query(`INSERT INTO stopalava.audit_log (actor, action, target, detail) VALUES ($1, $2, $3, $4)`, [
+          .query(`INSERT INTO bauta.audit_log (actor, action, target, detail) VALUES ($1, $2, $3, $4)`, [
             (claims.actor as string | undefined) ?? claims.sub ?? claims.role,
             'storage.retention_bypass',
             b.id,

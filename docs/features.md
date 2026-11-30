@@ -1,6 +1,6 @@
-# Stopalava feature inventory
+# Bauta feature inventory
 
-Stopalava is a self-hosted backend for web and mobile apps, built on PostgreSQL. It works much like Supabase: you write your tables and row level security (RLS) policies in SQL, and Stopalava gives you a REST API, user accounts, live updates, file storage, server-side functions and an admin dashboard on top. Unlike Supabase, it also ships **Sentinel**, a built-in security layer that blocks attacks and audits your setup.
+Bauta is a self-hosted backend for web and mobile apps, built on PostgreSQL. It works much like Supabase: you write your tables and row level security (RLS) policies in SQL, and Bauta gives you a REST API, user accounts, live updates, file storage, server-side functions and an admin dashboard on top. Unlike Supabase, it also ships **Sentinel**, a built-in security layer that blocks attacks and audits your setup.
 
 - **Version:** 0.10.0 (`src/version.ts`, kept in sync with `package.json` by a unit test)
 - **Stack:** Node.js 22 (works on Node 20+), TypeScript, Fastify 5, PostgreSQL 14 to 17
@@ -68,7 +68,7 @@ Source: `src/rest/routes.ts`, `src/rest/query.ts`, `src/rest/embed.ts`, `src/res
 ### Migrations
 
 - Core migrations live in `migrations/0001`–`0010`. Your own SQL migrations go in `MIGRATIONS_DIR` as `NNNN_name.sql` files (`src/db/migrate.ts`).
-- Each migration runs in its own transaction, under an advisory lock (so several servers can start at once), and is recorded with a SHA-256 checksum in `stopalava.schema_migrations`. **The server refuses to start if an applied migration was edited.**
+- Each migration runs in its own transaction, under an advisory lock (so several servers can start at once), and is recorded with a SHA-256 checksum in `bauta.schema_migrations`. **The server refuses to start if an applied migration was edited.**
 
 ---
 
@@ -110,7 +110,7 @@ Source: `src/auth/routes.ts`, `session.ts`, `jwt.ts`, `password.ts`, `otp.ts`, `
 
 ### Sessions and tokens
 
-- Access tokens are HS256 JWTs, pinned to the `stopalava` issuer. `alg: none` and RS/ES tokens are rejected. Lifetime: `ACCESS_TOKEN_TTL` (default 1 hour, 60 s to 24 h).
+- Access tokens are HS256 JWTs, pinned to the `bauta` issuer. `alg: none` and RS/ES tokens are rejected. Lifetime: `ACCESS_TOKEN_TTL` (default 1 hour, 60 s to 24 h).
 - Refresh tokens last `REFRESH_TOKEN_TTL` (default 30 days) and rotate on every use. **Reusing an old refresh token revokes the whole session** and raises a Sentinel `token_reuse` event.
 - Claims include `sub`, `role`, `session_id`, `aal`, `amr` (sign-in methods used), `is_anonymous`, and `phone` when set.
 - Users can list their sessions (`GET /sessions`), revoke one (`DELETE /sessions/{id}`), and sign out with `scope=local`, `global` or `others`.
@@ -120,7 +120,7 @@ Source: `src/auth/routes.ts`, `session.ts`, `jwt.ts`, `password.ts`, `otp.ts`, `
 
 - Authenticator-app codes (TOTP), allowing ±1 time step of clock drift. Up to 10 factors per user (`src/auth/mfa.ts`).
 - Challenges expire after 5 minutes and allow 5 attempts. A code can't be replayed.
-- Factor secrets are encrypted at rest with AES-256-GCM, using a key derived from `STOPALAVA_JWT_SECRET`.
+- Factor secrets are encrypted at rest with AES-256-GCM, using a key derived from `BAUTA_JWT_SECRET`.
 - A verified code upgrades the session to `aal2`. RLS policies can require it with `auth.aal()`.
 - Once a user has MFA, adding or removing factors needs an `aal2` session.
 - SMS is **not** offered as a second factor.
@@ -161,9 +161,9 @@ Source: `src/auth/oauth.ts`, `src/auth/providers.ts`.
 - **Built-in providers:** Apple, Microsoft (`azure` or `microsoft`), Google, GitHub, GitLab (including self-hosted), Discord, Slack (`slack` or `slack_oidc`) and LinkedIn (`linkedin` or `linkedin_oidc`). Each is turned on with `AUTH_<PROVIDER>_CLIENT_ID` and `AUTH_<PROVIDER>_SECRET`.
 - **Any OpenID Connect provider** through discovery (Keycloak, Okta, Auth0, Zitadel, Authentik, Entra B2C…): `AUTH_OIDC_PROVIDERS=keycloak,okta` with `AUTH_OIDC_<NAME>_ISSUER`, `_CLIENT_ID`, `_SECRET`, `_NAME` and `_SCOPES`.
 - Endpoint overrides for GitHub Enterprise and similar: `AUTH_<PROVIDER>_AUTHORIZE_URL`, `_TOKEN_URL`, `_USERINFO_URL`, `_EMAILS_URL`, `_ISSUER`.
-- **Apple:** Stopalava generates and renews Apple's short-lived client secret from your signing key (`AUTH_APPLE_TEAM_ID`, `_KEY_ID`, `_PRIVATE_KEY`). The name Apple sends on first sign-in is saved as `full_name`.
+- **Apple:** Bauta generates and renews Apple's short-lived client secret from your signing key (`AUTH_APPLE_TEAM_ID`, `_KEY_ID`, `_PRIVATE_KEY`). The name Apple sends on first sign-in is saved as `full_name`.
 - **Microsoft:** `AUTH_AZURE_TENANT` (`common`, `organizations`, `consumers` or a tenant id). Work emails are trusted for account linking only when the `xms_edov` claim says the domain owner verified them ("nOAuth" protection). Multi-tenant tokens must come from the user's own tenant.
-- Flow security: single-use `state` that expires after 10 minutes; PKCE both between Stopalava and the provider and between your app and Stopalava; auth codes that expire after 5 minutes and work once.
+- Flow security: single-use `state` that expires after 10 minutes; PKCE both between Bauta and the provider and between your app and Bauta; auth codes that expire after 5 minutes and work once.
 - OpenID Connect identities come only from the **signed ID token**: provider keys (asymmetric algorithms only), issuer, audience, `azp`, expiry, and a per-sign-in nonce are all checked.
 - Linking to an existing account by email happens only when both the provider and the existing account have verified the email (guards against account takeover).
 - Users can unlink an identity (`DELETE /auth/v1/user/identities/{id}`).
@@ -236,7 +236,7 @@ The full guide is [storage.md](storage.md). Source: `src/storage/` (design 06).
 - **Retention:** governance and compliance locks, legal holds, enforced in the database (`423 Locked`).
 - **Quotas:** per bucket (bytes, files) and per user, checked under a lock.
 - **Lifecycle rules:** delete or move old files, expire old versions, with preview.
-- **Encryption** by Stopalava (AES-256-GCM per 64 KiB segment, per-file keys wrapped by local keys or AWS KMS, rotation), plus S3 server-side encryption.
+- **Encryption** by Bauta (AES-256-GCM per 64 KiB segment, per-file keys wrapped by local keys or AWS KMS, rotation), plus S3 server-side encryption.
 - **Per-bucket CORS** and default cache settings.
 - **CDN purges** (Cloudflare, Fastly, Bunny, or a signed webhook) when public files change.
 - **Replication** of chosen buckets to a second store (S3 or disk), queued and retried.
@@ -268,7 +268,7 @@ The full guide is [database.md](database.md). Source: `src/schema/` (design 08).
 - **Schema as data:** a snapshot of every table, column, key, index, policy, trigger, view, function and type; an ERD and object explorer in Studio; exports to Markdown, Mermaid, DBML and JSON; descriptions (`COMMENT ON`) edited in Studio.
 - **Change risk engine:** every statement is rated safe, caution or danger, with reasons; previews on a scratch copy of the schema (no locks on your database) or live in a rolled-back transaction, with the schema changes, rows touched and locks taken.
 - **Migrations:** down migrations and one-click rollback; dangerous migrations refused unless allowed; migrations for statements that can't run in a transaction; who applied what and how long it took.
-- **Schema diff and generation:** drift as rated changes; `migration pull` turns changes made in Studio into a migration; `migration generate` writes one from declarative `stopalava/schema/*.sql`.
+- **Schema diff and generation:** drift as rated changes; `migration pull` turns changes made in Studio into a migration; `migration generate` writes one from declarative `bauta/schema/*.sql`.
 - **Object managers:** functions, triggers, indexes, views, types, extensions (with updates and whether you can install them), roles and grants, publications.
 - **Operations:** size by table (data, indexes, TOAST), table statistics with vacuum and analyze, live connections with cancel and terminate, Explain and Explain Analyze with a plan tree and insights.
 - **Database advisor and autopilot:** performance, schema, security and configuration findings with the SQL that fixes them; checked hourly, tracked (new, resolved, dismissed), new warnings logged for alerting.
@@ -289,11 +289,11 @@ Guides: [ai.md](ai.md), [api.md](api.md#graphql-graphqlv1), [database.md](databa
 - **MCP server** for coding agents (Claude Code, Cursor, VS Code), with scoped tokens, audit, and writes off by default.
 - **GraphQL** at `/graphql/v1`, shaped like pg_graphql, under RLS.
 - **Database branches:** copies of the database, merged back as migrations with conflict detection, per-PR branches from CI.
-- **Vault and queues:** encrypted secrets readable from SQL on Stopalava's connections; pgmq-compatible queues.
+- **Vault and queues:** encrypted secrets readable from SQL on Bauta's connections; pgmq-compatible queues.
 - **Supabase compatibility:**
   - `@supabase/supabase-js` works unchanged: auth, queries, RPC, storage, realtime (Phoenix protocol, database changes through the `supabase_realtime` publication);
   - PostgREST error codes;
-  - `stopalava compat` scans a Supabase project.
+  - `bauta compat` scans a Supabase project.
 - **Templates, starters, CI and SSR:**
   - project templates (todo, blog, team, chat) with RLS;
   - framework starters;
@@ -365,13 +365,13 @@ Source: `src/functions/runtime.ts`, `routes.ts`, `scheduler.ts`, `cron.ts`, `mig
 | `memory_mb`      | 128             | 32 – 1,024 MB                                                       |
 | `allowed_hosts`  | any public host | Limit outbound `fetch`, e.g. `["api.stripe.com", "*.sendgrid.net"]` |
 | `warm_instances` | 0               | 0 – 10 pre-started processes                                        |
-| `service_key`    | `false`         | Inject `STOPALAVA_SERVICE_ROLE_KEY` (bypasses RLS; opt-in)          |
+| `service_key`    | `false`         | Inject `BAUTA_SERVICE_ROLE_KEY` (bypasses RLS; opt-in)              |
 
 ### Sandbox
 
 - **Each request runs in a fresh Deno process with no permissions**, which is never reused for another request.
-- No file access (only read access to its own source), no environment variables beyond `STOPALAVA_URL`, `STOPALAVA_ANON_KEY`, the opt-in service key and your secrets, and no subprocesses, native code (FFI) or open ports.
-- No direct network access. `fetch` goes through Stopalava's egress gateway, which:
+- No file access (only read access to its own source), no environment variables beyond `BAUTA_URL`, `BAUTA_ANON_KEY`, the opt-in service key and your secrets, and no subprocesses, native code (FFI) or open ports.
+- No direct network access. `fetch` goes through Bauta's egress gateway, which:
   - refuses private, loopback, link-local and cloud-metadata addresses in any notation, and checks DNS again at connection time (defeats DNS rebinding)
   - enforces `allowed_hosts`
   - follows redirects one checked hop at a time, and drops `Authorization` and `Cookie` when the origin changes
@@ -395,7 +395,7 @@ Source: `src/functions/runtime.ts`, `routes.ts`, `scheduler.ts`, `cron.ts`, `mig
 ### Schedules
 
 - Cron schedules per function (`/admin/v1/functions/{name}/schedules`): standard 5-field cron in **UTC**, names like `mon-fri`, and `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly`.
-- Each run sends the chosen method (default `POST`) with a JSON body and an `x-stopalava-schedule` header. The platform strips that header from outside requests, so functions can trust it. Scheduled runs don't need an API key.
+- Each run sends the chosen method (default `POST`) with a JSON body and an `x-bauta-schedule` header. The platform strips that header from outside requests, so functions can trust it. Scheduled runs don't need an API key.
 - **Exactly one server runs each job:** due runs are claimed in the database (`FOR UPDATE SKIP LOCKED`). Runs missed while all servers were down happen once at start-up.
 - Run now, pause/resume, edit and delete. Each schedule shows its last status and next run time.
 - Turn off per server with `FUNCTIONS_SCHEDULER_ENABLED=false`. No `pg_cron` setup needed.
@@ -416,8 +416,8 @@ Source: `src/webhooks/index.ts`, `migrations/0006_webhooks.sql`. Managed at `/we
 - Call an HTTP URL when rows are inserted, updated or deleted in a table.
 - The event is queued **in the same transaction** as the row change, so a webhook is never sent for a change that was rolled back.
 - Payload: `{type, schema, table, record, old_record}`.
-- Signed with HMAC-SHA256 over `"<timestamp>.<body>"`: header `x-stopalava-signature: t=…,v1=…`, plus `x-stopalava-webhook` and `x-stopalava-delivery`.
-- Optional extra headers (reserved and `x-stopalava-*` names refused). Secrets can be rotated; the secret is shown once.
+- Signed with HMAC-SHA256 over `"<timestamp>.<body>"`: header `x-bauta-signature: t=…,v1=…`, plus `x-bauta-webhook` and `x-bauta-delivery`.
+- Optional extra headers (reserved and `x-bauta-*` names refused). Secrets can be rotated; the secret is shown once.
 - 10-second timeout. Failed deliveries retry with exponential backoff (from 10 s up to 1 hour), then are marked **dead** after 8 attempts. Dead deliveries can be retried by hand.
 - Delivery history per webhook. Enable and disable without deleting.
 - **SSRF protection:** private, loopback, link-local/metadata, CGNAT, ULA, NAT64 and IPv4-mapped addresses are refused when the webhook is created, before each delivery and at connection time. Redirects are not followed, and response size is capped at 64 KB.
@@ -468,7 +468,7 @@ Source: `src/sentinel/index.ts` (runtime), `rules.ts` (rule engine), `auditor.ts
 
 ### Signed rule feed
 
-- New signatures arrive without upgrading Stopalava: `SENTINEL_RULE_FEED_URL` and `SENTINEL_RULE_FEED_PUBLIC_KEY`, checked every `SENTINEL_RULE_FEED_INTERVAL` (default 1 hour). `POST /sentinel/v1/rules/update` checks now.
+- New signatures arrive without upgrading Bauta: `SENTINEL_RULE_FEED_URL` and `SENTINEL_RULE_FEED_PUBLIC_KEY`, checked every `SENTINEL_RULE_FEED_INTERVAL` (default 1 hour). `POST /sentinel/v1/rules/update` checks now.
 - Feeds must be signed with Ed25519 (`npm run sign-feed`). Unsigned, tampered and plain-HTTP feeds are refused.
 - The last good feed is saved in the database, so it survives restarts and feed outages.
 
@@ -480,7 +480,7 @@ Source: `src/sentinel/index.ts` (runtime), `rules.ts` (rule engine), `auditor.ts
 - `SECURITY DEFINER` functions with a mutable `search_path`
 - realtime enabled on a table without RLS
 - connecting to Postgres as a superuser; risky extensions (`dblink`, `file_fdw`, `adminpack`, `plperlu`, `postgres_fdw`…); old PostgreSQL versions
-- missing or guessable `STOPALAVA_JWT_SECRET`
+- missing or guessable `BAUTA_JWT_SECRET`
 - public storage buckets
 - webhooks allowed to reach private networks
 - SMS codes written to the log; SMS allowed to any country
@@ -502,7 +502,7 @@ Source: `src/sentinel/index.ts` (runtime), `rules.ts` (rule engine), `auditor.ts
 
 - **SMS pumping**, **passkey cloning** and **OIDC token replay** all raise Sentinel events (`sms_pumping`, `passkey`, `oidc`) with threat-report advice.
 - Security events: `GET /sentinel/v1/events`, filterable by IP, kind and minimum severity.
-- **Append-only admin audit log** (`stopalava.audit_log`, `GET /sentinel/v1/audit-log`): user, bucket, block, rule, feed, function and SQL actions, with actor, IP and request id. A database trigger prevents edits and deletes.
+- **Append-only admin audit log** (`bauta.audit_log`, `GET /sentinel/v1/audit-log`): user, bucket, block, rule, feed, function and SQL actions, with actor, IP and request id. A database trigger prevents edits and deletes.
 - Credentials (`Authorization`, `apikey`, cookies, token query parameters) are removed from logs.
 - Security headers on every response: `nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, and `Cache-Control: no-store` by default.
 
@@ -569,15 +569,15 @@ Full guide: [access.md](access.md). Code: `src/admin/access.ts`.
 
 ## 9. Client libraries
 
-All five clients cover database queries (filters, ordering, paging, counts, single rows, upsert, RPC), auth with automatic token refresh, storage including image transforms, realtime (table changes, broadcast, presence, automatic reconnection) and Edge Functions. Each one is tested in CI against a real Stopalava server.
+All five clients cover database queries (filters, ordering, paging, counts, single rows, upsert, RPC), auth with automatic token refresh, storage including image transforms, realtime (table changes, broadcast, presence, automatic reconnection) and Edge Functions. Each one is tested in CI against a real Bauta server.
 
-| Client                      | Package / location                                                 | Platforms                                              | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| --------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **JavaScript / TypeScript** | `@stopalava/client` 0.10.0, `packages/client` (**not yet on npm**) | Browsers, Node.js 20+, Deno, Bun                       | No dependencies, fully typed (`createClient<Database>()` with generated types). Results are `{ data, error }` and never throw. The most complete client: every sign-in method including **passkeys** (with a plug-in for React Native and other runtimes), OAuth with PKCE, ID tokens, anonymous, MFA, session list and revoke, identity unlinking, admin API, storage buckets and signed upload URLs, channels with presence. `onAuthStateChange`; concurrent requests share one refresh. Function results come back as JSON, text or a Blob (no chunk-by-chunk streaming helper). |
-| **Python**                  | `stopalava`, `clients/python`                                      | Python 3.10+                                           | Uses `httpx` and `websockets`. Synchronous API. Password, SMS/email OTP, OAuth with PKCE, ID tokens, anonymous, MFA, admin. Pluggable session storage. Streamed function output (`functions.stream`). Realtime runs on a background thread. Errors raise `StopalavaError`. Checked with ruff and mypy.                                                                                                                                                                                                                                                                              |
-| **Dart / Flutter**          | `stopalava`, `clients/dart`                                        | Flutter on iOS, Android, web and desktop; Dart servers | Pure Dart. Password, OTP, OAuth with PKCE via deep links, native ID tokens, anonymous, MFA, admin. `SessionStorage` interface (e.g. for `flutter_secure_storage`). Streamed function output. Errors throw `StopalavaException`.                                                                                                                                                                                                                                                                                                                                                     |
-| **Kotlin / Android**        | `io.github.icofcucam:stopalava-kotlin`, `clients/kotlin`           | Android API 26+, any JVM 17+                           | OkHttp, coroutines (`suspend` everywhere) and kotlinx.serialization with typed decoding. Password, OTP, OAuth with PKCE in a Custom Tab, Google ID tokens via Credential Manager, anonymous, MFA, admin. Auth events as a Flow. Streamed function output as a Flow.                                                                                                                                                                                                                                                                                                                 |
-| **Swift**                   | Swift package, `clients/swift` (root `Package.swift`)              | iOS 15+, macOS 12+, tvOS 15+, watchOS 8+, Linux        | No dependencies beyond Foundation; `async`/`await` and `Codable`. Password, OTP, Sign in with Apple ID tokens, OAuth with PKCE via `ASWebAuthenticationSession`, anonymous, MFA, admin. Keychain-friendly `SessionStorage`. Streamed function output. Realtime on Linux needs a libcurl with WebSocket support.                                                                                                                                                                                                                                                                     |
+| Client                      | Package / location                                             | Platforms                                              | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| --------------------------- | -------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **JavaScript / TypeScript** | `@bauta/client` 0.10.0, `packages/client` (**not yet on npm**) | Browsers, Node.js 20+, Deno, Bun                       | No dependencies, fully typed (`createClient<Database>()` with generated types). Results are `{ data, error }` and never throw. The most complete client: every sign-in method including **passkeys** (with a plug-in for React Native and other runtimes), OAuth with PKCE, ID tokens, anonymous, MFA, session list and revoke, identity unlinking, admin API, storage buckets and signed upload URLs, channels with presence. `onAuthStateChange`; concurrent requests share one refresh. Function results come back as JSON, text or a Blob (no chunk-by-chunk streaming helper). |
+| **Python**                  | `bauta`, `clients/python`                                      | Python 3.10+                                           | Uses `httpx` and `websockets`. Synchronous API. Password, SMS/email OTP, OAuth with PKCE, ID tokens, anonymous, MFA, admin. Pluggable session storage. Streamed function output (`functions.stream`). Realtime runs on a background thread. Errors raise `BautaError`. Checked with ruff and mypy.                                                                                                                                                                                                                                                                                  |
+| **Dart / Flutter**          | `bauta`, `clients/dart`                                        | Flutter on iOS, Android, web and desktop; Dart servers | Pure Dart. Password, OTP, OAuth with PKCE via deep links, native ID tokens, anonymous, MFA, admin. `SessionStorage` interface (e.g. for `flutter_secure_storage`). Streamed function output. Errors throw `BautaException`.                                                                                                                                                                                                                                                                                                                                                         |
+| **Kotlin / Android**        | `io.github.icofcucam:bauta-kotlin`, `clients/kotlin`           | Android API 26+, any JVM 17+                           | OkHttp, coroutines (`suspend` everywhere) and kotlinx.serialization with typed decoding. Password, OTP, OAuth with PKCE in a Custom Tab, Google ID tokens via Credential Manager, anonymous, MFA, admin. Auth events as a Flow. Streamed function output as a Flow.                                                                                                                                                                                                                                                                                                                 |
+| **Swift**                   | Swift package, `clients/swift` (root `Package.swift`)          | iOS 15+, macOS 12+, tvOS 15+, watchOS 8+, Linux        | No dependencies beyond Foundation; `async`/`await` and `Codable`. Password, OTP, Sign in with Apple ID tokens, OAuth with PKCE via `ASWebAuthenticationSession`, anonymous, MFA, admin. Keychain-friendly `SessionStorage`. Streamed function output. Realtime on Linux needs a libcurl with WebSocket support.                                                                                                                                                                                                                                                                     |
 
 Passkey sign-in is only built into the JavaScript client. Mobile apps using the other clients can sign in with passwords, codes, OAuth or ID tokens.
 
@@ -589,15 +589,15 @@ Passkey sign-in is only built into the JavaScript client. Mobile apps using the 
 
 Full guide: [cli.md](cli.md). Code: `src/cli/`.
 
-- **`stopalava init`** creates `stopalava/`: config, a sample migration with RLS, `seed.sql`, a sample function, and a private `.env` with generated secrets.
-- **`stopalava start`** runs the whole stack locally: PostgreSQL in Docker (or your own via `DATABASE_URL`), the API and Studio, migrations, the seed on the first start. Functions are deployed, then redeployed whenever you save them.
+- **`bauta init`** creates `bauta/`: config, a sample migration with RLS, `seed.sql`, a sample function, and a private `.env` with generated secrets.
+- **`bauta start`** runs the whole stack locally: PostgreSQL in Docker (or your own via `DATABASE_URL`), the API and Studio, migrations, the seed on the first start. Functions are deployed, then redeployed whenever you save them.
 - **`db reset`, `db seed`, `stop [--delete-data]`, `status`.**
 - **Migrations:**
   - `new`, `list` (applied, pending, or changed after being applied), `up`.
   - `up --dry-run` / `validate`: applies everything in a rolled-back transaction on the real target, with errors pointing at the line.
   - `diff`: drift between the database and the migrations, across tables, columns, RLS, policies, indexes, constraints, views, functions, triggers, enums and extensions. Exits 1 on drift.
 - **Functions:** `new`, `list`, `deploy` (settings from `function.json`), `invoke` (as an app would), `logs`. **Secrets:** `list`, `set`, `unset`, `--env-file`.
-- **`link`** to a server with a scoped access token, which is stored outside the repository. `--remote` on every command, or `STOPALAVA_URL` and `STOPALAVA_TOKEN` in CI.
+- **`link`** to a server with a scoped access token, which is stored outside the repository. `--remote` on every command, or `BAUTA_URL` and `BAUTA_TOKEN` in CI.
 - **`types`, `keys`, `whoami`.**
 - Server side: `GET/POST /admin/v1/migrations` (list; apply or dry-run).
 
@@ -606,7 +606,7 @@ Full guide: [cli.md](cli.md). Code: `src/cli/`.
 - All settings come from environment variables and are checked at start-up (`src/config.ts`). **Every problem is reported at once**, and the process exits with code 78.
 - Production (`NODE_ENV=production`) is stricter: a JWT secret of 32+ characters is required, Sentinel can't be turned off, email confirmation needs SMTP, and Studio is off by default.
 - Core settings: `PORT` (8000), `HOST`, `LOG_LEVEL`, `DATABASE_URL`, `DB_POOL_MAX` (20), `MIGRATIONS_DIR`, `CORS_ORIGINS` (default `*`), `SHUTDOWN_TIMEOUT` (20 s), `STORAGE_DIR`, `FUNCTIONS_DIR`. Full list in [configuration.md](configuration.md).
-- `npm run keys` (or `node dist/keys.js` in Docker) prints the anon and service keys; `stopalava keys` does the same for a CLI project.
+- `npm run keys` (or `node dist/keys.js` in Docker) prints the anon and service keys; `bauta keys` does the same for a CLI project.
 
 ### Health, metrics and logs
 
@@ -623,7 +623,7 @@ Full guide: [cli.md](cli.md). Code: `src/cli/`.
 ### Docker and deployment
 
 - Multi-stage `Dockerfile` on `node:22-bookworm-slim` (Debian, because Deno needs glibc). Runs as the non-root `node` user, with a built-in health check.
-- `docker-compose.yml`: PostgreSQL 16 plus Stopalava, read-only root filesystem, `no-new-privileges`, and volumes for the database, storage and functions.
+- `docker-compose.yml`: PostgreSQL 16 plus Bauta, read-only root filesystem, `no-new-privileges`, and volumes for the database, storage and functions.
 - `scripts/bootstrap-roles.sql` creates a **non-superuser** owner role plus `anon`, `authenticated` and `service_role`. Start-up fails with a clear message if the roles are missing.
 - Several servers can run behind a load balancer. Migrations, IP blocks, rules, events and function schedules are coordinated through Postgres.
 - Backups: built in (see [Backups and recovery](#backups-and-recovery) below).
@@ -655,7 +655,7 @@ Full guide: [backups.md](backups.md). Code: `src/backup/`.
 - **Visibility:**
   - API: `/admin/v1/backups` (list, create, show, verify, restore, delete), every action audited.
   - Studio: a **Backups** page and "Last backup" on the overview.
-  - Prometheus: `stopalava_backup_last_success_timestamp_seconds`, `stopalava_backup_last_verify_success` and `stopalava_backup_size_bytes`.
+  - Prometheus: `bauta_backup_last_success_timestamp_seconds`, `bauta_backup_last_verify_success` and `bauta_backup_size_bytes`.
   - Posture findings when backups are off, stale, failing their restore test, or unencrypted in production.
 - **Point-in-time recovery** (`PITR_ENABLED`; `src/backup/pitr.ts`):
   - WAL streamed continuously by `pg_receivewal` through a replication slot, flushed on every write. One server streams; another takes over if it stops.
@@ -671,10 +671,10 @@ Full guide: [backups.md](backups.md). Code: `src/backup/`.
 
 Guide: [deployment.md](deployment.md). Code: `src/cli/deploy.ts`, `src/ops/`.
 
-- **`stopalava deploy init`:** PostgreSQL (private), Stopalava (read-only, no capabilities, non-superuser database role) and Caddy (automatic HTTPS), with generated secrets split between Compose and the app. Production defaults: encrypted backups and required MFA. Optional PITR.
+- **`bauta deploy init`:** PostgreSQL (private), Bauta (read-only, no capabilities, non-superuser database role) and Caddy (automatic HTTPS), with generated secrets split between Compose and the app. Production defaults: encrypted backups and required MFA. Optional PITR.
 - **Server commands:** `node dist/index.js migrate | check | invite-owner <email> | restore-backup <id> | copy-storage <fs|s3> <fs|s3>`.
-- **Diagnostics:** `GET /admin/v1/diagnostics` (`security:read`), `stopalava doctor`, offline with `--env-file`. They cover configuration, database, migrations, security, disks, tools and services, each failure with its fix.
-- **`stopalava upgrade`:** preflight, safety backup with restore test, rehearsal of the new migrations on a restored copy, switch, wait for the new release to be ready, automatic rollback, and an exact restore as the last resort. `--rollback` undoes it on request. Every step is recorded in `.upgrade.json`.
+- **Diagnostics:** `GET /admin/v1/diagnostics` (`security:read`), `bauta doctor`, offline with `--env-file`. They cover configuration, database, migrations, security, disks, tools and services, each failure with its fix.
+- **`bauta upgrade`:** preflight, safety backup with restore test, rehearsal of the new migrations on a restored copy, switch, wait for the new release to be ready, automatic rollback, and an exact restore as the last resort. `--rollback` undoes it on request. Every step is recorded in `.upgrade.json`.
 - **Exact database replacement** (`restore-backup`): restores into a fresh database and swaps names, keeping the old one.
 - CI deploys the stack for real (`--domain localhost`), checks HTTPS and the diagnostics, and upgrades between two image tags.
 
@@ -726,7 +726,7 @@ Also: CodeQL scanning (`codeql.yml`), Dependabot, and a release workflow (`relea
 - No CLI for local development, branching or migrations (SQL migrations are versioned).
 - No logs explorer UI for request logs (structured logs and Prometheus metrics only; Studio has the audit log and per-function logs).
 - No schema visualizer, usage reports or AI assistant in Studio.
-- No multi-project hosting: one Stopalava instance per project.
+- No multi-project hosting: one Bauta instance per project.
 
 ### Security limitations (from `docs/security.md`)
 
@@ -744,7 +744,7 @@ Also: CodeQL scanning (`codeql.yml`), Dependabot, and a release workflow (`relea
 
 ### Client library gaps
 
-- `@stopalava/client` is not yet published to npm.
+- `@bauta/client` is not yet published to npm.
 - Passkeys are supported only in the JavaScript client.
 - The JavaScript client has no helper for reading streamed function output chunk by chunk.
 - Swift realtime on Linux depends on a libcurl built with WebSocket support.

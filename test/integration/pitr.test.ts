@@ -18,9 +18,9 @@ import { freshServer, newIp } from './helpers.js';
  * Starting a recovered PostgreSQL needs server binaries of the same version and a non-root user;
  * where those are missing, the tests check the prepared directory and say so.
  */
-const DB = 'stopalava_test_pitr';
-const DIR = `/tmp/stopalava-test-backups-${DB}`;
-const SLOT = 'stopalava_test_pitr';
+const DB = 'bauta_test_pitr';
+const DIR = `/tmp/bauta-test-backups-${DB}`;
+const SLOT = 'bauta_test_pitr';
 const KEY = 'pitr test passphrase, long enough';
 const ADMIN_URL = process.env.TEST_ADMIN_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5432/postgres';
 let s: Server;
@@ -114,7 +114,7 @@ after(async () => {
   await admin(`DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`);
   await rm(DIR, { recursive: true, force: true });
   for (const n of await readdir('/tmp')) {
-    if (n.startsWith(`stopalava-test-backups-${DB}-`)) await rm(path.join('/tmp', n), { recursive: true, force: true });
+    if (n.startsWith(`bauta-test-backups-${DB}-`)) await rm(path.join('/tmp', n), { recursive: true, force: true });
   }
 });
 
@@ -178,7 +178,7 @@ test('recover to a moment: the prepared directory replays exactly to the target'
   assert.ok(existsSync(path.join(dir, 'recovery.signal')));
   const conf = await readFile(path.join(dir, 'postgresql.auto.conf'), 'utf8');
   assert.ok(conf.includes(`recovery_target_time = '${pgRecoveryTime(target)}'`), conf);
-  assert.ok(conf.includes(`restore_command = 'test -f "stopalava_wal/%f"`));
+  assert.ok(conf.includes(`restore_command = 'test -f "bauta_wal/%f"`));
   assert.ok(rec.wal_segments! >= 1);
   assert.ok((await readFile(path.join(dir, 'RECOVERY.md'), 'utf8')).includes(target));
   assert.equal((await s.pitr.recovery(rec.id)).state, 'completed');
@@ -226,11 +226,8 @@ test('the recovery drill proves recovery is exact, or says why it could not run'
   }
   assert.ok(d.duration_ms! > 0);
   assert.equal(
-    (
-      await s.ctx.db.query(
-        `SELECT count(*)::int AS n FROM stopalava.recovery_points WHERE name LIKE '__stopalava drill%'`,
-      )
-    ).rows[0].n,
+    (await s.ctx.db.query(`SELECT count(*)::int AS n FROM bauta.recovery_points WHERE name LIKE '__bauta drill%'`))
+      .rows[0].n,
     0,
     'drill markers are cleaned up',
   );
@@ -279,7 +276,7 @@ test('the API: status, validation, restore points, recover, audit; service key o
     409,
     'the slot cannot be dropped while PITR is on',
   );
-  const audit = await s.ctx.db.query(`SELECT action FROM stopalava.audit_log WHERE action LIKE 'pitr.%'`);
+  const audit = await s.ctx.db.query(`SELECT action FROM bauta.audit_log WHERE action LIKE 'pitr.%'`);
   const actions = audit.rows.map((x) => x.action);
   assert.ok(actions.includes('pitr.point.create') && actions.includes('pitr.recover'), String(actions));
   await rm(dir, { recursive: true, force: true });

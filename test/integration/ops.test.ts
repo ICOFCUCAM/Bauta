@@ -12,13 +12,13 @@ let service: string;
 let appMigrations: string;
 
 before(async () => {
-  appMigrations = await mkdtemp(path.join(tmpdir(), 'stopalava-mig-'));
+  appMigrations = await mkdtemp(path.join(tmpdir(), 'bauta-mig-'));
   await writeFile(
     path.join(appMigrations, '0001_notes.sql'),
     `CREATE TABLE public.notes (id serial PRIMARY KEY, body text);
      ALTER TABLE public.notes ENABLE ROW LEVEL SECURITY;`,
   );
-  s = await freshServer('stopalava_test_ops', {
+  s = await freshServer('bauta_test_ops', {
     MIGRATIONS_DIR: appMigrations,
     CORS_ORIGINS: 'https://app.example.com',
   });
@@ -63,9 +63,9 @@ test('metrics require the service key and expose Prometheus text', async () => {
   assert.equal(denied.statusCode, 403);
   const r = await s.app.inject({ url: '/metrics', remoteAddress: newIp(), headers: { apikey: service } });
   assert.equal(r.statusCode, 200);
-  assert.match(r.body, /# TYPE stopalava_http_requests_total counter/);
-  assert.match(r.body, /stopalava_http_requests_total\{method="GET",route="\/health\/live",status="200"\} \d+/);
-  assert.match(r.body, /stopalava_db_pool_total \d+/);
+  assert.match(r.body, /# TYPE bauta_http_requests_total counter/);
+  assert.match(r.body, /bauta_http_requests_total\{method="GET",route="\/health\/live",status="200"\} \d+/);
+  assert.match(r.body, /bauta_db_pool_total \d+/);
 });
 
 test('CORS only allows configured origins', async () => {
@@ -84,9 +84,7 @@ test('CORS only allows configured origins', async () => {
 });
 
 test('app migrations run after core migrations and are recorded', async () => {
-  const { rows } = await s.ctx.db.query(
-    `SELECT source, name FROM stopalava.schema_migrations ORDER BY applied_at, source`,
-  );
+  const { rows } = await s.ctx.db.query(`SELECT source, name FROM bauta.schema_migrations ORDER BY applied_at, source`);
   assert.deepEqual(rows, [
     { source: 'core', name: '0001_init.sql' },
     { source: 'core', name: '0002_audit_log.sql' },
@@ -137,7 +135,7 @@ test('editing an applied migration is refused', async () => {
 });
 
 test('a failing migration rolls back completely', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'stopalava-mig-bad-'));
+  const dir = await mkdtemp(path.join(tmpdir(), 'bauta-mig-bad-'));
   await writeFile(path.join(dir, '0001_half.sql'), 'CREATE TABLE public.half (id int); SELECT 1/0;');
   await assert.rejects(migrate(s.ctx.db.pool, [{ source: 'app', dir }]), /failed/);
   const t = await s.ctx.db.query(`SELECT to_regclass('public.half') IS NULL AS absent`);

@@ -1,4 +1,4 @@
-package io.github.icofcucam.stopalava
+package io.github.icofcucam.bauta
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
@@ -26,8 +26,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Runs against a real Stopalava server started from clients/test-server.ts. */
-class StopalavaTest {
+/** Runs against a real Bauta server started from clients/test-server.ts. */
+class BautaTest {
     @Serializable
     data class Todo(val id: Int, val title: String, val done: Boolean = false, val priority: Int = 0)
 
@@ -43,7 +43,7 @@ class StopalavaTest {
         @BeforeAll
         @JvmStatic
         fun start() {
-            server = ProcessBuilder("npx", "tsx", "clients/test-server.ts", "stopalava_test_kotlin")
+            server = ProcessBuilder("npx", "tsx", "clients/test-server.ts", "bauta_test_kotlin")
                 .directory(File("../.."))
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
                 .start()
@@ -64,7 +64,7 @@ class StopalavaTest {
 
     @Test
     fun `sign up, sign in, errors and claims`() = runBlocking {
-        val db = Stopalava(url, anonKey)
+        val db = Bauta(url, anonKey)
         val addr = email()
         val res = db.auth.signUp(email = addr, password = PW, data = mapOf("plan" to "free"))
         assertNotNull(res.session)
@@ -76,7 +76,7 @@ class StopalavaTest {
         assertEquals("authenticated", s.claims["role"]!!.jsonPrimitive.content)
         assertEquals("free", db.auth.getUser()["user_metadata"]!!.jsonObject["plan"]!!.jsonPrimitive.content)
 
-        val e = assertFailsWith<StopalavaException> { db.auth.signInWithPassword(email = addr, password = "wrong password 123") }
+        val e = assertFailsWith<BautaException> { db.auth.signInWithPassword(email = addr, password = "wrong password 123") }
         assertEquals("invalid_credentials", e.code)
         assertEquals(400, e.status)
         assertNotNull(e.requestId)
@@ -85,7 +85,7 @@ class StopalavaTest {
 
     @Test
     fun `phone code sign-in`() = runBlocking {
-        val db = Stopalava(url, anonKey)
+        val db = Bauta(url, anonKey)
         val phone = "+1415555" + Random.nextInt(10000).toString().padStart(4, '0')
         db.auth.signInWithOtp(phone = phone)
         val sms = outbox("sms").last { it.jsonObject["to"]!!.jsonPrimitive.content == phone }.jsonObject
@@ -97,13 +97,13 @@ class StopalavaTest {
     @Test
     fun `session storage, events and refresh`() = runBlocking {
         val storage = MemorySessionStorage()
-        val db = Stopalava(url, anonKey, sessionStorage = storage)
+        val db = Bauta(url, anonKey, sessionStorage = storage)
         val events = mutableListOf<AuthEvent>()
         val collector = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launchCollect(db, events)
         db.auth.signUp(email = email(), password = PW)
-        assertNotNull(storage.data["stopalava.session"])
+        assertNotNull(storage.data["bauta.session"])
 
-        val db2 = Stopalava(url, anonKey, sessionStorage = storage)
+        val db2 = Bauta(url, anonKey, sessionStorage = storage)
         assertEquals(db.auth.currentSession!!.user["id"], db2.auth.getUser()["id"])
 
         val old = db.auth.currentSession!!.refreshToken
@@ -114,36 +114,36 @@ class StopalavaTest {
         db.auth.updateUser(data = mapOf("theme" to "dark"))
         db.auth.signOut()
         assertEquals(listOf(AuthEvent.SIGNED_IN, AuthEvent.TOKEN_REFRESHED, AuthEvent.USER_UPDATED, AuthEvent.SIGNED_OUT), events)
-        assertNull(storage.data["stopalava.session"])
+        assertNull(storage.data["bauta.session"])
         collector.cancel()
         db.close()
         db2.close()
     }
 
-    private fun kotlinx.coroutines.CoroutineScope.launchCollect(db: Stopalava, into: MutableList<AuthEvent>) =
+    private fun kotlinx.coroutines.CoroutineScope.launchCollect(db: Bauta, into: MutableList<AuthEvent>) =
         launch { db.auth.events.collect { into += it.event } }
 
     @Test
     fun `anonymous, OAuth URL and admin API`() = runBlocking {
-        val db = Stopalava(url, anonKey)
+        val db = Bauta(url, anonKey)
         assertTrue(db.auth.signInAnonymously().claims["is_anonymous"]!!.jsonPrimitive.boolean)
         val u = db.auth.getOAuthSignInUrl("github", redirectTo = "myapp://callback")
         assertTrue("/auth/v1/authorize?provider=github" in u && "code_challenge=" in u)
         db.close()
 
-        val admin = Stopalava(url, serviceKey)
+        val admin = Bauta(url, serviceKey)
         val user = admin.auth.admin.createUser(mapOf("email" to email(), "password" to PW))
         val id = user["id"]!!.jsonPrimitive.content
         admin.auth.admin.updateUserById(id, mapOf("app_metadata" to mapOf("role" to "editor")))
         assertEquals("editor", admin.auth.admin.getUserById(id)["app_metadata"]!!.jsonObject["role"]!!.jsonPrimitive.content)
         admin.auth.admin.deleteUser(id)
-        assertEquals(404, assertFailsWith<StopalavaException> { admin.auth.admin.getUserById(id) }.status)
+        assertEquals(404, assertFailsWith<BautaException> { admin.auth.admin.getUserById(id) }.status)
         admin.close()
     }
 
     @Test
     fun `queries, filters, count and typed rows`() = runBlocking {
-        val db = Stopalava(url, anonKey)
+        val db = Bauta(url, anonKey)
         db.auth.signUp(email = email(), password = PW)
         val todos = db.from("todos")
         val rows = todos.insert(listOf(
@@ -169,14 +169,14 @@ class StopalavaTest {
         assertTrue(updated.single().done)
         todos.delete().eq("done", true).execute()
         assertEquals(2, todos.select("id").execute().decodeList<JsonObject>().size)
-        assertEquals("not_single", assertFailsWith<StopalavaException> { todos.select("id").single().execute() }.code)
+        assertEquals("not_single", assertFailsWith<BautaException> { todos.select("id").single().execute() }.code)
         assertEquals(5, db.rpc("add", mapOf("a" to 2, "b" to 3))!!.jsonPrimitive.int)
         db.close()
     }
 
     @Test
     fun storage() = runBlocking {
-        val admin = Stopalava(url, serviceKey)
+        val admin = Bauta(url, serviceKey)
         admin.storage.createBucket("kt-files", public = true)
         val b = admin.storage.from("kt-files")
         b.upload("docs/hello world.txt", "hi there".toByteArray(), "text/plain")
@@ -199,7 +199,7 @@ class StopalavaTest {
     @Test
     fun `edge functions`() = runBlocking {
         if (info["functions"]!!.jsonPrimitive.boolean.not()) return@runBlocking
-        val db = Stopalava(url, anonKey)
+        val db = Bauta(url, anonKey)
         db.auth.signInAnonymously()
         val out = db.functions.invokeJson("echo", mapOf("x" to 1)).jsonObject
         assertEquals("POST", out["method"]!!.jsonPrimitive.content)
@@ -212,7 +212,7 @@ class StopalavaTest {
 
     @Test
     fun `realtime changes, broadcast and presence`() = runBlocking {
-        val db = Stopalava(url, anonKey)
+        val db = Bauta(url, anonKey)
         db.auth.signUp(email = email(), password = PW)
         val change = CompletableDeferred<JsonObject>()
         val unsubscribe = db.realtime.subscribe("todos", event = "INSERT") { change.complete(it) }

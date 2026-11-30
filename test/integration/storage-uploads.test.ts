@@ -20,7 +20,7 @@ import type { Server } from '../../src/server.js';
 import { freshServer, newIp } from './helpers.js';
 
 /** Resumable (TUS) uploads, and the S3-compatible API driven by the official AWS SDK (design 06). */
-const DB = 'stopalava_test_storage_uploads';
+const DB = 'bauta_test_storage_uploads';
 let s: Server;
 let base: string;
 let anon: string;
@@ -422,7 +422,7 @@ test('S3 API: a multipart upload belongs to the key that started it', async () =
 });
 
 test('S3 API: a user session signs requests as that user, under RLS', async () => {
-  const mine = client({ accessKeyId: 'stopalava', secretAccessKey: anon, sessionToken: alice.token });
+  const mine = client({ accessKeyId: 'bauta', secretAccessKey: anon, sessionToken: alice.token });
   await mine.send(new PutObjectCommand({ Bucket: 'shared', Key: `${alice.id}/notes.txt`, Body: 'alice was here' }));
   const row = (
     await s.ctx.db.query(`SELECT owner FROM storage.objects WHERE bucket_id = 'shared' AND name = $1`, [
@@ -430,7 +430,7 @@ test('S3 API: a user session signs requests as that user, under RLS', async () =
     ])
   ).rows[0];
   assert.equal(row.owner, alice.id);
-  const theirs = client({ accessKeyId: 'stopalava', secretAccessKey: anon, sessionToken: bob.token });
+  const theirs = client({ accessKeyId: 'bauta', secretAccessKey: anon, sessionToken: bob.token });
   await assert.rejects(
     theirs.send(new GetObjectCommand({ Bucket: 'shared', Key: `${alice.id}/notes.txt` })),
     (e: Error) => e.name === 'NoSuchKey',

@@ -15,7 +15,7 @@ import { refresh, reportError } from '../main.js';
 const OPS = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'like', 'ilike', 'is', 'in'];
 const SAFE_TYPE = /^[a-z][a-z0-9_ ]*(\(\d+(,\s*\d+)?\))?(\[\])?$/i;
 const PAGE_SIZES = [25, 50, 100, 200];
-const PREFS = 'stopalava.studio.tables';
+const PREFS = 'bauta.studio.tables';
 /** Every table and view, for foreign-key lookups (DB-50). @type {TableInfo[]} */
 let allTables = [];
 
@@ -355,7 +355,7 @@ async function tableWorkspace(t, tables, root) {
             onclick: () =>
               sqlAction(
                 t.realtime
-                  ? `DROP TRIGGER stopalava_realtime ON public.${qi(t.name)}`
+                  ? `DROP TRIGGER bauta_realtime ON public.${qi(t.name)}`
                   : `SELECT realtime.enable('public.${qi(t.name).replace(/'/g, "''")}')`,
                 t.realtime ? 'Realtime disabled' : 'Realtime enabled',
               ),
@@ -2451,7 +2451,7 @@ async function triggersTab(t) {
                     'td',
                     null,
                     h('strong', null, x.name),
-                    x.platform ? h('span', { class: 'badge', title: 'Managed by Stopalava' }, 'Stopalava') : null,
+                    x.platform ? h('span', { class: 'badge', title: 'Managed by Bauta' }, 'Bauta') : null,
                   ),
                   h('td', null, `${x.timing} ${x.events.join(' or ')} · for each ${x.level.toLowerCase()}`),
                   h('td', null, h('code', null, x.function)),
