@@ -1,4 +1,12 @@
 /** Realtime counters since start, sampled by the metrics sampler (design 07). */
+/** Private channel authorization timings (ms) since the sampler last read them (gap batch 5). */
+export const realtimeAuthz: { durations: number[]; denied: number } = { durations: [], denied: 0 };
+
+export function recordAuthz(ms: number, allowed: boolean) {
+  if (realtimeAuthz.durations.length < 50_000) realtimeAuthz.durations.push(ms);
+  if (!allowed) realtimeAuthz.denied++;
+}
+
 export const realtimeStats = {
   connects: 0,
   disconnects: 0,

@@ -1,4 +1,6 @@
 import { allowlist } from './net/allowlist.js';
+import { logsRoutes } from './observability/logs-routes.js';
+import { PgLogCollector } from './observability/pglogs.js';
 import { SqlCron, databaseDepthRoutes } from './schema/database-depth.js';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
@@ -687,7 +689,11 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     {
       nodeId: coordinator.nodeId,
       dirs: { storage: cfg.storageDir, ...(cfg.backups.enabled ? { backups: cfg.backups.dir } : {}) },
-      realtime: () => ({ connections: realtime.connectionCount, subscriptions: realtime.subscriptionCount }),
+      realtime: () => ({
+        connections: realtime.connectionCount,
+        subscriptions: realtime.subscriptionCount,
+        maxConnections: cfg.realtime.maxConnections,
+      }),
       functions: () => ({ instances: functions.instanceCount }),
     },
     warn,
@@ -728,6 +734,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       diagnostics: cachedDiagnostics,
     },
   });
+  // PostgreSQL's server log in the logs explorer (service "postgres").
+  const pgLogs = new PgLogCollector(db, { ...cfg.postgresLogs, log: warn });
+  logsRoutes(app, ctx, pgLogs);
+  pgLogs.start();
   // Retention: old log rows, spans, statistics and samples, hourly.
   const housekeeping = setInterval(() => {
     const o = cfg.observability;
@@ -799,6 +809,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       revokedSessions.stop();
       retention.stop();
       sampler.stop();
+      pgLogs.stop();
       alerts.stop();
       advisor.stop();
       branches.stop();

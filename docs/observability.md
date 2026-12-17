@@ -25,10 +25,40 @@ Every request to every service is logged (`bauta.logs`): time, service, level, e
 | `functions` | `function.invoke`: status, duration, cold start, number of console lines and outbound calls              |
 | `webhooks`  | `webhook.delivered`, `webhook.failed`, `webhook.dead`, with latency and destination host                 |
 | `system`    | `system.start`, `alert.firing`, `alert.resolved`                                                         |
+| `postgres`  | PostgreSQL's own server log: `postgres.error`, `postgres.slow_query`, `postgres.connection`... (below)   |
 
 Levels: `error` (5xx and failures), `warn` (4xx, retries), `info`. Health probes and Studio's static files are not logged unless they fail. Entries are written in batches, so logging adds no database round trip to requests, and kept `LOG_RETENTION_DAYS` (7); use a [log drain](#log-drains) to keep them longer.
 
-**Explorer** (Observability → Logs, or `GET /admin/v1/logs`): filter by time range, service, level (`warn` means warnings and errors), event (`auth.*`), status (`404` or `5xx`), request id, trace id, user id, IP address, and text (path, message, data). Click an entry for all its fields and its trace. **Live** shows new entries as they arrive. **CSV** / **NDJSON** download the filtered log (up to 10,000 entries; `GET /admin/v1/logs/export?format=`).
+**Explorer** (Observability → Logs, or `GET /admin/v1/logs`): filter by time range, service, level (`warn` means warnings and errors), event (`auth.*`), status (`404` or `5xx`), request id, trace id, user id, IP address, and text (path, message, data). Click an entry for all its fields and its trace. **Live** shows new entries as they arrive. **CSV** / **NDJSON** download the filtered log (up to 10,000 entries; `GET /admin/v1/logs/export?format=`). The explorer also shows the volume and errors over the period (`GET /admin/v1/logs/histogram`), can list only entries slower than a number of milliseconds (`min_duration_ms`) and sort them slowest first (`sort=duration`), and shows the **top values** of a field among the filtered entries, with error counts, egress and average duration (`GET /admin/v1/logs/top?by=path|route|ip|user_id|status|event|service|user_agent|role|method`). Time ranges: `10m`, `15m`, `30m`, `1h`, `3h`, `6h`, `24h`, `7d`, `14d`, `28d`, `30d`, or any `from`/`to` up to 400 days.
+
+### PostgreSQL's server log
+
+Errors, slow statements, connections, checkpoints and autovacuum runs from PostgreSQL's own log are read every 10 seconds into the same log (service `postgres`), by one server at a time, continuing where it stopped. `POSTGRES_LOG_SOURCE`:
+
+| Value  | Reads                                                                                                                                   |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `auto` | `POSTGRES_LOG_DIR` if set, otherwise through SQL (`pg_ls_logdir`, `pg_read_binary_file`; needs `pg_monitor` and `pg_read_server_files`) |
+| `dir`  | Files in `POSTGRES_LOG_DIR` (a volume shared with PostgreSQL)                                                                           |
+| `sql`  | Through SQL only                                                                                                                        |
+| `off`  | Nothing                                                                                                                                 |
+
+PostgreSQL needs `logging_collector = on`; `stderr`, `csvlog` and `jsonlog` files are understood (with `DETAIL`, `HINT`, `STATEMENT` and `CONTEXT` lines kept with their message). Statements slower than `log_min_duration_statement` become `postgres.slow_query` with their duration. Observability → Log queries shows whether the log is read and why not, and **Read now** reads it at once (`GET /admin/v1/logs/sources`, `POST /admin/v1/logs/sources/postgres/read`).
+
+### SQL over logs
+
+Observability → Log queries (`POST /admin/v1/logs/sql` with `sql` and a time range) runs one read-only `SELECT` over the log views in the `bauta_logs` schema: `logs`, `api_logs`, `auth_logs`, `storage_logs`, `realtime_logs`, `postgres_logs`, `security_logs`, `webhook_logs`, `admin_logs`, `function_logs`, `requests` (per-minute statistics), `metrics`, `spans` and `cron_runs`. `:since` and `:until` stand for the chosen range. Queries run as the `bauta_log_reader` role, which can read those views and nothing else, for 15 seconds at most, and return up to 10,000 rows; an administrator with `sql:read` can also read other tables (for example to join with `auth.users`). A result with a label and a number is also drawn as a chart.
+
+18 **templates** cover common questions (recent errors, errors by service, requests per hour, slowest routes, status codes, top paths and IPs, egress, failed sign-ins, sign-ups per day, downloads, function errors and durations, Postgres errors, slow queries, security events, realtime errors, failed cron runs; `GET /admin/v1/logs/templates`), and queries can be **saved** under a name (`/admin/v1/logs/queries`).
+
+## Reports
+
+A report is a page of charts you keep (Observability → Reports, `/admin/v1/reports`). Each chart is one of:
+
+- **Traffic**: requests, server errors, error rate, average response time or egress, for every service or one.
+- **A metric**: any [metric](#metrics-api), averaged, maximum or summed per interval.
+- **A SQL query over logs**: the first column is the label, the second the value; or shown as a table.
+
+`GET /admin/v1/reports/{id}/data?range=` computes every chart for a period; a chart that fails reports its error without stopping the others. New reports can start from a traffic preset. Reading reports needs `metrics:read` (and `logs:read` for SQL charts); changing them needs `alerts:write`.
 
 ## Traces
 
@@ -55,7 +85,7 @@ Request figures come from per-minute statistics (`bauta.request_stats`) with a l
 
 ## Metrics API
 
-Each server samples every minute (`bauta.metric_points`): `process_cpu_percent`, `process_memory_rss_bytes`, `process_heap_used_bytes`, `event_loop_delay_p99_ms`, `db_pool_total|idle|waiting`, `disk_free_bytes` and `disk_free_percent` (labels `dir`: `storage`, `backups`), `realtime_connections`, `realtime_subscriptions`, `realtime_*_per_min`, `function_instances`. One server also records `db_connections` (by `state`), `db_connections_total|max|percent`, `db_lock_waits`, `db_longest_query_seconds`, `db_size_bytes`, `db_cache_hit_percent`, `db_commits|rollbacks|deadlocks_per_min`, `storage_bytes`, `storage_objects` and `auth_users` (node `project`).
+Each server samples every minute (`bauta.metric_points`): `process_cpu_percent`, `process_memory_rss_bytes`, `process_heap_used_bytes`, `event_loop_delay_p99_ms`, `db_pool_total|idle|waiting`, `disk_free_bytes` and `disk_free_percent` (labels `dir`: `storage`, `backups`), `realtime_connections`, `realtime_connections_percent` (of `REALTIME_MAX_CONNECTIONS`), `realtime_subscriptions`, `realtime_*_per_min`, `realtime_authz_per_min`, `realtime_authz_denied_per_min`, `realtime_authz_p95_ms` and `realtime_authz_avg_ms` (channel authorization checks), `function_instances`. One server also records `db_connections` (by `state`), `db_connections_total|max|percent`, `db_lock_waits`, `db_longest_query_seconds`, `db_size_bytes`, `db_cache_hit_percent`, `db_commits|rollbacks|deadlocks_per_min`, `storage_bytes`, `storage_objects` and `auth_users` (node `project`).
 
 - `GET /admin/v1/observability/metrics` lists the metrics.
 - `GET /admin/v1/observability/metrics?name=disk_free_percent&labels={"dir":"storage"}&range=7d&agg=min&by_node=true` returns a series.
@@ -65,21 +95,25 @@ Each server samples every minute (`bauta.metric_points`): `process_cpu_percent`,
 
 A rule measures something over a window and fires when it crosses its threshold (above, or below for free disk space). Rules are checked every minute by one server.
 
-| Kind                                                                           | Measures                                                        |
-| ------------------------------------------------------------------------------ | --------------------------------------------------------------- |
-| `error_rate` (`service`, `min_requests`)                                       | % of requests answered 5xx                                      |
-| `latency_p95` (`service`)                                                      | p95 latency in ms                                               |
-| `failed_logins`                                                                | Failed sign-ins                                                 |
-| `security_events` (`min_severity`, 4 by default)                               | Sentinel events at or above a severity                          |
-| `function_errors` (`function`)                                                 | Failed invocations                                              |
-| `webhook_dead`, `webhook_backlog`                                              | Deliveries given up / waiting                                   |
-| `disk_free_percent`                                                            | Lowest free disk space (below the threshold fires)              |
-| `db_connections_percent`, `db_lock_waits`, `db_longest_query_seconds`          | Database saturation                                             |
-| `event_loop_delay`                                                             | A server's event loop delay (p99, ms)                           |
-| `backup_age_hours`                                                             | Hours since the last successful backup                          |
-| `servers_down`                                                                 | Servers that stopped reporting                                  |
-| `db_size_bytes`, `storage_bytes`, `monthly_active_users`, `egress_bytes_month` | Usage limits                                                    |
-| `log_count` (`service`, `level`, `event`)                                      | Log entries matching a filter, e.g. `event: "security.blocked"` |
+| Kind                                                                           | Measures                                                                                      |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| `error_rate` (`service`, `min_requests`)                                       | % of requests answered 5xx                                                                    |
+| `latency_p95` (`service`)                                                      | p95 latency in ms                                                                             |
+| `failed_logins`                                                                | Failed sign-ins                                                                               |
+| `security_events` (`min_severity`, 4 by default)                               | Sentinel events at or above a severity                                                        |
+| `function_errors` (`function`)                                                 | Failed invocations                                                                            |
+| `webhook_dead`, `webhook_backlog`                                              | Deliveries given up / waiting                                                                 |
+| `disk_free_percent`                                                            | Lowest free disk space (below the threshold fires)                                            |
+| `db_connections_percent`, `db_lock_waits`, `db_longest_query_seconds`          | Database saturation                                                                           |
+| `event_loop_delay`                                                             | A server's event loop delay (p99, ms)                                                         |
+| `backup_age_hours`                                                             | Hours since the last successful backup                                                        |
+| `servers_down`                                                                 | Servers that stopped reporting                                                                |
+| `db_size_bytes`, `storage_bytes`, `monthly_active_users`, `egress_bytes_month` | Usage limits                                                                                  |
+| `log_count` (`service`, `level`, `event`)                                      | Log entries matching a filter, e.g. `event: "security.blocked"`                               |
+| `realtime_connections_percent`                                                 | Realtime connections as a % of the limit                                                      |
+| `realtime_authz_p95`, `realtime_authz_denied`                                  | Channel authorization time (p95, ms) / refused joins                                          |
+| `database_unavailable`                                                         | 1 when the database is unreachable, in recovery, read-only, or near transaction ID wraparound |
+| `cron_failures`                                                                | Failed SQL cron runs and scheduled function runs                                              |
 
 When a rule fires, an **incident** opens and its **channels** are told; while it keeps firing nothing more is sent; when it comes back, the incident resolves and the channels are told again. Channels:
 
@@ -151,9 +185,9 @@ With `STATUS_PAGE=true`, `/status` (HTML) and `/status.json` show, to anyone, wh
 
 ## Permissions
 
-| Permission      | Allows                                                                   |
-| --------------- | ------------------------------------------------------------------------ |
-| `metrics:read`  | Dashboards, metrics, health, usage, and reading alert rules and drains   |
-| `logs:read`     | Searching and exporting logs, and traces (they contain user ids and IPs) |
-| `alerts:write`  | Creating and changing alert rules, channels and log drains               |
-| `security:read` | The support bundle                                                       |
+| Permission      | Allows                                                                                  |
+| --------------- | --------------------------------------------------------------------------------------- |
+| `metrics:read`  | Dashboards, metrics, health, usage, and reading alert rules and drains                  |
+| `logs:read`     | Searching and exporting logs, SQL over logs, and traces (they contain user ids and IPs) |
+| `alerts:write`  | Creating and changing alert rules, channels and log drains                              |
+| `security:read` | The support bundle                                                                      |

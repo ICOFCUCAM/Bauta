@@ -2,7 +2,7 @@ import { statfs } from 'node:fs/promises';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import path from 'node:path';
 import type { Database } from '../db/index.js';
-import { realtimeStats } from '../realtime/stats.js';
+import { realtimeAuthz, realtimeStats } from '../realtime/stats.js';
 
 /**
  * Samples measurements every minute into bauta.metric_points (design 07):
@@ -15,7 +15,7 @@ import { realtimeStats } from '../realtime/stats.js';
 export interface SamplerSources {
   nodeId: string;
   dirs: Record<string, string>;
-  realtime: () => { connections: number; subscriptions: number };
+  realtime: () => { connections: number; subscriptions: number; maxConnections?: number };
   functions: () => { instances: number };
 }
 
@@ -87,6 +87,16 @@ export class MetricsSampler {
     add('realtime_joins_per_min', perMin('joins'));
     add('realtime_errors_per_min', perMin('errors'));
     add('realtime_connects_per_min', perMin('connects'));
+    if (rt.maxConnections) add('realtime_connections_percent', (rt.connections / rt.maxConnections) * 100);
+    // Private channel authorization: how many, how long (p95), how many refused, since the last sample.
+    const authz = realtimeAuthz.durations.splice(0).sort((a, b) => a - b);
+    add('realtime_authz_per_min', (authz.length / elapsedMs) * 60_000);
+    if (authz.length) {
+      add('realtime_authz_p95_ms', authz[Math.min(authz.length - 1, Math.floor(authz.length * 0.95))]);
+      add('realtime_authz_avg_ms', authz.reduce((a, b) => a + b, 0) / authz.length);
+    }
+    add('realtime_authz_denied_per_min', (realtimeAuthz.denied / elapsedMs) * 60_000);
+    realtimeAuthz.denied = 0;
     this.lastRealtime = { ...realtimeStats };
     add('function_instances', this.src.functions().instances);
     this.lastAt = now;

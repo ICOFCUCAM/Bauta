@@ -335,6 +335,8 @@
 <tr><td><code>STATUS_PAGE</code></td><td><code>false</code></td><td>Serve a public status page at <code>/status</code> and <code>/status.json</code></td></tr>
 <tr><td><code>PAGERDUTY_EVENTS_URL</code></td><td>PagerDuty's Events API v2</td><td>Where PagerDuty alert channels send events</td></tr>
 <tr><td><code>LOG_DRAIN_SETTLE_SECONDS</code></td><td><code>5</code></td><td>Log drains send entries once they are this old</td></tr>
+<tr><td><code>POSTGRES_LOG_SOURCE</code></td><td><code>auto</code></td><td>Where PostgreSQL's server log is read from: <code>auto</code>, <code>dir</code>, <code>sql</code>, <code>off</code></td></tr>
+<tr><td><code>POSTGRES_LOG_DIR</code></td><td></td><td>PostgreSQL's log directory, when shared with Bauta</td></tr>
 </tbody>
 </table></div>
 <p>See <a href="/docs/observability">observability.md</a>.</p>

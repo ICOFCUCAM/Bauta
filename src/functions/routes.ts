@@ -717,12 +717,32 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     return reply.code(204).send();
   });
 
+  /** A schedule's runs, newest first (the newest 200 are kept). */
+  app.get('/admin/v1/function-schedules/:id/runs', async (req) => {
+    await requireService(ctx, req);
+    const s = await getSchedule((req.params as { id: string }).id);
+    const { rows } = await db.query(
+      `SELECT id, started_at, finished_at, status, error, duration_ms FROM bauta.function_schedule_runs
+        WHERE schedule_id = $1 ORDER BY id DESC LIMIT 200`,
+      [s.id],
+    );
+    return { schedule: s, runs: rows };
+  });
+
   /** Run a schedule now (does not move its next run). */
   app.post('/admin/v1/function-schedules/:id/run', async (req) => {
     const admin = await requireService(ctx, req);
     const s = await getSchedule((req.params as { id: string }).id);
     await audit(ctx, req, admin, 'function.schedule.run', `${s.function}/${s.name}`);
+    const started = performance.now();
     const r = await runSchedule(s, req.id);
+    await db
+      .query(
+        `INSERT INTO bauta.function_schedule_runs (schedule_id, finished_at, status, error, duration_ms)
+         VALUES ($1, now(), $2, $3, $4)`,
+        [s.id, r.status, r.error?.slice(0, 2000) ?? null, Math.round(performance.now() - started)],
+      )
+      .catch(() => {});
     await db.query(
       `UPDATE bauta.function_schedules SET last_run_at = now(), last_status = $2, last_error = $3 WHERE id = $1`,
       [s.id, r.status, r.error ?? null],

@@ -16,12 +16,15 @@ import {
   copyText,
 } from '../dom.js';
 import { refresh, reportError } from '../main.js';
+import { logQueries, rangeOf, reports } from './observability-more.js';
 
 /** Observability (design 07): health, logs, traces, dashboards, alerts, drains and usage. */
 
 const TABS = [
   ['overview', 'Overview'],
   ['logs', 'Logs'],
+  ['query', 'Log queries'],
+  ['reports', 'Reports'],
   ['api', 'API & services'],
   ['auth', 'Auth'],
   ['database', 'Database'],
@@ -33,7 +36,7 @@ const TABS = [
   ['drains', 'Log drains'],
   ['usage', 'Usage'],
 ];
-const RANGES = ['15m', '1h', '6h', '24h', '7d', '30d'];
+const RANGES = ['10m', '30m', '1h', '3h', '6h', '24h', '7d', '14d', '30d'];
 
 const query = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
 const tabLink = (/** @type {string} */ id, /** @type {Record<string, string>} */ q = {}) => {
@@ -55,8 +58,47 @@ function tabs(/** @type {string} */ active) {
   );
 }
 
-/** The time range picker (keeps the other query parameters). */
-function rangePicker(/** @type {string} */ tab, /** @type {string} */ current) {
+/** The time range picker (keeps the other query parameters); `custom` adds a from/to choice. */
+function rangePicker(/** @type {string} */ tab, /** @type {string} */ current, custom = false) {
+  const q = Object.fromEntries(query());
+  const isCustom = custom && !!q.from;
+  delete q.from;
+  delete q.to;
+  const pickCustom = async () => {
+    const local = (/** @type {Date} */ d) =>
+      new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+    const cur = query();
+    const v = await formDialog(
+      'Custom time range',
+      [
+        {
+          name: 'from',
+          label: 'From',
+          type: 'datetime-local',
+          required: true,
+          value: local(cur.get('from') ? new Date(String(cur.get('from'))) : new Date(Date.now() - 864e5)),
+        },
+        {
+          name: 'to',
+          label: 'To',
+          type: 'datetime-local',
+          value: cur.get('to') ? local(new Date(String(cur.get('to')))) : '',
+          hint: 'Leave empty for now.',
+        },
+      ],
+      'Apply',
+      {
+        validate: (/** @type {any} */ x) =>
+          x.to && new Date(x.to) <= new Date(x.from) ? 'From must be before to.' : undefined,
+      },
+    );
+    if (!v) return;
+    location.hash = tabLink(tab, {
+      ...q,
+      from: new Date(v.from).toISOString(),
+      ...(v.to && { to: new Date(v.to).toISOString() }),
+    });
+  };
   return h(
     'div',
     { class: 'toolbar filters', role: 'group', 'aria-label': 'Time range' },
@@ -64,20 +106,36 @@ function rangePicker(/** @type {string} */ tab, /** @type {string} */ current) {
       h(
         'a',
         {
-          class: ['button', r === current ? '' : 'secondary', 'small'],
-          href: tabLink(tab, { ...Object.fromEntries(query()), range: r }),
-          'aria-pressed': r === current ? 'true' : 'false',
+          class: ['button', r === current && !isCustom ? '' : 'secondary', 'small'],
+          href: tabLink(tab, { ...q, range: r }),
+          'aria-pressed': r === current && !isCustom ? 'true' : 'false',
         },
         r,
       ),
     ),
+    custom
+      ? h(
+          'button',
+          {
+            class: ['small', isCustom ? '' : 'secondary'],
+            'aria-pressed': isCustom ? 'true' : 'false',
+            onclick: pickCustom,
+          },
+          isCustom
+            ? `${new Date(String(query().get('from'))).toLocaleString()} – ${query().get('to') ? new Date(String(query().get('to'))).toLocaleString() : 'now'}`
+            : 'Custom…',
+        )
+      : null,
   );
 }
+
+/** The shared pieces observability-more.js builds on. */
+const shell = { tabs, rangePicker, query };
 
 const pct = (/** @type {number} */ v) => `${(v * 100).toFixed(v < 0.01 && v > 0 ? 2 : 1)}%`;
 const ms = (/** @type {number | null} */ v) => (v === null || v === undefined ? '—' : `${v} ms`);
 const time = (/** @type {string} */ t, /** @type {string} */ range) =>
-  ['7d', '30d'].includes(range)
+  ['7d', '14d', '28d', '30d'].includes(range)
     ? new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit' })
     : new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 
@@ -110,6 +168,8 @@ export async function observabilityPage(/** @type {string[]} */ params) {
   const pages = /** @type {Record<string, () => Promise<HTMLElement>>} */ ({
     overview,
     logs,
+    query: () => logQueries(shell),
+    reports: () => reports(shell),
     api: services,
     auth,
     database,
@@ -295,17 +355,53 @@ function serviceTable(/** @type {any[]} */ rows, /** @type {string} */ range) {
 
 // ---------------------------------------------------------------------------- logs
 
-const SERVICES = ['api', 'auth', 'storage', 'realtime', 'functions', 'admin', 'security', 'webhooks', 'system'];
+const SERVICES = [
+  'api',
+  'auth',
+  'storage',
+  'realtime',
+  'functions',
+  'postgres',
+  'admin',
+  'security',
+  'webhooks',
+  'system',
+];
+const TOP_BY = ['path', 'route', 'ip', 'user_id', 'status', 'event', 'service', 'user_agent', 'role', 'method'];
 
 async function logs() {
   const q = query();
   const range = q.get('range') ?? '24h';
   const filters = Object.fromEntries(
-    ['service', 'level', 'status', 'q', 'request_id', 'user_id', 'ip', 'event'].map((k) => [k, q.get(k) ?? '']),
+    ['service', 'level', 'status', 'q', 'request_id', 'user_id', 'ip', 'event', 'min_duration_ms', 'sort'].map((k) => [
+      k,
+      q.get(k) ?? '',
+    ]),
   );
-  const sinceMs = { '15m': 9e5, '1h': 36e5, '6h': 216e5, '24h': 864e5, '7d': 6048e5, '30d': 2592e6 }[range] ?? 864e5;
-  const since = new Date(Date.now() - sinceMs).toISOString();
-  let rows = await api.get('/admin/v1/logs', { ...filters, since, limit: 200 });
+  const rq = rangeOf(q);
+  const sinceMs =
+    /** @type {Record<string, number>} */ ({
+      '10m': 6e5,
+      '15m': 9e5,
+      '30m': 18e5,
+      '1h': 36e5,
+      '3h': 108e5,
+      '6h': 216e5,
+      '24h': 864e5,
+      '7d': 6048e5,
+      '14d': 12096e5,
+      '28d': 24192e5,
+      '30d': 2592e6,
+    })[range] ?? 864e5;
+  const since = rq.from ?? new Date(Date.now() - sinceMs).toISOString();
+  const until = rq.to;
+  const by = q.get('by') ?? 'path';
+  const [first, hist, top] = await Promise.all([
+    api.get('/admin/v1/logs', { ...filters, since, ...(until && { until }), limit: 200 }),
+    api.get('/admin/v1/logs/histogram', { ...filters, ...rq }),
+    api.get('/admin/v1/logs/top', { ...filters, ...rq, by }),
+  ]);
+  let rows = first;
 
   /** @type {Record<string, HTMLInputElement | HTMLSelectElement>} */
   const inputs = {};
@@ -326,6 +422,8 @@ async function logs() {
     e.preventDefault();
     const n = { range };
     for (const [k, el] of Object.entries(inputs)) if (el.value) Object.assign(n, { [k]: el.value });
+    if (rq.from) Object.assign(n, { from: rq.from, ...(rq.to && { to: rq.to }) });
+    if (by !== 'path') Object.assign(n, { by });
     location.hash = tabLink('logs', n);
   };
 
@@ -376,7 +474,13 @@ async function logs() {
   const older = async () => {
     const last = rows[rows.length - 1];
     if (!last) return;
-    const more = await api.get('/admin/v1/logs', { ...filters, since, before_id: last.id, limit: 200 });
+    const more = await api.get('/admin/v1/logs', {
+      ...filters,
+      since,
+      ...(until && { until }),
+      before_id: last.id,
+      limit: 200,
+    });
     rows = [...rows, ...more];
     render();
     if (more.length < 200) moreBtn.remove();
@@ -385,7 +489,7 @@ async function logs() {
   const download = async (/** @type {'csv' | 'ndjson'} */ format) => {
     try {
       const blob = await api.request('GET', '/admin/v1/logs/export', {
-        query: { ...filters, since, format },
+        query: { ...filters, since, ...(until && { until }), format },
         as: 'blob',
       });
       const url = URL.createObjectURL(blob);
@@ -411,7 +515,7 @@ async function logs() {
       'Every service’s log in one place',
     ),
     tabs('logs'),
-    rangePicker('logs', range),
+    rangePicker('logs', range, true),
     h(
       'form',
       { class: 'toolbar filters wrap', onsubmit: apply },
@@ -423,9 +527,13 @@ async function logs() {
       input('request_id', 'Request id', 'request id'),
       input('user_id', 'User id', 'user id'),
       input('ip', 'IP address', 'IP'),
+      input('min_duration_ms', 'Slower than (ms)', 'slower than, ms'),
+      select('sort', 'Newest first', ['duration']),
       h('button', { type: 'submit' }, 'Filter'),
       h('label', { class: 'check' }, live, h('span', null, 'Live')),
     ),
+    histogram(hist, range),
+    topValues(top, by),
     rows.length === 0
       ? empty('Nothing matches in this period.')
       : [
@@ -449,8 +557,103 @@ async function logs() {
               body,
             ),
           ),
-          rows.length >= 200 ? moreBtn : null,
+          rows.length >= 200 && filters.sort !== 'duration' ? moreBtn : null,
         ],
+  );
+}
+
+/** Log volume over the period, stacked by level into one total per bucket (errors called out). */
+function histogram(/** @type {any[]} */ hist, /** @type {string} */ range) {
+  /** @type {Map<string, { total: number, errors: number }>} */
+  const buckets = new Map();
+  for (const x of hist) {
+    const b = buckets.get(x.t) ?? { total: 0, errors: 0 };
+    b.total += x.n;
+    if (x.level === 'error') b.errors += x.n;
+    buckets.set(x.t, b);
+  }
+  if (!buckets.size) return null;
+  const pts = [...buckets.entries()];
+  const errors = pts.reduce((a, [, b]) => a + b.errors, 0);
+  return h(
+    'div',
+    { class: 'chart-grid' },
+    barChart(
+      'Log entries',
+      pts.map(([t, b]) => ({ label: time(t, range), value: b.total })),
+      (n) => n.toLocaleString(),
+    ),
+    errors
+      ? barChart(
+          'Errors',
+          pts.map(([t, b]) => ({ label: time(t, range), value: b.errors })),
+          (n) => n.toLocaleString(),
+        )
+      : null,
+  );
+}
+
+/** The most frequent values of one field among the filtered entries. */
+function topValues(/** @type {any} */ top, /** @type {string} */ by) {
+  if (!top.rows.length) return null;
+  const pick = (/** @type {Event} */ e) => {
+    const n = Object.fromEntries(query());
+    n.by = /** @type {HTMLSelectElement} */ (e.target).value;
+    location.hash = tabLink('logs', n);
+  };
+  const filterTo = (/** @type {string} */ v) => {
+    const field = { path: 'q', route: 'q', user_agent: 'q', role: 'q', method: 'q' }[by] ?? by;
+    location.hash = tabLink('logs', { ...Object.fromEntries(query()), [field]: v });
+  };
+  return h(
+    'details',
+    { class: 'card top-values' },
+    h(
+      'summary',
+      null,
+      'Top values of ',
+      h(
+        'select',
+        { 'aria-label': 'Field', onchange: pick, onclick: (/** @type {Event} */ e) => e.stopPropagation() },
+        TOP_BY.map((f) => h('option', { value: f, selected: f === by }, f)),
+      ),
+    ),
+    h(
+      'table',
+      { class: 'grid compact' },
+      h(
+        'thead',
+        null,
+        h(
+          'tr',
+          null,
+          [by, 'Entries', 'Errors', 'Egress', 'Average'].map((x) => h('th', null, x)),
+        ),
+      ),
+      h(
+        'tbody',
+        null,
+        top.rows.map((/** @type {any} */ r) =>
+          h(
+            'tr',
+            null,
+            h(
+              'td',
+              { class: 'truncate' },
+              h(
+                'a',
+                { href: '#', onclick: (/** @type {Event} */ e) => (e.preventDefault(), filterTo(String(r.value))) },
+                String(r.value),
+              ),
+            ),
+            h('td', null, r.count.toLocaleString()),
+            h('td', { class: r.errors ? 'warn-text' : '' }, r.errors.toLocaleString()),
+            h('td', null, bytes(Number(r.bytes_out))),
+            h('td', null, r.avg_ms === null ? '—' : `${r.avg_ms} ms`),
+          ),
+        ),
+      ),
+    ),
   );
 }
 
@@ -1018,6 +1221,10 @@ async function realtime() {
       c('realtime_messages_out_per_min', 'Messages sent per minute'),
       c('realtime_joins_per_min', 'Channel joins per minute'),
       c('realtime_errors_per_min', 'Errors per minute'),
+      c('realtime_connections_percent', 'Connections, % of the limit'),
+      c('realtime_authz_per_min', 'Channel authorization checks per minute'),
+      c('realtime_authz_p95_ms', 'Channel authorization time, p95 (ms)'),
+      c('realtime_authz_denied_per_min', 'Channel joins refused per minute'),
     ),
   );
 }

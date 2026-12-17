@@ -142,6 +142,7 @@
             <p class="docs-group">On this page</p>
             <ol>
               <li><a href="#logs">Logs</a></li>
+              <li><a href="#reports">Reports</a></li>
               <li><a href="#traces">Traces</a></li>
               <li><a href="#dashboards">Dashboards</a></li>
               <li><a href="#metrics-api">Metrics API</a></li>
@@ -180,10 +181,34 @@
 <tr><td><code>functions</code></td><td><code>function.invoke</code>: status, duration, cold start, number of console lines and outbound calls</td></tr>
 <tr><td><code>webhooks</code></td><td><code>webhook.delivered</code>, <code>webhook.failed</code>, <code>webhook.dead</code>, with latency and destination host</td></tr>
 <tr><td><code>system</code></td><td><code>system.start</code>, <code>alert.firing</code>, <code>alert.resolved</code></td></tr>
+<tr><td><code>postgres</code></td><td>PostgreSQL's own server log: <code>postgres.error</code>, <code>postgres.slow_query</code>, <code>postgres.connection</code>... (below)</td></tr>
 </tbody>
 </table></div>
 <p>Levels: <code>error</code> (5xx and failures), <code>warn</code> (4xx, retries), <code>info</code>. Health probes and Studio's static files are not logged unless they fail. Entries are written in batches, so logging adds no database round trip to requests, and kept <code>LOG_RETENTION_DAYS</code> (7); use a <a href="#log-drains">log drain</a> to keep them longer.</p>
-<p><strong>Explorer</strong> (Observability → Logs, or <code>GET /admin/v1/logs</code>): filter by time range, service, level (<code>warn</code> means warnings and errors), event (<code>auth.*</code>), status (<code>404</code> or <code>5xx</code>), request id, trace id, user id, IP address, and text (path, message, data). Click an entry for all its fields and its trace. <strong>Live</strong> shows new entries as they arrive. <strong>CSV</strong> / <strong>NDJSON</strong> download the filtered log (up to 10,000 entries; <code>GET /admin/v1/logs/export?format=</code>).</p>
+<p><strong>Explorer</strong> (Observability → Logs, or <code>GET /admin/v1/logs</code>): filter by time range, service, level (<code>warn</code> means warnings and errors), event (<code>auth.*</code>), status (<code>404</code> or <code>5xx</code>), request id, trace id, user id, IP address, and text (path, message, data). Click an entry for all its fields and its trace. <strong>Live</strong> shows new entries as they arrive. <strong>CSV</strong> / <strong>NDJSON</strong> download the filtered log (up to 10,000 entries; <code>GET /admin/v1/logs/export?format=</code>). The explorer also shows the volume and errors over the period (<code>GET /admin/v1/logs/histogram</code>), can list only entries slower than a number of milliseconds (<code>min_duration_ms</code>) and sort them slowest first (<code>sort=duration</code>), and shows the <strong>top values</strong> of a field among the filtered entries, with error counts, egress and average duration (<code>GET /admin/v1/logs/top?by=path|route|ip|user_id|status|event|service|user_agent|role|method</code>). Time ranges: <code>10m</code>, <code>15m</code>, <code>30m</code>, <code>1h</code>, <code>3h</code>, <code>6h</code>, <code>24h</code>, <code>7d</code>, <code>14d</code>, <code>28d</code>, <code>30d</code>, or any <code>from</code>/<code>to</code> up to 400 days.</p>
+<h3 id="postgresqls-server-log">PostgreSQL's server log</h3>
+<p>Errors, slow statements, connections, checkpoints and autovacuum runs from PostgreSQL's own log are read every 10 seconds into the same log (service <code>postgres</code>), by one server at a time, continuing where it stopped. <code>POSTGRES_LOG_SOURCE</code>:</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Value</th><th>Reads</th></tr></thead>
+<tbody>
+<tr><td><code>auto</code></td><td><code>POSTGRES_LOG_DIR</code> if set, otherwise through SQL (<code>pg_ls_logdir</code>, <code>pg_read_binary_file</code>; needs <code>pg_monitor</code> and <code>pg_read_server_files</code>)</td></tr>
+<tr><td><code>dir</code></td><td>Files in <code>POSTGRES_LOG_DIR</code> (a volume shared with PostgreSQL)</td></tr>
+<tr><td><code>sql</code></td><td>Through SQL only</td></tr>
+<tr><td><code>off</code></td><td>Nothing</td></tr>
+</tbody>
+</table></div>
+<p>PostgreSQL needs <code>logging_collector = on</code>; <code>stderr</code>, <code>csvlog</code> and <code>jsonlog</code> files are understood (with <code>DETAIL</code>, <code>HINT</code>, <code>STATEMENT</code> and <code>CONTEXT</code> lines kept with their message). Statements slower than <code>log_min_duration_statement</code> become <code>postgres.slow_query</code> with their duration. Observability → Log queries shows whether the log is read and why not, and <strong>Read now</strong> reads it at once (<code>GET /admin/v1/logs/sources</code>, <code>POST /admin/v1/logs/sources/postgres/read</code>).</p>
+<h3 id="sql-over-logs">SQL over logs</h3>
+<p>Observability → Log queries (<code>POST /admin/v1/logs/sql</code> with <code>sql</code> and a time range) runs one read-only <code>SELECT</code> over the log views in the <code>bauta_logs</code> schema: <code>logs</code>, <code>api_logs</code>, <code>auth_logs</code>, <code>storage_logs</code>, <code>realtime_logs</code>, <code>postgres_logs</code>, <code>security_logs</code>, <code>webhook_logs</code>, <code>admin_logs</code>, <code>function_logs</code>, <code>requests</code> (per-minute statistics), <code>metrics</code>, <code>spans</code> and <code>cron_runs</code>. <code>:since</code> and <code>:until</code> stand for the chosen range. Queries run as the <code>bauta_log_reader</code> role, which can read those views and nothing else, for 15 seconds at most, and return up to 10,000 rows; an administrator with <code>sql:read</code> can also read other tables (for example to join with <code>auth.users</code>). A result with a label and a number is also drawn as a chart.</p>
+<p>18 <strong>templates</strong> cover common questions (recent errors, errors by service, requests per hour, slowest routes, status codes, top paths and IPs, egress, failed sign-ins, sign-ups per day, downloads, function errors and durations, Postgres errors, slow queries, security events, realtime errors, failed cron runs; <code>GET /admin/v1/logs/templates</code>), and queries can be <strong>saved</strong> under a name (<code>/admin/v1/logs/queries</code>).</p>
+<h2 id="reports">Reports</h2>
+<p>A report is a page of charts you keep (Observability → Reports, <code>/admin/v1/reports</code>). Each chart is one of:</p>
+<ul>
+<li><strong>Traffic</strong>: requests, server errors, error rate, average response time or egress, for every service or one.</li>
+<li><strong>A metric</strong>: any <a href="#metrics-api">metric</a>, averaged, maximum or summed per interval.</li>
+<li><strong>A SQL query over logs</strong>: the first column is the label, the second the value; or shown as a table.</li>
+</ul>
+<p><code>GET /admin/v1/reports/{id}/data?range=</code> computes every chart for a period; a chart that fails reports its error without stopping the others. New reports can start from a traffic preset. Reading reports needs <code>metrics:read</code> (and <code>logs:read</code> for SQL charts); changing them needs <code>alerts:write</code>.</p>
 <h2 id="traces">Traces</h2>
 <p>Each request carries a <a href="https://www.w3.org/TR/trace-context/">W3C trace context</a>: the <code>traceparent</code> header is accepted from the caller (so a trace can start in your app) or created, and returned in the response. Database queries add spans (every query slower than 20 ms, and a count and total for the others), and Edge Functions continue the trace: they receive <code>traceparent</code>, and their invocation becomes a span with its outbound calls.</p>
 <p>Spans are stored for requests that failed (5xx), took <code>TRACE_SLOW_MS</code> (1 s) or longer, were sampled (<code>TRACE_SAMPLE_RATE</code>, 1%), arrived with the sampled flag set, or were sent with <code>X-Bauta-Trace: 1</code> by an administrator. <code>GET /admin/v1/traces/{trace id or request id}</code> returns the spans (Studio shows them as a waterfall) and every log entry of the request.</p>
@@ -204,7 +229,7 @@
 </table></div>
 <p>Request figures come from per-minute statistics (<code>bauta.request_stats</code>) with a latency histogram, so dashboards stay fast over months (<code>METRICS_RETENTION_DAYS</code>, 90). Percentiles are estimated from the histogram's buckets (1, 2, 5, 10, 25, 50, 100, 250, 500 ms, 1, 2.5, 5, 10, 30 s). Storage has its own dashboards under Storage → Usage.</p>
 <h2 id="metrics-api">Metrics API</h2>
-<p>Each server samples every minute (<code>bauta.metric_points</code>): <code>process_cpu_percent</code>, <code>process_memory_rss_bytes</code>, <code>process_heap_used_bytes</code>, <code>event_loop_delay_p99_ms</code>, <code>db_pool_total|idle|waiting</code>, <code>disk_free_bytes</code> and <code>disk_free_percent</code> (labels <code>dir</code>: <code>storage</code>, <code>backups</code>), <code>realtime_connections</code>, <code>realtime_subscriptions</code>, <code>realtime_*_per_min</code>, <code>function_instances</code>. One server also records <code>db_connections</code> (by <code>state</code>), <code>db_connections_total|max|percent</code>, <code>db_lock_waits</code>, <code>db_longest_query_seconds</code>, <code>db_size_bytes</code>, <code>db_cache_hit_percent</code>, <code>db_commits|rollbacks|deadlocks_per_min</code>, <code>storage_bytes</code>, <code>storage_objects</code> and <code>auth_users</code> (node <code>project</code>).</p>
+<p>Each server samples every minute (<code>bauta.metric_points</code>): <code>process_cpu_percent</code>, <code>process_memory_rss_bytes</code>, <code>process_heap_used_bytes</code>, <code>event_loop_delay_p99_ms</code>, <code>db_pool_total|idle|waiting</code>, <code>disk_free_bytes</code> and <code>disk_free_percent</code> (labels <code>dir</code>: <code>storage</code>, <code>backups</code>), <code>realtime_connections</code>, <code>realtime_connections_percent</code> (of <code>REALTIME_MAX_CONNECTIONS</code>), <code>realtime_subscriptions</code>, <code>realtime_*_per_min</code>, <code>realtime_authz_per_min</code>, <code>realtime_authz_denied_per_min</code>, <code>realtime_authz_p95_ms</code> and <code>realtime_authz_avg_ms</code> (channel authorization checks), <code>function_instances</code>. One server also records <code>db_connections</code> (by <code>state</code>), <code>db_connections_total|max|percent</code>, <code>db_lock_waits</code>, <code>db_longest_query_seconds</code>, <code>db_size_bytes</code>, <code>db_cache_hit_percent</code>, <code>db_commits|rollbacks|deadlocks_per_min</code>, <code>storage_bytes</code>, <code>storage_objects</code> and <code>auth_users</code> (node <code>project</code>).</p>
 <ul>
 <li><code>GET /admin/v1/observability/metrics</code> lists the metrics.</li>
 <li><code>GET /admin/v1/observability/metrics?name=disk_free_percent&amp;labels={&quot;dir&quot;:&quot;storage&quot;}&amp;range=7d&amp;agg=min&amp;by_node=true</code> returns a series.</li>
@@ -228,6 +253,10 @@
 <tr><td><code>servers_down</code></td><td>Servers that stopped reporting</td></tr>
 <tr><td><code>db_size_bytes</code>, <code>storage_bytes</code>, <code>monthly_active_users</code>, <code>egress_bytes_month</code></td><td>Usage limits</td></tr>
 <tr><td><code>log_count</code> (<code>service</code>, <code>level</code>, <code>event</code>)</td><td>Log entries matching a filter, e.g. <code>event: &quot;security.blocked&quot;</code></td></tr>
+<tr><td><code>realtime_connections_percent</code></td><td>Realtime connections as a % of the limit</td></tr>
+<tr><td><code>realtime_authz_p95</code>, <code>realtime_authz_denied</code></td><td>Channel authorization time (p95, ms) / refused joins</td></tr>
+<tr><td><code>database_unavailable</code></td><td>1 when the database is unreachable, in recovery, read-only, or near transaction ID wraparound</td></tr>
+<tr><td><code>cron_failures</code></td><td>Failed SQL cron runs and scheduled function runs</td></tr>
 </tbody>
 </table></div>
 <p>When a rule fires, an <strong>incident</strong> opens and its <strong>channels</strong> are told; while it keeps firing nothing more is sent; when it comes back, the incident resolves and the channels are told again. Channels:</p>
@@ -294,7 +323,7 @@
 <thead><tr><th>Permission</th><th>Allows</th></tr></thead>
 <tbody>
 <tr><td><code>metrics:read</code></td><td>Dashboards, metrics, health, usage, and reading alert rules and drains</td></tr>
-<tr><td><code>logs:read</code></td><td>Searching and exporting logs, and traces (they contain user ids and IPs)</td></tr>
+<tr><td><code>logs:read</code></td><td>Searching and exporting logs, SQL over logs, and traces (they contain user ids and IPs)</td></tr>
 <tr><td><code>alerts:write</code></td><td>Creating and changing alert rules, channels and log drains</td></tr>
 <tr><td><code>security:read</code></td><td>The support bundle</td></tr>
 </tbody>

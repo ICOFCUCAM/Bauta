@@ -1,3 +1,4 @@
+import { recordAuthz } from './stats.js';
 import { debugLog, preview } from './debug.js';
 import { deliver } from './pressure.js';
 import { randomUUID } from 'node:crypto';
@@ -91,6 +92,8 @@ export class Channels {
    */
   async authorize(claims: Claims, topic: string): Promise<{ read: boolean; write: boolean }> {
     if (claims.role === 'service_role') return { read: true, write: true };
+    const started = performance.now();
+    let result = { read: false, write: false };
     const client = await this.ctx.db.pool.connect();
     try {
       await client.query('BEGIN');
@@ -116,10 +119,13 @@ export class Channels {
       } catch {
         await client.query('ROLLBACK TO SAVEPOINT w');
       }
-      return { read, write };
+      result = { read, write };
+      return result;
     } finally {
       await client.query('ROLLBACK').catch(() => {});
       client.release();
+      // How long RLS on realtime.messages takes to decide, for the Realtime dashboard and alerts.
+      recordAuthz(performance.now() - started, result.read);
     }
   }
 

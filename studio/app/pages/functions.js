@@ -511,6 +511,65 @@ export async function functionPage(params) {
   );
 }
 
+/** A schedule's run history. @param {any} s */
+async function scheduleRuns(s) {
+  try {
+    const r = await api.get(`/admin/v1/function-schedules/${s.id}/runs`);
+    await dialog(`Runs of ${s.name}`, (close) =>
+      h(
+        'div',
+        null,
+        r.runs.length
+          ? h(
+              'div',
+              { class: 'grid-wrap' },
+              h(
+                'table',
+                { class: 'grid compact' },
+                h(
+                  'thead',
+                  null,
+                  h(
+                    'tr',
+                    null,
+                    ['Started', 'Status', 'Duration', 'Error'].map((x) => h('th', null, x)),
+                  ),
+                ),
+                h(
+                  'tbody',
+                  null,
+                  r.runs.map((/** @type {any} */ x) =>
+                    h(
+                      'tr',
+                      null,
+                      h('td', null, new Date(x.started_at).toLocaleString()),
+                      h(
+                        'td',
+                        null,
+                        x.status === null
+                          ? h('span', { class: 'badge' }, 'running')
+                          : h(
+                              'span',
+                              { class: ['badge', x.status < 400 && !x.error ? 'good' : 'bad'] },
+                              String(x.status),
+                            ),
+                      ),
+                      h('td', null, x.duration_ms === null ? '—' : `${x.duration_ms} ms`),
+                      h('td', { class: 'error-text' }, x.error ?? ''),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : h('p', { class: 'muted' }, 'It has not run yet.'),
+        h('footer', null, h('button', { type: 'button', onclick: () => close() }, 'Close')),
+      ),
+    );
+  } catch (e) {
+    reportError(e);
+  }
+}
+
 /** @param {string} fnName @param {any[]} schedules */
 function schedulesCard(fnName, schedules) {
   /** @param {any} [s] */
@@ -639,6 +698,11 @@ function schedulesCard(fnName, schedules) {
                       },
                       icon('play'),
                       'Run now',
+                    ),
+                    h(
+                      'button',
+                      { class: 'ghost', 'aria-label': `Runs of ${s.name}`, onclick: () => scheduleRuns(s) },
+                      'Runs',
                     ),
                     h(
                       'button',

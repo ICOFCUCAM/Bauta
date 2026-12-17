@@ -14,12 +14,17 @@ export interface Range {
   step: number;
 }
 
-const PRESETS: Record<string, number> = {
+export const PRESETS: Record<string, number> = {
+  '10m': 600,
   '15m': 900,
+  '30m': 1800,
   '1h': 3600,
+  '3h': 10800,
   '6h': 21600,
   '24h': 86400,
   '7d': 604800,
+  '14d': 1209600,
+  '28d': 2419200,
   '30d': 2592000,
   '90d': 7776000,
 };
@@ -396,6 +401,10 @@ export async function realtimeDashboard(db: Database, r: Range) {
     'realtime_joins_per_min',
     'realtime_errors_per_min',
     'realtime_connects_per_min',
+    'realtime_connections_percent',
+    'realtime_authz_per_min',
+    'realtime_authz_p95_ms',
+    'realtime_authz_denied_per_min',
   ];
   const series = Object.fromEntries(
     await Promise.all(

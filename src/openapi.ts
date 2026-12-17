@@ -2321,6 +2321,94 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Deactivated') },
         }),
       },
+      '/admin/v1/logs/sql': {
+        post: op('Observability', 'Run one SELECT over the log views (as bauta_log_reader, read-only, 15 s)', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['sql'],
+            properties: {
+              sql: { type: 'string', example: 'select service, count(*) from logs where at > :since group by 1' },
+              range: { type: 'string', example: '1h' },
+              from: { type: 'string', format: 'date-time' },
+              to: { type: 'string', format: 'date-time' },
+              limit: { type: 'integer' },
+            },
+          }),
+          responses: { 200: ok('Columns and rows'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/logs/templates': {
+        get: op('Observability', 'Log query templates and the views SQL can read', SERVICE, {
+          responses: { 200: ok('Templates') },
+        }),
+      },
+      '/admin/v1/logs/queries': {
+        get: op('Observability', 'Saved log queries', SERVICE, { responses: { 200: ok('Queries') } }),
+        post: op('Observability', 'Save a log query', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['name', 'sql'],
+            properties: { name: { type: 'string' }, sql: { type: 'string' }, description: { type: 'string' } },
+          }),
+          responses: { 201: ok('Saved'), ...errors(400, 409) },
+        }),
+      },
+      '/admin/v1/logs/queries/{id}': {
+        parameters: [path('id', 'Query id')],
+        put: op('Observability', 'Change a saved log query', SERVICE, {
+          responses: { 200: ok('Saved'), ...errors(404) },
+        }),
+        delete: op('Observability', 'Delete a saved log query', SERVICE, { responses: { 204: ok('Deleted') } }),
+      },
+      '/admin/v1/logs/top': {
+        get: op('Observability', 'The most frequent values of a log field (group by), with errors and bytes', SERVICE, {
+          parameters: [
+            query('by', 'path, route, ip, user_id, status, event, service, user_agent, role or method'),
+            query('range', 'Time range, e.g. 1h'),
+          ],
+          responses: { 200: ok('Top values') },
+        }),
+      },
+      '/admin/v1/logs/sources': {
+        get: op('Observability', 'Where PostgreSQL\u2019s server log comes from, and entries per service', SERVICE, {
+          responses: { 200: ok('Sources') },
+        }),
+      },
+      '/admin/v1/logs/sources/postgres/read': {
+        post: op('Observability', 'Read PostgreSQL\u2019s server log now', SERVICE, {
+          responses: { 200: ok('Stored') },
+        }),
+      },
+      '/admin/v1/reports': {
+        get: op('Observability', 'Custom reports', SERVICE, { responses: { 200: ok('Reports') } }),
+        post: op('Observability', 'Create a report: blocks of metric, request or log-query charts', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['name'],
+            properties: {
+              name: { type: 'string' },
+              description: { type: 'string' },
+              blocks: { type: 'array', items: { type: 'object' } },
+            },
+          }),
+          responses: { 201: ok('The report'), ...errors(400, 409) },
+        }),
+      },
+      '/admin/v1/reports/{id}': {
+        parameters: [path('id', 'Report id')],
+        get: op('Observability', 'A report', SERVICE, { responses: { 200: ok('The report'), ...errors(404) } }),
+        put: op('Observability', 'Change a report', SERVICE, {
+          responses: { 200: ok('The report'), ...errors(400, 404) },
+        }),
+        delete: op('Observability', 'Delete a report', SERVICE, { responses: { 204: ok('Deleted') } }),
+      },
+      '/admin/v1/reports/{id}/data': {
+        parameters: [path('id', 'Report id')],
+        get: op('Observability', 'Every block of a report over a time range', SERVICE, {
+          parameters: [query('range', 'Time range, e.g. 24h')],
+          responses: { 200: ok('Blocks with data') },
+        }),
+      },
       '/admin/v1/database/policies': {
         get: op(
           'Database',
@@ -3014,6 +3102,12 @@ export function openApiSpec(): Record<string, unknown> {
         }),
         delete: op('Edge Functions', 'Delete a schedule', SERVICE, {
           responses: { 204: ok('Deleted'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/function-schedules/{id}/runs': {
+        get: op('Edge Functions', 'A schedule\u2019s runs, newest first (200 kept)', SERVICE, {
+          parameters: [path('id', 'Schedule id')],
+          responses: { 200: ok('Runs'), ...errors(404) },
         }),
       },
       '/admin/v1/function-schedules/{id}/run': {

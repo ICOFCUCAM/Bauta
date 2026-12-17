@@ -39,6 +39,8 @@ export interface Config {
   dbPoolMax: number;
   /** Run SQL cron jobs (bauta.cron_jobs) on this server. */
   sqlCronEnabled: boolean;
+  /** PostgreSQL's server log in the logs explorer: off, auto, sql (through PostgreSQL) or dir. */
+  postgresLogs: { source: 'off' | 'auto' | 'sql' | 'dir'; dir?: string };
   /** Directory of the project's own SQL migrations, applied after Bauta's core migrations. */
   migrationsDir?: string;
   jwtSecret: string;
@@ -894,6 +896,10 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     databaseUrl,
     dbPoolMax: int('DB_POOL_MAX', 20, 1, 1000),
     sqlCronEnabled: bool('SQL_CRON_ENABLED', true),
+    postgresLogs: {
+      source: oneOf('POSTGRES_LOG_SOURCE', 'auto', ['off', 'auto', 'sql', 'dir'] as const),
+      dir: opt('POSTGRES_LOG_DIR'),
+    },
     migrationsDir: opt('MIGRATIONS_DIR'),
     jwtSecret,
     adminRequireMfa: bool('ADMIN_REQUIRE_MFA', env === 'production' || strictProfile),

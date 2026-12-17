@@ -114,6 +114,36 @@ export async function healthReport(db: Database, inputs: HealthInputs) {
     link: '#/security',
   });
 
+  // Is the database usable: reachable, writable, far from transaction ID wraparound.
+  try {
+    const d = (
+      await db.query(
+        `SELECT pg_is_in_recovery() AS recovery, current_setting('default_transaction_read_only') = 'on' AS ro,
+                (SELECT max(age(datfrozenxid)) FROM pg_database)::bigint AS xid_age`,
+      )
+    ).rows[0];
+    const age = Number(d.xid_age);
+    add({
+      id: 'database',
+      status: d.recovery || d.ro || age > 1_600_000_000 ? 'fail' : age > 1_000_000_000 ? 'warn' : 'ok',
+      title: d.recovery
+        ? 'The database is a read-only standby'
+        : d.ro
+          ? 'The database is read-only (default_transaction_read_only)'
+          : age > 1_000_000_000
+            ? `Transaction IDs are ${Math.round((age / 2_147_483_648) * 100)}% of the way to wraparound: vacuum the oldest tables`
+            : 'The database is up and writable',
+      link: '#/observability/~logs?service=postgres',
+    });
+  } catch (e) {
+    add({
+      id: 'database',
+      status: 'fail',
+      title: `The database is not answering: ${(e as Error).message}`,
+      link: '#/observability/~logs?service=postgres',
+    });
+  }
+
   const diag = await inputs.diagnostics().catch(() => []);
   const dFail = diag.filter((d) => d.status === 'fail').length;
   const dWarn = diag.filter((d) => d.status === 'warn').length;

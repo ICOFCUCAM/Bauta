@@ -21,6 +21,7 @@ export const PLATFORM_SCHEMAS = [
   'pgmq',
   'pgmq_public',
   'pg_toast',
+  'bauta_logs',
 ];
 
 export interface Column {

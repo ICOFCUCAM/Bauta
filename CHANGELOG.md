@@ -16,6 +16,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **SQL over logs**: Observability → Log queries runs read-only SQL over log views (`bauta_logs`) as a role that can read nothing else, with 18 templates, saved queries and charts (`POST /admin/v1/logs/sql`).
+- **PostgreSQL's server log** in the unified log (service `postgres`): errors, slow statements, connections, checkpoints and autovacuum, read from a shared directory or through SQL (`POSTGRES_LOG_SOURCE`, `POSTGRES_LOG_DIR`).
+- **Reports**: saved pages of charts from traffic, metrics and log queries, viewed over any period (`/admin/v1/reports`).
+- **Logs explorer**: a volume and errors chart, top values of a field, a minimum duration, slowest-first sorting, and more time ranges (10m, 30m, 3h, 14d, 28d, or any from/to).
+- **Realtime authorization metrics** (checks, refusals, p95 time) and connections as a % of the limit, with charts and alert kinds; alert kinds `database_unavailable` and `cron_failures`; a database check in Health.
+- **Scheduled function runs** are recorded: Edge Functions → schedule → Runs (`GET /admin/v1/function-schedules/{id}/runs`).
 - **Database depth**: a Policies tab for every RLS policy in every schema, with templates, editing and a test-as-a-role runner; event triggers; column privileges; database and per-role settings (timeouts, memory, logging...); query performance from `pg_stat_statements` with sorting, reset, cache hit rates and index use; replication slots, replicas and large objects; role editing, renaming, dropping and new passwords (sent as SCRAM verifiers); enum values renamed and removed; triggers with `UPDATE OF` and `WHEN`; publication operations.
 - **SQL cron jobs**: SQL on a schedule with timeouts, run-now and a run history (`/admin/v1/database/cron`), one server per occurrence.
 - **Network restrictions**: `NETWORK_ALLOWLIST` (also in Project settings) limits which IPs or CIDR ranges reach the project; a list that would lock out the person saving it is refused. A new advisor check flags production projects without one.

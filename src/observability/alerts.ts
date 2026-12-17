@@ -39,6 +39,19 @@ export const RULE_KINDS: Record<
   storage_bytes: { label: 'Stored files', unit: 'bytes', direction: 'above' },
   monthly_active_users: { label: 'Monthly active users', unit: 'count', direction: 'above' },
   egress_bytes_month: { label: 'Data transferred out this month', unit: 'bytes', direction: 'above' },
+  realtime_connections_percent: { label: 'Realtime connections used (of the limit)', unit: '%', direction: 'above' },
+  realtime_authz_p95: { label: 'Realtime channel authorization time (p95)', unit: 'ms', direction: 'above' },
+  realtime_authz_denied: {
+    label: 'Realtime joins refused by policies (per minute)',
+    unit: 'count',
+    direction: 'above',
+  },
+  database_unavailable: {
+    label: 'Database not usable (1 when unreachable, read-only or near transaction ID wraparound)',
+    unit: 'count',
+    direction: 'above',
+  },
+  cron_failures: { label: 'Failed cron runs (SQL jobs and scheduled functions)', unit: 'count', direction: 'above' },
   log_count: {
     label: 'Log entries matching (service, level, event)',
     unit: 'count',
@@ -223,6 +236,32 @@ export class AlertEngine {
       case 'egress_bytes_month':
         return one(
           `SELECT coalesce(sum(bytes_out), 0) AS v FROM bauta.request_stats WHERE minute >= date_trunc('month', now())`,
+        );
+      case 'realtime_connections_percent':
+        return latestMetric('realtime_connections_percent');
+      case 'realtime_authz_p95':
+        return latestMetric('realtime_authz_p95_ms');
+      case 'realtime_authz_denied':
+        return latestMetric('realtime_authz_denied_per_min');
+      case 'database_unavailable': {
+        try {
+          const r = (
+            await this.db.query(
+              `SELECT pg_is_in_recovery() AS recovery, current_setting('default_transaction_read_only') = 'on' AS ro,
+                      (SELECT max(age(datfrozenxid)) FROM pg_database) AS xid_age`,
+            )
+          ).rows[0];
+          return r.recovery || r.ro || Number(r.xid_age) > 1_600_000_000 ? 1 : 0;
+        } catch {
+          return 1;
+        }
+      }
+      case 'cron_failures':
+        return one(
+          `SELECT (SELECT count(*) FROM bauta.cron_runs WHERE status = 'failed' AND started_at > now() - make_interval(mins => $1))
+                + (SELECT count(*) FROM bauta.function_schedule_runs WHERE (status >= 400 OR error IS NOT NULL)
+                     AND started_at > now() - make_interval(mins => $1)) AS v`,
+          [w],
         );
       case 'log_count': {
         const levels = ['debug', 'info', 'warn', 'error'];

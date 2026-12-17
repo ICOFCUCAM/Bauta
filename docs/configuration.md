@@ -168,17 +168,19 @@ It copies every file listed in the database (current files and previous versions
 
 ## Observability
 
-| Variable                   | Default                   | Description                                                           |
-| -------------------------- | ------------------------- | --------------------------------------------------------------------- |
-| `LOG_REQUESTS`             | `true`                    | Log every request in the unified log (statistics are kept either way) |
-| `LOG_IPS`                  | `true`                    | Record IP addresses in the log                                        |
-| `LOG_RETENTION_DAYS`       | `7`                       | How long log entries and traces are kept                              |
-| `METRICS_RETENTION_DAYS`   | `90`                      | How long request statistics and metric samples are kept               |
-| `TRACE_SAMPLE_RATE`        | `0.01`                    | Fraction (0–1) of ordinary requests whose trace is stored             |
-| `TRACE_SLOW_MS`            | `1000`                    | Requests at least this slow have their trace stored                   |
-| `STATUS_PAGE`              | `false`                   | Serve a public status page at `/status` and `/status.json`            |
-| `PAGERDUTY_EVENTS_URL`     | PagerDuty's Events API v2 | Where PagerDuty alert channels send events                            |
-| `LOG_DRAIN_SETTLE_SECONDS` | `5`                       | Log drains send entries once they are this old                        |
+| Variable                   | Default                   | Description                                                             |
+| -------------------------- | ------------------------- | ----------------------------------------------------------------------- |
+| `LOG_REQUESTS`             | `true`                    | Log every request in the unified log (statistics are kept either way)   |
+| `LOG_IPS`                  | `true`                    | Record IP addresses in the log                                          |
+| `LOG_RETENTION_DAYS`       | `7`                       | How long log entries and traces are kept                                |
+| `METRICS_RETENTION_DAYS`   | `90`                      | How long request statistics and metric samples are kept                 |
+| `TRACE_SAMPLE_RATE`        | `0.01`                    | Fraction (0–1) of ordinary requests whose trace is stored               |
+| `TRACE_SLOW_MS`            | `1000`                    | Requests at least this slow have their trace stored                     |
+| `STATUS_PAGE`              | `false`                   | Serve a public status page at `/status` and `/status.json`              |
+| `PAGERDUTY_EVENTS_URL`     | PagerDuty's Events API v2 | Where PagerDuty alert channels send events                              |
+| `LOG_DRAIN_SETTLE_SECONDS` | `5`                       | Log drains send entries once they are this old                          |
+| `POSTGRES_LOG_SOURCE`      | `auto`                    | Where PostgreSQL's server log is read from: `auto`, `dir`, `sql`, `off` |
+| `POSTGRES_LOG_DIR`         |                           | PostgreSQL's log directory, when shared with Bauta                      |
 
 See [observability.md](observability.md).
 

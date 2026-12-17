@@ -186,6 +186,12 @@
 </ul>
 <h3 id="added">Added</h3>
 <ul>
+<li><p><strong>SQL over logs</strong>: Observability → Log queries runs read-only SQL over log views (<code>bauta_logs</code>) as a role that can read nothing else, with 18 templates, saved queries and charts (<code>POST /admin/v1/logs/sql</code>).</p></li>
+<li><p><strong>PostgreSQL's server log</strong> in the unified log (service <code>postgres</code>): errors, slow statements, connections, checkpoints and autovacuum, read from a shared directory or through SQL (<code>POSTGRES_LOG_SOURCE</code>, <code>POSTGRES_LOG_DIR</code>).</p></li>
+<li><p><strong>Reports</strong>: saved pages of charts from traffic, metrics and log queries, viewed over any period (<code>/admin/v1/reports</code>).</p></li>
+<li><p><strong>Logs explorer</strong>: a volume and errors chart, top values of a field, a minimum duration, slowest-first sorting, and more time ranges (10m, 30m, 3h, 14d, 28d, or any from/to).</p></li>
+<li><p><strong>Realtime authorization metrics</strong> (checks, refusals, p95 time) and connections as a % of the limit, with charts and alert kinds; alert kinds <code>database_unavailable</code> and <code>cron_failures</code>; a database check in Health.</p></li>
+<li><p><strong>Scheduled function runs</strong> are recorded: Edge Functions → schedule → Runs (<code>GET /admin/v1/function-schedules/{id}/runs</code>).</p></li>
 <li><p><strong>Database depth</strong>: a Policies tab for every RLS policy in every schema, with templates, editing and a test-as-a-role runner; event triggers; column privileges; database and per-role settings (timeouts, memory, logging...); query performance from <code>pg_stat_statements</code> with sorting, reset, cache hit rates and index use; replication slots, replicas and large objects; role editing, renaming, dropping and new passwords (sent as SCRAM verifiers); enum values renamed and removed; triggers with <code>UPDATE OF</code> and <code>WHEN</code>; publication operations.</p></li>
 <li><p><strong>SQL cron jobs</strong>: SQL on a schedule with timeouts, run-now and a run history (<code>/admin/v1/database/cron</code>), one server per occurrence.</p></li>
 <li><p><strong>Network restrictions</strong>: <code>NETWORK_ALLOWLIST</code> (also in Project settings) limits which IPs or CIDR ranges reach the project; a list that would lock out the person saving it is refused. A new advisor check flags production projects without one.</p></li>

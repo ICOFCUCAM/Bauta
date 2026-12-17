@@ -101,6 +101,11 @@ export class FunctionScheduler {
   private async execute(s: ScheduleRow) {
     let status = 0;
     let error: string | null = null;
+    const started = performance.now();
+    const runId = await this.ctx.db
+      .query<{ id: string }>(`INSERT INTO bauta.function_schedule_runs (schedule_id) VALUES ($1) RETURNING id`, [s.id])
+      .then((r) => r.rows[0]?.id ?? null)
+      .catch(() => null);
     try {
       const r = await this.run(s);
       status = r.status;
@@ -116,5 +121,19 @@ export class FunctionScheduler {
         error?.slice(0, 2000) ?? null,
       ])
       .catch(() => {});
+    if (runId)
+      await this.ctx.db
+        .query(
+          `UPDATE bauta.function_schedule_runs SET finished_at = now(), status = $2, error = $3, duration_ms = $4 WHERE id = $1`,
+          [runId, status, error?.slice(0, 2000) ?? null, Math.round(performance.now() - started)],
+        )
+        .then(() =>
+          this.ctx.db.query(
+            `DELETE FROM bauta.function_schedule_runs WHERE schedule_id = $1 AND id < (
+               SELECT min(id) FROM (SELECT id FROM bauta.function_schedule_runs WHERE schedule_id = $1 ORDER BY id DESC LIMIT 200) k)`,
+            [s.id],
+          ),
+        )
+        .catch(() => {});
   }
 }

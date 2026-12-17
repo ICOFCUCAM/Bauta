@@ -562,7 +562,7 @@ test('observability: health, logs with a request’s detail, dashboards, alerts,
   await page.getByRole('combobox', { name: 'All services' }).selectOption('storage');
   await page.getByRole('button', { name: 'Filter' }).click();
   await page.waitForFunction(() => location.hash.includes('service=storage'));
-  await page.waitForSelector('td:has-text("storage")');
+  await page.waitForSelector('td:text-is("storage")');
   await shot('observability-logs');
 
   await go('observability/~api?service=admin');
@@ -895,6 +895,64 @@ test('database depth: a policy from a template, tested as a role, settings, cron
   await s.ctx.db.query(`DELETE FROM bauta.cron_jobs; DROP TABLE public.tasks; DROP TABLE public.ticks;`);
 });
 
+test('logs and reports: histogram, top values, SQL over logs, a saved query and a custom report', async () => {
+  await s.ctx.db.query(`
+    INSERT INTO bauta.logs (at, service, level, event, method, path, status, duration_ms, bytes_out, ip, message)
+    SELECT now() - (i || ' seconds')::interval, 'api', CASE WHEN i % 5 = 0 THEN 'error' ELSE 'info' END, 'http',
+           'GET', '/rest/v1/e2e_reports', CASE WHEN i % 5 = 0 THEN 500 ELSE 200 END, i * 10, 500,
+           '203.0.113.9', 'request'
+      FROM generate_series(1, 20) i;
+  `);
+
+  // Logs: the volume chart, slowest first, and the top values of a field.
+  await go('observability/~logs?range=1h&sort=duration&min_duration_ms=150');
+  await page.locator('svg.chart[aria-label^="Log entries"]').waitFor();
+  await page.locator('td', { hasText: '200 ms' }).first().waitFor();
+  const top = page.locator('details.top-values');
+  await top.locator('summary').click();
+  await top.locator('a', { hasText: '/rest/v1/e2e_reports' }).waitFor();
+  await shot('observability-logs-top');
+
+  // Log queries: a template, run; then saved under a name.
+  await go('observability/~query?range=1h');
+  await page.getByRole('link', { name: 'Errors by service' }).click();
+  await page.locator('p.muted', { hasText: /rows? in \d+ ms/ }).waitFor();
+  await page.locator('.grid-wrap td', { hasText: /^api$/ }).first().waitFor();
+  await page
+    .locator('textarea[aria-label="SQL over logs"]')
+    .fill(`select path, count(*) as n from api_logs where at >= :since and at < :until group by 1 order by 2 desc`);
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await page.locator('.grid-wrap td', { hasText: '/rest/v1/e2e_reports' }).waitFor();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await fillDialog({ Name: 'Busiest paths' }, 'Save');
+  await page.getByRole('link', { name: 'Busiest paths' }).waitFor();
+  await page.locator('section.card h3', { hasText: 'Sources' }).waitFor();
+  await shot('observability-log-queries');
+
+  // Reports: one from the traffic preset, plus a chart from a log query.
+  await go('observability/~reports');
+  await page.getByRole('button', { name: 'New report' }).click();
+  await fillDialog({ Name: 'Weekly review' }, 'Create');
+  await page.locator('h1', { hasText: 'Weekly review' }).waitFor();
+  await page.locator('section.report-block h3', { hasText: 'Server errors' }).waitFor();
+  await page.getByRole('button', { name: 'Add chart' }).click();
+  await fillDialog({ From: 'A SQL query over logs' }, 'Next');
+  await fillDialog({ Title: 'Errors per hour' }, 'Add');
+  const block = page.locator('section.report-block', { has: page.locator('h3', { hasText: 'Errors per hour' }) });
+  await block.locator('svg.chart').waitFor();
+  await shot('observability-report');
+  await block.getByRole('button', { name: 'Remove Errors per hour' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Remove' }).click();
+  await block.waitFor({ state: 'detached' });
+
+  await go('observability/~realtime');
+  await page.locator('figcaption', { hasText: 'Channel authorization time, p95' }).waitFor();
+
+  await s.ctx.db.query(
+    `DELETE FROM bauta.reports; DELETE FROM bauta.log_queries; DELETE FROM bauta.logs WHERE path = '/rest/v1/e2e_reports';`,
+  );
+});
+
 /** Save the settings form and wait for its toast (older toasts cleared first). */
 async function saveSettings(expect: string | RegExp = 'Saved') {
   await page.evaluate(() => document.getElementById('toasts')?.replaceChildren());
@@ -1052,6 +1110,9 @@ test('edge functions: create, edit, deploy, invoke, see logs', async () => {
   await page.waitForSelector('td code:has-text("0 2 * * *")');
   await page.getByRole('button', { name: 'Run nightly now' }).click();
   await page.waitForSelector('td .badge.good:has-text("200")');
+  await page.getByRole('button', { name: 'Runs of nightly' }).click();
+  await page.locator('dialog[open] .badge.good', { hasText: '200' }).waitFor();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Close', exact: true }).last().click();
   await page.getByRole('button', { name: 'Pause' }).click();
   await page.waitForSelector('.badge.warn:has-text("paused")');
   await shot('function-schedules');

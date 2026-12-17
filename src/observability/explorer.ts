@@ -22,6 +22,10 @@ export interface LogFilter {
   before_id?: string | number;
   after_id?: string | number;
   limit?: string | number;
+  /** Only entries that took at least this long. */
+  min_duration_ms?: string | number;
+  /** newest (default) or duration (slowest first). */
+  sort?: string;
 }
 
 const like = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -64,6 +68,11 @@ export function logQuery(f: LogFilter): { where: string; values: unknown[]; limi
     add('user_id = ?', f.user_id);
   }
   if (f.ip) add('ip = ?', f.ip);
+  if (f.min_duration_ms !== undefined && f.min_duration_ms !== '') {
+    const d = Number(f.min_duration_ms);
+    if (!Number.isFinite(d) || d < 0) throw new ApiError(400, 'min_duration_ms must be a number of milliseconds');
+    add('duration_ms >= ?', d);
+  }
   if (f.q) add(`(path ILIKE ? OR message ILIKE ? OR event ILIKE ? OR data::text ILIKE ?)`, like(f.q));
   if (f.before_id) add('id < ?', Number(f.before_id));
   if (f.after_id) add('id > ?', Number(f.after_id));
@@ -74,12 +83,12 @@ export function logQuery(f: LogFilter): { where: string; values: unknown[]; limi
 export async function searchLogs(db: Database, f: LogFilter) {
   const { where, values, limit } = logQuery(f);
   // Live tail asks for what came after an id: oldest first, so it can be appended.
-  const order = f.after_id ? 'ASC' : 'DESC';
+  const order = f.after_id ? 'id ASC' : f.sort === 'duration' ? 'duration_ms DESC NULLS LAST, id DESC' : 'id DESC';
   const rows = (
     await db.query(
       `SELECT id, at, service, level, event, request_id, trace_id, method, route, path, status, duration_ms, bytes_in,
               bytes_out, user_id, role, ip, user_agent, message, data
-         FROM bauta.logs ${where} ORDER BY id ${order} LIMIT ${limit}`,
+         FROM bauta.logs ${where} ORDER BY ${order} LIMIT ${limit}`,
       values,
     )
   ).rows;
