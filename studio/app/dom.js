@@ -99,6 +99,7 @@ const ICONS = {
   index: 'M4 6h10M4 12h16M4 18h7M18 4v6M15 7h6',
   zap: 'M13 2 4 14h7l-1 8 9-12h-7z',
   inspect: 'M4 4h16v12H4zM8 20h8M12 16v4',
+  sliders: 'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4',
 };
 
 /** @param {keyof typeof ICONS} name */

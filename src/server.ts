@@ -13,6 +13,8 @@ import { mfaRoutes } from './auth/mfa.js';
 import { oauthRoutes } from './auth/oauth.js';
 import { WebhookWorker, webhookRoutes } from './webhooks/index.js';
 import { adminRoutes } from './admin/routes.js';
+import { SettingsStore } from './settings/store.js';
+import { settingsRoutes } from './settings/routes.js';
 import { studioRoutes } from './studio/serve.js';
 import { AuthHooks } from './auth/hooks.js';
 import { authSecurityRoutes } from './auth/admin-security.js';
@@ -206,6 +208,9 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   }
   const applied = await db.migrate(cfg.migrationsDir);
   for (const m of applied) app.log.info(`applied migration ${m.source}/${m.name}`);
+  // Settings changed in Studio replace environment variables (gap batch 2): applied before anything reads them.
+  const settings = new SettingsStore(db, cfg, (m) => app.log.warn(m));
+  await settings.load(true);
 
   const metrics = new Metrics();
   const jwt = new Jwt(cfg.jwtSecret, cfg.accessTokenTtlSec);
@@ -358,6 +363,8 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   coordinator.on((m) => {
     if (m.type === 'keys') void keys.load().catch((e) => warn(`signing keys: reload failed: ${(e as Error).message}`));
     else if (m.type === 'session_revoked') revokedSessions.add(m.id);
+    else if (m.type === 'settings')
+      void settings.load().catch((e) => warn(`settings: reload failed: ${(e as Error).message}`));
   });
   const hooks = new AuthHooks(db, cfg.auth);
   const drift = new DriftDetector(db, cfg, keys);
@@ -375,6 +382,14 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     grants: new Map(),
   };
   const ctx: Ctx = { cfg, db, jwt, schema, sentinel, auditor, metrics, log: app.log, auth, access };
+  ctx.settings = settings;
+  // Services that copied settings when they started are told about changes.
+  settings.onApplied = (changed) => {
+    if (changed.some((k) => k === 'SMTP_URL' || k === 'MAIL_FROM'))
+      auth.mailer.reconfigure({ transport: cfg.auth.mailTransport, from: cfg.auth.mailFrom });
+    if (changed.includes('AUTH_THIRD_PARTY_ISSUERS')) jwt.trustIssuers(cfg.auth.thirdPartyIssuers);
+    app.log.info({ keys: changed }, 'settings applied');
+  };
 
   // Observability (design 07): the unified log, request statistics and traces. Its hooks come
   // first, so every request (refused ones included) is logged, and its trace covers every hook.
@@ -414,11 +429,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   });
 
   // Request id, security headers and CORS on every response.
-  const anyOrigin = cfg.corsOrigins.includes('*');
   app.addHook('onRequest', async (req, reply) => {
     reply.header('X-Request-Id', req.id);
     const origin = req.headers.origin;
-    if (anyOrigin) reply.header('Access-Control-Allow-Origin', '*');
+    if (cfg.corsOrigins.includes('*')) reply.header('Access-Control-Allow-Origin', '*');
     else if (origin && cfg.corsOrigins.includes(origin)) {
       reply.header('Access-Control-Allow-Origin', origin).header('Vary', 'Origin');
     }
@@ -576,6 +590,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   oauthRoutes(app, ctx);
   webhookRoutes(app, ctx, cfg.webhooks.allowPrivateNetworks);
   adminRoutes(app, ctx);
+  settingsRoutes(app, ctx, settings, coordinator);
   backupRoutes(app, ctx, backups, pitr);
   memberRoutes(app, ctx, new MemberService(db, cfg, access, sentinel));
   const functions = new FunctionRuntime(ctx, {

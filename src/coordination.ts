@@ -23,7 +23,8 @@ export type CoordinationMessage =
   | { type: 'rules' }
   | { type: 'access'; tokenHash?: string; all?: boolean }
   | { type: 'keys' }
-  | { type: 'session_revoked'; id: string };
+  | { type: 'session_revoked'; id: string }
+  | { type: 'settings' };
 
 type Handler = (m: CoordinationMessage) => void;
 

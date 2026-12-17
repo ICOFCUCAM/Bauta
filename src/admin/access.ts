@@ -193,6 +193,9 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Auth security (design 11): signing keys and hook configuration are security settings; email
   // templates are part of managing users. The JWKS is public by design: it holds only public keys.
   if (route === '/auth/v1/.well-known/jwks.json') return 'open';
+  // Runtime settings hold provider secrets and SMTP credentials: security staff only.
+  if (route === '/admin/v1/settings' || route === '/admin/v1/settings/test-email')
+    return rw('security:read', 'security:write');
   if (route.startsWith('/admin/v1/security/configuration') || route.startsWith('/admin/v1/retention'))
     return rw('security:read', 'security:write');
   if (route === '/admin/v1/auth/security' || route.startsWith('/admin/v1/auth/signing-keys'))

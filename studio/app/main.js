@@ -24,6 +24,7 @@ import { backupsPage } from './pages/backups.js';
 import { licencePage } from './pages/licence.js';
 import { accessPage } from './pages/access.js';
 import { accountPage } from './pages/account.js';
+import { authSettingsPage, projectSettingsPage } from './pages/settings.js';
 import { acceptScreen, mfaSetupScreen, signInScreen } from './pages/signin.js';
 
 /** @typedef {(params: string[]) => Promise<HTMLElement>} Page */
@@ -36,6 +37,7 @@ const ROUTES = [
   { pattern: /^database$/, nav: 'database', render: databasePage },
   { pattern: /^database\/~([a-z]+)$/, nav: 'database', render: databasePage },
   { pattern: /^auth$/, nav: 'auth', render: authPage },
+  { pattern: /^auth\/~settings$/, nav: 'auth', render: authSettingsPage },
   { pattern: /^auth\/~(security|templates)$/, nav: 'auth', render: authAdminPage },
   { pattern: /^auth\/([^/]+)$/, nav: 'auth', render: userPage },
   { pattern: /^storage$/, nav: 'storage', render: storagePage },
@@ -56,6 +58,8 @@ const ROUTES = [
   { pattern: /^connect$/, nav: 'connect', render: connectPage },
   { pattern: /^assistant$/, nav: 'assistant', render: assistantPage },
   { pattern: /^access$/, nav: 'access', render: accessPage },
+  { pattern: /^settings$/, nav: 'settings', render: projectSettingsPage },
+  { pattern: /^settings\/~([a-z]+)$/, nav: 'settings', render: projectSettingsPage },
   { pattern: /^licence$/, nav: 'licence', render: licencePage },
   { pattern: /^account$/, nav: 'account', render: accountPage },
 ];
@@ -108,6 +112,7 @@ export const NAV_GROUPS = [
     id: 'settings',
     label: 'Settings',
     items: [
+      ['settings', 'Project settings', 'sliders', 'security:read'],
       ['api', 'API & keys', 'key', 'project:read'],
       ['access', 'Access', 'lock', 'access:manage'],
       ['licence', 'Licence', 'shield', 'project:read'],

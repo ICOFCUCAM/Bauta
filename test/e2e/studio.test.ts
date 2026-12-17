@@ -761,6 +761,69 @@ test('galleries: SQL templates and quickstarts, function starters, connect targe
   await page.waitForSelector('pre.code:has-text("mcp-remote")');
 });
 
+/** Save the settings form and wait for its toast (older toasts cleared first). */
+async function saveSettings(expect: string | RegExp = 'Saved') {
+  await page.evaluate(() => document.getElementById('toasts')?.replaceChildren());
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.locator('.toast', { hasText: expect }).waitFor();
+}
+
+test('settings: auth sign-up switch, password rules, test email, providers and project settings', async () => {
+  await go('auth/~settings');
+  await page.getByRole('heading', { name: 'User sign-ups' }).waitFor();
+  await shot('auth-settings');
+  // Turning sign-ups off applies at once.
+  const signupSwitch = page.locator('[data-setting="AUTH_SIGNUP_ENABLED"] input.switch');
+  assert.equal(await signupSwitch.isChecked(), true);
+  await signupSwitch.click();
+  await saveSettings();
+  assert.equal(s.ctx.cfg.auth.signupEnabled, false);
+  await page.locator('[data-setting="AUTH_SIGNUP_ENABLED"] .badge', { hasText: 'Changed' }).waitFor();
+  // Reset returns it to the environment.
+  await page.locator('[data-setting="AUTH_SIGNUP_ENABLED"]').getByRole('button', { name: 'Reset' }).click();
+  await page.locator('[data-setting="AUTH_SIGNUP_ENABLED"] input.switch:checked').waitFor();
+  assert.equal(s.ctx.cfg.auth.signupEnabled, true);
+
+  // Attack protection: password rules.
+  await page.locator('.settings-nav-item', { hasText: 'Attack protection' }).click();
+  await page.locator('[data-setting="AUTH_PASSWORD_MIN_LENGTH"] input').fill('10');
+  await page.locator('[data-setting="AUTH_PASSWORD_REQUIRED_CHARACTERS"] select').selectOption('letters_digits');
+  await saveSettings();
+  assert.equal(s.ctx.cfg.auth.password.minLength, 10);
+  assert.equal(s.ctx.cfg.auth.password.required, 'letters_digits');
+  await s.ctx.db.query(`DELETE FROM bauta.settings`);
+  await s.ctx.settings?.load();
+
+  // Emails: a test email goes through the mailer in effect.
+  await go('auth/~settings?s=auth.email');
+  await page.getByRole('button', { name: 'Send test email' }).click();
+  await fillDialog({ 'Send to': 'ops@example.com' }, 'Send');
+  await page.locator('.toast', { hasText: /test email|server log/i }).waitFor();
+
+  // Providers are listed with whether they are on; the secret is sealed when stored.
+  await page.locator('.settings-nav-item', { hasText: 'GitHub' }).click();
+  await page.getByRole('heading', { name: 'GitHub' }).waitFor();
+  await page.locator('[data-setting="AUTH_GITHUB_CLIENT_ID"] input').fill('gh-client');
+  await page.locator('[data-setting="AUTH_GITHUB_SECRET"] input').fill('gh-secret');
+  await saveSettings();
+  assert.equal(s.ctx.cfg.auth.oauth.github?.clientId, 'gh-client');
+  await page.locator('.settings-nav-item', { hasText: 'GitHub' }).locator('.badge', { hasText: 'On' }).waitFor();
+  const stored = await s.ctx.db.query(`SELECT value FROM bauta.settings WHERE key = 'AUTH_GITHUB_SECRET'`);
+  assert.ok(!stored.rows[0].value.includes('gh-secret'));
+
+  // Project settings: a restart-only setting says so.
+  await go('settings/~api');
+  await page.locator('[data-setting="API_SCHEMAS"] .badge', { hasText: 'Needs restart' }).waitFor();
+  await page.locator('[data-setting="GRAPHQL_INTROSPECTION"] input.switch').click();
+  await saveSettings();
+  assert.equal(s.ctx.cfg.graphql.introspection, false);
+  await page.locator('nav.tabs').getByRole('link', { name: 'Realtime' }).click();
+  await page.locator('[data-setting="REALTIME_MAX_CONNECTIONS"]').waitFor();
+  await shot('project-settings');
+  await s.ctx.db.query(`DELETE FROM bauta.settings`);
+  await s.ctx.settings?.load();
+});
+
 test('assistant setup, MCP setup, branches, vault and queues', async () => {
   // Without AI_API_KEY the assistant explains how to turn it on.
   await go('assistant');

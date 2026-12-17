@@ -50,6 +50,10 @@ export class AuthHooks {
     user: { email?: string | null; phone?: string | null; user_metadata?: unknown },
     method: string,
   ) {
+    // Sign-ups switched off: only admins (who don't come through here) and anonymous sign-ins
+    // (governed by their own setting) can still create accounts.
+    if (!this.cfg.signupEnabled && method !== 'anonymous')
+      throw new ApiError(422, 'Signups not allowed for this instance', 'signup_disabled');
     const target = this.cfg.hooks.beforeUserCreated;
     if (!target) return;
     await this.call(target, 'before-user-created', {

@@ -25,6 +25,8 @@ export interface Ctx {
   auditor: Auditor;
   metrics: Metrics;
   /** The unified log, request statistics and traces (design 07). */
+  /** Runtime settings stored on top of the environment (gap batch 2). */
+  settings?: import('./settings/store.js').SettingsStore;
   telemetry?: import('./observability/telemetry.js').Telemetry;
   log: FastifyBaseLogger;
   auth: {

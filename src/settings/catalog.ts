@@ -1,0 +1,784 @@
+import { BUILTIN_PROVIDERS } from '../config.js';
+
+/**
+ * Settings that can be changed at runtime from Studio (or the admin API), on top of the
+ * environment. Each one is an environment variable: a stored value replaces the variable,
+ * removing it falls back to the variable again.
+ */
+export type SettingType = 'bool' | 'int' | 'number' | 'string' | 'url' | 'enum' | 'list' | 'secret' | 'json' | 'text';
+
+export interface SettingDef {
+  key: string;
+  section: string;
+  label: string;
+  help?: string;
+  type: SettingType;
+  options?: readonly string[];
+  min?: number;
+  max?: number;
+  /** Seconds, bytes...: shown next to the field. */
+  unit?: string;
+  placeholder?: string;
+  /** The change is stored at once but takes effect when the servers restart. */
+  restart?: boolean;
+}
+
+export interface SettingSection {
+  id: string;
+  title: string;
+  description: string;
+}
+
+export const SECTIONS: SettingSection[] = [
+  { id: 'auth.signups', title: 'User sign-ups', description: 'Who can create an account and what they must confirm.' },
+  {
+    id: 'auth.urls',
+    title: 'URL configuration',
+    description: 'Where email links and OAuth sign-ins send people back to.',
+  },
+  {
+    id: 'auth.email',
+    title: 'Emails',
+    description: 'The SMTP server that sends auth emails, the sender and the one-time code rules.',
+  },
+  { id: 'auth.sms', title: 'Phone (SMS)', description: 'The SMS provider for phone sign-in and its limits.' },
+  {
+    id: 'auth.sessions',
+    title: 'Sessions',
+    description: 'How long access tokens and sessions last, and whether a user may hold more than one session.',
+  },
+  {
+    id: 'auth.protection',
+    title: 'Attack protection',
+    description: 'Password rules, leaked-password checks and CAPTCHA on sign-up and sign-in.',
+  },
+  { id: 'auth.mfa', title: 'Multi-factor authentication', description: 'Authenticator apps (TOTP).' },
+  { id: 'auth.passkeys', title: 'Passkeys', description: 'The WebAuthn relying party your passkeys are bound to.' },
+  {
+    id: 'auth.hooks',
+    title: 'Auth hooks',
+    description: 'SQL functions or HTTPS endpoints called at points in the auth flow.',
+  },
+  {
+    id: 'auth.thirdparty',
+    title: 'Third-party auth',
+    description: 'External identity providers whose user tokens Bauta trusts (Clerk, Auth0, Firebase...).',
+  },
+  { id: 'api', title: 'API', description: 'What the Data API, GraphQL and MCP expose and to which sites.' },
+  { id: 'storage', title: 'Storage', description: 'Upload limits, the S3 protocol, image transformations and logs.' },
+  { id: 'realtime', title: 'Realtime', description: 'Connection, channel and subscription limits.' },
+  { id: 'logs', title: 'Logs and traces', description: 'What is logged, how much is traced and how long it is kept.' },
+  { id: 'ai', title: 'AI assistant', description: 'The model behind the Studio assistant and what it may see.' },
+];
+
+const MIN = 'seconds';
+
+const base: SettingDef[] = [
+  // ---------------------------------------------------------------- sign-ups
+  {
+    key: 'AUTH_SIGNUP_ENABLED',
+    section: 'auth.signups',
+    label: 'Allow new users to sign up',
+    help: 'Off: only administrators can create users (invite or admin API). Existing users still sign in.',
+    type: 'bool',
+  },
+  {
+    key: 'AUTH_ANONYMOUS_ENABLED',
+    section: 'auth.signups',
+    label: 'Allow anonymous sign-ins',
+    help: 'Guests get a real user id and the authenticated role, with is_anonymous = true in their token.',
+    type: 'bool',
+  },
+  {
+    key: 'AUTH_EMAIL_CONFIRM',
+    section: 'auth.signups',
+    label: 'Confirm email',
+    help: 'Users must click the link in the confirmation email before they can sign in with a password.',
+    type: 'bool',
+  },
+  {
+    key: 'AUTH_PHONE_CONFIRM',
+    section: 'auth.signups',
+    label: 'Confirm phone',
+    help: 'Phone sign-ups must enter a code sent by SMS before they can sign in.',
+    type: 'bool',
+  },
+  // ---------------------------------------------------------------- URLs
+  {
+    key: 'SITE_URL',
+    section: 'auth.urls',
+    label: 'Site URL',
+    help: "Your app's address: the default redirect after email links and OAuth sign-in.",
+    type: 'url',
+    placeholder: 'https://app.example.com',
+  },
+  {
+    key: 'AUTH_REDIRECT_URLS',
+    section: 'auth.urls',
+    label: 'Redirect URLs',
+    help: 'Other addresses redirect_to may point at. One per line; a trailing * matches by prefix.',
+    type: 'list',
+    placeholder: 'https://app.example.com/auth/callback',
+  },
+  // ---------------------------------------------------------------- emails
+  {
+    key: 'SMTP_URL',
+    section: 'auth.email',
+    label: 'SMTP server',
+    help: 'smtps://user:password@smtp.example.com:465. Empty: emails are written to the server log.',
+    type: 'secret',
+    placeholder: 'smtps://user:password@smtp.example.com:465',
+  },
+  {
+    key: 'MAIL_FROM',
+    section: 'auth.email',
+    label: 'Sender',
+    help: 'Name and address emails come from.',
+    type: 'string',
+    placeholder: 'Example <no-reply@example.com>',
+  },
+  {
+    key: 'AUTH_EMAIL_RATE_LIMIT',
+    section: 'auth.email',
+    label: 'Minimum time between emails',
+    help: 'Per user and kind of email (confirmation, recovery, magic link...).',
+    type: 'int',
+    min: 0,
+    max: 3600,
+    unit: MIN,
+  },
+  {
+    key: 'AUTH_OTP_TTL',
+    section: 'auth.email',
+    label: 'Email link and code lifetime',
+    type: 'int',
+    min: 60,
+    max: 86_400,
+    unit: MIN,
+  },
+  {
+    key: 'AUTH_OTP_LENGTH',
+    section: 'auth.email',
+    label: 'One-time code length',
+    help: 'Digits in codes sent by email or SMS.',
+    type: 'int',
+    min: 6,
+    max: 10,
+    unit: 'digits',
+  },
+  // ---------------------------------------------------------------- SMS
+  {
+    key: 'SMS_PROVIDER',
+    section: 'auth.sms',
+    label: 'SMS provider',
+    help: 'none turns phone sign-in off; log writes codes to the server log (development).',
+    type: 'enum',
+    options: ['none', 'twilio', 'vonage', 'webhook', 'log'],
+  },
+  { key: 'SMS_TWILIO_ACCOUNT_SID', section: 'auth.sms', label: 'Twilio account SID', type: 'string' },
+  { key: 'SMS_TWILIO_AUTH_TOKEN', section: 'auth.sms', label: 'Twilio auth token', type: 'secret' },
+  { key: 'SMS_TWILIO_FROM', section: 'auth.sms', label: 'Twilio sender number', type: 'string' },
+  {
+    key: 'SMS_TWILIO_MESSAGING_SERVICE_SID',
+    section: 'auth.sms',
+    label: 'Twilio messaging service SID',
+    help: 'Instead of a sender number.',
+    type: 'string',
+  },
+  { key: 'SMS_VONAGE_API_KEY', section: 'auth.sms', label: 'Vonage API key', type: 'string' },
+  { key: 'SMS_VONAGE_API_SECRET', section: 'auth.sms', label: 'Vonage API secret', type: 'secret' },
+  { key: 'SMS_VONAGE_FROM', section: 'auth.sms', label: 'Vonage sender', type: 'string' },
+  {
+    key: 'SMS_WEBHOOK_URL',
+    section: 'auth.sms',
+    label: 'Webhook URL',
+    help: 'Your own sender: Bauta POSTs {phone, message, code}, signed with the secret.',
+    type: 'url',
+  },
+  { key: 'SMS_WEBHOOK_SECRET', section: 'auth.sms', label: 'Webhook signing secret', type: 'secret' },
+  {
+    key: 'SMS_TEMPLATE',
+    section: 'auth.sms',
+    label: 'Message',
+    help: '{code} is replaced with the code.',
+    type: 'text',
+  },
+  { key: 'AUTH_SMS_OTP_TTL', section: 'auth.sms', label: 'Code lifetime', type: 'int', min: 60, unit: MIN },
+  {
+    key: 'AUTH_SMS_RATE_LIMIT',
+    section: 'auth.sms',
+    label: 'Minimum time between codes',
+    help: 'Per phone number.',
+    type: 'int',
+    min: 0,
+    unit: MIN,
+  },
+  {
+    key: 'AUTH_SMS_MAX_PER_HOUR',
+    section: 'auth.sms',
+    label: 'Messages per hour',
+    help: 'For the whole project: a ceiling on SMS spend.',
+    type: 'int',
+    min: 1,
+  },
+  { key: 'AUTH_SMS_MAX_PER_IP_HOUR', section: 'auth.sms', label: 'Messages per hour per IP', type: 'int', min: 1 },
+  {
+    key: 'AUTH_SMS_ALLOWED_COUNTRIES',
+    section: 'auth.sms',
+    label: 'Allowed countries',
+    help: 'Country calling codes, one per line (1, 44, 49...). Empty: any country.',
+    type: 'list',
+  },
+  // ---------------------------------------------------------------- sessions
+  {
+    key: 'ACCESS_TOKEN_TTL',
+    section: 'auth.sessions',
+    label: 'Access token lifetime (JWT expiry)',
+    type: 'int',
+    min: 60,
+    max: 86_400,
+    unit: MIN,
+    restart: true,
+  },
+  {
+    key: 'REFRESH_TOKEN_TTL',
+    section: 'auth.sessions',
+    label: 'Refresh token lifetime',
+    help: 'How long an unused refresh token stays valid.',
+    type: 'int',
+    min: 300,
+    unit: MIN,
+  },
+  {
+    key: 'AUTH_SESSION_TIMEBOX',
+    section: 'auth.sessions',
+    label: 'Time-box user sessions',
+    help: 'A session ends this long after sign-in, however active. 0: never.',
+    type: 'int',
+    min: 0,
+    unit: MIN,
+  },
+  {
+    key: 'AUTH_SESSION_INACTIVITY_TIMEOUT',
+    section: 'auth.sessions',
+    label: 'Inactivity timeout',
+    help: 'A session ends when its token has not been refreshed for this long. 0: never.',
+    type: 'int',
+    min: 0,
+    unit: MIN,
+  },
+  {
+    key: 'AUTH_SINGLE_SESSION_PER_USER',
+    section: 'auth.sessions',
+    label: 'Single session per user',
+    help: "Signing in ends the user's other sessions (on other devices).",
+    type: 'bool',
+  },
+  // ---------------------------------------------------------------- attack protection
+  {
+    key: 'AUTH_PASSWORD_MIN_LENGTH',
+    section: 'auth.protection',
+    label: 'Minimum password length',
+    type: 'int',
+    min: 6,
+    max: 72,
+    unit: 'characters',
+  },
+  {
+    key: 'AUTH_PASSWORD_REQUIRED_CHARACTERS',
+    section: 'auth.protection',
+    label: 'Password requirements',
+    type: 'enum',
+    options: ['none', 'letters_digits', 'lower_upper_digits', 'lower_upper_digits_symbols'],
+  },
+  {
+    key: 'AUTH_PASSWORD_LEAKED_CHECK',
+    section: 'auth.protection',
+    label: 'Prevent use of leaked passwords',
+    help: 'Checked against Have I Been Pwned: only the first 5 characters of the SHA-1 hash leave the server.',
+    type: 'bool',
+  },
+  {
+    key: 'AUTH_CAPTCHA_PROVIDER',
+    section: 'auth.protection',
+    label: 'CAPTCHA provider',
+    help: 'Sign-up, sign-in and recovery need a captcha_token from your page.',
+    type: 'enum',
+    options: ['', 'hcaptcha', 'turnstile'],
+  },
+  { key: 'AUTH_CAPTCHA_SECRET', section: 'auth.protection', label: 'CAPTCHA secret', type: 'secret' },
+  // ---------------------------------------------------------------- MFA
+  {
+    key: 'AUTH_MFA_TOTP_ENABLED',
+    section: 'auth.mfa',
+    label: 'Authenticator apps (TOTP)',
+    help: 'Off: no new enrolments. Factors already verified keep working.',
+    type: 'bool',
+  },
+  {
+    key: 'AUTH_MFA_MAX_FACTORS',
+    section: 'auth.mfa',
+    label: 'Maximum factors per user',
+    type: 'int',
+    min: 1,
+    max: 50,
+  },
+  // ---------------------------------------------------------------- passkeys
+  {
+    key: 'AUTH_PASSKEY_RP_ID',
+    section: 'auth.passkeys',
+    label: 'Relying party id',
+    help: "Your site's domain. Passkeys made for one domain don't work on another.",
+    type: 'string',
+    placeholder: 'example.com',
+  },
+  { key: 'AUTH_PASSKEY_RP_NAME', section: 'auth.passkeys', label: 'Relying party name', type: 'string' },
+  {
+    key: 'AUTH_PASSKEY_ORIGINS',
+    section: 'auth.passkeys',
+    label: 'Allowed origins',
+    help: 'One per line, on the relying party domain.',
+    type: 'list',
+  },
+  // ---------------------------------------------------------------- hooks
+  {
+    key: 'AUTH_HOOK_CUSTOM_ACCESS_TOKEN',
+    section: 'auth.hooks',
+    label: 'Custom access token',
+    help: 'schema.function: add claims to every access token.',
+    type: 'string',
+    placeholder: 'public.custom_access_token_hook',
+  },
+  {
+    key: 'AUTH_HOOK_BEFORE_USER_CREATED',
+    section: 'auth.hooks',
+    label: 'Before user created',
+    help: 'schema.function or https:// URL: allow or refuse a new user.',
+    type: 'string',
+  },
+  {
+    key: 'AUTH_HOOK_BEFORE_USER_LOGIN',
+    section: 'auth.hooks',
+    label: 'Before user login',
+    help: 'schema.function or https:// URL: allow or refuse a sign-in.',
+    type: 'string',
+  },
+  {
+    key: 'AUTH_HOOK_SEND_EMAIL',
+    section: 'auth.hooks',
+    label: 'Send email',
+    help: 'schema.function or https:// URL: send auth emails yourself.',
+    type: 'string',
+  },
+  {
+    key: 'AUTH_HOOK_SECRET',
+    section: 'auth.hooks',
+    label: 'HTTP hook signing secret',
+    help: 'At least 24 characters; requests to HTTP hooks are signed with it.',
+    type: 'secret',
+  },
+  // ---------------------------------------------------------------- third-party auth
+  {
+    key: 'AUTH_THIRD_PARTY_ISSUERS',
+    section: 'auth.thirdparty',
+    label: 'Trusted issuers',
+    help: 'A JSON array of {"issuer", "jwks_url", "audience"?}.',
+    type: 'json',
+    placeholder:
+      '[{"issuer": "https://clerk.example.com", "jwks_url": "https://clerk.example.com/.well-known/jwks.json"}]',
+  },
+  // ---------------------------------------------------------------- API
+  {
+    key: 'CORS_ORIGINS',
+    section: 'api',
+    label: 'Allowed origins (CORS)',
+    help: 'Sites whose pages may call the API from a browser. One per line; * allows any.',
+    type: 'list',
+  },
+  {
+    key: 'API_SCHEMAS',
+    section: 'api',
+    label: 'Exposed schemas',
+    help: 'Schemas the Data API serves; the first is the default, others are chosen with Accept-Profile.',
+    type: 'list',
+    restart: true,
+  },
+  {
+    key: 'API_AGGREGATES',
+    section: 'api',
+    label: 'Aggregate functions',
+    help: 'count(), sum(), avg(), min() and max() in select=.',
+    type: 'bool',
+    restart: true,
+  },
+  { key: 'GRAPHQL_ENABLED', section: 'api', label: 'GraphQL', type: 'bool' },
+  { key: 'GRAPHQL_INTROSPECTION', section: 'api', label: 'GraphQL introspection', type: 'bool' },
+  { key: 'MCP_ENABLED', section: 'api', label: 'MCP server', help: 'For AI tools connected to Bauta.', type: 'bool' },
+  {
+    key: 'MCP_ALLOW_WRITES',
+    section: 'api',
+    label: 'MCP may change data',
+    help: 'Off: MCP tools are read-only.',
+    type: 'bool',
+  },
+  // ---------------------------------------------------------------- storage
+  {
+    key: 'MAX_UPLOAD_BYTES',
+    section: 'storage',
+    label: 'Upload size limit',
+    help: 'Largest standard upload. Resumable uploads have their own limit.',
+    type: 'int',
+    min: 1,
+    unit: 'bytes',
+    restart: true,
+  },
+  {
+    key: 'STORAGE_MAX_RESUMABLE_BYTES',
+    section: 'storage',
+    label: 'Resumable upload size limit',
+    type: 'int',
+    min: 1,
+    unit: 'bytes',
+  },
+  {
+    key: 'STORAGE_S3_API',
+    section: 'storage',
+    label: 'S3 protocol',
+    help: 'Serve buckets over the S3 API at /storage/v1/s3.',
+    type: 'bool',
+    restart: true,
+  },
+  {
+    key: 'IMAGE_TRANSFORMS_ENABLED',
+    section: 'storage',
+    label: 'Image transformations',
+    type: 'bool',
+    restart: true,
+  },
+  { key: 'STORAGE_ACCESS_LOG', section: 'storage', label: 'Access log', type: 'bool' },
+  {
+    key: 'STORAGE_LOG_RETENTION_DAYS',
+    section: 'storage',
+    label: 'Access log retention',
+    type: 'int',
+    min: 1,
+    max: 3650,
+    unit: 'days',
+  },
+  // ---------------------------------------------------------------- realtime
+  {
+    key: 'REALTIME_MAX_CONNECTIONS',
+    section: 'realtime',
+    label: 'Concurrent connections (per server)',
+    type: 'int',
+    min: 1,
+  },
+  { key: 'REALTIME_MAX_CONNECTIONS_PER_IP', section: 'realtime', label: 'Connections per IP', type: 'int', min: 1 },
+  {
+    key: 'REALTIME_MAX_CONNECTIONS_PER_USER',
+    section: 'realtime',
+    label: 'Connections per user',
+    type: 'int',
+    min: 1,
+  },
+  {
+    key: 'REALTIME_MAX_CHANNELS_PER_CONNECTION',
+    section: 'realtime',
+    label: 'Channels per connection',
+    type: 'int',
+    min: 1,
+  },
+  {
+    key: 'REALTIME_MAX_SUBSCRIPTIONS_PER_CONNECTION',
+    section: 'realtime',
+    label: 'Database subscriptions per connection',
+    type: 'int',
+    min: 1,
+  },
+  {
+    key: 'REALTIME_MAX_BUFFER_BYTES',
+    section: 'realtime',
+    label: 'Send buffer per connection',
+    help: 'A client that falls this far behind is disconnected.',
+    type: 'int',
+    min: 65_536,
+    unit: 'bytes',
+    restart: true,
+  },
+  // ---------------------------------------------------------------- logs
+  { key: 'LOG_REQUESTS', section: 'logs', label: 'Log every API request', type: 'bool' },
+  { key: 'LOG_IPS', section: 'logs', label: 'Keep client IP addresses in logs', type: 'bool' },
+  { key: 'LOG_RETENTION_DAYS', section: 'logs', label: 'Log retention', type: 'int', min: 1, unit: 'days' },
+  {
+    key: 'METRICS_RETENTION_DAYS',
+    section: 'logs',
+    label: 'Metrics retention',
+    type: 'int',
+    min: 1,
+    unit: 'days',
+  },
+  {
+    key: 'TRACE_SAMPLE_RATE',
+    section: 'logs',
+    label: 'Trace sample rate',
+    help: 'Share of requests traced, 0 to 1. Slow requests are always traced.',
+    type: 'number',
+    min: 0,
+    max: 1,
+  },
+  {
+    key: 'TRACE_SLOW_MS',
+    section: 'logs',
+    label: 'Slow request threshold',
+    type: 'int',
+    min: 1,
+    unit: 'ms',
+  },
+  // ---------------------------------------------------------------- AI
+  { key: 'AI_API_KEY', section: 'ai', label: 'Anthropic API key', type: 'secret', restart: true },
+  { key: 'AI_MODEL', section: 'ai', label: 'Model', type: 'string' },
+  {
+    key: 'AI_EFFORT',
+    section: 'ai',
+    label: 'Effort',
+    type: 'enum',
+    options: ['low', 'medium', 'high', 'xhigh', 'max'],
+  },
+  {
+    key: 'AI_ALLOW_DATA',
+    section: 'ai',
+    label: 'Let the assistant read table rows',
+    help: 'Off: it sees the schema only.',
+    type: 'bool',
+  },
+];
+
+const PROVIDER_NAMES: Record<string, string> = {
+  github: 'GitHub',
+  google: 'Google',
+  apple: 'Apple',
+  azure: 'Microsoft (Azure)',
+  gitlab: 'GitLab',
+  discord: 'Discord',
+  slack: 'Slack',
+  linkedin: 'LinkedIn',
+};
+
+function providerDefs(): SettingDef[] {
+  const out: SettingDef[] = [];
+  for (const p of BUILTIN_PROVIDERS) {
+    const P = p.toUpperCase();
+    const name = PROVIDER_NAMES[p] ?? p;
+    const section = `auth.providers.${p}`;
+    out.push(
+      {
+        key: `AUTH_${P}_ENABLED`,
+        section,
+        label: `Enable ${name}`,
+        help: 'Off keeps the keys but hides the provider.',
+        type: 'bool',
+      },
+      { key: `AUTH_${P}_CLIENT_ID`, section, label: 'Client ID', type: 'string' },
+      { key: `AUTH_${P}_SECRET`, section, label: 'Client secret', type: 'secret' },
+      {
+        key: `AUTH_${P}_EXTRA_CLIENT_IDS`,
+        section,
+        label: 'Other client IDs',
+        help: 'Mobile or desktop apps whose ID tokens are accepted too. One per line.',
+        type: 'list',
+      },
+    );
+    if (p === 'azure')
+      out.push({
+        key: 'AUTH_AZURE_TENANT',
+        section,
+        label: 'Tenant',
+        help: 'common, organizations, consumers or a tenant id.',
+        type: 'string',
+      });
+    if (p === 'gitlab')
+      out.push({
+        key: 'AUTH_GITLAB_ISSUER',
+        section,
+        label: 'GitLab URL',
+        help: 'For self-managed GitLab.',
+        type: 'url',
+        placeholder: 'https://gitlab.com',
+      });
+    if (p === 'apple')
+      out.push(
+        { key: 'AUTH_APPLE_TEAM_ID', section, label: 'Team ID', type: 'string' },
+        { key: 'AUTH_APPLE_KEY_ID', section, label: 'Key ID', type: 'string' },
+        {
+          key: 'AUTH_APPLE_PRIVATE_KEY',
+          section,
+          label: 'Private key (.p8)',
+          help: 'Bauta makes the client secret from it and renews it.',
+          type: 'secret',
+        },
+      );
+  }
+  return out;
+}
+
+export const PROVIDER_SECTIONS: SettingSection[] = BUILTIN_PROVIDERS.map((p) => ({
+  id: `auth.providers.${p}`,
+  title: PROVIDER_NAMES[p] ?? p,
+  description: `Sign in with ${PROVIDER_NAMES[p] ?? p}. Callback URL: <API URL>/auth/v1/callback`,
+}));
+
+export const SETTINGS: SettingDef[] = [...base, ...providerDefs()];
+export const SETTING_BY_KEY = new Map(SETTINGS.map((s) => [s.key, s]));
+export const ALL_SECTIONS = [...SECTIONS, ...PROVIDER_SECTIONS];
+
+/** Turn a value from the API into the environment-variable string stored for it. */
+export function encodeSetting(def: SettingDef, value: unknown): string {
+  switch (def.type) {
+    case 'bool':
+      if (typeof value !== 'boolean') throw new Error(`${def.key} must be true or false`);
+      return String(value);
+    case 'int':
+    case 'number': {
+      const n = typeof value === 'string' ? Number(value) : value;
+      if (typeof n !== 'number' || !Number.isFinite(n) || (def.type === 'int' && !Number.isInteger(n)))
+        throw new Error(`${def.key} must be ${def.type === 'int' ? 'a whole number' : 'a number'}`);
+      if (def.min !== undefined && n < def.min) throw new Error(`${def.key} must be at least ${def.min}`);
+      if (def.max !== undefined && n > def.max) throw new Error(`${def.key} must be at most ${def.max}`);
+      return String(n);
+    }
+    case 'list': {
+      const items = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[\n,]/) : null;
+      if (!items) throw new Error(`${def.key} must be a list`);
+      return items
+        .map((v) => String(v).trim())
+        .filter(Boolean)
+        .join(',');
+    }
+    case 'json': {
+      const text = typeof value === 'string' ? value : JSON.stringify(value);
+      try {
+        JSON.parse(text);
+      } catch {
+        throw new Error(`${def.key} must be valid JSON`);
+      }
+      return text;
+    }
+    case 'enum':
+      if (typeof value !== 'string' || !def.options!.includes(value))
+        throw new Error(`${def.key} must be one of ${def.options!.filter(Boolean).join(', ')}`);
+      return value;
+    default:
+      if (typeof value !== 'string') throw new Error(`${def.key} must be text`);
+      if (value.length > 20_000) throw new Error(`${def.key} is too long`);
+      return value;
+  }
+}
+
+/** The value shown in Studio for an environment-variable string. */
+export function decodeSetting(def: SettingDef, raw: string | undefined): unknown {
+  if (raw === undefined) return null;
+  switch (def.type) {
+    case 'bool':
+      return raw === 'true';
+    case 'int':
+    case 'number':
+      return Number(raw);
+    case 'list':
+      return raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    default:
+      return raw;
+  }
+}
+
+/** Where each setting lands in the loaded configuration, to show the value in effect (defaults included). */
+const PATHS: Record<string, string> = {
+  AUTH_SIGNUP_ENABLED: 'auth.signupEnabled',
+  AUTH_ANONYMOUS_ENABLED: 'auth.anonymousEnabled',
+  AUTH_EMAIL_CONFIRM: 'auth.emailConfirm',
+  AUTH_PHONE_CONFIRM: 'auth.phoneConfirm',
+  SITE_URL: 'auth.siteUrl',
+  AUTH_REDIRECT_URLS: 'auth.redirectUrls',
+  MAIL_FROM: 'auth.mailFrom',
+  AUTH_EMAIL_RATE_LIMIT: 'auth.emailRateLimitSec',
+  AUTH_OTP_TTL: 'auth.otpTtlSec',
+  AUTH_OTP_LENGTH: 'auth.otpLength',
+  SMS_PROVIDER: 'auth.sms.provider',
+  SMS_TWILIO_ACCOUNT_SID: 'auth.sms.twilio.accountSid',
+  SMS_TWILIO_FROM: 'auth.sms.twilio.from',
+  SMS_TWILIO_MESSAGING_SERVICE_SID: 'auth.sms.twilio.messagingServiceSid',
+  SMS_VONAGE_API_KEY: 'auth.sms.vonage.apiKey',
+  SMS_VONAGE_FROM: 'auth.sms.vonage.from',
+  SMS_WEBHOOK_URL: 'auth.sms.webhook.url',
+  SMS_TEMPLATE: 'auth.sms.template',
+  AUTH_SMS_OTP_TTL: 'auth.sms.otpTtlSec',
+  AUTH_SMS_RATE_LIMIT: 'auth.sms.rateLimitSec',
+  AUTH_SMS_MAX_PER_HOUR: 'auth.sms.maxPerHour',
+  AUTH_SMS_MAX_PER_IP_HOUR: 'auth.sms.maxPerIpPerHour',
+  AUTH_SMS_ALLOWED_COUNTRIES: 'auth.sms.allowedCountries',
+  ACCESS_TOKEN_TTL: 'accessTokenTtlSec',
+  REFRESH_TOKEN_TTL: 'refreshTokenTtlSec',
+  AUTH_SESSION_TIMEBOX: 'auth.sessions.timeboxSec',
+  AUTH_SESSION_INACTIVITY_TIMEOUT: 'auth.sessions.inactivitySec',
+  AUTH_SINGLE_SESSION_PER_USER: 'auth.sessions.singlePerUser',
+  AUTH_PASSWORD_MIN_LENGTH: 'auth.password.minLength',
+  AUTH_PASSWORD_REQUIRED_CHARACTERS: 'auth.password.required',
+  AUTH_PASSWORD_LEAKED_CHECK: 'auth.password.leakedCheck',
+  AUTH_CAPTCHA_PROVIDER: 'auth.captcha.provider',
+  AUTH_MFA_TOTP_ENABLED: 'auth.mfa.totpEnabled',
+  AUTH_MFA_MAX_FACTORS: 'auth.mfa.maxFactors',
+  AUTH_PASSKEY_RP_ID: 'auth.passkeys.rpId',
+  AUTH_PASSKEY_RP_NAME: 'auth.passkeys.rpName',
+  AUTH_PASSKEY_ORIGINS: 'auth.passkeys.origins',
+  AUTH_HOOK_CUSTOM_ACCESS_TOKEN: 'auth.accessTokenHook',
+  AUTH_HOOK_BEFORE_USER_CREATED: 'auth.hooks.beforeUserCreated',
+  AUTH_HOOK_BEFORE_USER_LOGIN: 'auth.hooks.beforeUserLogin',
+  AUTH_HOOK_SEND_EMAIL: 'auth.hooks.sendEmail',
+  AUTH_THIRD_PARTY_ISSUERS: 'auth.thirdPartyIssuers',
+  CORS_ORIGINS: 'corsOrigins',
+  API_SCHEMAS: 'apiSchemas',
+  API_AGGREGATES: 'apiAggregates',
+  GRAPHQL_ENABLED: 'graphql.enabled',
+  GRAPHQL_INTROSPECTION: 'graphql.introspection',
+  MCP_ENABLED: 'mcp.enabled',
+  MCP_ALLOW_WRITES: 'mcp.allowWrites',
+  MAX_UPLOAD_BYTES: 'maxUploadBytes',
+  STORAGE_MAX_RESUMABLE_BYTES: 'storage.maxResumableBytes',
+  STORAGE_S3_API: 'storage.s3Api',
+  IMAGE_TRANSFORMS_ENABLED: 'images.enabled',
+  STORAGE_ACCESS_LOG: 'storage.accessLog',
+  STORAGE_LOG_RETENTION_DAYS: 'storage.logRetentionDays',
+  REALTIME_MAX_CONNECTIONS: 'realtime.maxConnections',
+  REALTIME_MAX_CONNECTIONS_PER_IP: 'realtime.maxConnectionsPerIp',
+  REALTIME_MAX_CONNECTIONS_PER_USER: 'realtime.maxConnectionsPerUser',
+  REALTIME_MAX_CHANNELS_PER_CONNECTION: 'realtime.maxChannelsPerConnection',
+  REALTIME_MAX_SUBSCRIPTIONS_PER_CONNECTION: 'realtime.maxSubscriptionsPerConnection',
+  REALTIME_MAX_BUFFER_BYTES: 'realtime.maxBufferBytes',
+  LOG_REQUESTS: 'observability.logRequests',
+  LOG_IPS: 'observability.logIps',
+  LOG_RETENTION_DAYS: 'observability.logRetentionDays',
+  METRICS_RETENTION_DAYS: 'observability.metricsRetentionDays',
+  TRACE_SAMPLE_RATE: 'observability.traceSampleRate',
+  TRACE_SLOW_MS: 'observability.traceSlowMs',
+  AI_MODEL: 'ai.model',
+  AI_EFFORT: 'ai.effort',
+  AI_ALLOW_DATA: 'ai.allowData',
+};
+
+/** The value in effect for a setting, read from the loaded configuration (undefined when unknown). */
+export function effectiveValue(def: SettingDef, cfg: object): unknown {
+  const m = /^AUTH_([A-Z]+)_(ENABLED|CLIENT_ID|EXTRA_CLIENT_IDS)$/.exec(def.key);
+  if (m && def.section.startsWith('auth.providers.')) {
+    const conf = (cfg as { auth: { oauth: Record<string, { clientId: string; extraClientIds: string[] }> } }).auth
+      .oauth[m[1].toLowerCase()];
+    if (m[2] === 'ENABLED') return Boolean(conf);
+    return conf ? (m[2] === 'CLIENT_ID' ? conf.clientId : conf.extraClientIds) : undefined;
+  }
+  const path = PATHS[def.key];
+  if (!path) return undefined;
+  let v: unknown = cfg;
+  for (const part of path.split('.')) v = v && typeof v === 'object' ? (v as Record<string, unknown>)[part] : undefined;
+  return v;
+}

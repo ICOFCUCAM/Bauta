@@ -2321,6 +2321,31 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Deactivated') },
         }),
       },
+      '/admin/v1/settings': {
+        get: op(
+          'Settings',
+          'Runtime settings by section, with the values in effect (secrets are never returned)',
+          SERVICE,
+          {
+            parameters: [query('section', 'Only this section and its sub-sections, e.g. auth or auth.providers')],
+            responses: { 200: ok('Sections and settings') },
+          },
+        ),
+        patch: op('Settings', 'Change settings; null returns a setting to its environment value', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['values'],
+            properties: { values: { type: 'object', additionalProperties: true } },
+          }),
+          responses: { 200: ok('The changed sections and the settings that need a restart') },
+        }),
+      },
+      '/admin/v1/settings/test-email': {
+        post: op('Settings', 'Send a test email with the email settings in effect', SERVICE, {
+          requestBody: body({ type: 'object', required: ['to'], properties: { to: { type: 'string' } } }),
+          responses: { 200: ok('Sent') },
+        }),
+      },
       '/admin/v1/auth/email-templates': {
         get: op('Auth admin', 'Auth email templates and the variables they can use', SERVICE, {
           responses: { 200: ok('Templates') },

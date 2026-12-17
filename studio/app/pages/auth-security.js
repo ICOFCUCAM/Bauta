@@ -7,13 +7,14 @@ import { api } from '../api.js';
 import { confirmDialog, empty, h, icon, pageHeader, replace, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
-/** Tabs shared by the Authentication pages. @param {'users' | 'security' | 'templates'} active */
+/** Tabs shared by the Authentication pages. @param {'users' | 'security' | 'templates' | 'settings'} active */
 export function authTabs(active) {
   /** @type {[string, string, string][]} */
   const tabs = [
     ['users', 'Users', '#/auth'],
     ['security', 'Sign-in security', '#/auth/~security'],
     ['templates', 'Email templates', '#/auth/~templates'],
+    ['settings', 'Settings', '#/auth/~settings'],
   ];
   return h(
     'nav',

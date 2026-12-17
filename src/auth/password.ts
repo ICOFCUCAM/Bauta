@@ -1,4 +1,5 @@
-import { scrypt, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, scrypt, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { PasswordPolicy } from '../config.js';
 
 const N = 1 << 15,
   R = 8,
@@ -61,14 +62,65 @@ const COMMON = new Set([
   'zaq12wsx',
 ]);
 
-export function passwordProblem(pw: unknown, email: string): string | null {
+export function passwordProblem(pw: unknown, email: string, policy?: PasswordPolicy): string | null {
   if (typeof pw !== 'string') return 'Password is required';
-  if (pw.length < 8) return 'Password must be at least 8 characters';
+  const min = policy?.minLength ?? 8;
+  if (pw.length < min) return `Password must be at least ${min} characters`;
   if (pw.length > 256) return 'Password is too long';
   const lower = pw.toLowerCase();
   if (COMMON.has(lower)) return 'Password is too common';
   if (/^(.)\1+$/.test(pw)) return 'Password is too repetitive';
   const local = email.split('@')[0].toLowerCase();
   if (local.length >= 4 && lower.includes(local)) return 'Password must not contain your email name';
+  const need = policy?.required ?? 'none';
+  const has = {
+    letter: /\p{L}/u.test(pw),
+    lower: /\p{Ll}/u.test(pw),
+    upper: /\p{Lu}/u.test(pw),
+    digit: /\p{Nd}/u.test(pw),
+    symbol: /[^\p{L}\p{Nd}]/u.test(pw),
+  };
+  if (need === 'letters_digits' && !(has.letter && has.digit)) return 'Password must contain letters and digits';
+  if (need === 'lower_upper_digits' && !(has.lower && has.upper && has.digit))
+    return 'Password must contain lowercase and uppercase letters and digits';
+  if (need === 'lower_upper_digits_symbols' && !(has.lower && has.upper && has.digit && has.symbol))
+    return 'Password must contain lowercase and uppercase letters, digits and symbols';
   return null;
+}
+
+/** Where the leaked-password check asks; tests point it at a local server. */
+export const leakedPasswords = { url: 'https://api.pwnedpasswords.com/range/', timeoutMs: 3000 };
+
+/**
+ * Whether a password appears in known breaches, asked with k-anonymity: only the first five
+ * characters of its SHA-1 leave this server, and the answer lists every suffix with that prefix.
+ * Returns null when the service can't be reached, so an outage never blocks sign-ups.
+ */
+export async function isLeakedPassword(pw: string): Promise<boolean | null> {
+  const sha = createHash('sha1').update(pw).digest('hex').toUpperCase();
+  const prefix = sha.slice(0, 5);
+  const suffix = sha.slice(5);
+  try {
+    const res = await fetch(leakedPasswords.url + prefix, {
+      headers: { 'Add-Padding': 'true', 'User-Agent': 'bauta-auth' },
+      signal: AbortSignal.timeout(leakedPasswords.timeoutMs),
+    });
+    if (!res.ok) return null;
+    for (const line of (await res.text()).split('\n')) {
+      const [hash, count] = line.trim().split(':');
+      if (hash === suffix && Number(count) > 0) return true;
+    }
+    return false;
+  } catch {
+    return null;
+  }
+}
+
+/** The password policy, plus the leaked-password check when it is on. */
+export async function passwordCheck(pw: unknown, email: string, policy: PasswordPolicy): Promise<string | null> {
+  const problem = passwordProblem(pw, email, policy);
+  if (problem || !policy.leakedCheck) return problem;
+  return (await isLeakedPassword(pw as string))
+    ? 'This password has appeared in a data breach; choose a different one'
+    : null;
 }

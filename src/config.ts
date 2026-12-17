@@ -265,6 +265,23 @@ export interface AuthConfig {
   /** Auth hooks: a SQL function (schema.name) or an https:// endpoint each. */
   hooks: { beforeUserCreated?: string; beforeUserLogin?: string; sendEmail?: string; secret?: string };
   captcha?: { provider: 'hcaptcha' | 'turnstile'; secret: string; verifyUrl: string };
+  /** Whether new people may create accounts (sign-up, first one-time-code or OAuth sign-in). Admins always can. */
+  signupEnabled: boolean;
+  /** What a password must satisfy (design: gap batch 2). */
+  password: PasswordPolicy;
+  /** Digits in one-time codes sent by email or SMS. */
+  otpLength: number;
+  /** Limits on how long a session lasts (0: no limit). */
+  sessions: { timeboxSec: number; inactivitySec: number; singlePerUser: boolean };
+  mfa: { totpEnabled: boolean; maxFactors: number };
+}
+
+export interface PasswordPolicy {
+  minLength: number;
+  /** Character classes a password must contain. */
+  required: 'none' | 'letters_digits' | 'lower_upper_digits' | 'lower_upper_digits_symbols';
+  /** Refuse passwords found in known breaches (Have I Been Pwned, k-anonymity: only 5 hash characters leave). */
+  leakedCheck: boolean;
 }
 
 export interface BackupConfig {
@@ -586,6 +603,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
           }
         : undefined;
     if (!clientId && !secret && !appleKey) continue;
+    // A configured provider can be switched off (e.g. from Studio) without removing its keys.
+    if (!bool(`AUTH_${P}_ENABLED`, true)) continue;
     if (!clientId || (!secret && !appleKey)) {
       problems.push(
         provider === 'apple'
@@ -612,6 +631,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       problems.push(`AUTH_OIDC_PROVIDERS: "${name}" is a built-in provider name; pick another`);
       continue;
     }
+    if (!bool(`AUTH_${P}_ENABLED`, true)) continue;
     const clientId = opt(`AUTH_${P}_CLIENT_ID`);
     const issuer = opt(`AUTH_${P}_ISSUER`);
     if (!clientId || !issuer || !/^https?:\/\//.test(issuer)) {
@@ -903,6 +923,27 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       thirdPartyIssuers,
       hooks,
       captcha,
+      signupEnabled: bool('AUTH_SIGNUP_ENABLED', true),
+      password: {
+        minLength: int('AUTH_PASSWORD_MIN_LENGTH', 8, 6, 72),
+        required: oneOf('AUTH_PASSWORD_REQUIRED_CHARACTERS', 'none', [
+          'none',
+          'letters_digits',
+          'lower_upper_digits',
+          'lower_upper_digits_symbols',
+        ] as const),
+        leakedCheck: bool('AUTH_PASSWORD_LEAKED_CHECK', false),
+      },
+      otpLength: int('AUTH_OTP_LENGTH', 6, 6, 10),
+      sessions: {
+        timeboxSec: int('AUTH_SESSION_TIMEBOX', 0, 0, 365 * 86_400),
+        inactivitySec: int('AUTH_SESSION_INACTIVITY_TIMEOUT', 0, 0, 365 * 86_400),
+        singlePerUser: bool('AUTH_SINGLE_SESSION_PER_USER', false),
+      },
+      mfa: {
+        totpEnabled: bool('AUTH_MFA_TOTP_ENABLED', true),
+        maxFactors: int('AUTH_MFA_MAX_FACTORS', 10, 1, 50),
+      },
     },
     webhooks: {
       allowPrivateNetworks: bool('WEBHOOK_ALLOW_PRIVATE_NETWORKS', false),
@@ -1017,5 +1058,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   }
 
   if (problems.length) throw new ConfigError(problems);
+  // Kept so settings changed in Studio can be applied on top of the same environment.
+  Object.defineProperty(cfg, 'envSource', { value: source, enumerable: false });
   return cfg;
 }

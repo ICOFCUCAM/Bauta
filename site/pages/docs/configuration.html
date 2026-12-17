@@ -156,6 +156,7 @@
               <li><a href="#webhooks">Webhooks</a></li>
               <li><a href="#sentinel">Sentinel</a></li>
               <li><a href="#security-profiles">Security profiles</a></li>
+              <li><a href="#settings-from-studio">Settings from Studio</a></li>
             </ol>
           </nav>
 <p>All configuration is read from environment variables at startup and validated. If anything is invalid, Bauta prints every problem at once and exits with code 78.</p>
@@ -188,6 +189,18 @@
 <tr><td><code>AUTH_REDIRECT_URLS</code></td><td>—</td><td>Extra allowed redirect targets, comma-separated. A trailing <code>*</code> matches by prefix, so end such entries with <code>/</code> (e.g. <code>https://preview.example.com/*</code>). Deep links like <code>myapp://callback</code> are allowed when listed.</td></tr>
 <tr><td><code>AUTH_EMAIL_CONFIRM</code></td><td><code>false</code></td><td>Require email confirmation before password sign-in. Recommended in production; also makes OAuth account linking by email possible.</td></tr>
 <tr><td><code>AUTH_ANONYMOUS_ENABLED</code></td><td><code>false</code></td><td>Allow anonymous sign-in</td></tr>
+<tr><td><code>AUTH_SIGNUP_ENABLED</code></td><td><code>true</code></td><td>Allow new users to sign up. Off: only administrators create users</td></tr>
+<tr><td><code>AUTH_PASSWORD_MIN_LENGTH</code></td><td><code>8</code></td><td>Minimum password length (6–72)</td></tr>
+<tr><td><code>AUTH_PASSWORD_REQUIRED_CHARACTERS</code></td><td><code>none</code></td><td><code>letters_digits</code>, <code>lower_upper_digits</code> or <code>lower_upper_digits_symbols</code></td></tr>
+<tr><td><code>AUTH_PASSWORD_LEAKED_CHECK</code></td><td><code>false</code></td><td>Refuse passwords found in known breaches (Have I Been Pwned; only 5 hash characters leave the server; an outage never blocks sign-ups)</td></tr>
+<tr><td><code>AUTH_OTP_LENGTH</code></td><td><code>6</code></td><td>Digits in one-time codes sent by email or SMS (6–10)</td></tr>
+<tr><td><code>AUTH_SESSION_TIMEBOX</code></td><td><code>0</code></td><td>Seconds after sign-in when a session ends, however active (0: never)</td></tr>
+<tr><td><code>AUTH_SESSION_INACTIVITY_TIMEOUT</code></td><td><code>0</code></td><td>Seconds without a token refresh after which a session ends (0: never)</td></tr>
+<tr><td><code>AUTH_SINGLE_SESSION_PER_USER</code></td><td><code>false</code></td><td>Signing in ends the user's other sessions</td></tr>
+<tr><td><code>AUTH_MFA_TOTP_ENABLED</code></td><td><code>true</code></td><td>Allow new authenticator-app (TOTP) enrolments; verified factors keep working</td></tr>
+<tr><td><code>AUTH_MFA_MAX_FACTORS</code></td><td><code>10</code></td><td>Factors per user (1–50)</td></tr>
+<tr><td><code>AUTH_&lt;PROVIDER&gt;_ENABLED</code></td><td><code>true</code></td><td>Switch a configured sign-in provider off without removing its keys</td></tr>
+<tr><td><code>SETTINGS_EDITABLE</code></td><td><code>true</code></td><td><code>false</code>: settings can't be changed from Studio or the admin API; the environment is the only source</td></tr>
 <tr><td><code>SMTP_URL</code></td><td>—</td><td><code>smtp(s)://user:pass@host:port</code>. Without it, emails are written to the log (development). Required in production when <code>AUTH_EMAIL_CONFIRM=true</code>.</td></tr>
 <tr><td><code>MAIL_FROM</code></td><td><code>Bauta &lt;no-reply@localhost&gt;</code></td><td>Sender address</td></tr>
 <tr><td><code>AUTH_OTP_TTL</code></td><td><code>3600</code></td><td>Lifetime of email links and codes, in seconds</td></tr>
@@ -437,6 +450,17 @@
 </tbody>
 </table></div>
 <p>Approve the running security settings as a baseline (Studio → Security → Configuration, or <code>POST /admin/v1/security/configuration/approve</code>) and the posture audit reports any later change as drift.</p>
+<h2 id="settings-from-studio">Settings from Studio</h2>
+<p>Most authentication, API, Storage, Realtime, log and AI settings can be changed while Bauta runs: in Studio under <strong>Authentication → Settings</strong> and <strong>Settings → Project settings</strong>, or with <code>PATCH /admin/v1/settings</code> (<code>security:write</code>). Each one is an environment variable from this page:</p>
+<ul>
+<li>A value saved there replaces the environment variable on every server within a second; <strong>Reset</strong> (or <code>null</code> in the API) returns it to the environment value or the default.</li>
+<li>Changes are checked together with the rest of the configuration before they are stored, so a combination the server would refuse to start with (for example <code>SMS_PROVIDER=twilio</code> without Twilio credentials) is refused.</li>
+<li>Secrets (SMTP URL, provider secrets, CAPTCHA and hook secrets, the AI key) are encrypted (AES-256-GCM, a key derived from <code>VAULT_KEY</code>) in <code>bauta.settings</code> and never returned. Keep <code>VAULT_KEY</code> (or <code>BAUTA_JWT_SECRET</code>) stable, or stored secrets can't be read and the environment values are used instead.</li>
+<li>A few settings are read once at start-up (<code>API_SCHEMAS</code>, <code>API_AGGREGATES</code>, <code>MAX_UPLOAD_BYTES</code>, <code>STORAGE_S3_API</code>, <code>IMAGE_TRANSFORMS_ENABLED</code>, <code>REALTIME_MAX_BUFFER_BYTES</code>, <code>ACCESS_TOKEN_TTL</code>, <code>AI_API_KEY</code>): they are stored at once, marked &quot;Restart pending&quot;, and take effect when the servers restart.</li>
+<li>Every change is in the audit log (<code>settings.update</code>), with values except secrets.</li>
+<li><strong>Send test email</strong> (<code>POST /admin/v1/settings/test-email</code>) checks the SMTP server and credentials in effect.</li>
+</ul>
+<p>Set <code>SETTINGS_EDITABLE=false</code> where the environment (for example a GitOps repository) must stay the only source of configuration.</p>
           </div>
         </article>
       </div>

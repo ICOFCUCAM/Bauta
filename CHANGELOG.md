@@ -16,6 +16,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Settings from Studio**: Authentication → Settings (sign-ups, URL configuration, emails with a test email, SMS, sessions, attack protection, MFA, passkeys, auth hooks, third-party auth and each sign-in provider) and Settings → Project settings (API, Storage, Realtime, logs, AI assistant). Values are stored on top of the environment, checked together before they are saved, applied on every server without a restart (a few are marked "restart"), audited, and secrets are encrypted and never returned. `GET`/`PATCH /admin/v1/settings`, `POST /admin/v1/settings/test-email`; `SETTINGS_EDITABLE=false` keeps the environment the only source.
+- Sign-ups can be turned off (`AUTH_SIGNUP_ENABLED`); administrators can still create users.
+- Password rules: minimum length, required character classes and a leaked-password check against Have I Been Pwned (k-anonymity).
+- One-time code length (6–10 digits), session time-box, inactivity timeout and single session per user, switching TOTP enrolment off and the factor limit per user.
+
 - **Supabase dashboard gap analysis** (`docs/audit/2026-12-supabase-dashboard-gaps.md`). All 604 clickable items of Supabase's dashboard were checked against Bauta:
   - 179 are done, 197 partial and 174 missing; 54 only apply to a hosted service.
   - The report includes an eight-batch plan to close the gaps.

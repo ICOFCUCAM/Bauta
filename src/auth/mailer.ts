@@ -27,7 +27,22 @@ export class Mailer {
     private cfg: MailerConfig,
     private log: FastifyBaseLogger,
   ) {
-    if (/^smtps?:\/\//.test(cfg.transport)) this.smtp = nodemailer.createTransport(cfg.transport);
+    this.reconfigure(cfg);
+  }
+
+  /** Switch transport or sender in place (runtime settings): everyone holding this mailer sees the change. */
+  reconfigure(cfg: MailerConfig) {
+    if (this.smtp && (cfg.transport !== this.cfg.transport || !/^smtps?:\/\//.test(cfg.transport))) {
+      this.smtp.close();
+      this.smtp = undefined;
+    }
+    this.cfg = cfg;
+    if (!this.smtp && /^smtps?:\/\//.test(cfg.transport)) this.smtp = nodemailer.createTransport(cfg.transport);
+  }
+
+  /** Check the SMTP connection and credentials without sending anything. */
+  async verify(): Promise<void> {
+    if (this.smtp) await this.smtp.verify();
   }
 
   get mode(): 'smtp' | 'log' | 'memory' {

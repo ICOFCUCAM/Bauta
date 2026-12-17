@@ -6,7 +6,7 @@ import { ApiError } from '../rest/query.js';
 import type { EmailKind } from './hooks.js';
 import { authEmail } from './mailer.js';
 import { safeRedirect, SMS_KINDS, TOKEN_KINDS, type Target, type TokenKind, type TokenRow } from './otp.js';
-import { DUMMY_HASH, hashPassword, passwordProblem, verifyPassword } from './password.js';
+import { DUMMY_HASH, hashPassword, passwordCheck, verifyPassword } from './password.js';
 import type { AmrEntry } from './session.js';
 import { maskPhone, normPhone } from './sms.js';
 import {
@@ -166,7 +166,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     if (body.phone !== undefined) return phoneSignup(req, body);
 
     const email = normEmail(body.email);
-    const problem = passwordProblem(body.password, email);
+    const problem = await passwordCheck(body.password, email, cfg.auth.password);
     if (problem) throw new ApiError(422, problem, 'weak_password');
     const hash = await hashPassword(body.password as string);
     const confirm = cfg.auth.emailConfirm;
@@ -201,7 +201,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   async function phoneSignup(req: FastifyRequest, body: Body) {
     sms.requireEnabled();
     const phone = normPhone(body.phone);
-    const problem = passwordProblem(body.password, phone);
+    const problem = await passwordCheck(body.password, phone, cfg.auth.password);
     if (problem) throw new ApiError(422, problem, 'weak_password');
     const hash = await hashPassword(body.password as string);
     const confirm = cfg.auth.phoneConfirm;
@@ -283,6 +283,28 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         });
         sentinel.addReputation(req.ip, 5, 'refresh token reuse');
         throw new ApiError(401, 'Refresh token reuse detected; session revoked', 'refresh_token_reused');
+      }
+      // Session limits (Auth settings > Sessions): a fixed lifetime and an inactivity timeout.
+      const limits = cfg.auth.sessions;
+      if (limits.timeboxSec > 0 || limits.inactivitySec > 0) {
+        const started = (
+          await c.query(`SELECT min(created_at) AS started FROM auth.refresh_tokens WHERE family = $1`, [tok.family])
+        ).rows[0]?.started as Date | undefined;
+        const now = Date.now();
+        const overTimebox = limits.timeboxSec > 0 && started && now - started.getTime() > limits.timeboxSec * 1000;
+        const idle = limits.inactivitySec > 0 && now - new Date(tok.created_at).getTime() > limits.inactivitySec * 1000;
+        if (overTimebox || idle) {
+          await c.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE family = $1 AND NOT revoked`, [
+            tok.family,
+          ]);
+          await c.query('COMMIT');
+          await c.query('BEGIN');
+          throw new ApiError(
+            401,
+            overTimebox ? 'Session reached its maximum lifetime' : 'Session ended after inactivity',
+            'session_expired',
+          );
+        }
       }
       await c.query(`UPDATE auth.refresh_tokens SET rotated = true WHERE id = $1`, [tok.id]);
       const user = await findUserById(c, tok.user_id);
@@ -598,7 +620,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         if (!email) {
           throw new ApiError(422, 'Set an email or phone number before setting a password', 'email_required');
         }
-        const problem = passwordProblem(body.password, email);
+        const problem = await passwordCheck(body.password, email, cfg.auth.password);
         if (problem) throw new ApiError(422, problem, 'weak_password');
         set('password_hash = ?', await hashPassword(body.password as string));
       }
@@ -725,7 +747,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     const phone = body.phone === undefined ? null : normPhone(body.phone);
     let hash: string | null = null;
     if (body.password !== undefined) {
-      const problem = passwordProblem(body.password, (email ?? phone)!);
+      const problem = await passwordCheck(body.password, (email ?? phone)!, cfg.auth.password);
       if (problem) throw new ApiError(422, problem, 'weak_password');
       hash = await hashPassword(body.password as string);
     }

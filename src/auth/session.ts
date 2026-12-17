@@ -63,6 +63,17 @@ export class SessionService {
       ],
     );
 
+    // Single session per user: a new sign-in ends the user's other sessions.
+    if (!opts.family && this.cfg.auth.sessions.singlePerUser) {
+      const ended = await client.query(
+        `UPDATE auth.refresh_tokens SET revoked = true
+          WHERE user_id = $1 AND family <> $2 AND NOT revoked
+          RETURNING family`,
+        [user.id, family],
+      );
+      for (const r of ended.rows) this.jwt.revoked?.add(String(r.family));
+    }
+
     const providers = (
       await client.query(`SELECT DISTINCT provider FROM auth.identities WHERE user_id = $1`, [user.id])
     ).rows.map((r) => r.provider as string);

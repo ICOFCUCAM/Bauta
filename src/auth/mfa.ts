@@ -90,7 +90,6 @@ export class SecretBox {
 
 // ---------------------------------------------------------------------------- routes
 
-const MAX_FACTORS = 10;
 const CHALLENGE_TTL_SEC = 300;
 const MAX_CHALLENGE_ATTEMPTS = 5;
 
@@ -118,10 +117,12 @@ export function mfaRoutes(app: FastifyInstance, ctx: Ctx) {
     await requireAal2IfEnrolled(c);
     const body = (req.body ?? {}) as Record<string, unknown>;
     if ((body.factor_type ?? 'totp') !== 'totp') throw new ApiError(400, 'Only factor_type "totp" is supported');
+    if (!cfg.auth.mfa.totpEnabled) throw new ApiError(422, 'TOTP enrolment is turned off', 'mfa_totp_enroll_disabled');
+    const maxFactors = cfg.auth.mfa.maxFactors;
     const friendly = body.friendly_name === undefined ? null : String(body.friendly_name).slice(0, 100);
     const count = await db.query(`SELECT count(*)::int AS n FROM auth.mfa_factors WHERE user_id = $1`, [c.sub]);
-    if (count.rows[0].n >= MAX_FACTORS)
-      throw new ApiError(422, `At most ${MAX_FACTORS} factors per user`, 'too_many_factors');
+    if (count.rows[0].n >= maxFactors)
+      throw new ApiError(422, `At most ${maxFactors} factors per user`, 'too_many_factors');
     // Unverified factors are abandoned enrolments; clear them so they don't pile up.
     await db.query(`DELETE FROM auth.mfa_factors WHERE user_id = $1 AND status = 'unverified'`, [c.sub]);
 

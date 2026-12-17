@@ -11,7 +11,7 @@ export const SMS_KINDS: TokenKind[] = ['sms', 'phone_change'];
 /** Where a token is delivered: an email address or a phone number. */
 export type Target = { email: string; phone?: never } | { phone: string; email?: never };
 
-/** Wrong 6-digit codes allowed before the token is burned. */
+/** Wrong codes allowed before the token is burned. */
 const MAX_CODE_ATTEMPTS = 5;
 
 export interface TokenRow {
@@ -27,7 +27,7 @@ export interface TokenRow {
 
 /**
  * Single-use tokens. Each email carries a long link token (clicked) and a
- * 6-digit code (typed); an SMS carries only the code. Both are stored hashed,
+ * numeric code (6 digits unless AUTH_OTP_LENGTH says more); an SMS carries only the code. Both are stored hashed,
  * expire, are single-use, and issuing a new one invalidates older ones of the
  * same kind.
  */
@@ -66,7 +66,11 @@ export class OneTimeTokens {
       [userId, kind],
     );
     const token = randomBytes(32).toString('base64url');
-    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    // Codes up to 10 digits: two draws keep each within randomInt's 2^48 range.
+    const len = this.cfg.otpLength ?? 6;
+    const code = (
+      String(randomInt(0, 100_000)).padStart(5, '0') + String(randomInt(0, 100_000)).padStart(5, '0')
+    ).slice(0, len);
     await db.query(
       `INSERT INTO auth.one_time_tokens (user_id, kind, token_hash, code_hash, email, phone, redirect_to, expires_at, purpose)
        VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8), $9)`,
@@ -99,7 +103,7 @@ export class OneTimeTokens {
   }
 
   /**
-   * Consume a 6-digit code sent to an email address or phone. Wrong guesses count against the
+   * Consume a one-time code sent to an email address or phone. Wrong guesses count against the
    * token; the row is locked, so concurrent guesses are counted one after another and the limit
    * of MAX_CODE_ATTEMPTS holds (the caller runs this in a transaction).
    */
@@ -117,7 +121,7 @@ export class OneTimeTokens {
     if (!row) throw fail();
     const expected = Buffer.from(row.code_hash, 'hex');
     const actual = Buffer.from(sha256(String(code)), 'hex');
-    if (!/^\d{6}$/.test(String(code)) || !timingSafeEqual(expected, actual)) {
+    if (!/^\d{6,10}$/.test(String(code)) || !timingSafeEqual(expected, actual)) {
       await db.query(
         `UPDATE auth.one_time_tokens SET attempts = attempts + 1,
                 used_at = CASE WHEN attempts + 1 >= $2 THEN now() ELSE used_at END
