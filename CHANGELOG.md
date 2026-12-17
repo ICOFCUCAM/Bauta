@@ -16,6 +16,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Publishable and secret API keys** (`bauta_publishable_…`, `bauta_secret_…`): named, revocable one at a time, with when each was last used. A secret key is shown once and refused from other sites' browser pages. The legacy anon and service_role JWTs can be turned off (`API_LEGACY_KEYS_ENABLED`). Edge Functions get `BAUTA_PUBLISHABLE_KEY` and `BAUTA_SECRET_KEY`.
+- **Event webhooks for the project**: every audited action is an event, by name, group (`member.*`) or all. Deliveries are signed the Standard Webhooks way, retried with backoff and logged, and can be tested and sent again.
+- **Audit log search and export**: filters for action group, actor, target, text and time, paging, and CSV or JSON export (each export is itself audited).
+- **Studio API pages**: API keys, docs generated from your tables and functions with JavaScript and curl examples, and a GraphQL explorer with a schema browser.
+- **Team member sign-in**: password reset by email, 10 one-time recovery codes in place of the authenticator app, and single sign-on through the company's OpenID Connect provider limited to its email domains (`ADMIN_SSO_*`).
+- **Sign-in for AI apps on the MCP server**: Claude.ai, ChatGPT and other MCP clients discover the server, register themselves and get a member's approval in Studio (full or read-only access). Tokens refresh and rotate. Members see and disconnect their apps. See [docs/api-access.md](docs/api-access.md).
 - **Bauta as an OAuth 2.1 / OpenID Connect provider**: other apps, including MCP clients, sign their users in with your project's accounts.
   - Authorization code flow with PKCE, a consent screen on your site, ID tokens signed with the project's asymmetric key, and userinfo and discovery endpoints.
   - Optional dynamic client registration.

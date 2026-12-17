@@ -286,7 +286,7 @@ Guides: [ai.md](ai.md), [api.md](api.md#graphql-graphqlv1), [database.md](databa
   - modes: questions, SQL, security review, schema design, documentation and performance;
   - a policy builder that proves its RLS policies with test cases;
   - read-only tools; changes come back as proposals; row values stay private unless allowed.
-- **MCP server** for coding agents (Claude Code, Cursor, VS Code), with scoped tokens, audit, and writes off by default.
+- **MCP server** for coding agents (Claude Code, Cursor, VS Code), with scoped tokens, audit, and writes off by default; Claude.ai, ChatGPT and other MCP clients sign in with a member's approval ([api-access.md](api-access.md)).
 - **GraphQL** at `/graphql/v1`, shaped like pg_graphql, under RLS.
 - **Database branches:** copies of the database, merged back as migrations with conflict detection, per-PR branches from CI.
 - **Vault and queues:** encrypted secrets readable from SQL on Bauta's connections; pgmq-compatible queues.

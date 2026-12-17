@@ -25,6 +25,10 @@ export interface Ctx {
   auditor: Auditor;
   metrics: Metrics;
   /** The unified log, request statistics and traces (design 07). */
+  /** Publishable and secret API keys (gap batch 7). */
+  apiKeys?: import('./admin/api-keys.js').ApiKeyStore;
+  /** Project event webhooks (gap batch 7): told of every audited action. */
+  projectWebhooks?: import('./admin/project-webhooks.js').ProjectWebhooks;
   /** Runtime settings stored on top of the environment (gap batch 2). */
   settings?: import('./settings/store.js').SettingsStore;
   telemetry?: import('./observability/telemetry.js').Telemetry;
@@ -71,6 +75,13 @@ async function resolveClaims(ctx: Ctx, req: FastifyRequest, opts: { optional?: b
     return claimsForActor(req.adminActor);
   }
   const claims = await ctx.jwt.verify(token);
+  // A secret key belongs on servers: a browser page on another site must never hold one.
+  if ((claims as { api_key_kind?: string }).api_key_kind === 'secret' && fromOtherSite(ctx, req))
+    throw new ApiError(
+      401,
+      'Secret API keys can’t be used from a browser: use a publishable key there',
+      'secret_key_in_browser',
+    );
   const imp = (claims as { impersonation?: { id: string; read_only: boolean; by: string } }).impersonation;
   if (imp && req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
     // Acting as a user never creates or changes the user's credentials: an MFA factor or a passkey
@@ -95,6 +106,14 @@ async function resolveClaims(ctx: Ctx, req: FastifyRequest, opts: { optional?: b
     }).catch(() => {});
   }
   return claims;
+}
+
+/** A request a browser sent from a page on another site (its Origin isn't this server). */
+function fromOtherSite(ctx: Ctx, req: FastifyRequest) {
+  const origin = req.headers.origin;
+  if (typeof origin !== 'string' || !origin || origin === 'null') return false;
+  const own = new Set([new URL(ctx.cfg.auth.externalUrl).origin, `${req.protocol}://${req.headers.host ?? ''}`]);
+  return !own.has(origin);
 }
 
 export async function requireService(ctx: Ctx, req: FastifyRequest): Promise<Claims> {
@@ -136,6 +155,13 @@ export async function audit(
       `INSERT INTO bauta.audit_log (actor, action, target, ip, request_id, detail) VALUES ($1, $2, $3, $4, $5, $6)`,
       [(claims.actor as string | undefined) ?? claims.sub ?? claims.role, action, target, req.ip, req.id, detail],
     );
+    // Every audited action is also a project event that webhooks can subscribe to.
+    void ctx.projectWebhooks?.emit(action, {
+      actor: (claims.actor as string | undefined) ?? claims.sub ?? claims.role,
+      target,
+      detail,
+      request_id: req.id,
+    });
   } catch (err) {
     ctx.log.error({ err, action, target }, 'failed to write audit log entry');
   }

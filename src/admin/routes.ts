@@ -73,7 +73,40 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
   /** The public anon key (safe to embed in apps), for the API page. */
   app.get('/admin/v1/keys', async (req) => {
     await requireService(ctx, req);
-    return { anon_key: await ctx.jwt.anonKey };
+    const publishable = ctx.apiKeys
+      ? (await ctx.apiKeys.list()).find((k) => k.kind === 'publishable' && !k.revoked_at)
+      : undefined;
+    return {
+      anon_key: ctx.cfg.apiKeys.legacyEnabled ? await ctx.jwt.anonKey : null,
+      publishable_key: publishable?.value ?? null,
+      legacy_enabled: ctx.cfg.apiKeys.legacyEnabled,
+    };
+  });
+
+  /** Publishable and secret API keys (gap batch 7). */
+  app.get('/admin/v1/api-keys', async (req) => {
+    await requireService(ctx, req);
+    return { items: ctx.apiKeys ? await ctx.apiKeys.list() : [], legacy_enabled: ctx.cfg.apiKeys.legacyEnabled };
+  });
+
+  app.post('/admin/v1/api-keys', async (req, reply) => {
+    const claims = await requireService(ctx, req);
+    if (!ctx.apiKeys) throw new ApiError(503, 'API keys are unavailable');
+    const b = (req.body ?? {}) as { kind?: unknown; name?: unknown; description?: unknown };
+    const by = String(claims.actor ?? claims.sub ?? claims.role);
+    const key = await ctx.apiKeys.create(b.kind, b.name, b.description, by);
+    await audit(ctx, req, claims, 'api_key.create', key.id, { kind: key.kind, name: key.name });
+    // A secret key's value is in this response only: just its hash is kept.
+    return reply.code(201).send(key);
+  });
+
+  app.delete('/admin/v1/api-keys/:id', async (req) => {
+    const claims = await requireService(ctx, req);
+    if (!ctx.apiKeys) throw new ApiError(503, 'API keys are unavailable');
+    const by = String(claims.actor ?? claims.sub ?? claims.role);
+    const key = await ctx.apiKeys.revoke((req.params as { id: string }).id, by);
+    await audit(ctx, req, claims, 'api_key.revoke', key.id, { kind: key.kind, name: key.name });
+    return key;
   });
 
   /** Everything the table editor needs, in one call. */

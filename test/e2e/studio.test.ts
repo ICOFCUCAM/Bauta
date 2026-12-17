@@ -1260,6 +1260,69 @@ test('licence: unlicensed with its installation id, activate a pasted licence, s
   await shot('licence');
 });
 
+test('API: keys shown once and revoked, generated docs, GraphQL, event webhooks, audit search and export', async () => {
+  await go('api');
+  await page.waitForSelector('td strong:text-is("default")');
+  await page.getByRole('button', { name: 'New secret key' }).click();
+  await fillDialog({ Name: 'backend' }, 'Create key');
+  const secret = page.locator('dialog[open]', { hasText: 'shown only once' });
+  await secret.locator('code', { hasText: 'bauta_secret_' }).waitFor();
+  await shot('api-secret-key');
+  await secret.getByRole('button', { name: 'Done' }).click();
+  await page.waitForSelector('td strong:text-is("backend")');
+  await shot('api-keys');
+  await page.locator('tr', { hasText: 'backend' }).getByRole('button', { name: 'Revoke' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Revoke' }).click();
+  await page.waitForSelector('summary:has-text("Revoked keys (1)")');
+
+  await go('api/~docs');
+  await page.waitForSelector('h2:text-is("Introduction")');
+  await page.locator('.docs-nav a').nth(1).click();
+  await page.waitForSelector('.docs-body h3:text-is("Read rows")');
+  await page.getByRole('link', { name: 'curl' }).click();
+  await page.waitForSelector('.docs-body pre:has-text("curl -X GET")');
+  await shot('api-docs');
+
+  await go('api/~graphql');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await page.waitForSelector('.gql-result:has-text("data")');
+  await page.waitForSelector('.gql-explorer h3');
+  await shot('api-graphql');
+
+  await go('api/~events');
+  await page.waitForSelector('text=No event webhooks yet');
+  await page.getByRole('button', { name: 'New event webhook' }).click();
+  await fillDialog(
+    { Name: 'Ops feed', 'Endpoint URL': 'https://hooks.example.com/bauta', Events: 'member.*, api_key.*' },
+    'Create webhook',
+  );
+  const whsec = page.locator('dialog[open]', { hasText: 'Signing secret' });
+  await whsec.locator('code', { hasText: 'whsec_' }).waitFor();
+  await whsec.getByRole('button', { name: 'Done' }).click();
+  await page.waitForSelector('td strong:text-is("Ops feed")');
+  await page.waitForSelector('code.tag:text-is("member.*")');
+  await shot('api-event-webhooks');
+  await page.getByRole('button', { name: 'Deliveries' }).click();
+  await page.locator('dialog[open] footer').getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Delete' }).click();
+  await page.waitForSelector('text=No event webhooks yet');
+
+  await go('logs?action=api_key.*');
+  await page.waitForSelector('.badge:text-is("api_key.revoke")');
+  await page.waitForSelector('.badge:text-is("api_key.create")');
+  assert.equal(await page.locator('input[name=action]').inputValue(), 'api_key.*');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Export CSV' }).click(),
+  ]);
+  assert.equal(download.suggestedFilename(), 'audit-log.csv');
+  await page.fill('input[name=q]', 'no-such-thing-anywhere');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.waitForSelector('text=No entries match these filters.');
+  await shot('audit-log-search');
+});
+
 test('audit log shows Studio actions; sign-out clears the key and SQL history', async () => {
   await go('logs?action=sql.execute');
   await page.waitForSelector('.badge:has-text("sql.execute")');

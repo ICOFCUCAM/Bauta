@@ -106,6 +106,7 @@
                 <li><a href="/docs/login-providers">Login providers</a></li>
                 <li><a href="/docs/phone-and-passkeys">Phone and passkeys</a></li>
                 <li><a href="/docs/oauth-server-sso-web3">OAuth server, SSO and Web3</a></li>
+                <li><a href="/docs/api-access">API keys and access</a></li>
                 <li><a href="/docs/storage">Storage</a></li>
                 <li><a href="/docs/functions">Edge Functions</a></li>
                 <li><a href="/docs/ai">AI assistants</a></li>
@@ -187,6 +188,12 @@
 </ul>
 <h3 id="added">Added</h3>
 <ul>
+<li><p><strong>Publishable and secret API keys</strong> (<code>bauta_publishable_…</code>, <code>bauta_secret_…</code>): named, revocable one at a time, with when each was last used. A secret key is shown once and refused from other sites' browser pages. The legacy anon and service_role JWTs can be turned off (<code>API_LEGACY_KEYS_ENABLED</code>). Edge Functions get <code>BAUTA_PUBLISHABLE_KEY</code> and <code>BAUTA_SECRET_KEY</code>.</p></li>
+<li><p><strong>Event webhooks for the project</strong>: every audited action is an event, by name, group (<code>member.*</code>) or all. Deliveries are signed the Standard Webhooks way, retried with backoff and logged, and can be tested and sent again.</p></li>
+<li><p><strong>Audit log search and export</strong>: filters for action group, actor, target, text and time, paging, and CSV or JSON export (each export is itself audited).</p></li>
+<li><p><strong>Studio API pages</strong>: API keys, docs generated from your tables and functions with JavaScript and curl examples, and a GraphQL explorer with a schema browser.</p></li>
+<li><p><strong>Team member sign-in</strong>: password reset by email, 10 one-time recovery codes in place of the authenticator app, and single sign-on through the company's OpenID Connect provider limited to its email domains (<code>ADMIN_SSO_*</code>).</p></li>
+<li><p><strong>Sign-in for AI apps on the MCP server</strong>: Claude.ai, ChatGPT and other MCP clients discover the server, register themselves and get a member's approval in Studio (full or read-only access). Tokens refresh and rotate. Members see and disconnect their apps. See <a href="/docs/api-access">docs/api-access.md</a>.</p></li>
 <li><p><strong>Bauta as an OAuth 2.1 / OpenID Connect provider</strong>: other apps, including MCP clients, sign their users in with your project's accounts.</p>
 <ul>
 <li>Authorization code flow with PKCE, a consent screen on your site, ID tokens signed with the project's asymmetric key, and userinfo and discovery endpoints.</li>

@@ -133,27 +133,103 @@ export function sentinelRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   /** Append-only trail of administrative actions. */
-  app.get('/sentinel/v1/audit-log', async (req) => {
-    await requireService(ctx, req);
-    const q = req.query as Record<string, string>;
-    const limit = Math.min(Math.max(Number(q.limit) || 100, 1), 1000);
+  /**
+   * Audit log search (gap batch 7): by actor, action (exact, or a prefix with *), target, free
+   * text over all of them and the detail, and a time window. Pages go backwards with `before`
+   * (the last id seen).
+   */
+  function auditQuery(q: Record<string, string | undefined>, max: number) {
     const conds: string[] = [];
     const vals: unknown[] = [];
+    const add = (sql: string, v: unknown) => {
+      vals.push(v);
+      conds.push(sql.replaceAll('$?', `$${vals.length}`));
+    };
     if (q.action) {
-      vals.push(q.action);
-      conds.push(`action = $${vals.length}`);
+      if (q.action.endsWith('*')) add(`starts_with(action, $?)`, q.action.slice(0, -1));
+      else add(`action = $?`, q.action);
     }
-    if (q.target) {
-      vals.push(q.target);
-      conds.push(`target = $${vals.length}`);
+    if (q.actor) add(`actor = $?`, q.actor);
+    if (q.target) add(`target = $?`, q.target);
+    if (q.q) {
+      const like = `%${q.q.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+      add(`(action ILIKE $? OR actor ILIKE $? OR coalesce(target, '') ILIKE $? OR detail::text ILIKE $?)`, like);
     }
+    const time = (v: string, name: string) => {
+      const d = new Date(v);
+      if (Number.isNaN(d.getTime())) throw new ApiError(400, `${name} must be a date or time`);
+      return d.toISOString();
+    };
+    if (q.from) add(`at >= $?`, time(q.from, 'from'));
+    if (q.to) add(`at < $?`, time(q.to, 'to'));
+    if (q.before) {
+      if (!/^\d{1,18}$/.test(q.before)) throw new ApiError(400, 'before must be an entry id');
+      add(`id < $?::bigint`, q.before);
+    }
+    const limit = Math.min(Math.max(Number(q.limit) || 100, 1), max);
     vals.push(limit);
-    const where = conds.length ? 'WHERE ' + conds.join(' AND ') : '';
-    const { rows } = await db.query(
-      `SELECT * FROM bauta.audit_log ${where} ORDER BY id DESC LIMIT $${vals.length}`,
+    return {
+      sql: `SELECT id, at, actor, action, target, ip, request_id, detail FROM bauta.audit_log
+             ${conds.length ? 'WHERE ' + conds.join(' AND ') : ''} ORDER BY id DESC LIMIT $${vals.length}`,
       vals,
-    );
-    return rows;
+    };
+  }
+
+  app.get('/sentinel/v1/audit-log', async (req) => {
+    await requireService(ctx, req);
+    const { sql, vals } = auditQuery(req.query as Record<string, string>, 1000);
+    return (await db.query(sql, vals)).rows;
+  });
+
+  /** The actions and actors that appear in the log, for filter pickers. */
+  app.get('/sentinel/v1/audit-log/facets', async (req) => {
+    await requireService(ctx, req);
+    const [actions, actors] = await Promise.all([
+      db.query(`SELECT action, count(*)::int AS n FROM bauta.audit_log GROUP BY action ORDER BY action LIMIT 500`),
+      db.query(
+        `SELECT actor, count(*)::int AS n FROM bauta.audit_log WHERE at > now() - interval '90 days'
+          GROUP BY actor ORDER BY n DESC LIMIT 200`,
+      ),
+    ]);
+    return { actions: actions.rows, actors: actors.rows };
+  });
+
+  /** Download matching entries (up to 50,000) as CSV or JSON lines. The export is itself audited. */
+  app.get('/sentinel/v1/audit-log/export', async (req, reply) => {
+    const claims = await requireService(ctx, req);
+    const q = req.query as Record<string, string>;
+    const format = q.format ?? 'csv';
+    if (format !== 'csv' && format !== 'json') throw new ApiError(400, 'format must be csv or json');
+    const { sql, vals } = auditQuery({ ...q, limit: q.limit ?? '50000' }, 50_000);
+    const { rows } = await db.query(sql, vals);
+    await audit(ctx, req, claims, 'audit_log.export', null, {
+      format,
+      rows: rows.length,
+      filters: Object.fromEntries(Object.entries(q).filter(([k]) => k !== 'format')),
+    });
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    const ext = format === 'csv' ? 'csv' : 'jsonl';
+    reply.header('content-disposition', `attachment; filename="audit-log-${stamp}.${ext}"`);
+    if (format === 'json') {
+      reply.type('application/x-ndjson');
+      return rows.map((r) => JSON.stringify(r)).join('\n') + (rows.length ? '\n' : '');
+    }
+    // Cells that start with = + - @ are prefixed with ' so spreadsheets don't run them as formulas.
+    const cell = (v: unknown) => {
+      let t =
+        v === null || v === undefined
+          ? ''
+          : v instanceof Date
+            ? v.toISOString()
+            : typeof v === 'object'
+              ? JSON.stringify(v)
+              : String(v);
+      if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
+      return /[",\n\r]/.test(t) ? `"${t.replaceAll('"', '""')}"` : t;
+    };
+    const cols = ['id', 'at', 'actor', 'action', 'target', 'ip', 'request_id', 'detail'];
+    reply.type('text/csv; charset=utf-8');
+    return [cols.join(','), ...rows.map((r) => cols.map((c) => cell(r[c])).join(','))].join('\r\n') + '\r\n';
   });
 
   /** Dry-run: which rules would a payload trigger? Useful for tuning false positives. */

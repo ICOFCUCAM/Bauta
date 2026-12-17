@@ -106,6 +106,7 @@
                 <li><a href="/docs/login-providers">Login providers</a></li>
                 <li><a href="/docs/phone-and-passkeys">Phone and passkeys</a></li>
                 <li><a href="/docs/oauth-server-sso-web3">OAuth server, SSO and Web3</a></li>
+                <li><a href="/docs/api-access">API keys and access</a></li>
                 <li><a href="/docs/storage">Storage</a></li>
                 <li><a href="/docs/functions">Edge Functions</a></li>
                 <li><a href="/docs/ai">AI assistants</a></li>
@@ -298,6 +299,7 @@
 <tbody>
 <tr><td><code>API_SCHEMAS</code></td><td><code>public</code></td><td>Schemas the REST API exposes, comma-separated; the first is the default, others by <code>Accept-Profile</code></td></tr>
 <tr><td><code>API_AGGREGATES</code></td><td><code>true</code></td><td><code>count()</code>, <code>sum()</code>, <code>avg()</code>, <code>min()</code>, <code>max()</code> in <code>select</code></td></tr>
+<tr><td><code>API_LEGACY_KEYS_ENABLED</code></td><td><code>true</code></td><td>Accept the anon and service_role JWTs as API keys. Turn off once apps use publishable and secret keys (<a href="/docs/api-access">api-access.md</a>)</td></tr>
 </tbody>
 </table></div>
 <h2 id="ai-mcp-graphql-branches-vault">AI, MCP, GraphQL, branches, vault</h2>
@@ -358,6 +360,18 @@
 <tbody>
 <tr><td><code>STUDIO_ENABLED</code></td><td><code>true</code>, but <code>false</code> when <code>NODE_ENV=production</code></td><td>Serve the admin dashboard at <code>/studio</code>. If you enable it in production, put it behind a VPN, SSO proxy or IP allow-list.</td></tr>
 <tr><td><code>HOMEPAGE_ENABLED</code></td><td><code>true</code></td><td>Serve the product homepage at <code>/</code> (static files from <code>site/</code>; links to Studio and the status page appear only when those are on). Set <code>false</code> to answer <code>/</code> with 404.</td></tr>
+</tbody>
+</table></div>
+<p>Team members can sign in to Studio through the company's OpenID Connect provider (<a href="/docs/api-access#single-sign-on-openid-connect">api-access.md</a>):</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Variable</th><th>Default</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td><code>ADMIN_SSO_ISSUER</code></td><td></td><td>The provider's issuer URL; setting it turns single sign-on on</td></tr>
+<tr><td><code>ADMIN_SSO_CLIENT_ID</code></td><td></td><td>Client id registered at the provider</td></tr>
+<tr><td><code>ADMIN_SSO_SECRET</code></td><td></td><td>Its client secret</td></tr>
+<tr><td><code>ADMIN_SSO_DOMAINS</code></td><td></td><td>Email domains allowed to sign in, comma-separated (required)</td></tr>
+<tr><td><code>ADMIN_SSO_DEFAULT_ROLE</code></td><td></td><td>Role for newcomers from those domains (not <code>owner</code>); unset: invitation only</td></tr>
+<tr><td><code>ADMIN_SSO_LABEL</code></td><td><code>Single sign-on</code></td><td>The sign-in button's text</td></tr>
 </tbody>
 </table></div>
 <h2 id="image-transformations">Image transformations</h2>

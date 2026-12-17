@@ -161,11 +161,16 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Sign-in, invitations and one's own account: the handlers check who is asking.
   if (route === '/admin/v1/me' || route.startsWith('/admin/v1/me/')) return 'open';
   if (route.startsWith('/admin/v1/session') || route === '/admin/v1/invites/accept') return 'open';
+  // OAuth for MCP clients (gap batch 7): public endpoints; the handlers check who is asking.
+  if (route.startsWith('/admin/v1/oauth/') || route.startsWith('/.well-known/oauth-')) return 'open';
+  if (route.startsWith('/admin/v1/mcp-connections')) return 'access:manage';
   if (route === '/admin/v1/overview' || route === '/admin/v1/schema') return read ? 'project:read' : undefined;
   // Connecting an app and the first-run checklist: the public key and addresses, no secrets.
   if (route === '/admin/v1/connect' || route === '/admin/v1/getting-started') return read ? 'project:read' : undefined;
   // Only the public anon key: the service key is never handed out to a token (it would be an escalation).
   if (route === '/admin/v1/keys') return 'project:read';
+  if (route.startsWith('/admin/v1/api-keys')) return rw('project:read', 'access:manage');
+  if (route.startsWith('/admin/v1/project-webhooks')) return rw('webhooks:read', 'webhooks:write');
   // Diagnostics describe the infrastructure (hosts, versions, disks): for security and operations staff.
   if (route === '/admin/v1/diagnostics') return 'security:read';
   // Applying migrations (even a rolled-back dry run) executes SQL as the owner.
@@ -276,7 +281,7 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Everything else under /auth/v1 acts for a signed-in user, which an admin token is not.
   if (route.startsWith('/auth/v1/')) return 'deny';
 
-  if (route === '/sentinel/v1/audit-log') return 'audit:read';
+  if (route.startsWith('/sentinel/v1/audit-log')) return 'audit:read';
   if (route === '/sentinel/v1/test') return 'security:read'; // the firewall tester changes nothing
   if (route.startsWith('/sentinel/v1/')) return rw('security:read', 'security:write');
   if (route.startsWith('/webhooks/v1/')) return rw('webhooks:read', 'webhooks:write');
@@ -397,7 +402,8 @@ export class AccessService {
   /** All tokens, or only one member's own. */
   async list(memberId?: string): Promise<AccessToken[]> {
     const r = await this.db.query(
-      `SELECT ${COLUMNS} FROM bauta.access_tokens WHERE $1::uuid IS NULL OR member_id = $1 ORDER BY created_at DESC`,
+      `SELECT ${COLUMNS} FROM bauta.access_tokens
+        WHERE mcp_grant_id IS NULL AND ($1::uuid IS NULL OR member_id = $1) ORDER BY created_at DESC`,
       [memberId ?? null],
     );
     return r.rows.map(row);

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import type { Config } from '../config.js';
+import type { Mailer } from '../auth/mailer.js';
 import type { Database } from '../db/index.js';
 import { base32Encode, SecretBox, verifyTotp } from '../auth/mfa.js';
 import { DUMMY_HASH, hashPassword, passwordProblem, verifyPassword } from '../auth/password.js';
@@ -40,6 +41,12 @@ const SESSION_HOURS = 12;
 const MFA_PENDING_MINUTES = 5;
 const MAX_MFA_ATTEMPTS = 5;
 const ISSUER = 'Bauta Studio';
+const RESET_MINUTES = 60;
+/** One reset email per member at most this often. */
+const RESET_RESEND_MINUTES = 2;
+const RECOVERY_CODES = 10;
+const RECOVERY_RE = /^[a-z0-9]{5}-[a-z0-9]{5}$/;
+const RECOVERY_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 
 const MEMBER_COLUMNS = `id, email, name, role, status, (totp_secret_enc IS NOT NULL) AS mfa, invited_by, created_at,
                         last_sign_in_at, invite_expires_at`;
@@ -63,6 +70,8 @@ const isOwnerish = (a: AdminActor) => a.kind === 'service_key' || a.member?.role
 
 export class MemberService {
   private box: SecretBox;
+  /** Sends password reset emails; without one, resets are done by an owner re-inviting. */
+  mailer?: Mailer;
 
   constructor(
     private db: Database,
@@ -217,7 +226,7 @@ export class MemberService {
     code: unknown,
     token: string,
     req: FastifyRequest,
-  ): Promise<{ expires_at: string }> {
+  ): Promise<{ expires_at: string; recovery_code_used: boolean }> {
     const m = actor.member;
     if (!m?.sessionId || m.mfa !== 'pending')
       throw new ApiError(400, 'No sign-in is waiting for a code', 'no_mfa_pending');
@@ -229,8 +238,15 @@ export class MemberService {
       await this.endSession(m.sessionId, token);
       throw new ApiError(429, 'Too many wrong codes: sign in again', 'too_many_attempts');
     }
+    const typed = String(code ?? '')
+      .trim()
+      .toLowerCase();
     const secret = await this.sealedSecret(m.id, 'totp_secret_enc');
-    if (!secret || !(await this.useCode(m.id, secret, code))) {
+    const recovery = RECOVERY_RE.test(typed);
+    const ok = recovery
+      ? await this.useRecoveryCode(m.id, typed)
+      : !!secret && (await this.useCode(m.id, secret, code));
+    if (!ok) {
       this.sentinel.recordLoginFailure(req.ip, `admin:${m.email}`, { method: req.method, path: req.url });
       throw new ApiError(400, 'That code is not valid', 'invalid_code');
     }
@@ -241,7 +257,172 @@ export class MemberService {
     );
     await this.db.query(`UPDATE bauta.admin_members SET last_sign_in_at = now() WHERE id = $1`, [m.id]);
     this.access.forget(hashToken(token));
-    return { expires_at: iso(r.rows[0].expires_at)! };
+    return { expires_at: iso(r.rows[0].expires_at)!, recovery_code_used: recovery };
+  }
+
+  // ------------------------------------------------------------------ recovery codes (gap batch 7)
+
+  private async useRecoveryCode(memberId: string, code: string) {
+    const r = await this.db.query(
+      `UPDATE bauta.admin_recovery_codes SET used_at = now()
+        WHERE member_id = $1 AND code_hash = $2 AND used_at IS NULL RETURNING id`,
+      [memberId, hashToken(code)],
+    );
+    return Boolean(r.rowCount);
+  }
+
+  /** New recovery codes (the old ones stop working). Shown once: only their hashes are kept. */
+  async createRecoveryCodes(actor: AdminActor): Promise<string[]> {
+    const m = actor.member;
+    if (!m || m.mfa !== 'ok') throw new ApiError(403, 'Only a signed-in member can do this', 'member_required');
+    const has = await this.db.query(
+      `SELECT totp_secret_enc IS NOT NULL AS mfa FROM bauta.admin_members WHERE id = $1`,
+      [m.id],
+    );
+    if (!has.rows[0]?.mfa)
+      throw new ApiError(409, 'Set up an authenticator app first: recovery codes stand in for it', 'mfa_not_enabled');
+    const codes = Array.from({ length: RECOVERY_CODES }, () => {
+      const b = randomBytes(10);
+      const c = [...b].map((x) => RECOVERY_ALPHABET[x % RECOVERY_ALPHABET.length]).join('');
+      return `${c.slice(0, 5)}-${c.slice(5)}`;
+    });
+    // One statement: the old codes go and the new ones arrive together.
+    await this.db.query(
+      `WITH gone AS (DELETE FROM bauta.admin_recovery_codes WHERE member_id = $1)
+       INSERT INTO bauta.admin_recovery_codes (member_id, code_hash) SELECT $1, unnest($2::text[])`,
+      [m.id, codes.map(hashToken)],
+    );
+    return codes;
+  }
+
+  async recoveryCodesLeft(memberId: string): Promise<{ total: number; left: number }> {
+    const r = await this.db.query(
+      `SELECT count(*)::int AS total, count(*) FILTER (WHERE used_at IS NULL)::int AS left
+         FROM bauta.admin_recovery_codes WHERE member_id = $1`,
+      [memberId],
+    );
+    return r.rows[0];
+  }
+
+  // ------------------------------------------------------------------ password reset (gap batch 7)
+
+  /**
+   * Email a password reset link. Says nothing about whether the address is a member; at most one
+   * email per member every couple of minutes. MFA still applies after the reset.
+   */
+  async requestReset(emailIn: unknown, req: FastifyRequest): Promise<void> {
+    if (!this.mailer)
+      throw new ApiError(501, 'Email is not set up: ask an owner to reset your access', 'mail_not_configured');
+    const email = String(emailIn ?? '')
+      .trim()
+      .toLowerCase();
+    if (!EMAIL_RE.test(email)) throw new ApiError(400, 'A valid email is required', 'invalid_email');
+    const key = `admin-reset:${req.ip}`;
+    const wait = this.sentinel.loginLockedFor(req.ip, key);
+    if (wait > 0) throw new ApiError(429, `Too many requests. Try again in ${wait}s.`, 'too_many_attempts');
+    const token = `stp_rst_${randomBytes(32).toString('base64url')}`;
+    const r = await this.db.query(
+      `UPDATE bauta.admin_members SET reset_token_hash = $2, reset_expires_at = now() + make_interval(mins => $3::int)
+        WHERE email = $1 AND status = 'active' AND password_hash IS NOT NULL
+          AND (reset_expires_at IS NULL OR reset_expires_at < now() + make_interval(mins => $3::int - $4::int))
+        RETURNING id`,
+      [email, hashToken(token), RESET_MINUTES, RESET_RESEND_MINUTES],
+    );
+    if (!r.rowCount) return;
+    const url = new URL('/studio/', this.cfg.auth.externalUrl);
+    url.hash = `#/reset?token=${token}`;
+    const link = url.toString();
+    await this.mailer.send({
+      to: email,
+      subject: 'Reset your Bauta Studio password',
+      text: `Someone asked to reset the password for ${email} in Bauta Studio.\n\nChoose a new password: ${link}\n\nThe link works once, for ${RESET_MINUTES} minutes. If it wasn't you, ignore this email: your password stays as it is.`,
+      html: `<p>Someone asked to reset the password for <b>${email.replace(/[<>&"]/g, '')}</b> in Bauta Studio.</p><p><a href="${link}">Choose a new password</a></p><p>The link works once, for ${RESET_MINUTES} minutes. If it wasn't you, ignore this email: your password stays as it is.</p>`,
+    });
+  }
+
+  /** Set a new password with a reset link. Every session of the member ends. */
+  async completeReset(tokenIn: unknown, password: unknown, req: FastifyRequest): Promise<Member> {
+    const token = String(tokenIn ?? '');
+    const bad = () => new ApiError(400, 'This reset link has expired or was already used', 'invalid_reset');
+    if (!/^stp_rst_[A-Za-z0-9_-]{43}$/.test(token)) throw bad();
+    const found = await this.db.query(
+      `SELECT id, email FROM bauta.admin_members
+        WHERE reset_token_hash = $1 AND reset_expires_at > now() AND status = 'active'`,
+      [hashToken(token)],
+    );
+    if (!found.rowCount) {
+      this.sentinel.recordLoginFailure(req.ip, `admin-reset:${req.ip}`, { method: req.method, path: req.url });
+      throw bad();
+    }
+    const problem = passwordProblem(password, found.rows[0].email);
+    if (problem) throw new ApiError(422, problem, 'weak_password');
+    const r = await this.db.query(
+      `UPDATE bauta.admin_members SET password_hash = $2, reset_token_hash = NULL, reset_expires_at = NULL
+        WHERE id = $1 AND reset_token_hash = $3 RETURNING ${MEMBER_COLUMNS}`,
+      [found.rows[0].id, await hashPassword(String(password)), hashToken(token)],
+    );
+    if (!r.rowCount) throw bad();
+    await this.revokeSessions(found.rows[0].id);
+    return memberRow(r.rows[0]);
+  }
+
+  // ------------------------------------------------------------------ single sign-on (gap batch 7)
+
+  /**
+   * Sign in someone the company identity provider vouched for. An existing member (matched by
+   * the provider's subject, else by verified email) signs in; anyone else from an allowed domain
+   * joins with the default role, if one is set. A pending invitation is accepted.
+   */
+  async ssoSignIn(
+    p: { subject: string; email: string; name: string | null },
+    req: FastifyRequest,
+  ): Promise<{ token: string; expires_at: string; mfa: 'ok' | 'pending' | 'setup'; member: Member; joined: boolean }> {
+    const sso = this.cfg.adminSso;
+    if (!sso) throw new ApiError(404, 'Single sign-on is not set up', 'sso_disabled');
+    const email = p.email.toLowerCase();
+    const domain = email.split('@')[1] ?? '';
+    if (!sso.domains.includes(domain))
+      throw new ApiError(403, `${domain} is not a domain allowed to sign in here`, 'sso_domain_not_allowed');
+    let joined = false;
+    let r = await this.db.query(
+      `SELECT id, role, status, sso_subject, (totp_secret_enc IS NOT NULL) AS has_mfa FROM bauta.admin_members
+        WHERE sso_subject = $1 OR (email = $2 AND sso_subject IS NULL) ORDER BY (sso_subject = $1) DESC NULLS LAST LIMIT 1`,
+      [p.subject, email],
+    );
+    let m = r.rows[0];
+    if (m?.status === 'disabled') throw new ApiError(403, 'This member is disabled', 'member_disabled');
+    if (!m) {
+      if (!sso.defaultRole)
+        throw new ApiError(403, 'You are not a member of this project: ask an owner for an invitation', 'not_a_member');
+      r = await this.db.query(
+        `INSERT INTO bauta.admin_members (email, name, role, status, invited_by, sso_subject)
+         VALUES ($1, $2, $3, 'active', 'sso', $4) ON CONFLICT (email) DO NOTHING
+         RETURNING id, role, status, sso_subject, false AS has_mfa`,
+        [email, p.name, sso.defaultRole, p.subject],
+      );
+      if (!r.rowCount) throw new ApiError(409, 'This email belongs to another member', 'member_exists');
+      m = r.rows[0];
+      joined = true;
+    } else {
+      await this.db.query(
+        `UPDATE bauta.admin_members SET sso_subject = $2, status = 'active', name = coalesce(name, $3),
+                invite_token_hash = NULL, invite_expires_at = NULL
+          WHERE id = $1`,
+        [m.id, p.subject, p.name],
+      );
+      if (m.status === 'invited') joined = true;
+    }
+    const token = SESSION_PREFIX + randomBytes(32).toString('base64url');
+    const pending = Boolean(m.has_mfa);
+    const s = await this.db.query(
+      `INSERT INTO bauta.admin_sessions (member_id, token_hash, mfa_pending, ip, user_agent, expires_at)
+       VALUES ($1, $2, $3, $4, $5, now() + ${pending ? `interval '${MFA_PENDING_MINUTES} minutes'` : `interval '${SESSION_HOURS} hours'`})
+       RETURNING expires_at`,
+      [m.id, hashToken(token), pending, req.ip, String(req.headers['user-agent'] ?? '').slice(0, 300)],
+    );
+    if (!pending) await this.db.query(`UPDATE bauta.admin_members SET last_sign_in_at = now() WHERE id = $1`, [m.id]);
+    const mfa = pending ? 'pending' : this.access.mfaRequired(m.role) ? 'setup' : 'ok';
+    return { token, expires_at: iso(s.rows[0].expires_at)!, mfa, member: await this.get(m.id), joined };
   }
 
   /** Start setting up TOTP: a new secret, confirmed by confirmMfa. */
@@ -279,6 +460,8 @@ export class MemberService {
     if (!m || m.mfa !== 'ok')
       throw new ApiError(403, 'Only a signed-in member can change their password', 'member_required');
     const r = await this.db.query(`SELECT password_hash FROM bauta.admin_members WHERE id = $1`, [m.id]);
+    if (!r.rows[0]?.password_hash)
+      throw new ApiError(409, 'You sign in through single sign-on: your password is managed there', 'sso_member');
     if (!(await verifyPassword(String(current ?? ''), r.rows[0].password_hash)))
       throw new ApiError(400, 'The current password is wrong', 'invalid_credentials');
     const problem = passwordProblem(next, m.email);
@@ -379,6 +562,7 @@ export class MemberService {
       `UPDATE bauta.admin_members SET totp_secret_enc = NULL, totp_pending_enc = NULL, totp_last_step = NULL WHERE id = $1`,
       [id],
     );
+    await this.db.query(`DELETE FROM bauta.admin_recovery_codes WHERE member_id = $1`, [id]);
     await this.revokeSessions(id);
     this.access.forgetAll();
     return this.get(id);

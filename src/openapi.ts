@@ -375,8 +375,13 @@ export function openApiSpec(): Record<string, unknown> {
       '/sentinel/v1/audit-log': {
         get: op('Sentinel', 'Administrative audit trail', SERVICE, {
           parameters: [
-            query('action', 'e.g. user.ban'),
+            query('action', 'e.g. user.ban, or a prefix such as member.*'),
+            query('actor', 'Exact actor'),
             query('target', 'e.g. a user id'),
+            query('q', 'Text anywhere, including the detail'),
+            query('from', 'From this time (inclusive)'),
+            query('to', 'Up to this time (exclusive)'),
+            query('before', 'Entries older than this id (paging)'),
             query('limit', 'Max 1000', { type: 'integer' }),
           ],
           responses: { 200: ok('Entries') },
@@ -2095,8 +2100,248 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Overview'), ...errors(403) },
         }),
       },
+      // ---------------------------------------------------------------- API and access (gap batch 7)
+      '/admin/v1/api-keys': {
+        get: op('API keys', 'Publishable and secret API keys (secret values are never listed)', SERVICE, {
+          responses: { 200: ok('Keys and whether legacy JWT keys are on'), ...errors(403) },
+        }),
+        post: op('API keys', 'Create a key; a secret key is returned once', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['kind', 'name'],
+            properties: {
+              kind: { enum: ['publishable', 'secret'] },
+              name: { type: 'string', pattern: '^[a-z0-9][a-z0-9_-]{0,63}$' },
+              description: { type: 'string', maxLength: 300 },
+            },
+          }),
+          responses: { 201: ok('The key (with `secret` for a secret key)'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/api-keys/{id}': {
+        delete: op('API keys', 'Revoke a key: it stops working at once on every server', SERVICE, {
+          parameters: [path('id', 'Key id')],
+          responses: { 200: ok('The revoked key'), ...errors(403, 404) },
+        }),
+      },
+      '/admin/v1/project-webhooks': {
+        get: op('Project webhooks', 'Webhooks for project events (every audited action)', SERVICE, {
+          responses: { 200: ok('Webhooks with delivery counts for the last 7 days'), ...errors(403) },
+        }),
+        post: op('Project webhooks', 'Create a webhook; its signing secret is returned once', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['name', 'url', 'events'],
+            properties: {
+              name: { type: 'string', maxLength: 100 },
+              url: { type: 'string', format: 'uri' },
+              events: {
+                type: 'array',
+                items: { type: 'string' },
+                description: 'Event names, prefixes like member.*, or *',
+              },
+              enabled: { type: 'boolean' },
+            },
+          }),
+          responses: { 201: ok('The webhook with `secret`'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/project-webhooks/{id}': {
+        patch: op('Project webhooks', 'Change a webhook', SERVICE, {
+          parameters: [path('id', 'Webhook id')],
+          requestBody: body({ type: 'object' }),
+          responses: { 200: ok('The webhook'), ...errors(400, 403, 404) },
+        }),
+        delete: op('Project webhooks', 'Delete a webhook and its deliveries', SERVICE, {
+          parameters: [path('id', 'Webhook id')],
+          responses: { 204: ok('Deleted'), ...errors(403, 404) },
+        }),
+      },
+      '/admin/v1/project-webhooks/{id}/rotate-secret': {
+        post: op('Project webhooks', 'Replace the signing secret (returned once)', SERVICE, {
+          parameters: [path('id', 'Webhook id')],
+          responses: { 200: ok('The new secret'), ...errors(403, 404) },
+        }),
+      },
+      '/admin/v1/project-webhooks/{id}/test': {
+        post: op('Project webhooks', 'Send a ping event now and report the answer', SERVICE, {
+          parameters: [path('id', 'Webhook id')],
+          responses: { 200: ok('Status, error and duration'), ...errors(403, 404) },
+        }),
+      },
+      '/admin/v1/project-webhooks/{id}/deliveries': {
+        get: op('Project webhooks', 'Recent deliveries', SERVICE, {
+          parameters: [
+            path('id', 'Webhook id'),
+            query('status', 'pending, delivered or failed'),
+            query('limit', 'Max 200', { type: 'integer' }),
+          ],
+          responses: { 200: ok('Deliveries'), ...errors(403) },
+        }),
+      },
+      '/admin/v1/project-webhooks/{id}/deliveries/{delivery}/redeliver': {
+        post: op('Project webhooks', 'Send a delivery again', SERVICE, {
+          parameters: [path('id', 'Webhook id'), path('delivery', 'Delivery id')],
+          responses: { 202: ok('Queued'), ...errors(403, 404) },
+        }),
+      },
+      '/sentinel/v1/audit-log/facets': {
+        get: op('Sentinel', 'Actions and actors in the audit log, for filters', SERVICE, {
+          responses: { 200: ok('Actions and actors with counts'), ...errors(403) },
+        }),
+      },
+      '/sentinel/v1/audit-log/export': {
+        get: op('Sentinel', 'Download audit log entries as CSV or JSON lines (up to 50,000)', SERVICE, {
+          parameters: [
+            query('format', 'csv (default) or json'),
+            query('action', 'Exact, or a prefix ending in *'),
+            query('actor', 'Exact actor'),
+            query('target', 'Exact target'),
+            query('q', 'Text anywhere, including the detail'),
+            query('from', 'From this time (inclusive)'),
+            query('to', 'Up to this time (exclusive)'),
+          ],
+          responses: { 200: ok('A file download'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/session/options': {
+        get: op('Members', 'What the Studio sign-in screen offers (single sign-on, password reset)', NONE, {
+          responses: { 200: ok('Options') },
+        }),
+      },
+      '/admin/v1/session/reset': {
+        post: op('Members', 'Email a password reset link (the answer is the same for any email)', NONE, {
+          requestBody: body({ type: 'object', required: ['email'], properties: { email: { type: 'string' } } }),
+          responses: { 202: ok('Sent if the email is a member'), ...errors(400, 429, 501) },
+        }),
+      },
+      '/admin/v1/session/reset/complete': {
+        post: op('Members', 'Set a new password with a reset link; every session ends', NONE, {
+          requestBody: body({
+            type: 'object',
+            required: ['token', 'password'],
+            properties: { token: { type: 'string' }, password: { type: 'string' } },
+          }),
+          responses: { 200: ok('Reset'), ...errors(400, 422) },
+        }),
+      },
+      '/admin/v1/session/sso': {
+        get: op('Members', 'Start single sign-on: redirects to the identity provider', NONE, {
+          responses: { 302: ok('Redirect'), ...errors(404, 502) },
+        }),
+      },
+      '/admin/v1/session/sso/callback': {
+        get: op('Members', 'Return from the identity provider: redirects to Studio with a one-time code', NONE, {
+          parameters: [query('code', 'Authorization code'), query('state', 'State')],
+          responses: { 302: ok('Redirect to Studio') },
+        }),
+      },
+      '/admin/v1/session/sso/exchange': {
+        post: op('Members', 'Trade the one-time code for a Studio session', NONE, {
+          requestBody: body({ type: 'object', required: ['code'], properties: { code: { type: 'string' } } }),
+          responses: { 200: ok('access_token, expires_at, mfa'), ...errors(400) },
+        }),
+      },
+      '/admin/v1/me/recovery-codes': {
+        get: op('Members', 'How many recovery codes are left', SERVICE, {
+          responses: { 200: ok('total and left'), ...errors(403) },
+        }),
+        post: op('Members', 'New recovery codes (shown once; the old ones stop working)', SERVICE, {
+          responses: { 200: ok('Ten codes'), ...errors(403, 409) },
+        }),
+      },
+      '/.well-known/oauth-protected-resource': {
+        get: op('MCP', 'Protected resource metadata for the MCP server (RFC 9728)', NONE, {
+          responses: { 200: ok('Metadata') },
+        }),
+      },
+      '/.well-known/oauth-protected-resource/mcp': {
+        get: op('MCP', 'Protected resource metadata for /mcp (RFC 9728)', NONE, { responses: { 200: ok('Metadata') } }),
+      },
+      '/.well-known/oauth-authorization-server': {
+        get: op('MCP', 'Authorization server metadata for MCP clients (RFC 8414)', NONE, {
+          responses: { 200: ok('Metadata') },
+        }),
+      },
+      '/admin/v1/oauth/register': {
+        post: op('MCP', 'Register an MCP client (dynamic client registration, RFC 7591)', NONE, {
+          requestBody: body({
+            type: 'object',
+            required: ['redirect_uris'],
+            properties: {
+              client_name: { type: 'string' },
+              redirect_uris: { type: 'array', items: { type: 'string', format: 'uri' } },
+              client_uri: { type: 'string', format: 'uri' },
+            },
+          }),
+          responses: { 201: ok('The client'), 400: ok('OAuth error') },
+        }),
+      },
+      '/admin/v1/oauth/authorize': {
+        get: op('MCP', 'Start connecting an MCP client: redirects to the Studio consent screen', NONE, {
+          parameters: [
+            query('response_type', 'code'),
+            query('client_id', 'From registration'),
+            query('redirect_uri', 'A registered redirect URI'),
+            query('code_challenge', 'PKCE S256 challenge'),
+            query('code_challenge_method', 'S256'),
+            query('state', 'Returned unchanged'),
+            query('scope', 'mcp or mcp:read'),
+            query('resource', 'This server’s /mcp URL'),
+          ],
+          responses: { 302: ok('Redirect') },
+        }),
+      },
+      '/admin/v1/oauth/token': {
+        post: op('MCP', 'Exchange a code (with PKCE) or a refresh token for an access token', NONE, {
+          requestBody: body({ type: 'object' }),
+          responses: { 200: ok('Tokens'), 400: ok('OAuth error') },
+        }),
+      },
+      '/admin/v1/oauth/revoke': {
+        post: op('MCP', 'Revoke a refresh or access token: the connection ends (RFC 7009)', NONE, {
+          requestBody: body({ type: 'object', properties: { token: { type: 'string' } } }),
+          responses: { 200: ok('Always') },
+        }),
+      },
+      '/admin/v1/me/mcp-authorize': {
+        get: op('MCP', 'The connection request the member is asked to approve', SERVICE, {
+          parameters: [query('request', 'From the authorize redirect')],
+          responses: { 200: ok('App, scope and the permissions it would get'), ...errors(400, 403) },
+        }),
+        post: op('MCP', 'Approve or decline: returns where to send the browser', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['request', 'approve'],
+            properties: { request: { type: 'string' }, approve: { type: 'boolean' }, read_only: { type: 'boolean' } },
+          }),
+          responses: { 200: ok('redirect'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/me/mcp-connections': {
+        get: op('MCP', 'Apps connected to the MCP server as me', SERVICE, { responses: { 200: ok('Connections') } }),
+      },
+      '/admin/v1/me/mcp-connections/{id}': {
+        delete: op('MCP', 'Disconnect one of my apps', SERVICE, {
+          parameters: [path('id', 'Connection id')],
+          responses: { 204: ok('Disconnected'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/mcp-connections': {
+        get: op('MCP', 'Every member’s connected MCP apps', SERVICE, {
+          responses: { 200: ok('Connections'), ...errors(403) },
+        }),
+      },
+      '/admin/v1/mcp-connections/{id}': {
+        delete: op('MCP', 'Disconnect any connected app', SERVICE, {
+          parameters: [path('id', 'Connection id')],
+          responses: { 204: ok('Disconnected'), ...errors(403, 404) },
+        }),
+      },
       '/admin/v1/keys': {
-        get: op('Admin', 'The public anon key', SERVICE, { responses: { 200: ok('Keys'), ...errors(403) } }),
+        get: op('Admin', 'The keys apps use: the anon key (when legacy keys are on) and a publishable key', SERVICE, {
+          responses: { 200: ok('Keys'), ...errors(403) },
+        }),
       },
       '/admin/v1/schema': {
         get: op(

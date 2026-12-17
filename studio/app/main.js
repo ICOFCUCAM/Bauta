@@ -26,7 +26,8 @@ import { accessPage } from './pages/access.js';
 import { accountPage } from './pages/account.js';
 import { authSettingsPage, projectSettingsPage } from './pages/settings.js';
 import { advisorsPage, issuesPage } from './pages/advisors.js';
-import { acceptScreen, mfaSetupScreen, signInScreen } from './pages/signin.js';
+import { acceptScreen, mfaSetupScreen, resetScreen, signInScreen, ssoReturn } from './pages/signin.js';
+import { mcpConsentPage } from './pages/account.js';
 
 /** @typedef {(params: string[]) => Promise<HTMLElement>} Page */
 
@@ -59,6 +60,8 @@ const ROUTES = [
   { pattern: /^observability$/, nav: 'observability', render: observabilityPage },
   { pattern: /^observability\/~([a-z]+)$/, nav: 'observability', render: observabilityPage },
   { pattern: /^api$/, nav: 'api', render: apiPage },
+  { pattern: /^api\/~([a-z]+)$/, nav: 'api', render: apiPage },
+  { pattern: /^mcp-consent$/, nav: 'account', render: mcpConsentPage },
   { pattern: /^connect$/, nav: 'connect', render: connectPage },
   { pattern: /^assistant$/, nav: 'assistant', render: assistantPage },
   { pattern: /^access$/, nav: 'access', render: accessPage },
@@ -119,7 +122,7 @@ export const NAV_GROUPS = [
     label: 'Settings',
     items: [
       ['settings', 'Project settings', 'sliders', 'security:read'],
-      ['api', 'API & keys', 'key', 'project:read'],
+      ['api', 'API', 'key', 'project:read'],
       ['access', 'Access', 'lock', 'access:manage'],
       ['licence', 'Licence', 'shield', 'project:read'],
     ],
@@ -596,6 +599,26 @@ export function reportError(e) {
 
 /** An invitation link (#/accept?token=…) opens the join screen, even in a tab already signed in. */
 function openInvite() {
+  // A password reset link, or the way back from single sign-on.
+  const reset = /^#\/reset\?token=(stp_rst_[\w-]+)$/.exec(location.hash);
+  if (reset) {
+    api.clear();
+    resetScreen(root, reset[1], signedIn);
+    return true;
+  }
+  const sso = /^#\/sso\?code=([\w-]+)$/.exec(location.hash);
+  if (sso) {
+    api.clear();
+    void ssoReturn(root, sso[1], signedIn);
+    return true;
+  }
+  const failed = /^#\/signin\?error=(.*)$/.exec(location.hash);
+  if (failed) {
+    window.history.replaceState(null, '', location.pathname);
+    api.clear();
+    loginScreen(decodeURIComponent(failed[1]));
+    return true;
+  }
   const invite = /^#\/accept\?token=(stp_inv_[\w-]+)$/.exec(location.hash);
   if (!invite) return false;
   api.clear();

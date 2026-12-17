@@ -15,6 +15,8 @@ import { ApiError } from './rest/query.js';
 import { authRoutes } from './auth/routes.js';
 import { mfaRoutes } from './auth/mfa.js';
 import { oauthRoutes } from './auth/oauth.js';
+import { ApiKeyStore } from './admin/api-keys.js';
+import { ProjectWebhooks, projectWebhookRoutes } from './admin/project-webhooks.js';
 import { oauthServerRoutes } from './auth/oauth-server.js';
 import { web3Grant } from './auth/web3.js';
 import { ssoRoutes } from './auth/sso.js';
@@ -95,6 +97,8 @@ import {
   type CounterBackend,
 } from './sentinel/counters.js';
 import { memberRoutes } from './admin/member-routes.js';
+import { memberSsoRoutes } from './admin/member-sso.js';
+import { mcpOAuthRoutes } from './mcp/oauth.js';
 import { LicenceService } from './licensing/service.js';
 import { licenceRoutes } from './licensing/routes.js';
 import { openApiSpec } from './openapi.js';
@@ -108,6 +112,7 @@ export interface Server {
   /** Every registered route as "METHOD /path" (used to keep the OpenAPI document complete). */
   routes: string[];
   webhooks: WebhookWorker;
+  projectWebhooks: ProjectWebhooks;
   images: ImageService;
   realtime: Realtime;
   scheduler: FunctionScheduler;
@@ -370,8 +375,18 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   await revokedSessions.start();
   jwt.revoked = revokedSessions;
   jwt.trustIssuers(cfg.auth.thirdPartyIssuers);
+  // Publishable and secret API keys (gap batch 7).
+  const apiKeys = new ApiKeyStore(db, cfg.jwtSecret);
+  await apiKeys.load();
+  await apiKeys.ensureDefault();
+  jwt.apiKeys = apiKeys;
+  jwt.legacyKeysEnabled = () => cfg.apiKeys.legacyEnabled;
+  apiKeys.onChange = () => void coordinator.publish({ type: 'api_keys' });
   coordinator.on((m) => {
-    if (m.type === 'keys') void keys.load().catch((e) => warn(`signing keys: reload failed: ${(e as Error).message}`));
+    if (m.type === 'api_keys')
+      void apiKeys.load().catch((e) => warn(`api keys: reload failed: ${(e as Error).message}`));
+    else if (m.type === 'keys')
+      void keys.load().catch((e) => warn(`signing keys: reload failed: ${(e as Error).message}`));
     else if (m.type === 'session_revoked') revokedSessions.add(m.id);
     else if (m.type === 'settings')
       void settings.load().catch((e) => warn(`settings: reload failed: ${(e as Error).message}`));
@@ -397,7 +412,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     configured: () => !!cfg.auth.hooks.sendSms,
     send: async (s) => void (await hooks.sendSms({ id: s.userId ?? '', phone: s.to }, s.code, s.body)),
   };
-  const ctx: Ctx = { cfg, db, jwt, schema, sentinel, auditor, metrics, log: app.log, auth, access };
+  const ctx: Ctx = { cfg, db, jwt, schema, sentinel, auditor, metrics, log: app.log, auth, access, apiKeys };
   ctx.settings = settings;
   // Services that copied settings when they started are told about changes.
   settings.onApplied = (changed) => {
@@ -624,7 +639,11 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   adminRoutes(app, ctx);
   settingsRoutes(app, ctx, settings, coordinator);
   backupRoutes(app, ctx, backups, pitr);
-  memberRoutes(app, ctx, new MemberService(db, cfg, access, sentinel));
+  const members = new MemberService(db, cfg, access, sentinel);
+  members.mailer = auth.mailer;
+  memberRoutes(app, ctx, members);
+  memberSsoRoutes(app, ctx, members);
+  mcpOAuthRoutes(app, ctx);
   const functions = new FunctionRuntime(ctx, {
     ...cfg.functions,
     // Functions reach this API over loopback (the address this server is listening on).
@@ -644,6 +663,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   if (cfg.homepageEnabled) siteRoutes(app, { studio: cfg.studioEnabled, statusPage: cfg.observability.statusPage });
   const webhooks = new WebhookWorker(ctx, cfg.webhooks.allowPrivateNetworks);
   webhooks.start();
+  const projectWebhooks = new ProjectWebhooks(ctx, cfg.webhooks.allowPrivateNetworks);
+  ctx.projectWebhooks = projectWebhooks;
+  projectWebhooks.start();
+  projectWebhookRoutes(app, ctx, projectWebhooks);
   restRoutes(app, ctx);
   storageRoutes(app, ctx, storage);
   tusRoutes(app, ctx, uploads, cfg.storage.maxResumableBytes);
@@ -796,6 +819,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     ctx,
     routes,
     webhooks,
+    projectWebhooks,
     images,
     realtime,
     scheduler,
@@ -820,6 +844,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     async close() {
       clearInterval(housekeeping);
       revokedSessions.stop();
+      projectWebhooks.stop();
       retention.stop();
       sampler.stop();
       pgLogs.stop();

@@ -160,7 +160,7 @@ export function retryDelay(hook: Pick<HookRow, 'backoff_seconds' | 'max_backoff_
   return Math.min(hook.max_backoff_seconds, hook.backoff_seconds * 2 ** Math.max(0, attempt - 1));
 }
 
-function post(
+export function post(
   url: string,
   body: string,
   headers: Record<string, string>,

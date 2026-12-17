@@ -106,6 +106,7 @@
                 <li><a href="/docs/login-providers">Login providers</a></li>
                 <li><a href="/docs/phone-and-passkeys">Phone and passkeys</a></li>
                 <li><a href="/docs/oauth-server-sso-web3">OAuth server, SSO and Web3</a></li>
+                <li><a href="/docs/api-access">API keys and access</a></li>
                 <li><a href="/docs/storage">Storage</a></li>
                 <li><a href="/docs/functions">Edge Functions</a></li>
                 <li><a href="/docs/ai">AI assistants</a></li>
@@ -246,6 +247,12 @@
 <tr><td>Studio extras: schema visualizer, logs explorer, usage reports, AI assistant</td><td>✅ ERD and object managers, logs explorer and dashboards, usage, an AI assistant (schema, SQL, security review, tested RLS policies, docs, performance)</td></tr>
 <tr><td>Team members with roles (owner, admin, developer, read-only, security, billing) and dashboard 2FA</td><td>✅ per project, self-hosted</td></tr>
 <tr><td>Scoped access tokens for administration (per-route permissions, expiry, revocation, named in the audit log)</td><td>➕ Supabase has project API keys and account-level tokens</td></tr>
+<tr><td>Publishable and secret API keys (named, revocable one by one, last used), legacy JWT keys switchable off</td><td>✅ <a href="/docs/api-access">docs/api-access.md</a></td></tr>
+<tr><td>API docs generated from the schema, GraphQL explorer in the dashboard</td><td>✅ <a href="/docs/api-access">docs/api-access.md</a></td></tr>
+<tr><td>Audit log search (actor, action group, target, text, time) and CSV/JSON export</td><td>✅ exports are themselves audited</td></tr>
+<tr><td>Webhooks for project events (every audited action), signed the Standard Webhooks way</td><td>➕</td></tr>
+<tr><td>Dashboard sign-in: password reset, recovery codes, OpenID Connect single sign-on limited to company domains</td><td>✅ <a href="/docs/api-access">docs/api-access.md</a></td></tr>
+<tr><td>MCP sign-in for Claude.ai, ChatGPT and other MCP clients (OAuth discovery, registration, consent, rotating refresh tokens)</td><td>✅ full or read-only, never beyond the member's role</td></tr>
 <tr><td>Rate limits and brute-force protection that hold across many servers (shared counters, instant block propagation)</td><td>➕</td></tr>
 <tr><td>Security center in the dashboard (threat report, posture audit, IP blocks, firewall tester)</td><td>➕</td></tr>
 <tr><td>Edge Functions (Deno, <code>Deno.serve</code>, <code>/functions/v1/&lt;name&gt;</code>)</td><td>✅ <a href="/docs/functions">docs/functions.md</a></td></tr>

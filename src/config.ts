@@ -58,6 +58,17 @@ export interface Config {
   jwtSecret: string;
   /** Require TOTP for owners and admins signing in to Studio (default: on in production). */
   adminRequireMfa: boolean;
+  /** Members sign in to Studio through the company's OpenID Connect provider (gap batch 7). */
+  adminSso: {
+    issuer: string;
+    clientId: string;
+    secret: string;
+    /** Email domains whose people may sign in this way. */
+    domains: string[];
+    /** Role for someone from those domains who isn't a member yet; null: only existing members. */
+    defaultRole: string | null;
+    label: string;
+  } | null;
   jwtSecretIsEphemeral: boolean;
   accessTokenTtlSec: number;
   refreshTokenTtlSec: number;
@@ -154,6 +165,8 @@ export interface Config {
   branches: { max: number; defaultHours: number };
   /** The GraphQL API (design 10). */
   graphql: { enabled: boolean; introspection: boolean };
+  /** Publishable and secret API keys (gap batch 7); the JWT anon and service_role keys are legacy. */
+  apiKeys: { legacyEnabled: boolean };
   /** The MCP server for AI agents (design 10). */
   mcp: { enabled: boolean; allowWrites: boolean };
   /** The database advisor's autopilot (design 09). */
@@ -636,6 +649,22 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
           : 'https://api.hcaptcha.com/siteverify'),
     };
   }
+  // Members' single sign-on (gap batch 7): a complete OpenID Connect client, limited to domains.
+  if (opt('ADMIN_SSO_ISSUER')) {
+    const issuer = opt('ADMIN_SSO_ISSUER')!;
+    if (
+      !/^https:\/\//.test(issuer) &&
+      !(env !== 'production' && /^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(issuer))
+    )
+      problems.push('ADMIN_SSO_ISSUER must be an https URL');
+    if (!opt('ADMIN_SSO_CLIENT_ID') || !opt('ADMIN_SSO_SECRET'))
+      problems.push('ADMIN_SSO_CLIENT_ID and ADMIN_SSO_SECRET are required with ADMIN_SSO_ISSUER');
+    if (!list('ADMIN_SSO_DOMAINS', []).length)
+      problems.push('ADMIN_SSO_DOMAINS is required with ADMIN_SSO_ISSUER: the email domains that may sign in');
+    const role = opt('ADMIN_SSO_DEFAULT_ROLE');
+    if (role && !['admin', 'developer', 'security', 'read_only', 'billing'].includes(role))
+      problems.push('ADMIN_SSO_DEFAULT_ROLE must be admin, developer, security, read_only or billing (never owner)');
+  }
   // Functions without allowed_hosts: no outbound calls in production unless chosen otherwise.
   const functionsOutbound = oneOf(
     'FUNCTIONS_DEFAULT_OUTBOUND',
@@ -979,6 +1008,16 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     migrationsDir: opt('MIGRATIONS_DIR'),
     jwtSecret,
     adminRequireMfa: bool('ADMIN_REQUIRE_MFA', env === 'production' || strictProfile),
+    adminSso: opt('ADMIN_SSO_ISSUER')
+      ? {
+          issuer: opt('ADMIN_SSO_ISSUER')!.replace(/\/$/, ''),
+          clientId: opt('ADMIN_SSO_CLIENT_ID') ?? '',
+          secret: opt('ADMIN_SSO_SECRET') ?? '',
+          domains: list('ADMIN_SSO_DOMAINS', []).map((d) => d.toLowerCase()),
+          defaultRole: opt('ADMIN_SSO_DEFAULT_ROLE') ?? null,
+          label: str('ADMIN_SSO_LABEL', 'Single sign-on'),
+        }
+      : null,
     jwtSecretIsEphemeral: !jwtSecretRaw,
     accessTokenTtlSec: int('ACCESS_TOKEN_TTL', byProfile(3600, { enterprise: 1800, 'high-risk': 900 }), 60, 86_400),
     refreshTokenTtlSec: int('REFRESH_TOKEN_TTL', 60 * 60 * 24 * 30, 300),
@@ -1092,6 +1131,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     vaultKey: opt('VAULT_KEY') ?? createHmac('sha256', jwtSecret).update('stopalava-vault').digest('hex'),
     branches: { max: int('BRANCH_MAX', 10, 0, 100), defaultHours: int('BRANCH_DEFAULT_HOURS', 72, 0, 2160) },
     graphql: { enabled: bool('GRAPHQL_ENABLED', true), introspection: bool('GRAPHQL_INTROSPECTION', true) },
+    apiKeys: { legacyEnabled: bool('API_LEGACY_KEYS_ENABLED', true) },
     mcp: { enabled: bool('MCP_ENABLED', true), allowWrites: bool('MCP_ALLOW_WRITES', false) },
     advisor: {
       intervalMinutes: int('ADVISOR_INTERVAL_MINUTES', 60, 0, 10_080),

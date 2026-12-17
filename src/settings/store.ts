@@ -24,6 +24,7 @@ const LIVE_ROOTS = [
   'apiSchemas',
   'apiAggregates',
   'graphql',
+  'apiKeys',
   'mcp',
   'maxUploadBytes',
   'storage',

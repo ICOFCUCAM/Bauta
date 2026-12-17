@@ -34,8 +34,24 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx, members: MemberServ
   app.post('/admin/v1/session/mfa', async (req) => {
     const { actor, token } = await memberOf(req);
     const r = await members.verifyMfa(actor, body(req).code, token, req);
-    await audit(ctx, req, claims(actor), 'member.sign_in', actor.member!.id, { mfa: true });
+    await audit(ctx, req, claims(actor), 'member.sign_in', actor.member!.id, {
+      mfa: true,
+      ...(r.recovery_code_used && { recovery_code: true }),
+    });
     return r;
+  });
+
+  /** Forgot password: always 202, whether or not the email is a member's. */
+  app.post('/admin/v1/session/reset', async (req, reply) => {
+    await members.requestReset(body(req).email, req);
+    return reply.code(202).send({ sent: true });
+  });
+
+  app.post('/admin/v1/session/reset/complete', async (req) => {
+    const b = body(req);
+    const m = await members.completeReset(b.token, b.password, req);
+    await audit(ctx, req, { role: 'service_role', actor: `member:${m.email}` }, 'member.password_reset', m.id);
+    return { reset: true, email: m.email };
   });
 
   app.delete('/admin/v1/session', async (req, reply) => {
@@ -63,6 +79,20 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx, members: MemberServ
     await members.confirmMfa(actor, body(req).code, token);
     await audit(ctx, req, claims(actor), 'member.mfa_enabled', actor.member!.id);
     return { mfa: true };
+  });
+
+  /** Recovery codes: how many are left, and a fresh set (shown once). */
+  app.get('/admin/v1/me/recovery-codes', async (req) => {
+    const { member } = await memberOf(req);
+    if (member.mfa !== 'ok') throw new ApiError(403, 'Finish signing in (two-factor code) first', 'mfa_required');
+    return members.recoveryCodesLeft(member.id);
+  });
+
+  app.post('/admin/v1/me/recovery-codes', async (req) => {
+    const { actor } = await memberOf(req);
+    const codes = await members.createRecoveryCodes(actor);
+    await audit(ctx, req, claims(actor), 'member.recovery_codes_created', actor.member!.id);
+    return { codes };
   });
 
   app.put('/admin/v1/me/password', async (req, reply) => {

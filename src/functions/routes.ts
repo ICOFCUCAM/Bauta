@@ -754,11 +754,18 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
 
   const secretUse = new Map<string, number>();
   async function envFor(fn: FunctionRow): Promise<Record<string, string>> {
+    // With legacy JWT keys turned off, the familiar variables carry the new keys instead.
+    const keys = ctx.apiKeys?.internal;
+    const legacy = ctx.cfg.apiKeys.legacyEnabled || !keys;
     const env: Record<string, string> = {
       BAUTA_URL: ctx.cfg.auth.externalUrl,
-      BAUTA_ANON_KEY: await ctx.jwt.anonKey,
+      BAUTA_ANON_KEY: legacy ? await ctx.jwt.anonKey : keys.publishable,
+      ...(keys && { BAUTA_PUBLISHABLE_KEY: keys.publishable }),
     };
-    if (fn.service_key) env.BAUTA_SERVICE_ROLE_KEY = await ctx.jwt.serviceKey;
+    if (fn.service_key) {
+      env.BAUTA_SERVICE_ROLE_KEY = legacy ? await ctx.jwt.serviceKey : keys!.secret;
+      if (keys) env.BAUTA_SECRET_KEY = keys.secret;
+    }
     const given: string[] = [];
     const all = (await db.query(`SELECT name, value_enc, functions FROM bauta.function_secrets`)).rows;
     runtime.secretNames = new Set(all.map((s) => s.name as string));

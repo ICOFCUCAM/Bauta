@@ -101,6 +101,7 @@ export function signInScreen(root, done, opts = {}) {
   const password = /** @type {HTMLInputElement} */ (
     h('input', { type: 'password', name: 'password', autocomplete: 'current-password', required: true })
   );
+  const sso = h('div', { class: 'stack' });
   card(
     root,
     h(
@@ -131,11 +132,129 @@ export function signInScreen(root, done, opts = {}) {
       h('button', { type: 'submit' }, 'Sign in'),
       h(
         'button',
+        { type: 'button', class: 'ghost', onclick: () => forgotScreen(root, done, email.value) },
+        'Forgot your password?',
+      ),
+      sso,
+      h(
+        'button',
         { type: 'button', class: 'ghost', onclick: () => signInScreen(root, done, { mode: 'key' }) },
         'Use an access token or the service key',
       ),
     ),
   );
+  // Single sign-on, when the project has it: a plain link, so the browser follows the redirects.
+  api
+    .request('GET', '/admin/v1/session/options', { anonymous: true })
+    .then((/** @type {any} */ o) => {
+      if (o?.sso)
+        replace(
+          sso,
+          h('a', { class: 'button secondary', href: '/admin/v1/session/sso' }, o.sso.label),
+          h('p', { class: 'fine' }, `For ${o.sso.domains.join(', ')} accounts.`),
+        );
+    })
+    .catch(() => {});
+}
+
+/** Forgot password: ask for a reset link by email. @param {HTMLElement} root @param {() => Promise<void>} done @param {string} prefill */
+function forgotScreen(root, done, prefill) {
+  const email = /** @type {HTMLInputElement} */ (
+    h('input', { type: 'email', name: 'email', autocomplete: 'username', required: true, value: prefill })
+  );
+  const err = h('p', { class: 'error', role: 'alert' });
+  card(
+    root,
+    h(
+      'form',
+      {
+        class: 'form',
+        onsubmit: async (/** @type {Event} */ e) => {
+          e.preventDefault();
+          try {
+            await api.request('POST', '/admin/v1/session/reset', { body: { email: email.value }, anonymous: true });
+            signInScreen(root, done, {
+              email: email.value,
+              notice: 'If that email belongs to a member, a reset link is on its way. It works once, for an hour.',
+            });
+          } catch (x) {
+            replace(err, message(x));
+          }
+        },
+      },
+      h('h2', null, 'Reset your password'),
+      h(
+        'p',
+        { class: 'muted' },
+        'We’ll email you a link to choose a new password. Two-factor authentication still applies.',
+      ),
+      h('label', null, h('span', null, 'Email'), email),
+      err,
+      h('button', { type: 'submit' }, 'Send reset link'),
+      h('button', { type: 'button', class: 'ghost', onclick: () => signInScreen(root, done) }, 'Back to sign in'),
+    ),
+  );
+}
+
+/**
+ * Choose a new password from a reset link.
+ * @param {HTMLElement} root @param {string} token @param {() => Promise<void>} done
+ */
+export function resetScreen(root, token, done) {
+  const pw = /** @type {HTMLInputElement} */ (
+    h('input', { type: 'password', name: 'password', autocomplete: 'new-password', required: true, minlength: 8 })
+  );
+  const pw2 = /** @type {HTMLInputElement} */ (
+    h('input', { type: 'password', name: 'password2', autocomplete: 'new-password', required: true })
+  );
+  const err = h('p', { class: 'error', role: 'alert' });
+  card(
+    root,
+    h(
+      'form',
+      {
+        class: 'form',
+        onsubmit: async (/** @type {Event} */ e) => {
+          e.preventDefault();
+          if (pw.value !== pw2.value) return replace(err, 'The passwords do not match.');
+          try {
+            const r = await api.request('POST', '/admin/v1/session/reset/complete', {
+              body: { token, password: pw.value },
+              anonymous: true,
+            });
+            window.history.replaceState(null, '', location.pathname);
+            signInScreen(root, done, { email: r.email, notice: 'Your password is changed. Sign in with it.' });
+          } catch (x) {
+            replace(err, message(x));
+          }
+        },
+      },
+      h('h2', null, 'Choose a new password'),
+      h('p', { class: 'muted' }, 'Every session you have open will be signed out.'),
+      h('label', null, h('span', null, 'New password'), pw),
+      h('label', null, h('span', null, 'Repeat the password'), pw2),
+      err,
+      h('button', { type: 'submit' }, 'Change password'),
+    ),
+  );
+}
+
+/**
+ * Back from single sign-on: trade the one-time code for a session.
+ * @param {HTMLElement} root @param {string} code @param {() => Promise<void>} done
+ */
+export async function ssoReturn(root, code, done) {
+  window.history.replaceState(null, '', location.pathname);
+  try {
+    const r = await api.request('POST', '/admin/v1/session/sso/exchange', { body: { code }, anonymous: true });
+    api.save(r.access_token);
+    if (r.mfa === 'pending') return codeScreen(root, done);
+    if (r.mfa === 'setup') return mfaSetupScreen(root, done, true);
+    await done();
+  } catch (x) {
+    api.clear();
+    signInScreen(root, done, { error: message(x) });
+  }
 }
 
 /** The TOTP step of signing in. @param {HTMLElement} root @param {() => Promise<void>} done */
@@ -143,10 +262,8 @@ function codeScreen(root, done) {
   const code = /** @type {HTMLInputElement} */ (
     h('input', {
       name: 'code',
-      inputmode: 'numeric',
       autocomplete: 'one-time-code',
-      pattern: '[0-9]{6}',
-      maxlength: 6,
+      maxlength: 11,
       required: true,
     })
   );
@@ -174,6 +291,7 @@ function codeScreen(root, done) {
         },
       },
       h('p', null, 'Enter the 6-digit code from your authenticator app.'),
+      h('p', { class: 'fine' }, 'Lost your phone? Enter one of your recovery codes instead (like abcde-12345).'),
       h('label', null, h('span', null, 'Code'), code),
       err,
       h('button', { type: 'submit' }, 'Verify'),

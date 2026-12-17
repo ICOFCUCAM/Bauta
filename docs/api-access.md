@@ -1,0 +1,165 @@
+# API keys, event webhooks and team access
+
+This page covers how apps and people reach a Bauta project:
+
+- publishable and secret API keys;
+- generated API docs and the GraphQL explorer;
+- searching and exporting the audit log;
+- webhooks for project events;
+- password reset, recovery codes and single sign-on for team members;
+- sign-in for AI apps that use the MCP server.
+
+## API keys
+
+Bauta has two kinds of opaque API key. You manage them in **Studio → API → API keys** or at `/admin/v1/api-keys`.
+
+| Kind        | Looks like                 | Acts as        | Where it belongs                                     |
+| ----------- | -------------------------- | -------------- | ---------------------------------------------------- |
+| Publishable | `bauta_publishable_…` (61) | `anon`         | Browsers and apps: row level security decides access |
+| Secret      | `bauta_secret_…` (56)      | `service_role` | Servers only: it bypasses row level security         |
+
+- **A key works anywhere the anon or service_role JWT works.** That includes REST, Storage, GraphQL, Realtime, Edge Functions and the admin API. Send it as the `apikey` header or as a Bearer token.
+- **Each key has a name and can be revoked on its own.** A revoked key stops working at once on every server. Replacing a leaked secret key doesn't sign anyone out, which changing the JWT secret would.
+- **A secret key's value is shown once, when you create it.** Only its hash is stored. Publishable keys can be shown again.
+- **Bauta refuses a secret key from a browser page on another site.** The request is refused with `401 secret_key_in_browser` when its `Origin` header isn't the server's own.
+- **Bauta records when each key was last used.** It updates this at most once a minute per key.
+- **A new project gets a publishable key named `default`.**
+
+### Legacy JWT keys
+
+The anon and service_role JWTs keep working until you turn them off. Use the **Legacy JWT API keys** switch in Studio → Settings → API, or set `API_LEGACY_KEYS_ENABLED=false`.
+
+Once they're off, requests that use them are refused with `401 legacy_api_keys_disabled`. Tokens of signed-in users are not affected.
+
+Edge Functions always receive `BAUTA_PUBLISHABLE_KEY`, and they receive `BAUTA_SECRET_KEY` when they are allowed the service key. While legacy keys are off, `BAUTA_ANON_KEY` and `BAUTA_SERVICE_ROLE_KEY` carry these new keys instead, so existing functions keep working.
+
+## API docs and GraphQL
+
+**Studio → API → API docs** documents every table, view and function in the public schema, generated from the database:
+
+- each table's columns, types, which are required, defaults and comments;
+- examples for reading, filtering, inserting, updating, deleting and listening to changes, in JavaScript or curl;
+- a warning on tables without row level security.
+
+The full machine-readable reference is at `/openapi.json`.
+
+**Studio → API → GraphQL** runs queries against `/graphql/v1` with your Studio credential, or as the user you are acting as. It has variables and a schema explorer built from introspection. The explorer needs `GRAPHQL_INTROSPECTION` to be on.
+
+## Audit log search and export
+
+`GET /sentinel/v1/audit-log` accepts these filters:
+
+| Filter        | Matches                                                                 |
+| ------------- | ----------------------------------------------------------------------- |
+| `action`      | An exact action, or a group with a trailing `*` (`member.*`)            |
+| `actor`       | An exact actor                                                          |
+| `target`      | An exact target                                                         |
+| `q`           | Text anywhere, including the detail (`%` and `_` are matched literally) |
+| `from` / `to` | A time window; `from` is inclusive, `to` is exclusive                   |
+| `before`      | Entries older than this entry id, for paging back through the log       |
+
+Other endpoints:
+
+- `GET /sentinel/v1/audit-log/facets` lists the actions and actors seen in the log.
+- `GET /sentinel/v1/audit-log/export?format=csv|json` downloads up to 50,000 matching entries.
+  - In CSV, a cell that starts with `= + - @` is prefixed with `'`, so spreadsheets don't run it as a formula.
+  - Every export is itself recorded as `audit_log.export`.
+
+Studio's **Audit log** page has the same filters, keeps them in the URL, pages back through older entries and exports CSV or JSON. All of these need the `audit:read` permission.
+
+## Event webhooks
+
+Every audited action is also a project event: a member invited, an API key revoked, a backup restored, a setting changed and so on. Event webhooks subscribe to these events.
+
+- **Choosing events.** A webhook subscribes by exact name (`api_key.revoke`), by group (`member.*`) or to everything (`*`).
+- **Where to manage them.** In Studio → API → Event webhooks, or at `/admin/v1/project-webhooks`. This needs the `webhooks:read` and `webhooks:write` permissions.
+- **What a delivery looks like.** Each one is a `POST` with this JSON body:
+
+  ```json
+  {
+    "type": "api_key.create",
+    "timestamp": "2026-12-17T10:00:00.000Z",
+    "data": { "actor": "…", "target": "…", "detail": {}, "request_id": "…" }
+  }
+  ```
+
+- **How deliveries are signed.** Signatures follow [Standard Webhooks](https://www.standardwebhooks.com/). Each delivery carries `webhook-id`, `webhook-timestamp` and `webhook-signature: v1,<base64>`. The signature is an HMAC-SHA256 of `<id>.<timestamp>.<body>`, keyed with the base64 part of the `whsec_…` secret. Standard Webhooks libraries verify it unchanged.
+- **The signing secret.** It is shown once, when you create the webhook. `POST /admin/v1/project-webhooks/:id/rotate-secret` replaces it.
+- **Retries.** A failed delivery is retried 8 times. The wait starts at 30 seconds and doubles each time, up to 6 hours.
+- **Delivery log and testing.**
+  - `GET …/deliveries` shows recent deliveries.
+  - `POST …/deliveries/:id/redeliver` sends one again.
+  - `POST …/test` sends a `ping` event at once.
+- **Private networks.** Deliveries use the same private-network guard as database webhooks. Private and internal addresses are refused unless `WEBHOOK_ALLOW_PRIVATE_NETWORKS=true`.
+
+For changes to the rows in your tables, use database webhooks.
+
+## Team members
+
+### Password reset
+
+**Forgot your password?** on the Studio sign-in screen emails a link that works once, for an hour.
+
+- **The reply doesn't reveal membership.** The answer is the same whether or not the email belongs to a member.
+- **At most one email every two minutes per member.**
+- **Choosing a new password ends every session the member has.**
+- **Two-factor authentication still applies** at the next sign-in.
+
+Endpoints: `POST /admin/v1/session/reset` and `POST /admin/v1/session/reset/complete`.
+
+### Recovery codes
+
+A member with an authenticator app can make 10 recovery codes on their account page (`POST /admin/v1/me/recovery-codes`).
+
+- Each code can be typed in place of a 6-digit code, and works once.
+- Only the codes' hashes are stored.
+- Making a new set replaces the old one.
+- An owner resetting a member's two-factor authentication also removes their codes.
+- A sign-in with a recovery code is recorded in the audit log.
+
+### Single sign-on (OpenID Connect)
+
+Members can sign in to Studio through your company's identity provider, such as Okta, Entra ID, Google Workspace or Keycloak.
+
+| Variable                 | Meaning                                                                           |
+| ------------------------ | --------------------------------------------------------------------------------- |
+| `ADMIN_SSO_ISSUER`       | The provider's issuer URL (https; http only for localhost outside production)     |
+| `ADMIN_SSO_CLIENT_ID`    | Client id registered at the provider                                              |
+| `ADMIN_SSO_SECRET`       | Its client secret                                                                 |
+| `ADMIN_SSO_DOMAINS`      | Email domains allowed to sign in, comma-separated                                 |
+| `ADMIN_SSO_DEFAULT_ROLE` | Role for people from those domains who aren't members yet; unset: invitation only |
+| `ADMIN_SSO_LABEL`        | The sign-in button's text (default `Single sign-on`)                              |
+
+Register the callback URL `<AUTH_EXTERNAL_URL>/admin/v1/session/sso/callback` at the provider.
+
+**What Bauta checks.** The flow uses PKCE, state and a nonce. The ID token's signature, issuer, audience and expiry are checked, and its email must be verified and belong to an allowed domain.
+
+**How people are matched to members.**
+
+- **Existing members** are matched by the provider's subject, or else by email. A pending invitation is accepted at the first sign-in.
+- **People who aren't members yet** join with the default role, if one is set. Otherwise they are refused.
+- **The role is never `owner` this way.**
+
+**Passwords and two-factor authentication.** Members who sign in this way have no Bauta password. Members with an authenticator app still enter its code.
+
+**How the session reaches Studio.** The browser comes back to Studio with a one-time code that is valid for 60 seconds, and Studio exchanges it for the session. The session token never appears in a URL.
+
+## Sign-in for AI apps (MCP)
+
+Claude.ai, ChatGPT and other apps that follow the [MCP authorization specification](https://modelcontextprotocol.io/specification/draft/basic/authorization) can connect to `/mcp`. They don't need a pasted access token.
+
+1. **The app is told where to sign in.** A request to `/mcp` without a token is answered with `401`. The answer carries `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource/mcp"`.
+2. **The app reads the metadata and registers itself.** The protected resource metadata (RFC 9728) names this server as the authorization server, described at `/.well-known/oauth-authorization-server` (RFC 8414). The app then registers at `/admin/v1/oauth/register`.
+   - Registration follows RFC 7591, for public clients only.
+   - Redirect URIs must use https, except http to localhost.
+   - Unused registrations are removed after a day.
+3. **A member approves the app in Studio.** The app sends the member to `/admin/v1/oauth/authorize`, which opens Studio's consent screen. The member signs in (with two-factor authentication) and sees the app's name and where it returns. They choose full or read-only access, or deny it.
+   - The connection never gets more than the member's role allows, now or after a role change.
+   - Only team members can approve: the service key and access tokens cannot.
+4. **The app gets tokens.** It exchanges the code, with PKCE S256, at `/admin/v1/oauth/token`.
+   - It receives a one-hour access token and a 30-day refresh token.
+   - The refresh token is replaced on every use.
+
+**Seeing and ending connections.** Members see and disconnect their apps on their account page. Owners and admins with `access:manage` see every connection at `/admin/v1/mcp-connections`. Disconnecting stops the refresh token and every access token the connection issued. Connections and disconnections are recorded in the audit log, and `/admin/v1/oauth/revoke` (RFC 7009) also works.
+
+Whether tools that change data are offered still depends on `MCP_ALLOW_WRITES`.

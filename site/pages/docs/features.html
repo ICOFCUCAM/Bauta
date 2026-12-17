@@ -106,6 +106,7 @@
                 <li><a href="/docs/login-providers">Login providers</a></li>
                 <li><a href="/docs/phone-and-passkeys">Phone and passkeys</a></li>
                 <li><a href="/docs/oauth-server-sso-web3">OAuth server, SSO and Web3</a></li>
+                <li><a href="/docs/api-access">API keys and access</a></li>
                 <li><a href="/docs/storage">Storage</a></li>
                 <li><a href="/docs/functions">Edge Functions</a></li>
                 <li><a href="/docs/ai">AI assistants</a></li>
@@ -431,7 +432,7 @@
 <li>a policy builder that proves its RLS policies with test cases;</li>
 <li>read-only tools; changes come back as proposals; row values stay private unless allowed.</li>
 </ul></li>
-<li><strong>MCP server</strong> for coding agents (Claude Code, Cursor, VS Code), with scoped tokens, audit, and writes off by default.</li>
+<li><strong>MCP server</strong> for coding agents (Claude Code, Cursor, VS Code), with scoped tokens, audit, and writes off by default; Claude.ai, ChatGPT and other MCP clients sign in with a member's approval (<a href="/docs/api-access">api-access.md</a>).</li>
 <li><strong>GraphQL</strong> at <code>/graphql/v1</code>, shaped like pg_graphql, under RLS.</li>
 <li><strong>Database branches:</strong> copies of the database, merged back as migrations with conflict detection, per-PR branches from CI.</li>
 <li><strong>Vault and queues:</strong> encrypted secrets readable from SQL on Bauta's connections; pgmq-compatible queues.</li>

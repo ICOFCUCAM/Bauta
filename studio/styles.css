@@ -3351,3 +3351,95 @@ li.finding details {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------------------------------------------------------------------- API and access (gap batch 7) */
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.card-head h2 {
+  margin: 0;
+}
+.docs-layout {
+  display: grid;
+  grid-template-columns: minmax(180px, 220px) 1fr;
+  gap: 16px;
+  align-items: start;
+}
+.docs-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  position: sticky;
+  top: 12px;
+  max-height: calc(100vh - 140px);
+  overflow: auto;
+}
+.docs-nav h4 {
+  margin: 12px 0 4px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.docs-nav a {
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.docs-nav a:hover,
+.docs-nav a.active {
+  background: var(--accent-soft);
+}
+.docs-body {
+  min-width: 0;
+}
+.doc-example {
+  margin-top: 16px;
+}
+.doc-example pre,
+.gql-result {
+  overflow: auto;
+  max-height: 420px;
+}
+.gql-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.gql-layout > :last-child {
+  grid-column: 1 / -1;
+}
+.gql-layout textarea.code {
+  width: 100%;
+  font-family: var(--mono, ui-monospace, monospace);
+}
+.gql-fields li {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.recovery-codes {
+  font-size: 15px;
+  line-height: 1.7;
+  columns: 2;
+}
+.consent {
+  max-width: 640px;
+}
+@media (max-width: 800px) {
+  .docs-layout,
+  .gql-layout {
+    grid-template-columns: 1fr;
+  }
+  .docs-nav {
+    position: static;
+    max-height: none;
+  }
+}

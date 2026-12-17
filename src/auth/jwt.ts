@@ -22,6 +22,10 @@ export class Jwt {
   ring?: KeyRing;
   /** Sessions ended since their access tokens were issued. */
   revoked?: RevokedSessions;
+  /** Publishable and secret API keys (gap batch 7). */
+  apiKeys?: { resolve(token: string): Claims };
+  /** Whether the JWT anon and service_role keys still work (API_LEGACY_KEYS_ENABLED). */
+  legacyKeysEnabled: () => boolean = () => true;
   private thirdParty = new Map<string, { cfg: ThirdPartyIssuer; jwks: ReturnType<typeof createRemoteJWKSet> }>();
 
   constructor(
@@ -131,6 +135,10 @@ export class Jwt {
   }
 
   async verify(token: string): Promise<Claims> {
+    if (token.startsWith('bauta_publishable_') || token.startsWith('bauta_secret_')) {
+      if (!this.apiKeys) throw new ApiError(401, 'Invalid API key', 'invalid_api_key');
+      return this.apiKeys.resolve(token);
+    }
     let payload: Record<string, unknown>;
     try {
       payload = await this.verifySignature(token);
@@ -143,6 +151,13 @@ export class Jwt {
     if (role !== 'anon' && role !== 'authenticated' && role !== 'service_role') {
       throw new ApiError(401, 'Token has an invalid role', 'invalid_token');
     }
+    // A JWT API key (no user): legacy once publishable and secret keys took over.
+    if (!payload.sub && (role === 'anon' || role === 'service_role') && !this.legacyKeysEnabled())
+      throw new ApiError(
+        401,
+        'Legacy JWT API keys are turned off: use a publishable or secret key',
+        'legacy_api_keys_disabled',
+      );
     // Signed out, banned or deleted since this token was issued.
     if (this.revoked?.has(payload.session_id)) throw new ApiError(401, 'Session has ended', 'session_revoked');
     return payload as unknown as Claims;
