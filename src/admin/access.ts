@@ -211,6 +211,11 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route.startsWith('/admin/v1/queues')) return rw('data:read', 'data:write');
   // The advisor shows query text (slow queries, long transactions), like the performance dashboards.
   if (route === '/admin/v1/database/advisor') return read ? 'metrics:read' : undefined;
+  // Advisors (gap batch 3): reading like the advisor; changing a rule changes what security reports.
+  if (route === '/admin/v1/advisors') return read ? 'metrics:read' : undefined;
+  if (route.startsWith('/admin/v1/advisors/rules')) return rw('metrics:read', 'security:write');
+  // The Issues inbox includes Sentinel's audit and incidents.
+  if (route === '/admin/v1/issues') return read ? 'security:read' : undefined;
   if (route === '/admin/v1/database/explain')
     return (body as { analyze?: unknown } | undefined)?.analyze === true ? 'sql:write' : 'sql:read';
   if (route.startsWith('/admin/v1/database/')) return read ? 'project:read' : 'sql:write';

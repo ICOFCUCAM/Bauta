@@ -50,8 +50,10 @@ test('analyze finds schema, performance, security and configuration problems', a
   );
   const dup = found.find((f) => f.kind === 'duplicate_index')!;
   assert.equal(dup.sql, 'DROP INDEX CONCURRENTLY notes_body_b;');
-  // Warnings first.
-  assert.equal(found[0].level, 'warn');
+  // Errors first (row level security off on an exposed table), then warnings.
+  assert.equal(found[0].level, 'error');
+  const rank = { error: 0, warn: 1, info: 2 };
+  assert.ok(found.every((f, i) => !i || rank[found[i - 1].level] <= rank[f.level]));
   // Platform tables are never reported.
   assert.ok(!found.some((f) => /^(auth|storage|bauta)\./.test(f.object ?? '')));
 });

@@ -1,5 +1,7 @@
 import type { Database } from '../db/index.js';
+import type { Config } from '../config.js';
 import { performanceAdvisor } from '../observability/health.js';
+import { batch3Lints } from './lints.js';
 
 /**
  * The database advisor (design 09): performance, schema, configuration and security findings, each
@@ -16,7 +18,7 @@ export interface Finding {
   key: string;
   kind: string;
   category: Category;
-  level: 'info' | 'warn';
+  level: 'error' | 'warn' | 'info';
   title: string;
   detail?: string;
   sql?: string;
@@ -34,7 +36,7 @@ const bytes = (n: number) =>
       : `${Math.round(n / 1024)} kB`;
 
 /** Every check, now. Each check is independent: one failing (permissions, version) skips only itself. */
-export async function analyze(db: Database, opts: { poolMax?: number } = {}): Promise<Finding[]> {
+export async function analyze(db: Database, opts: { poolMax?: number; cfg?: Config } = {}): Promise<Finding[]> {
   const out: Finding[] = [];
   const add = (f: Omit<Finding, 'key'> & { key?: string }) =>
     out.push({ ...f, key: f.key ?? `${f.kind}:${f.object ?? ''}` });
@@ -219,7 +221,7 @@ export async function analyze(db: Database, opts: { poolMax?: number } = {}): Pr
           kind: 'rls_disabled',
           object: r.tbl,
           category: 'security',
-          level: 'warn',
+          level: 'error',
           title: `Row level security is off on ${r.tbl}, which ${r.anon ? 'anyone with the public key' : 'every signed-in user'} can read`,
           detail:
             'Every row is visible through the API. Turn row level security on and add policies for who may see what.',
@@ -346,8 +348,30 @@ export async function analyze(db: Database, opts: { poolMax?: number } = {}): Pr
       });
   });
 
-  const rank = { warn: 0, info: 1 };
-  return out.sort((a, b) => rank[a.level] - rank[b.level] || a.category.localeCompare(b.category));
+  // Security and performance lints (gap batch 3).
+  await batch3Lints(q, add, check, USER_NS, opts.cfg);
+
+  // Rules an administrator turned off or gave another level (bauta.advisor_rules).
+  let rules = new Map<string, { enabled: boolean; level: Finding['level'] | null }>();
+  try {
+    rules = new Map(
+      (
+        await q<{ kind: string; enabled: boolean; level: Finding['level'] | null }>(
+          `SELECT kind, enabled, level FROM bauta.advisor_rules`,
+        )
+      ).map((x) => [x.kind, x]),
+    );
+  } catch {
+    // Before the migration: every rule on, default levels.
+  }
+  const kept = out
+    .filter((f) => rules.get(f.kind)?.enabled !== false)
+    .map((f) => {
+      const level = rules.get(f.kind)?.level;
+      return level ? { ...f, level } : f;
+    });
+  const rank = { error: 0, warn: 1, info: 2 };
+  return kept.sort((a, b) => rank[a.level] - rank[b.level] || a.category.localeCompare(b.category));
 }
 
 const LOCK = 727274;
@@ -364,6 +388,7 @@ export class Advisor {
       intervalMs: number;
       autoAnalyze: boolean;
       poolMax?: number;
+      cfg?: Config;
       onNew?: (f: Finding[]) => void;
     },
   ) {}
@@ -385,7 +410,7 @@ export class Advisor {
       if (!(await c.query('SELECT pg_try_advisory_lock($1) AS ok', [LOCK])).rows[0].ok) return undefined;
       try {
         const started = performance.now();
-        let findings = await analyze(this.db, { poolMax: this.opts.poolMax });
+        let findings = await analyze(this.db, { poolMax: this.opts.poolMax, cfg: this.opts.cfg });
         const analyzed: string[] = [];
         if (this.opts.autoAnalyze) {
           for (const f of findings.filter((x) => x.kind === 'never_analyzed')) {

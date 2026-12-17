@@ -761,6 +761,66 @@ test('galleries: SQL templates and quickstarts, function starters, connect targe
   await page.waitForSelector('pre.code:has-text("mcp-remote")');
 });
 
+test('advisors: security findings with a fix, level filter, rules and the issues inbox', async () => {
+  await s.ctx.db.query(`
+    CREATE TABLE public.leaky (id serial PRIMARY KEY, secret_token text);
+    GRANT SELECT ON public.leaky TO anon;
+    CREATE VIEW public.leaky_view AS SELECT id FROM public.leaky;
+    GRANT SELECT ON public.leaky_view TO anon;
+  `);
+  await s.ctx.schema.load();
+  await go('advisors/~security');
+  await page.getByRole('button', { name: /Run checks now/ }).click();
+  const view = page.locator('li.finding[data-kind="security_definer_view"]', { hasText: 'public.leaky_view' });
+  await view.waitFor();
+  await page.locator('li.finding[data-kind="sensitive_columns_exposed"]', { hasText: 'secret_token' }).waitFor();
+  await shot('advisors-security');
+  // Errors only.
+  await page.getByRole('tab', { name: /^Errors/ }).click();
+  await page.locator('[role="tab"][aria-selected="true"]', { hasText: 'Errors' }).waitFor();
+  assert.equal(await page.locator('li.finding.info').count(), 0);
+  // The fix runs through the reviewed change dialog and the finding resolves on the next run.
+  await page
+    .locator('li.finding[data-kind="security_definer_view"]', { hasText: 'public.leaky_view' })
+    .getByRole('button', { name: 'Fix…' })
+    .click();
+  const dlg = page.locator('dialog[open]');
+  await dlg.locator('textarea[aria-label="SQL"]').waitFor();
+  await dlg.getByRole('button', { name: 'Run', exact: true }).click();
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
+  const invoker = await s.ctx.db.query(
+    `SELECT reloptions::text AS o FROM pg_class WHERE oid = 'public.leaky_view'::regclass`,
+  );
+  assert.match(invoker.rows[0].o, /security_invoker=true/);
+  await go('advisors/~security');
+  await page.getByRole('button', { name: /Run checks now/ }).click();
+  await page.locator('li.finding[data-kind="security_definer_view"]', { hasText: 'resolved' }).waitFor();
+
+  // Rules: turning one off takes its findings off the list.
+  await go('advisors/~rules');
+  const rule = page.locator('tr[data-rule="sensitive_columns_exposed"]');
+  await rule.locator('input.switch').click();
+  await page.locator('.toast', { hasText: 'Rule saved' }).waitFor();
+  await page.waitForLoadState('networkidle');
+  assert.equal(await page.locator('tr[data-rule="sensitive_columns_exposed"] input.switch').isChecked(), false);
+  await shot('advisors-rules');
+  await page.locator('tr[data-rule="sensitive_columns_exposed"] input.switch').click();
+  await page.waitForLoadState('networkidle');
+
+  // Issues: advisor errors and alerts together, each linking to where it is handled.
+  await s.ctx.db.query(
+    `INSERT INTO bauta.alert_incidents (rule_name, severity, message) VALUES ('Disk almost full', 'critical', '93% used')`,
+  );
+  await go('issues');
+  await page.locator('li.finding', { hasText: 'Alert: Disk almost full' }).waitFor();
+  await page.locator('li.finding', { hasText: 'secret_token' }).getByRole('link', { name: 'Open' }).click();
+  await page.locator('li.finding.focus').waitFor();
+  await s.ctx.db.query(`
+    UPDATE bauta.alert_incidents SET resolved_at = now() WHERE resolved_at IS NULL;
+    DROP VIEW public.leaky_view; DROP TABLE public.leaky;
+  `);
+});
+
 /** Save the settings form and wait for its toast (older toasts cleared first). */
 async function saveSettings(expect: string | RegExp = 'Saved') {
   await page.evaluate(() => document.getElementById('toasts')?.replaceChildren());

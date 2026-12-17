@@ -1,0 +1,437 @@
+// @ts-check
+/**
+ * Advisors and Issues (gap batch 3): Security, Performance and Health advisors with error / warning
+ * / info filters, the rule catalogue (turn a rule off, change its level), and an Issues inbox that
+ * brings advisor findings, firing alerts and Sentinel together.
+ */
+import { api } from '../api.js';
+import { empty, h, icon, pageHeader, stat, toast, when } from '../dom.js';
+import { refresh, reportError } from '../main.js';
+import { reviewChange } from './database.js';
+
+const TABS = /** @type {[string, string][]} */ ([
+  ['security', 'Security'],
+  ['performance', 'Performance'],
+  ['health', 'Health'],
+  ['rules', 'Rules'],
+]);
+const LEVELS = /** @type {[string, string][]} */ ([
+  ['', 'All'],
+  ['error', 'Errors'],
+  ['warn', 'Warnings'],
+  ['info', 'Info'],
+]);
+const LEVEL_LABEL = /** @type {Record<string, string>} */ ({ error: 'Error', warn: 'Warning', info: 'Info' });
+const LEVEL_TONE = /** @type {Record<string, string>} */ ({ error: 'bad', warn: 'warn', info: '' });
+
+const query = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
+
+/** #/advisors/~security, ~performance, ~health, ~rules. @param {string[]} params */
+export async function advisorsPage(params) {
+  const tab = TABS.some(([id]) => id === params[0]) ? params[0] : 'security';
+  const tabs = h(
+    'nav',
+    { class: 'tabs', 'aria-label': 'Advisors' },
+    TABS.map(([id, label]) =>
+      h(
+        'a',
+        {
+          href: `#/advisors/~${id}`,
+          class: ['tab', id === tab && 'active'],
+          'aria-current': id === tab ? 'page' : null,
+        },
+        label,
+      ),
+    ),
+  );
+  const body = tab === 'rules' ? await rulesView() : await findingsView(/** @type {any} */ (tab));
+  return h(
+    'div',
+    { class: 'page' },
+    pageHeader(
+      'Advisors',
+      api.can('sql:write')
+        ? h('button', { class: 'secondary', onclick: runNow }, icon('refresh'), ' Run checks now')
+        : null,
+      'Checks of your database, its security and its configuration, with the fix for each.',
+    ),
+    tabs,
+    body,
+  );
+}
+
+async function runNow() {
+  try {
+    const x = await api.post('/admin/v1/database/advisor/run');
+    toast(`${x.findings} findings: ${x.new} new, ${x.resolved} resolved`);
+    await refresh();
+  } catch (e) {
+    reportError(e);
+  }
+}
+
+/** @param {'security' | 'performance' | 'health'} type */
+async function findingsView(type) {
+  const q = query();
+  const level = q.get('level') ?? '';
+  const focus = q.get('key');
+  const [r, health] = await Promise.all([
+    api.get(`/admin/v1/advisors?type=${type}`),
+    type === 'health' && api.can('metrics:read') ? api.get('/admin/v1/health').catch(() => null) : null,
+  ]);
+  const counts = r.counts[type];
+  const all = /** @type {any[]} */ (r.findings);
+  const open = all.filter((f) => !f.resolved_at && !f.dismissed_at && (!level || f.level === level));
+  const dismissed = all.filter((f) => !f.resolved_at && f.dismissed_at);
+  const resolved = all.filter((f) => f.resolved_at);
+
+  const act = (/** @type {string} */ action, /** @type {string} */ key) => async () => {
+    try {
+      await api.post(`/admin/v1/database/advisor/${action}`, { key });
+      await refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const card = (/** @type {any} */ f) =>
+    h(
+      'li',
+      {
+        class: ['finding', f.level, f.key === focus && 'focus'],
+        'data-kind': f.kind,
+        id: f.key === focus ? 'focused-finding' : null,
+      },
+      h(
+        'div',
+        { class: 'row-between' },
+        h(
+          'div',
+          null,
+          h('span', { class: ['badge', LEVEL_TONE[f.level]] }, LEVEL_LABEL[f.level] ?? f.level),
+          ' ',
+          h('span', { class: 'badge' }, f.rule_title),
+          f.new ? [' ', h('span', { class: 'badge good' }, 'new')] : null,
+          ' ',
+          h('strong', null, f.title),
+        ),
+        h(
+          'div',
+          { class: 'row-actions' },
+          f.sql && !f.resolved_at && api.can('sql:write')
+            ? h(
+                'button',
+                {
+                  class: 'small',
+                  onclick: async () => {
+                    if (await reviewChange(f.title, f.sql)) await refresh();
+                  },
+                },
+                'Fix…',
+              )
+            : null,
+          f.resolved_at
+            ? h('small', { class: 'good-text' }, `resolved ${when(f.resolved_at)}`)
+            : api.can('sql:write')
+              ? h(
+                  'button',
+                  { class: 'ghost small', onclick: act(f.dismissed_at ? 'restore' : 'dismiss', f.key) },
+                  f.dismissed_at ? 'Restore' : 'Dismiss',
+                )
+              : null,
+        ),
+      ),
+      f.detail ? h('p', { class: 'muted' }, f.detail) : null,
+      f.rule_description
+        ? h('details', null, h('summary', null, 'Why this matters'), h('p', null, f.rule_description))
+        : null,
+      f.sql ? h('pre', { class: 'code' }, f.sql) : null,
+      h('small', { class: 'muted' }, `First seen ${when(f.first_seen)}${f.object ? ` · ${f.object}` : ''}`),
+    );
+  if (focus) setTimeout(() => document.getElementById('focused-finding')?.scrollIntoView({ block: 'center' }), 0);
+
+  const filter = h(
+    'div',
+    { class: 'segmented', role: 'tablist', 'aria-label': 'Level' },
+    LEVELS.map(([id, label]) => {
+      const n = id ? counts[id] : counts.error + counts.warn + counts.info;
+      return h(
+        'button',
+        {
+          type: 'button',
+          role: 'tab',
+          'aria-selected': String(id === level),
+          onclick: () => {
+            location.hash = `#/advisors/~${type}${id ? `?level=${id}` : ''}`;
+          },
+        },
+        `${label} (${n})`,
+      );
+    }),
+  );
+
+  const healthChecks =
+    health && health.checks
+      ? h(
+          'div',
+          { class: 'card' },
+          h('h2', null, 'Service health'),
+          h(
+            'ul',
+            { class: 'findings' },
+            health.checks.map((/** @type {any} */ c) =>
+              h(
+                'li',
+                { class: ['finding', c.status === 'fail' ? 'error' : c.status === 'warn' ? 'warn' : 'ok'] },
+                h(
+                  'div',
+                  { class: 'row-between' },
+                  h(
+                    'div',
+                    null,
+                    h(
+                      'span',
+                      { class: ['badge', c.status === 'fail' ? 'bad' : c.status === 'warn' ? 'warn' : 'good'] },
+                      c.status === 'ok' ? 'OK' : c.status === 'fail' ? 'Failing' : 'Warning',
+                    ),
+                    ' ',
+                    h('strong', null, c.title),
+                  ),
+                  c.link ? h('a', { href: c.link, class: 'small' }, 'Open') : null,
+                ),
+                c.detail ? h('p', { class: 'muted' }, c.detail) : null,
+              ),
+            ),
+          ),
+        )
+      : null;
+
+  return h(
+    'div',
+    null,
+    h(
+      'div',
+      { class: 'stats' },
+      stat('Errors', counts.error, counts.error ? 'bad' : undefined),
+      stat('Warnings', counts.warn, counts.warn ? 'warn' : undefined),
+      stat('Info', counts.info),
+      stat('Last run', r.last_run ? when(r.last_run.at) : 'never'),
+    ),
+    healthChecks,
+    h('div', { class: 'toolbar' }, filter),
+    open.length
+      ? h('ul', { class: 'findings' }, open.map(card))
+      : empty(level ? `No ${LEVEL_LABEL[level].toLowerCase()} findings.` : 'No problems found.'),
+    dismissed.length ? [h('h2', null, 'Dismissed'), h('ul', { class: 'findings' }, dismissed.map(card))] : null,
+    resolved.length ? [h('h2', null, 'Resolved this week'), h('ul', { class: 'findings' }, resolved.map(card))] : null,
+  );
+}
+
+async function rulesView() {
+  const rules = /** @type {any[]} */ (await api.get('/admin/v1/advisors/rules'));
+  const editable = api.can('security:write');
+  const save = async (/** @type {string} */ kind, /** @type {Record<string, unknown>} */ body) => {
+    try {
+      await api.put(`/admin/v1/advisors/rules/${kind}`, body);
+      toast('Rule saved. It applies from the next run.');
+      await refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const section = (/** @type {string} */ type, /** @type {string} */ title) =>
+    h(
+      'div',
+      { class: 'card' },
+      h('h2', null, title),
+      h(
+        'div',
+        { class: 'grid-wrap' },
+        h(
+          'table',
+          { class: 'grid rules-grid' },
+          h(
+            'thead',
+            null,
+            h(
+              'tr',
+              null,
+              ['On', 'Rule', 'Level', 'Open'].map((x) => h('th', null, x)),
+            ),
+          ),
+          h(
+            'tbody',
+            null,
+            rules
+              .filter((r) => r.type === type)
+              .map((r) =>
+                h(
+                  'tr',
+                  { 'data-rule': r.kind, class: r.enabled ? null : 'muted-row' },
+                  h(
+                    'td',
+                    null,
+                    h('input', {
+                      type: 'checkbox',
+                      role: 'switch',
+                      class: 'switch',
+                      checked: r.enabled,
+                      disabled: !editable,
+                      'aria-label': `${r.title} on`,
+                      onchange: (/** @type {Event} */ e) =>
+                        save(r.kind, {
+                          enabled: /** @type {HTMLInputElement} */ (e.target).checked,
+                          level: r.level === r.default_level ? null : r.level,
+                        }),
+                    }),
+                  ),
+                  h(
+                    'td',
+                    null,
+                    h('strong', null, r.title),
+                    h('p', { class: 'fine' }, r.description),
+                    h('code', { class: 'fine' }, r.kind),
+                  ),
+                  h(
+                    'td',
+                    null,
+                    h(
+                      'select',
+                      {
+                        disabled: !editable || !r.enabled,
+                        'aria-label': `${r.title} level`,
+                        onchange: (/** @type {Event} */ e) => {
+                          const v = /** @type {HTMLSelectElement} */ (e.target).value;
+                          void save(r.kind, { enabled: true, level: v === r.default_level ? null : v });
+                        },
+                      },
+                      ['error', 'warn', 'info'].map((l) =>
+                        h(
+                          'option',
+                          { value: l, selected: l === r.level },
+                          `${LEVEL_LABEL[l]}${l === r.default_level ? ' (default)' : ''}`,
+                        ),
+                      ),
+                    ),
+                  ),
+                  h(
+                    'td',
+                    null,
+                    r.open_findings
+                      ? h('a', { href: `#/advisors/~${r.type}` }, String(r.open_findings))
+                      : h('span', { class: 'muted' }, '0'),
+                  ),
+                ),
+              ),
+          ),
+        ),
+      ),
+    );
+  return h(
+    'div',
+    null,
+    h(
+      'p',
+      { class: 'fine' },
+      'Turn off a rule that does not apply to your project, or change how serious it is. Findings of a rule turned off leave the list at once.',
+    ),
+    section('security', 'Security rules'),
+    section('performance', 'Performance rules'),
+    section('health', 'Health rules'),
+  );
+}
+
+// ---------------------------------------------------------------------------- issues
+
+const SOURCE_LABEL = /** @type {Record<string, string>} */ ({
+  advisor: 'Advisor',
+  alert: 'Alert',
+  sentinel_audit: 'Sentinel audit',
+  sentinel_incident: 'Security incident',
+});
+const SEV_TONE = /** @type {Record<string, string>} */ ({ critical: 'bad', high: 'bad', medium: 'warn', low: '' });
+
+/** #/issues: everything that needs attention. */
+export async function issuesPage() {
+  const r = await api.get('/admin/v1/issues');
+  const source = query().get('source') ?? '';
+  const open = /** @type {any[]} */ (r.open).filter((i) => !source || i.source === source);
+  const row = (/** @type {any} */ i) =>
+    h(
+      'li',
+      {
+        class: [
+          'finding',
+          i.severity === 'critical' || i.severity === 'high' ? 'error' : i.severity === 'medium' ? 'warn' : 'info',
+        ],
+        'data-issue': i.id,
+      },
+      h(
+        'div',
+        { class: 'row-between' },
+        h(
+          'div',
+          null,
+          h('span', { class: ['badge', SEV_TONE[i.severity]] }, i.severity),
+          ' ',
+          h('span', { class: 'badge' }, SOURCE_LABEL[i.source] ?? i.source),
+          ' ',
+          h('strong', null, i.title),
+        ),
+        h(
+          'div',
+          { class: 'row-actions' },
+          i.resolved_at ? h('small', { class: 'good-text' }, `resolved ${when(i.resolved_at)}`) : null,
+          h('a', { class: 'button ghost small', href: i.link }, 'Open'),
+        ),
+      ),
+      i.detail ? h('p', { class: 'muted' }, i.detail) : null,
+      i.fix && !i.resolved_at
+        ? h('details', null, h('summary', null, 'How to fix'), h('pre', { class: 'code' }, i.fix))
+        : null,
+      i.since ? h('small', { class: 'muted' }, `Since ${when(i.since)}`) : null,
+    );
+  const sources = ['', 'advisor', 'alert', 'sentinel_audit', 'sentinel_incident'];
+  return h(
+    'div',
+    { class: 'page' },
+    pageHeader(
+      'Issues',
+      null,
+      'Advisor findings, firing alerts and security problems that need attention, in one place.',
+    ),
+    h(
+      'div',
+      { class: 'stats' },
+      stat('Open', r.counts.open, r.counts.open ? 'warn' : undefined),
+      stat('Critical', r.counts.critical, r.counts.critical ? 'bad' : undefined),
+      stat('High', r.counts.high, r.counts.high ? 'bad' : undefined),
+      stat('Medium', r.counts.medium),
+    ),
+    h(
+      'div',
+      { class: 'toolbar' },
+      h(
+        'div',
+        { class: 'segmented', role: 'tablist', 'aria-label': 'Source' },
+        sources.map((s) =>
+          h(
+            'button',
+            {
+              type: 'button',
+              role: 'tab',
+              'aria-selected': String(s === source),
+              onclick: () => {
+                location.hash = `#/issues${s ? `?source=${s}` : ''}`;
+              },
+            },
+            s ? SOURCE_LABEL[s] : 'All',
+          ),
+        ),
+      ),
+    ),
+    open.length ? h('ul', { class: 'findings' }, open.map(row)) : empty('Nothing needs attention.'),
+    r.resolved.length
+      ? [h('h2', null, 'Resolved this week'), h('ul', { class: 'findings' }, r.resolved.map(row))]
+      : null,
+  );
+}

@@ -3275,3 +3275,30 @@ input.switch:disabled {
   margin-top: 14px;
   max-width: 980px;
 }
+
+/* Advisors and Issues (gap batch 3). */
+li.finding.error {
+  border-left-color: var(--bad);
+}
+li.finding.ok {
+  border-left-color: var(--good);
+}
+li.finding.focus {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+li.finding details {
+  margin: 0.3rem 0;
+  font-size: 13px;
+}
+.rules-grid td:first-child {
+  width: 56px;
+}
+.rules-grid td:nth-child(3) {
+  width: 170px;
+}
+.rules-grid td p {
+  margin: 2px 0;
+}
+.rules-grid tr.muted-row td:not(:first-child) {
+  opacity: 0.55;
+}

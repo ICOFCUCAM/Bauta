@@ -14,6 +14,7 @@ import { oauthRoutes } from './auth/oauth.js';
 import { WebhookWorker, webhookRoutes } from './webhooks/index.js';
 import { adminRoutes } from './admin/routes.js';
 import { SettingsStore } from './settings/store.js';
+import { advisorRoutes } from './schema/advisor-routes.js';
 import { settingsRoutes } from './settings/routes.js';
 import { studioRoutes } from './studio/serve.js';
 import { AuthHooks } from './auth/hooks.js';
@@ -625,12 +626,13 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     intervalMs: cfg.advisor.intervalMinutes * 60_000,
     autoAnalyze: cfg.advisor.autoAnalyze,
     poolMax: cfg.dbPoolMax,
+    cfg,
     // New warnings go to the log, where alert rules and drains can pick them up.
     onNew: (found) => {
       for (const f of found)
         ctx.telemetry?.log({
           service: 'system',
-          level: f.level === 'warn' ? 'warn' : 'info',
+          level: f.level === 'info' ? 'info' : 'warn',
           event: 'advisor.finding',
           message: f.title,
           data: { kind: f.kind, category: f.category, object: f.object ?? null },
@@ -638,6 +640,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     },
   });
   databaseRoutes(app, ctx, advisor);
+  advisorRoutes(app, ctx, advisor);
   connectRoutes(app, ctx);
   const licences = new LicenceService(db, app.log);
   licenceRoutes(app, ctx, licences);

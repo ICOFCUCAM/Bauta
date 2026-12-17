@@ -1837,6 +1837,7 @@ async function advisorTab() {
       'div',
       { class: 'toolbar' },
       api.can('sql:write') ? h('button', { class: 'secondary', onclick: runNow }, icon('refresh'), ' Run now') : null,
+      h('a', { class: 'button ghost', href: '#/advisors/~security' }, 'All advisors and rules'),
       h(
         'small',
         { class: 'muted' },

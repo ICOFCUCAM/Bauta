@@ -25,6 +25,7 @@ import { licencePage } from './pages/licence.js';
 import { accessPage } from './pages/access.js';
 import { accountPage } from './pages/account.js';
 import { authSettingsPage, projectSettingsPage } from './pages/settings.js';
+import { advisorsPage, issuesPage } from './pages/advisors.js';
 import { acceptScreen, mfaSetupScreen, signInScreen } from './pages/signin.js';
 
 /** @typedef {(params: string[]) => Promise<HTMLElement>} Page */
@@ -52,6 +53,9 @@ const ROUTES = [
   { pattern: /^security$/, nav: 'security', render: securityPage },
   { pattern: /^security\/~(rules|incidents|history)(?:\/(\d+))?$/, nav: 'security', render: securityOpsPage },
   { pattern: /^logs$/, nav: 'logs', render: logsPage },
+  { pattern: /^advisors$/, nav: 'advisors', render: advisorsPage },
+  { pattern: /^advisors\/~([a-z]+)$/, nav: 'advisors', render: advisorsPage },
+  { pattern: /^issues$/, nav: 'issues', render: issuesPage },
   { pattern: /^observability$/, nav: 'observability', render: observabilityPage },
   { pattern: /^observability\/~([a-z]+)$/, nav: 'observability', render: observabilityPage },
   { pattern: /^api$/, nav: 'api', render: apiPage },
@@ -102,6 +106,8 @@ export const NAV_GROUPS = [
     id: 'operate',
     label: 'Operate',
     items: [
+      ['issues', 'Issues', 'bolt', 'security:read'],
+      ['advisors', 'Advisors', 'check', 'metrics:read'],
       ['security', 'Sentinel security', 'shield', 'security:read'],
       ['observability', 'Observability', 'chart', 'metrics:read'],
       ['backups', 'Backups', 'archive', 'backups:read'],

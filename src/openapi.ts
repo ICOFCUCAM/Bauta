@@ -2321,6 +2321,48 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Deactivated') },
         }),
       },
+      '/admin/v1/advisors': {
+        get: op(
+          'Advisors',
+          'Advisor findings by type (security, performance, health) with error/warn/info counts',
+          SERVICE,
+          {
+            parameters: [
+              query('type', 'security, performance or health', { enum: ['security', 'performance', 'health'] }),
+              query('level', 'error, warn or info', { enum: ['error', 'warn', 'info'] }),
+            ],
+            responses: { 200: ok('Counts and findings') },
+          },
+        ),
+      },
+      '/admin/v1/advisors/rules': {
+        get: op('Advisors', 'Every advisor rule, whether it is on, its level and open findings', SERVICE, {
+          responses: { 200: ok('Rules') },
+        }),
+      },
+      '/admin/v1/advisors/rules/{kind}': {
+        parameters: [path('kind', 'The rule, e.g. rls_disabled')],
+        put: op('Advisors', 'Turn a rule on or off, or set its level (null: the default)', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            properties: {
+              enabled: { type: 'boolean' },
+              level: { type: 'string', enum: ['error', 'warn', 'info'], nullable: true },
+            },
+          }),
+          responses: { 200: ok('The rule') },
+        }),
+      },
+      '/admin/v1/issues': {
+        get: op(
+          'Advisors',
+          'Open and recently resolved issues: advisor findings, alerts, Sentinel audit and incidents',
+          SERVICE,
+          {
+            responses: { 200: ok('Issues') },
+          },
+        ),
+      },
       '/admin/v1/settings': {
         get: op(
           'Settings',

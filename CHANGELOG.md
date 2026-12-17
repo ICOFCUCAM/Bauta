@@ -16,6 +16,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Advisors**: Security, Performance and Health advisors with error / warning / info levels and filters, and 23 new checks: policies on tables with RLS off, policies trusting `user_metadata`, always-true write policies, per-row `auth.uid()` calls in policies, overlapping permissive policies, views over `auth.users`, security definer views, materialized views and foreign tables in the API, callable `SECURITY DEFINER` functions, mutable function `search_path`, extensions in `public`, exposed sensitive columns, GraphQL exposure, listable public buckets, `reg*` columns, policies anonymous users pass, a single administrator, unencrypted database connections, and auth settings (leaked passwords, long link expiry, no MFA option). Row level security off on an exposed table is now an error.
+- **Advisor rules**: turn any check off or change its level (`/admin/v1/advisors/rules`).
+- **Issues inbox**: advisor findings, firing alerts, Sentinel audit findings and security incidents in one list (`GET /admin/v1/issues`).
+
 - **Settings from Studio**: Authentication → Settings (sign-ups, URL configuration, emails with a test email, SMS, sessions, attack protection, MFA, passkeys, auth hooks, third-party auth and each sign-in provider) and Settings → Project settings (API, Storage, Realtime, logs, AI assistant). Values are stored on top of the environment, checked together before they are saved, applied on every server without a restart (a few are marked "restart"), audited, and secrets are encrypted and never returned. `GET`/`PATCH /admin/v1/settings`, `POST /admin/v1/settings/test-email`; `SETTINGS_EDITABLE=false` keeps the environment the only source.
 - Sign-ups can be turned off (`AUTH_SIGNUP_ENABLED`); administrators can still create users.
 - Password rules: minimum length, required character classes and a leaked-password check against Have I Been Pwned (k-anonymity).
