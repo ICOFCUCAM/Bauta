@@ -114,9 +114,11 @@ test('connect: API URL, public key, connection strings without the password', as
   assert.equal(c.anon_key, await s.ctx.jwt.anonKey);
   assert.match(c.api_url, /^http:\/\/localhost/);
   assert.equal(c.database.host, 'db.example.com');
-  assert.match(
+  // The port is the one the database really listens on (5432 unless the test database says otherwise).
+  const port = new URL(s.ctx.cfg.databaseUrl).port || '5432';
+  assert.ok(
+    c.database.direct.startsWith(`postgresql://postgres:[YOUR-PASSWORD]@db.example.com:${port}/bauta_test_workspace`),
     c.database.direct,
-    /^postgresql:\/\/postgres:\[YOUR-PASSWORD\]@db\.example\.com:5432\/bauta_test_workspace/,
   );
   assert.match(c.database.pooler.url, /@pool\.internal:6432\//);
   assert.equal(c.database.pooler.mode, 'transaction');

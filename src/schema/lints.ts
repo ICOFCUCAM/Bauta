@@ -577,14 +577,24 @@ export async function batch3Lints(q: Query, add: Add, check: Check, userNs: stri
   });
 
   await check('functions', async () => {
-    for (const f of await q<{ fn: string; definer: boolean; pinned: boolean; anon: boolean; auth: boolean }>(
+    // Only functions in API schemas can be called through /rest/v1/rpc; trigger functions can't be called at all.
+    for (const f of await q<{
+      fn: string;
+      definer: boolean;
+      pinned: boolean;
+      anon: boolean;
+      auth: boolean;
+      callable: boolean;
+    }>(
       `SELECT format('%I.%I(%s)', n.nspname, p.proname, pg_get_function_identity_arguments(p.oid)) AS fn,
               p.prosecdef AS definer, coalesce(p.proconfig::text LIKE '%search_path=%', false) AS pinned,
               has_function_privilege('anon', p.oid, 'EXECUTE') AS anon,
-              has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth
+              has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth,
+              (n.nspname = ANY($1) AND p.prorettype <> 'trigger'::regtype) AS callable
          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE ${userNs} AND p.prokind IN ('f', 'p')
           AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')`,
+      [cfg?.apiSchemas ?? ['public']],
     )) {
       // SECURITY DEFINER functions without a search_path are reported by definer_search_path.
       if (!f.definer && !f.pinned)
@@ -597,7 +607,7 @@ export async function batch3Lints(q: Query, add: Add, check: Check, userNs: stri
           detail: 'Pin it, and refer to objects by schema-qualified names.',
           sql: `ALTER FUNCTION ${f.fn} SET search_path = '';`,
         });
-      if (f.definer && (f.anon || f.auth))
+      if (f.definer && f.callable && (f.anon || f.auth))
         add({
           kind: 'security_definer_function_executable',
           object: f.fn,

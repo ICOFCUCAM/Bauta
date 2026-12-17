@@ -169,6 +169,12 @@ All notable changes to this project are documented here. The format follows
   - Realtime DELETE events go only to roles that can read the table, and connections close when their token expires.
 - **Migration `0030_token_purpose`** adds a `purpose` column to one-time tokens. It is additive and needs no downtime.
 
+### Fixed
+
+- **The `team` and `chat` starter templates no longer expose their policy helpers as API functions.** `is_member`, `is_owner` and `in_room` now live in a `private` schema that the API does not serve, so they can no longer be called through `/rest/v1/rpc`. `create_team` runs with the caller's rights, and a trigger makes the creator the team's owner.
+- **The security advisor only flags `SECURITY DEFINER` functions that can actually be called through the API**: those in `API_SCHEMAS`, and never trigger functions.
+- **A server that fails to start because object storage is unusable no longer leaves database connections and timers running.**
+
 ## [0.26.0] - 2026-11-24
 
 ### Added

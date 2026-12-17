@@ -81,6 +81,9 @@ test('team: create_team makes the creator owner; non-members see nothing', async
   assert.deepEqual((await rest('GET', '/rest/v1/teams?select=name&order=name', BOB)).json(), [{ name: 'Bob’s team' }]);
   assert.equal((await rest('GET', '/rest/v1/projects', BOB)).json().length, 0, 'not a member of Ada’s team');
   assert.equal((await rest('GET', '/rest/v1/projects', ADA)).json().length, 1);
+  // The membership helpers are not part of the API.
+  for (const fn of ['is_member', 'is_owner', 'in_room', 'add_team_owner'])
+    assert.equal((await rest('POST', `/rest/v1/rpc/${fn}`, ADA, {})).statusCode, 404, fn);
 });
 
 test('chat: only room members read and post', async () => {

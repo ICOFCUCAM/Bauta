@@ -116,38 +116,55 @@ CREATE TABLE public.projects (
 CREATE INDEX projects_team_id_idx ON public.projects (team_id);
 
 -- Membership checks in SECURITY DEFINER functions, so policies on members don't recurse.
-CREATE FUNCTION public.is_member(team uuid) RETURNS boolean
+-- They live in a schema the API does not expose, so nobody can call them through /rest/v1/rpc.
+CREATE SCHEMA IF NOT EXISTS private;
+GRANT USAGE ON SCHEMA private TO authenticated;
+CREATE FUNCTION private.is_member(team uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT EXISTS (SELECT 1 FROM public.members m WHERE m.team_id = team AND m.user_id = auth.uid())
 $$;
-CREATE FUNCTION public.is_owner(team uuid) RETURNS boolean
+CREATE FUNCTION private.is_owner(team uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT EXISTS (SELECT 1 FROM public.members m WHERE m.team_id = team AND m.user_id = auth.uid() AND m.role = 'owner')
 $$;
-REVOKE EXECUTE ON FUNCTION public.is_member(uuid), public.is_owner(uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.is_member(uuid), public.is_owner(uuid) TO authenticated;
+REVOKE EXECUTE ON FUNCTION private.is_member(uuid), private.is_owner(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.is_member(uuid), private.is_owner(uuid) TO authenticated;
 
 ALTER TABLE public.teams ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.projects ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "members see their teams" ON public.teams FOR SELECT TO authenticated USING (public.is_member(id));
-CREATE POLICY "owners rename teams" ON public.teams FOR UPDATE TO authenticated USING (public.is_owner(id));
-CREATE POLICY "members see members" ON public.members FOR SELECT TO authenticated USING (public.is_member(team_id));
+CREATE POLICY "members see their teams" ON public.teams FOR SELECT TO authenticated USING (private.is_member(id));
+CREATE POLICY "signed-in users create teams" ON public.teams FOR INSERT TO authenticated WITH CHECK (auth.uid() IS NOT NULL);
+CREATE POLICY "owners rename teams" ON public.teams FOR UPDATE TO authenticated USING (private.is_owner(id));
+CREATE POLICY "members see members" ON public.members FOR SELECT TO authenticated USING (private.is_member(team_id));
 CREATE POLICY "owners manage members" ON public.members FOR ALL TO authenticated
-  USING (public.is_owner(team_id)) WITH CHECK (public.is_owner(team_id));
+  USING (private.is_owner(team_id)) WITH CHECK (private.is_owner(team_id));
 CREATE POLICY "members use projects" ON public.projects FOR ALL TO authenticated
-  USING (public.is_member(team_id)) WITH CHECK (public.is_member(team_id));
-GRANT SELECT, UPDATE ON public.teams TO authenticated;
+  USING (private.is_member(team_id)) WITH CHECK (private.is_member(team_id));
+GRANT SELECT, INSERT, UPDATE ON public.teams TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.members, public.projects TO authenticated;
 
--- Creating a team makes its creator the owner (in one call, so RLS allows it).
-CREATE FUNCTION public.create_team(name text) RETURNS uuid
+-- Whoever creates a team becomes its owner. The trigger runs with its owner's rights, because
+-- the creator is not a member yet; trigger functions cannot be called through the API.
+CREATE FUNCTION private.add_team_owner() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE t uuid;
+BEGIN
+  IF auth.uid() IS NOT NULL THEN
+    INSERT INTO public.members (team_id, user_id, role) VALUES (NEW.id, auth.uid(), 'owner');
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE EXECUTE ON FUNCTION private.add_team_owner() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER add_team_owner AFTER INSERT ON public.teams FOR EACH ROW EXECUTE FUNCTION private.add_team_owner();
+
+-- Create a team and get its id in one call (runs with the caller's rights). Use this rather than
+-- inserting into teams with the row returned: the new team is visible only once you are its owner.
+CREATE FUNCTION public.create_team(name text) RETURNS uuid
+LANGUAGE plpgsql SET search_path = '' AS $$
+DECLARE t uuid := gen_random_uuid();
 BEGIN
   IF auth.uid() IS NULL THEN RAISE EXCEPTION 'sign in first'; END IF;
-  INSERT INTO public.teams (name) VALUES (create_team.name) RETURNING id INTO t;
-  INSERT INTO public.members (team_id, user_id, role) VALUES (t, auth.uid(), 'owner');
+  INSERT INTO public.teams (id, name) VALUES (t, create_team.name);
   RETURN t;
 END $$;
 REVOKE EXECUTE ON FUNCTION public.create_team(text) FROM PUBLIC, anon;
@@ -187,20 +204,23 @@ CREATE TABLE public.messages (
 CREATE INDEX messages_room_created_idx ON public.messages (room_id, created_at);
 CREATE INDEX messages_user_id_idx ON public.messages (user_id);
 
-CREATE FUNCTION public.in_room(room bigint) RETURNS boolean
+-- In a schema the API does not expose, so nobody can call it through /rest/v1/rpc.
+CREATE SCHEMA IF NOT EXISTS private;
+GRANT USAGE ON SCHEMA private TO authenticated;
+CREATE FUNCTION private.in_room(room bigint) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT EXISTS (SELECT 1 FROM public.room_members m WHERE m.room_id = room AND m.user_id = auth.uid())
 $$;
-REVOKE EXECUTE ON FUNCTION public.in_room(bigint) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.in_room(bigint) TO authenticated;
+REVOKE EXECUTE ON FUNCTION private.in_room(bigint) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.in_room(bigint) TO authenticated;
 
 ALTER TABLE public.rooms ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.room_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.messages ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "rooms are listed" ON public.rooms FOR SELECT TO authenticated USING (true);
 CREATE POLICY "own memberships" ON public.room_members FOR ALL TO authenticated USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
-CREATE POLICY "members read messages" ON public.messages FOR SELECT TO authenticated USING (public.in_room(room_id));
-CREATE POLICY "members post" ON public.messages FOR INSERT TO authenticated WITH CHECK (user_id = auth.uid() AND public.in_room(room_id));
+CREATE POLICY "members read messages" ON public.messages FOR SELECT TO authenticated USING (private.in_room(room_id));
+CREATE POLICY "members post" ON public.messages FOR INSERT TO authenticated WITH CHECK (user_id = auth.uid() AND private.in_room(room_id));
 GRANT SELECT ON public.rooms TO authenticated;
 GRANT SELECT, INSERT, DELETE ON public.room_members TO authenticated;
 GRANT SELECT, INSERT ON public.messages TO authenticated;

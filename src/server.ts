@@ -299,7 +299,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   );
   // Where object contents live: STORAGE_DIR, or an S3-compatible bucket (design 05).
   const objectStore = createBackend(cfg);
-  await objectStore.check().catch((e) => {
+  await objectStore.check().catch(async (e) => {
+    // Release what has started, so a server that fails to start leaves no connections or timers behind.
+    await sentinel.stop().catch(() => {});
+    await coordinator.stop().catch(() => {});
+    await app.close().catch(() => {});
+    await db.close().catch(() => {});
     throw new Error(`Object storage (${objectStore.description}) is not usable: ${(e as Error).message}`);
   });
   const backups = new BackupService(cfg, db, app.log, objectStore);
