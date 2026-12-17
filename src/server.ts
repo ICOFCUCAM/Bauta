@@ -1,3 +1,5 @@
+import { allowlist } from './net/allowlist.js';
+import { SqlCron, databaseDepthRoutes } from './schema/database-depth.js';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import websocket from '@fastify/websocket';
@@ -103,6 +105,7 @@ export interface Server {
   images: ImageService;
   realtime: Realtime;
   scheduler: FunctionScheduler;
+  sqlCron: SqlCron;
   backups: BackupService;
   pitr: PitrService;
   functions: FunctionRuntime;
@@ -398,6 +401,19 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   ctx.telemetry = telemetry;
   db.onQuery = (sql, ms, err) => telemetry.query(sql, ms, err);
   app.addHook('onRequest', async (req, reply) => telemetry.beginRequest(req, reply));
+  // Network restrictions (NETWORK_ALLOWLIST, changeable in Studio): addresses outside the list
+  // are refused before anything else runs. Health probes stay open for load balancers.
+  let allowKey = '';
+  let allowed = allowlist([]);
+  app.addHook('onRequest', async (req) => {
+    const key = cfg.networkAllowlist.join(',');
+    if (key !== allowKey) {
+      allowKey = key;
+      allowed = allowlist(cfg.networkAllowlist);
+    }
+    if (allowed.empty || allowed.allows(req.ip) || decodedPath(req.url).startsWith('/health')) return;
+    throw new ApiError(403, 'Your network address is not allowed to reach this project', 'network_restricted');
+  });
   app.addHook('onResponse', async (req, reply) => telemetry.endRequest(req, reply));
   const onSecurityEvent = sentinel.onEvent;
   sentinel.onEvent = (e) => {
@@ -641,6 +657,9 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   });
   databaseRoutes(app, ctx, advisor);
   advisorRoutes(app, ctx, advisor);
+  const sqlCron = new SqlCron(ctx);
+  databaseDepthRoutes(app, ctx, sqlCron);
+  if (cfg.sqlCronEnabled) sqlCron.start();
   connectRoutes(app, ctx);
   const licences = new LicenceService(db, app.log);
   licenceRoutes(app, ctx, licences);
@@ -757,6 +776,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     images,
     realtime,
     scheduler,
+    sqlCron,
     functions,
     backups,
     pitr,
@@ -793,6 +813,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       await pitr.stop();
       webhooks.stop();
       await scheduler.stop();
+      await sqlCron.stop();
       await realtime.stop();
       // Stop accepting requests and let the ones in flight finish, then stop what serves them:
       // stopping the function and image workers first failed in-flight invocations with a 502.

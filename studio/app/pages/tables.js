@@ -90,6 +90,8 @@ export async function tablesPage(params) {
   const tables = schema.tables;
   allTables = tables;
   const selected = tables.find((t) => t.name === params[0]) ?? null;
+  // #/tables/~new opens the new table form (links from elsewhere in Studio).
+  if (params[0] === '~new') setTimeout(() => void newTable(), 0);
   const root = h('div', {
     class: ['tw', prefs().explorer === false && 'explorer-closed', !selected && 'nothing-selected'],
   });

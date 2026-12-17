@@ -145,6 +145,7 @@
               <li><a href="#the-change-risk-engine">The change risk engine</a></li>
               <li><a href="#migrations">Migrations</a></li>
               <li><a href="#object-managers">Object managers</a></li>
+              <li><a href="#policies-settings-cron-and-replication">Policies, settings, cron and replication</a></li>
               <li><a href="#performance-and-operations">Performance and operations</a></li>
               <li><a href="#the-database-advisor">The database advisor</a></li>
               <li><a href="#the-sql-editor">The SQL editor</a></li>
@@ -276,15 +277,31 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_customer_idx ON public.orders (cu
 <thead><tr><th>Tab</th><th>Shows</th><th>Changes</th></tr></thead>
 <tbody>
 <tr><td>Functions</td><td>Arguments, return type, language, volatility, definition; <code>SECURITY DEFINER</code> without a <code>search_path</code>; whether <code>anon</code> can run it</td><td>Create (definer functions get <code>SET search_path = ''</code> and are revoked from <code>anon</code>), edit, drop</td></tr>
-<tr><td>Triggers</td><td>Table, timing, events, level, function, enabled</td><td>Create (from a <code>returns trigger</code> function), enable/disable, drop</td></tr>
+<tr><td>Triggers</td><td>Table, timing, events, level, function, enabled</td><td>Create (from a <code>returns trigger</code> function; <code>UPDATE OF</code> columns and a <code>WHEN</code> condition), enable/disable, drop</td></tr>
 <tr><td>Indexes</td><td>Definition, size, scans (unused indexes flagged), invalid indexes</td><td>Create (concurrently by default; unique, partial, method), drop concurrently</td></tr>
 <tr><td>Views</td><td>Definition, materialized, whether it respects the caller's RLS (<code>security_invoker</code>)</td><td>Create, edit, refresh (materialized), drop</td></tr>
-<tr><td>Types</td><td>Enums with their values, domains, composite and range types, how many columns use each</td><td>Create enums, add values, drop</td></tr>
+<tr><td>Types</td><td>Enums with their values, domains, composite and range types, how many columns use each</td><td>Create enums, add, rename and remove values (the type is rebuilt), drop</td></tr>
 <tr><td>Extensions</td><td>Installed and available, version, update available, schema, whether you can install it (trusted or superuser)</td><td>Enable (relocatable ones into <code>extensions</code>), update, disable</td></tr>
-<tr><td>Roles</td><td>Login, superuser, bypasses RLS, memberships; per role: schema, table and function privileges, with RLS-off warnings for API roles</td><td>New role, grant, revoke</td></tr>
-<tr><td>Publications</td><td>Tables and operations</td><td>Create, add or remove tables, drop</td></tr>
+<tr><td>Roles</td><td>Login, superuser, bypasses RLS, memberships; per role: schema, table and function privileges, with RLS-off warnings for API roles</td><td>New role, edit attributes, rename, new password, drop (what it owns goes to another role), grant, revoke, column privileges</td></tr>
+<tr><td>Publications</td><td>Tables and operations</td><td>Create, add or remove tables, change which operations are sent, drop</td></tr>
 </tbody>
 </table></div>
+<h2 id="policies-settings-cron-and-replication">Policies, settings, cron and replication</h2>
+<ul>
+<li><strong>Policies</strong> (<code>GET /admin/v1/database/policies?schema=&amp;q=</code>; Database → Policies): every row level security policy in every schema, grouped by table with the table's RLS state; tables readable through the API without RLS are listed at the top. Search covers table and policy names and the expressions.
+<ul>
+<li><em>New policy</em> starts from a template: anyone can read, signed-in users can read, users read, insert, update or delete their own rows, team members (a <code>team_id</code> claim), require MFA (restrictive) or not anonymous (restrictive).</li>
+<li><em>Edit</em> uses <code>ALTER POLICY</code>; changing the command or permissive/restrictive replaces the policy in one go.</li>
+<li><em>Test as a role</em> runs a statement as <code>anon</code>, <code>authenticated</code> (optionally as a user id) or <code>service_role</code> in a rolled-back transaction (<code>POST /admin/v1/database/policies/test</code>).</li>
+</ul></li>
+<li><strong>Event triggers</strong> (<code>GET /admin/v1/database/event-triggers</code>): list, create (<code>ddl_command_start</code>, <code>ddl_command_end</code>, <code>sql_drop</code>, <code>table_rewrite</code>, optionally for some commands only), enable, disable, drop, and a template for the trigger function. Creating one needs a superuser.</li>
+<li><strong>Column privileges</strong> (<code>GET /admin/v1/database/column-privileges?schema=&amp;table=</code>; Roles → Column privileges): what <code>anon</code>, <code>authenticated</code> and <code>service_role</code> may read, insert and update per column, with grant and revoke by column.</li>
+<li><strong>Settings</strong> (<code>GET</code>/<code>PUT /admin/v1/database/settings</code>; Database → Settings): <code>statement_timeout</code>, <code>lock_timeout</code>, <code>idle_in_transaction_session_timeout</code>, <code>idle_session_timeout</code>, <code>work_mem</code>, <code>maintenance_work_mem</code>, <code>temp_file_limit</code>, <code>effective_cache_size</code>, <code>random_page_cost</code>, <code>default_statistics_target</code>, <code>jit</code>, <code>TimeZone</code>, <code>DateStyle</code>, <code>default_transaction_isolation</code>, <code>search_path</code> and statement logging, for the whole database or for one role (for example a shorter timeout for <code>anon</code>). Values are checked by PostgreSQL first and apply to new connections. The page also shows the server (version, connections, shared buffers), Bauta's connection pool, connection encryption and network restrictions.</li>
+<li><strong>Role passwords</strong> (<code>POST /admin/v1/database/roles/{name}/password</code>): a new password for a login role, generated unless one is given and shown once. It is sent to PostgreSQL as a SCRAM-SHA-256 verifier, so it never appears in clear text in statements or logs. The role Bauta connects as is refused: its password is in <code>DATABASE_URL</code>, which must change with it.</li>
+<li><strong>Query performance</strong> (<code>GET /admin/v1/database/query-performance?sort=total|mean|max|calls|rows</code>): statements from <code>pg_stat_statements</code> with calls, total, mean and max time, rows, share of all time and cache hits, linking to Explain; the index and table cache hit rates; indexes by how little they are used. <em>Reset statistics</em> calls <code>pg_stat_statements_reset()</code>. Without the extension the page says what is missing (it must be in <code>shared_preload_libraries</code>).</li>
+<li><strong>Cron</strong> (<code>/admin/v1/database/cron</code>; Database → Cron): SQL run on a schedule (five-field cron in UTC, or <code>@hourly</code>, <code>@daily</code>...). Each run is one transaction with the job's timeout (1–3600 s, default 60). Any number of servers can run jobs; each occurrence is claimed by one (<code>FOR UPDATE SKIP LOCKED</code>). <em>Run now</em>, enable or disable, edit, delete; the newest 200 runs of each job are kept with their status, duration and result or error (<code>GET .../cron/{id}/runs</code>). <code>SQL_CRON_ENABLED=false</code> stops a server from running them.</li>
+<li><strong>Replication</strong> (<code>GET /admin/v1/database/replication</code>): the WAL level, replication slots (inactive ones keep WAL; drop them), streaming replicas and subscribers with their lag, subscriptions, and <strong>large objects</strong> (<code>GET /admin/v1/database/large-objects</code>) with their count, size and owners.</li>
+</ul>
 <h2 id="performance-and-operations">Performance and operations</h2>
 <ul>
 <li><p><strong>Size</strong> (<code>GET /admin/v1/database/storage</code>): the database's total size, split into table data, indexes and TOAST, with the largest tables first.</p></li>

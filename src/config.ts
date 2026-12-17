@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
 import { parseCron } from './functions/cron.js';
+import { cidrProblem } from './net/allowlist.js';
 import { adoptLegacyEnv } from './legacy-name.js';
 
 /** Built-in sign-in providers (names as in Supabase where it has them). */
@@ -36,6 +37,8 @@ export interface Config {
   logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
   databaseUrl: string;
   dbPoolMax: number;
+  /** Run SQL cron jobs (bauta.cron_jobs) on this server. */
+  sqlCronEnabled: boolean;
   /** Directory of the project's own SQL migrations, applied after Bauta's core migrations. */
   migrationsDir?: string;
   jwtSecret: string;
@@ -94,6 +97,8 @@ export interface Config {
   maxUploadBytes: number;
   /** Allowed browser origins; `*` allows any (safe because credentials are bearer tokens, not cookies). */
   corsOrigins: string[];
+  /** Client IPs or CIDR ranges allowed to reach the HTTP API; empty allows everyone. */
+  networkAllowlist: string[];
   shutdownTimeoutSec: number;
   auth: AuthConfig;
   webhooks: {
@@ -447,6 +452,12 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
 
   const allowlist = list('SENTINEL_ALLOWLIST', []);
   for (const ip of allowlist) if (!isIP(ip)) problems.push(`SENTINEL_ALLOWLIST contains an invalid IP: "${ip}"`);
+
+  const networkAllowlist = list('NETWORK_ALLOWLIST', []);
+  for (const e of networkAllowlist) {
+    const p = cidrProblem(e);
+    if (p) problems.push(`NETWORK_ALLOWLIST: ${p}`);
+  }
 
   const corsOrigins = list('CORS_ORIGINS', ['*']);
   for (const o of corsOrigins) {
@@ -882,6 +893,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     logLevel: oneOf('LOG_LEVEL', 'info', ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const),
     databaseUrl,
     dbPoolMax: int('DB_POOL_MAX', 20, 1, 1000),
+    sqlCronEnabled: bool('SQL_CRON_ENABLED', true),
     migrationsDir: opt('MIGRATIONS_DIR'),
     jwtSecret,
     adminRequireMfa: bool('ADMIN_REQUIRE_MFA', env === 'production' || strictProfile),
@@ -904,6 +916,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     },
     maxUploadBytes: int('MAX_UPLOAD_BYTES', 50 * 1024 * 1024, 1),
     corsOrigins,
+    networkAllowlist,
     shutdownTimeoutSec: int('SHUTDOWN_TIMEOUT', 20, 1, 600),
     auth: {
       siteUrl,

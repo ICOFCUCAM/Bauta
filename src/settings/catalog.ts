@@ -65,6 +65,11 @@ export const SECTIONS: SettingSection[] = [
     description: 'External identity providers whose user tokens Bauta trusts (Clerk, Auth0, Firebase...).',
   },
   { id: 'api', title: 'API', description: 'What the Data API, GraphQL and MCP expose and to which sites.' },
+  {
+    id: 'network',
+    title: 'Network restrictions',
+    description: 'Which client addresses may reach the API, Studio, Realtime and Storage.',
+  },
   { id: 'storage', title: 'Storage', description: 'Upload limits, the S3 protocol, image transformations and logs.' },
   { id: 'realtime', title: 'Realtime', description: 'Connection, channel and subscription limits.' },
   { id: 'logs', title: 'Logs and traces', description: 'What is logged, how much is traced and how long it is kept.' },
@@ -421,6 +426,15 @@ const base: SettingDef[] = [
     help: 'Off: MCP tools are read-only.',
     type: 'bool',
   },
+  // ---------------------------------------------------------------- network
+  {
+    key: 'NETWORK_ALLOWLIST',
+    section: 'network',
+    label: 'Allowed client addresses',
+    help: 'IP addresses or CIDR ranges (203.0.113.0/24, 2001:db8::/32), one per line. Requests from anywhere else get 403. Empty: everyone may connect.',
+    type: 'list',
+    placeholder: '203.0.113.0/24',
+  },
   // ---------------------------------------------------------------- storage
   {
     key: 'MAX_UPLOAD_BYTES',
@@ -738,6 +752,7 @@ const PATHS: Record<string, string> = {
   AUTH_HOOK_SEND_EMAIL: 'auth.hooks.sendEmail',
   AUTH_THIRD_PARTY_ISSUERS: 'auth.thirdPartyIssuers',
   CORS_ORIGINS: 'corsOrigins',
+  NETWORK_ALLOWLIST: 'networkAllowlist',
   API_SCHEMAS: 'apiSchemas',
   API_AGGREGATES: 'apiAggregates',
   GRAPHQL_ENABLED: 'graphql.enabled',

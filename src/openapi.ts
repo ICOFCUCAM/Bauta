@@ -2321,6 +2321,119 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Deactivated') },
         }),
       },
+      '/admin/v1/database/policies': {
+        get: op(
+          'Database',
+          'Every row level security policy, and each table\u2019s RLS state, in any schema',
+          SERVICE,
+          {
+            parameters: [
+              query('schema', 'Only this schema'),
+              query('q', 'Search tables, policy names and expressions'),
+            ],
+            responses: { 200: ok('Policies, tables and roles') },
+          },
+        ),
+      },
+      '/admin/v1/database/event-triggers': {
+        get: op('Database', 'Event triggers and the functions that can be one', SERVICE, {
+          responses: { 200: ok('Event triggers') },
+        }),
+      },
+      '/admin/v1/database/column-privileges': {
+        get: op('Database', 'Which API roles may read, insert or update each column of a table', SERVICE, {
+          parameters: [
+            query('schema', 'Schema (public)'),
+            query('table', 'Table'),
+            query('role', 'Another role to include'),
+          ],
+          responses: { 200: ok('Columns and privileges'), ...errors(400, 404) },
+        }),
+      },
+      '/admin/v1/database/replication': {
+        get: op('Database', 'Replication slots, senders, subscriptions and WAL settings', SERVICE, {
+          responses: { 200: ok('Replication') },
+        }),
+      },
+      '/admin/v1/database/large-objects': {
+        get: op('Database', 'Large objects: how many, their size and owners', SERVICE, {
+          responses: { 200: ok('Large objects') },
+        }),
+      },
+      '/admin/v1/database/settings': {
+        get: op(
+          'Database',
+          'Database settings (timeouts, memory...), per-role overrides, server, pool and TLS',
+          SERVICE,
+          {
+            responses: { 200: ok('Settings') },
+          },
+        ),
+        put: op('Database', 'Set or reset a setting for the database or one role (new connections)', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['name'],
+            properties: {
+              name: { type: 'string' },
+              value: { type: 'string', nullable: true },
+              role: { type: 'string' },
+            },
+          }),
+          responses: { 200: ok('The statement run'), ...errors(400, 404, 422) },
+        }),
+      },
+      '/admin/v1/database/query-performance': {
+        get: op('Database', 'Statements from pg_stat_statements, cache hit rates and index use', SERVICE, {
+          parameters: [
+            query('sort', 'total, mean, calls, rows or max', { enum: ['total', 'mean', 'calls', 'rows', 'max'] }),
+            query('limit', 'Up to 500', { type: 'integer' }),
+          ],
+          responses: { 200: ok('Query performance') },
+        }),
+      },
+      '/admin/v1/database/query-performance/reset': {
+        post: op('Database', 'Reset pg_stat_statements', SERVICE, { responses: { 200: ok('Reset'), ...errors(409) } }),
+      },
+      '/admin/v1/database/roles/{name}/password': {
+        post: op('Database', 'Give a login role a new password, shown once (sent as a SCRAM verifier)', SERVICE, {
+          parameters: [path('name', 'Role name')],
+          requestBody: body({ type: 'object', properties: { password: { type: 'string' } } }, false),
+          responses: { 200: ok('The role and its password'), ...errors(400, 404, 409) },
+        }),
+      },
+      '/admin/v1/database/cron': {
+        get: op('Database', 'SQL cron jobs with their last run', SERVICE, { responses: { 200: ok('Jobs') } }),
+        post: op('Database', 'Schedule SQL with a cron expression', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['name', 'schedule', 'command'],
+            properties: {
+              name: { type: 'string' },
+              schedule: { type: 'string', example: '*/5 * * * *' },
+              command: { type: 'string' },
+              timeout_sec: { type: 'integer' },
+              enabled: { type: 'boolean' },
+            },
+          }),
+          responses: { 201: ok('The job'), ...errors(400, 409) },
+        }),
+      },
+      '/admin/v1/database/cron/{id}': {
+        parameters: [path('id', 'Job id')],
+        patch: op('Database', 'Change a cron job', SERVICE, { responses: { 200: ok('The job'), ...errors(400, 404) } }),
+        delete: op('Database', 'Delete a cron job and its history', SERVICE, { responses: { 204: ok('Deleted') } }),
+      },
+      '/admin/v1/database/cron/{id}/run': {
+        parameters: [path('id', 'Job id')],
+        post: op('Database', 'Run a cron job now', SERVICE, { responses: { 200: ok('The run') } }),
+      },
+      '/admin/v1/database/cron/{id}/runs': {
+        parameters: [path('id', 'Job id')],
+        get: op('Database', 'A cron job\u2019s run history (newest 200)', SERVICE, {
+          parameters: [query('status', 'succeeded, failed or running')],
+          responses: { 200: ok('Runs') },
+        }),
+      },
       '/admin/v1/advisors': {
         get: op(
           'Advisors',

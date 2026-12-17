@@ -36,7 +36,7 @@ const ROUTES = [
   { pattern: /^tables(?:\/([^/]+))?$/, nav: 'tables', render: tablesPage },
   { pattern: /^sql$/, nav: 'sql', render: sqlPage },
   { pattern: /^database$/, nav: 'database', render: databasePage },
-  { pattern: /^database\/~([a-z]+)$/, nav: 'database', render: databasePage },
+  { pattern: /^database\/~([a-z-]+)$/, nav: 'database', render: databasePage },
   { pattern: /^auth$/, nav: 'auth', render: authPage },
   { pattern: /^auth\/~settings$/, nav: 'auth', render: authSettingsPage },
   { pattern: /^auth\/~(security|templates)$/, nav: 'auth', render: authAdminPage },

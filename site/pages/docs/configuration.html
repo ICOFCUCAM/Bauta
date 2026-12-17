@@ -170,6 +170,8 @@
 <tr><td><code>LOG_LEVEL</code></td><td><code>info</code></td><td><code>fatal</code> <code>error</code> <code>warn</code> <code>info</code> <code>debug</code> <code>trace</code> <code>silent</code></td></tr>
 <tr><td><code>DATABASE_URL</code></td><td><code>postgres://postgres@127.0.0.1:5432/postgres</code></td><td>Use a non-superuser owner role in production</td></tr>
 <tr><td><code>DB_POOL_MAX</code></td><td><code>20</code></td><td>Maximum database connections per instance</td></tr>
+<tr><td><code>SQL_CRON_ENABLED</code></td><td><code>true</code></td><td>Run SQL cron jobs (Database → Cron) on this instance</td></tr>
+<tr><td><code>NETWORK_ALLOWLIST</code></td><td>—</td><td>Client IPs or CIDR ranges allowed to reach the project (also in Project settings → Network restrictions). Others get 403; <code>/health</code> stays open.</td></tr>
 <tr><td><code>MIGRATIONS_DIR</code></td><td>—</td><td>Directory of your own <code>NNNN_name.sql</code> migrations</td></tr>
 <tr><td><code>CORS_ORIGINS</code></td><td><code>*</code></td><td>Comma-separated origins, for example <code>https://app.example.com</code>. <code>*</code> is refused in production with the <code>public</code>, <code>enterprise</code> and <code>high-risk</code> profiles.</td></tr>
 <tr><td><code>SECURITY_PROFILE</code></td><td><code>standard</code></td><td><code>standard</code>, <code>public</code>, <code>internal</code>, <code>enterprise</code> or <code>high-risk</code>: hardened defaults for the kind of project. See <a href="#security-profiles">Security profiles</a>.</td></tr>

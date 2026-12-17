@@ -328,18 +328,29 @@ export async function databaseDashboard(db: Database, r: Range) {
   return { range: r, series, active: active.rows, blocking: blocking.rows, connections: states.rows, statements };
 }
 
+export type StatementSort = 'total' | 'mean' | 'calls' | 'rows' | 'max';
+const STATEMENT_ORDER: Record<StatementSort, string> = {
+  total: 'total_exec_time',
+  mean: 'mean_exec_time',
+  calls: 'calls',
+  rows: 'rows',
+  max: 'max_exec_time',
+};
+
 /** Top statements from pg_stat_statements, when the extension is installed. */
-export async function topStatements(db: Database, limit: number) {
+export async function topStatements(db: Database, limit: number, sort: StatementSort = 'total') {
   const ok = (await db.query(`SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements'`)).rowCount;
   if (!ok) return { available: false, rows: [] as unknown[] };
   try {
     const rows = (
       await db.query(
         `SELECT left(query, 500) AS query, calls, round(total_exec_time::numeric, 1) AS total_ms,
-                round(mean_exec_time::numeric, 2) AS mean_ms, rows,
+                round(mean_exec_time::numeric, 2) AS mean_ms, round(max_exec_time::numeric, 2) AS max_ms, rows,
+                round((100.0 * total_exec_time / nullif(sum(total_exec_time) OVER (), 0))::numeric, 1) AS time_percent,
+                pg_get_userbyid(userid) AS role,
                 round((100.0 * shared_blks_hit / nullif(shared_blks_hit + shared_blks_read, 0))::numeric, 1) AS cache_hit_percent
            FROM pg_stat_statements WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
-          ORDER BY total_exec_time DESC LIMIT $1`,
+          ORDER BY ${STATEMENT_ORDER[sort]} DESC LIMIT $1`,
         [limit],
       )
     ).rows;

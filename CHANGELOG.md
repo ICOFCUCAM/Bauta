@@ -16,6 +16,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Database depth**: a Policies tab for every RLS policy in every schema, with templates, editing and a test-as-a-role runner; event triggers; column privileges; database and per-role settings (timeouts, memory, logging...); query performance from `pg_stat_statements` with sorting, reset, cache hit rates and index use; replication slots, replicas and large objects; role editing, renaming, dropping and new passwords (sent as SCRAM verifiers); enum values renamed and removed; triggers with `UPDATE OF` and `WHEN`; publication operations.
+- **SQL cron jobs**: SQL on a schedule with timeouts, run-now and a run history (`/admin/v1/database/cron`), one server per occurrence.
+- **Network restrictions**: `NETWORK_ALLOWLIST` (also in Project settings) limits which IPs or CIDR ranges reach the project; a list that would lock out the person saving it is refused. A new advisor check flags production projects without one.
+
 - **Advisors**: Security, Performance and Health advisors with error / warning / info levels and filters, and 23 new checks: policies on tables with RLS off, policies trusting `user_metadata`, always-true write policies, per-row `auth.uid()` calls in policies, overlapping permissive policies, views over `auth.users`, security definer views, materialized views and foreign tables in the API, callable `SECURITY DEFINER` functions, mutable function `search_path`, extensions in `public`, exposed sensitive columns, GraphQL exposure, listable public buckets, `reg*` columns, policies anonymous users pass, a single administrator, unencrypted database connections, and auth settings (leaked passwords, long link expiry, no MFA option). Row level security off on an exposed table is now an error.
 - **Advisor rules**: turn any check off or change its level (`/admin/v1/advisors/rules`).
 - **Issues inbox**: advisor findings, firing alerts, Sentinel audit findings and security incidents in one list (`GET /admin/v1/issues`).

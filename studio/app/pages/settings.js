@@ -20,6 +20,7 @@ import { authTabs } from './auth-security.js';
 
 const PROJECT_TABS = /** @type {[string, string][]} */ ([
   ['api', 'API'],
+  ['network', 'Network restrictions'],
   ['storage', 'Storage'],
   ['realtime', 'Realtime'],
   ['logs', 'Logs'],

@@ -209,6 +209,14 @@ export const RULES: Rule[] = [
     'The database server has ssl off, or Bauta doesn’t require it (DATABASE_REQUIRE_TLS). Enforce TLS when the database is reached over a network.',
   ),
   r(
+    'network_restrictions_unset',
+    'security',
+    'configuration',
+    'info',
+    'Any address may reach the project',
+    'In production, NETWORK_ALLOWLIST can limit the API, Studio and Realtime to your servers, offices or VPN.',
+  ),
+  r(
     'unsupported_reg_types',
     'security',
     'schema',
@@ -754,6 +762,15 @@ export async function batch3Lints(q: Query, add: Add, check: Check, userNs: stri
         level: 'warn',
         title: 'Users have no second factor to choose from',
         detail: 'Turn authenticator apps (TOTP) on, or set up passkeys.',
+      });
+    if (cfg.env === 'production' && !cfg.networkAllowlist.length)
+      add({
+        kind: 'network_restrictions_unset',
+        object: 'network',
+        category: 'configuration',
+        level: 'info',
+        title: 'No network restrictions: any address may reach the project',
+        detail: 'Project settings → Network restrictions, when only known networks need access.',
       });
   }
 }

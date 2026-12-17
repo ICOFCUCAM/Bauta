@@ -18,6 +18,20 @@ import {
   when,
 } from '../dom.js';
 import { refresh, reportError } from '../main.js';
+import {
+  columnPrivileges,
+  cronTab,
+  dbSettingsTab,
+  dropRole,
+  editRole,
+  eventTriggersTab,
+  performanceTab,
+  policiesTab,
+  removeEnumValue,
+  renameEnumValue,
+  replicationTab,
+  rolePassword,
+} from './database-more.js';
 
 /**
  * Database (design 08): the schema as a diagram and as objects, the managers for functions,
@@ -29,26 +43,32 @@ import { refresh, reportError } from '../main.js';
 const TABS = [
   ['schema', 'Schema'],
   ['advisor', 'Advisor'],
+  ['policies', 'Policies'],
   ['functions', 'Functions'],
   ['triggers', 'Triggers'],
+  ['event-triggers', 'Event triggers'],
   ['indexes', 'Indexes'],
   ['views', 'Views'],
   ['types', 'Types'],
   ['extensions', 'Extensions'],
   ['roles', 'Roles'],
   ['publications', 'Publications'],
+  ['replication', 'Replication'],
   ['storage', 'Size'],
   ['statistics', 'Statistics'],
+  ['performance', 'Query performance'],
   ['connections', 'Connections'],
   ['explain', 'Explain'],
   ['migrations', 'Migrations'],
   ['branches', 'Branches'],
   ['vault', 'Vault'],
   ['queues', 'Queues'],
+  ['cron', 'Cron'],
+  ['settings', 'Settings'],
 ];
 
-const query = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
-const tabLink = (/** @type {string} */ id, /** @type {Record<string, string>} */ q = {}) => {
+export const query = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
+export const tabLink = (/** @type {string} */ id, /** @type {Record<string, string>} */ q = {}) => {
   const n = new URLSearchParams(q);
   return `#/database/~${id}${n.toString() ? `?${n}` : ''}`;
 };
@@ -68,7 +88,7 @@ function tabs(/** @type {string} */ active) {
 }
 
 /** @param {string[]} heads @param {any[][]} rows */
-function grid(heads, rows) {
+export function grid(heads, rows) {
   return h(
     'div',
     { class: 'grid-wrap' },
@@ -99,11 +119,11 @@ function grid(heads, rows) {
   );
 }
 
-const badge = (/** @type {string} */ text, tone = '') => h('span', { class: ['badge', tone] }, text);
-const code = (/** @type {string} */ s) => h('code', null, s);
-const sqlName = (/** @type {string} */ schema, /** @type {string} */ name) => `${qi(schema)}.${qi(name)}`;
+export const badge = (/** @type {string} */ text, tone = '') => h('span', { class: ['badge', tone] }, text);
+export const code = (/** @type {string} */ s) => h('code', null, s);
+export const sqlName = (/** @type {string} */ schema, /** @type {string} */ name) => `${qi(schema)}.${qi(name)}`;
 /** A SQL string literal. @param {string} s */
-const lit = (s) => `'${String(s).replace(/'/g, "''")}'`;
+export const lit = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const download = (/** @type {string} */ name, /** @type {BlobPart} */ data, type = 'text/plain') => {
   // h() refuses non-http links, so the blob: URL is set directly.
   const a = /** @type {HTMLAnchorElement} */ (h('a', { download: name }));
@@ -235,7 +255,7 @@ export function reviewChange(title, sql) {
 }
 
 /** Run a change, then re-render. @param {string} title @param {string} sql */
-async function change(title, sql) {
+export async function change(title, sql) {
   if (await reviewChange(title, sql)) await refresh();
 }
 
@@ -747,6 +767,18 @@ async function triggersTab() {
         },
         { name: 'level', label: 'For each', type: 'select', options: ['ROW', 'STATEMENT'], value: 'ROW' },
         { name: 'fn', label: 'Function', type: 'select', options: triggerFns },
+        {
+          name: 'columns',
+          label: 'Only when these columns change',
+          placeholder: 'status, total',
+          hint: 'UPDATE OF: for update triggers',
+        },
+        {
+          name: 'when',
+          label: 'Condition (WHEN)',
+          placeholder: 'OLD.status IS DISTINCT FROM NEW.status',
+          hint: 'Row triggers only',
+        },
       ],
       'Review SQL',
     );
@@ -758,9 +790,18 @@ async function triggersTab() {
       .join(' OR ');
     const [ts, tn] = r.table.split('.');
     const [fs, fn] = r.fn.split('.');
+    const cols = String(r.columns ?? '')
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    const ev = (events || 'INSERT').replace(
+      /\bUPDATE\b/,
+      cols.length ? `UPDATE OF ${cols.map(qi).join(', ')}` : 'UPDATE',
+    );
+    const cond = String(r.when ?? '').trim();
     await change(
       'New trigger',
-      `CREATE TRIGGER ${qi(r.name)}\n${r.timing} ${events || 'INSERT'} ON ${sqlName(ts, tn)}\nFOR EACH ${r.level} EXECUTE FUNCTION ${sqlName(fs, fn)}();`,
+      `CREATE TRIGGER ${qi(r.name)}\n${r.timing} ${ev} ON ${sqlName(ts, tn)}\nFOR EACH ${r.level}${cond && r.level === 'ROW' ? `\nWHEN (${cond})` : ''}\nEXECUTE FUNCTION ${sqlName(fs, fn)}();`,
     );
   };
   return h(
@@ -1059,6 +1100,12 @@ async function typesTab() {
               'div',
               { class: 'row-actions' },
               t.kind === 'enum' ? h('button', { class: 'ghost small', onclick: addValue(t) }, 'Add value') : null,
+              t.kind === 'enum'
+                ? h('button', { class: 'ghost small', onclick: () => renameEnumValue(t) }, 'Rename value')
+                : null,
+              t.kind === 'enum' && t.values.length > 1
+                ? h('button', { class: 'ghost small', onclick: () => removeEnumValue(t) }, 'Remove value')
+                : null,
               h(
                 'button',
                 {
@@ -1168,6 +1215,23 @@ async function rolesTab() {
   const detail = selected ? await api.get(`/admin/v1/database/roles/${encodeURIComponent(selected)}/privileges`) : null;
   const yes = (/** @type {boolean} */ v) => (v ? '✓' : '');
   const names = rows.map((/** @type {any} */ r) => r.name);
+  const columns = query().get('columns');
+  const pickColumns = async () => {
+    const snap = await api.get('/admin/v1/database/snapshot');
+    const r = await formDialog(
+      'Column privileges',
+      [
+        {
+          name: 'table',
+          label: 'Table',
+          type: 'select',
+          options: snap.tables.map((/** @type {any} */ t) => `${t.schema}.${t.name}`),
+        },
+      ],
+      'Show',
+    );
+    if (r) location.hash = tabLink('roles', { columns: r.table });
+  };
   const newRole = async () => {
     const r = await formDialog(
       'New role',
@@ -1237,7 +1301,9 @@ async function rolesTab() {
       h('button', { onclick: newRole }, icon('plus'), ' New role'),
       h('button', { class: 'secondary', onclick: () => grantDialog(true) }, 'Grant'),
       h('button', { class: 'secondary', onclick: () => grantDialog(false) }, 'Revoke'),
+      h('button', { class: 'secondary', onclick: pickColumns }, 'Column privileges'),
     ),
+    columns ? await columnPrivileges(columns) : null,
     grid(
       ['Role', 'Can log in', 'Superuser', 'Bypasses RLS', 'Member of', ''],
       rows.map((/** @type {any} */ r) => [
@@ -1246,7 +1312,22 @@ async function rolesTab() {
         r.superuser ? badge('superuser', 'warn') : '',
         r.bypassrls ? badge('bypasses RLS', 'warn') : '',
         r.member_of.join(', '),
-        h('a', { href: tabLink('roles', { role: r.name }) }, 'Privileges'),
+        h(
+          'div',
+          { class: 'row-actions' },
+          h('a', { href: tabLink('roles', { role: r.name }) }, 'Privileges'),
+          r.api_role || r.superuser ? null : h('button', { class: 'ghost small', onclick: () => editRole(r) }, 'Edit'),
+          r.login && !r.superuser
+            ? h('button', { class: 'ghost small', onclick: () => rolePassword(r) }, 'Password')
+            : null,
+          r.api_role || r.superuser
+            ? null
+            : h(
+                'button',
+                { class: 'ghost small', 'aria-label': `Drop ${r.name}`, onclick: () => dropRole(r, names) },
+                icon('trash'),
+              ),
+        ),
       ]),
     ),
     detail
@@ -1333,6 +1414,16 @@ async function publicationsTab() {
     );
     if (r) await change(`Add to ${p.name}`, `ALTER PUBLICATION ${qi(p.name)} ADD TABLE ${tableSql(r.table)};`);
   };
+  const editOps = (/** @type {any} */ p) => async () => {
+    const r = await formDialog(
+      `Changes ${p.name} sends`,
+      ['insert', 'update', 'delete', 'truncate'].map((o) => ({ name: o, label: o, type: 'checkbox', value: p[o] })),
+      'Review SQL',
+    );
+    if (!r) return;
+    const ops = ['insert', 'update', 'delete', 'truncate'].filter((o) => r[o]);
+    await change(`Changes ${p.name} sends`, `ALTER PUBLICATION ${qi(p.name)} SET (publish = ${lit(ops.join(', '))});`);
+  };
   return h(
     'div',
     null,
@@ -1377,6 +1468,7 @@ async function publicationsTab() {
               'div',
               { class: 'row-actions' },
               p.all_tables ? null : h('button', { class: 'ghost small', onclick: addTable(p) }, 'Add table'),
+              h('button', { class: 'ghost small', onclick: editOps(p) }, 'Changes sent'),
               h(
                 'button',
                 {
@@ -2204,6 +2296,12 @@ async function queuesTab() {
 const RENDER = /** @type {Record<string, () => Promise<HTMLElement>>} */ ({
   schema: schemaTab,
   advisor: advisorTab,
+  policies: policiesTab,
+  'event-triggers': eventTriggersTab,
+  replication: replicationTab,
+  performance: performanceTab,
+  cron: cronTab,
+  settings: dbSettingsTab,
   functions: functionsTab,
   triggers: triggersTab,
   indexes: indexesTab,
@@ -2236,7 +2334,7 @@ export async function databasePage([tab = 'schema']) {
 }
 
 /** Connection encryption (design 12). @param {any} t */
-function tlsCard(t) {
+export function tlsCard(t) {
   const c = t.connection;
   const tone = c.encrypted ? 'good' : c.local ? 'warn' : 'bad';
   return h(

@@ -821,6 +821,80 @@ test('advisors: security findings with a fix, level filter, rules and the issues
   `);
 });
 
+test('database depth: a policy from a template, tested as a role, settings, cron, performance, replication', async () => {
+  await s.ctx.db.query(`
+    CREATE TABLE public.tasks (id serial PRIMARY KEY, user_id uuid, title text);
+    ALTER TABLE public.tasks ENABLE ROW LEVEL SECURITY;
+    GRANT SELECT ON public.tasks TO authenticated;
+    CREATE TABLE public.ticks (n int NOT NULL);
+    INSERT INTO public.ticks VALUES (0);
+  `);
+  await s.ctx.schema.load();
+
+  // Policies: every table's RLS and policies; a policy from a template, reviewed and run.
+  await go('database/~policies?schema=public&q=tasks');
+  const card = page.locator('section[data-table="public.tasks"]');
+  await card.getByText('No policies: with RLS on').waitFor();
+  await card.getByRole('button', { name: 'Policy' }).click();
+  await fillDialog({ 'Start from': 'Users read their own rows' }, 'Next');
+  await fillDialog({}, 'Review SQL');
+  const review = page.locator('dialog[open]');
+  const sql = review.locator('textarea[aria-label="SQL"]');
+  await sql.waitFor();
+  assert.match(await sql.inputValue(), /CREATE POLICY "users_read_their_own_rows" ON "public"\."tasks"/);
+  assert.match(await sql.inputValue(), /USING \(\(select auth\.uid\(\)\) = "user_id"\)/);
+  await review.getByRole('button', { name: 'Run', exact: true }).click();
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
+  await card.locator('td', { hasText: 'users_read_their_own_rows' }).waitFor();
+  await shot('database-policies');
+  // Tested as a signed-in user: allowed, no rows of theirs.
+  await card.getByRole('button', { name: 'Test as a role' }).click();
+  await fillDialog({ 'As user': '00000000-0000-0000-0000-000000000001' }, 'Run as this role');
+  await page.locator('dialog[open] .callout.good', { hasText: 'Allowed: 0 rows as authenticated' }).waitFor();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Close', exact: true }).last().click();
+
+  // Database settings: a timeout for the database, then reset.
+  await go('database/~settings');
+  const row = page.locator('tr', { has: page.locator('code', { hasText: /^statement_timeout$/ }) });
+  await row.getByRole('button', { name: 'Change' }).click();
+  await fillDialog({ statement_timeout: '20s' }, 'Apply');
+  await row.locator('td', { hasText: /^20s$/ }).waitFor();
+  await shot('database-settings');
+  await row.getByRole('button', { name: 'Reset' }).click();
+  await row.locator('td', { hasText: 'default' }).waitFor();
+
+  // Cron: a job, run now, its history.
+  await go('database/~cron');
+  await page.getByRole('button', { name: 'New cron job' }).click();
+  await fillDialog(
+    { Name: 'tick', 'Schedule (cron, UTC)': '*/10 * * * *', 'SQL to run': 'UPDATE public.ticks SET n = n + 1' },
+    'Create job',
+  );
+  const job = page.locator('tr', { has: page.locator('a', { hasText: /^tick$/ }) });
+  await job.waitFor();
+  await page.evaluate(() => document.getElementById('toasts')?.replaceChildren());
+  await job.getByRole('button', { name: 'Run now' }).click();
+  await page.locator('.toast', { hasText: 'tick: UPDATE 1' }).waitFor();
+  assert.equal((await s.ctx.db.query(`SELECT n FROM public.ticks`)).rows[0].n, 1);
+  await job.getByRole('link', { name: 'tick' }).click();
+  await page.locator('section.card h2', { hasText: 'Runs of tick' }).waitFor();
+  await page.locator('section.card td', { hasText: 'manual' }).waitFor();
+  await shot('database-cron');
+
+  await go('database/~performance');
+  await page.waitForSelector('.stat:has-text("Index cache hit rate")');
+  await go('database/~replication');
+  await page.waitForSelector('.stat:has-text("WAL level")');
+  await go('database/~event-triggers');
+  await page.getByRole('button', { name: 'New trigger function' }).waitFor();
+  await go('database/~roles');
+  await page.getByRole('button', { name: 'Column privileges' }).click();
+  await fillDialog({ Table: 'public.tasks' }, 'Show');
+  await page.locator('h2', { hasText: 'Column privileges on public.tasks' }).waitFor();
+
+  await s.ctx.db.query(`DELETE FROM bauta.cron_jobs; DROP TABLE public.tasks; DROP TABLE public.ticks;`);
+});
+
 /** Save the settings form and wait for its toast (older toasts cleared first). */
 async function saveSettings(expect: string | RegExp = 'Saved') {
   await page.evaluate(() => document.getElementById('toasts')?.replaceChildren());

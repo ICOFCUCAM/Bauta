@@ -1,3 +1,4 @@
+import { allowlist } from '../net/allowlist.js';
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
@@ -72,6 +73,18 @@ export function settingsRoutes(app: FastifyInstance, ctx: Ctx, store: SettingsSt
       }
     }
     if (!Object.keys(changes).length) throw new ApiError(400, 'No settings to change');
+    // Network restrictions: refuse an allowlist that would shut out the person changing it.
+    if (typeof changes.NETWORK_ALLOWLIST === 'string') {
+      const entries = changes.NETWORK_ALLOWLIST.split(/[\n,]/)
+        .map((x) => x.trim())
+        .filter(Boolean);
+      if (entries.length && !allowlist(entries).allows(req.ip))
+        throw new ApiError(
+          422,
+          `This list doesn't include your own address (${req.ip}); add it first so you are not locked out`,
+          'would_lock_out',
+        );
+    }
     const problems = store.check(changes);
     if (problems.length)
       throw new ApiError(422, `These settings don't work together: ${problems.join('; ')}`, 'invalid_settings');

@@ -20,6 +20,7 @@ const LIVE_ROOTS = [
   'accessTokenTtlSec',
   'refreshTokenTtlSec',
   'corsOrigins',
+  'networkAllowlist',
   'apiSchemas',
   'apiAggregates',
   'graphql',
