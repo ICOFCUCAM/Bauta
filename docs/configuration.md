@@ -141,15 +141,16 @@ It copies every file listed in the database (current files and previous versions
 
 ## Database advisor and Connect
 
-| Variable                   | Default               | Meaning                                                                              |
-| -------------------------- | --------------------- | ------------------------------------------------------------------------------------ |
-| `ADVISOR_INTERVAL_MINUTES` | `60`                  | How often the advisor's autopilot checks the database (`0`: only when asked)         |
-| `ADVISOR_AUTO_ANALYZE`     | `false`               | Let the autopilot `ANALYZE` tables that have never been analyzed                     |
-| `CONNECT_API_URL`          | request's URL         | The API address Studio's Connect page shows                                          |
-| `CONNECT_DATABASE_HOST`    | `DATABASE_URL`'s host | The database host apps should use (when Bauta reaches it by an internal name)        |
-| `CONNECT_DATABASE_PORT`    | `DATABASE_URL`'s port | Its port                                                                             |
-| `DATABASE_POOLER_URL`      |                       | A connection pooler (PgBouncer...) in front of PostgreSQL, shown on the Connect page |
-| `DATABASE_POOLER_MODE`     | `transaction`         | `transaction` or `session`                                                           |
+| Variable                      | Default               | Meaning                                                                                                                                   |
+| ----------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `ADVISOR_INTERVAL_MINUTES`    | `60`                  | How often the advisor's autopilot checks the database (`0`: only when asked)                                                              |
+| `ADVISOR_AUTO_ANALYZE`        | `false`               | Let the autopilot `ANALYZE` tables that have never been analyzed                                                                          |
+| `CONNECT_API_URL`             | request's URL         | The API address Studio's Connect page shows                                                                                               |
+| `CONNECT_DATABASE_HOST`       | `DATABASE_URL`'s host | The database host apps should use (when Bauta reaches it by an internal name)                                                             |
+| `CONNECT_DATABASE_PORT`       | `DATABASE_URL`'s port | Its port                                                                                                                                  |
+| `DATABASE_POOLER_URL`         |                       | A connection pooler (PgBouncer...) in front of PostgreSQL, shown on the Connect page                                                      |
+| `DATABASE_POOLER_MODE`        | `transaction`         | `transaction` or `session`                                                                                                                |
+| `DATABASE_POOLER_SESSION_URL` | —                     | A second pooler address in session mode (e.g. PgBouncer on another port). Connect then offers direct, transaction and session connections |
 
 ## Observability
 

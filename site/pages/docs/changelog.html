@@ -186,14 +186,43 @@
 </ul>
 <h3 id="added">Added</h3>
 <ul>
-<li><strong>The live hard-drive platter drawing is on the Self-hosting page</strong> (<code>/platform/self-hosting</code>), beside &quot;Your infrastructure. Your data.&quot;:
+<li><p><strong>Supabase dashboard gap analysis</strong> (<code>docs/audit/2026-12-supabase-dashboard-gaps.md</code>). All 604 clickable items of Supabase's dashboard were checked against Bauta:</p>
+<ul>
+<li>179 are done, 197 partial and 174 missing; 54 only apply to a hosted service.</li>
+<li>The report includes an eight-batch plan to close the gaps.</li>
+</ul></li>
+<li><p><strong>Template galleries (gap batch 1):</strong></p>
+<ul>
+<li><strong>SQL editor → Templates &amp; quickstarts.</strong> About 40 scripts, searchable and grouped:
+<ul>
+<li><strong>Schema:</strong> tables, views, columns, comments, <code>updated_at</code> triggers, counters, foreign keys, full-text search, soft delete, Realtime.</li>
+<li><strong>Inspect:</strong> extensions, version, connections, long-running and blocked queries, unused indexes, hit rates, large objects, replication.</li>
+<li><strong>Performance:</strong> <code>pg_stat_statements</code> reports.</li>
+<li><strong>Auth:</strong> sign-up reports, and examples of the custom-claims and sign-up allow-list hooks.</li>
+<li><strong>Quickstarts:</strong> todo list, user management with avatars, chat, Stripe subscriptions, the Auth.js schema, vector search, a LangChain store, colors, instruments.</li>
+<li>Each opens in a new tab. <code>#/sql?templates=&lt;group&gt;</code> opens the gallery on one group.</li>
+</ul></li>
+<li><strong>Edge Functions → New function: ten starters</strong> to pick from, with a preview: hello world, database access as the caller, storage upload, Node built-ins, an HTTP router, streaming and structured output with Claude, a verified Stripe webhook, sending email and image resizing. Starters that need secrets say so. The dialog also shows the command-line way to create a function.</li>
+</ul></li>
+<li><p><strong>Connect page:</strong></p>
+<ul>
+<li><strong>24 more targets:</strong>
+<ul>
+<li><strong>Frameworks:</strong> Next.js App Router with cookie sessions and middleware, Next.js Pages Router, React Router/Remix, Create React App, Nuxt, Astro, Solid, TanStack Start, Refine, Flask, ASP.NET Core/Blazor.</li>
+<li><strong>Mobile:</strong> Expo, Ionic React, Ionic Angular, Unity.</li>
+<li><strong>Direct drivers:</strong> Node <code>pg</code>, <code>psycopg</code>, Go <code>pgx</code>, JDBC and Npgsql (connection strings converted for you), PHP PDO.</li>
+</ul></li>
+<li><strong>The three connection methods side by side:</strong> direct, transaction pooler and session pooler. A session pooler can now be configured with the new <code>DATABASE_POOLER_SESSION_URL</code>.</li>
+<li><strong>MCP setup for 18 clients,</strong> picked from a list: Claude Code, Cursor, VS Code, GitHub Copilot, Codex, Gemini CLI, OpenCode, Windsurf, Goose, Claude Desktop, Kiro, Factory, Antigravity, Devin, Kimi, Grok, Warp, and any other.</li>
+</ul></li>
+<li><p><strong>The live hard-drive platter drawing is on the Self-hosting page</strong> (<code>/platform/self-hosting</code>), beside &quot;Your infrastructure. Your data.&quot;:</p>
 <ul>
 <li><strong>What it is:</strong> the working drawing from the former homepage hero, not a picture. Its disc spins slowly, light travels along the wires, the read/write arm rests on the tracks, and it leans toward the pointer.</li>
 <li><strong>Where it sits:</strong> beside the headline on wide screens and under it on smaller ones. Phones get the drawing's own stacked layout.</li>
 <li><strong>Accessibility:</strong> all motion is decorative and stops for visitors who ask for reduced motion.</li>
 <li><strong>Implementation:</strong> its code is the archived hero (<code>design/hero-platter/</code>), scoped as <code>hp-*</code> in <code>scripts/site-platter.html</code> and <code>site/site.css</code>.</li>
 </ul></li>
-<li><strong>Licensing</strong> (<code>docs/licence.md</code>, published at <code>/docs/licence</code>):
+<li><p><strong>Licensing</strong> (<code>docs/licence.md</code>, published at <code>/docs/licence</code>):</p>
 <ul>
 <li><strong>Licence files:</strong> self-hosted licences are signed files (Ed25519) that each installation verifies itself. Activation works offline, sends nothing anywhere and gives no one access.</li>
 <li><strong>Installation identity:</strong> every installation has an id, created once in its database, that survives restores and upgrades. Licences are bound to these ids.</li>
@@ -202,7 +231,7 @@
 <li><strong>History:</strong> every activation, renewal, removal, expiry warning, grace period and expiry is recorded (<code>GET /admin/v1/licence/events</code>), and activations and removals also go in the audit log.</li>
 <li><strong>Licensor tools (internal):</strong> <code>scripts/licence-issuer.ts</code> generates the licensor's signing key outside the repository and issues licences from the plan catalogue (<code>docs/commercial/LICENCE-ISSUING.md</code>). No licensor key is listed yet, so every installation currently reports &quot;unlicensed&quot;.</li>
 </ul></li>
-<li><strong>Website inner pages</strong> at <code>/platform</code> and <code>/platform/{database,auth,storage,realtime,functions,webhooks,sentinel,self-hosting}</code>, generated by <code>scripts/site-pages.mjs</code> (<code>npm run site:pages</code>):
+<li><p><strong>Website inner pages</strong> at <code>/platform</code> and <code>/platform/{database,auth,storage,realtime,functions,webhooks,sentinel,self-hosting}</code>, generated by <code>scripts/site-pages.mjs</code> (<code>npm run site:pages</code>):</p>
 <ul>
 <li>Each page has a hero with its feature illustration, a &quot;How it works&quot; diagram, capabilities, a working example and links to the other services. The overview page lists every service.</li>
 <li>The pages share the homepage's header, footer, stylesheet and strict CSP.</li>

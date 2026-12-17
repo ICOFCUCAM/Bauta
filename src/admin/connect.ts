@@ -61,6 +61,30 @@ export function connectRoutes(app: FastifyInstance, ctx: Ctx) {
               mode: cfg.connect.poolerMode,
             }
           : null,
+        // Every way to connect, in the order Studio offers them.
+        methods: [
+          { id: 'direct', url: conn(dbHost, String(dbPort), info.server_ssl ? '?sslmode=require' : '') },
+          ...(pooler
+            ? [
+                {
+                  id: cfg.connect.poolerMode,
+                  url: conn(pooler.hostname, pooler.port || '6432', info.server_ssl ? '?sslmode=require' : ''),
+                },
+              ]
+            : []),
+          ...(cfg.connect.sessionPoolerUrl && cfg.connect.poolerMode !== 'session'
+            ? [
+                {
+                  id: 'session',
+                  url: conn(
+                    new URL(cfg.connect.sessionPoolerUrl).hostname,
+                    new URL(cfg.connect.sessionPoolerUrl).port || '5432',
+                    info.server_ssl ? '?sslmode=require' : '',
+                  ),
+                },
+              ]
+            : []),
+        ],
         // The internal host is often a container or private name apps can't reach.
         reachable_hint: cfg.connect.databaseHost
           ? null

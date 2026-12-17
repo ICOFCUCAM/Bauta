@@ -3031,3 +3031,87 @@ table.kv td code {
 .table-scroll {
   overflow-x: auto;
 }
+
+/* Template galleries (new function, SQL templates and quickstarts) */
+dialog.dialog:has(.form.wide),
+dialog.dialog:has(.gallery) {
+  width: min(960px, calc(100vw - 32px));
+}
+.template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+}
+.template-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  padding: 10px 12px;
+  background: var(--panel);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font: inherit;
+  cursor: pointer;
+}
+.template-card:hover {
+  border-color: var(--border-strong);
+}
+.template-card.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.template-card small {
+  color: var(--muted);
+  line-height: 1.35;
+}
+.template-card .tag {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--faint);
+}
+pre.code-preview {
+  max-height: 260px;
+  overflow: auto;
+  font-size: 12px;
+}
+.gallery-tools {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.gallery-tools input[type='search'] {
+  flex: 1 1 200px;
+}
+.cli-steps pre {
+  font-size: 12px;
+}
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+}
+.segmented > button {
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  padding: 4px 10px;
+  border-radius: calc(var(--radius) - 2px);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.segmented > button[aria-selected='true'] {
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--border);
+}

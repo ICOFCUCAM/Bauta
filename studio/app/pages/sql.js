@@ -16,6 +16,7 @@ import {
   copyText,
 } from '../dom.js';
 import { reportError } from '../main.js';
+import { SQL_TEMPLATES, SQL_TEMPLATE_GROUPS } from './sql-templates.js';
 
 /**
  * The SQL editor (design 09): several tabs, saved queries (private or shared, in folders, with
@@ -30,19 +31,6 @@ const HISTORY_MAX = 100;
 
 /** Storage keys that may hold queries: erased at sign-out. */
 export const SQL_STORAGE_KEYS = [DRAFT, TABS, HISTORY];
-
-const TEMPLATES = {
-  'List tables': `SELECT table_name, (xpath('/row/c/text()', query_to_xml('select count(*) as c from public.' || quote_ident(table_name), false, true, '')))[1]::text::int AS rows
-FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1;`,
-  'Tables without RLS': `SELECT relname AS table FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity;`,
-  'Recent sign-ups': `SELECT email, created_at, email_confirmed_at, last_sign_in_at FROM auth.users ORDER BY created_at DESC LIMIT 20;`,
-  'Sign-ups per day': `SELECT date_trunc('day', created_at)::date AS day, count(*) AS sign_ups
-FROM auth.users GROUP BY 1 ORDER BY 1 DESC LIMIT 30;`,
-  'Largest tables': `SELECT relname AS table, pg_size_pretty(pg_total_relation_size(c.oid)) AS size
-FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER BY pg_total_relation_size(c.oid) DESC;`,
-};
 
 const KEYWORDS =
   `SELECT FROM WHERE AND OR NOT NULL IS IN LIKE ILIKE BETWEEN EXISTS JOIN LEFT RIGHT INNER OUTER FULL CROSS ON USING
@@ -701,18 +689,18 @@ export async function sqlPage() {
   // ------------------------------------------------------------------ assemble
 
   const templates = h(
-    'select',
-    {
-      'aria-label': 'Templates',
-      onchange: (/** @type {Event} */ e) => {
-        const sel = /** @type {HTMLSelectElement} */ (e.target);
-        if (sel.value) newTab(sel.value, sel.selectedOptions[0].textContent ?? undefined);
-        sel.selectedIndex = 0;
-      },
-    },
-    h('option', { value: '' }, 'Templates…'),
-    Object.entries(TEMPLATES).map(([name, q]) => h('option', { value: q }, name)),
+    'button',
+    { class: 'secondary', type: 'button', onclick: () => void openGallery() },
+    'Templates & quickstarts',
   );
+
+  /** Browse templates and quickstarts; the chosen one opens in a new tab. */
+  const openGallery = async (/** @type {string} */ only = '') => {
+    const t = await sqlTemplateGallery(only);
+    if (t) newTab(t.sql, t.title);
+  };
+  const wanted = new URLSearchParams(location.hash.split('?')[1] ?? '').get('templates');
+  if (wanted !== null) setTimeout(() => void openGallery(wanted), 0);
 
   const search = h('input', {
     type: 'search',
@@ -1000,4 +988,109 @@ function resultView(r) {
       ),
     ),
   );
+}
+
+/**
+ * The gallery of SQL templates and quickstarts: search, filter by group, preview, then open.
+ * @param {string} [only] a group to start on, e.g. "Quickstarts" (#/sql?templates=Quickstarts)
+ * @returns {Promise<import('./sql-templates.js').SqlTemplate | undefined>}
+ */
+export function sqlTemplateGallery(only = '') {
+  return dialog('Templates & quickstarts', (close) => {
+    let group = SQL_TEMPLATE_GROUPS.find((g) => g.toLowerCase() === only.toLowerCase()) ?? '';
+    let query = '';
+    /** @type {import('./sql-templates.js').SqlTemplate | undefined} */
+    let chosen;
+    const grid = h('div', { class: 'template-grid', role: 'group', 'aria-label': 'Templates' });
+    const preview = h('pre', { class: 'code-preview', 'aria-label': 'SQL' }, 'Pick a template to see its SQL.');
+    const open = /** @type {HTMLButtonElement} */ (
+      h('button', { type: 'submit', disabled: true }, 'Open in a new tab')
+    );
+    const draw = () => {
+      const q = query.toLowerCase();
+      const items = SQL_TEMPLATES.filter(
+        (t) => (!group || t.group === group) && (!q || `${t.title} ${t.description}`.toLowerCase().includes(q)),
+      );
+      replace(
+        grid,
+        items.length
+          ? items.map((t) =>
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: `template-card${t === chosen ? ' selected' : ''}`,
+                  'aria-pressed': String(t === chosen),
+                  onclick: () => {
+                    chosen = t;
+                    open.disabled = false;
+                    replace(preview, t.sql);
+                    draw();
+                  },
+                  ondblclick: () => close(t),
+                },
+                h('span', { class: 'tag' }, t.kind === 'quickstart' ? 'Quickstart' : t.group),
+                h('strong', null, t.title),
+                h('small', null, t.description),
+                t.needs ? h('small', { class: 'muted' }, `Needs ${t.needs}`) : null,
+              ),
+            )
+          : h('p', { class: 'muted' }, 'Nothing matches.'),
+      );
+    };
+    const tabsEl = h(
+      'div',
+      { class: 'segmented', role: 'tablist' },
+      ['', ...SQL_TEMPLATE_GROUPS].map((g) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            role: 'tab',
+            'aria-selected': String(g === group),
+            onclick: (/** @type {Event} */ e) => {
+              group = g;
+              for (const b of /** @type {HTMLElement} */ (e.currentTarget).parentElement?.children ?? [])
+                b.setAttribute('aria-selected', String(b === e.currentTarget));
+              draw();
+            },
+          },
+          g || 'All',
+        ),
+      ),
+    );
+    draw();
+    return h(
+      'form',
+      {
+        class: 'gallery',
+        onsubmit: (/** @type {Event} */ e) => {
+          e.preventDefault();
+          if (chosen) close(chosen);
+        },
+      },
+      h(
+        'div',
+        { class: 'gallery-tools' },
+        h('input', {
+          type: 'search',
+          placeholder: 'Search templates',
+          'aria-label': 'Search templates',
+          oninput: (/** @type {Event} */ e) => {
+            query = /** @type {HTMLInputElement} */ (e.target).value;
+            draw();
+          },
+        }),
+        tabsEl,
+      ),
+      grid,
+      preview,
+      h(
+        'footer',
+        null,
+        h('button', { type: 'button', class: 'secondary', onclick: () => close(undefined) }, 'Cancel'),
+        open,
+      ),
+    );
+  });
 }

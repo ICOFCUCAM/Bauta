@@ -18,13 +18,7 @@ import {
 } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
-const TEMPLATE = `// Runs in a sandbox: no files, no env except declared secrets, and
-// outbound fetch only to public hosts (or this function's allowed_hosts).
-Deno.serve(async (req) => {
-  const { name = 'world' } = req.method === 'POST' ? await req.json() : {};
-  return Response.json({ message: \`Hello, \${name}!\` });
-});
-`;
+import { FUNCTION_TEMPLATES } from './function-templates.js';
 
 export async function functionsPage() {
   const [{ available, functions }, secrets] = await Promise.all([
@@ -33,19 +27,7 @@ export async function functionsPage() {
   ]);
 
   const create = async () => {
-    const v = await formDialog(
-      'New function',
-      [
-        {
-          name: 'name',
-          label: 'Name',
-          required: true,
-          placeholder: 'hello-world',
-          hint: 'Lowercase letters, digits, - and _',
-        },
-      ],
-      'Create',
-    );
+    const v = await newFunctionDialog();
     if (!v) return;
     const path = `/admin/v1/functions/${encodeURIComponent(v.name)}`;
     try {
@@ -57,8 +39,12 @@ export async function functionsPage() {
         location.hash = `#/functions/${encodeURIComponent(v.name)}`;
         return;
       }
-      await api.put(path, { source: TEMPLATE });
-      toast(`Function ${v.name} deployed`);
+      await api.put(path, { source: v.template.source, ...(v.template.serviceKey ? { service_key: true } : {}) });
+      toast(
+        v.template.secrets?.length
+          ? `Function ${v.name} deployed. Set ${v.template.secrets.join(', ')} under Secrets before calling it.`
+          : `Function ${v.name} deployed`,
+      );
       location.hash = `#/functions/${encodeURIComponent(v.name)}`;
     } catch (e) {
       reportError(e);
@@ -1090,4 +1076,80 @@ function dependenciesCard(name) {
     ),
     body,
   );
+}
+
+/**
+ * Pick a starter (or see how to create the function from the command line) and name it.
+ * @returns {Promise<{ name: string; template: import('./function-templates.js').FunctionTemplate } | undefined>}
+ */
+function newFunctionDialog() {
+  return dialog('New function', (close) => {
+    let chosen = FUNCTION_TEMPLATES[0];
+    const name = /** @type {HTMLInputElement} */ (
+      h('input', {
+        name: 'name',
+        required: true,
+        placeholder: 'hello-world',
+        pattern: '[a-z0-9][a-z0-9_\\-]*',
+        autocomplete: 'off',
+      })
+    );
+    const preview = h('pre', { class: 'code-preview', 'aria-label': 'Template code' }, chosen.source);
+    const cards = FUNCTION_TEMPLATES.map((t) =>
+      h(
+        'button',
+        {
+          type: 'button',
+          class: `template-card${t === chosen ? ' selected' : ''}`,
+          'aria-pressed': String(t === chosen),
+          onclick: (/** @type {Event} */ e) => {
+            chosen = t;
+            for (const c of /** @type {HTMLElement} */ (e.currentTarget).parentElement?.children ?? []) {
+              c.classList.toggle('selected', c === e.currentTarget);
+              c.setAttribute('aria-pressed', String(c === e.currentTarget));
+            }
+            replace(preview, t.source);
+            if (!name.value || FUNCTION_TEMPLATES.some((x) => x.id === name.value)) name.value = t.id;
+          },
+        },
+        h('strong', null, t.title),
+        h('small', null, t.description),
+        t.secrets?.length ? h('small', { class: 'muted' }, `Needs: ${t.secrets.join(', ')}`) : null,
+      ),
+    );
+    const cli = h(
+      'details',
+      { class: 'cli-steps' },
+      h('summary', null, 'Create it from the command line instead'),
+      h(
+        'pre',
+        null,
+        `bauta link --url ${location.origin} --token <access token>   # once per repository
+bauta functions new hello-world      # creates bauta/functions/hello-world
+bauta functions deploy hello-world   # deploys it to this server
+bauta functions invoke hello-world --data '{"name":"you"}'
+bauta secrets set RESEND_API_KEY=... # a secret the function can read`,
+      ),
+    );
+    return h(
+      'form',
+      {
+        class: 'form wide',
+        onsubmit: (/** @type {Event} */ e) => {
+          e.preventDefault();
+          close({ name: name.value.trim(), template: chosen });
+        },
+      },
+      h('div', { class: 'template-grid', role: 'group', 'aria-label': 'Templates' }, cards),
+      preview,
+      h('label', null, h('span', null, 'Name'), name, h('small', null, 'Lowercase letters, digits, - and _')),
+      cli,
+      h(
+        'footer',
+        null,
+        h('button', { type: 'button', class: 'secondary', onclick: () => close(undefined) }, 'Cancel'),
+        h('button', { type: 'submit' }, 'Create'),
+      ),
+    );
+  });
 }

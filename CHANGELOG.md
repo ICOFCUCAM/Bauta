@@ -16,6 +16,26 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Supabase dashboard gap analysis** (`docs/audit/2026-12-supabase-dashboard-gaps.md`). All 604 clickable items of Supabase's dashboard were checked against Bauta:
+  - 179 are done, 197 partial and 174 missing; 54 only apply to a hosted service.
+  - The report includes an eight-batch plan to close the gaps.
+- **Template galleries (gap batch 1):**
+  - **SQL editor → Templates & quickstarts.** About 40 scripts, searchable and grouped:
+    - **Schema:** tables, views, columns, comments, `updated_at` triggers, counters, foreign keys, full-text search, soft delete, Realtime.
+    - **Inspect:** extensions, version, connections, long-running and blocked queries, unused indexes, hit rates, large objects, replication.
+    - **Performance:** `pg_stat_statements` reports.
+    - **Auth:** sign-up reports, and examples of the custom-claims and sign-up allow-list hooks.
+    - **Quickstarts:** todo list, user management with avatars, chat, Stripe subscriptions, the Auth.js schema, vector search, a LangChain store, colors, instruments.
+    - Each opens in a new tab. `#/sql?templates=<group>` opens the gallery on one group.
+  - **Edge Functions → New function: ten starters** to pick from, with a preview: hello world, database access as the caller, storage upload, Node built-ins, an HTTP router, streaming and structured output with Claude, a verified Stripe webhook, sending email and image resizing. Starters that need secrets say so. The dialog also shows the command-line way to create a function.
+- **Connect page:**
+  - **24 more targets:**
+    - **Frameworks:** Next.js App Router with cookie sessions and middleware, Next.js Pages Router, React Router/Remix, Create React App, Nuxt, Astro, Solid, TanStack Start, Refine, Flask, ASP.NET Core/Blazor.
+    - **Mobile:** Expo, Ionic React, Ionic Angular, Unity.
+    - **Direct drivers:** Node `pg`, `psycopg`, Go `pgx`, JDBC and Npgsql (connection strings converted for you), PHP PDO.
+  - **The three connection methods side by side:** direct, transaction pooler and session pooler. A session pooler can now be configured with the new `DATABASE_POOLER_SESSION_URL`.
+  - **MCP setup for 18 clients,** picked from a list: Claude Code, Cursor, VS Code, GitHub Copilot, Codex, Gemini CLI, OpenCode, Windsurf, Goose, Claude Desktop, Kiro, Factory, Antigravity, Devin, Kimi, Grok, Warp, and any other.
+
 - **The live hard-drive platter drawing is on the Self-hosting page** (`/platform/self-hosting`), beside "Your infrastructure. Your data.":
   - **What it is:** the working drawing from the former homepage hero, not a picture. Its disc spins slowly, light travels along the wires, the read/write arm rests on the tracks, and it leans toward the pointer.
   - **Where it sits:** beside the headline on wide screens and under it on smaller ones. Phones get the drawing's own stacked layout.

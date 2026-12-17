@@ -35,11 +35,11 @@ function block(label, text) {
 /**
  * Each target: how to install, which environment variables (with the framework's public prefix),
  * the file they go in, and the code.
- * @type {Record<string, { label: string; group: string; install: string; envFile: string; env: (url: string, key: string) => string; code: string; lang: string }>}
+ * @type {Record<string, { label: string; group: string; install: string; envFile: string; env: (url: string, key: string) => string; dbEnv?: (databaseUrl: string) => string; code: string; lang: string }>}
  */
 export const TARGETS = {
   nextjs: {
-    label: 'Next.js',
+    label: 'Next.js (App Router)',
     group: 'Frameworks',
     install: 'npm install @bauta/client',
     envFile: '.env.local',
@@ -218,6 +218,579 @@ todos = db.table("todos").select("id,title").order("id", desc=True).limit(10).ex
 const bauta = createClient(BAUTA_URL, BAUTA_ANON_KEY);
 const { data, error } = await bauta.from('todos').select('*').eq('done', false);`,
   },
+  nextjs_app: {
+    label: 'Next.js (App Router, signed-in users)',
+    group: 'Frameworks',
+    install: 'npm install @bauta/client',
+    envFile: '.env.local',
+    env: (u, k) => `NEXT_PUBLIC_BAUTA_URL=${u}\nNEXT_PUBLIC_BAUTA_ANON_KEY=${k}`,
+    lang: 'ts',
+    code: `// The session lives in cookies, so server components, route handlers and the browser
+// all see the same signed-in user.
+
+// lib/bauta/server.ts
+import { cookies } from 'next/headers';
+import { createServerClient } from '@bauta/client';
+
+export async function createClient() {
+  const store = await cookies();
+  return createServerClient(process.env.NEXT_PUBLIC_BAUTA_URL!, process.env.NEXT_PUBLIC_BAUTA_ANON_KEY!, {
+    cookies: {
+      getAll: () => store.getAll(),
+      setAll: (list) => {
+        // Server components can't set cookies; the middleware below refreshes them instead.
+        try {
+          for (const { name, value, options } of list) store.set(name, value, options);
+        } catch {}
+      },
+    },
+  });
+}
+
+// lib/bauta/client.ts
+'use client';
+import { createBrowserClient } from '@bauta/client';
+
+export const createClient = () =>
+  createBrowserClient(process.env.NEXT_PUBLIC_BAUTA_URL!, process.env.NEXT_PUBLIC_BAUTA_ANON_KEY!);
+
+// middleware.ts: keeps the session fresh on every request
+import { NextResponse, type NextRequest } from 'next/server';
+import { createServerClient } from '@bauta/client';
+
+export async function middleware(request: NextRequest) {
+  let response = NextResponse.next({ request });
+  const bauta = createServerClient(process.env.NEXT_PUBLIC_BAUTA_URL!, process.env.NEXT_PUBLIC_BAUTA_ANON_KEY!, {
+    cookies: {
+      getAll: () => request.cookies.getAll(),
+      setAll: (list) => {
+        for (const { name, value } of list) request.cookies.set(name, value);
+        response = NextResponse.next({ request });
+        for (const { name, value, options } of list) response.cookies.set(name, value, options);
+      },
+    },
+  });
+  await bauta.auth.getUser();
+  return response;
+}
+
+export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'] };`,
+  },
+  nextjs_pages: {
+    label: 'Next.js (Pages Router)',
+    group: 'Frameworks',
+    install: 'npm install @bauta/client',
+    envFile: '.env.local',
+    env: (u, k) => `NEXT_PUBLIC_BAUTA_URL=${u}\nNEXT_PUBLIC_BAUTA_ANON_KEY=${k}`,
+    lang: 'tsx',
+    code: `// lib/bauta.ts
+import { createClient } from '@bauta/client';
+
+export const bauta = createClient(process.env.NEXT_PUBLIC_BAUTA_URL!, process.env.NEXT_PUBLIC_BAUTA_ANON_KEY!);
+
+// pages/index.tsx
+import type { GetServerSideProps } from 'next';
+import { bauta } from '@/lib/bauta';
+
+type Todo = { id: number; title: string };
+
+export const getServerSideProps: GetServerSideProps<{ todos: Todo[] }> = async () => {
+  const { data } = await bauta.from('todos').select('id, title');
+  return { props: { todos: data ?? [] } };
+};
+
+export default function Home({ todos }: { todos: Todo[] }) {
+  return <ul>{todos.map((t) => <li key={t.id}>{t.title}</li>)}</ul>;
+}`,
+  },
+  react_router: {
+    label: 'React Router (framework mode) / Remix',
+    group: 'Frameworks',
+    install: 'npm install @bauta/client',
+    envFile: '.env',
+    env: (u, k) => `BAUTA_URL=${u}\nBAUTA_ANON_KEY=${k}`,
+    lang: 'tsx',
+    code: `// app/bauta.server.ts
+import { createServerClient, serializeCookie } from '@bauta/client';
+
+export function createClient(request: Request) {
+  const headers = new Headers();
+  const bauta = createServerClient(process.env.BAUTA_URL!, process.env.BAUTA_ANON_KEY!, {
+    cookies: {
+      getAll: () =>
+        (request.headers.get('Cookie') ?? '')
+          .split(';')
+          .map((c) => c.trim())
+          .filter(Boolean)
+          .map((c) => ({ name: c.slice(0, c.indexOf('=')), value: c.slice(c.indexOf('=') + 1) })),
+      setAll: (list) => {
+        for (const { name, value, options } of list) headers.append('Set-Cookie', serializeCookie(name, value, options));
+      },
+    },
+  });
+  return { bauta, headers };
+}
+
+// app/routes/_index.tsx
+import type { Route } from './+types/_index';
+import { createClient } from '~/bauta.server';
+
+export async function loader({ request }: Route.LoaderArgs) {
+  const { bauta, headers } = createClient(request);
+  const { data: todos } = await bauta.from('todos').select('id, title');
+  return Response.json({ todos: todos ?? [] }, { headers });
+}
+
+export default function Index({ loaderData }: Route.ComponentProps) {
+  return <ul>{loaderData.todos.map((t: any) => <li key={t.id}>{t.title}</li>)}</ul>;
+}`,
+  },
+  cra: {
+    label: 'Create React App',
+    group: 'Frameworks',
+    install: 'npm install @bauta/client',
+    envFile: '.env.local',
+    env: (u, k) => `REACT_APP_BAUTA_URL=${u}\nREACT_APP_BAUTA_ANON_KEY=${k}`,
+    lang: 'tsx',
+    code: `// src/bauta.ts
+import { createClient } from '@bauta/client';
+
+export const bauta = createClient(process.env.REACT_APP_BAUTA_URL!, process.env.REACT_APP_BAUTA_ANON_KEY!);
+
+// src/App.tsx
+import { useEffect, useState } from 'react';
+import { bauta } from './bauta';
+
+export default function App() {
+  const [todos, setTodos] = useState<{ id: number; title: string }[]>([]);
+  useEffect(() => {
+    bauta.from('todos').select('id, title').then(({ data }) => setTodos(data ?? []));
+  }, []);
+  return <ul>{todos.map((t) => <li key={t.id}>{t.title}</li>)}</ul>;
+}`,
+  },
+  nuxt: {
+    label: 'Nuxt',
+    group: 'Frameworks',
+    install: 'npm install @bauta/client',
+    envFile: '.env',
+    env: (u, k) => `NUXT_PUBLIC_BAUTA_URL=${u}\nNUXT_PUBLIC_BAUTA_ANON_KEY=${k}`,
+    lang: 'ts',
+    code: `// nuxt.config.ts
+export default defineNuxtConfig({
+  runtimeConfig: { public: { bautaUrl: '', bautaAnonKey: '' } },
+});
+
+// plugins/bauta.ts
+import { createClient } from '@bauta/client';
+
+export default defineNuxtPlugin(() => {
+  const { bautaUrl, bautaAnonKey } = useRuntimeConfig().public;
+  return { provide: { bauta: createClient(bautaUrl, bautaAnonKey) } };
+});
+
+// pages/index.vue
+<script setup lang="ts">
+const { $bauta } = useNuxtApp();
+const { data: todos } = await useAsyncData('todos', async () => {
+  const { data } = await $bauta.from('todos').select('id, title');
+  return data ?? [];
+});
+</script>
+
+<template>
+  <ul><li v-for="t in todos" :key="t.id">{{ t.title }}</li></ul>
+</template>`,
+  },
+  astro: {
+    label: 'Astro',
+    group: 'Frameworks',
+    install: 'npm install @bauta/client',
+    envFile: '.env',
+    env: (u, k) => `PUBLIC_BAUTA_URL=${u}\nPUBLIC_BAUTA_ANON_KEY=${k}`,
+    lang: 'astro',
+    code: `// src/lib/bauta.ts
+import { createClient } from '@bauta/client';
+
+export const bauta = createClient(import.meta.env.PUBLIC_BAUTA_URL, import.meta.env.PUBLIC_BAUTA_ANON_KEY);
+
+---
+// src/pages/index.astro
+import { bauta } from '../lib/bauta';
+const { data: todos } = await bauta.from('todos').select('id, title');
+---
+<ul>{todos?.map((t) => <li>{t.title}</li>)}</ul>`,
+  },
+  solid: {
+    label: 'Solid.js',
+    group: 'Frameworks',
+    install: 'npm install @bauta/client',
+    envFile: '.env.local',
+    env: (u, k) => `VITE_BAUTA_URL=${u}\nVITE_BAUTA_ANON_KEY=${k}`,
+    lang: 'tsx',
+    code: `// src/bauta.ts
+import { createClient } from '@bauta/client';
+
+export const bauta = createClient(import.meta.env.VITE_BAUTA_URL, import.meta.env.VITE_BAUTA_ANON_KEY);
+
+// src/App.tsx
+import { createResource, For } from 'solid-js';
+import { bauta } from './bauta';
+
+const fetchTodos = async () => (await bauta.from('todos').select('id, title')).data ?? [];
+
+export default function App() {
+  const [todos] = createResource(fetchTodos);
+  return <ul><For each={todos()}>{(t) => <li>{t.title}</li>}</For></ul>;
+}`,
+  },
+  tanstack: {
+    label: 'TanStack Start',
+    group: 'Frameworks',
+    install: 'npm install @bauta/client',
+    envFile: '.env',
+    env: (u, k) => `VITE_BAUTA_URL=${u}\nVITE_BAUTA_ANON_KEY=${k}`,
+    lang: 'tsx',
+    code: `// src/bauta.ts
+import { createClient } from '@bauta/client';
+
+export const bauta = createClient(import.meta.env.VITE_BAUTA_URL, import.meta.env.VITE_BAUTA_ANON_KEY);
+
+// src/routes/index.tsx
+import { createFileRoute } from '@tanstack/react-router';
+import { createServerFn } from '@tanstack/react-start';
+import { bauta } from '../bauta';
+
+const getTodos = createServerFn({ method: 'GET' }).handler(async () => {
+  const { data } = await bauta.from('todos').select('id, title');
+  return data ?? [];
+});
+
+export const Route = createFileRoute('/')({
+  loader: () => getTodos(),
+  component: () => {
+    const todos = Route.useLoaderData();
+    return <ul>{todos.map((t) => <li key={t.id}>{t.title}</li>)}</ul>;
+  },
+});`,
+  },
+  refine: {
+    label: 'Refine',
+    group: 'Frameworks',
+    install: 'npm install @bauta/client @refinedev/supabase',
+    envFile: '.env.local',
+    env: (u, k) => `VITE_BAUTA_URL=${u}\nVITE_BAUTA_ANON_KEY=${k}`,
+    lang: 'tsx',
+    code: `// Refine's Supabase data provider works with Bauta's Supabase-compatible API.
+// src/App.tsx
+import { Refine } from '@refinedev/core';
+import { dataProvider, liveProvider } from '@refinedev/supabase';
+import { createClient } from '@refinedev/supabase';
+
+const client = createClient(import.meta.env.VITE_BAUTA_URL, import.meta.env.VITE_BAUTA_ANON_KEY);
+
+export default function App() {
+  return (
+    <Refine
+      dataProvider={dataProvider(client)}
+      liveProvider={liveProvider(client)}
+      resources={[{ name: 'todos', list: '/todos' }]}
+    />
+  );
+}`,
+  },
+  flask: {
+    label: 'Flask (Python)',
+    group: 'Frameworks',
+    install: 'pip install bauta flask',
+    envFile: '.env',
+    env: (u, k) => `BAUTA_URL=${u}\nBAUTA_ANON_KEY=${k}`,
+    lang: 'python',
+    code: `import os
+from flask import Flask, jsonify
+from bauta import create_client
+
+app = Flask(__name__)
+db = create_client(os.environ["BAUTA_URL"], os.environ["BAUTA_ANON_KEY"])
+
+@app.get("/todos")
+def todos():
+    rows = db.table("todos").select("id,title").order("id", desc=True).execute().data
+    return jsonify(rows)`,
+  },
+  aspnet: {
+    label: 'ASP.NET Core & Blazor (C#)',
+    group: 'Frameworks',
+    install: 'dotnet new webapp   # no extra package: the API is plain HTTP + JSON',
+    envFile: 'appsettings.json',
+    env: (u, k) => `{\n  "Bauta": { "Url": "${u}", "AnonKey": "${k}" }\n}`,
+    lang: 'csharp',
+    code: `// Program.cs: a typed HttpClient for the REST API
+builder.Services.AddHttpClient("bauta", (sp, http) =>
+{
+    var cfg = sp.GetRequiredService<IConfiguration>().GetSection("Bauta");
+    http.BaseAddress = new Uri(cfg["Url"] + "/rest/v1/");
+    http.DefaultRequestHeaders.Add("apikey", cfg["AnonKey"]);
+    http.DefaultRequestHeaders.Authorization = new("Bearer", cfg["AnonKey"]);
+});
+
+// Pages/Todos.razor (Blazor) or any service
+@inject IHttpClientFactory Factory
+@code {
+    record Todo(long Id, string Title);
+    List<Todo> todos = new();
+    protected override async Task OnInitializedAsync()
+    {
+        var http = Factory.CreateClient("bauta");
+        todos = await http.GetFromJsonAsync<List<Todo>>("todos?select=id,title&order=id.desc") ?? new();
+    }
+}
+<ul>@foreach (var t in todos) { <li>@t.Title</li> }</ul>
+
+// Signed-in users: POST {Url}/auth/v1/token?grant_type=password with {"email","password"},
+// then send their access_token as the Bearer token instead of the anon key.`,
+  },
+  expo: {
+    label: 'Expo (React Native)',
+    group: 'Mobile',
+    install: 'npx expo install @bauta/client @react-native-async-storage/async-storage react-native-url-polyfill',
+    envFile: '.env',
+    env: (u, k) => `EXPO_PUBLIC_BAUTA_URL=${u}\nEXPO_PUBLIC_BAUTA_ANON_KEY=${k}`,
+    lang: 'tsx',
+    code: `// lib/bauta.ts
+import 'react-native-url-polyfill/auto';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { createClient } from '@bauta/client';
+
+export const bauta = createClient(process.env.EXPO_PUBLIC_BAUTA_URL!, process.env.EXPO_PUBLIC_BAUTA_ANON_KEY!, {
+  storage: AsyncStorage, // keeps people signed in between app launches
+});
+
+// app/index.tsx
+import { useEffect, useState } from 'react';
+import { FlatList, Text } from 'react-native';
+import { bauta } from '../lib/bauta';
+
+export default function Todos() {
+  const [todos, setTodos] = useState<{ id: number; title: string }[]>([]);
+  useEffect(() => {
+    bauta.from('todos').select('id, title').then(({ data }) => setTodos(data ?? []));
+  }, []);
+  return <FlatList data={todos} keyExtractor={(t) => String(t.id)} renderItem={({ item }) => <Text>{item.title}</Text>} />;
+}`,
+  },
+  ionic_react: {
+    label: 'Ionic React',
+    group: 'Mobile',
+    install: 'npm install @bauta/client',
+    envFile: '.env',
+    env: (u, k) => `VITE_BAUTA_URL=${u}\nVITE_BAUTA_ANON_KEY=${k}`,
+    lang: 'tsx',
+    code: `// src/bauta.ts
+import { createClient } from '@bauta/client';
+
+export const bauta = createClient(import.meta.env.VITE_BAUTA_URL, import.meta.env.VITE_BAUTA_ANON_KEY);
+
+// src/pages/Home.tsx
+import { IonContent, IonItem, IonLabel, IonList, IonPage, useIonViewWillEnter } from '@ionic/react';
+import { useState } from 'react';
+import { bauta } from '../bauta';
+
+export default function Home() {
+  const [todos, setTodos] = useState<{ id: number; title: string }[]>([]);
+  useIonViewWillEnter(() => {
+    bauta.from('todos').select('id, title').then(({ data }) => setTodos(data ?? []));
+  });
+  return (
+    <IonPage><IonContent><IonList>
+      {todos.map((t) => <IonItem key={t.id}><IonLabel>{t.title}</IonLabel></IonItem>)}
+    </IonList></IonContent></IonPage>
+  );
+}`,
+  },
+  ionic_angular: {
+    label: 'Ionic Angular',
+    group: 'Mobile',
+    install: 'npm install @bauta/client',
+    envFile: 'src/environments/environment.ts',
+    env: (u, k) =>
+      `export const environment = {\n  production: false,\n  bautaUrl: '${u}',\n  bautaAnonKey: '${k}',\n};`,
+    lang: 'ts',
+    code: `// src/app/bauta.service.ts
+import { Injectable } from '@angular/core';
+import { createClient } from '@bauta/client';
+import { environment } from '../environments/environment';
+
+@Injectable({ providedIn: 'root' })
+export class BautaService {
+  readonly client = createClient(environment.bautaUrl, environment.bautaAnonKey);
+
+  async todos() {
+    const { data } = await this.client.from('todos').select('id, title');
+    return data ?? [];
+  }
+}
+
+// src/app/home/home.page.ts
+export class HomePage {
+  todos: { id: number; title: string }[] = [];
+  constructor(private bauta: BautaService) {}
+  async ionViewWillEnter() {
+    this.todos = await this.bauta.todos();
+  }
+}`,
+  },
+  unity: {
+    label: 'Unity (C#)',
+    group: 'Mobile',
+    install: 'Nothing to install: UnityWebRequest and JsonUtility are built in',
+    envFile: 'BautaConfig.cs',
+    env: (u, k) =>
+      `public static class BautaConfig {\n  public const string Url = "${u}";\n  public const string AnonKey = "${k}";\n}`,
+    lang: 'csharp',
+    code: `using System.Collections;
+using UnityEngine;
+using UnityEngine.Networking;
+
+[System.Serializable] public class Todo { public long id; public string title; }
+[System.Serializable] class TodoList { public Todo[] items; }
+
+public class Todos : MonoBehaviour
+{
+    IEnumerator Start()
+    {
+        var req = UnityWebRequest.Get(BautaConfig.Url + "/rest/v1/todos?select=id,title");
+        req.SetRequestHeader("apikey", BautaConfig.AnonKey);
+        req.SetRequestHeader("Authorization", "Bearer " + BautaConfig.AnonKey);
+        yield return req.SendWebRequest();
+        if (req.result != UnityWebRequest.Result.Success) { Debug.LogError(req.error); yield break; }
+        // JsonUtility can't read a bare array, so wrap it.
+        var list = JsonUtility.FromJson<TodoList>("{\\"items\\":" + req.downloadHandler.text + "}");
+        foreach (var t in list.items) Debug.Log(t.title);
+    }
+}`,
+  },
+  pg_node: {
+    label: 'Node.js (pg)',
+    group: 'Direct database drivers',
+    install: 'npm install pg',
+    envFile: '.env',
+    env: () => '',
+    lang: 'ts',
+    code: `import pg from 'pg';
+
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
+const { rows } = await pool.query('select id, title from public.todos order by id desc limit $1', [10]);`,
+  },
+  psycopg: {
+    label: 'Python (psycopg)',
+    group: 'Direct database drivers',
+    install: 'pip install "psycopg[binary,pool]"',
+    envFile: '.env',
+    env: () => '',
+    lang: 'python',
+    code: `import os
+import psycopg
+
+# With a pooler in transaction mode, add prepare_threshold=None to turn prepared statements off.
+with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+    rows = conn.execute("select id, title from public.todos order by id desc limit %s", (10,)).fetchall()`,
+  },
+  golang: {
+    label: 'Go (pgx)',
+    group: 'Direct database drivers',
+    install: 'go get github.com/jackc/pgx/v5',
+    envFile: '.env',
+    env: () => '',
+    lang: 'go',
+    code: `package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func main() {
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		panic(err)
+	}
+	defer pool.Close()
+
+	rows, _ := pool.Query(ctx, "select id, title from public.todos order by id desc limit 10")
+	for rows.Next() {
+		var id int64
+		var title string
+		_ = rows.Scan(&id, &title)
+		fmt.Println(id, title)
+	}
+}`,
+  },
+  jdbc: {
+    label: 'Java (JDBC)',
+    group: 'Direct database drivers',
+    dbEnv: (u) => `JDBC_URL=${jdbcUrl(u)}`,
+    install: 'Maven: org.postgresql:postgresql',
+    envFile: '.env',
+    env: () => '',
+    lang: 'java',
+    code: `// JDBC wants jdbc:postgresql://host:port/db with the user and password as properties.
+// From postgres://user:pass@host:port/db, that is:
+//   jdbc:postgresql://host:port/db?user=user&password=pass&sslmode=require
+import java.sql.*;
+
+public class Todos {
+    public static void main(String[] args) throws SQLException {
+        try (Connection c = DriverManager.getConnection(System.getenv("JDBC_URL"));
+             PreparedStatement st = c.prepareStatement("select id, title from public.todos order by id desc limit 10");
+             ResultSet rs = st.executeQuery()) {
+            while (rs.next()) System.out.println(rs.getLong("id") + " " + rs.getString("title"));
+        }
+    }
+}`,
+  },
+  dotnet: {
+    label: '.NET (Npgsql)',
+    group: 'Direct database drivers',
+    dbEnv: (u) => `DATABASE_CONNECTION=${npgsqlConnection(u)}`,
+    install: 'dotnet add package Npgsql',
+    envFile: 'appsettings.json',
+    env: () => '',
+    lang: 'csharp',
+    code: `// Npgsql accepts key=value connection strings:
+//   Host=host;Port=5432;Database=postgres;Username=user;Password=pass;SSL Mode=Require
+using Npgsql;
+
+await using var dataSource = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("DATABASE_CONNECTION")!);
+await using var cmd = dataSource.CreateCommand("select id, title from public.todos order by id desc limit 10");
+await using var reader = await cmd.ExecuteReaderAsync();
+while (await reader.ReadAsync())
+    Console.WriteLine($"{reader.GetInt64(0)} {reader.GetString(1)}");`,
+  },
+  php: {
+    label: 'PHP (PDO)',
+    group: 'Direct database drivers',
+    install: 'The pdo_pgsql extension (php-pgsql)',
+    envFile: '.env',
+    env: () => '',
+    lang: 'php',
+    code: `<?php
+// PDO wants pgsql:host=...;port=...;dbname=... with the user and password separately.
+$url = parse_url(getenv('DATABASE_URL'));
+$pdo = new PDO(
+    sprintf('pgsql:host=%s;port=%d;dbname=%s;sslmode=prefer', $url['host'], $url['port'] ?? 5432, ltrim($url['path'], '/')),
+    urldecode($url['user']),
+    urldecode($url['pass'] ?? ''),
+    [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
+);
+foreach ($pdo->query('select id, title from public.todos order by id desc limit 10') as $row) {
+    echo $row['id'], ' ', $row['title'], PHP_EOL;
+}`,
+  },
   prisma: {
     label: 'Prisma',
     group: 'ORMs (direct database access)',
@@ -279,6 +852,37 @@ with engine.connect() as conn:
     code: `psql "$DATABASE_URL"`,
   },
 };
+
+/** postgres://user:pass@host:port/db?x → jdbc:postgresql://host:port/db?user=…&password=…&x @param {string} u */
+export function jdbcUrl(u) {
+  try {
+    const p = new URL(u);
+    const q = new URLSearchParams(p.search);
+    if (p.username) q.set('user', decodeURIComponent(p.username));
+    if (p.password) q.set('password', decodeURIComponent(p.password));
+    return `jdbc:postgresql://${p.host}${p.pathname}?${q}`;
+  } catch {
+    return u;
+  }
+}
+
+/** postgres://user:pass@host:port/db → Host=…;Port=…;Database=…;Username=…;Password=… @param {string} u */
+export function npgsqlConnection(u) {
+  try {
+    const p = new URL(u);
+    const parts = [
+      `Host=${p.hostname}`,
+      `Port=${p.port || 5432}`,
+      `Database=${decodeURIComponent(p.pathname.slice(1)) || 'postgres'}`,
+      `Username=${decodeURIComponent(p.username)}`,
+      p.password ? `Password=${decodeURIComponent(p.password)}` : null,
+      p.searchParams.get('sslmode') ? `SSL Mode=${p.searchParams.get('sslmode')}` : null,
+    ];
+    return parts.filter(Boolean).join(';');
+  } catch {
+    return u;
+  }
+}
 
 /** Instructions for AI coding assistants (AGENTS.md / CLAUDE.md / .cursorrules). @param {any} c */
 export function agentInstructions(c) {
@@ -352,6 +956,103 @@ export function mcpConfigs(url) {
         2,
       ),
     },
+    'GitHub Copilot (VS Code)': {
+      note: 'Copilot agent mode in VS Code uses the same file as VS Code above: commit it, and each person enters their own token.',
+      file: '.vscode/mcp.json',
+      text: JSON.stringify(
+        {
+          inputs: [{ type: 'promptString', id: 'bauta-token', description: 'Bauta MCP token', password: true }],
+          servers: {
+            bauta: { type: 'http', url: endpoint, headers: { Authorization: 'Bearer ${input:bauta-token}' } },
+          },
+        },
+        null,
+        2,
+      ),
+    },
+    Codex: {
+      note: 'Codex reads the token from the environment variable you name.',
+      file: '~/.codex/config.toml',
+      text: `[mcp_servers.bauta]
+url = "${endpoint}"
+bearer_token_env_var = "BAUTA_MCP_TOKEN"`,
+    },
+    'Gemini CLI': {
+      note: 'Gemini CLI expands $VARIABLES from your environment in settings.json.',
+      file: '.gemini/settings.json',
+      text: JSON.stringify(
+        { mcpServers: { bauta: { httpUrl: endpoint, headers: { Authorization: 'Bearer $BAUTA_MCP_TOKEN' } } } },
+        null,
+        2,
+      ),
+    },
+    OpenCode: {
+      note: 'OpenCode substitutes {env:NAME} with the environment variable.',
+      file: 'opencode.json',
+      text: JSON.stringify(
+        {
+          $schema: 'https://opencode.ai/config.json',
+          mcp: {
+            bauta: { type: 'remote', url: endpoint, headers: { Authorization: 'Bearer {env:BAUTA_MCP_TOKEN}' } },
+          },
+        },
+        null,
+        2,
+      ),
+    },
+    Windsurf: {
+      note: 'Windsurf expands ${env:NAME} in its MCP configuration.',
+      file: '~/.codeium/windsurf/mcp_config.json',
+      text: JSON.stringify(
+        { mcpServers: { bauta: { serverUrl: endpoint, headers: { Authorization: 'Bearer ${env:BAUTA_MCP_TOKEN}' } } } },
+        null,
+        2,
+      ),
+    },
+    Goose: {
+      note: 'Or run goose configure → Add extension → Remote extension (Streamable HTTP) and paste the URL and header.',
+      file: '~/.config/goose/config.yaml',
+      text: `extensions:
+  bauta:
+    name: bauta
+    type: streamable_http
+    uri: ${endpoint}
+    headers:
+      Authorization: Bearer <your token>
+    enabled: true
+    timeout: 300`,
+    },
+    ...Object.fromEntries(
+      [
+        ['Claude Desktop', 'claude_desktop_config.json (Settings → Developer → Edit config)'],
+        ['Kiro', '.kiro/settings/mcp.json'],
+        ['Factory', '~/.factory/mcp.json'],
+        ['Antigravity', 'Agent panel → MCP servers → Manage → View raw config'],
+        ['Devin Desktop', 'Settings → MCP servers → Add custom server (JSON)'],
+        ['Kimi Code', 'MCP settings (JSON)'],
+        ['Grok', 'MCP settings (JSON)'],
+        ['Warp', 'Settings → AI → MCP servers → Add (JSON)'],
+      ].map(([name, file]) => [
+        name,
+        {
+          note: 'Connected through the mcp-remote bridge, which works with any client that runs local (stdio) MCP servers. Put your token in the env block, or leave it out and export BAUTA_MCP_AUTH yourself.',
+          file,
+          text: JSON.stringify(
+            {
+              mcpServers: {
+                bauta: {
+                  command: 'npx',
+                  args: ['-y', 'mcp-remote', endpoint, '--header', 'Authorization:${BAUTA_MCP_AUTH}'],
+                  env: { BAUTA_MCP_AUTH: 'Bearer <your token>' },
+                },
+              },
+            },
+            null,
+            2,
+          ),
+        },
+      ]),
+    ),
     'Other clients': {
       note: 'Any client that speaks MCP over Streamable HTTP; for stdio-only clients, bridge with mcp-remote.',
       file: 'settings',
@@ -364,20 +1065,120 @@ npx mcp-remote ${endpoint} --header "Authorization: Bearer \${BAUTA_MCP_TOKEN}"`
   };
 }
 
+/** What each way of connecting is for. */
+const METHODS = {
+  direct: {
+    label: 'Direct connection',
+    when: 'Long-lived servers, migrations, pg_dump, LISTEN/NOTIFY and anything that keeps session state.',
+    note: 'Each client holds a real PostgreSQL connection, so the server’s connection limit is the ceiling.',
+  },
+  transaction: {
+    label: 'Transaction pooler',
+    when: 'Serverless and edge functions, and many short-lived app instances.',
+    note: 'Connections are shared between clients per transaction: turn off prepared statements, and don’t rely on SET, LISTEN or advisory locks across queries.',
+  },
+  session: {
+    label: 'Session pooler',
+    when: 'Apps that need session features but connect through the pooler, e.g. from networks that can’t reach the database directly.',
+    note: 'Each client keeps its pooled connection for the whole session, so it behaves like a direct connection.',
+  },
+};
+
+/**
+ * The connection methods this server offers (direct, transaction pooler, session pooler), one at a time.
+ * @param {any} db
+ */
+function connectionMethods(db) {
+  /** @type {{ id: 'direct' | 'transaction' | 'session'; url: string }[]} */
+  const offered = db.methods ?? [{ id: 'direct', url: db.direct }];
+  let current = offered[0].id;
+  const body = h('div');
+  const draw = () => {
+    const m = METHODS[current];
+    const o = offered.find((x) => x.id === current);
+    replace(
+      body,
+      o
+        ? block(`${m.label}`, o.url)
+        : h(
+            'p',
+            { class: 'muted' },
+            current === 'session'
+              ? 'No session pooler is configured. Run the pooler in session mode on a second port and set DATABASE_POOLER_SESSION_URL.'
+              : 'No transaction pooler is configured. For serverless functions or many app servers, run PgBouncer in front of PostgreSQL and set DATABASE_POOLER_URL.',
+          ),
+      h('p', null, h('strong', null, 'Use it for: '), m.when),
+      h('p', { class: 'muted' }, m.note),
+    );
+  };
+  draw();
+  return h(
+    'div',
+    { class: 'connect-methods' },
+    h(
+      'div',
+      { class: 'segmented', role: 'tablist', 'aria-label': 'Connection method' },
+      /** @type {const} */ (['direct', 'transaction', 'session']).map((id) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            role: 'tab',
+            'aria-selected': String(id === current),
+            onclick: (/** @type {Event} */ e) => {
+              current = id;
+              for (const b of /** @type {HTMLElement} */ (e.currentTarget).parentElement?.children ?? [])
+                b.setAttribute('aria-selected', String(b === e.currentTarget));
+              draw();
+            },
+          },
+          METHODS[id].label,
+          offered.some((x) => x.id === id) ? '' : ' (not set up)',
+        ),
+      ),
+    ),
+    body,
+  );
+}
+
+/**
+ * One MCP client's setup at a time, chosen from a list.
+ * @param {Record<string, { note: string; file: string; text: string }>} configs
+ */
+function mcpPicker(configs) {
+  const names = Object.keys(configs);
+  const body = h('div');
+  const show = (/** @type {string} */ name) => {
+    const x = configs[name];
+    replace(body, h('p', { class: 'fine muted' }, x.note), block(x.file, x.text));
+  };
+  const select = h(
+    'select',
+    {
+      'aria-label': 'MCP client',
+      onchange: (/** @type {Event} */ e) => show(/** @type {HTMLSelectElement} */ (e.target).value),
+    },
+    names.map((n) => h('option', { value: n }, n)),
+  );
+  show(names[0]);
+  return h('div', null, h('label', { class: 'inline' }, h('span', null, 'Client '), select), body);
+}
+
 export async function connectPage() {
   const c = await api.get('/admin/v1/connect');
   const q = new URLSearchParams(location.hash.split('?')[1] ?? '');
   const current = TARGETS[q.get('target') ?? ''] ? /** @type {string} */ (q.get('target')) : 'nextjs';
   const t = TARGETS[current];
   const groups = [...new Set(Object.values(TARGETS).map((x) => x.group))];
-  const isOrm = t.group.startsWith('ORMs');
+  const isOrm = t.group.startsWith('ORMs') || t.group === 'Direct database drivers';
   const dbEnv = [
     `DATABASE_URL=${c.database.pooler ? c.database.pooler.url : c.database.direct}`,
     c.database.pooler ? `DIRECT_URL=${c.database.direct}` : null,
   ]
     .filter(Boolean)
     .join('\n');
-  const env = isOrm ? dbEnv : t.env(c.api_url, c.anon_key);
+  const dbUrl = c.database.pooler ? c.database.pooler.url : c.database.direct;
+  const env = isOrm ? (t.dbEnv ? t.dbEnv(dbUrl) : dbEnv) : t.env(c.api_url, c.anon_key);
   const all = [
     `# Bauta: ${c.api_url}`,
     `BAUTA_URL=${c.api_url}`,
@@ -500,23 +1301,7 @@ export async function connectPage() {
         h('dd', null, `${c.database.version} · up to ${c.database.max_connections} connections`),
       ),
       c.database.reachable_hint ? h('p', { class: 'warn-text' }, c.database.reachable_hint) : null,
-      block('Direct connection (migrations, long sessions, LISTEN)', c.database.direct),
-      c.database.pooler
-        ? [
-            block(`Pooled connection (${c.database.pooler.mode} mode; for apps and serverless)`, c.database.pooler.url),
-            c.database.pooler.mode === 'transaction'
-              ? h(
-                  'p',
-                  { class: 'muted' },
-                  'Transaction mode shares connections between clients: turn off prepared statements, and avoid session state (SET, LISTEN, advisory locks) across queries.',
-                )
-              : null,
-          ]
-        : h(
-            'p',
-            { class: 'muted' },
-            'No connection pooler is configured. For serverless functions or many app servers, run PgBouncer in front of PostgreSQL and set DATABASE_POOLER_URL so it shows here.',
-          ),
+      connectionMethods(c.database),
       h(
         'p',
         { class: 'muted' },
@@ -573,13 +1358,7 @@ export async function connectPage() {
         ),
         h('li', null, 'Add the server to your agent:'),
       ),
-      h(
-        'div',
-        { class: 'grid compact' },
-        Object.entries(mcpConfigs(c.api_url)).map(([name, x]) =>
-          h('div', null, h('strong', null, name), h('p', { class: 'fine muted' }, x.note), block(x.file, x.text)),
-        ),
-      ),
+      mcpPicker(mcpConfigs(c.api_url)),
     ),
     h(
       'section',

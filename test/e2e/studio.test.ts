@@ -687,7 +687,7 @@ test('SQL workspace: tabs, autocomplete, save and share, history search, chart',
 test('connect page, getting started checklist and infrastructure, database advisor', async () => {
   await go('connect');
   await page.waitForSelector('pre.code:has-text("NEXT_PUBLIC_BAUTA_URL")');
-  await page.getByRole('link', { name: 'Python' }).click();
+  await page.getByRole('link', { name: 'Python', exact: true }).click();
   await page.waitForSelector('pre.code:has-text("pip install bauta")');
   await page.waitForSelector('pre.code:has-text("[YOUR-PASSWORD]")');
   await page.waitForSelector('pre.code:has-text("Only the anon (public) key goes into client code")');
@@ -704,6 +704,63 @@ test('connect page, getting started checklist and infrastructure, database advis
   await shot('database-advisor');
 });
 
+test('galleries: SQL templates and quickstarts, function starters, connect targets and MCP clients', async () => {
+  // A quickstart opens in a new tab and runs.
+  await go('sql');
+  await page.getByRole('button', { name: 'Templates & quickstarts' }).click();
+  const gallery = page.locator('dialog[open]');
+  await gallery.getByRole('tab', { name: 'Quickstarts' }).click();
+  await gallery.locator('.template-card', { hasText: 'Colors' }).click();
+  await gallery.locator('pre.code-preview:has-text("create table public.colors")').waitFor();
+  await shot('sql-templates');
+  await gallery.getByRole('button', { name: 'Open in a new tab' }).click();
+  const editor = page.locator('textarea.sql-editor');
+  assert.match(await editor.inputValue(), /create table public\.colors/);
+  await page.getByRole('button', { name: /^Run/ }).first().click();
+  for (let i = 0; i < 50; i++) {
+    const r = await s.ctx.db.query(`SELECT to_regclass('public.colors') IS NOT NULL AS ok`);
+    if (r.rows[0].ok) break;
+    await page.waitForTimeout(100);
+  }
+  const colors = await s.ctx.db.query(
+    `SELECT count(*)::int AS n, max(red) FILTER (WHERE name = 'red') AS red FROM public.colors`,
+  );
+  assert.deepEqual(colors.rows[0], { n: 20, red: 255 });
+
+  // Search narrows the gallery; #/sql?templates=Performance opens it on a group.
+  await go('sql?templates=Performance');
+  await page.locator('dialog[open] .template-card', { hasText: 'Slowest execution time' }).waitFor();
+  assert.equal(await page.locator('dialog[open] .template-card', { hasText: 'Todo list' }).count(), 0);
+  await page.keyboard.press('Escape');
+
+  // A function starter deploys and says which secrets it needs.
+  await go('functions');
+  await page.getByRole('button', { name: 'New function' }).click();
+  await page.locator('dialog[open] .template-card', { hasText: 'Stripe webhook' }).click();
+  await page.waitForSelector('dialog[open] pre.code-preview:has-text("Stripe-Signature")');
+  await shot('function-templates');
+  await page.locator('dialog[open] input[name="name"]').fill('stripe-hook');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Create' }).click();
+  await page.waitForSelector('h1:has-text("stripe-hook")');
+  await page.waitForSelector('text=Set STRIPE_WEBHOOK_SECRET under Secrets');
+  const src = (await s.ctx.db.query(`SELECT source FROM bauta.functions WHERE name = 'stripe-hook'`)).rows[0].source;
+  assert.match(src, /TOLERANCE_SECONDS/);
+
+  // Connect: direct drivers get converted connection strings; three connection methods; many MCP clients.
+  await go('connect?target=jdbc');
+  await page.waitForSelector('pre.code:has-text("JDBC_URL=jdbc:postgresql://")');
+  await go('connect?target=golang');
+  await page.waitForSelector('pre.code:has-text("pgxpool.New")');
+  await go('connect?target=expo');
+  await page.waitForSelector('pre.code:has-text("EXPO_PUBLIC_BAUTA_URL")');
+  await page.getByRole('tab', { name: /Session pooler/ }).click();
+  await page.waitForSelector('text=DATABASE_POOLER_SESSION_URL');
+  await page.locator('select[aria-label="MCP client"]').selectOption('Codex');
+  await page.waitForSelector('pre.code:has-text("bearer_token_env_var")');
+  await page.locator('select[aria-label="MCP client"]').selectOption('Kiro');
+  await page.waitForSelector('pre.code:has-text("mcp-remote")');
+});
+
 test('assistant setup, MCP setup, branches, vault and queues', async () => {
   // Without AI_API_KEY the assistant explains how to turn it on.
   await go('assistant');
@@ -711,6 +768,7 @@ test('assistant setup, MCP setup, branches, vault and queues', async () => {
 
   await go('connect');
   await page.waitForSelector('h2:has-text("AI agents (MCP)")');
+  await page.locator('select[aria-label="MCP client"]').selectOption('Claude Code');
   await page.waitForSelector('pre.code:has-text("claude mcp add --transport http")');
   await page.getByRole('button', { name: 'Create a read-only token' }).click();
   await page.waitForSelector('pre.code:has-text("export BAUTA_MCP_TOKEN=stp_pat_")');

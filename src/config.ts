@@ -114,6 +114,8 @@ export interface Config {
     databasePort?: string;
     poolerUrl?: string;
     poolerMode: 'transaction' | 'session';
+    /** A second pooler address in session mode, when the pooler serves both (e.g. PgBouncer on two ports). */
+    sessionPoolerUrl?: string;
   };
   /** AI assistants (design 10): off unless an API key is configured. */
   ai: {
@@ -927,6 +929,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       databasePort: opt('CONNECT_DATABASE_PORT'),
       poolerUrl: opt('DATABASE_POOLER_URL'),
       poolerMode: oneOf('DATABASE_POOLER_MODE', 'transaction', ['transaction', 'session'] as const),
+      sessionPoolerUrl: opt('DATABASE_POOLER_SESSION_URL'),
     },
     ai: {
       apiKey: opt('AI_API_KEY') ?? opt('ANTHROPIC_API_KEY'),
