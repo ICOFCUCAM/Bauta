@@ -16,8 +16,22 @@ import type { Mail } from './mailer.js';
 
 const HOOK_TIMEOUT_MS = 5000;
 
-export type EmailKind = 'signup' | 'recovery' | 'magiclink' | 'invite' | 'email_change';
-export const EMAIL_KINDS: EmailKind[] = ['signup', 'recovery', 'magiclink', 'invite', 'email_change'];
+export const EMAIL_KINDS = [
+  'signup',
+  'recovery',
+  'magiclink',
+  'invite',
+  'email_change',
+  'reauthentication',
+  'password_changed_notification',
+  'email_changed_notification',
+  'phone_changed_notification',
+  'identity_linked_notification',
+  'identity_unlinked_notification',
+  'mfa_factor_enrolled_notification',
+  'mfa_factor_unenrolled_notification',
+] as const;
+export type EmailKind = (typeof EMAIL_KINDS)[number];
 
 export interface EmailVars {
   ConfirmationURL: string;
@@ -27,6 +41,11 @@ export interface EmailVars {
   Email: string;
   RedirectTo: string;
   ExpiresInMinutes: number;
+  /** Security notices: the previous address, the new phone, the provider or the factor type. */
+  OldEmail?: string;
+  Phone?: string;
+  Provider?: string;
+  FactorType?: string;
 }
 
 export class AuthHooks {
@@ -41,6 +60,9 @@ export class AuthHooks {
       before_user_created: !!h.beforeUserCreated,
       before_user_login: !!h.beforeUserLogin,
       send_email: !!h.sendEmail,
+      send_sms: !!h.sendSms,
+      password_verification_attempt: !!h.passwordVerification,
+      mfa_verification_attempt: !!h.mfaVerification,
       captcha: this.cfg.captcha?.provider ?? null,
     };
   }
@@ -87,7 +109,40 @@ export class AuthHooks {
     return true;
   }
 
-  private async call(target: string, name: string, event: Record<string, unknown>) {
+  /** Sends a one-time code through the send-SMS hook instead of the SMS provider. */
+  async sendSms(user: { id: string; phone: string }, otp: string, body: string) {
+    const target = this.cfg.hooks.sendSms;
+    if (!target) return false;
+    await this.call(target, 'send-sms', { user: { id: user.id, phone: user.phone }, sms: { otp, message: body } });
+    return true;
+  }
+
+  /**
+   * Told of every password check (right or wrong). It may refuse the sign-in even with the right
+   * password (`{"decision": "reject", "message": "...", "should_logout_user": true}`), e.g. after
+   * too many failures of its own counting.
+   */
+  async passwordVerificationAttempt(userId: string, valid: boolean) {
+    const target = this.cfg.hooks.passwordVerification;
+    if (!target) return { reject: false, logout: false, message: '' };
+    return decision(await this.call(target, 'password-verification-attempt', { user_id: userId, valid }));
+  }
+
+  /** Told of every MFA code check; may refuse it (`{"decision": "reject", "message": "..."}`). */
+  async mfaVerificationAttempt(userId: string, factorId: string, factorType: string, valid: boolean) {
+    const target = this.cfg.hooks.mfaVerification;
+    if (!target) return { reject: false, logout: false, message: '' };
+    return decision(
+      await this.call(target, 'mfa-verification-attempt', {
+        user_id: userId,
+        factor_id: factorId,
+        factor_type: factorType,
+        valid,
+      }),
+    );
+  }
+
+  private async call(target: string, name: string, event: Record<string, unknown>): Promise<unknown> {
     let out: unknown;
     if (/^https?:\/\//.test(target)) out = await this.callHttp(target, name, event);
     else {
@@ -108,6 +163,7 @@ export class AuthHooks {
         'hook_rejected',
       );
     }
+    return out;
   }
 
   private async callHttp(url: string, name: string, event: Record<string, unknown>) {
@@ -184,6 +240,16 @@ export class AuthHooks {
     if (!rows[0]) return undefined;
     return renderMail(rows[0], to, vars);
   }
+}
+
+/** A verification hook's answer: continue (the default) or reject. */
+function decision(out: unknown) {
+  const o = (out ?? {}) as { decision?: unknown; message?: unknown; should_logout_user?: unknown };
+  return {
+    reject: o.decision === 'reject',
+    logout: o.should_logout_user === true,
+    message: typeof o.message === 'string' && o.message ? o.message.slice(0, 300) : 'Rejected by an auth hook',
+  };
 }
 
 const escapeHtml = (s: string) =>

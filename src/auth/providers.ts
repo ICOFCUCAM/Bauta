@@ -31,6 +31,14 @@ export interface ProviderDef {
   issuerMatches?: (iss: string, claims: JWTPayload, conf: OAuthProviderConfig) => boolean;
   fromClaims?: (claims: JWTPayload, conf: OAuthProviderConfig) => Profile;
   authorizeParams?: Record<string, string>;
+  /** Send the client id and secret as HTTP Basic authentication to the token endpoint (Notion, X, Zoom). */
+  tokenAuth?: 'basic';
+  /** The identity comes in the token response itself (WorkOS). */
+  profileFromToken?: (tokenResponse: Record<string, unknown>) => Profile;
+  /** Query parameters an app may pass through /authorize to the provider (e.g. a WorkOS connection). */
+  passThrough?: string[];
+  /** The provider can't work without an issuer setting (Keycloak). */
+  needsIssuer?: boolean;
 }
 
 export type ResolvedConf = OAuthProviderConfig & { userinfoUrl: string; emailsUrl?: string };
@@ -188,6 +196,241 @@ export const PROVIDERS: Record<string, ProviderDef> = {
       };
     },
   },
+  bitbucket: {
+    label: 'Bitbucket',
+    pkce: false,
+    authorizeUrl: 'https://bitbucket.org/site/oauth2/authorize',
+    tokenUrl: 'https://bitbucket.org/site/oauth2/access_token',
+    userinfoUrl: 'https://api.bitbucket.org/2.0/user',
+    emailsUrl: 'https://api.bitbucket.org/2.0/user/emails',
+    scopes: 'account email',
+    async profile(http, token, p) {
+      const auth = { headers: { authorization: `Bearer ${token}` } };
+      const u = (await http(p.userinfoUrl, auth)) as Record<string, unknown>;
+      const list = (await http(p.emailsUrl!, auth)) as {
+        values?: { email: string; is_primary: boolean; is_confirmed: boolean }[];
+      };
+      const primary = list.values?.find((e) => e.is_primary && e.is_confirmed);
+      const links = u.links as { avatar?: { href?: string } } | undefined;
+      return {
+        id: String(u.uuid ?? u.account_id),
+        email: primary?.email.toLowerCase() ?? null,
+        emailVerified: Boolean(primary),
+        name: str(u.display_name) ?? str(u.username),
+        avatarUrl: str(links?.avatar?.href),
+        raw: { username: u.username, display_name: u.display_name },
+      };
+    },
+  },
+  facebook: {
+    label: 'Facebook',
+    pkce: true,
+    authorizeUrl: 'https://www.facebook.com/v19.0/dialog/oauth',
+    tokenUrl: 'https://graph.facebook.com/v19.0/oauth/access_token',
+    userinfoUrl: 'https://graph.facebook.com/v19.0/me?fields=id,name,email,picture.type(large)',
+    scopes: 'email public_profile',
+    async profile(http, token, p) {
+      const u = (await http(p.userinfoUrl, { headers: { authorization: `Bearer ${token}` } })) as Record<
+        string,
+        unknown
+      >;
+      const email = str(u.email)?.toLowerCase() ?? null;
+      const pic = u.picture as { data?: { url?: string } } | undefined;
+      // Facebook only returns an address its owner confirmed.
+      return {
+        id: String(u.id),
+        email,
+        emailVerified: Boolean(email),
+        name: str(u.name),
+        avatarUrl: str(pic?.data?.url),
+        raw: { name: u.name },
+      };
+    },
+  },
+  figma: {
+    label: 'Figma',
+    pkce: true,
+    authorizeUrl: 'https://www.figma.com/oauth',
+    tokenUrl: 'https://api.figma.com/v1/oauth/token',
+    userinfoUrl: 'https://api.figma.com/v1/me',
+    scopes: 'current_user:read',
+    tokenAuth: 'basic',
+    async profile(http, token, p) {
+      const u = (await http(p.userinfoUrl, { headers: { authorization: `Bearer ${token}` } })) as Record<
+        string,
+        unknown
+      >;
+      const email = str(u.email)?.toLowerCase() ?? null;
+      // Figma accounts can only be used once their email is verified.
+      return {
+        id: String(u.id),
+        email,
+        emailVerified: Boolean(email),
+        name: str(u.handle),
+        avatarUrl: str(u.img_url),
+        raw: { handle: u.handle },
+      };
+    },
+  },
+  kakao: {
+    label: 'Kakao',
+    pkce: true,
+    scopes: 'openid account_email profile_nickname profile_image',
+    issuer: (c) => c.issuer ?? 'https://kauth.kakao.com',
+  },
+  keycloak: {
+    label: 'Keycloak',
+    pkce: true,
+    scopes: 'openid email profile',
+    issuer: (c) => c.issuer!,
+    needsIssuer: true,
+  },
+  notion: {
+    label: 'Notion',
+    pkce: false,
+    authorizeUrl: 'https://api.notion.com/v1/oauth/authorize',
+    tokenUrl: 'https://api.notion.com/v1/oauth/token',
+    userinfoUrl: 'https://api.notion.com/v1/users/me',
+    scopes: '',
+    tokenAuth: 'basic',
+    authorizeParams: { owner: 'user' },
+    async profile(http, token, p) {
+      const me = (await http(p.userinfoUrl, {
+        headers: { authorization: `Bearer ${token}`, 'notion-version': '2022-06-28' },
+      })) as { bot?: { owner?: { user?: Record<string, unknown> } } };
+      const u = me.bot?.owner?.user ?? {};
+      const email = str((u.person as { email?: string } | undefined)?.email)?.toLowerCase() ?? null;
+      return {
+        id: String(u.id),
+        email,
+        emailVerified: Boolean(email),
+        name: str(u.name),
+        avatarUrl: str(u.avatar_url),
+        raw: { name: u.name },
+      };
+    },
+  },
+  spotify: {
+    label: 'Spotify',
+    pkce: true,
+    authorizeUrl: 'https://accounts.spotify.com/authorize',
+    tokenUrl: 'https://accounts.spotify.com/api/token',
+    userinfoUrl: 'https://api.spotify.com/v1/me',
+    scopes: 'user-read-email user-read-private',
+    async profile(http, token, p) {
+      const u = (await http(p.userinfoUrl, { headers: { authorization: `Bearer ${token}` } })) as Record<
+        string,
+        unknown
+      >;
+      const images = u.images as { url?: string }[] | undefined;
+      // Spotify says its email addresses are unverified: kept on the identity, never linked by.
+      return {
+        id: String(u.id),
+        email: str(u.email)?.toLowerCase() ?? null,
+        emailVerified: false,
+        name: str(u.display_name),
+        avatarUrl: str(images?.[0]?.url),
+        raw: { display_name: u.display_name, country: u.country },
+      };
+    },
+  },
+  twitch: {
+    label: 'Twitch',
+    pkce: false,
+    authorizeUrl: 'https://id.twitch.tv/oauth2/authorize',
+    tokenUrl: 'https://id.twitch.tv/oauth2/token',
+    userinfoUrl: 'https://api.twitch.tv/helix/users',
+    scopes: 'user:read:email',
+    async profile(http, token, p) {
+      const r = (await http(p.userinfoUrl, {
+        headers: { authorization: `Bearer ${token}`, 'client-id': p.clientId },
+      })) as { data?: Record<string, unknown>[] };
+      const u = r.data?.[0] ?? {};
+      // Twitch returns the account's verified address only.
+      const email = str(u.email)?.toLowerCase() ?? null;
+      return {
+        id: String(u.id),
+        email,
+        emailVerified: Boolean(email),
+        name: str(u.display_name) ?? str(u.login),
+        avatarUrl: str(u.profile_image_url),
+        raw: { login: u.login, display_name: u.display_name },
+      };
+    },
+  },
+  twitter: {
+    label: 'X / Twitter',
+    pkce: true,
+    authorizeUrl: 'https://x.com/i/oauth2/authorize',
+    tokenUrl: 'https://api.x.com/2/oauth2/token',
+    userinfoUrl: 'https://api.x.com/2/users/me?user.fields=profile_image_url,name,username,confirmed_email',
+    scopes: 'users.read tweet.read users.email offline.access',
+    tokenAuth: 'basic',
+    async profile(http, token, p) {
+      const r = (await http(p.userinfoUrl, { headers: { authorization: `Bearer ${token}` } })) as {
+        data?: Record<string, unknown>;
+      };
+      const u = r.data ?? {};
+      const email = str(u.confirmed_email)?.toLowerCase() ?? null;
+      return {
+        id: String(u.id),
+        email,
+        emailVerified: Boolean(email),
+        name: str(u.name) ?? str(u.username),
+        avatarUrl: str(u.profile_image_url),
+        raw: { username: u.username, name: u.name },
+      };
+    },
+  },
+  workos: {
+    label: 'WorkOS',
+    pkce: false,
+    authorizeUrl: 'https://api.workos.com/sso/authorize',
+    tokenUrl: 'https://api.workos.com/sso/token',
+    scopes: '',
+    passThrough: ['connection', 'organization', 'workos_provider', 'login_hint', 'domain_hint'],
+    // The profile arrives with the token; the address comes from the organization's own identity provider.
+    profileFromToken(t) {
+      const u = (t.profile ?? {}) as Record<string, unknown>;
+      const email = str(u.email)?.toLowerCase() ?? null;
+      return {
+        id: String(u.id),
+        email,
+        emailVerified: Boolean(email),
+        name: [str(u.first_name), str(u.last_name)].filter(Boolean).join(' ') || undefined,
+        raw: {
+          connection_id: u.connection_id,
+          connection_type: u.connection_type,
+          organization_id: u.organization_id,
+          idp_id: u.idp_id,
+        },
+      };
+    },
+  },
+  zoom: {
+    label: 'Zoom',
+    pkce: true,
+    authorizeUrl: 'https://zoom.us/oauth/authorize',
+    tokenUrl: 'https://zoom.us/oauth/token',
+    userinfoUrl: 'https://api.zoom.us/v2/users/me',
+    scopes: 'user:read:user',
+    tokenAuth: 'basic',
+    async profile(http, token, p) {
+      const u = (await http(p.userinfoUrl, { headers: { authorization: `Bearer ${token}` } })) as Record<
+        string,
+        unknown
+      >;
+      const email = str(u.email)?.toLowerCase() ?? null;
+      return {
+        id: String(u.id),
+        email,
+        emailVerified: Boolean(email) && (u.verified === 1 || u.verified === true),
+        name: str(u.display_name) ?? ([str(u.first_name), str(u.last_name)].filter(Boolean).join(' ') || undefined),
+        avatarUrl: str(u.pic_url),
+        raw: { account_id: u.account_id },
+      };
+    },
+  },
 };
 
 /** The definition for an enabled provider (built-in or a custom OpenID Connect one). */
@@ -198,7 +441,7 @@ export function providerDef(name: string, conf: OAuthProviderConfig): ProviderDe
   return PROVIDERS[name];
 }
 
-export const isOidc = (def: ProviderDef) => !def.profile;
+export const isOidc = (def: ProviderDef) => !def.profile && !def.profileFromToken;
 
 // ------------------------------------------------------------------ OpenID Connect
 

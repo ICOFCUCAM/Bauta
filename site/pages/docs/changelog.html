@@ -105,6 +105,7 @@
                 <li><a href="/docs/database">Database</a></li>
                 <li><a href="/docs/login-providers">Login providers</a></li>
                 <li><a href="/docs/phone-and-passkeys">Phone and passkeys</a></li>
+                <li><a href="/docs/oauth-server-sso-web3">OAuth server, SSO and Web3</a></li>
                 <li><a href="/docs/storage">Storage</a></li>
                 <li><a href="/docs/functions">Edge Functions</a></li>
                 <li><a href="/docs/ai">AI assistants</a></li>
@@ -186,6 +187,31 @@
 </ul>
 <h3 id="added">Added</h3>
 <ul>
+<li><p><strong>Bauta as an OAuth 2.1 / OpenID Connect provider</strong>: other apps, including MCP clients, sign their users in with your project's accounts.</p>
+<ul>
+<li>Authorization code flow with PKCE, a consent screen on your site, ID tokens signed with the project's asymmetric key, and userinfo and discovery endpoints.</li>
+<li>Optional dynamic client registration.</li>
+<li>Users can see and revoke their grants.</li>
+<li>OAuth apps can be managed in Studio or at <code>/auth/v1/admin/oauth/clients</code>.</li>
+</ul></li>
+<li><p><strong>SAML 2.0 single sign-on</strong>: identity providers registered by metadata (pasted or fetched) and email domain.</p>
+<ul>
+<li>Sign-in starts with <code>POST /auth/v1/sso</code>. Responses must be signed and answer a request Bauta made, and each one is accepted once.</li>
+<li>Addresses are trusted only within the provider's domains.</li>
+<li>Providers can be managed in Studio → Authentication → SSO.</li>
+</ul></li>
+<li><p><strong>Web3 sign-in</strong> with an Ethereum (Sign-In with Ethereum, EIP-4361) or Solana wallet: <code>grant_type=web3</code>. Messages must name your site and are accepted once.</p></li>
+<li><p><strong>11 more login providers</strong>: Bitbucket, Facebook, Figma, Kakao, Keycloak, Notion, Spotify, Twitch, X (Twitter), WorkOS and Zoom.</p></li>
+<li><p><strong>SMS as a second factor</strong> (<code>AUTH_MFA_PHONE_ENABLED</code>).</p></li>
+<li><p><strong>Reauthentication</strong> (<code>POST /auth/v1/reauthenticate</code>), and <strong>secure password change</strong>, which asks for a code once a sign-in is 24 hours old.</p></li>
+<li><p><strong>Security emails</strong> when a password, email, phone, linked identity or second factor changes. Each has an editable template.</p></li>
+<li><p><strong>Hooks</strong>: send SMS, password verification attempt (can refuse and sign the user out) and MFA verification attempt.</p></li>
+<li><p>New dependencies, pinned to exact versions:</p>
+<ul>
+<li><code>@node-saml/node-saml</code> and <code>@xmldom/xmldom</code> for SAML;</li>
+<li><code>@noble/curves</code> and <code>@noble/hashes</code> for wallet signatures;</li>
+<li><code>xml-crypto</code>, for tests only.</li>
+</ul></li>
 <li><p><strong>SQL over logs</strong>: Observability → Log queries runs read-only SQL over log views (<code>bauta_logs</code>) as a role that can read nothing else, with 18 templates, saved queries and charts (<code>POST /admin/v1/logs/sql</code>).</p></li>
 <li><p><strong>PostgreSQL's server log</strong> in the unified log (service <code>postgres</code>): errors, slow statements, connections, checkpoints and autovacuum, read from a shared directory or through SQL (<code>POSTGRES_LOG_SOURCE</code>, <code>POSTGRES_LOG_DIR</code>).</p></li>
 <li><p><strong>Reports</strong>: saved pages of charts from traffic, metrics and log queries, viewed over any period (<code>/admin/v1/reports</code>).</p></li>

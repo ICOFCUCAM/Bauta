@@ -193,6 +193,12 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Auth security (design 11): signing keys and hook configuration are security settings; email
   // templates are part of managing users. The JWKS is public by design: it holds only public keys.
   if (route === '/auth/v1/.well-known/jwks.json') return 'open';
+  // OAuth server discovery documents (gap batch 6) are public too.
+  if (
+    route === '/auth/v1/.well-known/openid-configuration' ||
+    route === '/auth/v1/.well-known/oauth-authorization-server'
+  )
+    return 'open';
   // Runtime settings hold provider secrets and SMTP credentials: security staff only.
   if (route === '/admin/v1/settings' || route === '/admin/v1/settings/test-email')
     return rw('security:read', 'security:write');
@@ -264,6 +270,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
     return 'storage:read';
   if (route.startsWith('/storage/v1/')) return rw('storage:read', 'storage:write');
 
+  // An identity provider vouches for every account in its domains: security staff only.
+  if (route.startsWith('/auth/v1/admin/sso/')) return rw('security:read', 'security:write');
   if (route.startsWith('/auth/v1/admin/') || route === '/auth/v1/invite') return rw('users:read', 'users:write');
   // Everything else under /auth/v1 acts for a signed-in user, which an admin token is not.
   if (route.startsWith('/auth/v1/')) return 'deny';

@@ -1376,6 +1376,7 @@ const DOC_GROUPS = [
       ['database', 'Database', 'docs/database.md'],
       ['login-providers', 'Login providers', 'docs/login-providers.md'],
       ['phone-and-passkeys', 'Phone and passkeys', 'docs/phone-and-passkeys.md'],
+      ['oauth-server-sso-web3', 'OAuth server, SSO and Web3', 'docs/oauth-server-sso-web3.md'],
       ['storage', 'Storage', 'docs/storage.md'],
       ['functions', 'Edge Functions', 'docs/functions.md'],
       ['ai', 'AI assistants', 'docs/ai.md'],

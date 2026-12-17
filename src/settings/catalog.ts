@@ -52,7 +52,23 @@ export const SECTIONS: SettingSection[] = [
     title: 'Attack protection',
     description: 'Password rules, leaked-password checks and CAPTCHA on sign-up and sign-in.',
   },
-  { id: 'auth.mfa', title: 'Multi-factor authentication', description: 'Authenticator apps (TOTP).' },
+  { id: 'auth.mfa', title: 'Multi-factor authentication', description: 'Authenticator apps (TOTP) and SMS codes.' },
+  {
+    id: 'auth.notices',
+    title: 'Security notices',
+    description: 'Emails telling users when their account changes, and checks before sensitive changes.',
+  },
+  {
+    id: 'auth.oauthserver',
+    title: 'OAuth server',
+    description: 'Let other apps sign people in with their account here (OAuth 2.1 and OpenID Connect).',
+  },
+  {
+    id: 'auth.sso',
+    title: 'SAML 2.0 single sign-on',
+    description: "Sign in through an organization's identity provider.",
+  },
+  { id: 'auth.web3', title: 'Web3 wallets', description: 'Sign in with an Ethereum or Solana wallet.' },
   { id: 'auth.passkeys', title: 'Passkeys', description: 'The WebAuthn relying party your passkeys are bound to.' },
   {
     id: 'auth.hooks',
@@ -328,6 +344,61 @@ const base: SettingDef[] = [
     min: 1,
     max: 50,
   },
+  {
+    key: 'AUTH_MFA_PHONE_ENABLED',
+    section: 'auth.mfa',
+    label: 'SMS codes (phone MFA)',
+    help: 'Needs an SMS provider or a send-SMS hook. Codes by SMS are weaker than an authenticator app.',
+    type: 'bool',
+  },
+  // ---------------------------------------------------------------- notices
+  {
+    key: 'AUTH_SECURITY_NOTIFICATIONS',
+    section: 'auth.notices',
+    label: 'Email the user when',
+    help: 'password_changed, email_changed, phone_changed, identity_linked, identity_unlinked, mfa_factor_enrolled, mfa_factor_unenrolled. One per line.',
+    type: 'list',
+  },
+  {
+    key: 'AUTH_SECURE_PASSWORD_CHANGE',
+    section: 'auth.notices',
+    label: 'Secure password change',
+    help: 'Users who signed in more than 24 hours ago confirm a code (reauthenticate) before changing their password.',
+    type: 'bool',
+  },
+  // ---------------------------------------------------------------- OAuth server
+  {
+    key: 'AUTH_OAUTH_SERVER_ENABLED',
+    section: 'auth.oauthserver',
+    label: 'Enable the OAuth server',
+    help: 'Apps registered under OAuth apps can then sign users in here.',
+    type: 'bool',
+  },
+  {
+    key: 'AUTH_OAUTH_SERVER_AUTHORIZATION_PATH',
+    section: 'auth.oauthserver',
+    label: 'Consent page path',
+    help: 'Where on your site users approve an app; it receives ?authorization_id=…',
+    type: 'string',
+    placeholder: '/oauth/consent',
+  },
+  {
+    key: 'AUTH_OAUTH_SERVER_DYNAMIC_REGISTRATION',
+    section: 'auth.oauthserver',
+    label: 'Dynamic client registration',
+    help: 'Anyone may register an app (RFC 7591), e.g. for MCP clients. Off: only you add apps.',
+    type: 'bool',
+  },
+  // ---------------------------------------------------------------- SSO, Web3
+  {
+    key: 'AUTH_SAML_ENABLED',
+    section: 'auth.sso',
+    label: 'Enable SAML 2.0',
+    help: 'Then add identity providers under Authentication → SSO.',
+    type: 'bool',
+  },
+  { key: 'AUTH_WEB3_ETHEREUM_ENABLED', section: 'auth.web3', label: 'Ethereum (Sign in with Ethereum)', type: 'bool' },
+  { key: 'AUTH_WEB3_SOLANA_ENABLED', section: 'auth.web3', label: 'Solana (Sign in with Solana)', type: 'bool' },
   // ---------------------------------------------------------------- passkeys
   {
     key: 'AUTH_PASSKEY_RP_ID',
@@ -373,6 +444,27 @@ const base: SettingDef[] = [
     section: 'auth.hooks',
     label: 'Send email',
     help: 'schema.function or https:// URL: send auth emails yourself.',
+    type: 'string',
+  },
+  {
+    key: 'AUTH_HOOK_SEND_SMS',
+    section: 'auth.hooks',
+    label: 'Send SMS',
+    help: 'schema.function or https:// URL: send one-time codes by SMS (or WhatsApp) yourself.',
+    type: 'string',
+  },
+  {
+    key: 'AUTH_HOOK_PASSWORD_VERIFICATION_ATTEMPT',
+    section: 'auth.hooks',
+    label: 'Password verification attempt',
+    help: 'schema.function or https:// URL: told of every password check; can refuse and sign the user out.',
+    type: 'string',
+  },
+  {
+    key: 'AUTH_HOOK_MFA_VERIFICATION_ATTEMPT',
+    section: 'auth.hooks',
+    label: 'MFA verification attempt',
+    help: 'schema.function or https:// URL: told of every MFA code check; can refuse.',
     type: 'string',
   },
   {
@@ -576,6 +668,17 @@ const PROVIDER_NAMES: Record<string, string> = {
   discord: 'Discord',
   slack: 'Slack',
   linkedin: 'LinkedIn',
+  bitbucket: 'Bitbucket',
+  facebook: 'Facebook',
+  figma: 'Figma',
+  kakao: 'Kakao',
+  keycloak: 'Keycloak',
+  notion: 'Notion',
+  spotify: 'Spotify',
+  twitch: 'Twitch',
+  twitter: 'X / Twitter (OAuth 2.0)',
+  workos: 'WorkOS',
+  zoom: 'Zoom',
 };
 
 function providerDefs(): SettingDef[] {
@@ -619,6 +722,26 @@ function providerDefs(): SettingDef[] {
         type: 'url',
         placeholder: 'https://gitlab.com',
       });
+    if (p === 'keycloak')
+      out.push({
+        key: 'AUTH_KEYCLOAK_ISSUER',
+        section,
+        label: 'Realm URL',
+        help: 'The issuer, e.g. https://id.example.com/realms/main.',
+        type: 'url',
+      });
+    if (p === 'workos')
+      out.push(
+        {
+          key: 'AUTH_WORKOS_CONNECTION',
+          section,
+          label: 'Connection',
+          help: 'A connection id; or let apps pass connection or organization to /authorize.',
+          type: 'string',
+        },
+        { key: 'AUTH_WORKOS_ORGANIZATION', section, label: 'Organization', type: 'string' },
+        { key: 'AUTH_WORKOS_PROVIDER', section, label: 'Provider', help: 'e.g. GoogleOAuth.', type: 'string' },
+      );
     if (p === 'apple')
       out.push(
         { key: 'AUTH_APPLE_TEAM_ID', section, label: 'Team ID', type: 'string' },
@@ -743,6 +866,15 @@ const PATHS: Record<string, string> = {
   AUTH_CAPTCHA_PROVIDER: 'auth.captcha.provider',
   AUTH_MFA_TOTP_ENABLED: 'auth.mfa.totpEnabled',
   AUTH_MFA_MAX_FACTORS: 'auth.mfa.maxFactors',
+  AUTH_MFA_PHONE_ENABLED: 'auth.mfa.phoneEnabled',
+  AUTH_SECURITY_NOTIFICATIONS: 'auth.notifications',
+  AUTH_SECURE_PASSWORD_CHANGE: 'auth.securePasswordChange',
+  AUTH_OAUTH_SERVER_ENABLED: 'auth.oauthServer.enabled',
+  AUTH_OAUTH_SERVER_AUTHORIZATION_PATH: 'auth.oauthServer.authorizationPath',
+  AUTH_OAUTH_SERVER_DYNAMIC_REGISTRATION: 'auth.oauthServer.dynamicRegistration',
+  AUTH_SAML_ENABLED: 'auth.saml.enabled',
+  AUTH_WEB3_ETHEREUM_ENABLED: 'auth.web3.ethereum',
+  AUTH_WEB3_SOLANA_ENABLED: 'auth.web3.solana',
   AUTH_PASSKEY_RP_ID: 'auth.passkeys.rpId',
   AUTH_PASSKEY_RP_NAME: 'auth.passkeys.rpName',
   AUTH_PASSKEY_ORIGINS: 'auth.passkeys.origins',
@@ -750,6 +882,9 @@ const PATHS: Record<string, string> = {
   AUTH_HOOK_BEFORE_USER_CREATED: 'auth.hooks.beforeUserCreated',
   AUTH_HOOK_BEFORE_USER_LOGIN: 'auth.hooks.beforeUserLogin',
   AUTH_HOOK_SEND_EMAIL: 'auth.hooks.sendEmail',
+  AUTH_HOOK_SEND_SMS: 'auth.hooks.sendSms',
+  AUTH_HOOK_PASSWORD_VERIFICATION_ATTEMPT: 'auth.hooks.passwordVerification',
+  AUTH_HOOK_MFA_VERIFICATION_ATTEMPT: 'auth.hooks.mfaVerification',
   AUTH_THIRD_PARTY_ISSUERS: 'auth.thirdPartyIssuers',
   CORS_ORIGINS: 'corsOrigins',
   NETWORK_ALLOWLIST: 'networkAllowlist',

@@ -32,15 +32,18 @@ This page compares Bauta with Supabase's open-source stack, feature by feature. 
 | Native sign-in with an ID token (`signInWithIdToken`)                                                       | ✅ plus single-use tokens                                       |
 | Apple client secret generated and renewed automatically from the signing key                                | ➕                                                              |
 | Microsoft "nOAuth" protection (work-account emails trusted only with `xms_edov`)                            | ➕                                                              |
-| OAuth: Facebook, X/Twitter, Twitch, Spotify, Zoom, Notion, Figma, Bitbucket, Kakao, WorkOS                  | ❌ (those that support OpenID Connect work as custom providers) |
+| OAuth: Facebook, X/Twitter, Twitch, Spotify, Zoom, Notion, Figma, Bitbucket, Kakao, Keycloak, WorkOS        | ✅ [docs/login-providers.md](login-providers.md)                |
 | MFA with TOTP authenticator apps; `aal`/`amr` claims for RLS                                                | ✅                                                              |
 | Passkeys (WebAuthn) as a sign-in method (`aal2`), passwordless sign-up                                      | ✅ [docs/phone-and-passkeys.md](phone-and-passkeys.md)          |
 | Phone/SMS sign-in and phone + password (Twilio, Vonage, or your own sender via a signed webhook)            | ✅                                                              |
 | SMS-pumping (toll fraud) protection: number-range detection, country allow-list, spend ceiling              | ➕                                                              |
-| MFA by phone (SMS as a second factor)                                                                       | ❌ (passkeys and TOTP are the stronger options)                 |
-| SAML SSO                                                                                                    | ❌                                                              |
+| MFA by phone (SMS as a second factor)                                                                       | ✅                                                              |
+| SAML SSO                                                                                                    | ✅ [docs/oauth-server-sso-web3.md](oauth-server-sso-web3.md)    |
+| OAuth 2.1 / OpenID Connect server for other apps (PKCE, consent, dynamic registration)                      | ✅                                                              |
+| Web3 sign-in (Ethereum, Solana)                                                                             | ✅                                                              |
+| Security notification emails, reauthentication, secure password change                                      | ✅                                                              |
 | Custom access token hook                                                                                    | ✅ (SQL function)                                               |
-| Other auth hooks (send-email, password-verification)                                                        | ❌                                                              |
+| Other auth hooks (send email, send SMS, password and MFA verification attempts)                             | ✅                                                              |
 | Admin API (users, invite, generate link, ban, delete)                                                       | ✅                                                              |
 | List and revoke individual sessions                                                                         | ➕                                                              |
 | Refresh-token reuse detection that revokes the whole session                                                | ✅                                                              |

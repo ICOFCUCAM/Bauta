@@ -105,6 +105,7 @@
                 <li><a href="/docs/database">Database</a></li>
                 <li><a href="/docs/login-providers" aria-current="page">Login providers</a></li>
                 <li><a href="/docs/phone-and-passkeys">Phone and passkeys</a></li>
+                <li><a href="/docs/oauth-server-sso-web3">OAuth server, SSO and Web3</a></li>
                 <li><a href="/docs/storage">Storage</a></li>
                 <li><a href="/docs/functions">Edge Functions</a></li>
                 <li><a href="/docs/ai">AI assistants</a></li>
@@ -162,6 +163,17 @@
 <tr><td>Discord</td><td><code>discord</code></td><td><code>AUTH_DISCORD_CLIENT_ID</code>, <code>AUTH_DISCORD_SECRET</code></td></tr>
 <tr><td>Slack</td><td><code>slack</code> (or <code>slack_oidc</code>)</td><td><code>AUTH_SLACK_CLIENT_ID</code>, <code>AUTH_SLACK_SECRET</code></td></tr>
 <tr><td>LinkedIn</td><td><code>linkedin</code> (or <code>linkedin_oidc</code>)</td><td><code>AUTH_LINKEDIN_CLIENT_ID</code>, <code>AUTH_LINKEDIN_SECRET</code></td></tr>
+<tr><td>Bitbucket</td><td><code>bitbucket</code></td><td><code>AUTH_BITBUCKET_CLIENT_ID</code>, <code>AUTH_BITBUCKET_SECRET</code> (the OAuth consumer's key and secret); the primary, confirmed address is used</td></tr>
+<tr><td>Facebook</td><td><code>facebook</code></td><td><code>AUTH_FACEBOOK_CLIENT_ID</code>, <code>AUTH_FACEBOOK_SECRET</code></td></tr>
+<tr><td>Figma</td><td><code>figma</code></td><td><code>AUTH_FIGMA_CLIENT_ID</code>, <code>AUTH_FIGMA_SECRET</code></td></tr>
+<tr><td>Kakao</td><td><code>kakao</code></td><td><code>AUTH_KAKAO_CLIENT_ID</code> (REST API key), <code>AUTH_KAKAO_SECRET</code>; turn on OpenID Connect in the Kakao console</td></tr>
+<tr><td>Keycloak</td><td><code>keycloak</code></td><td><code>AUTH_KEYCLOAK_CLIENT_ID</code>, <code>AUTH_KEYCLOAK_SECRET</code>, <code>AUTH_KEYCLOAK_ISSUER</code> (the realm URL, e.g. <code>https://sso.example.com/realms/main</code>; required)</td></tr>
+<tr><td>Notion</td><td><code>notion</code></td><td><code>AUTH_NOTION_CLIENT_ID</code>, <code>AUTH_NOTION_SECRET</code> (a public integration)</td></tr>
+<tr><td>Spotify</td><td><code>spotify</code></td><td><code>AUTH_SPOTIFY_CLIENT_ID</code>, <code>AUTH_SPOTIFY_SECRET</code>; Spotify doesn't confirm addresses, so they never link to existing accounts</td></tr>
+<tr><td>Twitch</td><td><code>twitch</code></td><td><code>AUTH_TWITCH_CLIENT_ID</code>, <code>AUTH_TWITCH_SECRET</code></td></tr>
+<tr><td>X (Twitter)</td><td><code>twitter</code> (or <code>x</code>)</td><td><code>AUTH_TWITTER_CLIENT_ID</code>, <code>AUTH_TWITTER_SECRET</code> (OAuth 2.0 client; ask X for email access to get addresses)</td></tr>
+<tr><td>WorkOS</td><td><code>workos</code></td><td><code>AUTH_WORKOS_CLIENT_ID</code>, <code>AUTH_WORKOS_SECRET</code>, and one of <code>AUTH_WORKOS_CONNECTION</code>, <code>AUTH_WORKOS_ORGANIZATION</code> or <code>AUTH_WORKOS_PROVIDER</code>; apps can pass <code>connection</code>, <code>organization</code>, <code>provider</code>, <code>login_hint</code> or <code>domain_hint</code> to <code>/authorize</code></td></tr>
+<tr><td>Zoom</td><td><code>zoom</code></td><td><code>AUTH_ZOOM_CLIENT_ID</code>, <code>AUTH_ZOOM_SECRET</code></td></tr>
 <tr><td>Any OpenID Connect provider</td><td>your choice</td><td>See <a href="#custom-openid-connect-providers">Custom providers</a></td></tr>
 </tbody>
 </table></div>

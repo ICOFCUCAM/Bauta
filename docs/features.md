@@ -694,92 +694,9 @@ Also: CodeQL scanning (`codeql.yml`), Dependabot, and a release workflow (`relea
 
 ## 11. Known gaps and limitations
 
-### Missing compared with Supabase (from `docs/supabase-comparison.md`)
+The item-by-item comparison with Supabase's dashboard is in [the gap analysis](audit/2026-12-supabase-dashboard-gaps.md). It is being closed in batches. These are still open:
 
-**Database API**
-
-- No aggregate functions in select (`count()`, `sum()`), no CSV output, no `Range` request header, and no schema switching (`Accept-Profile`). Only the `public` schema is exposed.
-- No GraphQL (`pg_graphql` can be installed in your own Postgres, but there is no API for it).
-
-**Auth**
-
-- No OAuth for Facebook, X/Twitter, Twitch, Spotify, Zoom, Notion, Figma, Bitbucket, Kakao or WorkOS (those that support OpenID Connect work as custom providers).
-- No SMS as a second factor (TOTP and passkeys only).
-- No SAML SSO.
-- No auth hooks other than the custom access token hook (no send-email or password-verification hooks).
-- Email templates are built in and can't be customized (you can send your own using `admin/generate_link`).
-
-**Realtime**
-
-- DELETE events carry only the primary key, not the old row.
-
-**Storage**
-
-- No resumable uploads (TUS) and no S3-compatible multipart API.
-- Local disk only; no S3 or other object-store backends.
-
-**Platform**
-
-- No Vault (encrypted secrets in the database).
-- `pg_cron` and `pgmq` work only if you install them yourself; there is no API for them.
-- `pgvector` works only if you install it (then it works through REST and RPC).
-- No CLI for local development, branching or migrations (SQL migrations are versioned).
-- No logs explorer UI for request logs (structured logs and Prometheus metrics only; Studio has the audit log and per-function logs).
-- No schema visualizer, usage reports or AI assistant in Studio.
-- No multi-project hosting: one Bauta instance per project.
-
-### Security limitations (from `docs/security.md`)
-
-- Sentinel reduces risk but is not a guarantee. Strict RLS policies remain the main control.
-- With several servers, counters are shared about once a second, so a distributed attack gets at most about one second of extra requests per server.
-- Realtime DELETE events show the deleted row's primary key to every subscriber of that table whose role may read it (RLS can't be checked on a row that no longer exists).
-- Behind a reverse proxy, `TRUST_PROXY=true` is safe only if the proxy overwrites `X-Forwarded-For`; otherwise clients can fake their IP and dodge blocks.
-
-### Edge Function limitations (from `docs/functions.md`)
-
-- No WebSockets to functions (Server-Sent Events and other streamed responses work).
-- One file per function; share code through `npm:` or `jsr:` packages.
-- Schedules use UTC only and have one-minute resolution.
-- Warm processes are single-use, so nothing can be cached in memory between requests.
-
-### Client library gaps
-
-- `@bauta/client` is not yet published to npm.
-- Passkeys are supported only in the JavaScript client.
-- The JavaScript client has no helper for reading streamed function output chunk by chunk.
-- Swift realtime on Linux depends on a libcurl built with WebSocket support.
-
-### Studio gaps noticed against Supabase's dashboard
-
-**Project home**
-
-- No copy button for the project URL on the home page (it is only on **API & keys**).
-- No health status indicator.
-- No CPU, disk, RAM or database-connection graphs.
-- No "last migration" information. ("Last backup" was added in 0.11.0.)
-
-**"Connect" dialog**
-
-- No Connect dialog. Missing: client snippets for each framework and language, database connection strings, connection-pooler details, ORM snippets (Prisma, Drizzle…) and MCP / AI-agent setup. Only a single JavaScript snippet exists on **API & keys**.
-
-**Database section**
-
-- No schema visualizer.
-- No pages for database functions, triggers, enums, extensions, indexes, publications, roles, migrations (a **Backups** page was added in 0.11.0).
-- The table editor's Structure tab is view-only: no adding, renaming or dropping columns from the UI, and only the `public` schema is shown.
-
-**Navigation and productivity**
-
-- No Ctrl+K command palette and no keyboard shortcuts, apart from `Ctrl/⌘ + Enter` in the SQL editor.
-
-**Insights and account**
-
-- No performance advisor (slow queries, missing indexes). Sentinel's posture audit covers security only.
-- No usage meters (API requests, storage, bandwidth, function invocations over time).
-- No multi-project organizations: one Studio per project. (Team members, roles and access tokens were added in 0.13.0 and 0.14.0.)
-- No GitHub integration or database branching.
-
-### Data retention
-
-- Function logs are kept 7 days, the SMS log 2 days, and expired passkey challenges and used ID tokens are deleted automatically.
-- Sentinel security events and webhook delivery history have no automatic clean-up yet; on long-running deployments, prune them yourself or add a retention setting.
+- **Hosting.** There is no multi-project hosting: you run one Bauta instance per project.
+- **API keys.** Bauta has anon and service_role keys only, not Supabase's newer publishable and secret key pair.
+- **Storage.** There are no vector or analytics buckets.
+- **Studio sign-in.** Studio members can't sign in with SAML. SAML single sign-on is for your app's users.

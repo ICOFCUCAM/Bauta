@@ -5,10 +5,17 @@ import { PROVIDER_ALIASES } from '../config.js';
 import { requireService, requireUser, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import { safeRedirect } from './otp.js';
-import { isOidc, Oidc, profileFromClaims, providerDef, type Http, type Profile } from './providers.js';
+import { isOidc, Oidc, profileFromClaims, PROVIDERS, providerDef, type Http, type Profile } from './providers.js';
 import { findUserByEmail, findUserById, isBanned, sha256, type UserRow } from './users.js';
 
 const FLOW_TTL_SEC = 600;
+
+/** A provider's display name for notices ("GitHub", "SAML (Acme)", "Ethereum wallet"). */
+export function providerLabel(name: string) {
+  if (name.startsWith('sso:')) return 'Single sign-on';
+  if (name === 'web3') return 'A crypto wallet';
+  return PROVIDERS[name]?.label ?? name;
+}
 const AUTH_CODE_TTL_SEC = 300;
 const ID_TOKEN_MAX_LEN = 16_384;
 const b64url = (b: Buffer) => b.toString('base64url');
@@ -248,12 +255,20 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
       client_id: p.conf.clientId,
       redirect_uri: callbackUrl,
       response_type: 'code',
-      scope: scopes ? `${p.def.scopes} ${scopes}` : p.def.scopes,
+      scope: (scopes ? `${p.def.scopes} ${scopes}` : p.def.scopes).trim(),
       state: rows[0].id,
       ...(p.def.pkce && { code_challenge: s256(verifier), code_challenge_method: 'S256' }),
       ...(nonce && { nonce }),
       ...p.def.authorizeParams,
+      ...p.conf.authorizeExtra,
+      // Parameters an app may choose per sign-in (e.g. which WorkOS connection).
+      ...Object.fromEntries(
+        (p.def.passThrough ?? [])
+          .filter((k) => typeof q[k] === 'string' && /^[\w.@:-]{1,200}$/.test(q[k]))
+          .map((k) => [k === 'workos_provider' ? 'provider' : k, q[k]]),
+      ),
     }).toString();
+    if (!url.searchParams.get('scope')) url.searchParams.delete('scope');
     return reply.redirect(url.toString(), 302);
   });
 
@@ -283,18 +298,25 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
       const p = provider(flow.provider);
       const { token: tokenUrl } = await endpoints(p);
       const secret = await oidc.clientSecret(p.conf);
+      const basic = p.def.tokenAuth === 'basic';
       const tokenRes = (await http(tokenUrl, {
         method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          accept: 'application/json',
+          ...(basic && {
+            authorization: `Basic ${Buffer.from(`${encodeURIComponent(p.conf.clientId)}:${encodeURIComponent(secret ?? '')}`).toString('base64')}`,
+          }),
+        },
         body: new URLSearchParams({
           client_id: p.conf.clientId,
-          ...(secret && { client_secret: secret }),
+          ...(secret && !basic && { client_secret: secret }),
           code: q.code,
           redirect_uri: callbackUrl,
           grant_type: 'authorization_code',
           ...(p.def.pkce && { code_verifier: flow.provider_verifier }),
         }),
-      })) as { access_token?: string; id_token?: string; error?: string };
+      })) as { access_token?: string; id_token?: string; error?: string; [k: string]: unknown };
       if (!tokenRes.access_token && !tokenRes.id_token)
         throw new ApiError(400, `Provider token exchange failed: ${tokenRes.error ?? 'no token'}`, 'oauth_failed');
 
@@ -321,9 +343,13 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
             // ignore a malformed user field
           }
         }
+      } else if (p.def.profileFromToken) {
+        profile = p.def.profileFromToken(tokenRes);
       } else {
         profile = await p.def.profile!(http, tokenRes.access_token!, p.conf);
       }
+      if (!profile.id || profile.id === 'undefined')
+        throw new ApiError(502, 'The provider returned no user id', 'oauth_failed');
 
       const user = await tx((c) => upsertOAuthUser(c, p.name, profile));
       if (isBanned(user)) return fail('user_banned', 'User is banned');
@@ -435,59 +461,8 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
    * linked by email only when emails are verified on both sides: otherwise an
    * attacker could pre-register the victim's address and inherit their OAuth logins.
    */
-  async function upsertOAuthUser(c: pg.PoolClient, providerName: string, profile: Profile): Promise<UserRow> {
-    const existing = await c.query(`SELECT user_id FROM auth.identities WHERE provider = $1 AND provider_id = $2`, [
-      providerName,
-      profile.id,
-    ]);
-    const identityData = { ...profile.raw, email: profile.email, email_verified: profile.emailVerified };
-    if (existing.rowCount) {
-      await c.query(
-        `UPDATE auth.identities SET identity_data = $3, email = $4, last_sign_in_at = now() WHERE provider = $1 AND provider_id = $2`,
-        [providerName, profile.id, identityData, profile.email],
-      );
-      await c.query(`UPDATE auth.users SET last_sign_in_at = now() WHERE id = $1`, [existing.rows[0].user_id]);
-      return (await findUserById(c, existing.rows[0].user_id))!;
-    }
-
-    // An address the provider hasn't verified proves nothing: it is kept on the identity only, never
-    // as the account's email, so it can't claim the address before its owner (who would then sign in
-    // to an account this identity is linked to) and can't link to an existing account.
-    const verifiedEmail = profile.email && profile.emailVerified ? profile.email : null;
-    let user = verifiedEmail ? await findUserByEmail(c, verifiedEmail) : undefined;
-    if (user) {
-      const safeToLink = profile.emailVerified && user.email_confirmed_at !== null && cfg.auth.emailConfirm;
-      if (!safeToLink) {
-        throw new ApiError(
-          422,
-          'An account with this email already exists. Sign in with your existing method first.',
-          'email_exists',
-        );
-      }
-    } else {
-      await ctx.auth.hooks.beforeUserCreated(
-        { email: verifiedEmail, user_metadata: { full_name: profile.name, avatar_url: profile.avatarUrl } },
-        `oauth:${providerName}`,
-      );
-      user = (
-        await c.query(
-          `INSERT INTO auth.users (email, email_confirmed_at, user_metadata, last_sign_in_at)
-           VALUES ($1, CASE WHEN $2 THEN now() END, $3, now()) RETURNING *`,
-          [
-            verifiedEmail,
-            verifiedEmail !== null,
-            { full_name: profile.name, avatar_url: profile.avatarUrl, provider_id: profile.id },
-          ],
-        )
-      ).rows[0] as UserRow;
-    }
-    await c.query(
-      `INSERT INTO auth.identities (user_id, provider, provider_id, email, identity_data, last_sign_in_at)
-       VALUES ($1, $2, $3, $4, $5, now())`,
-      [user.id, providerName, profile.id, profile.email, identityData],
-    );
-    return user;
-  }
+  const upsertOAuthUser = (c: pg.PoolClient, providerName: string, profile: Profile) =>
+    upsertExternalUser(ctx, c, providerName, profile);
 
   // Step 3 (PKCE): the app exchanges the code plus its verifier for a session.
   ctx.auth.grants.set('pkce', async (req, body) => {
@@ -519,8 +494,79 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!user?.password_hash && others.rows[0].n === 0) {
       throw new ApiError(422, 'Cannot remove the only way to sign in', 'single_identity_not_deletable');
     }
-    const r = await db.query(`DELETE FROM auth.identities WHERE id::text = $1 AND user_id = $2`, [id, c.sub]);
+    const r = await db.query(`DELETE FROM auth.identities WHERE id::text = $1 AND user_id = $2 RETURNING provider`, [
+      id,
+      c.sub,
+    ]);
     if (!r.rowCount) throw new ApiError(404, 'Identity not found', 'identity_not_found');
+    if (user) ctx.auth.notices.send(user, 'identity_unlinked', { provider: providerLabel(r.rows[0].provider) });
     return reply.code(204).send();
   });
+}
+
+/**
+ * Find or create the user behind an external identity (OAuth, SAML SSO, Web3) and record the identity.
+ * An existing account is linked only through an email both sides have verified.
+ */
+export async function upsertExternalUser(
+  ctx: Ctx,
+  c: pg.PoolClient,
+  providerName: string,
+  profile: Profile,
+): Promise<UserRow> {
+  const { cfg } = ctx;
+  const existing = await c.query(`SELECT user_id FROM auth.identities WHERE provider = $1 AND provider_id = $2`, [
+    providerName,
+    profile.id,
+  ]);
+  const identityData = { ...profile.raw, email: profile.email, email_verified: profile.emailVerified };
+  if (existing.rowCount) {
+    await c.query(
+      `UPDATE auth.identities SET identity_data = $3, email = $4, last_sign_in_at = now() WHERE provider = $1 AND provider_id = $2`,
+      [providerName, profile.id, identityData, profile.email],
+    );
+    await c.query(`UPDATE auth.users SET last_sign_in_at = now() WHERE id = $1`, [existing.rows[0].user_id]);
+    return (await findUserById(c, existing.rows[0].user_id))!;
+  }
+
+  // An address the provider hasn't verified proves nothing: it is kept on the identity only, never
+  // as the account's email, so it can't claim the address before its owner (who would then sign in
+  // to an account this identity is linked to) and can't link to an existing account.
+  const verifiedEmail = profile.email && profile.emailVerified ? profile.email : null;
+  let user = verifiedEmail ? await findUserByEmail(c, verifiedEmail) : undefined;
+  const linking = !!user;
+  if (user) {
+    const safeToLink = profile.emailVerified && user.email_confirmed_at !== null && cfg.auth.emailConfirm;
+    if (!safeToLink) {
+      throw new ApiError(
+        422,
+        'An account with this email already exists. Sign in with your existing method first.',
+        'email_exists',
+      );
+    }
+  } else {
+    await ctx.auth.hooks.beforeUserCreated(
+      { email: verifiedEmail, user_metadata: { full_name: profile.name, avatar_url: profile.avatarUrl } },
+      `oauth:${providerName}`,
+    );
+    user = (
+      await c.query(
+        `INSERT INTO auth.users (email, email_confirmed_at, user_metadata, last_sign_in_at)
+         VALUES ($1, CASE WHEN $2 THEN now() END, $3, now()) RETURNING *`,
+        [
+          verifiedEmail,
+          verifiedEmail !== null,
+          { full_name: profile.name, avatar_url: profile.avatarUrl, provider_id: profile.id },
+        ],
+      )
+    ).rows[0] as UserRow;
+  }
+  await c.query(
+    `INSERT INTO auth.identities (user_id, provider, provider_id, email, identity_data, last_sign_in_at)
+     VALUES ($1, $2, $3, $4, $5, now())`,
+    [user.id, providerName, profile.id, profile.email, identityData],
+  );
+  // A new way into an existing account: tell its owner.
+  if (linking) ctx.auth.notices.send(user, 'identity_linked', { provider: providerLabel(providerName) });
+  return user;
 }

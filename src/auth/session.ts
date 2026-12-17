@@ -20,10 +20,33 @@ export interface IssueOptions {
   /** Sign-in method to append to amr (password, otp, oauth, totp, recovery, anonymous...). */
   method?: string;
   req?: FastifyRequest;
+  /** An OAuth app (Bauta as OAuth server) the session is issued to; its refresh tokens are bound to it. */
+  clientId?: string | null;
+  /** Scopes granted to that app. */
+  scope?: string | null;
 }
 
+/**
+ * Marks a refresh grant made through the OAuth server's token endpoint, by the app given here.
+ * A symbol can't arrive in a request body, so callers of /auth/v1/token can't set it.
+ */
+export const OAUTH_CLIENT = Symbol('oauth_client');
+
 /** Claims the custom access token hook may not change. */
-const PROTECTED_CLAIMS = ['sub', 'aud', 'iss', 'iat', 'exp', 'role', 'session_id', 'aal', 'amr', 'is_anonymous'];
+const PROTECTED_CLAIMS = [
+  'sub',
+  'aud',
+  'iss',
+  'iat',
+  'exp',
+  'role',
+  'session_id',
+  'aal',
+  'amr',
+  'is_anonymous',
+  'client_id',
+  'scope',
+];
 
 /**
  * Issues sessions: a refresh token (stored hashed, grouped by session id) and
@@ -49,8 +72,9 @@ export class SessionService {
 
     const refresh = randomBytes(32).toString('base64url');
     await client.query(
-      `INSERT INTO auth.refresh_tokens (token_hash, user_id, family, expires_at, user_agent, ip, aal, amr)
-       VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5, $6, $7, $8)`,
+      `INSERT INTO auth.refresh_tokens (token_hash, user_id, family, expires_at, user_agent, ip, aal, amr,
+                                        oauth_client_id, oauth_scope)
+       VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5, $6, $7, $8, $9, $10)`,
       [
         sha256(refresh),
         user.id,
@@ -60,11 +84,14 @@ export class SessionService {
         opts.req?.ip ?? null,
         aal,
         JSON.stringify(amr),
+        opts.clientId ?? null,
+        opts.clientId ? (opts.scope ?? '') : null,
       ],
     );
 
-    // Single session per user: a new sign-in ends the user's other sessions.
-    if (!opts.family && this.cfg.auth.sessions.singlePerUser) {
+    // Single session per user: a new sign-in ends the user's other sessions (not those of OAuth apps,
+    // which are separate grants the user made).
+    if (!opts.family && !opts.clientId && this.cfg.auth.sessions.singlePerUser) {
       const ended = await client.query(
         `UPDATE auth.refresh_tokens SET revoked = true
           WHERE user_id = $1 AND family <> $2 AND NOT revoked
@@ -90,6 +117,7 @@ export class SessionService {
       aal,
       amr,
       is_anonymous: user.is_anonymous,
+      ...(opts.clientId && { client_id: opts.clientId, scope: opts.scope ?? '' }),
     };
     claims = await this.applyHook(user, claims, opts.method ?? 'refresh');
 
@@ -100,6 +128,7 @@ export class SessionService {
       expires_in: this.cfg.accessTokenTtlSec,
       expires_at: Math.floor(Date.now() / 1000) + this.cfg.accessTokenTtlSec,
       refresh_token: refresh,
+      ...(opts.clientId && { scope: opts.scope ?? '' }),
       user: publicUser(user),
     };
   }

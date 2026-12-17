@@ -375,6 +375,9 @@ test('the security overview reports signing, issuers and hooks without secrets',
     before_user_created: true,
     before_user_login: true,
     send_email: false,
+    send_sms: false,
+    password_verification_attempt: false,
+    mfa_verification_attempt: false,
     captcha: 'turnstile',
   });
   assert.ok(!JSON.stringify(r).includes(HOOK_SECRET) && !JSON.stringify(r).includes('cap-secret'));

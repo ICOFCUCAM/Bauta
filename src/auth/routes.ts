@@ -7,7 +7,7 @@ import type { EmailKind } from './hooks.js';
 import { authEmail } from './mailer.js';
 import { safeRedirect, SMS_KINDS, TOKEN_KINDS, type Target, type TokenKind, type TokenRow } from './otp.js';
 import { DUMMY_HASH, hashPassword, passwordCheck, verifyPassword } from './password.js';
-import type { AmrEntry } from './session.js';
+import { OAUTH_CLIENT, type AmrEntry } from './session.js';
 import { maskPhone, normPhone } from './sms.js';
 import {
   findUserByEmail,
@@ -69,9 +69,12 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   async function sendTokenEmail(c: DbLike, user: UserRow, kind: TokenKind, to: string, redirectTo?: unknown) {
     const redirect = safeRedirect(cfg.auth, redirectTo);
     const { token, code } = await tokens.create(c, user.id, kind, { email: to }, redirect);
+    // A reauthentication code is typed in by the signed-in user: there's no link to follow.
     const link =
-      `${cfg.auth.externalUrl}/auth/v1/verify?` +
-      new URLSearchParams({ token, type: kind, redirect_to: redirect }).toString();
+      kind === 'reauthentication'
+        ? ''
+        : `${cfg.auth.externalUrl}/auth/v1/verify?` +
+          new URLSearchParams({ token, type: kind, redirect_to: redirect }).toString();
     const minutes = Math.round(cfg.auth.otpTtlSec / 60);
     const vars = {
       ConfirmationURL: link,
@@ -99,7 +102,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   ) {
     const { code } = await tokens.create(c, user.id, kind, { phone }, null, purpose);
     await sms.reserve(db.pool, phone, req.ip, kind);
-    await sms.send({ to: phone, body: sms.message(code), code, kind });
+    await sms.send({ to: phone, body: sms.message(code), code, kind, userId: user.id });
   }
 
   /** Full user details: identities, MFA factors and passkeys included. */
@@ -110,7 +113,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       [user.id],
     );
     const factors = await c.query(
-      `SELECT id, factor_type, friendly_name, status, created_at, updated_at FROM auth.mfa_factors WHERE user_id = $1`,
+      `SELECT id, factor_type, friendly_name, status, created_at, updated_at, phone FROM auth.mfa_factors WHERE user_id = $1`,
       [user.id],
     );
     const passkeys = await c.query(
@@ -132,12 +135,19 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         phone: sms.enabled,
         anonymous_users: cfg.auth.anonymousEnabled,
         ...Object.fromEntries(Object.keys(cfg.auth.oauth).map((p) => [p, true])),
+        saml: cfg.auth.saml.enabled,
+        web3_ethereum: cfg.auth.web3.ethereum,
+        web3_solana: cfg.auth.web3.solana,
       },
+      oauth_server: cfg.auth.oauthServer.enabled
+        ? { enabled: true, discovery_url: `${cfg.auth.externalUrl}/auth/v1/.well-known/openid-configuration` }
+        : { enabled: false },
       passkeys: { enabled: true, rp_id: cfg.auth.passkeys.rpId },
       mailer_autoconfirm: !cfg.auth.emailConfirm,
       phone_autoconfirm: !cfg.auth.phoneConfirm,
       sms_provider: sms.enabled ? cfg.auth.sms.provider : '',
-      mfa: { totp: true },
+      mfa: { totp: cfg.auth.mfa.totpEnabled, phone: cfg.auth.mfa.phoneEnabled && sms.enabled },
+      security: { secure_password_change: cfg.auth.securePasswordChange },
     };
   });
 
@@ -245,6 +255,18 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     }
     const user = byPhone ? await findUserByPhone(db, email) : await findUserByEmail(db, email);
     const ok = await verifyPassword(body.password, user?.password_hash ?? (await DUMMY_HASH));
+    if (user) {
+      // The password verification hook sees every attempt and may refuse even a right password.
+      const verdict = await hooks.passwordVerificationAttempt(user.id, ok);
+      if (verdict.logout) {
+        await db.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE user_id = $1 AND NOT revoked`, [user.id]);
+        await sessionsEnded();
+      }
+      if (verdict.reject) {
+        sentinel.recordLoginFailure(req.ip, email, reqInfo(req));
+        throw new ApiError(400, verdict.message, 'hook_rejected');
+      }
+    }
     if (!user || !ok) {
       sentinel.recordLoginFailure(req.ip, email, reqInfo(req));
       throw new ApiError(400, 'Invalid login credentials', 'invalid_credentials');
@@ -265,6 +287,10 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       ]);
       const tok = rows[0];
       if (!tok || tok.revoked || tok.expires_at < new Date()) {
+        throw new ApiError(401, 'Invalid refresh token', 'invalid_refresh_token');
+      }
+      // A token issued to an OAuth app is refreshed only by that app, at the OAuth token endpoint.
+      if ((tok.oauth_client_id ?? null) !== ((body as Record<symbol, unknown>)[OAUTH_CLIENT] ?? null)) {
         throw new ApiError(401, 'Invalid refresh token', 'invalid_refresh_token');
       }
       if (tok.rotated) {
@@ -309,7 +335,14 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       await c.query(`UPDATE auth.refresh_tokens SET rotated = true WHERE id = $1`, [tok.id]);
       const user = await findUserById(c, tok.user_id);
       if (!user || isBanned(user)) throw new ApiError(403, 'User is unavailable', 'user_banned');
-      return sessions.issue(c, user, { family: tok.family, aal: tok.aal, amr: tok.amr as AmrEntry[], req });
+      return sessions.issue(c, user, {
+        family: tok.family,
+        aal: tok.aal,
+        amr: tok.amr as AmrEntry[],
+        req,
+        clientId: tok.oauth_client_id,
+        scope: tok.oauth_scope,
+      });
     });
   });
 
@@ -343,6 +376,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   /** Apply the effect of a verified token and start a session. */
   async function completeVerification(c: DbLike, tok: TokenRow, req: FastifyRequest) {
     let user = await findUserById(c, tok.user_id);
+    const before = user;
     if (!user) throw new ApiError(404, 'User not found', 'user_not_found');
     if (isBanned(user)) throw new ApiError(403, 'User is banned', 'user_banned');
     if (tok.kind === 'phone_change') {
@@ -396,7 +430,14 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
           : tok.kind === 'phone_change'
             ? 'phone_change'
             : 'email/signup';
-    return { session: await sessions.issue(c, user, { method, req }), redirect: tok.redirect_to };
+    // A security notice, sent once the transaction has committed.
+    const notice =
+      tok.kind === 'email_change' && before?.email
+        ? () => ctx.auth.notices.send(user!, 'email_changed', { oldEmail: before.email })
+        : tok.kind === 'phone_change'
+          ? () => ctx.auth.notices.send(user!, 'phone_changed', { phone: user!.phone })
+          : () => {};
+    return { session: await sessions.issue(c, user, { method, req }), redirect: tok.redirect_to, notice };
   }
 
   // Code entry (and link tokens posted by apps that intercept the link).
@@ -409,7 +450,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     if (smsType !== (body.phone !== undefined)) {
       throw new ApiError(400, smsType ? 'phone is required for this type' : 'phone codes use type sms or phone_change');
     }
-    return tx(async (c) => {
+    const done = await tx(async (c) => {
       let tok: TokenRow;
       if (
         !smsType &&
@@ -430,8 +471,10 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
           throw e;
         }
       }
-      return (await completeVerification(c, tok, req)).session;
+      return completeVerification(c, tok, req);
     });
+    done.notice();
+    return done.session;
   });
 
   // One-click links in emails: verify, then redirect to the app with the session in the URL fragment.
@@ -443,9 +486,10 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     const kinds = VERIFY_KINDS[q.type];
     if (!kinds || !q.token) return fail('invalid_request', 'Missing or invalid token');
     try {
-      const { session, redirect } = await tx(async (c) =>
+      const { session, redirect, notice } = await tx(async (c) =>
         completeVerification(c, await tokens.consumeLink(c, q.token, kinds), req),
       );
+      notice();
       const target = safeRedirect(cfg.auth, redirect ?? q.redirect_to);
       const fragment = new URLSearchParams({
         access_token: session.access_token,
@@ -574,12 +618,30 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     return userDetails(db, user);
   });
 
+  /**
+   * Reauthentication: a code sent to the signed-in user's email (or phone), required with a password
+   * change when AUTH_SECURE_PASSWORD_CHANGE is on and the user last signed in over 24 hours ago.
+   */
+  app.post('/auth/v1/reauthenticate', async (req) => {
+    const c = await requireUser(ctx, req);
+    const user = await findUserById(db, c.sub);
+    if (!user) throw new ApiError(404, 'User not found', 'user_not_found');
+    if (user.email) await sendTokenEmail(db, user, 'reauthentication', user.email);
+    else if (user.phone) {
+      sms.requireEnabled();
+      await sendSmsCode(db, user, 'reauthentication', user.phone, req);
+    } else throw new ApiError(422, 'Reauthentication needs an email or phone number', 'reauthentication_not_possible');
+    return {};
+  });
+
   app.put('/auth/v1/user', async (req) => {
     const c = await requireUser(ctx, req);
     const body = (req.body ?? {}) as Body;
-    return tx(async (cl) => {
+    let before: UserRow | undefined;
+    const result = await tx(async (cl) => {
       const user = await findUserById(cl, c.sub);
       if (!user) throw new ApiError(404, 'User not found');
+      before = user;
       const sets: string[] = [];
       const vals: unknown[] = [user.id];
       const set = (sql: string, v: unknown) => {
@@ -622,6 +684,25 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         }
         const problem = await passwordCheck(body.password, email, cfg.auth.password);
         if (problem) throw new ApiError(422, problem, 'weak_password');
+        if (body.nonce !== undefined) {
+          // The reauthentication code proves the person changing the password holds the account.
+          const target: Target = user.email ? { email: user.email } : { phone: user.phone! };
+          try {
+            const tok = await tokens.consumeCode(cl, target, String(body.nonce), ['reauthentication']);
+            if (tok.user_id !== user.id) throw new Error('not this user');
+          } catch {
+            throw new ApiError(400, 'Reauthentication code is invalid or has expired', 'reauthentication_not_valid');
+          }
+        } else if (cfg.auth.securePasswordChange && user.password_hash) {
+          const amr = (c.amr as AmrEntry[] | undefined) ?? [];
+          const last = Math.max(0, ...amr.map((a) => Number(a.timestamp) || 0));
+          if (Date.now() / 1000 - last > 86_400)
+            throw new ApiError(
+              400,
+              'Changing the password needs reauthentication: request a code, then send it as nonce',
+              'reauthentication_needed',
+            );
+        }
         set('password_hash = ?', await hashPassword(body.password as string));
       }
       if (body.data !== undefined) set('user_metadata = ?', { ...user.user_metadata, ...metadata(body.data) });
@@ -645,6 +726,13 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         ...(phoneChangeSent && { phone_change_sent_at: new Date() }),
       };
     });
+    if (before) {
+      const after = { id: before.id, email: (result.email as string | null) ?? null };
+      if (body.password !== undefined) ctx.auth.notices.send(after, 'password_changed');
+      if (before.email && after.email && after.email !== before.email)
+        ctx.auth.notices.send(after, 'email_changed', { oldEmail: before.email });
+    }
+    return result;
   });
 
   app.post('/auth/v1/logout', async (req, reply) => {

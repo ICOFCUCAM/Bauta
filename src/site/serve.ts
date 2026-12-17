@@ -42,6 +42,7 @@ function DOC_PAGES(): Record<string, string> {
     '/docs/database',
     '/docs/login-providers',
     '/docs/phone-and-passkeys',
+    '/docs/oauth-server-sso-web3',
     '/docs/storage',
     '/docs/functions',
     '/docs/ai',

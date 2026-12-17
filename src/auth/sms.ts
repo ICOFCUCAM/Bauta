@@ -12,6 +12,8 @@ export interface Sms {
   /** The code, for the webhook provider (so a custom sender can format its own message). */
   code: string;
   kind: string;
+  /** The account the code is for (given to the send-SMS hook). */
+  userId?: string;
 }
 
 const PHONE_RE = /^\+[1-9][0-9]{6,14}$/;
@@ -69,6 +71,8 @@ export class SmsSender {
   /** Messages captured by the "memory" provider. */
   readonly outbox: Sms[] = [];
   private globalAlerted = 0;
+  /** The send-SMS auth hook, when one is set: it delivers codes instead of the provider. */
+  hook?: { configured: () => boolean; send: (sms: Sms) => Promise<void> };
 
   constructor(
     private cfg: SmsConfig,
@@ -77,7 +81,7 @@ export class SmsSender {
   ) {}
 
   get enabled() {
-    return this.cfg.provider !== 'none';
+    return this.cfg.provider !== 'none' || !!this.hook?.configured();
   }
 
   requireEnabled() {
@@ -186,6 +190,7 @@ export class SmsSender {
 
   async send(sms: Sms): Promise<void> {
     const p = this.cfg.provider;
+    if (this.hook?.configured()) return this.hook.send(sms);
     if (p === 'memory') this.outbox.push(sms);
     else if (p === 'log') this.log.warn({ to: maskPhone(sms.to) }, `SMS (no provider configured): ${sms.body}`);
     else if (p === 'twilio') await this.twilio(sms);

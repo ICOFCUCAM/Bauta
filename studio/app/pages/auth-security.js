@@ -6,14 +6,20 @@
 import { api } from '../api.js';
 import { confirmDialog, empty, h, icon, pageHeader, replace, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
+import { oauthAppsPage, ssoPage } from './auth-apps.js';
 
-/** Tabs shared by the Authentication pages. @param {'users' | 'security' | 'templates' | 'settings'} active */
+/**
+ * Tabs shared by the Authentication pages.
+ * @param {'users' | 'security' | 'templates' | 'oauth-apps' | 'sso' | 'settings'} active
+ */
 export function authTabs(active) {
   /** @type {[string, string, string][]} */
   const tabs = [
     ['users', 'Users', '#/auth'],
     ['security', 'Sign-in security', '#/auth/~security'],
     ['templates', 'Email templates', '#/auth/~templates'],
+    ['oauth-apps', 'OAuth apps', '#/auth/~oauth-apps'],
+    ['sso', 'SSO', '#/auth/~sso'],
     ['settings', 'Settings', '#/auth/~settings'],
   ];
   return h(
@@ -27,6 +33,8 @@ export function authTabs(active) {
 
 /** @param {string[]} params */
 export async function authAdminPage(params) {
+  if (params[0] === 'oauth-apps') return oauthAppsPage();
+  if (params[0] === 'sso') return ssoPage();
   return params[0] === 'templates' ? templatesPage() : securityPage();
 }
 
@@ -254,6 +262,14 @@ async function securityPage() {
           h('tr', null, h('th', null, 'Before user created'), h('td', null, yes(hooks.before_user_created))),
           h('tr', null, h('th', null, 'Before user login'), h('td', null, yes(hooks.before_user_login))),
           h('tr', null, h('th', null, 'Send email'), h('td', null, yes(hooks.send_email))),
+          h('tr', null, h('th', null, 'Send SMS'), h('td', null, yes(hooks.send_sms))),
+          h(
+            'tr',
+            null,
+            h('th', null, 'Password verification attempt'),
+            h('td', null, yes(hooks.password_verification_attempt)),
+          ),
+          h('tr', null, h('th', null, 'MFA verification attempt'), h('td', null, yes(hooks.mfa_verification_attempt))),
           h('tr', null, h('th', null, 'CAPTCHA'), h('td', null, yes(hooks.captcha, hooks.captcha ?? ''))),
           h(
             'tr',

@@ -15,6 +15,9 @@ import { ApiError } from './rest/query.js';
 import { authRoutes } from './auth/routes.js';
 import { mfaRoutes } from './auth/mfa.js';
 import { oauthRoutes } from './auth/oauth.js';
+import { oauthServerRoutes } from './auth/oauth-server.js';
+import { web3Grant } from './auth/web3.js';
+import { ssoRoutes } from './auth/sso.js';
 import { WebhookWorker, webhookRoutes } from './webhooks/index.js';
 import { adminRoutes } from './admin/routes.js';
 import { SettingsStore } from './settings/store.js';
@@ -22,6 +25,7 @@ import { advisorRoutes } from './schema/advisor-routes.js';
 import { settingsRoutes } from './settings/routes.js';
 import { studioRoutes } from './studio/serve.js';
 import { AuthHooks } from './auth/hooks.js';
+import { SecurityNotices } from './auth/notices.js';
 import { authSecurityRoutes } from './auth/admin-security.js';
 import { Retention } from './ops/retention.js';
 import { DriftDetector } from './sentinel/drift.js';
@@ -378,14 +382,20 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const retention = new Retention(db, cfg.retention, warn);
   const sessionService = new SessionService(db, jwt, cfg);
   sessionService.beforeLogin = (user, method, ip) => hooks.beforeUserLogin(publicUser(user), method, ip);
+  const mailer = new Mailer({ transport: cfg.auth.mailTransport, from: cfg.auth.mailFrom }, app.log);
   const auth = {
     sessions: sessionService,
     hooks,
     keys,
     tokens: new OneTimeTokens(cfg.auth),
-    mailer: new Mailer({ transport: cfg.auth.mailTransport, from: cfg.auth.mailFrom }, app.log),
+    mailer,
+    notices: new SecurityNotices(cfg.auth, mailer, hooks, app.log),
     sms: new SmsSender(cfg.auth.sms, app.log, sentinel),
     grants: new Map(),
+  };
+  auth.sms.hook = {
+    configured: () => !!cfg.auth.hooks.sendSms,
+    send: async (s) => void (await hooks.sendSms({ id: s.userId ?? '', phone: s.to }, s.code, s.body)),
   };
   const ctx: Ctx = { cfg, db, jwt, schema, sentinel, auditor, metrics, log: app.log, auth, access };
   ctx.settings = settings;
@@ -607,6 +617,9 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   mfaRoutes(app, ctx);
   passkeyRoutes(app, ctx);
   oauthRoutes(app, ctx);
+  oauthServerRoutes(app, ctx);
+  web3Grant(ctx);
+  ssoRoutes(app, ctx);
   webhookRoutes(app, ctx, cfg.webhooks.allowPrivateNetworks);
   adminRoutes(app, ctx);
   settingsRoutes(app, ctx, settings, coordinator);

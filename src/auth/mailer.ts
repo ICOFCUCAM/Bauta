@@ -85,18 +85,23 @@ const COPY: Record<string, { subject: string; intro: string; action: string }> =
     intro: 'Confirm this address to make it your new sign-in email.',
     action: 'Confirm new email',
   },
+  reauthentication: {
+    subject: 'Confirm it’s you',
+    intro: 'Enter this code to confirm a change to your account.',
+    action: 'Confirm',
+  },
 };
 
 /** Build an auth email containing both a one-click link and a 6-digit code. */
 export function authEmail(kind: string, to: string, link: string, code: string, ttlMinutes: number): Mail {
   const c = COPY[kind];
   const text =
-    `${c.intro}\n\n${c.action}: ${link}\n\nOr enter this code: ${code}\n\n` +
+    `${c.intro}\n\n${link ? `${c.action}: ${link}\n\nOr enter this code` : 'Code'}: ${code}\n\n` +
     `This expires in ${ttlMinutes} minutes. If you didn't request it, you can ignore this email.`;
   const html =
     `<p>${escapeHtml(c.intro)}</p>` +
-    `<p><a href="${escapeHtml(link)}">${escapeHtml(c.action)}</a></p>` +
-    `<p>Or enter this code: <strong style="font-size:1.4em;letter-spacing:.2em">${code}</strong></p>` +
+    (link ? `<p><a href="${escapeHtml(link)}">${escapeHtml(c.action)}</a></p>` : '') +
+    `<p>${link ? 'Or enter this code' : 'Code'}: <strong style="font-size:1.4em;letter-spacing:.2em">${code}</strong></p>` +
     `<p style="color:#666">This expires in ${ttlMinutes} minutes. If you didn't request it, you can ignore this email.</p>`;
   return { to, subject: c.subject, text, html };
 }

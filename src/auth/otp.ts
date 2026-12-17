@@ -3,7 +3,8 @@ import type { AuthConfig } from '../config.js';
 import { ApiError } from '../rest/query.js';
 import { sha256, type DbLike } from './users.js';
 
-export type TokenKind = 'signup' | 'recovery' | 'magiclink' | 'invite' | 'email_change' | 'sms' | 'phone_change';
+export type TokenKind =
+  'signup' | 'recovery' | 'magiclink' | 'invite' | 'email_change' | 'sms' | 'phone_change' | 'reauthentication';
 /** Kinds delivered by email (and creatable through admin generate_link). */
 export const TOKEN_KINDS: TokenKind[] = ['signup', 'recovery', 'magiclink', 'invite', 'email_change'];
 export const SMS_KINDS: TokenKind[] = ['sms', 'phone_change'];

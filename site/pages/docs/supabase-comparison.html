@@ -105,6 +105,7 @@
                 <li><a href="/docs/database">Database</a></li>
                 <li><a href="/docs/login-providers">Login providers</a></li>
                 <li><a href="/docs/phone-and-passkeys">Phone and passkeys</a></li>
+                <li><a href="/docs/oauth-server-sso-web3">OAuth server, SSO and Web3</a></li>
                 <li><a href="/docs/storage">Storage</a></li>
                 <li><a href="/docs/functions">Edge Functions</a></li>
                 <li><a href="/docs/ai">AI assistants</a></li>
@@ -181,15 +182,18 @@
 <tr><td>Native sign-in with an ID token (<code>signInWithIdToken</code>)</td><td>✅ plus single-use tokens</td></tr>
 <tr><td>Apple client secret generated and renewed automatically from the signing key</td><td>➕</td></tr>
 <tr><td>Microsoft &quot;nOAuth&quot; protection (work-account emails trusted only with <code>xms_edov</code>)</td><td>➕</td></tr>
-<tr><td>OAuth: Facebook, X/Twitter, Twitch, Spotify, Zoom, Notion, Figma, Bitbucket, Kakao, WorkOS</td><td>❌ (those that support OpenID Connect work as custom providers)</td></tr>
+<tr><td>OAuth: Facebook, X/Twitter, Twitch, Spotify, Zoom, Notion, Figma, Bitbucket, Kakao, Keycloak, WorkOS</td><td>✅ <a href="/docs/login-providers">docs/login-providers.md</a></td></tr>
 <tr><td>MFA with TOTP authenticator apps; <code>aal</code>/<code>amr</code> claims for RLS</td><td>✅</td></tr>
 <tr><td>Passkeys (WebAuthn) as a sign-in method (<code>aal2</code>), passwordless sign-up</td><td>✅ <a href="/docs/phone-and-passkeys">docs/phone-and-passkeys.md</a></td></tr>
 <tr><td>Phone/SMS sign-in and phone + password (Twilio, Vonage, or your own sender via a signed webhook)</td><td>✅</td></tr>
 <tr><td>SMS-pumping (toll fraud) protection: number-range detection, country allow-list, spend ceiling</td><td>➕</td></tr>
-<tr><td>MFA by phone (SMS as a second factor)</td><td>❌ (passkeys and TOTP are the stronger options)</td></tr>
-<tr><td>SAML SSO</td><td>❌</td></tr>
+<tr><td>MFA by phone (SMS as a second factor)</td><td>✅</td></tr>
+<tr><td>SAML SSO</td><td>✅ <a href="/docs/oauth-server-sso-web3">docs/oauth-server-sso-web3.md</a></td></tr>
+<tr><td>OAuth 2.1 / OpenID Connect server for other apps (PKCE, consent, dynamic registration)</td><td>✅</td></tr>
+<tr><td>Web3 sign-in (Ethereum, Solana)</td><td>✅</td></tr>
+<tr><td>Security notification emails, reauthentication, secure password change</td><td>✅</td></tr>
 <tr><td>Custom access token hook</td><td>✅ (SQL function)</td></tr>
-<tr><td>Other auth hooks (send-email, password-verification)</td><td>❌</td></tr>
+<tr><td>Other auth hooks (send email, send SMS, password and MFA verification attempts)</td><td>✅</td></tr>
 <tr><td>Admin API (users, invite, generate link, ban, delete)</td><td>✅</td></tr>
 <tr><td>List and revoke individual sessions</td><td>➕</td></tr>
 <tr><td>Refresh-token reuse detection that revokes the whole session</td><td>✅</td></tr>

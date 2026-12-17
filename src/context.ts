@@ -40,6 +40,8 @@ export interface Ctx {
     keys: import('./auth/keys.js').KeyRing;
     /** Token grant handlers by grant_type (password, refresh_token, pkce, ...). */
     grants: Map<string, GrantHandler>;
+    /** Security notices emailed to users when their account changes (gap batch 6). */
+    notices: import('./auth/notices.js').SecurityNotices;
   };
 }
 
@@ -105,6 +107,15 @@ export async function requireUser(ctx: Ctx, req: FastifyRequest): Promise<Claims
   const c = await claimsFor(ctx, req);
   if (c.role !== 'authenticated' || !c.sub)
     throw new ApiError(401, 'A signed-in user token is required', 'not_signed_in');
+  // A token Bauta issued to an OAuth app (gap batch 6) reads data under RLS, but never manages the
+  // account: no password, email, factor, identity or consent changes. It may only end its own session.
+  if (typeof c.client_id === 'string' && c.iss === 'bauta') {
+    const ownLogout =
+      req.routeOptions?.url === '/auth/v1/logout' &&
+      ((req.query as { scope?: string } | undefined)?.scope ?? 'local') === 'local';
+    if (!ownLogout)
+      throw new ApiError(403, 'Tokens issued to OAuth apps can’t manage the account', 'oauth_app_token_not_allowed');
+  }
   return c as Claims & { sub: string };
 }
 

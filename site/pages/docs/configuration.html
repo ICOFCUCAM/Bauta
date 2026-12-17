@@ -105,6 +105,7 @@
                 <li><a href="/docs/database">Database</a></li>
                 <li><a href="/docs/login-providers">Login providers</a></li>
                 <li><a href="/docs/phone-and-passkeys">Phone and passkeys</a></li>
+                <li><a href="/docs/oauth-server-sso-web3">OAuth server, SSO and Web3</a></li>
                 <li><a href="/docs/storage">Storage</a></li>
                 <li><a href="/docs/functions">Edge Functions</a></li>
                 <li><a href="/docs/ai">AI assistants</a></li>
@@ -201,6 +202,14 @@
 <tr><td><code>AUTH_SINGLE_SESSION_PER_USER</code></td><td><code>false</code></td><td>Signing in ends the user's other sessions</td></tr>
 <tr><td><code>AUTH_MFA_TOTP_ENABLED</code></td><td><code>true</code></td><td>Allow new authenticator-app (TOTP) enrolments; verified factors keep working</td></tr>
 <tr><td><code>AUTH_MFA_MAX_FACTORS</code></td><td><code>10</code></td><td>Factors per user (1–50)</td></tr>
+<tr><td><code>AUTH_MFA_PHONE_ENABLED</code></td><td><code>false</code></td><td>Allow SMS codes as a second factor (needs an SMS provider or the send-SMS hook)</td></tr>
+<tr><td><code>AUTH_SECURE_PASSWORD_CHANGE</code></td><td><code>false</code></td><td>A password change more than 24 hours after sign-in needs a code sent to the user (<code>POST /auth/v1/reauthenticate</code>, then <code>nonce</code>)</td></tr>
+<tr><td><code>AUTH_SECURITY_NOTIFICATIONS</code></td><td>—</td><td>Email users when their account changes: comma-separated from <code>password_changed</code>, <code>email_changed</code>, <code>phone_changed</code>, <code>identity_linked</code>, <code>identity_unlinked</code>, <code>mfa_factor_enrolled</code>, <code>mfa_factor_unenrolled</code></td></tr>
+<tr><td><code>AUTH_OAUTH_SERVER_ENABLED</code></td><td><code>false</code></td><td>Bauta as an OAuth 2.1 / OpenID Connect provider for other apps (<a href="/docs/oauth-server-sso-web3">guide</a>)</td></tr>
+<tr><td><code>AUTH_OAUTH_SERVER_AUTHORIZATION_PATH</code></td><td><code>/oauth/consent</code></td><td>Path on <code>SITE_URL</code> where your site shows the consent screen</td></tr>
+<tr><td><code>AUTH_OAUTH_SERVER_DYNAMIC_REGISTRATION</code></td><td><code>false</code></td><td>Let apps register themselves (RFC 7591), e.g. MCP clients</td></tr>
+<tr><td><code>AUTH_SAML_ENABLED</code></td><td><code>false</code></td><td>SAML 2.0 single sign-on with identity providers registered in Studio or the admin API</td></tr>
+<tr><td><code>AUTH_WEB3_ETHEREUM_ENABLED</code> / <code>AUTH_WEB3_SOLANA_ENABLED</code></td><td><code>false</code></td><td>Sign in with an Ethereum (EIP-4361) or Solana wallet</td></tr>
 <tr><td><code>AUTH_&lt;PROVIDER&gt;_ENABLED</code></td><td><code>true</code></td><td>Switch a configured sign-in provider off without removing its keys</td></tr>
 <tr><td><code>SETTINGS_EDITABLE</code></td><td><code>true</code></td><td><code>false</code>: settings can't be changed from Studio or the admin API; the environment is the only source</td></tr>
 <tr><td><code>SMTP_URL</code></td><td>—</td><td><code>smtp(s)://user:pass@host:port</code>. Without it, emails are written to the log (development). Required in production when <code>AUTH_EMAIL_CONFIRM=true</code>.</td></tr>
@@ -222,11 +231,14 @@
 <tr><td><code>AUTH_HOOK_BEFORE_USER_CREATED</code></td><td>—</td><td><code>schema.function</code> or an <code>https://</code> URL called before an account is created (sign-up, code sign-up, OAuth). It can reject.</td></tr>
 <tr><td><code>AUTH_HOOK_BEFORE_USER_LOGIN</code></td><td>—</td><td>Called after credentials check out and before a session starts. It can reject.</td></tr>
 <tr><td><code>AUTH_HOOK_SEND_EMAIL</code></td><td>—</td><td>Deliver auth emails yourself instead of over SMTP</td></tr>
+<tr><td><code>AUTH_HOOK_SEND_SMS</code></td><td>—</td><td>Send SMS codes yourself instead of through <code>SMS_PROVIDER</code></td></tr>
+<tr><td><code>AUTH_HOOK_PASSWORD_VERIFICATION_ATTEMPT</code></td><td>—</td><td>Called on every password sign-in attempt with whether it was right; can refuse and sign the user out</td></tr>
+<tr><td><code>AUTH_HOOK_MFA_VERIFICATION_ATTEMPT</code></td><td>—</td><td>Called on every MFA code attempt; can refuse</td></tr>
 <tr><td><code>AUTH_HOOK_SECRET</code></td><td>—</td><td>Required (24+ characters) for HTTP hooks: requests are signed with it like Standard Webhooks</td></tr>
 <tr><td><code>AUTH_CAPTCHA_PROVIDER</code> / <code>AUTH_CAPTCHA_SECRET</code></td><td>—</td><td><code>hcaptcha</code> or <code>turnstile</code>, and its secret key. Sign-up, password sign-in, recovery and one-time-code requests then need a solved CAPTCHA.</td></tr>
 <tr><td><code>AUTH_CAPTCHA_VERIFY_URL</code></td><td>the provider's</td><td>Verification endpoint override</td></tr>
 <tr><td><code>AUTH_THIRD_PARTY_ISSUERS</code></td><td>—</td><td>Trust access tokens from Clerk, Auth0, Firebase and others: a JSON array of <code>{&quot;issuer&quot;, &quot;jwks_url&quot;, &quot;audience&quot;?}</code>. Their users are always <code>authenticated</code>.</td></tr>
-<tr><td><code>AUTH_&lt;PROVIDER&gt;_CLIENT_ID</code> / <code>AUTH_&lt;PROVIDER&gt;_SECRET</code></td><td>—</td><td>Enable a login provider: <code>APPLE</code>, <code>AZURE</code>, <code>DISCORD</code>, <code>GITHUB</code>, <code>GITLAB</code>, <code>GOOGLE</code>, <code>LINKEDIN</code>, <code>SLACK</code>. Apple and Microsoft have extra settings: see <a href="/docs/login-providers">login-providers.md</a>.</td></tr>
+<tr><td><code>AUTH_&lt;PROVIDER&gt;_CLIENT_ID</code> / <code>AUTH_&lt;PROVIDER&gt;_SECRET</code></td><td>—</td><td>Enable a login provider: <code>APPLE</code>, <code>AZURE</code>, <code>BITBUCKET</code>, <code>DISCORD</code>, <code>FACEBOOK</code>, <code>FIGMA</code>, <code>GITHUB</code>, <code>GITLAB</code>, <code>GOOGLE</code>, <code>KAKAO</code>, <code>KEYCLOAK</code>, <code>LINKEDIN</code>, <code>NOTION</code>, <code>SLACK</code>, <code>SPOTIFY</code>, <code>TWITCH</code>, <code>TWITTER</code> (X), <code>WORKOS</code>, <code>ZOOM</code>. Apple, Microsoft, Keycloak and WorkOS have extra settings: see <a href="/docs/login-providers">login-providers.md</a>.</td></tr>
 <tr><td><code>AUTH_&lt;PROVIDER&gt;_EXTRA_CLIENT_IDS</code></td><td>—</td><td>More client ids accepted in ID tokens for native sign-in (iOS and Android app ids)</td></tr>
 <tr><td><code>AUTH_&lt;PROVIDER&gt;_ISSUER</code></td><td>provider default</td><td>OpenID Connect issuer override (e.g. self-hosted GitLab)</td></tr>
 <tr><td><code>AUTH_OIDC_PROVIDERS</code></td><td>—</td><td>Custom OpenID Connect providers, e.g. <code>keycloak,okta</code>, each configured with <code>AUTH_OIDC_&lt;NAME&gt;_ISSUER</code>, <code>_CLIENT_ID</code>, <code>_SECRET</code>, <code>_NAME</code>, <code>_SCOPES</code></td></tr>

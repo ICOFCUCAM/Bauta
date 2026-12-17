@@ -16,6 +16,26 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Bauta as an OAuth 2.1 / OpenID Connect provider**: other apps, including MCP clients, sign their users in with your project's accounts.
+  - Authorization code flow with PKCE, a consent screen on your site, ID tokens signed with the project's asymmetric key, and userinfo and discovery endpoints.
+  - Optional dynamic client registration.
+  - Users can see and revoke their grants.
+  - OAuth apps can be managed in Studio or at `/auth/v1/admin/oauth/clients`.
+- **SAML 2.0 single sign-on**: identity providers registered by metadata (pasted or fetched) and email domain.
+  - Sign-in starts with `POST /auth/v1/sso`. Responses must be signed and answer a request Bauta made, and each one is accepted once.
+  - Addresses are trusted only within the provider's domains.
+  - Providers can be managed in Studio → Authentication → SSO.
+- **Web3 sign-in** with an Ethereum (Sign-In with Ethereum, EIP-4361) or Solana wallet: `grant_type=web3`. Messages must name your site and are accepted once.
+- **11 more login providers**: Bitbucket, Facebook, Figma, Kakao, Keycloak, Notion, Spotify, Twitch, X (Twitter), WorkOS and Zoom.
+- **SMS as a second factor** (`AUTH_MFA_PHONE_ENABLED`).
+- **Reauthentication** (`POST /auth/v1/reauthenticate`), and **secure password change**, which asks for a code once a sign-in is 24 hours old.
+- **Security emails** when a password, email, phone, linked identity or second factor changes. Each has an editable template.
+- **Hooks**: send SMS, password verification attempt (can refuse and sign the user out) and MFA verification attempt.
+- New dependencies, pinned to exact versions:
+  - `@node-saml/node-saml` and `@xmldom/xmldom` for SAML;
+  - `@noble/curves` and `@noble/hashes` for wallet signatures;
+  - `xml-crypto`, for tests only.
+
 - **SQL over logs**: Observability → Log queries runs read-only SQL over log views (`bauta_logs`) as a role that can read nothing else, with 18 templates, saved queries and charts (`POST /admin/v1/logs/sql`).
 - **PostgreSQL's server log** in the unified log (service `postgres`): errors, slow statements, connections, checkpoints and autovacuum, read from a shared directory or through SQL (`POSTGRES_LOG_SOURCE`, `POSTGRES_LOG_DIR`).
 - **Reports**: saved pages of charts from traffic, metrics and log queries, viewed over any period (`/admin/v1/reports`).

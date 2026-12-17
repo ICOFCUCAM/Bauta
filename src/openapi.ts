@@ -523,6 +523,204 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 204: ok('Unlinked'), ...errors(404, 422) },
         }),
       },
+      '/auth/v1/reauthenticate': {
+        post: op(
+          'Auth',
+          'Send the signed-in user a code to confirm a sensitive change (pass it as nonce to PUT /user)',
+          USER,
+          {
+            responses: { 200: ok('Sent'), ...errors(401, 429) },
+          },
+        ),
+      },
+      '/auth/v1/.well-known/openid-configuration': {
+        get: op('OAuth server', 'OpenID Connect discovery for apps that sign in with this project', NONE, {
+          responses: { 200: ok('Discovery document'), ...errors(404) },
+        }),
+      },
+      '/auth/v1/.well-known/oauth-authorization-server': {
+        get: op('OAuth server', 'OAuth 2.0 authorization server metadata (RFC 8414)', NONE, {
+          responses: { 200: ok('Metadata'), ...errors(404) },
+        }),
+      },
+      '/auth/v1/oauth/authorize': {
+        get: op(
+          'OAuth server',
+          'Start an app sign-in (authorization code with PKCE S256); redirects to the consent page',
+          NONE,
+          {
+            parameters: [
+              query('response_type', 'code'),
+              query('client_id', 'The app'),
+              query('redirect_uri', 'A registered redirect URI'),
+              query('scope', 'openid, email, profile, phone'),
+              query('state', 'Returned to the app'),
+              query('nonce', 'Put in the ID token'),
+              query('code_challenge', 'PKCE challenge (S256)'),
+              query('code_challenge_method', 'S256'),
+            ],
+            responses: { 302: ok('To the consent page, or back to the app with an error'), ...errors(400) },
+          },
+        ),
+      },
+      '/auth/v1/oauth/authorizations/{id}': {
+        get: op(
+          'OAuth server',
+          'The pending request for the consent screen, or redirect_url if already granted',
+          USER,
+          {
+            parameters: [path('id', 'Authorization id')],
+            responses: { 200: ok('Request details or {redirect_url}'), ...errors(401, 404) },
+          },
+        ),
+      },
+      '/auth/v1/oauth/authorizations/{id}/consent': {
+        post: op('OAuth server', 'Approve or deny an app’s request; returns where to send the browser', USER, {
+          parameters: [path('id', 'Authorization id')],
+          requestBody: body({ type: 'object', properties: { action: { type: 'string', enum: ['approve', 'deny'] } } }),
+          responses: { 200: ok('{redirect_url}'), ...errors(400, 401, 404) },
+        }),
+      },
+      '/auth/v1/oauth/token': {
+        post: op(
+          'OAuth server',
+          'Exchange a code (with code_verifier) or refresh token for tokens; client auth by Basic, client_secret or PKCE only',
+          NONE,
+          {
+            responses: { 200: ok('access_token, refresh_token, scope, id_token'), ...errors(400, 401) },
+          },
+        ),
+      },
+      '/auth/v1/oauth/userinfo': {
+        get: op('OAuth server', 'Claims about the user that the token’s scopes allow', USER, {
+          responses: { 200: ok('Claims'), ...errors(401) },
+        }),
+        post: op('OAuth server', 'Claims about the user that the token’s scopes allow', USER, {
+          responses: { 200: ok('Claims'), ...errors(401) },
+        }),
+      },
+      '/auth/v1/oauth/clients/register': {
+        post: op('OAuth server', 'Dynamic client registration (RFC 7591), when turned on', NONE, {
+          requestBody: body({
+            type: 'object',
+            properties: {
+              client_name: { type: 'string' },
+              redirect_uris: { type: 'array', items: { type: 'string' } },
+              token_endpoint_auth_method: { type: 'string' },
+            },
+          }),
+          responses: { 201: ok('The app, with its secret for confidential apps'), ...errors(400, 403) },
+        }),
+      },
+      '/auth/v1/user/oauth/grants': {
+        get: op('OAuth server', 'Apps the user has granted access to', USER, { responses: { 200: ok('Grants') } }),
+        delete: op('OAuth server', 'Revoke an app’s access and end its sessions', USER, {
+          parameters: [query('client_id', 'The app')],
+          responses: { 204: ok('Revoked'), ...errors(404) },
+        }),
+      },
+      '/auth/v1/admin/oauth/clients': {
+        get: op('Auth admin', 'OAuth apps, and the OAuth server’s endpoints when it is on', SERVICE, {
+          responses: { 200: ok('OK') },
+        }),
+        post: op('Auth admin', 'Register an OAuth app; a confidential app’s secret is returned once', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            properties: {
+              client_name: { type: 'string' },
+              redirect_uris: { type: 'array', items: { type: 'string' } },
+              client_type: { type: 'string', enum: ['confidential', 'public'] },
+              client_uri: { type: 'string' },
+              logo_uri: { type: 'string' },
+            },
+          }),
+          responses: { 201: ok('Created'), ...errors(400) },
+        }),
+      },
+      '/auth/v1/admin/oauth/clients/{id}': {
+        get: op('Auth admin', 'An OAuth app', SERVICE, {
+          parameters: [path('id', 'client_id')],
+          responses: { 200: ok('OK'), ...errors(404) },
+        }),
+        put: op('Auth admin', 'Change an app’s name, redirect URIs, website or logo', SERVICE, {
+          parameters: [path('id', 'client_id')],
+          responses: { 200: ok('OK'), ...errors(400, 404) },
+        }),
+        delete: op('Auth admin', 'Delete an app and end its sessions', SERVICE, {
+          parameters: [path('id', 'client_id')],
+          responses: { 204: ok('Deleted'), ...errors(404) },
+        }),
+      },
+      '/auth/v1/admin/oauth/clients/{id}/regenerate_secret': {
+        post: op('Auth admin', 'Replace a confidential app’s secret (returned once)', SERVICE, {
+          parameters: [path('id', 'client_id')],
+          responses: { 200: ok('OK'), ...errors(400, 404) },
+        }),
+      },
+      '/auth/v1/sso': {
+        post: op('SSO', 'Start SAML sign-in by email domain or provider id; returns the identity provider URL', KEY, {
+          requestBody: body({
+            type: 'object',
+            properties: {
+              domain: { type: 'string' },
+              provider_id: { type: 'string' },
+              redirect_to: { type: 'string' },
+              code_challenge: { type: 'string' },
+              code_challenge_method: { type: 'string' },
+            },
+          }),
+          responses: { 200: ok('{url}'), ...errors(400, 404) },
+        }),
+      },
+      '/auth/v1/sso/saml/metadata': {
+        get: op('SSO', 'Bauta’s SAML service provider metadata', NONE, {
+          parameters: [query('download', 'true: as a file')],
+          responses: { 200: ok('XML'), ...errors(404) },
+        }),
+      },
+      '/auth/v1/sso/saml/acs': {
+        post: op('SSO', 'Assertion consumer service: the identity provider posts the signed response here', NONE, {
+          responses: { 303: ok('To redirect_to with a code or tokens'), ...errors(400, 403) },
+        }),
+      },
+      '/auth/v1/admin/sso/providers': {
+        get: op('Auth admin', 'SAML identity providers and the details to give them', SERVICE, {
+          responses: { 200: ok('OK') },
+        }),
+        post: op(
+          'Auth admin',
+          'Add a SAML identity provider from metadata XML or URL, with its email domains',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              properties: {
+                type: { type: 'string', enum: ['saml'] },
+                name: { type: 'string' },
+                metadata_xml: { type: 'string' },
+                metadata_url: { type: 'string' },
+                domains: { type: 'array', items: { type: 'string' } },
+                attribute_mapping: { type: 'object' },
+              },
+            }),
+            responses: { 201: ok('Created'), ...errors(400, 409) },
+          },
+        ),
+      },
+      '/auth/v1/admin/sso/providers/{id}': {
+        get: op('Auth admin', 'A SAML identity provider', SERVICE, {
+          parameters: [path('id', 'Provider id')],
+          responses: { 200: ok('OK'), ...errors(404) },
+        }),
+        put: op('Auth admin', 'Change metadata, domains, attribute mapping, name, or disable it', SERVICE, {
+          parameters: [path('id', 'Provider id')],
+          responses: { 200: ok('OK'), ...errors(400, 404, 409) },
+        }),
+        delete: op('Auth admin', 'Remove a SAML identity provider', SERVICE, {
+          parameters: [path('id', 'Provider id')],
+          responses: { 200: ok('The removed provider'), ...errors(404) },
+        }),
+      },
       '/auth/v1/authorize': {
         get: op('Auth', 'Start OAuth sign-in: redirects to the provider', NONE, {
           parameters: [

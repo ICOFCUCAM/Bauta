@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
+import { noticeTemplate, type NoticeEvent } from './notices.js';
 import { EMAIL_KINDS, renderMail, type EmailKind, type EmailVars } from './hooks.js';
 import type { KeyAlgorithm } from './keys.js';
 import { authEmail } from './mailer.js';
@@ -98,7 +99,7 @@ export function authSecurityRoutes(app: FastifyInstance, ctx: Ctx) {
   // ------------------------------------------------------------------ email templates
 
   const kindOf = (raw: string): EmailKind => {
-    if (!(EMAIL_KINDS as string[]).includes(raw)) throw new ApiError(404, `No email of kind "${raw}"`);
+    if (!(EMAIL_KINDS as readonly string[]).includes(raw)) throw new ApiError(404, `No email of kind "${raw}"`);
     return raw as EmailKind;
   };
   const sampleVars = (to: string): EmailVars => ({
@@ -109,9 +110,22 @@ export function authSecurityRoutes(app: FastifyInstance, ctx: Ctx) {
     Email: to,
     RedirectTo: cfg.auth.siteUrl,
     ExpiresInMinutes: Math.round(cfg.auth.otpTtlSec / 60),
+    OldEmail: 'old@example.com',
+    Phone: '•••• 4567',
+    Provider: 'GitHub',
+    FactorType: 'authenticator app',
   });
   /** The built-in email, with placeholders where the values go. */
   const builtIn = (kind: EmailKind) => {
+    if (kind.endsWith('_notification')) return noticeTemplate(kind.replace(/_notification$/, '') as NoticeEvent);
+    if (kind === 'reauthentication') {
+      const r = authEmail(kind, '{{ .Email }}', '', '{{ .Token }}', 0);
+      return {
+        subject: r.subject,
+        html: r.html.replace(/expires in 0 minutes/g, 'expires in {{ .ExpiresInMinutes }} minutes'),
+        text_body: r.text.replace(/expires in 0 minutes/g, 'expires in {{ .ExpiresInMinutes }} minutes'),
+      };
+    }
     const m = authEmail(kind, '{{ .Email }}', '{{ .ConfirmationURL }}', '{{ .Token }}', 0);
     const minutes = (s: string) => s.replace(/expires in 0 minutes/g, 'expires in {{ .ExpiresInMinutes }} minutes');
     return { subject: m.subject, html: minutes(m.html), text_body: minutes(m.text) };
@@ -122,6 +136,7 @@ export function authSecurityRoutes(app: FastifyInstance, ctx: Ctx) {
     const { rows } = await db.query(`SELECT kind, subject, html, text_body, updated_at FROM auth.email_templates`);
     return {
       variables: ['ConfirmationURL', 'Token', 'TokenHash', 'SiteURL', 'Email', 'RedirectTo', 'ExpiresInMinutes'],
+      notice_variables: ['Email', 'SiteURL', 'OldEmail', 'Phone', 'Provider', 'FactorType'],
       delivered_by: hooks.configured.send_email ? 'send-email hook' : 'smtp',
       templates: EMAIL_KINDS.map((kind) => {
         const custom = rows.find((r) => r.kind === kind);
@@ -141,7 +156,10 @@ export function authSecurityRoutes(app: FastifyInstance, ctx: Ctx) {
     if (typeof b.text_body !== 'string' || b.text_body.length > 50_000)
       throw new ApiError(400, 'text_body is required (up to 50 KB)');
     // Every email must carry the link or the code, or the person can't finish the flow.
-    if (!/\{\{\s*\.(ConfirmationURL|Token|TokenHash)\s*\}\}/.test(b.html + b.text_body))
+    if (
+      !kind.endsWith('_notification') &&
+      !/\{\{\s*\.(ConfirmationURL|Token|TokenHash)\s*\}\}/.test(b.html + b.text_body)
+    )
       throw new ApiError(400, 'The template must include {{ .ConfirmationURL }} or {{ .Token }}');
     await db.query(
       `INSERT INTO auth.email_templates (kind, subject, html, text_body) VALUES ($1, $2, $3, $4)

@@ -14,12 +14,24 @@ export const BUILTIN_PROVIDERS = [
   'discord',
   'slack',
   'linkedin',
+  'bitbucket',
+  'facebook',
+  'figma',
+  'kakao',
+  'keycloak',
+  'notion',
+  'spotify',
+  'twitch',
+  'twitter',
+  'workos',
+  'zoom',
 ] as const;
 /** Other names accepted for providers (Supabase's names and common synonyms). */
 export const PROVIDER_ALIASES: Record<string, string> = {
   microsoft: 'azure',
   slack_oidc: 'slack',
   linkedin_oidc: 'linkedin',
+  x: 'twitter',
 };
 
 export type SecurityProfile = 'standard' | 'public' | 'internal' | 'enterprise' | 'high-risk';
@@ -242,6 +254,8 @@ export interface OAuthProviderConfig {
   appleKey?: { teamId: string; keyId: string; privateKey: string };
   /** Custom OpenID Connect providers. */
   custom?: { name: string; scopes: string };
+  /** Fixed extra parameters for the provider's authorization request (a WorkOS connection or organization). */
+  authorizeExtra?: Record<string, string>;
 }
 
 export interface AuthConfig {
@@ -270,7 +284,15 @@ export interface AuthConfig {
   /** External identity providers whose user tokens are trusted (design 11). */
   thirdPartyIssuers: { issuer: string; jwks_url: string; audience?: string }[];
   /** Auth hooks: a SQL function (schema.name) or an https:// endpoint each. */
-  hooks: { beforeUserCreated?: string; beforeUserLogin?: string; sendEmail?: string; secret?: string };
+  hooks: {
+    beforeUserCreated?: string;
+    beforeUserLogin?: string;
+    sendEmail?: string;
+    sendSms?: string;
+    passwordVerification?: string;
+    mfaVerification?: string;
+    secret?: string;
+  };
   captcha?: { provider: 'hcaptcha' | 'turnstile'; secret: string; verifyUrl: string };
   /** Whether new people may create accounts (sign-up, first one-time-code or OAuth sign-in). Admins always can. */
   signupEnabled: boolean;
@@ -280,8 +302,29 @@ export interface AuthConfig {
   otpLength: number;
   /** Limits on how long a session lasts (0: no limit). */
   sessions: { timeboxSec: number; inactivitySec: number; singlePerUser: boolean };
-  mfa: { totpEnabled: boolean; maxFactors: number };
+  mfa: { totpEnabled: boolean; maxFactors: number; phoneEnabled: boolean };
+  /** Changing the password needs a code sent to the user (reauthentication) unless they signed in in the last 24 hours. */
+  securePasswordChange: boolean;
+  /** Security notices emailed to users when their account changes (see SECURITY_NOTICES). */
+  notifications: string[];
+  /** Bauta as an OAuth 2.1 / OpenID Connect provider for other apps. */
+  oauthServer: { enabled: boolean; authorizationPath: string; dynamicRegistration: boolean };
+  /** SAML 2.0 single sign-on with organizations' identity providers. */
+  saml: { enabled: boolean };
+  /** Sign-in with a crypto wallet (Sign in with Ethereum / Solana). */
+  web3: { ethereum: boolean; solana: boolean };
 }
+
+/** Account changes that can be emailed to the user as a security notice. */
+export const SECURITY_NOTICES = [
+  'password_changed',
+  'email_changed',
+  'phone_changed',
+  'identity_linked',
+  'identity_unlinked',
+  'mfa_factor_enrolled',
+  'mfa_factor_unenrolled',
+] as const;
 
 export interface PasswordPolicy {
   minLength: number;
@@ -456,6 +499,13 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   for (const ip of allowlist) if (!isIP(ip)) problems.push(`SENTINEL_ALLOWLIST contains an invalid IP: "${ip}"`);
 
   const networkAllowlist = list('NETWORK_ALLOWLIST', []);
+  const securityNotices = list('AUTH_SECURITY_NOTIFICATIONS', []);
+  for (const n of securityNotices)
+    if (!SECURITY_NOTICES.includes(n as never))
+      problems.push(`AUTH_SECURITY_NOTIFICATIONS: "${n}" is not one of ${SECURITY_NOTICES.join(', ')}`);
+  const oauthAuthorizationPath = str('AUTH_OAUTH_SERVER_AUTHORIZATION_PATH', '/oauth/consent');
+  if (!/^\/[\w\-./]*$/.test(oauthAuthorizationPath))
+    problems.push('AUTH_OAUTH_SERVER_AUTHORIZATION_PATH must be a path on your site, e.g. /oauth/consent');
   for (const e of networkAllowlist) {
     const p = cidrProblem(e);
     if (p) problems.push(`NETWORK_ALLOWLIST: ${p}`);
@@ -528,10 +578,20 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     beforeUserCreated: hookTarget('AUTH_HOOK_BEFORE_USER_CREATED'),
     beforeUserLogin: hookTarget('AUTH_HOOK_BEFORE_USER_LOGIN'),
     sendEmail: hookTarget('AUTH_HOOK_SEND_EMAIL'),
+    sendSms: hookTarget('AUTH_HOOK_SEND_SMS'),
+    passwordVerification: hookTarget('AUTH_HOOK_PASSWORD_VERIFICATION_ATTEMPT'),
+    mfaVerification: hookTarget('AUTH_HOOK_MFA_VERIFICATION_ATTEMPT'),
     secret: opt('AUTH_HOOK_SECRET'),
   };
   if (
-    [hooks.beforeUserCreated, hooks.beforeUserLogin, hooks.sendEmail].some((h) => h && /^https?:/.test(h)) &&
+    [
+      hooks.beforeUserCreated,
+      hooks.beforeUserLogin,
+      hooks.sendEmail,
+      hooks.sendSms,
+      hooks.passwordVerification,
+      hooks.mfaVerification,
+    ].some((h) => h && /^https?:/.test(h)) &&
     (!hooks.secret || hooks.secret.length < 24)
   )
     problems.push(
@@ -630,8 +690,24 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       problems.push('AUTH_APPLE_PRIVATE_KEY needs AUTH_APPLE_TEAM_ID, AUTH_APPLE_KEY_ID and a PEM (.p8) key');
       continue;
     }
+    if (provider === 'keycloak' && !opt('AUTH_KEYCLOAK_ISSUER')) {
+      problems.push(
+        'Keycloak sign-in needs AUTH_KEYCLOAK_ISSUER (the realm URL, e.g. https://id.example.com/realms/main)',
+      );
+      continue;
+    }
     oauth[provider] = { ...providerConf(P, clientId, secret), appleKey };
     if (provider === 'azure') oauth[provider].tenant = str('AUTH_AZURE_TENANT', 'common');
+    if (provider === 'workos') {
+      const fixed = {
+        connection: opt('AUTH_WORKOS_CONNECTION'),
+        organization: opt('AUTH_WORKOS_ORGANIZATION'),
+        provider: opt('AUTH_WORKOS_PROVIDER'),
+      };
+      oauth[provider].authorizeExtra = Object.fromEntries(
+        Object.entries(fixed).filter((e): e is [string, string] => !!e[1]),
+      );
+    }
   }
   // Any OpenID Connect provider (Keycloak, Okta, Auth0, Zitadel, Authentik, ...).
   for (const name of list('AUTH_OIDC_PROVIDERS', [])) {
@@ -962,6 +1038,19 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       mfa: {
         totpEnabled: bool('AUTH_MFA_TOTP_ENABLED', true),
         maxFactors: int('AUTH_MFA_MAX_FACTORS', 10, 1, 50),
+        phoneEnabled: bool('AUTH_MFA_PHONE_ENABLED', false),
+      },
+      securePasswordChange: bool('AUTH_SECURE_PASSWORD_CHANGE', false),
+      notifications: securityNotices,
+      oauthServer: {
+        enabled: bool('AUTH_OAUTH_SERVER_ENABLED', false),
+        authorizationPath: oauthAuthorizationPath,
+        dynamicRegistration: bool('AUTH_OAUTH_SERVER_DYNAMIC_REGISTRATION', false),
+      },
+      saml: { enabled: bool('AUTH_SAML_ENABLED', false) },
+      web3: {
+        ethereum: bool('AUTH_WEB3_ETHEREUM_ENABLED', false),
+        solana: bool('AUTH_WEB3_SOLANA_ENABLED', false),
       },
     },
     webhooks: {

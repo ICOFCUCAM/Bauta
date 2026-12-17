@@ -5,6 +5,10 @@
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import type { Server } from '../../src/server.js';
 import { freshServer } from '../integration/helpers.js';
@@ -390,6 +394,78 @@ test('authentication: create, ban and unban a user', async () => {
   await page.locator('dialog[open]').getByRole('button', { name: 'Delete' }).click();
   await page.waitForFunction(() => location.hash === '#/auth');
   await page.waitForLoadState('networkidle');
+});
+
+test('authentication: OAuth apps with a secret shown once, and a SAML provider for a domain', async () => {
+  s.ctx.cfg.auth.oauthServer.enabled = true;
+  try {
+    await go('auth/~oauth-apps');
+    await page.getByRole('button', { name: 'New OAuth app' }).click();
+    await fillDialog({ Name: 'Notes app', 'Redirect URLs': 'https://notes.example/callback' }, 'Create app');
+    const secretDialog = page.locator('dialog[open]', { hasText: 'Copy the client secret' });
+    await secretDialog.locator('code', { hasText: 'bauta_cs_' }).waitFor();
+    await shot('oauth-app-secret');
+    await secretDialog.getByRole('button', { name: 'Done' }).click();
+    await page.waitForSelector('td:text-is("Notes app")');
+    await page.waitForSelector('th:text-is("Token endpoint")');
+    await shot('oauth-apps');
+    await page.getByRole('button', { name: 'Delete Notes app' }).click();
+    await page.locator('dialog[open]').getByRole('button', { name: 'Delete app' }).click();
+    await page.waitForSelector('text=No OAuth apps yet');
+  } finally {
+    s.ctx.cfg.auth.oauthServer.enabled = false;
+  }
+  await go('auth/~sso');
+  await go('auth/~oauth-apps');
+  await page.waitForSelector('text=The OAuth server is off');
+
+  const dir = mkdtempSync(join(tmpdir(), 'bauta-e2e-saml-'));
+  let pem = '';
+  try {
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-keyout',
+        join(dir, 'k'),
+        '-out',
+        join(dir, 'c'),
+        '-days',
+        '1',
+        '-subj',
+        '/CN=idp',
+      ],
+      { stdio: 'ignore' },
+    );
+    pem = readFileSync(join(dir, 'c'), 'utf8').replace(/-----[A-Z ]+-----|\s/g, '');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const xml = `<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://idp.acme.example/saml"><md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><md:KeyDescriptor use="signing"><ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:X509Data><ds:X509Certificate>${pem}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor><md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp.acme.example/sso"/></md:IDPSSODescriptor></md:EntityDescriptor>`;
+  await go('auth/~sso');
+  await page.waitForSelector('text=SAML sign-in is off');
+  await page.waitForSelector('th:text-is("ACS (reply) URL")');
+  await page.getByRole('button', { name: 'Add SAML provider' }).click();
+  await fillDialog(
+    { Name: 'Acme Okta', 'Or paste the metadata XML': xml, 'Email domains': 'acme.example' },
+    'Add provider',
+  );
+  await page.waitForSelector('td code:text-is("https://idp.acme.example/saml")');
+  await page.waitForSelector('td:text-is("acme.example")');
+  await shot('sso');
+  await page.getByRole('button', { name: 'Disable' }).click();
+  await page.waitForSelector('.badge:text-is("disabled")');
+  await page.getByRole('button', { name: 'Remove Acme Okta' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Remove provider' }).click();
+  await page.waitForSelector('text=No identity providers yet');
+
+  // The new hooks are listed on Sign-in security.
+  await go('auth/~security');
+  await page.waitForSelector('th:text-is("Password verification attempt")');
 });
 
 test('storage: create a bucket, upload into a folder, navigate, delete', async () => {
