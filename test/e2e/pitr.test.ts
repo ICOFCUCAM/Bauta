@@ -85,11 +85,28 @@ test('point-in-time recovery in Studio: streaming, restore point, recovery, dril
   await page.waitForSelector('td:has-text("before the invoice cleanup")');
   await s.ctx.db.query(`DELETE FROM public.invoices`);
 
-  await page.getByRole('button', { name: 'Recover to just before' }).click();
+  // Prepare a folder from the restore point (switch over by hand).
+  await page.getByRole('button', { name: 'Recover to this point…' }).click();
+  const rdlg = page.locator('dialog[open]');
+  await rdlg.locator('select[name=action]').selectOption('Prepare a folder and switch over by hand');
+  await rdlg.getByRole('button', { name: 'Start' }).click();
   await page.waitForSelector('li:has-text("restore point \\"before the invoice cleanup\\"") .badge.good', {
     timeout: 120_000,
   });
   await page.waitForSelector('li:has-text("WAL segments copied, without gaps")');
+
+  // One-click restore into a new database: done, or refused with the reason (no server binaries, root).
+  await page.getByRole('button', { name: 'Recover to this point…' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Start' }).click();
+  await page.waitForSelector(
+    'li:has(strong:text("Restore into a new database")) .badge.good, .toast:has-text("A restore runs the recovered database")',
+    { timeout: 180_000 },
+  );
+  if (await page.locator('.toast:has-text("A restore runs the recovered database")').count()) {
+    // The refusal is an expected 409; the browser logs it as a failed resource load.
+    const i = problems.findIndex((p) => p.includes('status of 409'));
+    if (i >= 0) problems.splice(i, 1);
+  }
 
   await page.getByRole('button', { name: 'Run recovery drill' }).click();
   await page.waitForSelector('li:has(strong:text("Drill")) .badge:not(:has-text("running"))', { timeout: 180_000 });

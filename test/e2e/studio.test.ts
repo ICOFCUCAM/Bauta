@@ -7,7 +7,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
@@ -1170,6 +1170,44 @@ test('settings: auth sign-up switch, password rules, test email, providers and p
   await page.locator('nav.tabs').getByRole('link', { name: 'Realtime' }).click();
   await page.locator('[data-setting="REALTIME_MAX_CONNECTIONS"]').waitFor();
   await shot('project-settings');
+
+  // General: the project name shows in the sidebar; the installation id; restart needs a supervisor.
+  await go('settings');
+  await page.locator('[data-card="project"] [data-installation-id]').waitFor();
+  await page.locator('[data-setting="PROJECT_NAME"] input').fill('Acme shop');
+  await saveSettings();
+  await page.reload();
+  await page.locator('[data-project-name]', { hasText: 'Acme shop' }).waitFor();
+  assert.match(await page.title(), /Acme shop/);
+  await page.locator('[data-card="restart"] .callout', { hasText: 'SERVER_RESTART_ENABLED' }).waitFor();
+  // The settings file: export, then compare an edited copy and apply the one difference.
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Export changed settings' }).click(),
+  ]);
+  const exported = JSON.parse(readFileSync(await file.path(), 'utf8'));
+  assert.equal(exported.values.PROJECT_NAME, 'Acme shop');
+  const edited = join(tmpdir(), `bauta-settings-${process.pid}.json`);
+  writeFileSync(edited, JSON.stringify({ ...exported, values: { ...exported.values, PROJECT_NAME: 'Acme store' } }));
+  await page.locator('[data-card="config-file"] input[type=file]').setInputFiles(edited);
+  await page.locator('dialog[open] [data-diff] tr[data-key="PROJECT_NAME"]').waitFor();
+  await shot('settings-file-diff');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Apply 1 change' }).click();
+  await page.locator('.toast', { hasText: 'Applied 1 change' }).waitFor();
+  assert.equal(s.ctx.cfg.projectName, 'Acme store');
+  await page.waitForSelector(
+    '.sidebar [data-project-name]:text-is("Acme store"), [data-project-name]:text-is("Acme store")',
+  );
+  rmSync(edited, { force: true });
+  await shot('settings-general');
+
+  // Database: TLS status, the certificate (none: ssl is off here), the password reset.
+  await page.locator('nav.tabs').getByRole('link', { name: 'Database' }).click();
+  await page.locator('[data-setting="DATABASE_REQUIRE_TLS"]').waitFor();
+  await page.locator('[data-card="tls"]').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Download certificate' }).isDisabled(), true);
+  await page.locator('[data-card="db-password"]').waitFor();
+  await shot('settings-database');
   await s.ctx.db.query(`DELETE FROM bauta.settings`);
   await s.ctx.settings?.load();
 });
@@ -1976,6 +2014,8 @@ test('narrow screens: no page runs past the right edge at 390px', async () => {
     'storage/~s3',
     'storage/~policies',
     'realtime/policies',
+    'settings/~general',
+    'settings/~database',
     'backups',
     'security',
     'logs',

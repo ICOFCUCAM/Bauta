@@ -276,9 +276,18 @@ BACKUP_ENCRYPTION_KEY=&lt;a long random passphrase&gt;     # strongly recommende
 <blockquote>
 <p><strong>Managed PostgreSQL</strong> (AWS RDS, Cloud SQL, Azure, Neon and others) usually doesn't allow outside replication connections, but has point-in-time recovery built in: turn it on there instead.</p>
 </blockquote>
-<h3 id="recover">Recover</h3>
+<h3 id="restore-to-a-moment">Restore to a moment</h3>
+<p><strong>Recover to a moment…</strong> (or <strong>Recover to this point…</strong> next to a restore point) can finish the job itself:</p>
+<ul>
+<li><strong>Restore into a new database</strong> leaves the live data alone: Bauta recovers to the moment, starts PostgreSQL on the recovered copy, dumps it and restores the dump into a new database (<code>&lt;database&gt;_pitr_&lt;id&gt;</code>, or the name you give). Copy what you need back with SQL, or compare.</li>
+<li><strong>Restore in place</strong> puts every table back to that moment: a safety backup is taken first, then the dump is restored in one transaction with the API paused, so a failure changes nothing. Changes made after the moment are gone (they are still in the safety backup).</li>
+</ul>
+<pre class="code"><code class="language-bash">curl -X POST $URL/admin/v1/backups/pitr/restore -H &quot;apikey: $SERVICE_ROLE_KEY&quot; -H 'content-type: application/json' \
+  -d '{&quot;target_time&quot;: &quot;2026-11-23T14:05:00Z&quot;, &quot;mode&quot;: &quot;in_place&quot;, &quot;confirm&quot;: &quot;restore&quot;}'</code></pre>
+<p>Restoring runs the recovered database, so like drills it needs PostgreSQL server binaries of the same major version and must not run as root (see <a href="#drills">Drills</a>); otherwise it is refused with the reason (<code>pitr_restore_unavailable</code>) and you prepare a folder and switch over by hand, as below. Stored files are not rewound. Progress and the result are in the recoveries list (<code>GET /admin/v1/backups/pitr/recoveries/{id}</code>, <code>kind: &quot;restore&quot;</code>). Needs <code>backups:restore</code>; audited as <code>pitr.restore</code>.</p>
+<h3 id="recover-by-hand">Recover by hand</h3>
 <ol>
-<li><p>In <strong>Studio → Backups → Point-in-time recovery</strong>, click <strong>Recover to a moment…</strong> and pick the time (in your browser's time zone), or click <strong>Recover to just before</strong> next to a restore point.</p>
+<li><p>In <strong>Studio → Backups → Point-in-time recovery</strong>, click <strong>Recover to a moment…</strong> and pick the time (in your browser's time zone), or <strong>Recover to this point…</strong> next to a restore point, then <strong>Prepare a folder and switch over by hand</strong>.</p>
 <p>With the API:</p>
 <pre class="code"><code class="language-bash">curl -X POST $URL/admin/v1/backups/pitr/recover -H &quot;apikey: $SERVICE_ROLE_KEY&quot; \
   -H 'content-type: application/json' -d '{&quot;target_time&quot;: &quot;2026-11-23T14:05:00Z&quot;}'</code></pre>
@@ -306,6 +315,7 @@ BACKUP_ENCRYPTION_KEY=&lt;a long random passphrase&gt;     # strongly recommende
 <tr><td><code>DELETE /admin/v1/backups/pitr/base/{id}</code></td><td>Delete a base backup</td></tr>
 <tr><td><code>POST /admin/v1/backups/pitr/points</code></td><td>Create a restore point <code>{name}</code></td></tr>
 <tr><td><code>POST /admin/v1/backups/pitr/recover</code></td><td><code>{target_time}</code> or <code>{point_id}</code>, optional <code>directory</code> (absolute) → <code>202 {id}</code></td></tr>
+<tr><td><code>POST /admin/v1/backups/pitr/restore</code></td><td><code>{target_time}</code> or <code>{point_id}</code>, <code>mode</code> (<code>new_database</code>, <code>in_place</code> with <code>confirm: &quot;restore&quot;</code>), optional <code>database</code> → <code>202 {id}</code></td></tr>
 <tr><td><code>POST /admin/v1/backups/pitr/drill</code></td><td>Run a recovery drill → <code>202 {id}</code></td></tr>
 <tr><td><code>GET /admin/v1/backups/pitr/recoveries/{id}</code></td><td>One recovery or drill</td></tr>
 <tr><td><code>DELETE /admin/v1/backups/pitr/slot</code></td><td>Drop the replication slot (only while PITR is off)</td></tr>

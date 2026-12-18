@@ -1,0 +1,411 @@
+// @ts-check
+/**
+ * Settings → General (gap batch 9): the project's identity, restarting its servers, and the
+ * settings as a file (config as code): export it, compare a file with the settings in effect,
+ * then apply only what differs.
+ */
+import { api } from '../api.js';
+import { confirmDialog, copyText, dialog, h, toast, when } from '../dom.js';
+import { refresh, reportError } from '../main.js';
+import { download } from './database.js';
+
+/**
+ * @typedef {{ name: string | null; installation_id: string; version: string; env: string; servers: number;
+ *   node_id: string; started_at: string; restart_available: boolean }} Project
+ * @typedef {{ key: string; label: string; section: string; current: any; proposed: any; restart: boolean }} Change
+ * @typedef {{ changes: Change[]; unchanged: number; problems: { key: string; message: string }[];
+ *   conflicts: string[]; editable: boolean }} Diff
+ */
+
+const show = (/** @type {any} */ v) =>
+  v === null || v === undefined || v === ''
+    ? h('span', { class: 'muted' }, 'not set')
+    : h('code', null, Array.isArray(v) ? v.join(', ') : String(v));
+
+/** The cards under the General settings form. */
+export async function generalCards() {
+  /** @type {Project} */
+  const p = await api.get('/admin/v1/project');
+  return [identityCard(p), restartCard(p), configFileCard()];
+}
+
+/** @param {Project} p */
+function identityCard(p) {
+  const row = (/** @type {string} */ label, /** @type {any} */ value) =>
+    h('tr', null, h('th', { scope: 'row' }, label), h('td', null, value));
+  return h(
+    'section',
+    { class: 'card stack', 'data-card': 'project' },
+    h('h2', null, 'Project'),
+    h(
+      'div',
+      { class: 'grid-wrap' },
+      h(
+        'table',
+        { class: 'grid' },
+        h(
+          'tbody',
+          null,
+          row('Name', p.name ?? h('span', { class: 'muted' }, `${location.host} (set Project name above)`)),
+          row(
+            'Installation id',
+            h(
+              'span',
+              null,
+              h('code', { 'data-installation-id': '' }, p.installation_id),
+              ' ',
+              h(
+                'button',
+                { class: 'ghost', onclick: () => void copyText(p.installation_id, 'Installation id copied') },
+                'Copy',
+              ),
+            ),
+          ),
+          row('Version', `v${p.version} (${p.env})`),
+          row('Servers running', String(p.servers)),
+          row('This server started', when(p.started_at)),
+        ),
+      ),
+    ),
+    h('p', { class: 'muted' }, 'The installation id identifies this installation in licences and support requests.'),
+  );
+}
+
+/** @param {Project} p */
+function restartCard(p) {
+  const restart = async (/** @type {'all' | 'this'} */ scope) => {
+    const ok = await confirmDialog(
+      scope === 'all'
+        ? `Every server (${p.servers}) finishes the requests it is answering, then restarts, one after another. Realtime clients reconnect on their own.`
+        : 'This server finishes the requests it is answering, then restarts. Realtime clients reconnect on their own.',
+      'Restart',
+    );
+    if (!ok) return;
+    try {
+      const r = await api.post('/admin/v1/restart', { scope, confirm: 'restart' });
+      toast(`Restarting ${r.restarting} server${r.restarting === 1 ? '' : 's'}. Studio reconnects when it is back.`);
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  return h(
+    'section',
+    { class: 'card stack', 'data-card': 'restart' },
+    h('h2', null, 'Restart'),
+    h(
+      'p',
+      null,
+      'Settings marked "restart" take effect when the servers start again. A restart drains requests first, like a deploy.',
+    ),
+    p.restart_available
+      ? h(
+          'div',
+          { class: 'toolbar' },
+          h(
+            'button',
+            { class: 'danger', onclick: () => void restart('all') },
+            p.servers > 1 ? 'Restart all servers' : 'Restart server',
+          ),
+          p.servers > 1
+            ? h('button', { class: 'secondary', onclick: () => void restart('this') }, 'Restart this server')
+            : null,
+        )
+      : h(
+          'p',
+          { class: 'callout warn' },
+          'Restarting from Studio is off. Set SERVER_RESTART_ENABLED=true where a supervisor starts the server again after it exits: the Docker Compose file does (restart: unless-stopped), as do systemd (Restart=on-failure) and Kubernetes.',
+        ),
+  );
+}
+
+function configFileCard() {
+  const exportFile = async (/** @type {boolean} */ defaults) => {
+    try {
+      const file = await api.get(`/admin/v1/settings/export${defaults ? '?defaults=true' : ''}`);
+      download('bauta-settings.json', `${JSON.stringify(file, null, 2)}\n`, 'application/json');
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const input = /** @type {HTMLInputElement} */ (
+    h('input', { type: 'file', accept: 'application/json,.json', 'aria-label': 'Settings file', hidden: true })
+  );
+  input.addEventListener('change', async () => {
+    const f = input.files?.[0];
+    input.value = '';
+    if (!f) return;
+    /** @type {any} */
+    let file;
+    try {
+      file = JSON.parse(await f.text());
+    } catch {
+      toast('That file is not JSON', 'error');
+      return;
+    }
+    try {
+      /** @type {Diff} */
+      const diff = await api.post('/admin/v1/settings/diff', file);
+      await reviewDialog(file.values, diff);
+    } catch (e) {
+      reportError(e);
+    }
+  });
+  return h(
+    'section',
+    { class: 'card stack', 'data-card': 'config-file' },
+    h('h2', null, 'Settings file'),
+    h(
+      'p',
+      null,
+      'Keep the settings in your repository next to the migrations, and set up another project the same way. Secret values are never exported; the file lists which secrets are set.',
+    ),
+    h(
+      'div',
+      { class: 'toolbar' },
+      h('button', { class: 'secondary', onclick: () => void exportFile(false) }, 'Export changed settings'),
+      h('button', { class: 'ghost', onclick: () => void exportFile(true) }, 'Export all settings'),
+      h('button', { class: 'secondary', onclick: () => input.click() }, 'Compare and apply a file…'),
+      input,
+    ),
+  );
+}
+
+/** Show what a file changes; apply only the differences. @param {Record<string, any>} values @param {Diff} diff */
+function reviewDialog(values, diff) {
+  return dialog('Apply settings file', (close) => {
+    const blocking = diff.problems.length > 0 || diff.conflicts.length > 0 || !diff.editable;
+    const apply = async () => {
+      try {
+        const r = await api.patch('/admin/v1/settings', {
+          values: Object.fromEntries(diff.changes.map((c) => [c.key, values[c.key]])),
+        });
+        toast(
+          r.restart_required.length
+            ? `Applied. ${r.restart_required.join(', ')} take effect after a restart.`
+            : `Applied ${diff.changes.length} change${diff.changes.length === 1 ? '' : 's'}. In effect on every server.`,
+        );
+        close();
+        document.dispatchEvent(new Event('bauta:settings-saved'));
+        await refresh();
+      } catch (e) {
+        reportError(e);
+      }
+    };
+    return h(
+      'div',
+      { class: 'stack', 'data-diff': '' },
+      h(
+        'p',
+        null,
+        diff.changes.length
+          ? `${diff.changes.length} setting${diff.changes.length === 1 ? '' : 's'} would change; ${diff.unchanged} already match.`
+          : `Nothing to change: all ${diff.unchanged} settings in the file already match.`,
+      ),
+      diff.problems.length
+        ? h(
+            'div',
+            { class: 'callout bad', role: 'alert' },
+            h('strong', null, 'The file has problems:'),
+            h(
+              'ul',
+              null,
+              diff.problems.map((p) => h('li', null, h('code', null, p.key), ` ${p.message}`)),
+            ),
+          )
+        : null,
+      diff.conflicts.length
+        ? h(
+            'div',
+            { class: 'callout bad', role: 'alert' },
+            h(
+              'ul',
+              null,
+              diff.conflicts.map((c) => h('li', null, c)),
+            ),
+          )
+        : null,
+      diff.editable
+        ? null
+        : h('p', { class: 'callout warn' }, 'Settings are managed in the environment here (SETTINGS_EDITABLE=false).'),
+      diff.changes.length
+        ? h(
+            'div',
+            { class: 'grid-wrap' },
+            h(
+              'table',
+              { class: 'grid' },
+              h(
+                'thead',
+                null,
+                h('tr', null, h('th', null, 'Setting'), h('th', null, 'Now'), h('th', null, 'In the file')),
+              ),
+              h(
+                'tbody',
+                null,
+                diff.changes.map((c) =>
+                  h(
+                    'tr',
+                    { 'data-key': c.key },
+                    h(
+                      'td',
+                      null,
+                      c.label,
+                      ' ',
+                      h('code', { class: 'muted' }, c.key),
+                      c.restart ? h('span', { class: 'badge' }, 'restart') : null,
+                    ),
+                    h('td', null, show(c.current)),
+                    h(
+                      'td',
+                      null,
+                      c.proposed === null ? h('span', { class: 'muted' }, 'reset to environment') : show(c.proposed),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          )
+        : null,
+      h(
+        'footer',
+        null,
+        h('button', { class: 'secondary', onclick: () => close() }, 'Cancel'),
+        diff.changes.length
+          ? h(
+              'button',
+              { class: 'primary', disabled: blocking, onclick: () => void apply() },
+              `Apply ${diff.changes.length} change${diff.changes.length === 1 ? '' : 's'}`,
+            )
+          : null,
+      ),
+    );
+  });
+}
+
+/** The cards under the Database settings form: encryption, the certificate and the password. */
+export async function databaseCards() {
+  /** @type {any} */
+  const t = await api.get('/admin/v1/database/tls').catch(() => null);
+  return [tlsCard(t), passwordCard()];
+}
+
+/** @param {any} t */
+function tlsCard(t) {
+  const downloadCert = async () => {
+    try {
+      const r = await api.request('GET', '/admin/v1/database/tls/certificate', {
+        as: 'response',
+        query: { format: 'pem' },
+      });
+      download('database-ca.pem', await r.text(), 'application/x-pem-file');
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const on = (/** @type {boolean} */ b) => h('span', { class: ['badge', b ? 'good' : 'warn'] }, b ? 'Yes' : 'No');
+  return h(
+    'section',
+    { class: 'card stack', 'data-card': 'tls' },
+    h('h2', null, 'SSL / TLS'),
+    t
+      ? h(
+          'div',
+          { class: 'grid-wrap' },
+          h(
+            'table',
+            { class: 'grid' },
+            h(
+              'tbody',
+              null,
+              h('tr', null, h('th', { scope: 'row' }, 'Server offers TLS (ssl)'), h('td', null, on(t.server.ssl))),
+              h(
+                'tr',
+                null,
+                h('th', { scope: 'row' }, 'Bauta’s connection is encrypted'),
+                h('td', null, on(t.connection.encrypted), t.connection.protocol ? ` ${t.connection.protocol}` : ''),
+              ),
+              h(
+                'tr',
+                null,
+                h('th', { scope: 'row' }, 'sslmode in DATABASE_URL'),
+                h('td', null, show(t.connection.sslmode)),
+              ),
+              h(
+                'tr',
+                null,
+                h('th', { scope: 'row' }, 'Clients without TLS'),
+                h(
+                  'td',
+                  null,
+                  String(t.unencrypted_clients),
+                  ' ',
+                  h('a', { href: '#/database/~connections' }, 'See connections'),
+                ),
+              ),
+            ),
+          ),
+        )
+      : null,
+    h(
+      'p',
+      null,
+      'Apps that connect to the database directly can check its identity with sslmode=verify-full and the certificate as sslrootcert.',
+    ),
+    h(
+      'div',
+      { class: 'toolbar' },
+      h(
+        'button',
+        { class: 'secondary', disabled: !t?.server.ssl, onclick: () => void downloadCert() },
+        'Download certificate',
+      ),
+    ),
+    t && !t.server.ssl
+      ? h('p', { class: 'muted' }, 'The database server has ssl off, so there is no certificate to download.')
+      : null,
+  );
+}
+
+function passwordCard() {
+  const rotate = async () => {
+    const ok = await confirmDialog(
+      'Bauta switches to a new database password at once and keeps it in DATABASE_PASSWORD_FILE. Anything else that connects with this role (psql, other servers, tools) needs the new password; restart the other servers afterwards.',
+      'Reset password',
+    );
+    if (!ok) return;
+    try {
+      const r = await api.post('/admin/v1/database/password', { confirm: 'rotate' });
+      await dialog('New database password', (close) =>
+        h(
+          'div',
+          { class: 'stack' },
+          h('p', null, `The password of ${r.role}. It is shown only now.`),
+          h('code', { class: 'secret', 'data-new-password': '' }, r.password),
+          h(
+            'footer',
+            null,
+            h('button', { class: 'secondary', onclick: () => void copyText(r.password, 'Password copied') }, 'Copy'),
+            h('button', { class: 'primary', onclick: () => close() }, 'Done'),
+          ),
+        ),
+      );
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  return h(
+    'section',
+    { class: 'card stack', 'data-card': 'db-password' },
+    h('h2', null, 'Database password'),
+    h(
+      'p',
+      null,
+      'Reset the password of the role Bauta connects as. The new one is tested before it is kept, and put back if a new connection fails. Needs DATABASE_PASSWORD_FILE on a persistent volume.',
+    ),
+    h(
+      'div',
+      { class: 'toolbar' },
+      h('button', { class: 'danger', onclick: () => void rotate() }, 'Reset database password'),
+    ),
+  );
+}

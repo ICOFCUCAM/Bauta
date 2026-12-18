@@ -9,6 +9,7 @@ import { api } from '../api.js';
 import { formDialog, h, pageHeader, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { authTabs } from './auth-security.js';
+import { databaseCards, generalCards } from './project-general.js';
 
 /**
  * @typedef {{ key: string; label: string; help: string | null; type: string; options: string[] | null;
@@ -19,6 +20,8 @@ import { authTabs } from './auth-security.js';
  */
 
 const PROJECT_TABS = /** @type {[string, string][]} */ ([
+  ['general', 'General'],
+  ['database', 'Database'],
   ['api', 'API'],
   ['network', 'Network restrictions'],
   ['storage', 'Storage'],
@@ -41,8 +44,11 @@ export async function authSettingsPage() {
 
 /** Settings → Project settings (#/settings/~api, ~storage, ...). @param {string[]} params */
 export async function projectSettingsPage(params) {
-  const tab = PROJECT_TABS.some(([id]) => id === params[0]) ? params[0] : 'api';
-  const data = await api.get(`/admin/v1/settings?section=${tab}`);
+  const tab = PROJECT_TABS.some(([id]) => id === params[0]) ? params[0] : 'general';
+  const [data, extra] = await Promise.all([
+    api.get(`/admin/v1/settings?section=${tab}`),
+    tab === 'general' ? generalCards() : tab === 'database' ? databaseCards() : Promise.resolve([]),
+  ]);
   return h(
     'div',
     { class: 'page' },
@@ -63,6 +69,7 @@ export async function projectSettingsPage(params) {
       ),
     ),
     settingsView(data, `#/settings/~${tab}`),
+    extra,
   );
 }
 
@@ -118,6 +125,7 @@ function sectionForm(section, editable) {
   const save = async (/** @type {Record<string, any>} */ values) => {
     try {
       const r = await api.patch('/admin/v1/settings', { values });
+      document.dispatchEvent(new Event('bauta:settings-saved'));
       toast(
         r.restart_required.length
           ? `Saved. ${r.restart_required.join(', ')} take${r.restart_required.length === 1 ? 's' : ''} effect after a restart.`

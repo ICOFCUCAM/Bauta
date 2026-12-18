@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { bytes, confirmDialog, empty, formDialog, h, icon, stat, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
-const OP_LABEL = { base: 'Taking a base backup', recover: 'Preparing a recovery', drill: 'Running a recovery drill' };
+const OP_LABEL = { base: 'Taking a base backup', recover: 'Recovering', drill: 'Running a recovery drill' };
 const duration = (/** @type {number} */ ms) =>
   ms < 1000 ? `${ms} ms` : ms < 120_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 60_000)} min`;
 const localTime = (/** @type {string} */ iso) => new Date(iso).toLocaleString(undefined, { timeZoneName: 'short' });
@@ -64,36 +64,78 @@ export async function pitrSection() {
     );
   }
 
+  // What a recovery produces (gap batch 9: restoring without switching over by hand).
+  const ACTIONS = {
+    new: 'Restore into a new database',
+    inplace: 'Restore in place (replaces the current data)',
+    folder: 'Prepare a folder and switch over by hand',
+  };
   const recover = async (/** @type {any} */ point) => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const v = await formDialog(
+      point ? `Recover to "${point.name}"` : 'Recover to a moment',
+      [
+        ...(point
+          ? []
+          : [
+              {
+                name: 'time',
+                label: `Time (${zone})`,
+                type: 'datetime-local',
+                step: '1',
+                required: true,
+                hint: win.from ? `Possible from ${localTime(win.from)} until a moment ago.` : undefined,
+              },
+            ]),
+        {
+          name: 'action',
+          label: 'Then',
+          type: 'select',
+          options: Object.values(ACTIONS),
+          value: ACTIONS.new,
+          hint: 'Restoring runs the recovered database to copy it: it needs PostgreSQL server binaries of the same version (PG_BIN_DIR). Stored files are not rewound.',
+        },
+        {
+          name: 'database',
+          label: 'New database name (optional)',
+          placeholder: 'empty: <database>_pitr_<id>',
+        },
+        {
+          name: 'directory',
+          label: 'Folder for a prepared recovery (optional)',
+          placeholder: 'absolute path; empty: inside the backup folder',
+        },
+      ],
+      'Start',
+    );
+    if (!v) return;
     /** @type {Record<string, any>} */
-    let body;
-    if (point) {
-      body = { point_id: point.id };
-    } else {
-      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      const v = await formDialog(
-        'Recover to a moment',
-        [
-          {
-            name: 'time',
-            label: `Time (${zone})`,
-            type: 'datetime-local',
-            step: '1',
-            required: true,
-            hint: win.from ? `Possible from ${localTime(win.from)} until a moment ago.` : undefined,
-          },
-          {
-            name: 'directory',
-            label: 'Folder for the recovered database (optional)',
-            placeholder: 'absolute path; empty: inside the backup folder',
-          },
-        ],
-        'Prepare recovery',
-      );
-      if (!v) return;
-      body = { target_time: new Date(v.time).toISOString(), directory: v.directory || undefined };
+    const target = point ? { point_id: point.id } : { target_time: new Date(v.time).toISOString() };
+    if (v.action === ACTIONS.folder) {
+      await act(
+        () => api.post('/admin/v1/backups/pitr/recover', { ...target, directory: v.directory || undefined }),
+        'Recovery started',
+      )();
+      return;
     }
-    await act(() => api.post('/admin/v1/backups/pitr/recover', body), 'Recovery started')();
+    const inPlace = v.action === ACTIONS.inplace;
+    if (
+      inPlace &&
+      !(await confirmDialog(
+        'Every table goes back to that moment; changes made since are lost (a safety backup is taken first). Stored files are not changed.',
+        'Restore in place',
+      ))
+    )
+      return;
+    await act(
+      () =>
+        api.post('/admin/v1/backups/pitr/restore', {
+          ...target,
+          mode: inPlace ? 'in_place' : 'new_database',
+          ...(inPlace ? { confirm: 'restore' } : v.database ? { database: v.database } : {}),
+        }),
+      'Restore started',
+    )();
   };
 
   const streaming = slot.active;
@@ -210,7 +252,7 @@ export async function pitrSection() {
                         disabled: Boolean(current) || !win.from || p.created_at < win.from,
                         onclick: () => recover(p),
                       },
-                      'Recover to just before',
+                      'Recover to this point…',
                     ),
                   ),
                 ),
@@ -233,10 +275,29 @@ export async function pitrSection() {
                 null,
                 h('span', { class: ['badge', tone(r.state)] }, r.state),
                 ' ',
-                h('strong', null, r.kind === 'drill' ? 'Drill' : 'Recovery'),
+                h(
+                  'strong',
+                  null,
+                  r.kind === 'drill'
+                    ? 'Drill'
+                    : r.kind === 'restore'
+                      ? r.mode === 'in_place'
+                        ? 'Restore in place'
+                        : 'Restore into a new database'
+                      : 'Recovery',
+                ),
                 ` to ${localTime(r.target_time)}${r.point ? ` (restore point "${r.point.name}")` : ''}`,
                 r.duration_ms ? ` · ${duration(r.duration_ms)}` : '',
                 ` · ${when(r.started_at)}`,
+                r.kind === 'restore' && r.database && r.state === 'completed'
+                  ? h(
+                      'div',
+                      null,
+                      'Database: ',
+                      h('code', null, r.database),
+                      r.safety_backup ? [' · safety backup ', h('code', null, r.safety_backup)] : null,
+                    )
+                  : null,
                 r.directory && r.state === 'completed'
                   ? h('div', null, 'Folder: ', h('code', null, r.directory))
                   : null,

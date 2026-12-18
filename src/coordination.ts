@@ -27,7 +27,9 @@ export type CoordinationMessage =
   | { type: 'storage_keys' }
   | { type: 'project_webhooks' }
   | { type: 'session_revoked'; id: string }
-  | { type: 'settings' };
+  | { type: 'settings' }
+  /** Settings → General: every server restarts (each at its own moment). */
+  | { type: 'restart' };
 
 type Handler = (m: CoordinationMessage) => void;
 

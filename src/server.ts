@@ -108,6 +108,7 @@ import { memberSsoRoutes } from './admin/member-sso.js';
 import { mcpOAuthRoutes } from './mcp/oauth.js';
 import { LicenceService } from './licensing/service.js';
 import { licenceRoutes } from './licensing/routes.js';
+import { projectRoutes } from './admin/project.js';
 import { openApiSpec } from './openapi.js';
 import { VERSION } from './version.js';
 
@@ -221,8 +222,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   });
 
   const db = new Database(cfg.databaseUrl, cfg.dbPoolMax, { 'bauta.vault_key': cfg.vaultKey });
-  if (cfg.databaseRequireTls) {
-    // DATABASE_REQUIRE_TLS (design 12): never run over an unencrypted database connection.
+  // DATABASE_REQUIRE_TLS (design 12): never run over an unencrypted database connection. Checked
+  // before the migrations for the environment, and again once Studio's stored settings are in.
+  const requireTls = async () => {
+    if (!cfg.databaseRequireTls) return;
     const mine = await db.query(`SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()`);
     if (!mine.rows[0]?.ssl) {
       await db.close();
@@ -230,12 +233,14 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
         'DATABASE_REQUIRE_TLS is on but the database connection is not encrypted: add sslmode=verify-full (and sslrootcert) to DATABASE_URL, and enable ssl on the server',
       );
     }
-  }
+  };
+  await requireTls();
   const applied = await db.migrate(cfg.migrationsDir);
   for (const m of applied) app.log.info(`applied migration ${m.source}/${m.name}`);
   // Settings changed in Studio replace environment variables (gap batch 2): applied before anything reads them.
   const settings = new SettingsStore(db, cfg, (m) => app.log.warn(m));
   await settings.load(true);
+  await requireTls();
 
   const metrics = new Metrics();
   const jwt = new Jwt(cfg.jwtSecret, cfg.accessTokenTtlSec);
@@ -396,6 +401,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   await apiKeys.ensureDefault();
   jwt.apiKeys = apiKeys;
   jwt.legacyKeysEnabled = () => cfg.apiKeys.legacyEnabled;
+  jwt.legacySecretUserTokens = () => cfg.apiKeys.legacySecretUserTokens;
   apiKeys.onChange = () => void coordinator.publish({ type: 'api_keys' });
   // Keys that sign storage URLs (gap batch 8).
   const storageKeys = new StorageKeyRing(db, cfg.jwtSecret);
@@ -737,6 +743,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   connectRoutes(app, ctx);
   const licences = new LicenceService(db, app.log);
   licenceRoutes(app, ctx, licences);
+  projectRoutes(app, ctx, coordinator, licences);
   snippetRoutes(app, ctx);
   notebookRoutes(app, ctx);
   aiRoutes(app, ctx, new Assistant(db, cfg.ai));

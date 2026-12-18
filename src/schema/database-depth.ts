@@ -1,5 +1,7 @@
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
+import { chmod, rename, rm, writeFile } from 'node:fs/promises';
 import type { FastifyInstance } from 'fastify';
+import pg from 'pg';
 import { audit, requireService, type Ctx } from '../context.js';
 import { tlsStatus } from '../db/tls.js';
 import { nextRun, parseCron } from '../functions/cron.js';
@@ -529,6 +531,89 @@ export function databaseDepthRoutes(app: FastifyInstance, ctx: Ctx, cron: SqlCro
     }
     await audit(ctx, req, admin, 'database.role.password', role, { generated: sent === undefined || sent === '' });
     return { role, password };
+  });
+
+  /**
+   * Rotate the password Bauta itself connects with (Project settings → Database, gap batch 9).
+   * It is kept in DATABASE_PASSWORD_FILE, which replaces the password in DATABASE_URL at start-up;
+   * without that file the new password would be lost at the next restart, so rotation is refused.
+   * Order: write the new file aside, change the role, prove a new connection works (else change
+   * the role back), then move the file into place and use the new password for new connections.
+   */
+  app.post('/admin/v1/database/password', async (req) => {
+    const admin = await requireService(ctx, req);
+    const body = (req.body ?? {}) as { password?: unknown; confirm?: unknown };
+    if (body.confirm !== 'rotate')
+      throw new ApiError(400, 'Apps and tools that use this password must be updated: send confirm "rotate"');
+    const file = ctx.cfg.databasePasswordFile;
+    if (!file)
+      throw new ApiError(
+        409,
+        'Set DATABASE_PASSWORD_FILE to a file on a persistent volume first: the rotated password is kept there, so it survives restarts',
+        'password_file_unset',
+      );
+    let password: string;
+    if (body.password === undefined || body.password === null || body.password === '')
+      password = randomBytes(24).toString('base64url');
+    else {
+      password = String(body.password);
+      if (!/^[\x21-\x7e]{16,128}$/.test(password))
+        throw new ApiError(400, 'A password must be 16 to 128 printable ASCII characters, without spaces');
+    }
+    const oldUrl = ctx.cfg.databaseUrl;
+    const u = new URL(oldUrl);
+    const role = decodeURIComponent(u.username) || 'postgres';
+    const oldPassword = decodeURIComponent(u.password);
+    u.password = encodeURIComponent(password);
+    const newUrl = u.toString();
+    const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
+    try {
+      await writeFile(tmp, `${password}\n`, { mode: 0o600 });
+    } catch (e) {
+      throw new ApiError(
+        409,
+        `DATABASE_PASSWORD_FILE can't be written: ${(e as Error).message}`,
+        'password_file_unwritable',
+      );
+    }
+    const setPassword = (pw: string) => db.query(`ALTER ROLE CURRENT_USER PASSWORD ${ql(scramVerifier(pw))}`);
+    try {
+      await setPassword(password);
+    } catch (e) {
+      await rm(tmp, { force: true });
+      throw new ApiError(422, (e as Error).message, 'password_failed');
+    }
+    const probe = new pg.Client({ connectionString: newUrl, connectionTimeoutMillis: 5000 });
+    try {
+      await probe.connect();
+      await probe.query('SELECT 1');
+    } catch (e) {
+      // Put the old password back while our open connections still work.
+      if (oldPassword) await setPassword(oldPassword).catch(() => {});
+      await rm(tmp, { force: true });
+      throw new ApiError(
+        502,
+        `The new password was changed back: a new connection with it failed (${(e as Error).message})`,
+        'password_check_failed',
+      );
+    } finally {
+      await probe.end().catch(() => {});
+    }
+    await rename(tmp, file);
+    await chmod(file, 0o600).catch(() => {});
+    ctx.cfg.databaseUrl = newUrl;
+    db.setConnectionString(newUrl);
+    // WAL streaming uses the same role unless PITR_REPLICATION_URL names another.
+    if (ctx.cfg.backups.pitr.replicationUrl === oldUrl) ctx.cfg.backups.pitr.replicationUrl = newUrl;
+    await audit(ctx, req, admin, 'database.password.rotate', role, {
+      generated: body.password === undefined || body.password === null || body.password === '',
+    });
+    return {
+      role,
+      password,
+      // Other servers, backups and replication read the file when they start: restart them.
+      restart_recommended: true,
+    };
   });
 
   // ------------------------------------------------------------------ SQL cron

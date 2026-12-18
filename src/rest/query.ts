@@ -13,7 +13,11 @@ export class ApiError extends Error {
 }
 
 const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'or', 'and', 'on_conflict', 'columns']);
-const MAX_LIMIT = 1000;
+let MAX_LIMIT = 1000;
+/** The most rows one request returns (API_MAX_ROWS); an explicit larger limit is capped to it. */
+export function setMaxRows(n: number) {
+  MAX_LIMIT = n;
+}
 
 const OPS: Record<string, string> = {
   eq: '=',

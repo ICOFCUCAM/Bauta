@@ -161,13 +161,13 @@ A session is `{access_token, token_type, expires_in, expires_at, refresh_token, 
 
 **Query parameters**
 
-| Parameter         | Example                                                                 |
-| ----------------- | ----------------------------------------------------------------------- |
-| `select`          | `select=id,title,author:user_id` (with `alias:column`)                  |
-| `order`           | `order=created_at.desc.nullslast,id`                                    |
-| `limit`, `offset` | `limit=20&offset=40`. `limit` is capped at 1000.                        |
-| Column filter     | `status=eq.active`                                                      |
-| Logic             | `or=(status.eq.active,and(priority.gte.3,done.is.false))`, `not.or=(…)` |
+| Parameter         | Example                                                                      |
+| ----------------- | ---------------------------------------------------------------------------- |
+| `select`          | `select=id,title,author:user_id` (with `alias:column`)                       |
+| `order`           | `order=created_at.desc.nullslast,id`                                         |
+| `limit`, `offset` | `limit=20&offset=40`. `limit` is capped at `API_MAX_ROWS` (1000 by default). |
+| Column filter     | `status=eq.active`                                                           |
+| Logic             | `or=(status.eq.active,and(priority.gte.3,done.is.false))`, `not.or=(…)`      |
 
 **Operators:** `eq neq gt gte lt lte` · `like ilike` (`*` is a wildcard) · `is` (`null`, `true`, `false`, `unknown`) · `in.(a,b,"c d")` · `cs cd` (contains / contained by, for arrays and jsonb) · `fts wfts` (full-text search) · any operator can be prefixed with `not.`.
 
@@ -221,6 +221,10 @@ Filters apply before grouping. Aggregates can't be combined with `*` or embedded
 ### Pagination with Range
 
 `Range: 10-19` returns rows 10 to 19. With `Prefer: count=exact`, a page that isn't the whole result answers `206 Partial Content` with `Content-Range: 10-19/240`. A page starting past the end answers `416` with `Content-Range: */240`.
+
+### Data API settings
+
+Project settings → API: **Max rows** (`API_MAX_ROWS`) caps every read; **Extra search path** (`API_EXTRA_SEARCH_PATH`) puts more schemas on `search_path` after the requested one, so a function that calls an unqualified extension function resolves it; turning the **Data API** off (`API_ENABLED=false`) answers 503 `data_api_disabled` to everyone but the service role (secret keys, Studio). All three apply at once.
 
 ### More than one schema
 

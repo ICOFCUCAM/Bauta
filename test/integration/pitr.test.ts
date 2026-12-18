@@ -318,3 +318,83 @@ test('Sentinel flags a stopped WAL stream and an orphaned slot', async () => {
   s.ctx.cfg.backups.pitr.enabled = true;
   Object.assign(s.pitr.stats, stats);
 });
+
+test('one-click restore to a moment: into a new database, then in place', async (t) => {
+  await s.ctx.db.query(`TRUNCATE public.ledger RESTART IDENTITY`);
+  await s.ctx.db.query(`INSERT INTO public.ledger (note) SELECT 'kept ' || g FROM generate_series(1, 7) g`);
+  const target = (
+    await s.ctx.db.query(`SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS t`)
+  ).rows[0].t as string;
+  await new Promise((r) => setTimeout(r, 30));
+  await s.ctx.db.query(`DELETE FROM public.ledger WHERE id % 2 = 1`); // the mistake: 4 of 7 rows gone
+
+  // Checked before anything starts: an in-place restore needs confirming.
+  const unconfirmed = await api('POST', '/admin/v1/backups/pitr/restore', { target_time: target, mode: 'in_place' });
+  assert.equal(unconfirmed.statusCode, 400);
+  assert.equal(unconfirmed.json().code, 'confirmation_required');
+  assert.equal(
+    (await api('POST', '/admin/v1/backups/pitr/restore', { target_time: target, mode: 'sideways' })).statusCode,
+    400,
+  );
+
+  const started = await api('POST', '/admin/v1/backups/pitr/restore', {
+    target_time: target,
+    mode: 'new_database',
+    database: `${DB}_rewound`,
+  });
+  if (!PG_CTL) {
+    // Running the recovered database needs same-version server binaries and a non-root user.
+    assert.equal(started.statusCode, 409, started.body);
+    assert.equal(started.json().code, 'pitr_restore_unavailable');
+    t.diagnostic('restore not run: no same-version PostgreSQL server binaries, or running as root');
+    return;
+  }
+  assert.equal(started.statusCode, 202, started.body);
+  let rec = await s.pitr.recovery(started.json().id);
+  await until(
+    'the restore into a new database',
+    async () => {
+      rec = await s.pitr.recovery(started.json().id);
+      return rec.state !== 'running';
+    },
+    180_000,
+  );
+  assert.equal(rec.state, 'completed', `${rec.error} ${rec.details.join(' ')}`);
+  assert.equal(rec.kind, 'restore');
+  assert.equal(rec.database, `${DB}_rewound`);
+  const u = new URL(ADMIN_URL);
+  u.pathname = `/${DB}_rewound`;
+  const c = new pg.Client({ connectionString: u.toString() });
+  await c.connect();
+  try {
+    assert.equal((await c.query(`SELECT count(*)::int AS n FROM public.ledger`)).rows[0].n, 7);
+  } finally {
+    await c.end();
+    await admin(`DROP DATABASE IF EXISTS ${DB}_rewound WITH (FORCE)`);
+  }
+  // The live database still has the mistake.
+  assert.equal((await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.ledger`)).rows[0].n, 3);
+
+  const inPlace = await api('POST', '/admin/v1/backups/pitr/restore', {
+    target_time: target,
+    mode: 'in_place',
+    confirm: 'restore',
+  });
+  assert.equal(inPlace.statusCode, 202, inPlace.body);
+  await until(
+    'the in-place restore',
+    async () => {
+      rec = await s.pitr.recovery(inPlace.json().id);
+      return rec.state !== 'running';
+    },
+    180_000,
+  );
+  assert.equal(rec.state, 'completed', `${rec.error} ${rec.details.join(' ')}`);
+  assert.ok(rec.safety_backup, 'a safety backup was taken first');
+  assert.equal((await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.ledger`)).rows[0].n, 7);
+  // The audit log went back to the target too; the restore is recorded again once done.
+  await until('the completed restore in the audit log', async () =>
+    Boolean((await s.ctx.db.query(`SELECT 1 FROM bauta.audit_log WHERE action = 'pitr.restore.completed'`)).rowCount),
+  );
+  assert.ok(!existsSync(path.join(DIR, 'pitr/restores', rec.id)), 'the work folder is removed');
+});

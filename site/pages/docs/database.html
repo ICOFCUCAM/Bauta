@@ -460,6 +460,12 @@ SELECT * FROM pgmq.metrics('emails');</code></pre>
 </ul>
 <h2 id="connection-encryption">Connection encryption</h2>
 <p>Database → Connections shows whether Bauta's own connection is encrypted (protocol and cipher), whether the server has <code>ssl</code> on, and how many client connections don't use TLS (<code>GET /admin/v1/database/tls</code>). Choose TLS in <code>DATABASE_URL</code> with <code>sslmode=verify-full</code> and <code>sslrootcert</code>, and set <code>DATABASE_REQUIRE_TLS=true</code> so the server refuses to start over an unencrypted connection. The posture audit flags an unencrypted connection to a database on another machine (high in production).</p>
+<p><strong>Project settings → Database</strong> brings these together:</p>
+<ul>
+<li><strong>Require TLS</strong> is <code>DATABASE_REQUIRE_TLS</code> as a setting. Turning it on is refused while Bauta's own connection is unencrypted, so a restart can't fail on it.</li>
+<li><strong>Download certificate</strong> gets the certificate chain the database server presents (<code>GET /admin/v1/database/tls/certificate</code>, <code>?format=pem</code> for the file). Use it as <code>sslrootcert</code> with <code>sslmode=verify-full</code> when the chain ends in its own CA (self-signed); a server that leaves its CA out of the chain needs the CA from whoever issued the certificate.</li>
+<li><strong>Reset database password</strong> gives the role Bauta connects as a new password (<code>POST /admin/v1/database/password {&quot;confirm&quot;: &quot;rotate&quot;}</code>, <code>sql:write</code>, shown once). The password is tested on a new connection before it is kept, and put back if that fails. It is written to <code>DATABASE_PASSWORD_FILE</code>, which replaces the password in <code>DATABASE_URL</code> at start-up, so set that variable to a file on a persistent volume first (otherwise the reset is refused). This server uses the new password at once; restart the others, and update anything else that connects as this role.</li>
+</ul>
 <h2 id="permissions">Permissions</h2>
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Action</th><th>Permission</th></tr></thead>

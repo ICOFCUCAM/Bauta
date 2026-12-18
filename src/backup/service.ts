@@ -663,10 +663,19 @@ export class BackupService {
     database: string,
     mode: 'atomic' | 'tolerant',
   ): Promise<RunResult & { errors: number }> {
-    if (!this.tools) await this.checkTools();
-    const tools = this.tools!;
     const input = await this.open(id, m, 'database.dump');
     if (!input) throw new Error('the backup has no database file');
+    return this.restoreStream(input, database, mode);
+  }
+
+  /** pg_restore a custom-format dump into `database`, through psql (atomic: one transaction, stop on error). */
+  private async restoreStream(
+    input: Readable,
+    database: string,
+    mode: 'atomic' | 'tolerant',
+  ): Promise<RunResult & { errors: number }> {
+    if (!this.tools) await this.checkTools();
+    const tools = this.tools!;
     const env = this.pgEnv(database);
     const restore = spawn(
       tools.pgRestore,
@@ -958,6 +967,57 @@ export class BackupService {
       await this.writeStatus(st);
       return rec;
     });
+  }
+
+  /**
+   * Restore a database dump made elsewhere (a point-in-time recovery, gap batch 9) the way a
+   * backup is restored: into a new database, or in place (a safety backup first, then maintenance
+   * mode and one transaction, so a failure changes nothing). Stored files are not touched.
+   */
+  async restoreDump(
+    file: string,
+    opts: { mode: 'new_database' | 'in_place'; database?: string; label: string },
+  ): Promise<{ database: string; safety_backup?: string; errors: number; duration_ms: number }> {
+    const database =
+      opts.mode === 'in_place'
+        ? this.databaseName()
+        : (opts.database ??
+          `${this.databaseName()}_pitr_${opts.label.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`.slice(0, 63));
+    if (opts.mode === 'new_database' && !DB_NAME_RE.test(database))
+      throw new ApiError(400, 'database must be lowercase letters, digits and _');
+    let safety: string | undefined;
+    if (opts.mode === 'in_place') {
+      const s = await this.create('safety', { verify: false });
+      if (s.state !== 'completed')
+        throw new ApiError(500, `The safety backup failed, so nothing was restored: ${s.error}`, 'backup_failed');
+      safety = s.id;
+    }
+    return this.exclusive('restore', opts.label, async () => {
+      const started = Date.now();
+      if (opts.mode === 'new_database') {
+        const exists = await this.db.query(`SELECT 1 FROM pg_database WHERE datname = $1`, [database]);
+        if (exists.rowCount) throw new ApiError(409, `Database ${database} already exists`, 'database_exists');
+        await this.db.query(`CREATE DATABASE "${database}"`);
+        const r = await this.restoreStream(createReadStream(file), database, 'tolerant');
+        if (r.code !== 0) throw new Error(`The restore failed: ${r.stderr.trim().slice(0, 1000)}`);
+        return { database, errors: r.errors, duration_ms: Date.now() - started };
+      }
+      this.maintenance = true;
+      try {
+        const r = await this.restoreStream(createReadStream(file), database, 'atomic');
+        if (r.code !== 0 || r.errors)
+          throw new Error(`The restore failed and changed nothing: ${firstErrors(r.stderr) || 'unknown error'}`);
+        return { database, safety_backup: safety, errors: 0, duration_ms: Date.now() - started };
+      } finally {
+        this.maintenance = false;
+      }
+    });
+  }
+
+  /** pg_dump, as found by checkTools (PG_BIN_DIR or PATH). */
+  async dumpTool(): Promise<string> {
+    if (!this.tools) await this.checkTools();
+    return this.tools!.pgDump;
   }
 
   // ------------------------------------------------------------------ retention and schedule

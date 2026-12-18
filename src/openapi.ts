@@ -2429,6 +2429,34 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Overview'), ...errors(403) },
         }),
       },
+      '/admin/v1/project': {
+        get: op(
+          'Admin',
+          'The project name, installation id, version and whether Studio may restart the servers',
+          SERVICE,
+          {
+            responses: { 200: ok('Project'), ...errors(403) },
+          },
+        ),
+      },
+      '/admin/v1/restart': {
+        post: op(
+          'Admin',
+          'Drain and restart this server or every server (needs SERVER_RESTART_ENABLED and a supervisor)',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              required: ['confirm'],
+              properties: {
+                scope: { type: 'string', enum: ['all', 'this'] },
+                confirm: { type: 'string', enum: ['restart'] },
+              },
+            }),
+            responses: { 202: ok('Restarting'), ...errors(400, 403, 409) },
+          },
+        ),
+      },
       // ---------------------------------------------------------------- API and access (gap batch 7)
       '/admin/v1/api-keys': {
         get: op('API keys', 'Publishable and secret API keys (secret values are never listed)', SERVICE, {
@@ -2909,6 +2937,27 @@ export function openApiSpec(): Record<string, unknown> {
           }),
           responses: { 202: ok('{status, id}'), ...errors(400, 404, 409) },
         }),
+      },
+      '/admin/v1/backups/pitr/restore': {
+        post: op(
+          'Backups',
+          'Restore the database as it was at a moment, into a new database or in place (needs same-version server binaries)',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              required: ['mode'],
+              properties: {
+                target_time: { type: 'string', format: 'date-time' },
+                point_id: { type: 'integer' },
+                mode: { type: 'string', enum: ['new_database', 'in_place'] },
+                database: { type: 'string' },
+                confirm: { type: 'string', enum: ['restore'] },
+              },
+            }),
+            responses: { 202: ok('{status, id}'), ...errors(400, 404, 409) },
+          },
+        ),
       },
       '/admin/v1/backups/pitr/drill': {
         post: op(
@@ -3653,6 +3702,22 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('The changed sections and the settings that need a restart') },
         }),
       },
+      '/admin/v1/settings/export': {
+        get: op('Settings', 'The settings in effect as a file (secret values are never included)', SERVICE, {
+          parameters: [query('defaults', 'true: also settings left at their default')],
+          responses: { 200: ok('{format, version, exported_at, values, secrets_set}') },
+        }),
+      },
+      '/admin/v1/settings/diff': {
+        post: op('Settings', 'Compare a settings file with the settings in effect (changes nothing)', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['values'],
+            properties: { format: { type: 'string' }, values: { type: 'object', additionalProperties: true } },
+          }),
+          responses: { 200: ok('{changes, unchanged, problems, conflicts}'), ...errors(400) },
+        }),
+      },
       '/admin/v1/settings/test-email': {
         post: op('Settings', 'Send a test email with the email settings in effect', SERVICE, {
           requestBody: body({ type: 'object', required: ['to'], properties: { to: { type: 'string' } } }),
@@ -4058,6 +4123,32 @@ export function openApiSpec(): Record<string, unknown> {
         get: op('Sentinel', 'Run the attack corpus against the current rules', SERVICE, {
           responses: { 200: ok('OK') },
         }),
+      },
+      '/admin/v1/database/password': {
+        post: op(
+          'Database',
+          'Rotate the password Bauta connects with (kept in DATABASE_PASSWORD_FILE); shown once',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              required: ['confirm'],
+              properties: { password: { type: 'string' }, confirm: { type: 'string', enum: ['rotate'] } },
+            }),
+            responses: { 200: ok('{role, password, restart_recommended}'), ...errors(400, 409, 422, 502) },
+          },
+        ),
+      },
+      '/admin/v1/database/tls/certificate': {
+        get: op(
+          'Database',
+          'The certificate chain the database server presents (sslrootcert for verify-full)',
+          SERVICE,
+          {
+            parameters: [query('format', 'pem: the PEM file instead of JSON')],
+            responses: { 200: ok('{pem, certificates}'), ...errors(409, 502) },
+          },
+        ),
       },
       '/admin/v1/database/tls': {
         get: op(

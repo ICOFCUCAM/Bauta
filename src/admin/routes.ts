@@ -41,6 +41,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
     return {
       version: VERSION,
       env: ctx.cfg.env,
+      project_name: ctx.cfg.projectName || null,
       database: dbInfo,
       counts: { ...counts, tables: [...schema.tables.values()].filter((t) => t.kind === 'table').length },
       security: {

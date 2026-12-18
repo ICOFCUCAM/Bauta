@@ -341,6 +341,12 @@ SELECT * FROM pgmq.metrics('emails');
 
 Database → Connections shows whether Bauta's own connection is encrypted (protocol and cipher), whether the server has `ssl` on, and how many client connections don't use TLS (`GET /admin/v1/database/tls`). Choose TLS in `DATABASE_URL` with `sslmode=verify-full` and `sslrootcert`, and set `DATABASE_REQUIRE_TLS=true` so the server refuses to start over an unencrypted connection. The posture audit flags an unencrypted connection to a database on another machine (high in production).
 
+**Project settings → Database** brings these together:
+
+- **Require TLS** is `DATABASE_REQUIRE_TLS` as a setting. Turning it on is refused while Bauta's own connection is unencrypted, so a restart can't fail on it.
+- **Download certificate** gets the certificate chain the database server presents (`GET /admin/v1/database/tls/certificate`, `?format=pem` for the file). Use it as `sslrootcert` with `sslmode=verify-full` when the chain ends in its own CA (self-signed); a server that leaves its CA out of the chain needs the CA from whoever issued the certificate.
+- **Reset database password** gives the role Bauta connects as a new password (`POST /admin/v1/database/password {"confirm": "rotate"}`, `sql:write`, shown once). The password is tested on a new connection before it is kept, and put back if that fails. It is written to `DATABASE_PASSWORD_FILE`, which replaces the password in `DATABASE_URL` at start-up, so set that variable to a file on a persistent volume first (otherwise the reset is refused). This server uses the new password at once; restart the others, and update anything else that connects as this role.
+
 ## Permissions
 
 | Action                                                                                  | Permission                 |

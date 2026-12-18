@@ -180,7 +180,10 @@
 <tr><td><code>MIGRATIONS_DIR</code></td><td>—</td><td>Directory of your own <code>NNNN_name.sql</code> migrations</td></tr>
 <tr><td><code>CORS_ORIGINS</code></td><td><code>*</code></td><td>Comma-separated origins, for example <code>https://app.example.com</code>. <code>*</code> is refused in production with the <code>public</code>, <code>enterprise</code> and <code>high-risk</code> profiles.</td></tr>
 <tr><td><code>SECURITY_PROFILE</code></td><td><code>standard</code></td><td><code>standard</code>, <code>public</code>, <code>internal</code>, <code>enterprise</code> or <code>high-risk</code>: hardened defaults for the kind of project. See <a href="#security-profiles">Security profiles</a>.</td></tr>
-<tr><td><code>DATABASE_REQUIRE_TLS</code></td><td><code>false</code></td><td>Refuse to start unless the database connection is encrypted. Choose TLS in <code>DATABASE_URL</code> (<code>sslmode=verify-full&amp;sslrootcert=/path/ca.pem</code>).</td></tr>
+<tr><td><code>DATABASE_REQUIRE_TLS</code></td><td><code>false</code></td><td>Refuse to start unless the database connection is encrypted (also Project settings → Database; turning it on there needs an encrypted connection). Choose TLS in <code>DATABASE_URL</code> (<code>sslmode=verify-full&amp;sslrootcert=/path/ca.pem</code>).</td></tr>
+<tr><td><code>DATABASE_PASSWORD_FILE</code></td><td>—</td><td>A file on a persistent volume holding the database password; it replaces the one in <code>DATABASE_URL</code>. Needed to reset that password from Studio (Project settings → Database), which writes the new one here</td></tr>
+<tr><td><code>PROJECT_NAME</code></td><td>—</td><td>What Studio calls the project (sidebar, browser tab); also Project settings → General</td></tr>
+<tr><td><code>SERVER_RESTART_ENABLED</code></td><td><code>false</code></td><td>Studio may restart the servers (Project settings → General). Each drains its requests and exits with code 75: only turn it on where a supervisor starts it again (the Compose file sets <code>restart: unless-stopped</code> and this to <code>true</code>; systemd <code>Restart=on-failure</code>; Kubernetes)</td></tr>
 <tr><td><code>SHUTDOWN_TIMEOUT</code></td><td><code>20</code></td><td>Seconds to drain before a forced exit</td></tr>
 </tbody>
 </table></div>
@@ -310,6 +313,10 @@
 <tr><td><code>API_SCHEMAS</code></td><td><code>public</code></td><td>Schemas the REST API exposes, comma-separated; the first is the default, others by <code>Accept-Profile</code></td></tr>
 <tr><td><code>API_AGGREGATES</code></td><td><code>true</code></td><td><code>count()</code>, <code>sum()</code>, <code>avg()</code>, <code>min()</code>, <code>max()</code> in <code>select</code></td></tr>
 <tr><td><code>API_LEGACY_KEYS_ENABLED</code></td><td><code>true</code></td><td>Accept the anon and service_role JWTs as API keys. Turn off once apps use publishable and secret keys (<a href="/docs/api-access">api-access.md</a>)</td></tr>
+<tr><td><code>AUTH_LEGACY_SECRET_USER_TOKENS</code></td><td><code>true</code></td><td>Accept user access tokens signed with <code>BAUTA_JWT_SECRET</code> (HS256). Turn off once a signing key signs every new token (Authentication → Signing keys): such tokens are then old or forged, and refused; sessions continue with a refresh</td></tr>
+<tr><td><code>API_ENABLED</code></td><td><code>true</code></td><td>The Data API. Off: <code>/rest/v1</code> answers 503 <code>data_api_disabled</code> to publishable and anon keys and to users; secret keys, the service role and Studio keep working</td></tr>
+<tr><td><code>API_MAX_ROWS</code></td><td><code>1000</code></td><td>The most rows one read returns; a larger <code>limit=</code> is capped to it (1 to 1,000,000)</td></tr>
+<tr><td><code>API_EXTRA_SEARCH_PATH</code></td><td>—</td><td>Schemas put on <code>search_path</code> after the requested one, comma-separated (for example <code>extensions</code>), so unqualified names in functions and views resolve</td></tr>
 </tbody>
 </table></div>
 <h2 id="ai-mcp-graphql-branches-vault">AI, MCP, GraphQL, branches, vault</h2>
@@ -505,6 +512,15 @@
 <li><strong>Send test email</strong> (<code>POST /admin/v1/settings/test-email</code>) checks the SMTP server and credentials in effect.</li>
 </ul>
 <p>Set <code>SETTINGS_EDITABLE=false</code> where the environment (for example a GitOps repository) must stay the only source of configuration.</p>
+<h3 id="settings-as-a-file">Settings as a file</h3>
+<p>Project settings → General → <strong>Settings file</strong> keeps the settings in your repository, next to the migrations, and sets up another project the same way:</p>
+<ul>
+<li><strong>Export</strong> (<code>GET /admin/v1/settings/export</code>, <code>?defaults=true</code> for every setting) downloads <code>bauta-settings.json</code>: <code>{&quot;format&quot;: &quot;bauta-settings&quot;, &quot;version&quot;: 1, &quot;values&quot;: {...}, &quot;secrets_set&quot;: [...]}</code>. Secret values are never in it; <code>secrets_set</code> names the ones that are set.</li>
+<li><strong>Compare and apply</strong> reads a file and shows what would change (<code>POST /admin/v1/settings/diff</code>, which changes nothing): each setting that differs, those that need a restart, unknown keys and invalid values. Applying sends only the differences through <code>PATCH /admin/v1/settings</code>, with its usual checks and audit entry.</li>
+<li>In CI, posting the file to <code>/admin/v1/settings/diff</code> shows drift between the repository and a running project: fail the step when <code>changes</code> or <code>problems</code> is not empty.</li>
+</ul>
+<h3 id="restarting-from-studio">Restarting from Studio</h3>
+<p>Project settings → General → <strong>Restart</strong> drains every server (one after another, a few seconds apart) or only the one answering, like a deploy: requests in flight finish, Realtime clients reconnect. It is offered when <code>SERVER_RESTART_ENABLED=true</code>, because a server that exits without a supervisor stays down. Audited as <code>project.restart</code>.</p>
           </div>
         </article>
       </div>

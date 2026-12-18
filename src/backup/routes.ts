@@ -200,22 +200,25 @@ export function backupRoutes(app: FastifyInstance, ctx: Ctx, backups: BackupServ
     return reply.code(201).send(point);
   });
 
+  /** A target_time (with an explicit time zone) or a point_id. */
+  const parseTarget = (b: { target_time?: unknown; point_id?: unknown }): { target?: string; pointId?: number } => {
+    if (b.point_id !== undefined) {
+      const pointId = Number(b.point_id);
+      if (!Number.isInteger(pointId)) throw new ApiError(400, 'point_id must be an integer');
+      return { pointId };
+    }
+    // Require an explicit time zone: a recovery an hour off is a silent disaster.
+    if (typeof b.target_time !== 'string' || !/(Z|[+-]\d{2}:?\d{2})$/.test(b.target_time))
+      throw new ApiError(400, 'target_time must be an ISO 8601 time with a time zone, e.g. 2026-11-23T14:05:00Z');
+    if (Number.isNaN(Date.parse(b.target_time))) throw new ApiError(400, 'target_time is not a valid time');
+    return { target: b.target_time };
+  };
+
   app.post('/admin/v1/backups/pitr/recover', async (req, reply) => {
     const admin = await requireService(ctx, req);
     requirePitr();
     const b = (req.body ?? {}) as { target_time?: unknown; point_id?: unknown; directory?: unknown };
-    let target: string | undefined;
-    let pointId: number | undefined;
-    if (b.point_id !== undefined) {
-      pointId = Number(b.point_id);
-      if (!Number.isInteger(pointId)) throw new ApiError(400, 'point_id must be an integer');
-    } else {
-      // Require an explicit time zone: a recovery an hour off is a silent disaster.
-      if (typeof b.target_time !== 'string' || !/(Z|[+-]\d{2}:?\d{2})$/.test(b.target_time))
-        throw new ApiError(400, 'target_time must be an ISO 8601 time with a time zone, e.g. 2026-11-23T14:05:00Z');
-      if (Number.isNaN(Date.parse(b.target_time))) throw new ApiError(400, 'target_time is not a valid time');
-      target = b.target_time;
-    }
+    const { target, pointId } = parseTarget(b);
     if (b.directory !== undefined && (typeof b.directory !== 'string' || !b.directory.startsWith('/')))
       throw new ApiError(400, 'directory must be an absolute path');
     notBusy();
@@ -227,6 +230,62 @@ export function backupRoutes(app: FastifyInstance, ctx: Ctx, backups: BackupServ
       directory: b.directory ?? null,
     });
     background('recovery', done);
+    return reply.code(202).send({ status: 'started', id });
+  });
+
+  /**
+   * One-click restore to a moment (gap batch 9): into a new database, or in place after a safety
+   * backup. Validated before answering; the recovery and the restore run in the background.
+   */
+  app.post('/admin/v1/backups/pitr/restore', async (req, reply) => {
+    const admin = await requireService(ctx, req);
+    requirePitr();
+    const b = (req.body ?? {}) as {
+      target_time?: unknown;
+      point_id?: unknown;
+      mode?: unknown;
+      database?: unknown;
+      confirm?: unknown;
+    };
+    const target = parseTarget(b);
+    if (b.mode !== 'new_database' && b.mode !== 'in_place')
+      throw new ApiError(400, 'mode must be new_database or in_place');
+    if (b.mode === 'in_place' && b.confirm !== 'restore')
+      throw new ApiError(
+        400,
+        'An in-place restore replaces every table with its state at that moment: confirm by sending confirm "restore"',
+        'confirmation_required',
+      );
+    if (
+      b.database !== undefined &&
+      (b.mode !== 'new_database' || typeof b.database !== 'string' || !/^[a-z_][a-z0-9_]{0,62}$/.test(b.database))
+    )
+      throw new ApiError(400, 'database (new_database only) must be lowercase letters, digits and _');
+    notBusy();
+    const { id, done } = await pitr.startRestore(
+      { ...target, mode: b.mode, database: b.database as string | undefined },
+      backups,
+    );
+    await audit(ctx, req, admin, 'pitr.restore', id, {
+      target_time: target.target ?? null,
+      point_id: target.pointId ?? null,
+      mode: b.mode,
+      database: b.database ?? null,
+    });
+    background(
+      'point-in-time restore',
+      done.then(async (rec) => {
+        // In place, the audit log went back to the target too: record the restore again, and
+        // reload the schema the API serves.
+        if (rec.mode === 'in_place' && rec.state === 'completed') {
+          await ctx.schema.load();
+          await audit(ctx, req, admin, 'pitr.restore.completed', id, {
+            target_time: rec.target_time,
+            safety_backup: rec.safety_backup ?? null,
+          });
+        }
+      }),
+    );
     return reply.code(202).send({ status: 'started', id });
   });
 

@@ -318,7 +318,7 @@ function shell() {
   const project = h(
     'div',
     { class: 'side-project', title: 'This Bauta server' },
-    h('strong', null, location.host),
+    h('strong', { 'data-project-name': '' }, location.host),
     h('span', { 'data-project-meta': '' }, h('span', { class: 'env-dot' }), 'Bauta'),
   );
 
@@ -511,16 +511,36 @@ function shell() {
   replace(root, layout);
 
   // The server's environment and version, for the project block (best effort).
-  if (canSee('project:read'))
+  const loadProject = () =>
     api
       .get('/admin/v1/overview')
       .then((o) => {
         const meta = nav.querySelector('[data-project-meta]');
         if (meta) replace(meta, h('span', { class: ['env-dot', o.env] }), `${o.env} · v${o.version}`);
+        // Settings → General → Project name, when set.
+        const name = nav.querySelector('[data-project-name]');
+        if (!name) return;
+        projectName = o.project_name || null;
+        name.textContent = projectName ?? location.host;
+        if (projectName) name.setAttribute('title', location.host);
+        else name.removeAttribute('title');
+        document.title = document.title.replace(/· .*$/, `· ${projectName ?? 'Bauta Studio'}`);
       })
       .catch(() => {});
+  if (canSee('project:read')) {
+    loadProject();
+    // A saved project name shows in the sidebar and the browser tab without a reload.
+    if (onSettingsSaved) document.removeEventListener('bauta:settings-saved', onSettingsSaved);
+    onSettingsSaved = loadProject;
+    document.addEventListener('bauta:settings-saved', onSettingsSaved);
+  }
   route();
 }
+
+/** Settings → General → Project name, for the browser tab (null: not set). @type {string | null} */
+let projectName = null;
+/** Reloads the project block after a settings save (one listener per signed-in shell). @type {(() => void) | null} */
+let onSettingsSaved = null;
 
 /** @param {string} path @param {RegExpExecArray | null} m @param {string} nav */
 function renderCrumbs(path, m, nav) {
@@ -537,7 +557,7 @@ function renderCrumbs(path, m, nav) {
     el,
     parts.flatMap((p, i) => (i ? [h('span', { class: 'sep', 'aria-hidden': 'true' }, '/'), p] : [p])),
   );
-  document.title = `${param || label} · Bauta Studio`;
+  document.title = `${param || label} · ${projectName ?? 'Bauta Studio'}`;
   void path;
 }
 

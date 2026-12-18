@@ -221,6 +221,36 @@ test('signing keys: tokens get a kid, the JWKS verifies them, rotation keeps old
   );
 });
 
+test('the legacy JWT secret can be revoked for user tokens once a signing key signs them', async () => {
+  const off = { values: { AUTH_LEGACY_SECRET_USER_TOKENS: false } };
+  const refused = await admin('PATCH', '/admin/v1/settings', off);
+  assert.equal(refused.statusCode, 422, refused.body);
+  assert.equal(refused.json().code, 'no_signing_key');
+
+  const legacy = await signup('revoke-legacy@example.com');
+  assert.equal(decodeProtectedHeader(legacy.access_token).alg, 'HS256');
+  const k = (await admin('POST', '/admin/v1/auth/signing-keys', { algorithm: 'ES256' })).json();
+  await admin('POST', `/admin/v1/auth/signing-keys/${k.kid}/activate`);
+  assert.equal((await admin('PATCH', '/admin/v1/settings', off)).statusCode, 200);
+  try {
+    const r = await req('GET', '/auth/v1/user', { token: legacy.access_token });
+    assert.equal(r.statusCode, 401);
+    assert.equal(r.json().code, 'legacy_secret_revoked');
+    // The API keys are separate (API_LEGACY_KEYS_ENABLED), and the session itself lives on:
+    // refreshing gives a token signed with the signing key.
+    const refreshed = await req('POST', '/auth/v1/token?grant_type=refresh_token', {
+      payload: { refresh_token: legacy.refresh_token },
+    });
+    assert.equal(refreshed.statusCode, 200, refreshed.body);
+    assert.equal(decodeProtectedHeader(refreshed.json().access_token).kid, k.kid);
+    assert.equal((await req('GET', '/auth/v1/user', { token: refreshed.json().access_token })).statusCode, 200);
+  } finally {
+    await admin('PATCH', '/admin/v1/settings', { values: { AUTH_LEGACY_SECRET_USER_TOKENS: null } });
+    await admin('POST', '/admin/v1/auth/signing-keys/deactivate');
+  }
+  assert.equal((await req('GET', '/auth/v1/user', { token: legacy.access_token })).statusCode, 200);
+});
+
 test('third-party auth: tokens from a trusted issuer are users, never privileged roles', async () => {
   const sign = (claims: Record<string, unknown>, iss = 'https://idp.example.com', aud = 'bauta-app') =>
     new SignJWT(claims)

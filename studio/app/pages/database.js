@@ -125,7 +125,7 @@ export const code = (/** @type {string} */ s) => h('code', null, s);
 export const sqlName = (/** @type {string} */ schema, /** @type {string} */ name) => `${qi(schema)}.${qi(name)}`;
 /** A SQL string literal. @param {string} s */
 export const lit = (s) => `'${String(s).replace(/'/g, "''")}'`;
-const download = (/** @type {string} */ name, /** @type {BlobPart} */ data, type = 'text/plain') => {
+export const download = (/** @type {string} */ name, /** @type {BlobPart} */ data, type = 'text/plain') => {
   // h() refuses non-http links, so the blob: URL is set directly.
   const a = /** @type {HTMLAnchorElement} */ (h('a', { download: name }));
   a.href = URL.createObjectURL(new Blob([data], { type }));

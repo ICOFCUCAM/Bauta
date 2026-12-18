@@ -54,7 +54,7 @@ n	title	verdict	evidence	missing
 53	Roles	Done	#/database/~roles (New/Edit/Drop role)	
 54	Pipelines	Partial	#/integrations/pipelines integrations.js:801; src/pipelines/index.ts	Pipelines replicate a publication only to PostgreSQL or HTTP (src/pipelines/index.ts:22): add analytics destinations (BigQuery, Iceberg/analytics bucket) and per-table lag/metrics
 55	Backups	Done	#/backups backups.js:28	
-56	Point in time recovery	Partial	#/backups pitr.js:67 recover prepares a data directory	PITR recovery only prepares a data directory; switching over is manual (start Postgres, copy volume, repoint DATABASE_URL, docs/backups.md:155): add one-click restore in place or into a new database that Bauta starts/attaches
+56	Point in time recovery	Done	#/backups pitr.js Recover → Restore into a new database / in place; POST /admin/v1/backups/pitr/restore (src/backup/pitr.ts startRestore, BackupService.restoreDump)	Closed in batch 9 theme 5: one-click restore into a new database or in place (safety backup, one transaction); needs same-version server binaries, as drills; stored files are not rewound
 57	Migrations	Done	#/database/~migrations (apply, rollback)	
 58	View your schemas	Done	#/database/~schema erd() database.js:605	
 59	View and create functions	Done	#/database/~functions	
@@ -74,14 +74,14 @@ n	title	verdict	evidence	missing
 73	Settings	Done	#/database/~settings database-more.js:525 GUC editor per db/role	
 74	View policies	Done	#/database/~policies?schema=&q= database-more.js:260	
 75	Database settings	Done	#/database/~settings	
-76	Database password	Partial	database-more.js:646; src/schema/database-depth.ts:510 refuses own role	Passwords of other login roles can be reset, but the main connection role (DATABASE_URL) cannot: add rotate-own-password that runs ALTER ROLE, updates the stored connection string and reconnects the pool
-77	Reset database password	Partial	POST /admin/v1/database/roles/:name/password (not own role)	Same as 76: reset of the primary database password from Studio
-78	Connection pooling	Partial	database-more.js:552 pool stat; DATABASE_POOLER_URL shown in Connect (src/admin/connect.ts:37)	No bundled pooler and no UI to tune it: ship/configure a pooler (PgBouncer/Supavisor-like) and expose pool size, mode and max client connections as editable settings (DB_POOL_MAX is env-only)
-79	SSL configuration	Partial	database.js:2200 tlsCard shows TLS status	SSL is display-only: add a toggle to enforce TLS (DATABASE_REQUIRE_TLS is env-only, not in settings catalog) and a CA certificate download
+76	Database password	Done	#/settings/~database Reset database password; POST /admin/v1/database/password (src/schema/database-depth.ts), DATABASE_PASSWORD_FILE (src/config.ts)	Closed in batch 9 theme 5: own-role rotation, verified on a new connection and rolled back on failure, kept in DATABASE_PASSWORD_FILE
+77	Reset database password	Done	Same as 76	Closed in batch 9 theme 5 (same as 76)
+78	Connection pooling	Partial	database-more.js pool stat; DATABASE_POOLER_URL / DATABASE_POOLER_SESSION_URL shown in Connect	No bundled pooler: shipping one adds a third-party image to docker-compose.yml, an owner decision (raised after theme 5)
+79	SSL configuration	Done	#/settings/~database: DATABASE_REQUIRE_TLS setting (refused over an unencrypted connection), Download certificate (GET /admin/v1/database/tls/certificate, src/db/tls.ts presentedChain)	Closed in batch 9 theme 5
 80	Network restrictions	Done	#/settings/~network NETWORK_ALLOWLIST src/settings/catalog.ts:530; enforced src/server.ts:458	
 81	Banned IPs	Done	#/security block/unblock IPs security.js:19,180; /sentinel/v1/blocks (HTTP edge; Postgres itself is user-run)	
 82	Scheduled backups	Done	#/backups	
-83	Point in time	Partial	pitr.js:67	Same as 56: in-place point-in-time restore
+83	Point in time	Done	Same as 56	Closed in batch 9 theme 5 (same as 56)
 84	Create Index	Done	#/database/~indexes New index (no ?new deep link)	
 85	Create Database Function	Done	#/database/~functions New function	
 86	Create Enumerated Type	Done	#/database/~types New enum	
@@ -392,14 +392,14 @@ n	title	verdict	evidence	missing
 391	Query template: Storage Top Cache Misses	Partial	src/storage/logs.ts records cache hits for image renders only	Template and data for storage cache misses (object/CDN cache status per request)
 392	Wrappers	Done	#/integrations wrappers card + #/integrations/wrappers (studio/app/pages/integrations.js:60,188; /admin/v1/wrappers)	
 393	Integrations	Done	#/integrations catalog (integrations.js:60, main.js:59)	
-394	API settings	Partial	#/settings/~api: CORS_ORIGINS, API_SCHEMAS, API_AGGREGATES, GraphQL/MCP toggles (src/settings/catalog.ts:489-524)	No max-rows cap for REST responses, no extra search_path setting, no switch to turn the Data API off entirely
+394	API settings	Done	#/settings/~api: API_ENABLED, API_MAX_ROWS, API_EXTRA_SEARCH_PATH (src/rest/routes.ts, src/rest/query.ts setMaxRows, src/db/index.ts searchPath)	Closed in batch 9 theme 5
 395	Data API	Done	#/api shows project URL, keys, client snippet (studio/app/pages/api.js:217)	
 396	Vault	Done	#/database/~vault (database.js TABS; /admin/v1/vault)	
 397	Project API Docs	Done	#/api/~docs generated per table/view/RPC, JS+curl, OpenAPI link (api.js:320-505)	
 398	Auth Docs	Missing	API docs nav has only Introduction/Tables/Functions (api.js:494-500); one sign-in snippet in connect.js:147	Auth section in #/api/~docs: sign up, password/OTP/magic link, OAuth, sign out, session/refresh, MFA snippets with the project URL and key
 399	User Management Docs	Missing	No user-management docs page in Studio (api.js:494-500)	User management docs: admin create/list/update/delete user, invite, generate link, ban, with secret-key snippets
 400	GraphQL Docs	Done	#/api/~graphql with schema explorer (api.js:520-690)	
-401	Data API settings	Partial	#/settings/~api (settings.js:22, catalog.ts:489-524)	Same as 394: no max-rows, no extra search_path, no Data API on/off
+401	Data API settings	Done	Same as 394	Closed in batch 9 theme 5 (same as 394)
 402	Overview	Done	#/api project URL and keys (api.js:217)	
 403	GraphiQL	Done	#/api/~graphql query editor, variables, act-as-user, introspection explorer (api.js:666-690)	
 404	API Gateway	Done	#/api project URL; REST served at /rest/v1 (api.js:217)	
@@ -450,17 +450,17 @@ n	title	verdict	evidence	missing
 449	Read replicas	Done	#/database/~replicas register standbys, health/lag, API reads routed (replicas.js; /admin/v1/replicas)	
 450	Advanced disk	Cloud-only	Hosted disk provisioning	
 451	Dedicated IPv4 address	Cloud-only	Hosted IPv4 add-on	
-452	General settings	Partial	#/settings has API/Network/Storage/Realtime/Logs/AI tabs (settings.js:22) but no General tab	General tab: project name and ID shown/renamed, restart server or database button, danger zone
-453	Code configuration	Partial	Settings show Environment/Changed source; SETTINGS_EDITABLE=false locks to env (settings.js:140-190); /admin/v1/settings GET/PATCH only	Export current settings as a config file and apply one (config as code), with a diff of code vs live
+452	General settings	Done	#/settings/~general: PROJECT_NAME (sidebar, browser tab), installation id, version, servers, Restart (studio/app/pages/project-general.js, src/admin/project.ts)	Closed in batch 9 theme 5; deleting the project is out of scope for a self-hosted server
+453	Code configuration	Done	#/settings/~general Settings file: GET /admin/v1/settings/export (no secret values), POST /admin/v1/settings/diff, apply via PATCH	Closed in batch 9 theme 5
 454	Project webhooks	Done	#/api/~events project event webhooks, test, rotate secret, deliveries (api.js:693-947; /admin/v1/project-webhooks)	
 455	Project Integrations	Partial	CLI bauta ci github --preview-branches writes a workflow (src/cli/ci.ts:25)	Studio page to connect a GitHub repo (deploy migrations on merge, branch per PR) and show its status
 456	Custom domains	Cloud-only	Self-hosted runs on whatever domain the operator points at it (SITE_URL setting)	
-457	Project availability	Missing	No restart endpoint or button (settings only flag Restart pending, settings.js:159)	Restart button: graceful restart of the Bauta server(s) and optionally the database, showing pending-restart settings
+457	Project availability	Done	#/settings/~general Restart (all servers in turn, or this one): POST /admin/v1/restart, coordinator restart message, exit code 75 for the supervisor; SERVER_RESTART_ENABLED, compose restart: unless-stopped	Closed in batch 9 theme 5 for the Bauta servers; restarting PostgreSQL itself is left to the host (the app has no control of the database process)
 458	Pause project	Cloud-only	Hosted pausing	
 459	Transfer project	Cloud-only	Hosted transfer between orgs	
 460	Delete project	Cloud-only	Self-hosted: remove the deployment; no reset/wipe in Studio	
 461	Log drains	Done	#/observability/~drains http/datadog/loki/otlp/s3 (observability.js:1746; /admin/v1/log-drains)	
-462	General	Partial	No General tab in #/settings (settings.js:22)	Same as 452: project name/ID, restart
+462	General	Done	Same as 452	Closed in batch 9 theme 5 (same as 452)
 463	API Keys	Done	#/api publishable/secret keys, create, revoke, last used (api.js:80-300; /admin/v1/api-keys)	
 464	Integrations	Partial	CLI ci github only (src/cli/ci.ts:25)	Same as 455: GitHub connection page in Studio (Vercel is hosted marketplace)
 465	Webhooks	Done	#/api/~events (api.js:693)	
@@ -475,9 +475,9 @@ n	title	verdict	evidence	missing
 474	Infrastructure alerts firing	Done	#/observability alerts rules/incidents (/admin/v1/alerts/*)	
 475	JWT Signing Keys	Done	Auth signing keys create/activate/revoke (auth-security.js:44-170; /admin/v1/auth/signing-keys)	
 476	Settings	Done	#/settings (main.js:83, settings.js)	
-477	Settings / Api	Partial	#/settings/~api (settings.js:22)	Same as 394: max rows, search_path, Data API on/off
+477	Settings / Api	Done	Same as 394	Closed in batch 9 theme 5 (same as 394)
 478	Settings / Infrastructure / Replica / [replicaId]	Done	#/database/~replicas per-replica check/edit (replicas.js; /admin/v1/replicas/:name/check)	
-479	Settings / Jwt / Legacy	Partial	Shared-secret (HS256) mode shown in auth-security.js:133-170	No view or rotation of the legacy JWT secret in Studio (BAUTA_JWT_SECRET env only); add reveal + rotate with grace period
+479	Settings / Jwt / Legacy	Partial	AUTH_LEGACY_SECRET_USER_TOKENS (#/settings/~api) refuses HS256 user tokens once a signing key signs; API_LEGACY_KEYS_ENABLED for the JWT API keys (src/auth/jwt.ts)	Revocation done in batch 9 theme 5. Not offered: revealing BAUTA_JWT_SECRET (it is also the root key for stored secrets). Rotation needs re-encrypting every stored secret: owner decision
 480	Settings / Billing / Usage	Cloud-only	Hosted billing usage; self-hosted equivalent #/observability/~usage (observability.js:37)	
 481	Settings / Api keys / Legacy	Done	#/api Legacy JWT keys card + API_LEGACY_KEYS_ENABLED toggle (api.js:245-265, catalog.ts:512)	
 482	Settings / Webhooks / [endpointId]	Done	Event webhook deliveries dialog + redeliver (api.js:763-830)	
@@ -506,13 +506,13 @@ n	title	verdict	evidence	missing
 505	Integrations	Partial	src/cli/ci.ts (bauta ci github|gitlab); no GitHub connection in Studio	No GitHub/GitLab repository connection in Studio (link repo, auto preview branch per PR, deploy migrations on merge, status checks); only CLI-generated CI workflow files
 506	Usage	Cloud-only	studio/app/pages/observability.js:1911 (#/observability/~usage, /admin/v1/usage)	Org quota usage is hosted; self-hosted usage view exists
 507	Billing	Cloud-only	-	
-508	Organization settings	Partial	#/settings (settings.js:21 tabs api/network/storage/realtime/logs/ai); no general tab	No General settings: instance/project display name (shown in Studio header/emails), and a single place for org-level policy (e.g. require MFA/SSO for members, AI data-sharing opt-in is only under Settings->AI)
+508	Organization settings	Partial	#/settings/~general PROJECT_NAME shown in the Studio sidebar and browser tab	Name done in batch 9 theme 5; org-wide member policy (ADMIN_REQUIRE_MFA as a setting, SSO) is theme 6
 509	Organization Webhooks	Done	studio/app/pages/api.js:693 (#/api/~events); /admin/v1/project-webhooks	
 510	Subscription	Cloud-only	studio/app/pages/licence.js (self-hosted licence/entitlements)	Plan management is hosted; licence page is the self-hosted equivalent
 511	Review usage	Cloud-only	observability.js:1911 usage tab	
 512	Review billing	Cloud-only	-	
 513	Resolve billing issues	Cloud-only	-	
-514	Configure organization	Partial	#/settings; #/access	Same as 508: no General page with editable instance/project name and org-wide member policy
+514	Configure organization	Partial	Same as 508	Same as 508: member policy is theme 6
 515	Apps	Partial	src/openapi.ts:2595 /admin/v1/oauth/register (dynamic MCP clients only); account.js:135	No Studio UI to register/manage OAuth apps (client id/secret, redirect URIs, scopes) that act on the admin API for members; only dynamic MCP client registration and a per-user connected-apps list
 516	Audit	Done	studio/app/pages/logs.js (#/logs)	
 517	Documents	Cloud-only	-	
@@ -601,5 +601,5 @@ n	title	verdict	evidence	missing
 600	Connect > MCP: fx	Partial	studio/app/pages/connect.js:1056 generic Other clients only	No fx-specific config snippet; only the generic URL/header or mcp-remote instructions
 601	Connect > MCP: omp	Partial	studio/app/pages/connect.js:1056 generic Other clients only	No omp-specific config snippet; only the generic URL/header or mcp-remote instructions
 602	Connect > Connection method: Direct connection	Done	studio/app/pages/connect.js:1070; src/admin/connect.ts:65	
-603	Connect > Connection method: Transaction pooler	Partial	studio/app/pages/connect.js:1075; src/config.ts:1124 DATABASE_POOLER_URL; docker-compose.yml has no pooler	No bundled pooler: the tab shows a URL only if the operator runs their own PgBouncer; ship a pooler service (PgBouncer/Supavisor) in docker-compose/deploy init and wire DATABASE_POOLER_URL by default
-604	Connect > Connection method: Session pooler	Partial	studio/app/pages/connect.js:1080; src/config.ts:1126 DATABASE_POOLER_SESSION_URL	Same as 603: no bundled session-mode pooler; shows "not set up" by default
+603	Connect > Connection method: Transaction pooler	Partial	connect.js transaction pooler tab; DATABASE_POOLER_URL	Same as 78: bundled pooler awaits an owner decision
+604	Connect > Connection method: Session pooler	Partial	connect.js session pooler tab; DATABASE_POOLER_SESSION_URL	Same as 78: bundled pooler awaits an owner decision

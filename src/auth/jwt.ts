@@ -31,6 +31,8 @@ export class Jwt {
   };
   /** Whether the JWT anon and service_role keys still work (API_LEGACY_KEYS_ENABLED). */
   legacyKeysEnabled: () => boolean = () => true;
+  /** Whether user tokens signed with the shared secret are still accepted (AUTH_LEGACY_SECRET_USER_TOKENS). */
+  legacySecretUserTokens: () => boolean = () => true;
   private thirdParty = new Map<string, { cfg: ThirdPartyIssuer; jwks: ReturnType<typeof createRemoteJWKSet> }>();
 
   constructor(
@@ -193,7 +195,17 @@ export class Jwt {
   private async verifySignature(token: string): Promise<Record<string, unknown>> {
     const header = decodeProtectedHeader(token);
     if (header.alg === 'HS256') {
-      return (await jwtVerify(token, this.key, { issuer: ISSUERS, algorithms: ['HS256'] })).payload;
+      const { payload } = await jwtVerify(token, this.key, { issuer: ISSUERS, algorithms: ['HS256'] });
+      // Once a signing key signs every user token, one signed with the shared secret is old or
+      // forged: refused when the legacy secret is revoked for user tokens. API keys (no sub) are
+      // governed by API_LEGACY_KEYS_ENABLED.
+      if (payload.sub && !this.legacySecretUserTokens() && this.ring?.signer())
+        throw new ApiError(
+          401,
+          'User tokens signed with the legacy JWT secret are no longer accepted: sign in again',
+          'legacy_secret_revoked',
+        );
+      return payload;
     }
     const own = header.kid ? this.ring?.verifier(header.kid) : undefined;
     if (own) {

@@ -27,7 +27,7 @@ import type { Database } from '../db/index.js';
 import { nextRun, parseCron } from '../functions/cron.js';
 import { ApiError } from '../rest/query.js';
 import { decryptStream, deriveKey, encryptStream, KDF } from './crypto.js';
-import { digest, pgEnvFromUrl, run, writeJsonAtomic } from './service.js';
+import { digest, pgEnvFromUrl, run, writeJsonAtomic, type BackupService } from './service.js';
 
 /**
  * Point-in-time recovery (design 01, stage 2).
@@ -60,7 +60,11 @@ export interface BaseBackup {
 
 export interface Recovery {
   id: string;
-  kind: 'prepare' | 'drill';
+  kind: 'prepare' | 'drill' | 'restore';
+  /** restore: where the recovered data went (gap batch 9). */
+  mode?: 'new_database' | 'in_place';
+  database?: string;
+  safety_backup?: string;
   state: 'running' | 'completed' | 'failed' | 'skipped';
   target_time: string;
   point?: { id: number; name: string };
@@ -782,15 +786,8 @@ export class PitrService {
     return (await this.startPrepare(opts)).done;
   }
 
-  /** Validates the request (errors are thrown here), then runs the recovery; `done` settles when it finishes. */
-  async startPrepare(opts: {
-    /** A Date, or an ISO 8601 string with a time zone (kept to the microsecond). */
-    target?: Date | string;
-    pointId?: number;
-    directory?: string;
-    id?: string;
-  }): Promise<{ id: string; done: Promise<Recovery> }> {
-    this.requireEnabled();
+  /** The recovery target from a time (kept to the microsecond) or a restore point; must be in the past. */
+  private async resolveTarget(opts: { target?: Date | string; pointId?: number }) {
     let targetIso: string | undefined;
     if (typeof opts.target === 'string') {
       // PostgreSQL parses it, so every precision and offset it accepts is kept exactly.
@@ -814,6 +811,19 @@ export class PitrService {
       throw new ApiError(400, 'target_time or point_id is required');
     const now = new Date((await this.db.query(`SELECT clock_timestamp() AS t`)).rows[0].t);
     if (target >= now) throw new ApiError(400, 'target_time must be in the past', 'target_in_future');
+    return { target, targetIso, point };
+  }
+
+  /** Validates the request (errors are thrown here), then runs the recovery; `done` settles when it finishes. */
+  async startPrepare(opts: {
+    /** A Date, or an ISO 8601 string with a time zone (kept to the microsecond). */
+    target?: Date | string;
+    pointId?: number;
+    directory?: string;
+    id?: string;
+  }): Promise<{ id: string; done: Promise<Recovery> }> {
+    this.requireEnabled();
+    const { target, targetIso, point } = await this.resolveTarget(opts);
     const base = await this.baseFor(target);
     const id = opts.id ?? newId();
     const directory = path.resolve(opts.directory ?? path.join(this.root, 'recovered', id));
@@ -1014,48 +1024,13 @@ export class PitrService {
           rec.state = 'skipped';
           rec.details.push(`The recovered directory was prepared, but not started: ${server}`);
         } else {
-          // Socket paths are limited to 107 bytes, so the socket gets its own short folder.
-          const sock = await mkdtemp(path.join(os.tmpdir(), 'stp-'));
-          cleanups.push(() => rm(sock, { recursive: true, force: true }));
-          // Private socket folder, no TCP: trust is safe here and avoids needing the password.
-          await writeFile(path.join(directory, 'pg_hba.conf'), 'local all all trust\n');
-          const port = await freePort();
-          const opts = [
-            `-p ${port}`,
-            `-c listen_addresses=''`,
-            `-c unix_socket_directories='${sock}'`,
-            '-c archive_mode=off',
-            '-c hot_standby=off',
-            '-c shared_buffers=32MB',
-            `-c shared_preload_libraries=''`,
-          ].join(' ');
-          const log = path.join(work, 'postgres.log');
           const replayStart = Date.now();
-          const r = await run(server.pgCtl, ['-D', directory, '-l', log, '-w', '-t', '300', '-o', opts, 'start'], {
-            PATH: process.env.PATH,
-          });
-          if (r.code !== 0) {
-            const tail = (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').slice(-6).join(' | ');
-            throw new Error(`The recovered PostgreSQL did not start: ${tail || r.stderr.trim()}`);
-          }
-          stopServer = async () => {
-            await run(server.pgCtl, ['-D', directory, '-m', 'immediate', '-w', 'stop'], { PATH: process.env.PATH });
-          };
-          const u = new URL(this.cfg.databaseUrl);
-          const c = await connectWhenReady({
-            host: sock,
-            port,
-            user: decodeURIComponent(u.username) || 'postgres',
-            database: decodeURIComponent(u.pathname.slice(1)),
-          });
+          const started = await this.startRecovered(server, directory, work, cleanups);
+          stopServer = started.stop;
+          const c = started.client;
           try {
             // Promotion follows reaching the target; wait for it.
-            for (let i = 0; i < 300; i++) {
-              if (!(await c.query(`SELECT pg_is_in_recovery() AS r`)).rows[0].r) break;
-              await sleep(100);
-            }
-            if ((await c.query(`SELECT pg_is_in_recovery() AS r`)).rows[0].r)
-              throw new Error('The recovered database did not finish recovery');
+            await this.waitPromoted(c);
             const ids = (
               await c.query(`SELECT id::int FROM bauta.recovery_points WHERE id = ANY($1::bigint[])`, [
                 [before.rows[0].id, after.rows[0].id],
@@ -1095,6 +1070,175 @@ export class PitrService {
       return rec;
     }).catch(async (e: unknown) => {
       // Never started (e.g. another server was busy): don't leave the record "running".
+      rec.state = 'failed';
+      rec.error = (e as Error).message;
+      rec.finished_at = new Date().toISOString();
+      await this.saveRecovery(rec).catch(() => {});
+      throw e;
+    });
+    return { id, done };
+  }
+
+  /**
+   * Start PostgreSQL on a recovered directory: a private socket folder and no TCP, so trust
+   * authentication is safe. Resolves once it accepts connections (it may still be replaying).
+   */
+  private async startRecovered(
+    server: { pgCtl: string },
+    directory: string,
+    work: string,
+    cleanups: (() => Promise<void>)[],
+  ): Promise<{
+    client: pg.Client;
+    stop: () => Promise<void>;
+    socket: string;
+    port: number;
+    user: string;
+    database: string;
+  }> {
+    // Socket paths are limited to 107 bytes, so the socket gets its own short folder.
+    const sock = await mkdtemp(path.join(os.tmpdir(), 'stp-'));
+    cleanups.push(() => rm(sock, { recursive: true, force: true }));
+    await writeFile(path.join(directory, 'pg_hba.conf'), 'local all all trust\n');
+    const port = await freePort();
+    const opts = [
+      `-p ${port}`,
+      `-c listen_addresses=''`,
+      `-c unix_socket_directories='${sock}'`,
+      '-c archive_mode=off',
+      '-c hot_standby=off',
+      '-c shared_buffers=32MB',
+      `-c shared_preload_libraries=''`,
+    ].join(' ');
+    const log = path.join(work, 'postgres.log');
+    const r = await run(server.pgCtl, ['-D', directory, '-l', log, '-w', '-t', '300', '-o', opts, 'start'], {
+      PATH: process.env.PATH,
+    });
+    if (r.code !== 0) {
+      const tail = (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').slice(-6).join(' | ');
+      throw new Error(`The recovered PostgreSQL did not start: ${tail || r.stderr.trim()}`);
+    }
+    const stop = async () => {
+      await run(server.pgCtl, ['-D', directory, '-m', 'immediate', '-w', 'stop'], { PATH: process.env.PATH });
+    };
+    const u = new URL(this.cfg.databaseUrl);
+    const user = decodeURIComponent(u.username) || 'postgres';
+    const database = decodeURIComponent(u.pathname.slice(1));
+    try {
+      const client = await connectWhenReady({ host: sock, port, user, database });
+      return { client, stop, socket: sock, port, user, database };
+    } catch (e) {
+      await stop().catch(() => {});
+      throw e;
+    }
+  }
+
+  /** Wait for the recovered server to reach its target and promote. */
+  private async waitPromoted(c: pg.Client) {
+    for (let i = 0; i < 3000; i++) {
+      if (!(await c.query(`SELECT pg_is_in_recovery() AS r`)).rows[0].r) return;
+      await sleep(100);
+    }
+    throw new Error('The recovered database did not finish recovery');
+  }
+
+  /**
+   * One-click restore to a point in time (gap batch 9): recover into a temporary directory, start
+   * PostgreSQL on it, dump the project database at the target, and restore that dump like a
+   * backup, into a new database or in place (after a safety backup, in one transaction). Stored
+   * files are not rewound. Needs PostgreSQL server binaries of the same major version, as drills do.
+   */
+  async startRestore(
+    opts: {
+      target?: Date | string;
+      pointId?: number;
+      mode: 'new_database' | 'in_place';
+      database?: string;
+      id?: string;
+    },
+    backups: BackupService,
+  ): Promise<{ id: string; done: Promise<Recovery> }> {
+    this.requireEnabled();
+    const { target, targetIso, point } = await this.resolveTarget(opts);
+    const base = await this.baseFor(target);
+    const server = await this.serverBinaries(base.postgres_version ?? '');
+    if (typeof server === 'string')
+      throw new ApiError(
+        409,
+        `A restore runs the recovered database to copy it, but ${server}. Choose “Prepare a folder and switch over by hand” instead.`,
+        'pitr_restore_unavailable',
+      );
+    const pgDump = await backups.dumpTool();
+    await this.requireStreaming();
+    const id = opts.id ?? newId();
+    const rec: Recovery = {
+      id,
+      kind: 'restore',
+      state: 'running',
+      target_time: targetIso,
+      ...(point && { point }),
+      base: base.id,
+      mode: opts.mode,
+      ...(opts.database && { database: opts.database }),
+      started_at: new Date().toISOString(),
+      details: [],
+    };
+    await this.saveRecovery(rec);
+    const done = this.exclusive('recover', id, async () => {
+      const started = Date.now();
+      const work = path.join(this.root, 'restores', id);
+      const directory = path.join(work, 'data');
+      const dump = path.join(work, 'database.dump');
+      let stopServer: (() => Promise<void>) | null = null;
+      const cleanups: (() => Promise<void>)[] = [];
+      try {
+        await this.build(rec, base, directory, true);
+        const replayStart = Date.now();
+        const pg0 = await this.startRecovered(server, directory, work, cleanups);
+        stopServer = pg0.stop;
+        try {
+          await this.waitPromoted(pg0.client);
+        } finally {
+          await pg0.client.end().catch(() => {});
+        }
+        rec.details.push(`Recovered to ${rec.target_time} in ${((Date.now() - replayStart) / 1000).toFixed(1)} s`);
+        const env: NodeJS.ProcessEnv = {
+          PATH: process.env.PATH,
+          PGHOST: pg0.socket,
+          PGPORT: String(pg0.port),
+          PGUSER: pg0.user,
+          PGDATABASE: pg0.database,
+          PGAPPNAME: 'bauta-pitr-restore',
+        };
+        const out = createWriteStream(dump, { mode: 0o600 });
+        const r = await run(pgDump, ['--format=custom', '--compress=6', '--no-owner'], env, { stdout: out });
+        if (r.code !== 0)
+          throw new Error(`pg_dump of the recovered database failed: ${r.stderr.trim().slice(0, 1000)}`);
+        await stopServer();
+        stopServer = null;
+        rec.details.push('The recovered database was dumped');
+        const restored = await backups.restoreDump(dump, { mode: opts.mode, database: opts.database, label: id });
+        rec.database = restored.database;
+        if (restored.safety_backup) rec.safety_backup = restored.safety_backup;
+        rec.details.push(
+          opts.mode === 'in_place'
+            ? `${restored.database} now holds the data as of ${rec.target_time} (safety backup ${restored.safety_backup} taken first). Stored files were not changed.`
+            : `Restored into the new database ${restored.database}${restored.errors ? ` (${restored.errors} statements reported errors and were skipped)` : ''}`,
+        );
+        rec.state = 'completed';
+      } catch (e) {
+        rec.state = 'failed';
+        rec.error = (e as Error).message.slice(0, 2000);
+      } finally {
+        if (stopServer) await stopServer().catch(() => {});
+        await rm(work, { recursive: true, force: true }).catch(() => {});
+        for (const c of cleanups) await c().catch(() => {});
+      }
+      rec.finished_at = new Date().toISOString();
+      rec.duration_ms = Date.now() - started;
+      await this.saveRecovery(rec);
+      return rec;
+    }).catch(async (e: unknown) => {
       rec.state = 'failed';
       rec.error = (e as Error).message;
       rec.finished_at = new Date().toISOString();

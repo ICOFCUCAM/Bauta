@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:16-alpine
+    restart: unless-stopped
     # Logical replication, for pipelines (Integrations → Pipelines).
     command: postgres -c wal_level=logical
     environment:
@@ -16,6 +17,8 @@ services:
 
   bauta:
     build: .
+    # Starts the server again after a crash or a restart from Studio (Settings → General).
+    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
@@ -26,6 +29,8 @@ services:
     stop_grace_period: 30s
     environment:
       NODE_ENV: production
+      # Studio may restart the server: the restart policy above brings it back.
+      SERVER_RESTART_ENABLED: ${SERVER_RESTART_ENABLED:-true}
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
       BAUTA_JWT_SECRET: ${BAUTA_JWT_SECRET:?set BAUTA_JWT_SECRET in .env}
       SENTINEL_RULE_FEED_URL: ${SENTINEL_RULE_FEED_URL:-}

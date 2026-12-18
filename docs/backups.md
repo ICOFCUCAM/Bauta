@@ -138,9 +138,23 @@ Point-in-time recovery uses `BACKUP_DIR`, `BACKUP_ENCRYPTION_KEY` and `PG_BIN_DI
 
 > **Managed PostgreSQL** (AWS RDS, Cloud SQL, Azure, Neon and others) usually doesn't allow outside replication connections, but has point-in-time recovery built in: turn it on there instead.
 
-### Recover
+### Restore to a moment
 
-1. In **Studio → Backups → Point-in-time recovery**, click **Recover to a moment…** and pick the time (in your browser's time zone), or click **Recover to just before** next to a restore point.
+**Recover to a moment…** (or **Recover to this point…** next to a restore point) can finish the job itself:
+
+- **Restore into a new database** leaves the live data alone: Bauta recovers to the moment, starts PostgreSQL on the recovered copy, dumps it and restores the dump into a new database (`<database>_pitr_<id>`, or the name you give). Copy what you need back with SQL, or compare.
+- **Restore in place** puts every table back to that moment: a safety backup is taken first, then the dump is restored in one transaction with the API paused, so a failure changes nothing. Changes made after the moment are gone (they are still in the safety backup).
+
+```bash
+curl -X POST $URL/admin/v1/backups/pitr/restore -H "apikey: $SERVICE_ROLE_KEY" -H 'content-type: application/json' \
+  -d '{"target_time": "2026-11-23T14:05:00Z", "mode": "in_place", "confirm": "restore"}'
+```
+
+Restoring runs the recovered database, so like drills it needs PostgreSQL server binaries of the same major version and must not run as root (see [Drills](#drills)); otherwise it is refused with the reason (`pitr_restore_unavailable`) and you prepare a folder and switch over by hand, as below. Stored files are not rewound. Progress and the result are in the recoveries list (`GET /admin/v1/backups/pitr/recoveries/{id}`, `kind: "restore"`). Needs `backups:restore`; audited as `pitr.restore`.
+
+### Recover by hand
+
+1. In **Studio → Backups → Point-in-time recovery**, click **Recover to a moment…** and pick the time (in your browser's time zone), or **Recover to this point…** next to a restore point, then **Prepare a folder and switch over by hand**.
 
    With the API:
 
@@ -171,16 +185,17 @@ Run **Run recovery drill** regularly, or `POST /admin/v1/backups/pitr/drill`. Th
 
 ### API
 
-| Method & path                                | Description                                                                          |
-| -------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `GET /admin/v1/backups/pitr`                 | Settings, stream, slot, recoverable window, base backups, recoveries, restore points |
-| `POST /admin/v1/backups/pitr/base`           | Take a base backup now → `202 {id}`                                                  |
-| `DELETE /admin/v1/backups/pitr/base/{id}`    | Delete a base backup                                                                 |
-| `POST /admin/v1/backups/pitr/points`         | Create a restore point `{name}`                                                      |
-| `POST /admin/v1/backups/pitr/recover`        | `{target_time}` or `{point_id}`, optional `directory` (absolute) → `202 {id}`        |
-| `POST /admin/v1/backups/pitr/drill`          | Run a recovery drill → `202 {id}`                                                    |
-| `GET /admin/v1/backups/pitr/recoveries/{id}` | One recovery or drill                                                                |
-| `DELETE /admin/v1/backups/pitr/slot`         | Drop the replication slot (only while PITR is off)                                   |
+| Method & path                                | Description                                                                                                                      |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /admin/v1/backups/pitr`                 | Settings, stream, slot, recoverable window, base backups, recoveries, restore points                                             |
+| `POST /admin/v1/backups/pitr/base`           | Take a base backup now → `202 {id}`                                                                                              |
+| `DELETE /admin/v1/backups/pitr/base/{id}`    | Delete a base backup                                                                                                             |
+| `POST /admin/v1/backups/pitr/points`         | Create a restore point `{name}`                                                                                                  |
+| `POST /admin/v1/backups/pitr/recover`        | `{target_time}` or `{point_id}`, optional `directory` (absolute) → `202 {id}`                                                    |
+| `POST /admin/v1/backups/pitr/restore`        | `{target_time}` or `{point_id}`, `mode` (`new_database`, `in_place` with `confirm: "restore"`), optional `database` → `202 {id}` |
+| `POST /admin/v1/backups/pitr/drill`          | Run a recovery drill → `202 {id}`                                                                                                |
+| `GET /admin/v1/backups/pitr/recoveries/{id}` | One recovery or drill                                                                                                            |
+| `DELETE /admin/v1/backups/pitr/slot`         | Drop the replication slot (only while PITR is off)                                                                               |
 
 ## Off-site copies
 

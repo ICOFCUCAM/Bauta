@@ -1,10 +1,10 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { claimsFor, requireService, type Ctx } from '../context.js';
+import { claimsFor as resolveClaims, requireService, type Ctx } from '../context.js';
 import { ident, ownerMode, runAsOwner } from '../db/index.js';
 import { SERVICE_KEY_ACTOR } from '../admin/access.js';
 import { hiddenSchema, readOnlySchema } from './studio-schemas.js';
 import type { Claims, Database } from '../db/index.js';
-import { API_TYPES, ApiError, Params, insertSql, qualified, updateSet, whereClause } from './query.js';
+import { API_TYPES, ApiError, Params, setMaxRows, insertSql, qualified, updateSet, whereClause } from './query.js';
 import { planRead, topLevelQuery } from './embed.js';
 import { generateTypes } from './typegen.js';
 import type { SchemaCache, Table } from './schema.js';
@@ -80,6 +80,23 @@ export function parseRange(header: string | string[] | undefined): { offset: num
 export function restRoutes(app: FastifyInstance, ctx: Ctx) {
   const { db, schema } = ctx;
   const aggregates = ctx.cfg.apiAggregates;
+
+  /**
+   * The request's claims, once the Data API settings allow it: with API_ENABLED off only the
+   * service role (secret keys, Studio) gets through. Applies the live API_MAX_ROWS as well.
+   */
+  async function claimsFor(c: Ctx, req: FastifyRequest): Promise<Claims> {
+    setMaxRows(c.cfg.dataApi.maxRows);
+    const claims = await resolveClaims(c, req);
+    if (!c.cfg.dataApi.enabled && claims.role !== 'service_role')
+      throw new ApiError(503, 'The Data API is turned off for this project', 'data_api_disabled');
+    return claims;
+  }
+  /** search_path for a statement on `schema`: it, then API_EXTRA_SEARCH_PATH (as in PostgREST). */
+  const searchPath = (schema: string, readOnly?: boolean) => {
+    const extra = ctx.cfg.dataApi.extraSearchPath;
+    return { readOnly, searchPath: extra.length ? [schema, ...extra.filter((x) => x !== schema)] : undefined };
+  };
 
   /**
    * The schema a request works on: Accept-Profile for reads, Content-Profile for writes (as in
@@ -192,11 +209,15 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     // The count reuses the same select (and therefore the same bind parameters), without paging.
     const countSql = `SELECT count(*) AS n FROM (SELECT ${plan.select} FROM ${from}${where}${plan.group}) AS counted`;
     const run = (via: Database) =>
-      via.asUser(claims, async (c) => {
-        const r = await c.query({ text: sql, values: p.values, types: API_TYPES });
-        const total = withCount ? Number((await c.query(countSql, p.values)).rows[0].n) : undefined;
-        return { rows: r.rows, columns: r.fields.map((f) => f.name), total };
-      });
+      via.asUser(
+        claims,
+        async (c) => {
+          const r = await c.query({ text: sql, values: p.values, types: API_TYPES });
+          const total = withCount ? Number((await c.query(countSql, p.values)).rows[0].n) : undefined;
+          return { rows: r.rows, columns: r.fields.map((f) => f.name), total };
+        },
+        searchPath(t.schema),
+      );
     // A read replica answers when one is healthy; it falls back to the primary on its own errors.
     const replicas = ctx.replicas;
     // Studio's owner reads (gap batch 9) stay on the primary.
@@ -261,7 +282,11 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     });
     const representation = pref.return === 'representation';
     const sql = representation ? returning(cache, t, q, p, insert) : insert;
-    const result = await db.asUser(claims, (c) => c.query({ text: sql, values: p.values, types: API_TYPES }));
+    const result = await db.asUser(
+      claims,
+      (c) => c.query({ text: sql, values: p.values, types: API_TYPES }),
+      searchPath(t.schema),
+    );
     if (representation)
       return respond(
         req,
@@ -286,7 +311,11 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     const update = `UPDATE ${qualified(t)} SET ${updateSet(t, body, p)}${whereClause(t, top, p)}`;
     const representation = prefer(req).return === 'representation';
     const sql = representation ? returning(cache, t, q, p, update) : update;
-    const result = await db.asUser(claims, (c) => c.query({ text: sql, values: p.values, types: API_TYPES }));
+    const result = await db.asUser(
+      claims,
+      (c) => c.query({ text: sql, values: p.values, types: API_TYPES }),
+      searchPath(t.schema),
+    );
     if (representation) return respond(req, reply, result.rows);
     return reply.code(204).send();
   });
@@ -302,7 +331,11 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     const del = `DELETE FROM ${qualified(t)}${whereClause(t, top, p)}`;
     const representation = prefer(req).return === 'representation';
     const sql = representation ? returning(cache, t, q, p, del) : del;
-    const result = await db.asUser(claims, (c) => c.query({ text: sql, values: p.values, types: API_TYPES }));
+    const result = await db.asUser(
+      claims,
+      (c) => c.query({ text: sql, values: p.values, types: API_TYPES }),
+      searchPath(t.schema),
+    );
     if (representation) return respond(req, reply, result.rows);
     return reply.code(204).send();
   });
@@ -330,9 +363,11 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     // data, whatever the function does (read-only credentials, such as a read-only impersonation,
     // are otherwise only checked by HTTP method).
     const readOnly = req.method === 'GET' || req.method === 'HEAD';
-    const result = await db.asUser(claims, (c) => c.query({ text: sql, values: p.values, types: API_TYPES }), {
-      readOnly,
-    });
+    const result = await db.asUser(
+      claims,
+      (c) => c.query({ text: sql, values: p.values, types: API_TYPES }),
+      searchPath(fn.schema, readOnly),
+    );
     // Scalar functions come back as a single column named after the function.
     if (!fn.returnsSet && result.rows.length === 1 && result.fields.length === 1 && result.fields[0].name === fn.name) {
       return reply.type('application/json').send(JSON.stringify(result.rows[0][fn.name]));

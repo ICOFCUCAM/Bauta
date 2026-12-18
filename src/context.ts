@@ -35,6 +35,8 @@ export interface Ctx {
   /** Read replicas that answer REST reads while they keep up (gap batch 8). */
   replicas?: import('./db/replicas.js').ReplicaSet;
   log: FastifyBaseLogger;
+  /** Drain and exit for a supervisor to restart (set by the process entry point; absent in tests). */
+  restart?: () => void;
   auth: {
     sessions: SessionService;
     tokens: OneTimeTokens;

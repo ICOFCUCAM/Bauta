@@ -165,6 +165,9 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route.startsWith('/admin/v1/oauth/') || route.startsWith('/.well-known/oauth-')) return 'open';
   if (route.startsWith('/admin/v1/mcp-connections')) return 'access:manage';
   if (route === '/admin/v1/overview' || route === '/admin/v1/schema') return read ? 'project:read' : undefined;
+  // Settings → General: the project's name and id; restarting the servers is for operations staff.
+  if (route === '/admin/v1/project') return read ? 'project:read' : undefined;
+  if (route === '/admin/v1/restart') return 'security:write';
   // Connecting an app and the first-run checklist: the public key and addresses, no secrets.
   if (route === '/admin/v1/connect' || route === '/admin/v1/getting-started') return read ? 'project:read' : undefined;
   // Only the public anon key: the service key is never handed out to a token (it would be an escalation).
@@ -205,6 +208,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   )
     return 'open';
   // Runtime settings hold provider secrets and SMTP credentials: security staff only.
+  // Exporting the settings file (no secret values) and comparing one with them change nothing.
+  if (route === '/admin/v1/settings/export' || route === '/admin/v1/settings/diff') return 'security:read';
   if (route === '/admin/v1/settings' || route === '/admin/v1/settings/test-email')
     return rw('security:read', 'security:write');
   if (route.startsWith('/admin/v1/security/configuration') || route.startsWith('/admin/v1/retention'))

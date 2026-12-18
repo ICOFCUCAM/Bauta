@@ -50,3 +50,94 @@ export async function tlsStatus(db: Database, databaseUrl: string) {
     unencrypted_clients: clients.rows.filter((r) => !r.ssl).reduce((n, r) => n + r.connections, 0),
   };
 }
+
+export interface PresentedCertificate {
+  subject: string;
+  issuer: string;
+  valid_from: string;
+  valid_to: string;
+  fingerprint256: string;
+  self_signed: boolean;
+}
+
+/**
+ * The certificate chain the database server presents (Database settings → SSL, gap batch 9):
+ * Postgres's SSLRequest, then a TLS handshake that only reads the certificates. Clients use the
+ * last one when it is self-signed (the CA) as sslrootcert for sslmode=verify-full; when the
+ * server leaves its CA out of the chain, that CA comes from whoever issued the certificate.
+ * Resolves null when the server doesn't offer TLS.
+ */
+export async function presentedChain(
+  host: string,
+  port: number,
+  timeoutMs = 5000,
+): Promise<{ pem: string; certificates: PresentedCertificate[] } | null> {
+  const net = await import('node:net');
+  const tls = await import('node:tls');
+  return new Promise((resolve, reject) => {
+    const socket = net.connect({ host, port });
+    const timer = setTimeout(() => {
+      socket.destroy();
+      reject(new Error(`No answer from ${host}:${port} within ${timeoutMs / 1000} s`));
+    }, timeoutMs);
+    const done = (fn: () => void) => {
+      clearTimeout(timer);
+      fn();
+    };
+    socket.once('error', (e) => done(() => reject(e)));
+    socket.once('connect', () => {
+      // SSLRequest: length 8, code 80877103.
+      const req = Buffer.alloc(8);
+      req.writeInt32BE(8, 0);
+      req.writeInt32BE(80877103, 4);
+      socket.write(req);
+    });
+    socket.once('data', (b) => {
+      if (b[0] !== 0x53 /* S */) {
+        socket.destroy();
+        return done(() => resolve(null));
+      }
+      const secure = tls.connect({
+        socket,
+        servername: net.isIP(host) ? undefined : host,
+        // Only reading what the server presents: nothing is sent over this connection.
+        rejectUnauthorized: false,
+      });
+      secure.once('error', (e) => done(() => reject(e)));
+      secure.once('secureConnect', () => {
+        const chain: import('node:tls').DetailedPeerCertificate[] = [];
+        let c = secure.getPeerCertificate(true);
+        while (c?.raw && !chain.some((x) => x.fingerprint256 === c.fingerprint256)) {
+          chain.push(c);
+          c = c.issuerCertificate;
+        }
+        secure.destroy();
+        const pem = chain
+          .map(
+            (x) =>
+              `-----BEGIN CERTIFICATE-----\n${x.raw.toString('base64').replace(/.{64}/g, '$&\n').replace(/\n?$/, '\n')}-----END CERTIFICATE-----\n`,
+          )
+          .join('');
+        const name = (o: Record<string, unknown> | undefined) =>
+          o
+            ? Object.entries(o)
+                .map(([k, v]) => `${k}=${String(v)}`)
+                .join(', ')
+            : '';
+        done(() =>
+          resolve({
+            pem,
+            certificates: chain.map((x) => ({
+              subject: name(x.subject as unknown as Record<string, unknown>),
+              issuer: name(x.issuer as unknown as Record<string, unknown>),
+              valid_from: new Date(x.valid_from).toISOString(),
+              valid_to: new Date(x.valid_to).toISOString(),
+              fingerprint256: x.fingerprint256,
+              self_signed: x.fingerprint256 === x.issuerCertificate?.fingerprint256,
+            })),
+          }),
+        );
+      });
+    });
+  });
+}

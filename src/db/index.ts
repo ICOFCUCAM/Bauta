@@ -25,7 +25,7 @@ export const ownerMode = (claims: Claims) => OWNER.get(claims);
 
 export class Database {
   readonly pool: pg.Pool;
-  private readonly connectionString: string;
+  private connectionString: string;
   private plain?: pg.Pool;
 
   /** Observability hook: called after every query with its duration (design 07). */
@@ -67,7 +67,11 @@ export class Database {
    * Run `fn` inside a transaction that impersonates the request's role and
    * exposes its JWT claims to SQL (auth.uid(), auth.jwt()), so RLS applies.
    */
-  async asUser<T>(claims: Claims, fn: (c: pg.PoolClient) => Promise<T>, opts: { readOnly?: boolean } = {}): Promise<T> {
+  async asUser<T>(
+    claims: Claims,
+    fn: (c: pg.PoolClient) => Promise<T>,
+    opts: { readOnly?: boolean; searchPath?: string[] } = {},
+  ): Promise<T> {
     const role: Role = ['anon', 'authenticated', 'service_role'].includes(claims.role) ? claims.role : 'anon';
     const owner = OWNER.get(claims);
     const client = owner === 'read' ? await this.connectWithoutSecrets() : await this.pool.connect();
@@ -78,6 +82,8 @@ export class Database {
         await client.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)]);
       }
       await client.query(`SET LOCAL statement_timeout = '15s'`);
+      if (opts.searchPath?.length)
+        await client.query(`SET LOCAL search_path TO ${opts.searchPath.map((s) => ident(s)).join(', ')}`);
       const result = await fn(this.timed(client));
       await client.query('COMMIT');
       return result;
@@ -130,6 +136,17 @@ export class Database {
    * only read: the vault's values can't be decrypted on it, whatever the query does. A small pool,
    * created on first use.
    */
+  /**
+   * Use a new connection string (a rotated password) for connections opened from now on. Open
+   * connections stay as they are: PostgreSQL keeps sessions that logged in with the old password.
+   */
+  setConnectionString(url: string) {
+    this.connectionString = url;
+    const opts = (this.pool as unknown as { options: pg.PoolConfig }).options;
+    if (opts.connectionString !== undefined) opts.connectionString = url;
+    if (this.plain) (this.plain as unknown as { options: pg.PoolConfig }).options.connectionString = url;
+  }
+
   connectWithoutSecrets(): Promise<pg.PoolClient> {
     if (!this.plain) {
       this.plain = new pg.Pool({

@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
-import { tlsStatus } from '../db/tls.js';
+import { presentedChain, tlsStatus } from '../db/tls.js';
 import { ApiError } from '../rest/query.js';
 import { PLATFORM_SCHEMAS, qi, qname, ql, snapshot, type Snapshot } from './catalog.js';
 import { diff, overallRisk, toMigration } from './diff.js';
@@ -157,6 +157,40 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
   app.get('/admin/v1/database/tls', async (req) => {
     await requireService(ctx, req);
     return { ...(await tlsStatus(ctx.db, ctx.cfg.databaseUrl)), required: ctx.cfg.databaseRequireTls };
+  });
+
+  /**
+   * The certificates the database presents (Project settings → Database → SSL): download them as
+   * sslrootcert for clients connecting with sslmode=verify-full. ?format=pem sends the file.
+   */
+  app.get('/admin/v1/database/tls/certificate', async (req, reply) => {
+    await requireService(ctx, req);
+    let host = '';
+    let port = 5432;
+    try {
+      const u = new URL(ctx.cfg.databaseUrl);
+      host = decodeURIComponent(u.hostname);
+      port = Number(u.port || 5432);
+      if (u.searchParams.get('host')?.startsWith('/')) host = '';
+    } catch {
+      /* not a URL */
+    }
+    if (!host || host.startsWith('/'))
+      throw new ApiError(
+        409,
+        'Bauta reaches the database over a local socket, which has no certificate',
+        'no_tls_endpoint',
+      );
+    const chain = await presentedChain(host.replace(/^\[|\]$/g, ''), port).catch((e: Error) => {
+      throw new ApiError(502, `Couldn't read the database certificate: ${e.message}`, 'tls_probe_failed');
+    });
+    if (!chain) throw new ApiError(409, 'The database server does not offer TLS (ssl = off)', 'tls_off');
+    if ((req.query as { format?: string }).format === 'pem')
+      return reply
+        .type('application/x-pem-file')
+        .header('content-disposition', 'attachment; filename="database-ca.pem"')
+        .send(chain.pem);
+    return chain;
   });
 
   app.get('/admin/v1/database/schemas', async (req) => {

@@ -306,7 +306,7 @@
 <tbody>
 <tr><td><code>select</code></td><td><code>select=id,title,author:user_id</code> (with <code>alias:column</code>)</td></tr>
 <tr><td><code>order</code></td><td><code>order=created_at.desc.nullslast,id</code></td></tr>
-<tr><td><code>limit</code>, <code>offset</code></td><td><code>limit=20&amp;offset=40</code>. <code>limit</code> is capped at 1000.</td></tr>
+<tr><td><code>limit</code>, <code>offset</code></td><td><code>limit=20&amp;offset=40</code>. <code>limit</code> is capped at <code>API_MAX_ROWS</code> (1000 by default).</td></tr>
 <tr><td>Column filter</td><td><code>status=eq.active</code></td></tr>
 <tr><td>Logic</td><td><code>or=(status.eq.active,and(priority.gte.3,done.is.false))</code>, <code>not.or=(…)</code></td></tr>
 </tbody>
@@ -350,6 +350,8 @@ GET /rest/v1/orders?select=amount.avg()::int&amp;created_at=gte.2026-01-01</code
 <p>Filters apply before grouping. Aggregates can't be combined with <code>*</code> or embedded resources, only appear at the top level, and run under row level security like any read. Counts are JSON numbers. Turn aggregates off with <code>API_AGGREGATES=false</code>.</p>
 <h3 id="pagination-with-range">Pagination with Range</h3>
 <p><code>Range: 10-19</code> returns rows 10 to 19. With <code>Prefer: count=exact</code>, a page that isn't the whole result answers <code>206 Partial Content</code> with <code>Content-Range: 10-19/240</code>. A page starting past the end answers <code>416</code> with <code>Content-Range: */240</code>.</p>
+<h3 id="data-api-settings">Data API settings</h3>
+<p>Project settings → API: <strong>Max rows</strong> (<code>API_MAX_ROWS</code>) caps every read; <strong>Extra search path</strong> (<code>API_EXTRA_SEARCH_PATH</code>) puts more schemas on <code>search_path</code> after the requested one, so a function that calls an unqualified extension function resolves it; turning the <strong>Data API</strong> off (<code>API_ENABLED=false</code>) answers 503 <code>data_api_disabled</code> to everyone but the service role (secret keys, Studio). All three apply at once.</p>
 <h3 id="more-than-one-schema">More than one schema</h3>
 <p><code>API_SCHEMAS=public,inventory</code> exposes both. The first is the default. Others are chosen per request, as in PostgREST:</p>
 <ul>

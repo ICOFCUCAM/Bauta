@@ -1,4 +1,5 @@
 import { createHmac, randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { parseCron } from './functions/cron.js';
 import { cidrProblem } from './net/allowlist.js';
@@ -134,6 +135,14 @@ export interface Config {
     /** Allow webhook URLs on private/internal networks (development and tests only). */
     allowPrivateNetworks: boolean;
   };
+  /** PROJECT_NAME: what Studio calls this project (empty: the server address). */
+  projectName: string;
+  /**
+   * SERVER_RESTART_ENABLED: Studio may restart the servers. Each drains its requests and exits with
+   * code 75, so only turn this on under a supervisor that starts it again (Docker restart policy,
+   * systemd Restart=on-failure, Kubernetes).
+   */
+  restartEnabled: boolean;
   /** Serve the Studio admin dashboard at /studio. Off by default in production. */
   studioEnabled: boolean;
   homepageEnabled: boolean;
@@ -141,6 +150,8 @@ export interface Config {
   apiSchemas: string[];
   /** REST API: aggregate functions in select (count(), sum(), avg(), min(), max()). */
   apiAggregates: boolean;
+  /** The Data API (REST): on/off for API keys, the row cap and extra schemas on the search path. */
+  dataApi: { enabled: boolean; maxRows: number; extraSearchPath: string[] };
   /** What Studio's Connect page shows (design 09); each defaults to what Bauta itself uses. */
   connect: {
     apiUrl?: string;
@@ -170,7 +181,11 @@ export interface Config {
   /** The GraphQL API (design 10). */
   graphql: { enabled: boolean; introspection: boolean };
   /** Publishable and secret API keys (gap batch 7); the JWT anon and service_role keys are legacy. */
-  apiKeys: { legacyEnabled: boolean };
+  /**
+   * legacyEnabled: the JWT anon and service_role keys work. legacySecretUserTokens: user tokens
+   * signed with BAUTA_JWT_SECRET (HS256) are accepted while an asymmetric signing key is in use.
+   */
+  apiKeys: { legacyEnabled: boolean; legacySecretUserTokens: boolean };
   /** The MCP server for AI agents (design 10). */
   mcp: { enabled: boolean; allowWrites: boolean };
   /** The database advisor's autopilot (design 09). */
@@ -200,6 +215,8 @@ export interface Config {
   };
   /** Refuse to start when the database connection isn't encrypted (design 12). */
   databaseRequireTls: boolean;
+  /** Where a password rotated from Studio is kept (it replaces the one in DATABASE_URL). */
+  databasePasswordFile?: string;
   /** Realtime quotas and backpressure (design 12). */
   realtime: {
     maxConnections: number;
@@ -506,7 +523,22 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   const byProfile = <T>(fallback: T, values: Partial<Record<SecurityProfile, T>>): T =>
     securityProfile in values ? (values[securityProfile] as T) : fallback;
 
-  const databaseUrl = str('DATABASE_URL', 'postgres://postgres@127.0.0.1:5432/postgres');
+  let databaseUrl = str('DATABASE_URL', 'postgres://postgres@127.0.0.1:5432/postgres');
+  // DATABASE_PASSWORD_FILE (gap batch 9): the password Studio rotated, kept on a persistent volume;
+  // it replaces the one in DATABASE_URL. Not there yet (never rotated): DATABASE_URL's is used.
+  const databasePasswordFile = opt('DATABASE_PASSWORD_FILE');
+  if (databasePasswordFile && existsSync(databasePasswordFile)) {
+    try {
+      const pw = readFileSync(databasePasswordFile, 'utf8').trim();
+      if (pw) {
+        const u = new URL(databaseUrl);
+        u.password = encodeURIComponent(pw);
+        databaseUrl = u.toString();
+      }
+    } catch (e) {
+      problems.push(`DATABASE_PASSWORD_FILE: ${(e as Error).message}`);
+    }
+  }
   try {
     const u = new URL(databaseUrl);
     if (u.protocol !== 'postgres:' && u.protocol !== 'postgresql:') {
@@ -595,6 +627,10 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       problems.push(`API_SCHEMAS: "${s}" is managed by Bauta or PostgreSQL and can't be exposed`);
   }
   if (new Set(apiSchemas).size !== apiSchemas.length) problems.push('API_SCHEMAS lists a schema twice');
+  const extraSearchPath = list('API_EXTRA_SEARCH_PATH', []);
+  for (const s of extraSearchPath)
+    if (!/^[a-z_][a-z0-9_]*$/.test(s))
+      problems.push(`API_EXTRA_SEARCH_PATH: "${s}" is not a valid schema name (lowercase)`);
   const accessTokenHook = opt('AUTH_HOOK_CUSTOM_ACCESS_TOKEN');
   if (accessTokenHook && !/^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/.test(accessTokenHook)) {
     problems.push('AUTH_HOOK_CUSTOM_ACCESS_TOKEN must be schema.function_name (lowercase)');
@@ -1132,6 +1168,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       env !== 'production' && byProfile(true, { public: false, 'high-risk': false }),
     ),
     databaseRequireTls: bool('DATABASE_REQUIRE_TLS', false),
+    databasePasswordFile,
     realtime: {
       maxConnections: int('REALTIME_MAX_CONNECTIONS', 10_000, 1, 1_000_000),
       maxConnectionsPerIp: int('REALTIME_MAX_CONNECTIONS_PER_IP', 50, 1, 100_000),
@@ -1145,8 +1182,15 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       maxPayloadBytes: int('REALTIME_MAX_PAYLOAD_BYTES', 4096, 256, 3 * 1024 * 1024),
     },
     homepageEnabled: bool('HOMEPAGE_ENABLED', true),
+    projectName: str('PROJECT_NAME', '').slice(0, 80),
+    restartEnabled: bool('SERVER_RESTART_ENABLED', false),
     apiSchemas,
     apiAggregates: bool('API_AGGREGATES', true),
+    dataApi: {
+      enabled: bool('API_ENABLED', true),
+      maxRows: int('API_MAX_ROWS', 1000, 1, 1_000_000),
+      extraSearchPath,
+    },
     connect: {
       apiUrl: opt('CONNECT_API_URL'),
       databaseHost: opt('CONNECT_DATABASE_HOST'),
@@ -1167,7 +1211,10 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     vaultKey: opt('VAULT_KEY') ?? createHmac('sha256', jwtSecret).update('stopalava-vault').digest('hex'),
     branches: { max: int('BRANCH_MAX', 10, 0, 100), defaultHours: int('BRANCH_DEFAULT_HOURS', 72, 0, 2160) },
     graphql: { enabled: bool('GRAPHQL_ENABLED', true), introspection: bool('GRAPHQL_INTROSPECTION', true) },
-    apiKeys: { legacyEnabled: bool('API_LEGACY_KEYS_ENABLED', true) },
+    apiKeys: {
+      legacyEnabled: bool('API_LEGACY_KEYS_ENABLED', true),
+      legacySecretUserTokens: bool('AUTH_LEGACY_SECRET_USER_TOKENS', true),
+    },
     mcp: { enabled: bool('MCP_ENABLED', true), allowWrites: bool('MCP_ALLOW_WRITES', false) },
     advisor: {
       intervalMinutes: int('ADVISOR_INTERVAL_MINUTES', 60, 0, 10_080),
