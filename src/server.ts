@@ -10,7 +10,7 @@ import { ReplicaSet, replicaRoutes } from './db/replicas.js';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import websocket from '@fastify/websocket';
-import type { Config } from './config.js';
+import { vaultSettings, type Config } from './config.js';
 import { Database } from './db/index.js';
 import { Jwt } from './auth/jwt.js';
 import { SchemaCache } from './rest/schema.js';
@@ -18,7 +18,7 @@ import { Sentinel } from './sentinel/index.js';
 import { Auditor } from './sentinel/auditor.js';
 import { ApiError } from './rest/query.js';
 import { authRoutes } from './auth/routes.js';
-import { mfaRoutes } from './auth/mfa.js';
+import { mfaRoutes, registerPreviousSecret } from './auth/mfa.js';
 import { oauthRoutes } from './auth/oauth.js';
 import { ApiKeyStore } from './admin/api-keys.js';
 import { ProjectWebhooks, projectWebhookRoutes } from './admin/project-webhooks.js';
@@ -226,7 +226,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     for (const m of [r.method].flat()) routes.push(`${m} ${r.url}`);
   });
 
-  const db = new Database(cfg.databaseUrl, cfg.dbPoolMax, { 'bauta.vault_key': cfg.vaultKey });
+  // JWT secret rotation: values sealed with the previous secret keep opening until re-sealed.
+  registerPreviousSecret(cfg.jwtSecret, cfg.jwtSecretPrevious);
+  registerPreviousSecret(cfg.vaultKey, cfg.vaultKeyPrevious);
+  const db = new Database(cfg.databaseUrl, cfg.dbPoolMax, vaultSettings(cfg));
   // DATABASE_REQUIRE_TLS (design 12): never run over an unencrypted database connection. Checked
   // before the migrations for the environment, and again once Studio's stored settings are in.
   const requireTls = async () => {
@@ -248,7 +251,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   await requireTls();
 
   const metrics = new Metrics();
-  const jwt = new Jwt(cfg.jwtSecret, cfg.accessTokenTtlSec);
+  const jwt = new Jwt(cfg.jwtSecret, cfg.accessTokenTtlSec, cfg.jwtSecretPrevious);
   const schema = new SchemaCache(db, [cfg.apiSchemas[0]]);
   schema.addProfiles(cfg.apiSchemas.slice(1));
   await schema.load();

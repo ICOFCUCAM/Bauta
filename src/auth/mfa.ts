@@ -78,11 +78,37 @@ export function verifyTotp(secret: Buffer, code: string, now = Date.now()): numb
 // ---------------------------------------------------------------------------- secret encryption
 
 /** Encrypts secrets at rest (AES-256-GCM, key derived from the JWT secret per purpose). */
+/**
+ * Master secrets that replaced an older one (JWT secret rotation, BAUTA_JWT_SECRET_PREVIOUS):
+ * values sealed with the older secret still open until `bauta rotate-jwt-secret` re-seals them.
+ */
+const PREVIOUS = new Map<string, string>();
+
+/** Lets values sealed with `previous` open with a box made from `current`. */
+export function registerPreviousSecret(current: string, previous: string | undefined) {
+  if (previous && previous !== current) PREVIOUS.set(current, previous);
+  else PREVIOUS.delete(current);
+}
+
+export function previousSecretOf(current: string): string | undefined {
+  return PREVIOUS.get(current);
+}
+
+function derive(master: string, purpose: string) {
+  return Buffer.from(hkdfSync('sha256', master, 'stopalava', purpose, 32));
+}
+
 export class SecretBox {
   private key: Buffer;
-  /** `purpose` separates keys per use (MFA secrets, function secrets, ...). */
-  constructor(masterSecret: string, purpose = 'mfa-secret-encryption') {
-    this.key = Buffer.from(hkdfSync('sha256', masterSecret, 'stopalava', purpose, 32));
+  private previous?: Buffer;
+  /**
+   * `purpose` separates keys per use (MFA secrets, function secrets, ...). Unless `strict`, a box
+   * also opens values sealed with the master secret this one replaced (registerPreviousSecret).
+   */
+  constructor(masterSecret: string, purpose = 'mfa-secret-encryption', strict = false) {
+    this.key = derive(masterSecret, purpose);
+    const prev = strict ? undefined : PREVIOUS.get(masterSecret);
+    if (prev) this.previous = derive(prev, purpose);
   }
   seal(plain: Buffer): string {
     const iv = randomBytes(12);
@@ -91,8 +117,16 @@ export class SecretBox {
     return Buffer.concat([iv, c.getAuthTag(), ct]).toString('base64');
   }
   open(sealed: string): Buffer {
+    try {
+      return SecretBox.openWith(this.key, sealed);
+    } catch (e) {
+      if (!this.previous) throw e;
+      return SecretBox.openWith(this.previous, sealed);
+    }
+  }
+  private static openWith(key: Buffer, sealed: string): Buffer {
     const b = Buffer.from(sealed, 'base64');
-    const d = createDecipheriv('aes-256-gcm', this.key, b.subarray(0, 12));
+    const d = createDecipheriv('aes-256-gcm', key, b.subarray(0, 12));
     d.setAuthTag(b.subarray(12, 28));
     return Buffer.concat([d.update(b.subarray(28)), d.final()]);
   }

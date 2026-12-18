@@ -79,6 +79,8 @@ export interface Config {
     label: string;
   } | null;
   jwtSecretIsEphemeral: boolean;
+  /** The JWT secret being rotated out (BAUTA_JWT_SECRET_PREVIOUS): it still verifies and opens sealed values. */
+  jwtSecretPrevious?: string;
   accessTokenTtlSec: number;
   refreshTokenTtlSec: number;
   storageDir: string;
@@ -187,6 +189,8 @@ export interface Config {
   };
   /** The vault's encryption key (design 10): VAULT_KEY, or derived from the JWT secret. */
   vaultKey: string;
+  /** The vault key being rotated out, during a JWT secret (or VAULT_KEY) rotation. */
+  vaultKeyPrevious?: string;
   /** Database branches (design 10). */
   branches: { max: number; defaultHours: number };
   /** The GraphQL API (design 10). */
@@ -459,6 +463,11 @@ export interface PasskeyConfig {
   origins: string[];
 }
 
+/** The vault key derived from a JWT secret when VAULT_KEY is not set. */
+export function vaultKeyFrom(jwtSecret: string) {
+  return createHmac('sha256', jwtSecret).update('stopalava-vault').digest('hex');
+}
+
 export class ConfigError extends Error {
   constructor(public problems: string[]) {
     super(`Invalid configuration:\n  - ${problems.join('\n  - ')}`);
@@ -568,6 +577,13 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   const jwtSecretRaw = opt('BAUTA_JWT_SECRET');
   const jwtSecret = jwtSecretRaw ?? randomBytes(48).toString('base64url');
   if (jwtSecretRaw && jwtSecretRaw.length < 32) problems.push('BAUTA_JWT_SECRET must be at least 32 characters');
+  const jwtSecretPrevious = opt('BAUTA_JWT_SECRET_PREVIOUS');
+  if (jwtSecretPrevious && jwtSecretPrevious.length < 32)
+    problems.push('BAUTA_JWT_SECRET_PREVIOUS must be at least 32 characters');
+  if (jwtSecretPrevious && !jwtSecretRaw)
+    problems.push('BAUTA_JWT_SECRET_PREVIOUS needs BAUTA_JWT_SECRET (the new secret)');
+  if (jwtSecretPrevious && jwtSecretPrevious === jwtSecretRaw)
+    problems.push('BAUTA_JWT_SECRET_PREVIOUS is the same as BAUTA_JWT_SECRET');
   if (!jwtSecretRaw && env === 'production') {
     problems.push('BAUTA_JWT_SECRET is required when NODE_ENV=production (generate one: openssl rand -base64 48)');
   }
@@ -1097,6 +1113,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
         }
       : null,
     jwtSecretIsEphemeral: !jwtSecretRaw,
+    jwtSecretPrevious: jwtSecretPrevious && jwtSecretPrevious !== jwtSecretRaw ? jwtSecretPrevious : undefined,
     accessTokenTtlSec: int('ACCESS_TOKEN_TTL', byProfile(3600, { enterprise: 1800, 'high-risk': 900 }), 60, 86_400),
     refreshTokenTtlSec: int('REFRESH_TOKEN_TTL', 60 * 60 * 24 * 30, 300),
     storageDir: str('STORAGE_DIR', './storage-data'),
@@ -1231,7 +1248,13 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       fallbacks: bool('AI_FALLBACKS', true),
       maxToolRounds: int('AI_MAX_TOOL_ROUNDS', 12, 1, 50),
     },
-    vaultKey: opt('VAULT_KEY') ?? createHmac('sha256', jwtSecret).update('stopalava-vault').digest('hex'),
+    vaultKey: opt('VAULT_KEY') ?? vaultKeyFrom(jwtSecret),
+    // The vault key the previous JWT secret gave (only when VAULT_KEY is not set), or VAULT_KEY_PREVIOUS.
+    vaultKeyPrevious:
+      opt('VAULT_KEY_PREVIOUS') ??
+      (!opt('VAULT_KEY') && jwtSecretPrevious && jwtSecretPrevious !== jwtSecretRaw
+        ? vaultKeyFrom(jwtSecretPrevious)
+        : undefined),
     branches: { max: int('BRANCH_MAX', 10, 0, 100), defaultHours: int('BRANCH_DEFAULT_HOURS', 72, 0, 2160) },
     graphql: { enabled: bool('GRAPHQL_ENABLED', true), introspection: bool('GRAPHQL_INTROSPECTION', true) },
     apiKeys: {
@@ -1332,4 +1355,13 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   // Kept so settings changed in Studio can be applied on top of the same environment.
   Object.defineProperty(cfg, 'envSource', { value: source, enumerable: false });
   return cfg;
+}
+
+/** The session settings that let Bauta's database connections read the vault (and, while rotating, its old key). */
+export function vaultSettings(cfg: Pick<Config, 'vaultKey' | 'vaultKeyPrevious'>): Record<string, string> {
+  return {
+    'bauta.vault_key': cfg.vaultKey,
+    ...(cfg.vaultKeyPrevious &&
+      cfg.vaultKeyPrevious !== cfg.vaultKey && { 'bauta.vault_key_previous': cfg.vaultKeyPrevious }),
+  };
 }

@@ -62,6 +62,7 @@ export async function diagnose(cfg: Config): Promise<Check[]> {
   const db = await databaseChecks(cfg, prod);
   checks.push(...db.checks);
   checks.push(...securityChecks(cfg, prod));
+  checks.push(...(await rotationChecks(cfg)));
   checks.push(...(await fileChecks(cfg)));
   checks.push(...(await objectStorageChecks(cfg)));
   checks.push(...(await toolChecks(cfg, db.serverMajor)));
@@ -283,6 +284,74 @@ async function migrationChecks(c: pg.Client, cfg: Config): Promise<Check[]> {
       : ok('migrations', 'migrations', 'All migrations are applied'),
   );
   return out;
+}
+
+// ---------------------------------------------------------------------------- secret rotation
+
+/** While BAUTA_JWT_SECRET_PREVIOUS is set: has the rotation run, and is the grace period over? */
+async function rotationChecks(cfg: Config): Promise<Check[]> {
+  if (!cfg.jwtSecretPrevious && !cfg.vaultKeyPrevious) return [];
+  const id = 'jwt-rotation';
+  try {
+    const { pendingReseal } = await import('./secret-rotation.js');
+    const pending = await pendingReseal(cfg);
+    const c = new pg.Client({ connectionString: cfg.databaseUrl });
+    c.on('error', () => {});
+    await c.connect();
+    let last: { grace_until: Date } | undefined;
+    try {
+      last = (
+        await c
+          .query(`SELECT grace_until FROM bauta.secret_rotations ORDER BY id DESC LIMIT 1`)
+          .catch(() => ({ rows: [] }))
+      ).rows[0];
+    } finally {
+      await c.end().catch(() => {});
+    }
+    const n = pending.reduce((a, p) => a + p.pending, 0);
+    if (n)
+      return [
+        {
+          id,
+          area: 'security',
+          status: 'warn',
+          title: `A JWT secret rotation is in progress: ${n} stored value${n > 1 ? 's are' : ' is'} still sealed with the previous secret`,
+          detail: pending.map((p) => `${p.label}: ${p.pending}`).join(', '),
+          fix: 'Run: node dist/index.js rotate-jwt-secret --dry-run, then without --dry-run.',
+        },
+      ];
+    if (last && new Date(last.grace_until) < new Date())
+      return [
+        {
+          id,
+          area: 'security',
+          status: 'warn',
+          title: 'BAUTA_JWT_SECRET_PREVIOUS is still set after the grace period',
+          detail: `Every value is re-sealed and the grace period ended ${new Date(last.grace_until).toISOString()}; tokens signed with the old secret still verify while it is set.`,
+          fix: 'Remove BAUTA_JWT_SECRET_PREVIOUS (and VAULT_KEY_PREVIOUS) and restart.',
+        },
+      ];
+    return [
+      ok(
+        id,
+        'security',
+        last
+          ? `JWT secret rotated; the previous secret still verifies until ${new Date(last.grace_until).toISOString()}`
+          : 'JWT secret rotation: every stored value already opens with the new secret',
+      ),
+    ];
+  } catch (e) {
+    return [
+      {
+        id,
+        area: 'security',
+        status: 'warn',
+        title: 'Could not check the JWT secret rotation',
+        detail: (e as Error).message,
+        fix: 'Run: node dist/index.js rotate-jwt-secret --status',
+      },
+    ];
+  }
 }
 
 // ---------------------------------------------------------------------------- security

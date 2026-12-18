@@ -4,6 +4,7 @@ import { SecretBox } from '../auth/mfa.js';
 import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import { Database } from './index.js';
+import { vaultSettings } from '../config.js';
 
 /**
  * Read replicas (gap batch 8): standbys of this database that answer read-only API requests.
@@ -194,12 +195,7 @@ export class ReplicaSet {
       if (!l) {
         l = {
           row,
-          db: new Database(
-            '',
-            8,
-            { 'bauta.vault_key': this.ctx.cfg.vaultKey },
-            poolOptions(row.connection, this.password(row)),
-          ),
+          db: new Database('', 8, vaultSettings(this.ctx.cfg), poolOptions(row.connection, this.password(row))),
           key,
           healthy: false,
           reads: 0,

@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
 import { exportJWK, exportPKCS8, generateKeyPair, importJWK, importPKCS8, type JWK, type KeyLike } from 'jose';
 import type { Database } from '../db/index.js';
+import { previousSecretOf } from './mfa.js';
 import { ApiError } from '../rest/query.js';
 
 /**
@@ -39,6 +40,7 @@ export class KeyRing {
   private keys = new Map<string, Loaded>();
   private current?: Loaded;
   private secretKey: Buffer;
+  private previousKey?: Buffer;
   /** Called after a change, so other servers reload. */
   onChange?: () => void;
 
@@ -46,7 +48,14 @@ export class KeyRing {
     private db: Database,
     masterSecret: string,
   ) {
-    this.secretKey = Buffer.from(hkdfSync('sha256', masterSecret, 'stopalava', 'auth-signing-keys', 32));
+    this.secretKey = KeyRing.keyFor(masterSecret);
+    const prev = previousSecretOf(masterSecret);
+    if (prev) this.previousKey = KeyRing.keyFor(prev);
+  }
+
+  /** The key that seals private signing keys for a master secret (also used by rotate-jwt-secret). */
+  static keyFor(masterSecret: string) {
+    return Buffer.from(hkdfSync('sha256', masterSecret, 'stopalava', 'auth-signing-keys', 32));
   }
 
   private encrypt(plain: string) {
@@ -57,8 +66,24 @@ export class KeyRing {
   }
 
   private decrypt(stored: string) {
+    try {
+      return KeyRing.decryptWith(this.secretKey, stored);
+    } catch (e) {
+      if (!this.previousKey) throw e;
+      return KeyRing.decryptWith(this.previousKey, stored);
+    }
+  }
+
+  static encryptWith(key: Buffer, plain: string) {
+    const iv = randomBytes(12);
+    const c = createCipheriv('aes-256-gcm', key, iv);
+    const ct = Buffer.concat([c.update(plain, 'utf8'), c.final()]);
+    return `v1:${Buffer.concat([iv, c.getAuthTag(), ct]).toString('base64')}`;
+  }
+
+  static decryptWith(key: Buffer, stored: string) {
     const raw = Buffer.from(stored.slice(3), 'base64');
-    const d = createDecipheriv('aes-256-gcm', this.secretKey, raw.subarray(0, 12));
+    const d = createDecipheriv('aes-256-gcm', key, raw.subarray(0, 12));
     d.setAuthTag(raw.subarray(12, 28));
     return Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString('utf8');
   }

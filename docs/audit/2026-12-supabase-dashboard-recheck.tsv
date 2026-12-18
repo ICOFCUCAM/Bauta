@@ -477,7 +477,7 @@ n	title	verdict	evidence	missing
 476	Settings	Done	#/settings (main.js:83, settings.js)	
 477	Settings / Api	Done	Same as 394	Closed in batch 9 theme 5 (same as 394)
 478	Settings / Infrastructure / Replica / [replicaId]	Done	#/database/~replicas per-replica check/edit (replicas.js; /admin/v1/replicas/:name/check)	
-479	Settings / Jwt / Legacy	Partial	AUTH_LEGACY_SECRET_USER_TOKENS (#/settings/~api) refuses HS256 user tokens once a signing key signs; API_LEGACY_KEYS_ENABLED for the JWT API keys (src/auth/jwt.ts)	Revocation done in batch 9 theme 5. Not offered: revealing BAUTA_JWT_SECRET (it is also the root key for stored secrets). Rotation needs re-encrypting every stored secret: owner decision
+479	Settings / Jwt / Legacy	Done	AUTH_LEGACY_SECRET_USER_TOKENS and API_LEGACY_KEYS_ENABLED (src/auth/jwt.ts); guarded rotation: BAUTA_JWT_SECRET_PREVIOUS grace period (jwt.ts verifyHs, SecretBox/KeyRing fallback, vault._decrypt in 0050) and node dist/index.js rotate-jwt-secret with --dry-run/--status/--grace-days re-sealing every store in SEALED_STORES (src/ops/secret-rotation.ts), branch databases and the vault; check warns until done (docs/security.md#rotating-the-jwt-secret). Revealing the secret in Studio is deliberately not offered.	
 480	Settings / Billing / Usage	Cloud-only	Hosted billing usage; self-hosted equivalent #/observability/~usage (observability.js:37)	
 481	Settings / Api keys / Legacy	Done	#/api Legacy JWT keys card + API_LEGACY_KEYS_ENABLED toggle (api.js:245-265, catalog.ts:512)	
 482	Settings / Webhooks / [endpointId]	Done	Event webhook deliveries dialog + redeliver (api.js:763-830)	

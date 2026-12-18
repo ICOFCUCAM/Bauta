@@ -16,6 +16,8 @@ export interface ThirdPartyIssuer {
 
 export class Jwt {
   private key: Uint8Array;
+  /** The JWT secret being rotated out (BAUTA_JWT_SECRET_PREVIOUS): it still verifies, never signs. */
+  private previousKey?: Uint8Array;
   readonly anonKey: Promise<string>;
   readonly serviceKey: Promise<string>;
   /** Asymmetric signing keys (design 11); without a current key, user tokens are HS256. */
@@ -38,9 +40,11 @@ export class Jwt {
   constructor(
     secret: string,
     private ttlSec: number,
+    previous?: string,
   ) {
     if (secret.length < 32) throw new Error('BAUTA_JWT_SECRET must be at least 32 characters');
     this.key = new TextEncoder().encode(secret);
+    if (previous && previous !== secret) this.previousKey = new TextEncoder().encode(previous);
     // API keys are deterministic for a given secret, so they survive restarts.
     this.anonKey = this.signApiKey('anon');
     this.serviceKey = this.signApiKey('service_role');
@@ -114,10 +118,7 @@ export class Jwt {
   /** Verifies a signed URL token; returns the transform it was signed with, if any. */
   async verifyStorageUrl(token: string, bucket: string, name: string): Promise<Record<string, unknown> | undefined> {
     try {
-      const { payload } = await jwtVerify(token, this.storageVerifier(token), {
-        issuer: ['bauta-storage', 'stopalava-storage'],
-        algorithms: ['HS256'],
-      });
+      const payload = await this.verifyHs(token, this.storageVerifier(token), ['bauta-storage', 'stopalava-storage']);
       if (payload.bucket !== bucket || payload.name !== name) throw new Error('mismatch');
       return payload.transform as Record<string, unknown> | undefined;
     } catch {
@@ -146,10 +147,10 @@ export class Jwt {
     name: string,
   ): Promise<{ owner: string | null; upsert: boolean; replaces: string | null }> {
     try {
-      const { payload } = await jwtVerify(token, this.storageVerifier(token), {
-        issuer: ['bauta-storage-upload', 'stopalava-storage-upload'],
-        algorithms: ['HS256'],
-      });
+      const payload = await this.verifyHs(token, this.storageVerifier(token), [
+        'bauta-storage-upload',
+        'stopalava-storage-upload',
+      ]);
       if (payload.bucket !== bucket || payload.name !== name) throw new Error('mismatch');
       // Tokens signed before `replaces` existed may create the object but never overwrite one.
       const replaces = typeof payload.replaces === 'string' ? payload.replaces : null;
@@ -192,10 +193,28 @@ export class Jwt {
     return payload as unknown as Claims;
   }
 
+  /**
+   * Verifies an HS256 token with `key`; when that is the JWT secret and a previous one is set, a
+   * token signed with the previous secret also verifies (the rotation's grace period).
+   */
+  private async verifyHs(token: string, key: Uint8Array, issuer: string[]) {
+    try {
+      return (await jwtVerify(token, key, { issuer, algorithms: ['HS256'] })).payload;
+    } catch (e) {
+      if (
+        !(e instanceof errors.JWSSignatureVerificationFailed) ||
+        !this.previousKey ||
+        !Buffer.from(key).equals(this.key)
+      )
+        throw e;
+      return (await jwtVerify(token, this.previousKey, { issuer, algorithms: ['HS256'] })).payload;
+    }
+  }
+
   private async verifySignature(token: string): Promise<Record<string, unknown>> {
     const header = decodeProtectedHeader(token);
     if (header.alg === 'HS256') {
-      const { payload } = await jwtVerify(token, this.key, { issuer: ISSUERS, algorithms: ['HS256'] });
+      const payload = await this.verifyHs(token, this.key, ISSUERS);
       // Once a signing key signs every user token, one signed with the shared secret is old or
       // forged: refused when the legacy secret is revoked for user tokens. API keys (no sub) are
       // governed by API_LEGACY_KEYS_ENABLED.

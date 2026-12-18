@@ -72,6 +72,18 @@
 - **Rotation without sign-outs.** Create a standby key (published at once), use it for signing, and revoke the previous key once its tokens have expired. Revoking a key stops every token it signed.
 - **Third-party tokens** (`AUTH_THIRD_PARTY_ISSUERS`) are verified against the issuer's JWKS and always get the `authenticated` role, whatever they claim, so an outside provider can never grant `service_role`.
 
+## Rotating the JWT secret
+
+`BAUTA_JWT_SECRET` signs the legacy API keys and HS256 user tokens, and it is the root of the keys that seal stored secrets (MFA and team TOTP secrets, auth signing keys, function secrets, S3 keys, webhook, drain, alert, replica and pipeline credentials; through `VAULT_KEY`, when that is not set, secret settings, the vault and the Stripe and GitHub connections). Changing it alone would make all of those unreadable, so a rotation has a grace period:
+
+1. Set `BAUTA_JWT_SECRET` to the new secret and `BAUTA_JWT_SECRET_PREVIOUS` to the old one, and restart every server. New tokens are signed with the new secret; tokens and signed URLs made with the old one still verify, and every sealed value still opens.
+2. Run `node dist/index.js rotate-jwt-secret --dry-run`. It re-seals everything and rolls back, and lists per store how many values it would re-seal. It stops, changing nothing, if a value opens with neither secret (pass `--force` to re-seal the rest and leave those).
+3. Run `node dist/index.js rotate-jwt-secret` (`--grace-days 1-90`, default 7). The main database is re-sealed in one transaction, then each branch database in its own; the run is recorded in `bauta.secret_rotations`.
+4. Hand out the new anon and service_role keys (API settings): the old ones keep working only during the grace period.
+5. After the grace period, remove `BAUTA_JWT_SECRET_PREVIOUS` and restart. `rotate-jwt-secret --status` and `node dist/index.js check` warn while values are still sealed with the old secret, and when the previous secret is still set after the grace period.
+
+Publishable and secret API keys (`bauta_publishable_…`, `bauta_secret_…`) are stored hashed and do not change. If `VAULT_KEY` is set, it is not affected; rotate it the same way with `VAULT_KEY_PREVIOUS`.
+
 ## Configuration drift and retention
 
 - **Profiles.** `SECURITY_PROFILE` sets hardened defaults and refuses the weakest settings in production with `enterprise` and `high-risk` ([configuration.md](configuration.md#security-profiles)).

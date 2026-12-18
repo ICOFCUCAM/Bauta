@@ -33,7 +33,8 @@ All configuration is read from environment variables at startup and validated. I
 
 | Variable                                                                      | Default                      | Description                                                                                                                                                                                                                                                                                                                              |
 | ----------------------------------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BAUTA_JWT_SECRET`                                                            | random per boot              | **Required in production.** At least 32 characters; 48 random bytes recommended. Also used to derive the key that encrypts MFA secrets.                                                                                                                                                                                                  |
+| `BAUTA_JWT_SECRET`                                                            | random per boot              | **Required in production.** At least 32 characters; 48 random bytes recommended. Also the root of the keys that seal stored secrets (MFA, function secrets, credentials). To change it, see [Rotating the JWT secret](security.md#rotating-the-jwt-secret).                                                                              |
+| `BAUTA_JWT_SECRET_PREVIOUS`                                                   | unset                        | While rotating: the old secret. Tokens it signed still verify and values it sealed still open until `rotate-jwt-secret` re-seals them. Remove it after the grace period                                                                                                                                                                  |
 | `ACCESS_TOKEN_TTL`                                                            | `3600`                       | Seconds, 60–86400                                                                                                                                                                                                                                                                                                                        |
 | `REFRESH_TOKEN_TTL`                                                           | `2592000`                    | Seconds                                                                                                                                                                                                                                                                                                                                  |
 | `SITE_URL`                                                                    | `http://localhost:3000`      | Your app. The default redirect after email links and OAuth.                                                                                                                                                                                                                                                                              |
@@ -170,22 +171,23 @@ It copies every file listed in the database (current files and previous versions
 
 ## AI, MCP, GraphQL, branches, vault
 
-| Variable                | Default             | Meaning                                                                             |
-| ----------------------- | ------------------- | ----------------------------------------------------------------------------------- |
-| `AI_API_KEY`            |                     | Anthropic API key for the assistant (or `ANTHROPIC_API_KEY`); without it, AI is off |
-| `AI_MODEL`              | `claude-opus-5-5`   | The assistant's model                                                               |
-| `AI_EFFORT`             | `medium`            | `low` to `max`                                                                      |
-| `AI_ALLOW_DATA`         | `false`             | Let the assistant see row values (otherwise schema, plans and counts only)          |
-| `AI_FALLBACKS`          | `true`              | Retry declined requests on a fallback model                                         |
-| `AI_MAX_TOOL_ROUNDS`    | `12`                | Tool calls per answer                                                               |
-| `AI_BASE_URL`           |                     | Another Messages API endpoint                                                       |
-| `MCP_ENABLED`           | `true`              | The MCP server at `/mcp`                                                            |
-| `MCP_ALLOW_WRITES`      | `false`             | Let MCP agents change the database (with a `sql:write` token)                       |
-| `GRAPHQL_ENABLED`       | `true`              | The GraphQL API at `/graphql/v1`                                                    |
-| `GRAPHQL_INTROSPECTION` | `true`              | Allow GraphQL introspection                                                         |
-| `BRANCH_MAX`            | `10`                | Branches at once                                                                    |
-| `BRANCH_DEFAULT_HOURS`  | `72`                | Branch lifetime (`0`: never expire)                                                 |
-| `VAULT_KEY`             | from the JWT secret | The vault's encryption key: set it, and back it up                                  |
+| Variable                | Default                          | Meaning                                                                                                  |
+| ----------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `AI_API_KEY`            |                                  | Anthropic API key for the assistant (or `ANTHROPIC_API_KEY`); without it, AI is off                      |
+| `AI_MODEL`              | `claude-opus-5-5`                | The assistant's model                                                                                    |
+| `AI_EFFORT`             | `medium`                         | `low` to `max`                                                                                           |
+| `AI_ALLOW_DATA`         | `false`                          | Let the assistant see row values (otherwise schema, plans and counts only)                               |
+| `AI_FALLBACKS`          | `true`                           | Retry declined requests on a fallback model                                                              |
+| `AI_MAX_TOOL_ROUNDS`    | `12`                             | Tool calls per answer                                                                                    |
+| `AI_BASE_URL`           |                                  | Another Messages API endpoint                                                                            |
+| `MCP_ENABLED`           | `true`                           | The MCP server at `/mcp`                                                                                 |
+| `MCP_ALLOW_WRITES`      | `false`                          | Let MCP agents change the database (with a `sql:write` token)                                            |
+| `GRAPHQL_ENABLED`       | `true`                           | The GraphQL API at `/graphql/v1`                                                                         |
+| `GRAPHQL_INTROSPECTION` | `true`                           | Allow GraphQL introspection                                                                              |
+| `BRANCH_MAX`            | `10`                             | Branches at once                                                                                         |
+| `BRANCH_DEFAULT_HOURS`  | `72`                             | Branch lifetime (`0`: never expire)                                                                      |
+| `VAULT_KEY`             | from the JWT secret              | The vault's encryption key: set it, and back it up                                                       |
+| `VAULT_KEY_PREVIOUS`    | from `BAUTA_JWT_SECRET_PREVIOUS` | While rotating `VAULT_KEY`: the old key, so stored settings and vault secrets still read until re-sealed |
 
 ## Database advisor and Connect
 

@@ -1,4 +1,4 @@
-import { ConfigError, loadConfig } from '../config.js';
+import { ConfigError, loadConfig, type Config } from '../config.js';
 import { Database } from '../db/index.js';
 import { VERSION } from '../version.js';
 import { diagnoseEnv, type Check } from './diagnostics.js';
@@ -11,6 +11,7 @@ import { diagnoseEnv, type Check } from './diagnostics.js';
  *   node dist/index.js invite-owner <email>  print a one-time invitation for the first owner
  *   node dist/index.js restore-backup <id>   replace the database with a backup, exactly (last-resort rollback)
  *   node dist/index.js copy-storage <fs|s3> <fs|s3>  copy every stored file between backends (design 05)
+ *   node dist/index.js rotate-jwt-secret [--dry-run|--status]  re-seal stored secrets after changing BAUTA_JWT_SECRET
  *   node dist/index.js licence <status|installation-id|activate <file|->|deactivate>  the Bauta licence, offline
  */
 export async function runServerCommand(
@@ -166,8 +167,11 @@ export async function runServerCommand(
       out(`Done. Set STORAGE_BACKEND=${toKind} and restart to use ${to.description}. The source was not changed.`);
       return 0;
     }
+    if (command === 'rotate-jwt-secret') {
+      return await rotateJwtSecretCommand(cfg, db, args, out, err);
+    }
     err(
-      `Unknown command: ${command}. Commands: migrate, check, invite-owner <email>, restore-backup <id>, copy-storage <from> <to>, licence, version.`,
+      `Unknown command: ${command}. Commands: migrate, check, invite-owner <email>, restore-backup <id>, copy-storage <from> <to>, rotate-jwt-secret [--dry-run|--status], licence, version.`,
     );
     return 2;
   } catch (e) {
@@ -213,4 +217,78 @@ export function printChecks(checks: Check[], out: (s: string) => void) {
   const fails = checks.filter((c) => c.status === 'fail').length;
   const warns = checks.filter((c) => c.status === 'warn').length;
   out(`\n${fails} failed, ${warns} warnings, ${checks.length - fails - warns} passed`);
+}
+
+const ROTATE_USAGE = 'Usage: rotate-jwt-secret [--dry-run] [--grace-days <1-90>] [--force] | --status';
+
+async function rotateJwtSecretCommand(
+  cfg: Config,
+  db: Database,
+  args: string[],
+  out: (s: string) => void,
+  err: (s: string) => void,
+): Promise<number> {
+  const { rotateSecrets, pendingReseal, RotationError, DERIVED_FROM_SECRET } = await import('./secret-rotation.js');
+  const flags = new Set(args.filter((a) => a.startsWith('--')));
+  const gi = args.indexOf('--grace-days');
+  const graceDays = gi >= 0 ? Number(args[gi + 1]) : 7;
+  const known = new Set(['--dry-run', '--grace-days', '--force', '--status']);
+  if ([...flags].some((f) => !known.has(f)) || !Number.isInteger(graceDays) || graceDays < 1 || graceDays > 90) {
+    err(ROTATE_USAGE);
+    return 2;
+  }
+  await db.migrate(cfg.migrationsDir);
+  if (flags.has('--status')) {
+    const last = (
+      await db.query(`SELECT rotated_at, grace_until, actor FROM bauta.secret_rotations ORDER BY id DESC LIMIT 1`)
+    ).rows[0];
+    out(
+      last
+        ? `Last rotation: ${new Date(last.rotated_at).toISOString()} by ${last.actor}; grace period until ${new Date(last.grace_until).toISOString()}`
+        : 'No rotation has been run',
+    );
+    out(`BAUTA_JWT_SECRET_PREVIOUS: ${cfg.jwtSecretPrevious ? 'set' : 'not set'}`);
+    if (!cfg.jwtSecretPrevious && !cfg.vaultKeyPrevious) return 0;
+    const pending = await pendingReseal(cfg);
+    if (!pending.length) out('Every stored value opens with the current key.');
+    for (const p of pending) out(`  still sealed with the previous key: ${p.label}: ${p.pending}`);
+    if (last && new Date(last.grace_until) < new Date() && !pending.length)
+      out('The grace period is over: remove BAUTA_JWT_SECRET_PREVIOUS and restart.');
+    return pending.length ? 1 : 0;
+  }
+  const dryRun = flags.has('--dry-run');
+  let report;
+  try {
+    report = await rotateSecrets(cfg, {
+      dryRun,
+      graceDays,
+      actor: `operator:${process.env.USER ?? 'cli'}`,
+      force: flags.has('--force'),
+    });
+  } catch (e) {
+    if (e instanceof RotationError) {
+      err(e.message);
+      return 1;
+    }
+    throw e;
+  }
+  out(dryRun ? 'Dry run: every change below was made and rolled back.' : 'Re-sealed with the current key:');
+  for (const d of report.databases) {
+    out(`${d.database}:`);
+    for (const s of d.stores)
+      if (s.rows)
+        out(
+          `  ${s.label} (${s.table}.${s.column}): ${s.resealed} of ${s.rows} re-sealed${s.unreadable ? `, ${s.unreadable} unreadable (left as they are)` : ''}`,
+        );
+    if (d.vault !== null) out(`  Vault secrets: ${d.vault} re-sealed`);
+  }
+  for (const f of report.failed) err(`  ${f.database}: not re-sealed: ${f.error}`);
+  out('Changed with the secret (not stored):');
+  for (const line of DERIVED_FROM_SECRET) out(`  - ${line}`);
+  if (dryRun) out('Run again without --dry-run to commit.');
+  else
+    out(
+      `Keep BAUTA_JWT_SECRET_PREVIOUS set until ${report.graceUntil.toISOString()} (the grace period), then remove it and restart. Check with: rotate-jwt-secret --status`,
+    );
+  return report.failed.length ? 1 : 0;
 }

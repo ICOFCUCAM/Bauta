@@ -147,6 +147,7 @@
               <li><a href="#what-bauta-protects-against">What Bauta protects against</a></li>
               <li><a href="#sentinel-detection-layers">Sentinel detection layers</a></li>
               <li><a href="#sessions-and-tokens">Sessions and tokens</a></li>
+              <li><a href="#rotating-the-jwt-secret">Rotating the JWT secret</a></li>
               <li><a href="#configuration-drift-and-retention">Configuration drift and retention</a></li>
               <li><a href="#operating-sentinel">Operating Sentinel</a></li>
               <li><a href="#known-limitations">Known limitations</a></li>
@@ -225,6 +226,16 @@
 <li><strong>Rotation without sign-outs.</strong> Create a standby key (published at once), use it for signing, and revoke the previous key once its tokens have expired. Revoking a key stops every token it signed.</li>
 <li><strong>Third-party tokens</strong> (<code>AUTH_THIRD_PARTY_ISSUERS</code>) are verified against the issuer's JWKS and always get the <code>authenticated</code> role, whatever they claim, so an outside provider can never grant <code>service_role</code>.</li>
 </ul>
+<h2 id="rotating-the-jwt-secret">Rotating the JWT secret</h2>
+<p><code>BAUTA_JWT_SECRET</code> signs the legacy API keys and HS256 user tokens, and it is the root of the keys that seal stored secrets (MFA and team TOTP secrets, auth signing keys, function secrets, S3 keys, webhook, drain, alert, replica and pipeline credentials; through <code>VAULT_KEY</code>, when that is not set, secret settings, the vault and the Stripe and GitHub connections). Changing it alone would make all of those unreadable, so a rotation has a grace period:</p>
+<ol>
+<li>Set <code>BAUTA_JWT_SECRET</code> to the new secret and <code>BAUTA_JWT_SECRET_PREVIOUS</code> to the old one, and restart every server. New tokens are signed with the new secret; tokens and signed URLs made with the old one still verify, and every sealed value still opens.</li>
+<li>Run <code>node dist/index.js rotate-jwt-secret --dry-run</code>. It re-seals everything and rolls back, and lists per store how many values it would re-seal. It stops, changing nothing, if a value opens with neither secret (pass <code>--force</code> to re-seal the rest and leave those).</li>
+<li>Run <code>node dist/index.js rotate-jwt-secret</code> (<code>--grace-days 1-90</code>, default 7). The main database is re-sealed in one transaction, then each branch database in its own; the run is recorded in <code>bauta.secret_rotations</code>.</li>
+<li>Hand out the new anon and service_role keys (API settings): the old ones keep working only during the grace period.</li>
+<li>After the grace period, remove <code>BAUTA_JWT_SECRET_PREVIOUS</code> and restart. <code>rotate-jwt-secret --status</code> and <code>node dist/index.js check</code> warn while values are still sealed with the old secret, and when the previous secret is still set after the grace period.</li>
+</ol>
+<p>Publishable and secret API keys (<code>bauta_publishable_…</code>, <code>bauta_secret_…</code>) are stored hashed and do not change. If <code>VAULT_KEY</code> is set, it is not affected; rotate it the same way with <code>VAULT_KEY_PREVIOUS</code>.</p>
 <h2 id="configuration-drift-and-retention">Configuration drift and retention</h2>
 <ul>
 <li><strong>Profiles.</strong> <code>SECURITY_PROFILE</code> sets hardened defaults and refuses the weakest settings in production with <code>enterprise</code> and <code>high-risk</code> (<a href="/docs/configuration#security-profiles">configuration.md</a>).</li>
