@@ -16,6 +16,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Stripe Sync Engine (Integrations → Stripe Sync Engine): installs a schema with a table for each kind of Stripe object (customers, subscriptions and their items, invoices, charges, payment intents and methods, refunds, disputes, prices, products, coupons, checkout sessions and more), backfills it from the Stripe API in resumable pages, and keeps it current from Stripe's signed webhooks at `/stripe/v1/webhook`. Each event is applied once, older events never replace newer data, and the whole object is kept in `raw` with the common fields as generated columns. Keys are sealed on the server.
+
 - Branches carry Edge Functions, function secrets and stored settings: they are copied when a branch is made or reset, changed on the branch only (Studio's branch page, `/admin/v1/branches/:name/functions|secrets|settings`, `bauta branch deploy` and `bauta branch secret`), compared with main (function source and settings side by side, secret values never shown), brought in by sync, and merged into main through main's own admin API after every check passes. Deleting a function or secret needs `allow_danger`; a branch with no schema changes merges without a migration name.
 
 - **Services through Supabase Wrappers.** Integrations → Services sets up Stripe, Firebase, S3, S3 Vectors, ClickHouse, BigQuery, Airtable, Logflare, Auth0, Cognito, Redis, Iceberg, Paddle, Snowflake, Cal.com, Calendly, Clerk, Notion, Slack, Cloudflare D1, HubSpot and Orb from a form each. The `wrappers` extension and the service's wrapper are created on first use, keys are kept in the vault, wasm packages are pinned by checksum, and tables are made from each service's objects or imported.

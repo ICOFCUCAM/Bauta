@@ -183,6 +183,7 @@
 <tr><td><code>DATABASE_REQUIRE_TLS</code></td><td><code>false</code></td><td>Refuse to start unless the database connection is encrypted (also Project settings → Database; turning it on there needs an encrypted connection). Choose TLS in <code>DATABASE_URL</code> (<code>sslmode=verify-full&amp;sslrootcert=/path/ca.pem</code>).</td></tr>
 <tr><td><code>DATABASE_PASSWORD_FILE</code></td><td>—</td><td>A file on a persistent volume holding the database password; it replaces the one in <code>DATABASE_URL</code>. Needed to reset that password from Studio (Project settings → Database), which writes the new one here</td></tr>
 <tr><td><code>PROJECT_NAME</code></td><td>—</td><td>What Studio calls the project (sidebar, browser tab); also Project settings → General</td></tr>
+<tr><td><code>STRIPE_API_URL</code></td><td><code>https://api.stripe.com</code></td><td>Where the Stripe Sync Engine calls Stripe; a stand-in server for development and tests</td></tr>
 <tr><td><code>SERVER_RESTART_ENABLED</code></td><td><code>false</code></td><td>Studio may restart the servers (Project settings → General). Each drains its requests and exits with code 75: only turn it on where a supervisor starts it again (the Compose file sets <code>restart: unless-stopped</code> and this to <code>true</code>; systemd <code>Restart=on-failure</code>; Kubernetes)</td></tr>
 <tr><td><code>SHUTDOWN_TIMEOUT</code></td><td><code>20</code></td><td>Seconds to drain before a forced exit</td></tr>
 </tbody>

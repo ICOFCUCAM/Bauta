@@ -141,6 +141,14 @@
           <nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/docs">Docs</a></li><li aria-current="page">Integrations</li></ol></nav>
           <div class="docs-body">
 <h1 id="integrations">Integrations</h1>
+          <nav class="docs-toc" aria-label="On this page">
+            <p class="docs-group">On this page</p>
+            <ol>
+              <li><a href="#wrappers">Wrappers</a></li>
+              <li><a href="#stripe-sync-engine">Stripe Sync Engine</a></li>
+              <li><a href="#pipelines">Pipelines</a></li>
+            </ol>
+          </nav>
 <p>Studio's <strong>Integrations</strong> page gathers everything that connects your project to something else. The built-in ones (the Data API, GraphQL, database webhooks, cron, queues, the vault, analytics and vector buckets) link to their own pages. This guide covers the two that live here: <strong>wrappers</strong>, which let you query other databases as if their tables were local, and <strong>pipelines</strong>, which copy changes from your tables to somewhere else.</p>
 <h2 id="wrappers">Wrappers</h2>
 <p>A wrapper connects your database to another one, or to a file, using PostgreSQL's foreign data wrappers. Once connected, the remote tables appear as <strong>foreign tables</strong>: you can <code>SELECT</code> from them, join them with your own tables, and build views over them. Queries go to the remote side when they run; nothing is copied.</p>
@@ -206,6 +214,33 @@ curl -X POST https://api.example.com/admin/v1/wrappers/shop/import \
 <h3 id="who-can-read-the-remote-data">Who can read the remote data</h3>
 <p>Every query through a connection uses its stored login, whoever runs it. So foreign tables start out reachable only from the SQL editor and by the database owner. They are <strong>not</strong> exposed through the REST or GraphQL API until you add their schema to the exposed schemas and grant access, and Studio shows which API roles have been granted each table. When users should see only part of the remote data, grant them a view that filters it rather than the foreign table itself. Use a login on the remote side that can only read what you mean to share.</p>
 <p>Creating a connection for a wrapper whose extension isn't installed yet runs <code>CREATE EXTENSION</code>, which needs a database superuser; when Bauta connects without one, a database administrator installs the extension first. Connections, imports and removals are recorded in the audit log, and need the <code>sql:write</code> permission. Previewing rows needs <code>data:read</code>.</p>
+<h2 id="stripe-sync-engine">Stripe Sync Engine</h2>
+<p>Your Stripe customers, subscriptions, invoices, payments and other objects as tables in this project's database, so you can join them with your own data in SQL, use them in policies and build reports on them. Studio → <strong>Integrations → Stripe Sync Engine</strong>, or <code>/admin/v1/integrations/stripe-sync</code>.</p>
+<h3 id="install">Install</h3>
+<ol>
+<li><strong>Install</strong> with a Stripe secret key (<code>sk_…</code>) or a restricted key (<code>rk_…</code>) with read access, and choose a schema (<code>stripe</code> unless it is taken, for example by Stripe Wrappers tables). The key is checked with Stripe, then kept sealed on the server; Studio and the API only show its first and last characters.</li>
+<li><strong>Backfill</strong> copies what is already in Stripe, 100 objects at a time (<code>POST …/backfill</code>; tick <em>Copy existing Stripe data now</em> to start it on install). Subscriptions are copied whatever their status. A failed run stops where it was, and <strong>Resume backfill</strong> (<code>{&quot;resume&quot;: true}</code>) continues from the last object copied. <code>{&quot;objects&quot;: [&quot;customers&quot;, &quot;invoices&quot;]}</code> limits a run to some tables.</li>
+<li><strong>Webhooks</strong> keep the tables current: in Stripe (Developers → Webhooks) add an endpoint with the URL Studio shows, <code>https://&lt;your server&gt;/stripe/v1/webhook</code>, choose the events Studio lists (or all events), and save the endpoint's signing secret (<code>whsec_…</code>) with <strong>Change keys</strong>.</li>
+</ol>
+<h3 id="tables">Tables</h3>
+<p>One table per object: <code>customers</code>, <code>products</code>, <code>prices</code>, <code>plans</code>, <code>coupons</code>, <code>promotion_codes</code>, <code>subscriptions</code>, <code>subscription_items</code>, <code>invoices</code>, <code>charges</code>, <code>payment_intents</code>, <code>payment_methods</code>, <code>setup_intents</code>, <code>refunds</code>, <code>disputes</code>, <code>checkout_sessions</code>, <code>credit_notes</code> and <code>tax_ids</code>.</p>
+<ul>
+<li>Every row keeps the whole object as Stripe sent it in <code>raw</code> (<code>jsonb</code>). The common fields (<code>email</code>, <code>status</code>, <code>customer</code>, <code>amount</code>, <code>current_period_end</code>, …) are generated columns read from it, so they can never disagree with it. <code>metadata</code>, <code>created</code> and <code>livemode</code> are columns too.</li>
+<li><code>deleted</code> marks an object Stripe deleted; its last full version is kept. <code>synced_at</code> is when the row was last written and <code>last_event_at</code> when that version was current at Stripe.</li>
+<li><code>subscription_items</code> follow their subscription: an item a subscription no longer has is marked deleted.</li>
+<li><code>payment_methods</code> and <code>subscription_items</code> arrive with webhooks and subscriptions only, because Stripe doesn't list them on their own.</li>
+<li>Only the service role can read the schema at first. Grant more, with policies, as for any of your schemas.</li>
+<li><code>POST …/refresh {&quot;table&quot;: &quot;customers&quot;, &quot;id&quot;: &quot;cus_…&quot;}</code> fetches one object again from Stripe.</li>
+</ul>
+<h3 id="events">Events</h3>
+<ul>
+<li>Each event is checked against the signing secret (Stripe's <code>Stripe-Signature</code> scheme, at most 5 minutes old) and recorded in <code>&lt;schema&gt;._events</code>. An event is applied once: a retry of an event already applied changes nothing.</li>
+<li>An event older than the version already kept is recorded as <code>stale</code> and doesn't replace newer data, so out-of-order deliveries are harmless.</li>
+<li>Events about objects the engine doesn't keep are recorded as <code>ignored</code>. An event that fails is recorded as <code>failed</code> and logged (<code>stripe_sync.event_failed</code>); Bauta answers 500, so Stripe retries it and the retry is applied.</li>
+<li>Studio shows the events received, the failures in the last day and the 25 latest events.</li>
+</ul>
+<h3 id="uninstall">Uninstall</h3>
+<p><strong>Uninstall</strong> removes the keys and stops webhooks. The tables are kept unless you tick <em>Also drop the schema</em> (<code>DELETE …?drop_schema=true</code>).</p>
 <h2 id="pipelines">Pipelines</h2>
 <p>A pipeline keeps a copy of some of your tables somewhere else. It first copies what the tables hold now, then sends every insert, update, delete and truncate as it commits. It reads them from the database's write-ahead log through logical replication, so your application doesn't change and nothing slows its writes down.</p>
 <p>Which tables go is set by a <strong>publication</strong> (Database → Publications). Adding a table to the publication later starts copying it on the next pass; removing one stops sending it.</p>

@@ -21,6 +21,7 @@ import { realtimePoliciesPage } from './pages/scoped-policies.js';
 import { branchPage, branchesPage, mergeRequestsPage } from './pages/branches.js';
 import { notebookPage, notebooksPage } from './pages/notebooks.js';
 import { integrationsPage, pipelinePage, pipelinesPage, wrapperPage, wrappersPage } from './pages/integrations.js';
+import { stripeSyncPage } from './pages/stripe-sync.js';
 import { securityOpsPage } from './pages/security-ops.js';
 import { securityPage } from './pages/security.js';
 import { logsPage } from './pages/logs.js';
@@ -69,6 +70,7 @@ const ROUTES = [
   { pattern: /^realtime\/policies$/, nav: 'realtime', render: realtimePoliciesPage },
   { pattern: /^integrations$/, nav: 'integrations', render: integrationsPage },
   { pattern: /^integrations\/wrappers$/, nav: 'integrations', render: wrappersPage },
+  { pattern: /^integrations\/stripe-sync$/, nav: 'integrations', render: stripeSyncPage },
   { pattern: /^integrations\/wrappers\/([^/]+)$/, nav: 'integrations', render: wrapperPage },
   { pattern: /^branches$/, nav: 'branches', render: branchesPage },
   { pattern: /^branches\/merge-requests$/, nav: 'branches', render: mergeRequestsPage },

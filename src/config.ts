@@ -141,6 +141,8 @@ export interface Config {
   };
   /** PROJECT_NAME: what Studio calls this project (empty: the server address). */
   projectName: string;
+  /** STRIPE_API_URL: where the Stripe Sync Engine calls Stripe (a test server in development). */
+  stripeApiUrl: string;
   /**
    * SERVER_RESTART_ENABLED: Studio may restart the servers. Each drains its requests and exits with
    * code 75, so only turn this on under a supervisor that starts it again (Docker restart policy,
@@ -1195,6 +1197,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     },
     homepageEnabled: bool('HOMEPAGE_ENABLED', true),
     projectName: str('PROJECT_NAME', '').slice(0, 80),
+    stripeApiUrl: str('STRIPE_API_URL', 'https://api.stripe.com').replace(/\/+$/, ''),
     restartEnabled: bool('SERVER_RESTART_ENABLED', false),
     apiSchemas,
     apiAggregates: bool('API_AGGREGATES', true),

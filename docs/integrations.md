@@ -79,6 +79,38 @@ Every query through a connection uses its stored login, whoever runs it. So fore
 
 Creating a connection for a wrapper whose extension isn't installed yet runs `CREATE EXTENSION`, which needs a database superuser; when Bauta connects without one, a database administrator installs the extension first. Connections, imports and removals are recorded in the audit log, and need the `sql:write` permission. Previewing rows needs `data:read`.
 
+## Stripe Sync Engine
+
+Your Stripe customers, subscriptions, invoices, payments and other objects as tables in this project's database, so you can join them with your own data in SQL, use them in policies and build reports on them. Studio → **Integrations → Stripe Sync Engine**, or `/admin/v1/integrations/stripe-sync`.
+
+### Install
+
+1. **Install** with a Stripe secret key (`sk_…`) or a restricted key (`rk_…`) with read access, and choose a schema (`stripe` unless it is taken, for example by Stripe Wrappers tables). The key is checked with Stripe, then kept sealed on the server; Studio and the API only show its first and last characters.
+2. **Backfill** copies what is already in Stripe, 100 objects at a time (`POST …/backfill`; tick _Copy existing Stripe data now_ to start it on install). Subscriptions are copied whatever their status. A failed run stops where it was, and **Resume backfill** (`{"resume": true}`) continues from the last object copied. `{"objects": ["customers", "invoices"]}` limits a run to some tables.
+3. **Webhooks** keep the tables current: in Stripe (Developers → Webhooks) add an endpoint with the URL Studio shows, `https://<your server>/stripe/v1/webhook`, choose the events Studio lists (or all events), and save the endpoint's signing secret (`whsec_…`) with **Change keys**.
+
+### Tables
+
+One table per object: `customers`, `products`, `prices`, `plans`, `coupons`, `promotion_codes`, `subscriptions`, `subscription_items`, `invoices`, `charges`, `payment_intents`, `payment_methods`, `setup_intents`, `refunds`, `disputes`, `checkout_sessions`, `credit_notes` and `tax_ids`.
+
+- Every row keeps the whole object as Stripe sent it in `raw` (`jsonb`). The common fields (`email`, `status`, `customer`, `amount`, `current_period_end`, …) are generated columns read from it, so they can never disagree with it. `metadata`, `created` and `livemode` are columns too.
+- `deleted` marks an object Stripe deleted; its last full version is kept. `synced_at` is when the row was last written and `last_event_at` when that version was current at Stripe.
+- `subscription_items` follow their subscription: an item a subscription no longer has is marked deleted.
+- `payment_methods` and `subscription_items` arrive with webhooks and subscriptions only, because Stripe doesn't list them on their own.
+- Only the service role can read the schema at first. Grant more, with policies, as for any of your schemas.
+- `POST …/refresh {"table": "customers", "id": "cus_…"}` fetches one object again from Stripe.
+
+### Events
+
+- Each event is checked against the signing secret (Stripe's `Stripe-Signature` scheme, at most 5 minutes old) and recorded in `<schema>._events`. An event is applied once: a retry of an event already applied changes nothing.
+- An event older than the version already kept is recorded as `stale` and doesn't replace newer data, so out-of-order deliveries are harmless.
+- Events about objects the engine doesn't keep are recorded as `ignored`. An event that fails is recorded as `failed` and logged (`stripe_sync.event_failed`); Bauta answers 500, so Stripe retries it and the retry is applied.
+- Studio shows the events received, the failures in the last day and the 25 latest events.
+
+### Uninstall
+
+**Uninstall** removes the keys and stops webhooks. The tables are kept unless you tick _Also drop the schema_ (`DELETE …?drop_schema=true`).
+
 ## Pipelines
 
 A pipeline keeps a copy of some of your tables somewhere else. It first copies what the tables hold now, then sends every insert, update, delete and truncate as it commits. It reads them from the database's write-ahead log through logical replication, so your application doesn't change and nothing slows its writes down.

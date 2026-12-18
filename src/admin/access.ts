@@ -160,6 +160,7 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
     return 'open';
   // Secret scanner reports are signed with their own secret, never sent with an admin token.
   if (route.startsWith('/secret-scanning/')) return 'deny';
+  if (route.startsWith('/stripe/v1/')) return 'deny';
   // Sign-in, invitations and one's own account: the handlers check who is asking.
   if (route === '/admin/v1/me' || route.startsWith('/admin/v1/me/')) return 'open';
   if (route.startsWith('/admin/v1/session') || route === '/admin/v1/invites/accept') return 'open';
@@ -255,6 +256,7 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/wrappers/:server/tables/:schema/:name/rows') return 'data:read';
   if (route === '/admin/v1/wrappers/:server/remote' || route === '/admin/v1/wrappers/:server/test') return 'sql:read';
   if (route.startsWith('/admin/v1/wrappers')) return read ? 'sql:read' : 'sql:write';
+  if (route.startsWith('/admin/v1/integrations/stripe-sync')) return read ? 'sql:read' : 'sql:write';
   // Pipelines send table contents elsewhere: setting one up is as powerful as writing SQL.
   if (route.startsWith('/admin/v1/pipelines')) return read ? 'project:read' : 'sql:write';
   if (route === '/admin/v1/replicas/:name/check') return 'project:read';

@@ -3,6 +3,7 @@ import { logsRoutes } from './observability/logs-routes.js';
 import { PgLogCollector } from './observability/pglogs.js';
 import { SqlCron, databaseDepthRoutes } from './schema/database-depth.js';
 import { wrapperRoutes } from './schema/wrappers.js';
+import { StripeSync, stripeSyncRoutes } from './integrations/stripe-sync.js';
 import { PipelineManager, pipelineRoutes } from './pipelines/index.js';
 import { ReplicaSet, replicaRoutes } from './db/replicas.js';
 import { randomUUID } from 'node:crypto';
@@ -735,6 +736,9 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const sqlCron = new SqlCron(ctx);
   databaseDepthRoutes(app, ctx, sqlCron);
   wrapperRoutes(app, ctx);
+  const stripeSync = new StripeSync(ctx);
+  stripeSyncRoutes(app, ctx, stripeSync);
+  app.addHook('onClose', async () => stripeSync.close());
   const pipelines = new PipelineManager(ctx);
   pipelineRoutes(app, ctx, pipelines);
   const replicas = new ReplicaSet(ctx);

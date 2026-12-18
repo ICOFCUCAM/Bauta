@@ -26,6 +26,12 @@ const go = (/** @type {string} */ hash) => {
 
 /** @type {[string, string, string, string][]} id, label, description, link */
 const BUILT_IN = [
+  [
+    'stripe-sync',
+    'Stripe Sync Engine',
+    'Your Stripe customers, subscriptions and invoices as tables, kept current from webhooks',
+    '#/integrations/stripe-sync',
+  ],
   ['data-api', 'Data API', 'REST access to your tables, with keys and generated docs', '#/api'],
   ['graphql', 'GraphQL', 'A GraphQL endpoint over the same tables and policies, with an explorer', '#/api/~graphql'],
   [

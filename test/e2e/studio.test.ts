@@ -1936,6 +1936,66 @@ test('branches: functions, secrets and settings changed on a branch, compared an
   }
 });
 
+test('integrations: the Stripe Sync Engine installs, backfills and shows webhook events', async () => {
+  const { createServer } = await import('node:http');
+  const { createHmac } = await import('node:crypto');
+  const key = 'sk_test_' + 'e'.repeat(24);
+  const whsec = 'whsec_' + 'f'.repeat(32);
+  const fake = createServer((req, res) => {
+    const path = new URL(req.url!, 'http://x').pathname;
+    res.writeHead(req.headers.authorization === `Bearer ${key}` ? 200 : 401, { 'content-type': 'application/json' });
+    if (path === '/v1/account') return res.end(JSON.stringify({ id: 'acct_e2e', object: 'account' }));
+    const data =
+      path === '/v1/customers'
+        ? [{ id: 'cus_e2e', object: 'customer', email: 'e2e@example.com', created: 1700000000, livemode: false }]
+        : [];
+    res.end(JSON.stringify({ object: 'list', data, has_more: false }));
+  });
+  await new Promise<void>((r) => fake.listen(0, '127.0.0.1', r));
+  const before = s.ctx.cfg.stripeApiUrl;
+  s.ctx.cfg.stripeApiUrl = `http://127.0.0.1:${(fake.address() as import('node:net').AddressInfo).port}`;
+  try {
+    await go('integrations');
+    await page.locator('a.template-card', { hasText: 'Stripe Sync Engine' }).click();
+    await page.waitForSelector('[data-section=stripe-sync-intro]');
+    await page.getByRole('button', { name: 'Install' }).click();
+    await fillDialog({ 'Stripe secret key': key, 'Webhook signing secret': whsec }, 'Install');
+    await page.waitForSelector('[data-section=stripe-tables]');
+    await page.waitForFunction(() => document.body.textContent?.includes('backfilled'), null, { timeout: 30_000 });
+    const body = JSON.stringify({
+      id: 'evt_e2e',
+      type: 'customer.updated',
+      created: Math.floor(Date.now() / 1000),
+      data: { object: { id: 'cus_e2e', object: 'customer', email: 'e2e-new@example.com', created: 1700000000 } },
+    });
+    const t = Math.floor(Date.now() / 1000);
+    const sig = createHmac('sha256', whsec).update(`${t}.${body}`).digest('hex');
+    const res = await fetch(`${base}/stripe/v1/webhook`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'stripe-signature': `t=${t},v1=${sig}` },
+      body,
+    });
+    assert.equal(res.status, 200, await res.text());
+    await page.reload();
+    await page.waitForSelector('[data-section=stripe-events] code:text-is("evt_e2e")');
+    await page.waitForSelector('[data-section=stripe-events] .badge:text-is("applied")');
+    assert.equal(
+      (await s.ctx.db.query(`SELECT email FROM stripe.customers WHERE id = 'cus_e2e'`)).rows[0].email,
+      'e2e-new@example.com',
+    );
+    await shot('stripe-sync');
+    await page.getByRole('button', { name: 'Uninstall' }).click();
+    await fillDialog({ 'Also drop': true }, 'Uninstall');
+    await page.locator('dialog[open]').getByRole('button', { name: 'Drop schema' }).click();
+    await page.waitForSelector('[data-section=stripe-sync-intro]');
+  } finally {
+    s.ctx.cfg.stripeApiUrl = before;
+    fake.close();
+    await s.ctx.db.query(`DELETE FROM bauta.stripe_sync`);
+    await s.ctx.db.query(`DROP SCHEMA IF EXISTS stripe CASCADE`);
+  }
+});
+
 test('notebooks: text and SQL cells, run, and the results are kept', async () => {
   await go('notebooks');
   await page.getByRole('button', { name: 'New notebook' }).click();
