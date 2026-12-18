@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Debian (glibc) rather than Alpine: the Deno runtime for Edge Functions needs glibc.
-FROM node:22-bookworm-slim AS build
+FROM node:25-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.json ./
 # Lifecycle scripts stay off; deno's binary ships in a platform package (@deno/linux-*-glibc).
@@ -11,7 +11,7 @@ RUN npm run build && npm prune --omit=dev --ignore-scripts \
   && node -e "require('fs').copyFileSync(require.resolve('@deno/linux-' + (process.arch === 'arm64' ? 'arm64' : 'x64') + '-glibc/deno'), 'node_modules/deno/deno')" \
   && chmod +x node_modules/deno/deno && node_modules/deno/deno --version
 
-FROM node:22-bookworm-slim
+FROM node:25-bookworm-slim
 LABEL org.opencontainers.image.title="Bauta" \
       org.opencontainers.image.description="Self-defending backend platform on PostgreSQL" \
       org.opencontainers.image.licenses="Apache-2.0"
