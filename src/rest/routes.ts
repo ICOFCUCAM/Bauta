@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { claimsFor, requireService, type Ctx } from '../context.js';
-import { ident } from '../db/index.js';
+import { ident, ownerMode, runAsOwner } from '../db/index.js';
+import { SERVICE_KEY_ACTOR } from '../admin/access.js';
+import { hiddenSchema, readOnlySchema } from './studio-schemas.js';
 import type { Claims, Database } from '../db/index.js';
 import { API_TYPES, ApiError, Params, insertSql, qualified, updateSet, whereClause } from './query.js';
 import { planRead, topLevelQuery } from './embed.js';
@@ -84,8 +86,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
    * PostgREST); the first exposed schema by default. The answer names it in Content-Profile.
    */
   function profile(req: FastifyRequest, reply: FastifyReply, write: boolean): SchemaCache {
-    const h = req.headers[write ? 'content-profile' : 'accept-profile'];
-    const name = (Array.isArray(h) ? h[0] : h)?.trim();
+    const name = profileName(req, write);
     if (!name) return schema;
     const cache = schema.profiles.get(name);
     if (!cache)
@@ -96,6 +97,48 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
       );
     reply.header('Content-Profile', name);
     return cache;
+  }
+
+  function profileName(req: FastifyRequest, write: boolean): string | undefined {
+    const h = req.headers[write ? 'content-profile' : 'accept-profile'];
+    return (Array.isArray(h) ? h[0] : h)?.trim() || undefined;
+  }
+
+  /**
+   * Tables: like profile(), and Studio's table editor may also name a schema the API doesn't
+   * expose (gap batch 9). That works only for the service role, with the SQL permission the same
+   * access would take in the SQL editor (sql:read to browse, sql:write to change rows), and runs
+   * as the database owner, as the SQL editor does. Bauta's own schemas never open; platform
+   * schemas (auth, storage...) are read-only.
+   */
+  async function tableProfile(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    write: boolean,
+    claims: Claims,
+  ): Promise<[SchemaCache, Claims]> {
+    const name = profileName(req, write);
+    if (!name || schema.profiles.has(name)) return [profile(req, reply, write), claims];
+    const unknown = () =>
+      new ApiError(
+        406,
+        `The schema must be one of the following: ${[...schema.profiles.keys()].join(', ')}`,
+        'unknown_schema',
+      );
+    if (claims.role !== 'service_role' || hiddenSchema(name)) throw unknown();
+    const need = write ? 'sql:write' : 'sql:read';
+    if (!(req.adminActor ?? SERVICE_KEY_ACTOR).permissions.has(need))
+      throw new ApiError(
+        403,
+        `Tables outside the API's schemas need the ${need} permission`,
+        'insufficient_permission',
+      );
+    if (write && readOnlySchema(name))
+      throw new ApiError(403, `The ${name} schema is managed by Bauta and is read-only here`, 'read_only_schema');
+    const cache = await schema.studioProfile(name);
+    if (!cache) throw unknown();
+    reply.header('Content-Profile', name);
+    return [cache, runAsOwner(claims, write ? 'write' : 'read')];
   }
 
   async function tableOr404(cache: SchemaCache, name: string) {
@@ -156,7 +199,8 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
       });
     // A read replica answers when one is healthy; it falls back to the primary on its own errors.
     const replicas = ctx.replicas;
-    if (!route || !replicas) return run(db);
+    // Studio's owner reads (gap batch 9) stay on the primary.
+    if (!route || !replicas || ownerMode(claims)) return run(db);
     return replicas.read(replicas.route(route.req, route.reply), route.reply, run);
   }
 
@@ -167,8 +211,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
   }
 
   app.get('/rest/v1/:table', { exposeHeadRoute: false }, async (req, reply) => {
-    const claims = await claimsFor(ctx, req);
-    const cache = profile(req, reply, false);
+    const [cache, claims] = await tableProfile(req, reply, false, await claimsFor(ctx, req));
     const t = await tableOr404(cache, (req.params as { table: string }).table);
     const q = { ...(req.query as Query) };
     // Range: 0-24 pages like limit/offset; explicit limit and offset win.
@@ -190,8 +233,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   app.head('/rest/v1/:table', async (req, reply) => {
-    const claims = await claimsFor(ctx, req);
-    const cache = profile(req, reply, false);
+    const [cache, claims] = await tableProfile(req, reply, false, await claimsFor(ctx, req));
     const t = await tableOr404(cache, (req.params as { table: string }).table);
     const { total } = await read(cache, claims, t, { ...(req.query as Query), limit: '0' }, true, { req, reply });
     reply.header('Content-Range', `*/${total}`);
@@ -199,8 +241,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   app.post('/rest/v1/:table', async (req, reply) => {
-    const claims = await claimsFor(ctx, req);
-    const cache = profile(req, reply, true);
+    const [cache, claims] = await tableProfile(req, reply, true, await claimsFor(ctx, req));
     const t = await tableOr404(cache, (req.params as { table: string }).table);
     if (t.kind !== 'table') throw new ApiError(405, 'Cannot insert into a view');
     const body = req.body;
@@ -233,8 +274,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   app.patch('/rest/v1/:table', async (req, reply) => {
-    const claims = await claimsFor(ctx, req);
-    const cache = profile(req, reply, true);
+    const [cache, claims] = await tableProfile(req, reply, true, await claimsFor(ctx, req));
     const t = await tableOr404(cache, (req.params as { table: string }).table);
     const q = req.query as Query;
     const top = topLevelQuery(q);
@@ -252,8 +292,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   app.delete('/rest/v1/:table', async (req, reply) => {
-    const claims = await claimsFor(ctx, req);
-    const cache = profile(req, reply, true);
+    const [cache, claims] = await tableProfile(req, reply, true, await claimsFor(ctx, req));
     const t = await tableOr404(cache, (req.params as { table: string }).table);
     const q = req.query as Query;
     const top = topLevelQuery(q);

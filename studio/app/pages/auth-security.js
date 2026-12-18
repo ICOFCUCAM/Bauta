@@ -294,7 +294,16 @@ async function templatesPage() {
     recovery: 'Reset password',
     invite: 'Invitation',
     email_change: 'Change email',
+    reauthentication: 'Reauthentication',
+    password_changed_notification: 'Password changed',
+    email_changed_notification: 'Email changed',
+    phone_changed_notification: 'Phone changed',
+    identity_linked_notification: 'Identity linked',
+    identity_unlinked_notification: 'Identity unlinked',
+    mfa_factor_enrolled_notification: 'MFA factor added',
+    mfa_factor_unenrolled_notification: 'MFA factor removed',
   });
+  const notice = t.kind.endsWith('_notification');
   const subject = /** @type {HTMLInputElement} */ (
     h('input', { value: t.subject, 'aria-label': 'Subject', oninput: () => schedule() })
   );
@@ -388,7 +397,7 @@ async function templatesPage() {
         h(
           'a',
           { class: ['chip', x.kind === t.kind && 'active'], href: `#/auth/~templates?kind=${x.kind}` },
-          labels[x.kind],
+          labels[x.kind] ?? x.kind,
           x.custom ? ' · custom' : '',
         ),
       ),
@@ -405,12 +414,14 @@ async function templatesPage() {
         h(
           'p',
           { class: 'fine' },
-          'Variables: ',
-          data.variables.map((/** @type {string} */ v, /** @type {number} */ i) => [
+          notice ? 'Security notice. Variables: ' : 'Variables: ',
+          (notice ? data.notice_variables : data.variables).map((/** @type {string} */ v, /** @type {number} */ i) => [
             i ? ', ' : '',
             h('code', null, `{{ .${v} }}`),
           ]),
-          '. Values are escaped in HTML. Every template must include the link or the code.',
+          notice
+            ? '. Values are escaped in HTML. Notices tell the person about a change and need no link.'
+            : '. Values are escaped in HTML. Every template must include the link or the code.',
         ),
       ),
       h('div', { class: 'stack' }, h('span', { class: 'fine' }, 'Preview with sample values'), previewSubject, preview),

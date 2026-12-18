@@ -1,10 +1,10 @@
 n	title	verdict	evidence	missing
-1	Create new table	Partial	tables.js:2482 newTable; #/tables/~new	Create-table dialog is a free-text "name type" textarea (tables.js:2482): add a column grid with type dropdown, default/nullable/unique/PK toggles, foreign-key picker at creation, schema choice and optional CSV import on create
+1	Create new table	Done	Batch 9: column grid in newTable (studio/app/pages/tables.js createTableSql): type list with enums, array, default suggestions, PK/required/unique, references with on-delete, schema chosen by the picker, live SQL; Import is on the new table's header	
 2	View your tables	Done	#/tables (tables.js:87); all schemas listed in #/database/~schema	
-3	Table Editor	Partial	#/tables tables.js:87	Table editor lists public schema only (src/admin/routes.ts:122, tables.js:199): add a schema switcher (auth, storage, other schemas; protected schemas read-only) to browse and edit rows
+3	Table Editor	Done	Batch 9: schema picker (tables.js explorerPanel); /admin/v1/schema?schema=; REST Accept/Content-Profile for unexposed schemas as owner with sql:read/sql:write (src/rest/routes.ts tableProfile); platform schemas read-only (src/rest/studio-schemas.ts)	
 4	Postgres	Done	overview.js:25 shows PostgreSQL; #/tables	
 5	Database requests	Done	observability.js:321 requests per service (incl. REST)	
-6	Create Table	Partial	tables.js:2482	Create-table dialog is a free-text "name type" textarea (tables.js:2482): add a column grid with type dropdown, default/nullable/unique/PK toggles, foreign-key picker at creation, schema choice and optional CSV import on create
+6	Create Table	Done	Batch 9: column grid in newTable (studio/app/pages/tables.js createTableSql): type list with enums, array, default suggestions, PK/required/unique, references with on-delete, schema chosen by the picker, live SQL; Import is on the new table's header	
 7	Exposed Auth Users	Done	src/schema/lints.ts:76 auth_users_exposed; #/advisors	
 8	No Primary Key	Done	src/schema/lints.ts:277 no_primary_key	
 9	Editor	Partial	#/tables	Table editor lists public schema only (src/admin/routes.ts:122, tables.js:199): add a schema switcher (auth, storage, other schemas; protected schemas read-only) to browse and edit rows
@@ -46,7 +46,7 @@ n	title	verdict	evidence	missing
 45	Template: Add Auth Hook (Custom Access Token)	Done	studio/app/pages/sql-templates.js:415	
 46	Template: Add Auth Hook (General)	Done	studio/app/pages/sql-templates.js:415 and :444 (custom claims, before-user-created hook skeletons)	
 47	Quickstart: Instruments	Done	studio/app/pages/sql-templates.js:841	
-48	Tables	Partial	#/database/~schema database.js:566 lists all schemas read-only	Tables page lists tables in every schema but create/edit/drop table only works for public (via table editor): add create/rename/drop table and column editing for any chosen schema
+48	Tables	Done	Batch 9: the table editor creates, edits and drops tables and columns in any chosen schema (sref() in tables.js); platform schemas read-only	
 49	Triggers	Done	#/database/~triggers database.js triggersTab (New trigger)	
 50	Functions	Done	#/database/~functions (New function)	
 51	Policies	Done	#/database/~policies database-more.js:259 any schema, search, test-as	
@@ -109,7 +109,7 @@ n	title	verdict	evidence	missing
 108	Providers (Third Party)	Done	#/auth/~settings (src/settings/catalog.ts:479 AUTH_THIRD_PARTY_ISSUERS; listed auth-security.js:230)	
 109	Sessions	Done	#/auth/~settings (src/settings/catalog.ts:274-292 timebox, inactivity, single session)	
 110	Rate Limits	Partial	#/auth/~settings (src/settings/catalog.ts:162,229 email/SMS send interval only)	Configurable per-endpoint auth rate limits are missing: token refreshes, OTP/link verifications, anonymous sign-ins, sign-ups and sign-ins per IP, Web3 sign-ins (per 5 min/hour). Today only email/SMS send interval plus one global SENTINEL_RATE_LIMIT_PER_MIN (env).
-111	Email Templates	Partial	#/auth/~templates auth-security.js:287; PUT /admin/v1/auth/email-templates/:kind	Template editor works for all 13 kinds (src/auth/hooks.ts:19) but the Studio labels map (auth-security.js:290) only names 5, so the reauthentication and 7 security-notice chips render with no text and the Reset dialog says "undefined"; add labels for all EMAIL_KINDS and show notice_variables for notice templates.
+111	Email Templates	Done	Batch 9: labels for all 13 EMAIL_KINDS and notice_variables for notice templates (auth-security.js templatesPage)	
 112	SMTP Settings	Done	#/auth/~settings (src/settings/catalog.ts:146 SMTP_URL, MAIL_FROM; POST /admin/v1/settings/test-email)	
 113	Multi Factor Authentication (MFA)	Done	#/auth/~settings (src/settings/catalog.ts:333-348 TOTP, max factors, phone MFA)	
 114	SMS multi-factor authentication	Done	#/auth/~settings (src/settings/catalog.ts:348 AUTH_MFA_PHONE_ENABLED; src/auth/mfa.ts:216)	

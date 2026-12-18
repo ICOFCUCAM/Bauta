@@ -16,6 +16,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Table editor in any schema.** A schema picker opens your own schemas beyond the ones the API serves, and the platform schemas read-only. Studio reads and edits their rows through `/rest/v1` with `Accept-Profile` or `Content-Profile`, which for schemas outside the API takes the service role with `sql:read` (browse) or `sql:write` (change rows) and runs as the database owner. App users' requests are unchanged. `GET /admin/v1/schema` takes `?schema=` and lists the schemas.
+- **New tables from a column grid.** Name, type, array, default, primary key, required, unique and a reference for each column, with the SQL shown as you type.
+
+### Fixed
+
+- The email templates page names all thirteen emails, and shows the variables security notices use.
+- The Integrations page no longer says pipelines copy to analytics buckets: they copy to PostgreSQL or an HTTPS endpoint.
+
+### Added (earlier in this release)
+
 - **Branches page.** Branches have their own place in Studio's navigation. Each branch's page shows its changes, what changed on main since, conflicts, the merge migration and how to connect, with new actions: **sync from main** brings main's changes into the branch and keeps its own (refused on conflicts), and **reset** makes it again from main. **Merge requests** put a branch up for review with a title and Markdown notes before it is merged.
 - **Notebooks.** Markdown and SQL cells in one document, each SQL cell keeping its last result. Cells run read-only unless allowed to write; notebooks are private or shared with the team, save themselves, refuse to overwrite a newer save, and export as Markdown. See `/admin/v1/notebooks`.
 - **Read replicas.** Register PostgreSQL standbys under Database → Read replicas: Bauta checks they are standbys of this database, measures their lag every 5 seconds, and sends REST reads to the healthy ones, saying which database answered in `x-bauta-served-by`. Reads go back to the primary when a replica lags past its limit, can't be reached or can't answer a query, and when a client sends `x-bauta-read-from: primary`. See `/admin/v1/replicas` and `READ_REPLICAS_ENABLED`.

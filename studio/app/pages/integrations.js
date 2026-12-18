@@ -31,7 +31,7 @@ const BUILT_IN = [
   [
     'pipelines',
     'Pipelines',
-    'Copy changes from your tables to another database, an endpoint or an analytics bucket',
+    'Copy changes from your tables to another Postgres database or an HTTPS endpoint',
     '#/integrations/pipelines',
   ],
   ['webhooks', 'Database webhooks', 'Call a URL when rows change, signed and retried', '#/webhooks'],

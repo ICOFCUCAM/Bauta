@@ -3,6 +3,7 @@ import { audit, requireService, type Ctx } from '../context.js';
 import { applyMigrations, checksumOf, MigrationError, MIGRATION_NAME_RE } from '../db/migrate.js';
 import { PERMISSION_INFO, PERMISSIONS, ROLES, SERVICE_KEY_ACTOR, type AdminActor } from './access.js';
 import { ApiError } from '../rest/query.js';
+import { hiddenSchema, readOnlySchema, studioSchemas } from '../rest/studio-schemas.js';
 import { VERSION } from '../version.js';
 
 const MAX_SQL_LENGTH = 100_000;
@@ -109,26 +110,45 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
     return key;
   });
 
-  /** Everything the table editor needs, in one call. */
+  /**
+   * Everything the table editor needs, in one call: the tables of one schema (`?schema=`, the
+   * API's default schema when left out) and every schema it can open (gap batch 9).
+   */
   app.get('/admin/v1/schema', async (req) => {
     await requireService(ctx, req);
     await schema.load();
-    const [meta, policies] = await Promise.all([
+    const want = String((req.query as { schema?: string }).schema ?? '').trim() || schema.name;
+    const exposed = schema.exposedNames;
+    if (!exposed.includes(want)) {
+      if (hiddenSchema(want)) throw new ApiError(404, `No schema ${want}`, 'unknown_schema');
+      if (!(req.adminActor ?? SERVICE_KEY_ACTOR).permissions.has('sql:read'))
+        throw new ApiError(403, 'Schemas outside the API need the sql:read permission', 'insufficient_permission');
+    }
+    const cache = await schema.studioProfile(want);
+    if (!cache) throw new ApiError(404, `No schema ${want}`, 'unknown_schema');
+    const [meta, policies, schemas] = await Promise.all([
       db.query(
         `SELECT c.relname AS name, c.relrowsecurity AS rls, c.reltuples::bigint AS estimate,
                 obj_description(c.oid) AS comment,
                 EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgname = 'bauta_realtime') AS realtime
            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm')`,
+          WHERE n.nspname = $1 AND c.relkind IN ('r', 'p', 'v', 'm')`,
+        [want],
       ),
       db.query(
         `SELECT tablename AS table, policyname AS name, cmd, roles::text[] AS roles, qual AS using, with_check
-           FROM pg_policies WHERE schemaname = 'public' ORDER BY tablename, policyname`,
+           FROM pg_policies WHERE schemaname = $1 ORDER BY tablename, policyname`,
+        [want],
       ),
+      studioSchemas(db, exposed),
     ]);
     const byName = new Map(meta.rows.map((r) => [r.name, r]));
     return {
-      tables: [...schema.tables.values()]
+      schema: want,
+      exposed: exposed.includes(want),
+      read_only: readOnlySchema(want),
+      schemas,
+      tables: [...cache.tables.values()]
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((t) => ({
           name: t.name,
@@ -139,11 +159,11 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
           realtime: byName.get(t.name)?.realtime ?? false,
           row_estimate: Math.max(0, Number(byName.get(t.name)?.estimate ?? 0)),
           comment: byName.get(t.name)?.comment ?? null,
-          foreign_keys: schema.foreignKeys.filter((f) => f.table === t.name),
+          foreign_keys: cache.foreignKeys.filter((f) => f.table === t.name),
           policies: policies.rows.filter((p) => p.table === t.name),
         })),
-      functions: [...schema.functions.values()].sort((a, b) => a.name.localeCompare(b.name)),
-      enums: Object.fromEntries(schema.enums),
+      functions: [...cache.functions.values()].sort((a, b) => a.name.localeCompare(b.name)),
+      enums: Object.fromEntries(cache.enums),
     };
   });
 

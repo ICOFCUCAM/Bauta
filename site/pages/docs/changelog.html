@@ -189,6 +189,16 @@
 </ul>
 <h3 id="added">Added</h3>
 <ul>
+<li><strong>Table editor in any schema.</strong> A schema picker opens your own schemas beyond the ones the API serves, and the platform schemas read-only. Studio reads and edits their rows through <code>/rest/v1</code> with <code>Accept-Profile</code> or <code>Content-Profile</code>, which for schemas outside the API takes the service role with <code>sql:read</code> (browse) or <code>sql:write</code> (change rows) and runs as the database owner. App users' requests are unchanged. <code>GET /admin/v1/schema</code> takes <code>?schema=</code> and lists the schemas.</li>
+<li><strong>New tables from a column grid.</strong> Name, type, array, default, primary key, required, unique and a reference for each column, with the SQL shown as you type.</li>
+</ul>
+<h3 id="fixed">Fixed</h3>
+<ul>
+<li>The email templates page names all thirteen emails, and shows the variables security notices use.</li>
+<li>The Integrations page no longer says pipelines copy to analytics buckets: they copy to PostgreSQL or an HTTPS endpoint.</li>
+</ul>
+<h3 id="added-earlier-in-this-release">Added (earlier in this release)</h3>
+<ul>
 <li><p><strong>Branches page.</strong> Branches have their own place in Studio's navigation. Each branch's page shows its changes, what changed on main since, conflicts, the merge migration and how to connect, with new actions: <strong>sync from main</strong> brings main's changes into the branch and keeps its own (refused on conflicts), and <strong>reset</strong> makes it again from main. <strong>Merge requests</strong> put a branch up for review with a title and Markdown notes before it is merged.</p></li>
 <li><p><strong>Notebooks.</strong> Markdown and SQL cells in one document, each SQL cell keeping its last result. Cells run read-only unless allowed to write; notebooks are private or shared with the team, save themselves, refuse to overwrite a newer save, and export as Markdown. See <code>/admin/v1/notebooks</code>.</p></li>
 <li><p><strong>Read replicas.</strong> Register PostgreSQL standbys under Database → Read replicas: Bauta checks they are standbys of this database, measures their lag every 5 seconds, and sends REST reads to the healthy ones, saying which database answered in <code>x-bauta-served-by</code>. Reads go back to the primary when a replica lags past its limit, can't be reached or can't answer a query, and when a client sends <code>x-bauta-read-from: primary</code>. See <code>/admin/v1/replicas</code> and <code>READ_REPLICAS_ENABLED</code>.</p></li>
@@ -383,7 +393,7 @@
 </ul></li>
 <li><strong>Migration <code>0030_token_purpose</code></strong> adds a <code>purpose</code> column to one-time tokens. It is additive and needs no downtime.</li>
 </ul>
-<h3 id="fixed">Fixed</h3>
+<h3 id="fixed-1">Fixed</h3>
 <ul>
 <li><strong>The <code>team</code> and <code>chat</code> starter templates no longer expose their policy helpers as API functions.</strong> <code>is_member</code>, <code>is_owner</code> and <code>in_room</code> now live in a <code>private</code> schema that the API does not serve, so they can no longer be called through <code>/rest/v1/rpc</code>. <code>create_team</code> runs with the caller's rights, and a trigger makes the creator the team's owner.</li>
 <li><strong>The security advisor only flags <code>SECURITY DEFINER</code> functions that can actually be called through the API</strong>: those in <code>API_SCHEMAS</code>, and never trigger functions.</li>
@@ -488,7 +498,7 @@
 <li><strong><code>CORS_ORIGINS=*</code> is refused in production</strong> with the <code>public</code>, <code>enterprise</code> and <code>high-risk</code> profiles. The default <code>standard</code> profile is unchanged.</li>
 <li><strong><code>auth.uid()</code> returns NULL</strong> for a token whose <code>sub</code> isn't a UUID (third-party tokens) instead of raising an error.</li>
 </ul>
-<h3 id="fixed-1">Fixed</h3>
+<h3 id="fixed-2">Fixed</h3>
 <ul>
 <li><strong>REST:</strong> <code>date</code> columns are returned as the calendar date (<code>&quot;2026-11-27&quot;</code>), as in PostgREST, instead of a timestamp at midnight UTC, which could show the wrong day.</li>
 <li><strong>Sentinel</strong> now inspects the User-Agent header for Log4Shell lookups (<code>jndi-injection</code>, <code>expr-lookup</code>), the most common place they are sent.</li>
@@ -655,7 +665,7 @@
 <li><strong>Operations:</strong> <code>GET /admin/v1/database/{storage,statistics,connections}</code>, <code>POST /admin/v1/database/maintenance</code>, and <code>POST /admin/v1/database/connections/{pid}/{cancel|terminate}</code>.</li>
 <li><strong>SQL editor:</strong> download results as CSV (formula cells neutralised) or JSON; warnings and a confirmation before destructive statements; an Explain button.</li>
 </ul>
-<h3 id="fixed-2">Fixed</h3>
+<h3 id="fixed-3">Fixed</h3>
 <ul>
 <li>Studio downloads that use <code>blob:</code> links: generated types, log exports, the support bundle, the storage log and file downloads. The DOM helper dropped those links.</li>
 </ul>
@@ -751,7 +761,7 @@
 <li><code>node dist/index.js copy-storage &lt;fs|s3&gt; &lt;fs|s3&gt;</code> moves existing files between backends, checking each file's SHA-256 before and after; it can be re-run and never changes the source.</li>
 <li>CI runs the storage tests against a third-party S3 implementation (Adobe S3Mock).</li>
 </ul>
-<h3 id="fixed-3">Fixed</h3>
+<h3 id="fixed-4">Fixed</h3>
 <ul>
 <li>The diagnostics test ignored the PostgreSQL client tools configured for CI (<code>PG_BIN_DIR</code>).</li>
 </ul>
@@ -771,7 +781,7 @@
 <li>The backup restore API takes <code>skip_files</code> (restore only the database).</li>
 <li>CI deploys the stack with Docker Compose, checks HTTPS and the diagnostics, and runs a real upgrade.</li>
 </ul>
-<h3 id="fixed-4">Fixed</h3>
+<h3 id="fixed-5">Fixed</h3>
 <ul>
 <li>An invalid <code>SITE_URL</code> made configuration loading crash instead of being listed with the other problems.</li>
 <li>Backup and PITR status files are written atomically: a read during a write could see half a file (<code>500</code>).</li>
@@ -847,7 +857,7 @@
 <li>A token can't create a token with more permissions than its own, and no permission reveals the service key.</li>
 <li>Admin tokens are never forwarded to Edge Function code.</li>
 </ul>
-<h3 id="fixed-5">Fixed</h3>
+<h3 id="fixed-6">Fixed</h3>
 <ul>
 <li>Point-in-time recovery: a recovery target given with microseconds (or less than a millisecond after a commit) is now kept exactly; it was rounded to the millisecond and could leave out a commit made just before it.</li>
 <li>Recovery drills failed to start PostgreSQL when <code>BACKUP_DIR</code> was a long path (Unix socket paths are limited to 107 bytes); the socket now gets its own short folder.</li>
@@ -861,7 +871,7 @@
 <li>Studio: a point-in-time recovery section on the Backups page. API under <code>/admin/v1/backups/pitr</code>. Prometheus metrics, and posture findings for stopped streaming, no base backup, a failed drill and a leftover replication slot.</li>
 <li>Docker Compose: <code>PITR_ENABLED</code>, and new database volumes allow replication connections (<code>scripts/allow-replication.sh</code>).</li>
 </ul>
-<h3 id="fixed-6">Fixed</h3>
+<h3 id="fixed-7">Fixed</h3>
 <ul>
 <li>In-place restores failed when the backup tools were newer than the database server (for example, the Docker image's PostgreSQL 17 tools with a PostgreSQL 16 server): <code>pg_restore</code> 17 sets <code>transaction_timeout</code>, which older servers reject. Restores now run the script through <code>psql</code> and leave out settings the server doesn't support. New test: backups and in-place restore as the recommended non-superuser owner role.</li>
 </ul>
@@ -972,7 +982,7 @@
 <li>The SQL endpoint is audited per query, has a 30s timeout and a row cap. Read-only mode can't be escaped with <code>COMMIT</code> or <code>SET</code>.</li>
 <li>The WAF's body-inspection exemption for admin endpoints now requires a verified service-role key.</li>
 </ul>
-<h3 id="fixed-7">Fixed</h3>
+<h3 id="fixed-8">Fixed</h3>
 <ul>
 <li>Writing a generated or identity column now returns 400 instead of 500.</li>
 </ul>
@@ -997,7 +1007,7 @@
 <li><code>auth.signUp</code> in the client now resolves to <code>{ user, session }</code> (session is <code>null</code> while email confirmation is pending).</li>
 <li>Users may have no password (magic link, OAuth, invites) or no email (anonymous).</li>
 </ul>
-<h3 id="fixed-8">Fixed</h3>
+<h3 id="fixed-9">Fixed</h3>
 <ul>
 <li>The signup response could be sent before its transaction committed, so an immediate sign-in might not find the new user.</li>
 </ul>
@@ -1015,7 +1025,7 @@
 <li><code>Retry-After</code> reports the real time until the rate-limit window resets, instead of a fixed 60 seconds.</li>
 <li>Dependabot no longer proposes TypeScript major upgrades until typescript-eslint supports them.</li>
 </ul>
-<h3 id="fixed-9">Fixed</h3>
+<h3 id="fixed-10">Fixed</h3>
 <ul>
 <li>Upserts on a table's primary key (<code>Prefer: resolution=merge-duplicates</code> without <code>on_conflict</code>) returned 500, because primary-key columns were loaded as a string instead of an array.</li>
 </ul>

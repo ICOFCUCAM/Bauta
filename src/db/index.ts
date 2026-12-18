@@ -10,6 +10,19 @@ export interface Claims {
   [k: string]: unknown;
 }
 
+/**
+ * Requests Studio's table editor makes in a schema the API doesn't expose run as the database
+ * owner, like its SQL editor (gap batch 9): 'read' on a connection without the vault key, as
+ * read-only SQL does. Keyed by the request's own claims object, so nothing else is affected.
+ */
+const OWNER = new WeakMap<object, 'read' | 'write'>();
+export function runAsOwner(claims: Claims, mode: 'read' | 'write'): Claims {
+  const own = { ...claims };
+  OWNER.set(own, mode);
+  return own;
+}
+export const ownerMode = (claims: Claims) => OWNER.get(claims);
+
 export class Database {
   readonly pool: pg.Pool;
   private readonly connectionString: string;
@@ -56,11 +69,14 @@ export class Database {
    */
   async asUser<T>(claims: Claims, fn: (c: pg.PoolClient) => Promise<T>, opts: { readOnly?: boolean } = {}): Promise<T> {
     const role: Role = ['anon', 'authenticated', 'service_role'].includes(claims.role) ? claims.role : 'anon';
-    const client = await this.pool.connect();
+    const owner = OWNER.get(claims);
+    const client = owner === 'read' ? await this.connectWithoutSecrets() : await this.pool.connect();
     try {
-      await client.query(opts.readOnly ? 'BEGIN READ ONLY' : 'BEGIN');
-      await client.query(`SET LOCAL ROLE ${role}`); // role is whitelisted above
-      await client.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)]);
+      await client.query(opts.readOnly || owner === 'read' ? 'BEGIN READ ONLY' : 'BEGIN');
+      if (!owner) {
+        await client.query(`SET LOCAL ROLE ${role}`); // role is whitelisted above
+        await client.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)]);
+      }
       await client.query(`SET LOCAL statement_timeout = '15s'`);
       const result = await fn(this.timed(client));
       await client.query('COMMIT');

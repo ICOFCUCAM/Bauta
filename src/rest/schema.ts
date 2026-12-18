@@ -47,6 +47,8 @@ export class SchemaCache {
    * with Accept-Profile (reads) or Content-Profile (writes). Loaded together with this one.
    */
   profiles = new Map<string, SchemaCache>();
+  /** Schemas the API doesn't expose that Studio's table editor opened (gap batch 9). */
+  private studio = new Map<string, SchemaCache>();
   /** Increases each time the schema is (re)loaded: derived artefacts (GraphQL) rebuild on change. */
   version = 0;
   private loadedAt = 0;
@@ -69,9 +71,34 @@ export class SchemaCache {
     for (const n of names) if (!this.profiles.has(n)) this.profiles.set(n, new SchemaCache(this.db, [n]));
   }
 
+  /** The exposed schemas, the default first. */
+  get exposedNames(): string[] {
+    return [...this.profiles.keys()];
+  }
+
+  /**
+   * The cache for any schema, for Studio: an exposed schema's own cache, or one made (and loaded)
+   * on first use. Undefined when the schema doesn't exist. Callers check who may open it.
+   */
+  async studioProfile(name: string): Promise<SchemaCache | undefined> {
+    const exposed = this.profiles.get(name);
+    if (exposed) return exposed;
+    let cache = this.studio.get(name);
+    if (!cache) {
+      const { rowCount } = await this.db.query(`SELECT 1 FROM pg_namespace WHERE nspname = $1`, [name]);
+      if (!rowCount) return undefined;
+      cache = new SchemaCache(this.db, [name]);
+      await cache.load();
+      // A handful of schemas at most; keep the cache bounded all the same.
+      if (this.studio.size >= 64) this.studio.clear();
+      this.studio.set(name, cache);
+    }
+    return cache;
+  }
+
   async load(): Promise<void> {
     if (this.loading) return this.loading;
-    const others = [...this.profiles.values()].filter((c) => c !== this);
+    const others = [...this.profiles.values(), ...this.studio.values()].filter((c) => c !== this);
     this.loading = Promise.all([this.doLoad(), ...others.map((c) => c.load())])
       .then(() => undefined)
       .finally(() => (this.loading = undefined));

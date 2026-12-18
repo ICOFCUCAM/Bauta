@@ -2675,10 +2675,13 @@ export function openApiSpec(): Record<string, unknown> {
       '/admin/v1/schema': {
         get: op(
           'Admin',
-          'Tables with columns, foreign keys, RLS state, policies and realtime; functions; enums',
+          'One schema’s tables with columns, foreign keys, RLS state, policies and realtime; functions; enums; and every schema the table editor can open',
           SERVICE,
           {
-            responses: { 200: ok('Schema'), ...errors(403) },
+            description:
+              'Schemas the REST API doesn’t expose need sql:read. Bauta’s own schemas are not listed; platform schemas (auth, storage, realtime...) are marked read_only. Studio reads and edits their rows through /rest/v1 with Accept-Profile or Content-Profile, which for those schemas also needs sql:read or sql:write and runs as the database owner.',
+            parameters: [query('schema', 'The schema (default: the API’s first schema)')],
+            responses: { 200: ok('Schema'), ...errors(403, 404) },
           },
         ),
       },

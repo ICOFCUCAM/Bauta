@@ -46,10 +46,12 @@ All 604 items were classified again against the code (not the docs), with the ev
 | Integrations, API, Branches, Settings, Organization, Account, Sign-in, Connect |   213 |     120 |      59 |       4 |         30 |
 | **Total** (before the batches: 179 / 197 / 174 / 54)                           |   604 | **430** | **112** |  **10** |     **52** |
 
-What remains, grouped:
+**Batch 9 so far:** themes 1 and 2 are closed (items 1, 3, 6, 48 and 111 are now Done in the TSV), which makes the totals **435 Done, 107 Partial, 10 Missing, 52 Cloud-only**.
 
-1. **Defects found by the recheck.** The email templates page names only 5 of the 13 template kinds (the others show blank chips). The Integrations card says pipelines can copy to an analytics bucket, which they can't.
-2. **Table editor beyond `public`.** Browsing and editing rows in other schemas, and a column grid (types, defaults, keys, foreign keys) when creating a table.
+What remained after the recheck, grouped:
+
+1. **Closed in batch 9 — defects found by the recheck.** The email templates page names only 5 of the 13 template kinds (the others show blank chips). The Integrations card says pipelines can copy to an analytics bucket, which they can't.
+2. **Closed in batch 9 — table editor beyond `public`.** Browsing and editing rows in other schemas, and a column grid (types, defaults, keys, foreign keys) when creating a table.
 3. **Advisors and health.** Password length and password policy checks; GraphQL exposure to signed-in users; Postgres patch releases; a finding when a secret key is used from a browser; built-in per-service error-rate and Realtime health rules; Issues filtered by category, with a page per issue.
 4. **Authentication, Storage, Realtime, Functions.** An auth audit trail; per-endpoint auth rate limits; Policies tabs in Storage and Realtime with templates; Realtime private-only, events-per-second and payload-size settings; filterable invocation and log history per function; templates for the MFA and password verification hooks, a WebSocket function, and dbdev.
 5. **Operations settings.** A General settings tab (project name, restart); rotating the main database password; enforcing TLS and downloading the CA; a bundled connection pooler; Data API max rows and an off switch; rotating the legacy JWT secret; exporting settings as a file and diffing them; one-click point-in-time restore.

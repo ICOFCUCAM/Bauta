@@ -18,6 +18,22 @@ const PAGE_SIZES = [25, 50, 100, 200];
 const PREFS = 'bauta.studio.tables';
 /** Every table and view, for foreign-key lookups (DB-50). @type {TableInfo[]} */
 let allTables = [];
+/**
+ * The schema the editor shows (gap batch 9): `base` is the API's default schema; others are named
+ * in the URL (#/tables/name?schema=x). Schemas the API doesn't expose need sql:read, and platform
+ * schemas (auth, storage...) are read-only.
+ */
+const S = { name: 'public', base: 'public', exposed: true, read_only: false };
+/** The schema-qualified name of a table in the current schema. @param {string} name */
+const sref = (name) => `${S.name === 'public' ? 'public' : qi(S.name)}.${qi(name)}`;
+/** Accept-Profile / Content-Profile for REST calls outside the default schema. @param {boolean} write @param {Record<string, string>} [extra] */
+const prof = (write, extra = {}) =>
+  S.name === S.base ? extra : { ...extra, [write ? 'content-profile' : 'accept-profile']: S.name };
+/** A link to a table in the current schema. @param {string} name @param {string} [query] */
+export function tableHref(name, query = '') {
+  const q = [S.name === S.base ? '' : `schema=${encodeURIComponent(S.name)}`, query].filter(Boolean).join('&');
+  return `#/tables/${encodeURIComponent(name)}${q ? `?${q}` : ''}`;
+}
 
 /** @typedef {{ name: string; type: string; nullable: boolean; hasDefault: boolean }} Column */
 /** @typedef {{ name: string; table: string; columns: string[]; refTable: string; refColumns: string[] }} ForeignKey */
@@ -85,7 +101,13 @@ function gridCell(c, v) {
 
 /** @param {string[]} params */
 export async function tablesPage(params) {
-  const schema = await api.get('/admin/v1/schema');
+  const wanted = new URLSearchParams(location.hash.split('?')[1] ?? '').get('schema') ?? '';
+  const schema = await api.get('/admin/v1/schema', wanted ? { schema: wanted } : undefined);
+  S.name = schema.schema;
+  S.base = schema.schemas.find((/** @type {any} */ x) => x.exposed)?.name ?? schema.schema;
+  S.exposed = schema.exposed;
+  S.read_only = schema.read_only;
+  enumTypes = Object.keys(schema.enums ?? {});
   /** @type {TableInfo[]} */
   const tables = schema.tables;
   allTables = tables;
@@ -96,7 +118,7 @@ export async function tablesPage(params) {
     class: ['tw', prefs().explorer === false && 'explorer-closed', !selected && 'nothing-selected'],
   });
 
-  const explorer = explorerPanel(tables, selected, root);
+  const explorer = explorerPanel(tables, selected, root, schema.schemas);
   const main = h('section', { class: 'tw-main', 'aria-label': selected ? `Table ${selected.name}` : 'Tables' });
   replace(
     main,
@@ -108,18 +130,20 @@ export async function tablesPage(params) {
           h(
             'div',
             { class: 'empty' },
-            h('h2', null, tables.length ? 'Choose a table' : 'No tables yet'),
+            h('h2', null, tables.length ? 'Choose a table' : `No tables in ${S.name} yet`),
             h(
               'p',
               null,
               tables.length
-                ? 'Pick a table or view in the explorer to browse and edit its rows, structure and policies.'
+                ? S.read_only
+                  ? `The ${S.name} schema is managed by Bauta: browse its rows and structure here, read-only.`
+                  : 'Pick a table or view in the explorer to browse and edit its rows, structure and policies.'
                 : 'Create a table here, or with SQL. Row level security is on by default.',
             ),
             h(
               'div',
               { class: 'actions', style: { justifyContent: 'center' } },
-              h('button', { onclick: newTable }, icon('plus'), 'Create a table'),
+              S.read_only ? null : h('button', { onclick: newTable }, icon('plus'), 'Create a table'),
               h('a', { class: 'button secondary', href: '#/sql' }, icon('code'), 'Open the SQL editor'),
             ),
           ),
@@ -129,8 +153,32 @@ export async function tablesPage(params) {
   return root;
 }
 
-/** @param {TableInfo[]} tables @param {TableInfo | null} selected @param {HTMLElement} root */
-function explorerPanel(tables, selected, root) {
+/** @param {TableInfo[]} tables @param {TableInfo | null} selected @param {HTMLElement} root @param {{ name: string; exposed: boolean; read_only: boolean; tables: number }[]} schemas */
+function explorerPanel(tables, selected, root, schemas) {
+  // Schemas outside the API take sql:read: offer them only to credentials that have it.
+  const offered = schemas.filter((x) => x.exposed || x.name === S.name || api.can('sql:read'));
+  const picker = /** @type {HTMLSelectElement} */ (
+    h(
+      'select',
+      {
+        class: 'tx-schema-pick',
+        'aria-label': 'Schema',
+        title: 'Schema',
+        onchange: () => {
+          const v = picker.value;
+          location.hash = v === S.base ? '#/tables' : `#/tables?schema=${encodeURIComponent(v)}`;
+        },
+      },
+      offered.map((x) =>
+        h(
+          'option',
+          { value: x.name, selected: x.name === S.name },
+          x.name,
+          x.read_only ? ' · read-only' : x.exposed ? '' : ' · not in API',
+        ),
+      ),
+    )
+  );
   const list = h('ul', { class: 'tx-list', role: 'list' });
   const search = /** @type {HTMLInputElement} */ (
     h('input', {
@@ -167,7 +215,7 @@ function explorerPanel(tables, selected, root) {
                       h(
                         'a',
                         {
-                          href: `#/tables/${encodeURIComponent(t.name)}`,
+                          href: tableHref(t.name),
                           class: t === selected ? 'active' : '',
                           'aria-current': t === selected ? 'page' : null,
                           title: t.comment ?? t.name,
@@ -192,20 +240,17 @@ function explorerPanel(tables, selected, root) {
     h(
       'div',
       { class: 'tx-head' },
-      h(
-        'div',
-        null,
-        h('strong', null, 'Tables'),
-        h('span', { class: 'tx-schema', title: 'The schema the REST API exposes' }, 'public'),
-      ),
+      h('div', null, h('strong', null, 'Tables'), picker),
       h(
         'div',
         { class: 'actions' },
-        h(
-          'button',
-          { class: 'ghost icon-only small', title: 'New table', 'aria-label': 'New table', onclick: newTable },
-          icon('plus'),
-        ),
+        S.read_only
+          ? null
+          : h(
+              'button',
+              { class: 'ghost icon-only small', title: 'New table', 'aria-label': 'New table', onclick: newTable },
+              icon('plus'),
+            ),
         h(
           'button',
           {
@@ -226,7 +271,8 @@ function explorerPanel(tables, selected, root) {
     h(
       'div',
       { class: 'tx-foot' },
-      'Other schemas, functions and types are in ',
+      S.exposed ? null : 'Not served by the REST API. ',
+      'Functions and types are in ',
       h('a', { href: '#/database' }, 'Database'),
       '.',
     ),
@@ -304,6 +350,8 @@ async function tableWorkspace(t, tables, root) {
   );
 
   const isTable = t.kind === 'table';
+  // Platform schemas are browse-only (gap batch 9).
+  const writable = isTable && !S.read_only;
   const actions = [
     h(
       'button',
@@ -333,20 +381,20 @@ async function tableWorkspace(t, tables, root) {
       { class: 'secondary icon-only', title: 'Refresh', 'aria-label': 'Refresh', onclick: () => show(current) },
       icon('refresh'),
     ),
-    isTable && !t.rls_enabled
+    writable && !t.rls_enabled
       ? h(
           'button',
           {
             class: 'warn',
             title: 'Anyone with table privileges can read and change every row',
             onclick: () =>
-              sqlAction(`ALTER TABLE public.${qi(t.name)} ENABLE ROW LEVEL SECURITY`, 'Row level security enabled'),
+              sqlAction(`ALTER TABLE ${sref(t.name)} ENABLE ROW LEVEL SECURITY`, 'Row level security enabled'),
           },
           icon('lock'),
           'Enable RLS',
         )
       : null,
-    isTable
+    writable
       ? h(
           'button',
           {
@@ -357,8 +405,8 @@ async function tableWorkspace(t, tables, root) {
             onclick: () =>
               sqlAction(
                 t.realtime
-                  ? `DROP TRIGGER bauta_realtime ON public.${qi(t.name)}`
-                  : `SELECT realtime.enable('public.${qi(t.name).replace(/'/g, "''")}')`,
+                  ? `DROP TRIGGER bauta_realtime ON ${sref(t.name)}`
+                  : `SELECT realtime.enable('${sref(t.name).replace(/'/g, "''")}')`,
                 t.realtime ? 'Realtime disabled' : 'Realtime enabled',
               ),
           },
@@ -366,7 +414,7 @@ async function tableWorkspace(t, tables, root) {
           t.realtime ? 'Disable realtime' : 'Enable realtime',
         )
       : null,
-    isTable
+    writable
       ? h(
           'button',
           {
@@ -375,9 +423,9 @@ async function tableWorkspace(t, tables, root) {
               if (
                 await confirmDialog(`Drop table "${t.name}" and all its data? This cannot be undone.`, 'Drop table')
               ) {
-                await sqlAction(`DROP TABLE public.${qi(t.name)}`, 'Table dropped');
+                await sqlAction(`DROP TABLE ${sref(t.name)}`, 'Table dropped');
                 invalidatePaletteTables();
-                location.hash = '#/tables';
+                location.hash = S.name === S.base ? '#/tables' : `#/tables?schema=${encodeURIComponent(S.name)}`;
               }
             },
           },
@@ -385,7 +433,7 @@ async function tableWorkspace(t, tables, root) {
           'Drop',
         )
       : null,
-    isTable
+    writable
       ? h(
           'button',
           {
@@ -400,7 +448,7 @@ async function tableWorkspace(t, tables, root) {
           'Import',
         )
       : null,
-    isTable
+    writable
       ? h(
           'button',
           {
@@ -421,7 +469,14 @@ async function tableWorkspace(t, tables, root) {
     h(
       'div',
       { class: 'tw-title' },
-      h('div', { class: 'tw-eyebrow' }, 'public', h('span', null, '·'), isTable ? 'table' : 'view'),
+      h(
+        'div',
+        { class: 'tw-eyebrow' },
+        S.name,
+        h('span', null, '·'),
+        isTable ? 'table' : 'view',
+        S.read_only ? [h('span', null, '·'), 'read-only'] : null,
+      ),
       h('h1', null, t.name),
       h(
         'div',
@@ -487,7 +542,7 @@ function dataTab(t) {
     /** @type {Record<string, number>} */
     widths: {},
   };
-  const editable = t.kind === 'table' && t.primary_key.length > 0;
+  const editable = t.kind === 'table' && t.primary_key.length > 0 && !S.read_only;
   const textCols = t.columns.filter(isTextual);
   const gridHost = h('div', { class: 'grid-wrap data-wrap' });
   const foot = h('div', { class: 'tw-foot' });
@@ -545,7 +600,7 @@ function dataTab(t) {
     try {
       const res = await api.request('GET', `/rest/v1/${encodeURIComponent(t.name)}`, {
         query: query(),
-        headers: { prefer: 'count=exact' },
+        headers: prof(false, { prefer: 'count=exact' }),
         as: 'response',
       });
       if (!res.ok) throw new Error((await res.json()).message);
@@ -1039,7 +1094,7 @@ function dataTab(t) {
     try {
       const res = await api.request('GET', `/rest/v1/${encodeURIComponent(t.name)}`, {
         query: { ...query(false), limit: '10000' },
-        headers: { accept: 'text/csv' },
+        headers: prof(false, { accept: 'text/csv' }),
         as: 'response',
       });
       if (!res.ok) throw new Error((await res.json()).message);
@@ -1356,7 +1411,10 @@ function inspectRow(t, row, _cols, reload) {
             'a',
             {
               class: 'field-link',
-              href: `#/tables/${encodeURIComponent(fk.refTable)}?col=${encodeURIComponent(fk.refColumns[0])}&op=eq&v=${encodeURIComponent(String(v))}`,
+              href: tableHref(
+                fk.refTable,
+                `col=${encodeURIComponent(fk.refColumns[0])}&op=eq&v=${encodeURIComponent(String(v))}`,
+              ),
               onclick: () => close(),
             },
             icon('link'),
@@ -1365,7 +1423,7 @@ function inspectRow(t, row, _cols, reload) {
         : null,
     );
   });
-  const editable = t.kind === 'table' && t.primary_key.length > 0;
+  const editable = t.kind === 'table' && t.primary_key.length > 0 && !S.read_only;
   dlg.append(
     h(
       'header',
@@ -1513,10 +1571,13 @@ async function fkSuggestions(t) {
         const ref = allTables.find((x) => x.name === f.refTable);
         const label = ref?.columns.find((c) => isTextual(c) && c.name !== f.refColumns[0]);
         try {
-          const rows = await api.get(`/rest/v1/${encodeURIComponent(f.refTable)}`, {
-            select: [f.refColumns[0], label?.name].filter(Boolean).join(','),
-            limit: '200',
-            order: `${f.refColumns[0]}.asc`,
+          const rows = await api.request('GET', `/rest/v1/${encodeURIComponent(f.refTable)}`, {
+            query: {
+              select: [f.refColumns[0], label?.name].filter(Boolean).join(','),
+              limit: '200',
+              order: `${f.refColumns[0]}.asc`,
+            },
+            headers: prof(false),
           });
           out[f.columns[0]] = rows.map((/** @type {Record<string, unknown>} */ r) => ({
             value: String(r[f.refColumns[0]]),
@@ -1553,7 +1614,10 @@ async function insertRow(t) {
   );
   if (!values) return false;
   try {
-    await api.post(`/rest/v1/${encodeURIComponent(t.name)}`, toRow(t.columns, values, 'insert'));
+    await api.request('POST', `/rest/v1/${encodeURIComponent(t.name)}`, {
+      body: toRow(t.columns, values, 'insert'),
+      headers: prof(true),
+    });
     toast('Row inserted');
     return true;
   } catch (e) {
@@ -1584,6 +1648,7 @@ async function editRow(t, row) {
     await api.request('PATCH', `/rest/v1/${encodeURIComponent(t.name)}`, {
       query: pkQuery(t, row),
       body: toRow(changed, values, 'update'),
+      headers: prof(true),
     });
     toast('Row updated');
     return true;
@@ -1606,10 +1671,16 @@ async function deleteRows(t, rows) {
     if (t.primary_key.length === 1 && n > 1) {
       const k = t.primary_key[0];
       const list = rows.map((r) => `"${String(r[k]).replace(/["\\]/g, '\\$&')}"`).join(',');
-      await api.request('DELETE', `/rest/v1/${encodeURIComponent(t.name)}`, { query: { [k]: `in.(${list})` } });
+      await api.request('DELETE', `/rest/v1/${encodeURIComponent(t.name)}`, {
+        query: { [k]: `in.(${list})` },
+        headers: prof(true),
+      });
     } else {
       for (const r of rows)
-        await api.request('DELETE', `/rest/v1/${encodeURIComponent(t.name)}`, { query: pkQuery(t, r) });
+        await api.request('DELETE', `/rest/v1/${encodeURIComponent(t.name)}`, {
+          query: pkQuery(t, r),
+          headers: prof(true),
+        });
     }
     toast(n === 1 ? 'Row deleted' : `${n} rows deleted`);
     return true;
@@ -1780,7 +1851,7 @@ async function importRows(t) {
             });
             await api.request('POST', `/rest/v1/${encodeURIComponent(t.name)}`, {
               body: batch,
-              headers: { prefer: 'return=minimal' },
+              headers: prof(true, { prefer: 'return=minimal' }),
             });
             done += batch.length;
             replace(go, `Imported ${done.toLocaleString()}…`);
@@ -1835,7 +1906,7 @@ async function reviewSchemaChange(/** @type {string} */ title, /** @type {string
 }
 
 /** @param {TableInfo} t */
-const tableRef = (t) => `public.${qi(t.name)}`;
+const tableRef = (t) => sref(t.name);
 
 /** @param {TableInfo} t @param {string[]} tables */
 async function addColumn(t, tables) {
@@ -1874,7 +1945,7 @@ async function addColumn(t, tables) {
   if (v.unique) sql += ' UNIQUE';
   if (v.references.trim()) {
     const [rt, rc] = v.references.trim().split('.');
-    sql += ` REFERENCES public.${qi(rt)}(${qi(rc ?? 'id')})`;
+    sql += ` REFERENCES ${sref(rt)}(${qi(rc ?? 'id')})`;
   }
   if (v.check.trim()) sql += ` CHECK (${v.check.trim()})`;
   const note =
@@ -1984,7 +2055,7 @@ async function addConstraint(t, tables) {
         .split(',')
         .map((x) => qi(x.trim()))
         .join(', ');
-      body = `FOREIGN KEY (${list}) REFERENCES public.${qi(m[1])}(${refCols})${v.ondelete === 'no action' ? '' : ` ON DELETE ${v.ondelete.toUpperCase()}`}`;
+      body = `FOREIGN KEY (${list}) REFERENCES ${sref(m[1])}(${refCols})${v.ondelete === 'no action' ? '' : ` ON DELETE ${v.ondelete.toUpperCase()}`}`;
     }
   }
   await reviewSchemaChange(`Add ${v.kind} constraint`, `ALTER TABLE ${tableRef(t)} ADD ${named}${body};`);
@@ -1995,7 +2066,7 @@ async function loadConstraints(t, el) {
   try {
     const r = await api.sql(
       `SELECT conname AS name, contype AS kind, pg_get_constraintdef(oid) AS definition
-         FROM pg_constraint WHERE conrelid = 'public.${qi(t.name).replace(/'/g, "''")}'::regclass AND contype IN ('u','c','f','x')
+         FROM pg_constraint WHERE conrelid = '${sref(t.name).replace(/'/g, "''")}'::regclass AND contype IN ('u','c','f','x')
         ORDER BY contype, conname`,
       true,
     );
@@ -2039,7 +2110,7 @@ async function loadConstraints(t, el) {
                     h(
                       'td',
                       null,
-                      api.can('sql:write')
+                      api.can('sql:write') && !S.read_only
                         ? h(
                             'button',
                             {
@@ -2067,7 +2138,7 @@ async function loadConstraints(t, el) {
 
 /** @param {TableInfo} t @param {string[]} [tables] */
 function structureTab(t, tables = []) {
-  const canChange = api.can('sql:write') && t.kind === 'table';
+  const canChange = api.can('sql:write') && t.kind === 'table' && !S.read_only;
   const constraints = h('div', { class: 'loading' }, 'Loading constraints…');
   void loadConstraints(t, constraints);
   return h(
@@ -2121,7 +2192,7 @@ function structureTab(t, tables = []) {
                 fk
                   ? h(
                       'a',
-                      { class: 'badge accent', href: `#/tables/${encodeURIComponent(fk.refTable)}` },
+                      { class: 'badge accent', href: tableHref(fk.refTable) },
                       `→ ${fk.refTable}.${fk.refColumns.join(',')}`,
                     )
                   : null,
@@ -2184,14 +2255,14 @@ function relationshipsTab(t, incoming) {
         null,
         dir === 'out'
           ? h('span', null, t.name, '.', f.columns.join(', '))
-          : h('a', { href: `#/tables/${encodeURIComponent(f.table)}` }, `${f.table}.${f.columns.join(', ')}`),
+          : h('a', { href: tableHref(f.table) }, `${f.table}.${f.columns.join(', ')}`),
       ),
       h('td', { class: 'muted', 'aria-hidden': 'true' }, '→'),
       h(
         'td',
         null,
         dir === 'out'
-          ? h('a', { href: `#/tables/${encodeURIComponent(f.refTable)}` }, `${f.refTable}.${f.refColumns.join(', ')}`)
+          ? h('a', { href: tableHref(f.refTable) }, `${f.refTable}.${f.refColumns.join(', ')}`)
           : h('span', null, t.name, '.', f.refColumns.join(', ')),
       ),
     );
@@ -2283,7 +2354,7 @@ function policiesTab(t) {
     );
     if (!v) return;
     const sql =
-      `CREATE POLICY ${qi(v.name)} ON public.${qi(t.name)} FOR ${v.cmd} TO ${v.role}` +
+      `CREATE POLICY ${qi(v.name)} ON ${sref(t.name)} FOR ${v.cmd} TO ${v.role}` +
       (v.using.trim() ? ` USING (${v.using})` : '') +
       (v.check.trim() ? ` WITH CHECK (${v.check})` : '');
     await sqlAction(sql, 'Policy created');
@@ -2309,7 +2380,7 @@ function policiesTab(t) {
       ),
       h('span', { class: 'spacer' }),
       h('a', { class: 'button secondary', href: '#/assistant' }, icon('spark'), 'Build with the assistant'),
-      t.kind === 'table' ? h('button', { onclick: addPolicy }, icon('plus'), 'New policy') : null,
+      t.kind === 'table' && !S.read_only ? h('button', { onclick: addPolicy }, icon('plus'), 'New policy') : null,
     ),
     t.policies.length === 0
       ? empty(t.rls_enabled ? 'No policies: only the service role can access this table.' : 'No policies.')
@@ -2329,19 +2400,21 @@ function policiesTab(t) {
                   { class: 'actions' },
                   h('span', { class: 'badge accent' }, p.cmd),
                   h('span', { class: 'badge' }, p.roles.join(', ')),
-                  h(
-                    'button',
-                    {
-                      class: 'ghost icon-only small',
-                      title: 'Delete policy',
-                      'aria-label': 'Delete policy',
-                      onclick: async () => {
-                        if (await confirmDialog(`Delete policy "${p.name}"?`))
-                          await sqlAction(`DROP POLICY ${qi(p.name)} ON public.${qi(t.name)}`, 'Policy deleted');
-                      },
-                    },
-                    icon('trash'),
-                  ),
+                  S.read_only
+                    ? null
+                    : h(
+                        'button',
+                        {
+                          class: 'ghost icon-only small',
+                          title: 'Delete policy',
+                          'aria-label': 'Delete policy',
+                          onclick: async () => {
+                            if (await confirmDialog(`Delete policy "${p.name}"?`))
+                              await sqlAction(`DROP POLICY ${qi(p.name)} ON ${sref(t.name)}`, 'Policy deleted');
+                          },
+                        },
+                        icon('trash'),
+                      ),
                 ),
               ),
               p.using ? h('p', null, h('span', { class: 'policy-k' }, 'USING'), h('code', null, p.using)) : null,
@@ -2358,7 +2431,7 @@ function policiesTab(t) {
 async function indexesTab(t) {
   const all = await api.get('/admin/v1/database/indexes');
   const rows = (Array.isArray(all) ? all : (all.rows ?? [])).filter(
-    (/** @type {any} */ i) => i.schema === 'public' && i.table === t.name,
+    (/** @type {any} */ i) => i.schema === S.name && i.table === t.name,
   );
   return h(
     'div',
@@ -2420,7 +2493,7 @@ async function indexesTab(t) {
 async function triggersTab(t) {
   const all = await api.get('/admin/v1/database/triggers');
   const rows = (Array.isArray(all) ? all : (all.rows ?? [])).filter(
-    (/** @type {any} */ x) => x.schema === 'public' && x.table === t.name,
+    (/** @type {any} */ x) => x.schema === S.name && x.table === t.name,
   );
   return h(
     'div',
@@ -2479,71 +2552,413 @@ function bytesShort(n) {
 
 // ---------------------------------------------------------------------------- new table
 
-async function newTable() {
-  const v = await formDialog(
-    'New table',
-    [
-      { name: 'name', label: 'Name', required: true, placeholder: 'todos' },
-      {
-        name: 'columns',
-        label: 'Columns (one per line: name type)',
-        type: 'textarea',
-        value: 'title text not null\ndone boolean default false',
-        hint: 'An id (identity primary key) and created_at are added automatically.',
-      },
-      { name: 'owned', label: 'Add user_id (defaults to the signed-in user)', type: 'checkbox', value: true },
-      { name: 'rls', label: 'Enable row level security (recommended)', type: 'checkbox', value: true },
-    ],
-    'Create table',
-  );
-  if (!v) return;
-  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(v.name))
-    return reportError(new Error('Table names: lowercase letters, digits and _'));
-  const cols = ['id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY'];
-  if (v.owned) cols.push('user_id uuid NOT NULL DEFAULT auth.uid()');
-  for (const line of String(v.columns)
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean)) {
-    const m = /^([a-z_][a-z0-9_]*)\s+(.+?)(\s+not null)?(\s+default\s+(.+))?$/i.exec(line);
-    if (!m || !SAFE_TYPE.test(m[2].trim())) return reportError(new Error(`Can't parse column "${line}"`));
-    const def = m[5] ? ` DEFAULT ${m[5]}` : '';
-    cols.push(`${qi(m[1])} ${m[2]}${m[3] ? ' NOT NULL' : ''}${def}`);
+/** Types offered in the column grid: Postgres names, most used first. */
+const GRID_TYPES = [
+  'bigint',
+  'integer',
+  'smallint',
+  'numeric',
+  'real',
+  'double precision',
+  'text',
+  'varchar(255)',
+  'uuid',
+  'boolean',
+  'timestamptz',
+  'timestamp',
+  'date',
+  'time',
+  'interval',
+  'jsonb',
+  'json',
+  'bytea',
+  'inet',
+];
+/** Defaults that make sense for a type. @param {string} type */
+function defaultsFor(type) {
+  const t = type.replace(/\[\]$/, '');
+  if (/^(bigint|integer|smallint)$/.test(t)) return ['identity', '0'];
+  if (t === 'uuid') return ['gen_random_uuid()', 'auth.uid()'];
+  if (/^timestamp/.test(t)) return ['now()'];
+  if (t === 'date') return ['current_date'];
+  if (t === 'boolean') return ['false', 'true'];
+  if (/^jsonb?$/.test(t)) return [`'{}'::${t}`, `'[]'::${t}`];
+  if (/^(text|varchar)/.test(t)) return ["''"];
+  return [];
+}
+/** User-defined enum types of the current schema, offered as column types. @type {string[]} */
+let enumTypes = [];
+
+/**
+ * @typedef {{ name: string; type: string; array: boolean; default: string; primary: boolean; required: boolean;
+ *   unique: boolean; references: string; ondelete: string }} NewColumn
+ */
+
+/** The CREATE TABLE statements for the column grid. Throws with a readable message on a mistake. @param {{ name: string; comment: string; rls: boolean; realtime: boolean; owner: boolean; columns: NewColumn[] }} v */
+export function createTableSql(v) {
+  const NAME = /^[a-z_][a-z0-9_]{0,62}$/;
+  if (!NAME.test(v.name)) throw new Error('Table names: lowercase letters, digits and _, starting with a letter or _');
+  if (!v.columns.length) throw new Error('Add at least one column');
+  const seen = new Set();
+  const defs = [];
+  const pk = [];
+  for (const c of v.columns) {
+    if (!NAME.test(c.name)) throw new Error(`Column "${c.name}": lowercase letters, digits and _`);
+    if (seen.has(c.name)) throw new Error(`Two columns are called ${c.name}`);
+    seen.add(c.name);
+    const base = c.type.trim();
+    if (!SAFE_TYPE.test(base) && !enumTypes.includes(base))
+      throw new Error(`Column ${c.name}: "${base}" is not a type name`);
+    if (/[;]|--|\/\*/.test(c.default)) throw new Error(`Column ${c.name}: a default is one expression`);
+    const type = `${enumTypes.includes(base) ? qi(base) : base}${c.array ? '[]' : ''}`;
+    let def = `${qi(c.name)} ${type}`;
+    const d = c.default.trim();
+    if (d === 'identity') {
+      if (c.array || !/^(bigint|integer|smallint)$/.test(base))
+        throw new Error(`Column ${c.name}: identity needs bigint, integer or smallint`);
+      def += ' GENERATED BY DEFAULT AS IDENTITY';
+    } else if (d) def += ` DEFAULT ${d}`;
+    if (c.required || c.primary) def += ' NOT NULL';
+    if (c.unique && !c.primary) def += ' UNIQUE';
+    if (c.references) {
+      const dot = c.references.lastIndexOf('.');
+      const table = c.references.slice(0, dot);
+      const col = c.references.slice(dot + 1);
+      const target = table.includes('.')
+        ? table
+            .split('.')
+            .map((x) => qi(x))
+            .join('.')
+        : sref(table);
+      def += ` REFERENCES ${target}(${qi(col)})`;
+      if (c.ondelete && c.ondelete !== 'no action') def += ` ON DELETE ${c.ondelete.toUpperCase()}`;
+    }
+    if (c.primary) pk.push(qi(c.name));
+    defs.push(def);
   }
-  cols.push('created_at timestamptz NOT NULL DEFAULT now()');
-  const t = `public.${qi(v.name)}`;
-  const stmts = [`CREATE TABLE ${t} (\n  ${cols.join(',\n  ')}\n)`];
+  if (pk.length) defs.push(`PRIMARY KEY (${pk.join(', ')})`);
+  const t = sref(v.name);
+  const stmts = [`CREATE TABLE ${t} (\n  ${defs.join(',\n  ')}\n)`];
+  if (v.comment.trim()) stmts.push(`COMMENT ON TABLE ${t} IS '${v.comment.trim().replace(/'/g, "''")}'`);
   if (v.rls) stmts.push(`ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY`);
-  if (v.owned) {
+  const owned = v.columns.some((c) => c.name === 'user_id' && c.default.trim() === 'auth.uid()');
+  if (v.owner && owned) {
     stmts.push(`GRANT SELECT, INSERT, UPDATE, DELETE ON ${t} TO authenticated`);
     if (v.rls)
       stmts.push(
         `CREATE POLICY "owner access" ON ${t} FOR ALL TO authenticated USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid())`,
       );
   }
-  const sql = stmts.join(';\n') + ';';
-  const ok = await dialog('Create table', (close) =>
+  if (v.realtime) stmts.push(`SELECT realtime.enable('${t.replace(/'/g, "''")}')`);
+  return stmts.join(';\n') + ';';
+}
+
+/** The new table form: a column grid with types, defaults, keys and references, and the SQL it runs. */
+async function newTable() {
+  if (!api.can('sql:write')) return reportError(new Error('Creating tables needs the sql:write permission'));
+  /** @type {NewColumn[]} */
+  const columns = [
+    {
+      name: 'id',
+      type: 'bigint',
+      array: false,
+      default: 'identity',
+      primary: true,
+      required: true,
+      unique: false,
+      references: '',
+      ondelete: 'no action',
+    },
+    {
+      name: 'user_id',
+      type: 'uuid',
+      array: false,
+      default: 'auth.uid()',
+      primary: false,
+      required: true,
+      unique: false,
+      references: 'auth.users.id',
+      ondelete: 'cascade',
+    },
+    {
+      name: 'created_at',
+      type: 'timestamptz',
+      array: false,
+      default: 'now()',
+      primary: false,
+      required: true,
+      unique: false,
+      references: '',
+      ondelete: 'no action',
+    },
+  ];
+  // Columns another table can point at: single-column primary keys here, and auth.users.
+  const targets = [
+    ...allTables
+      .filter((t) => t.kind === 'table' && t.primary_key.length === 1)
+      .map((t) => `${t.name}.${t.primary_key[0]}`),
+    'auth.users.id',
+  ];
+  const name = /** @type {HTMLInputElement} */ (
+    h('input', { 'aria-label': 'Name', placeholder: 'todos', oninput: () => preview() })
+  );
+  const comment = /** @type {HTMLInputElement} */ (
+    h('input', { 'aria-label': 'Description', placeholder: 'Optional', oninput: () => preview() })
+  );
+  /** @param {string} label @param {boolean} on */
+  const check = (label, on) => {
+    const box = /** @type {HTMLInputElement} */ (
+      h('input', { type: 'checkbox', checked: on, onchange: () => preview() })
+    );
+    return { box, el: h('label', { class: 'check' }, box, h('span', null, label)) };
+  };
+  const rls = check('Enable row level security (recommended)', true);
+  const realtime = check('Stream changes to realtime subscribers', false);
+  const owner = check('Owners read and write their own rows (needs user_id)', true);
+  const body = h('tbody');
+  const sqlBox = h('pre', { class: 'sql-preview' });
+  const problem = h('p', { class: 'error-text', role: 'alert' });
+  const typeList = h(
+    'datalist',
+    { id: 'new-table-types' },
+    [...GRID_TYPES, ...enumTypes].map((x) => h('option', { value: x })),
+  );
+
+  function preview() {
+    try {
+      replace(sqlBox, createTableSql(values()));
+      replace(problem);
+      return true;
+    } catch (e) {
+      replace(problem, /** @type {Error} */ (e).message);
+      return false;
+    }
+  }
+  function values() {
+    return {
+      name: name.value.trim(),
+      comment: comment.value,
+      rls: rls.box.checked,
+      realtime: realtime.box.checked,
+      owner: owner.box.checked,
+      columns,
+    };
+  }
+  function render() {
+    replace(
+      body,
+      columns.map((c, i) => {
+        /** @param {keyof NewColumn} k @param {Record<string, unknown>} attrs */
+        const input = (k, attrs) =>
+          h('input', {
+            value: /** @type {string} */ (c[k]),
+            ...attrs,
+            oninput: (/** @type {Event} */ e) => {
+              /** @type {any} */ (c)[k] = /** @type {HTMLInputElement} */ (e.target).value;
+              if (k === 'type') renderDefaults();
+              preview();
+            },
+          });
+        /** @param {keyof NewColumn} k @param {string} label */
+        const flag = (k, label) =>
+          h('input', {
+            type: 'checkbox',
+            checked: Boolean(c[k]),
+            'aria-label': `${label}: ${c.name || `column ${i + 1}`}`,
+            title: label,
+            onchange: (/** @type {Event} */ e) => {
+              /** @type {any} */ (c)[k] = /** @type {HTMLInputElement} */ (e.target).checked;
+              preview();
+            },
+          });
+        const defaults = h('datalist', { id: `new-table-def-${i}` });
+        const renderDefaults = () =>
+          replace(
+            defaults,
+            defaultsFor(c.type).map((x) => h('option', { value: x })),
+          );
+        renderDefaults();
+        const refSelect = h(
+          'select',
+          {
+            'aria-label': `References: ${c.name || `column ${i + 1}`}`,
+            onchange: (/** @type {Event} */ e) => {
+              c.references = /** @type {HTMLSelectElement} */ (e.target).value;
+              ondelete.hidden = !c.references;
+              preview();
+            },
+          },
+          h('option', { value: '' }, '—'),
+          targets.map((x) => h('option', { value: x, selected: x === c.references }, x)),
+        );
+        const ondelete = h(
+          'select',
+          {
+            'aria-label': `On delete: ${c.name || `column ${i + 1}`}`,
+            title: 'When the referenced row is deleted',
+            hidden: !c.references,
+            onchange: (/** @type {Event} */ e) => {
+              c.ondelete = /** @type {HTMLSelectElement} */ (e.target).value;
+              preview();
+            },
+          },
+          ['no action', 'cascade', 'set null', 'restrict'].map((x) =>
+            h('option', { value: x, selected: x === c.ondelete }, x === 'no action' ? 'keep' : x),
+          ),
+        );
+        return h(
+          'tr',
+          null,
+          h('td', null, input('name', { 'aria-label': `Column ${i + 1} name`, placeholder: 'name', class: 'mono' })),
+          h(
+            'td',
+            null,
+            input('type', { 'aria-label': `Column ${i + 1} type`, list: 'new-table-types', class: 'mono' }),
+          ),
+          h('td', null, flag('array', 'Array')),
+          h(
+            'td',
+            null,
+            input('default', {
+              'aria-label': `Column ${i + 1} default`,
+              list: `new-table-def-${i}`,
+              placeholder: 'NULL',
+              class: 'mono',
+            }),
+            defaults,
+          ),
+          h('td', null, flag('primary', 'Primary key')),
+          h('td', null, flag('required', 'Required (not null)')),
+          h('td', null, flag('unique', 'Unique')),
+          h('td', { class: 'ct-ref' }, refSelect, ondelete),
+          h(
+            'td',
+            null,
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'ghost icon-only small',
+                'aria-label': `Remove column ${c.name || i + 1}`,
+                title: 'Remove',
+                onclick: () => {
+                  columns.splice(i, 1);
+                  render();
+                },
+              },
+              icon('x'),
+            ),
+          ),
+        );
+      }),
+    );
+    preview();
+  }
+  /** @param {Partial<NewColumn>} c */
+  const add = (c) => {
+    columns.push({
+      name: '',
+      type: 'text',
+      array: false,
+      default: '',
+      primary: false,
+      required: false,
+      unique: false,
+      references: '',
+      ondelete: 'no action',
+      ...c,
+    });
+    render();
+    /** @type {HTMLInputElement | null} */ (body.querySelector('tr:last-child input'))?.focus();
+  };
+  render();
+
+  const created = await dialog(`New table in ${S.name}`, (close) =>
     h(
       'div',
-      null,
-      h('p', null, 'This SQL will run:'),
-      h('pre', { class: 'sql-preview' }, sql),
+      { class: 'form wide create-table' },
+      h(
+        'div',
+        { class: 'grid-2' },
+        h('label', null, h('span', null, 'Name'), name),
+        h('label', null, h('span', null, 'Description'), comment),
+      ),
+      h(
+        'div',
+        { class: 'table-scroll' },
+        h(
+          'table',
+          { class: 'ct-grid' },
+          h(
+            'thead',
+            null,
+            h(
+              'tr',
+              null,
+              ['Name', 'Type', 'Array', 'Default', 'Primary', 'Required', 'Unique', 'References', ''].map((x) =>
+                h('th', null, x),
+              ),
+            ),
+          ),
+          body,
+        ),
+        typeList,
+      ),
+      h(
+        'div',
+        { class: 'row-actions' },
+        h('button', { type: 'button', class: 'secondary small', onclick: () => add({}) }, icon('plus'), 'Add column'),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'secondary small',
+            title: 'user_id uuid, the signed-in user by default, referencing auth.users',
+            onclick: () => {
+              if (columns.some((c) => c.name === 'user_id')) return;
+              add({
+                name: 'user_id',
+                type: 'uuid',
+                default: 'auth.uid()',
+                required: true,
+                references: 'auth.users.id',
+                ondelete: 'cascade',
+              });
+            },
+          },
+          icon('plus'),
+          'Add user_id',
+        ),
+      ),
+      h('div', { class: 'stack' }, rls.el, owner.el, realtime.el),
+      problem,
+      h('details', { open: true }, h('summary', null, 'SQL that will run'), sqlBox),
       h(
         'footer',
         null,
-        h('button', { class: 'secondary', onclick: () => close(false) }, 'Cancel'),
-        h('button', { onclick: () => close(true) }, 'Run'),
+        h('button', { type: 'button', class: 'secondary', onclick: () => close(false) }, 'Cancel'),
+        h(
+          'button',
+          {
+            type: 'button',
+            onclick: async () => {
+              if (!preview()) return;
+              try {
+                const r = await api.sql(createTableSql(values()));
+                if (r.error) throw new Error(r.error.message);
+                close(true);
+              } catch (e) {
+                replace(problem, /** @type {Error} */ (e).message);
+              }
+            },
+          },
+          'Create table',
+        ),
       ),
     ),
   );
-  if (!ok) return;
-  try {
-    const r = await api.sql(sql);
-    if (r.error) throw new Error(r.error.message);
-    toast(`Table ${v.name} created`);
-    invalidatePaletteTables();
-    location.hash = `#/tables/${encodeURIComponent(v.name)}`;
-  } catch (e) {
-    reportError(e);
-  }
+  if (!created) return;
+  toast(`Table ${name.value.trim()} created`);
+  invalidatePaletteTables();
+  location.hash = tableHref(name.value.trim());
 }

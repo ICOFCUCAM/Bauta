@@ -179,6 +179,10 @@
 <p>A full-height workspace with a <strong>table explorer</strong> on the left and the selected table on the right.</p>
 <p><strong>Explorer.</strong></p>
 <ul>
+<li><strong>Pick a schema.</strong> The schemas the REST API serves come first; any other schema of yours opens too, and so do the platform schemas (<code>auth</code>, <code>storage</code>, <code>realtime</code>, <code>cron</code>...), read-only. Bauta's own schemas don't open here; the SQL editor reaches them.
+<ul>
+<li>Schemas outside the API take the SQL permissions they would take in the SQL editor: <code>sql:read</code> to browse, <code>sql:write</code> to change rows. Those requests run as the database owner, with reads in a read-only transaction without the vault key.</li>
+</ul></li>
 <li>Search tables and views, listed separately with row estimates.</li>
 <li>Tables without row level security are flagged.</li>
 <li>Hide the explorer for more room; on a phone, it opens from the table header.</li>
@@ -188,6 +192,7 @@
 <li>The table's schema, kind, RLS and realtime state, columns and primary key.</li>
 <li>Actions: refresh, enable RLS, toggle realtime, drop, and insert a row.</li>
 </ul>
+<p><strong>New table.</strong> A column grid: each column's name, type (with your enums), array, default (suggested by type: identity, <code>now()</code>, <code>gen_random_uuid()</code>, <code>auth.uid()</code>...), primary key, required, unique, and a reference to another table or <code>auth.users</code> with what happens on delete. A description, row level security, an owner policy on <code>user_id</code> and realtime are options. The SQL updates as you type, and mistakes are explained before anything runs.</p>
 <p><strong>Data grid.</strong></p>
 <ul>
 <li><em>Layout:</em> columns are sized for their type and content and never wrap. Drag (or use ← → on) a column edge to resize, and scroll sideways when the table is wider than the screen.</li>

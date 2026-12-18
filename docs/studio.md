@@ -29,6 +29,8 @@ A full-height workspace with a **table explorer** on the left and the selected t
 
 **Explorer.**
 
+- **Pick a schema.** The schemas the REST API serves come first; any other schema of yours opens too, and so do the platform schemas (`auth`, `storage`, `realtime`, `cron`...), read-only. Bauta's own schemas don't open here; the SQL editor reaches them.
+  - Schemas outside the API take the SQL permissions they would take in the SQL editor: `sql:read` to browse, `sql:write` to change rows. Those requests run as the database owner, with reads in a read-only transaction without the vault key.
 - Search tables and views, listed separately with row estimates.
 - Tables without row level security are flagged.
 - Hide the explorer for more room; on a phone, it opens from the table header.
@@ -37,6 +39,8 @@ A full-height workspace with a **table explorer** on the left and the selected t
 
 - The table's schema, kind, RLS and realtime state, columns and primary key.
 - Actions: refresh, enable RLS, toggle realtime, drop, and insert a row.
+
+**New table.** A column grid: each column's name, type (with your enums), array, default (suggested by type: identity, `now()`, `gen_random_uuid()`, `auth.uid()`...), primary key, required, unique, and a reference to another table or `auth.users` with what happens on delete. A description, row level security, an owner policy on `user_id` and realtime are options. The SQL updates as you type, and mistakes are explained before anything runs.
 
 **Data grid.**
 
