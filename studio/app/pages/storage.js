@@ -154,10 +154,12 @@ function toBody(v) {
 }
 
 export async function storagePage() {
-  const [buckets, analytics] = await Promise.all([
+  const [all, analytics] = await Promise.all([
     api.get('/storage/v1/bucket'),
     api.can('storage:read') ? api.get('/admin/v1/storage/analytics', { days: 1 }).catch(() => null) : null,
   ]);
+  // Analytics buckets hold Iceberg tables: they have their own tab.
+  const buckets = all.filter((/** @type {any} */ b) => b.type !== 'ANALYTICS');
   /** @type {Map<string, any>} */
   const usage = new Map((analytics?.usage ?? []).map((/** @type {any} */ u) => [u.bucket_id, u]));
 

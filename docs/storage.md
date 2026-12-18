@@ -200,6 +200,60 @@ new S3Client({
 
 Supported: ListBuckets, CreateBucket, DeleteBucket, HeadBucket, GetBucketLocation, GetBucketVersioning, ListObjects (V1 and V2, with delimiters and paging), GetObject (ranges, conditions), HeadObject, PutObject (`If-None-Match: *` too), CopyObject, DeleteObject, DeleteObjects, multipart uploads (create, upload part, list parts, list uploads, complete, abort), and presigned URLs. Request bodies are verified: signed chunks (`STREAMING-AWS4-HMAC-SHA256-PAYLOAD`), checksum trailers (CRC32, CRC32C, SHA-1, SHA-256), `x-amz-content-sha256` and `Content-MD5`. Not supported: virtual-hosted addresses, object tags and user metadata (`x-amz-meta-*` is ignored), ACLs and bucket policies (RLS and key scopes take their place), UploadPartCopy. Signed requests are accepted for 15 minutes either side of the server's clock.
 
+## Signed URL keys
+
+Signed download, image and upload URLs are signed with **URL signing keys** (Storage → S3 & delivery, or `/admin/v1/storage/signing-keys`). Until you create one, they are signed with `BAUTA_JWT_SECRET`, shown as the key `legacy`.
+
+- **Rotate**: create a key and activate it. New URLs carry its id; URLs signed by the previous key keep working until they expire or you revoke that key.
+- **Revoke** a key to cancel every URL it signed at once, for example after a link leaked. The current key can't be revoked: activate another first.
+- Secrets never leave the server. Rotating keys needs `security:write`; changing `BAUTA_JWT_SECRET` is no longer the only way to cancel links.
+
+## Vector buckets
+
+A **vector bucket** holds indexes of embeddings with metadata. Each index has a dimension (as your embedding model makes them, up to 4,096) and a distance: `cosine`, `euclidean` or `dotproduct`. The API has the same operations and JSON as Supabase's vector buckets, at `POST /storage/v1/vector/<Operation>`, and needs a secret key (it is for server code):
+
+| Operation                                                                          | What it does                                                                                  |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `CreateVectorBucket`, `GetVectorBucket`, `ListVectorBuckets`, `DeleteVectorBucket` | Buckets (a bucket must have no indexes to be deleted)                                         |
+| `CreateIndex`, `GetIndex`, `ListIndexes`, `DeleteIndex`                            | Indexes; `metadataConfiguration.nonFilterableMetadataKeys` lists keys never filtered          |
+| `PutVectors`                                                                       | Add or replace up to 500 vectors: `{key, data: {float32: [...]}, metadata}`                   |
+| `GetVectors`, `ListVectors`, `DeleteVectors`                                       | By key; `ListVectors` pages with `nextToken` and splits into `segmentCount` parallel segments |
+| `QueryVectors`                                                                     | The `topK` nearest (up to 100), with `filter`, `returnDistance`, `returnMetadata`             |
+
+Filters: `{"genre": "drama", "year": {"$gte": 2020}, "$or": [...]}` with `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$and`, `$or`.
+
+```js
+const idx = supabase.storage.vectors.from('embeddings').index('documents');
+await idx.putVectors({ vectors: [{ key: 'doc-1', data: { float32: embedding }, metadata: { lang: 'en' } }] });
+const { data } = await idx.queryVectors({
+  queryVector: { float32: q },
+  topK: 5,
+  filter: { lang: 'en' },
+  returnDistance: true,
+});
+```
+
+**Speed.** When the [pgvector](https://github.com/pgvector/pgvector) extension is installed in the database, each index gets an HNSW index (up to 2,000 dimensions) and queries use it; with a filter, pgvector 0.8 and later keeps scanning until it has `topK` matches. Without pgvector, distances are computed exactly in SQL, which scans the whole index: fine for tens of thousands of vectors. Studio (Storage → Vector buckets) lists buckets and indexes, browses vectors and finds the nearest ones to any of them.
+
+## Analytics buckets
+
+An **analytics bucket** stores [Apache Iceberg](https://iceberg.apache.org/) tables. Bauta is the Iceberg **REST catalog** at `/storage/v1/iceberg`; engines write the Parquet data files into the bucket through the [S3-compatible API](#the-s3-compatible-api). DuckDB, Spark, Trino, Flink, PyIceberg and Snowflake can all read and write them.
+
+1. Create the bucket: Storage → Analytics buckets, or `POST /admin/v1/storage/analytics-buckets {"name": "lake"}`. It is always private, and is listed apart from ordinary buckets.
+2. Create an S3 access key (Storage → S3 & delivery) for the data files.
+3. Connect: catalog URI `https://<your server>/storage/v1/iceberg`, warehouse = the bucket's name, token = a secret API key, S3 endpoint `https://<your server>/storage/v1/s3` with path-style addressing.
+
+```python
+from pyiceberg.catalog import load_catalog
+catalog = load_catalog("bauta", type="rest", uri="https://api.example.com/storage/v1/iceberg",
+    warehouse="lake", token=SECRET_KEY, **{"s3.endpoint": "https://api.example.com/storage/v1/s3",
+    "s3.access-key-id": S3_KEY_ID, "s3.secret-access-key": S3_SECRET})
+table = catalog.create_table("analytics.events", schema=arrow_table.schema)
+table.append(arrow_table)
+```
+
+The catalog implements config, namespaces (list, create, load, exists, drop, properties), and tables (list, create, staged create, load, exists, commit, drop, drop with purge, rename). Commits are atomic and check their requirements, so two writers can't overwrite each other; the loser gets `409 CommitFailedException` and retries. Every metadata version is written as a file in the bucket, and 64-bit snapshot ids are kept exactly. Studio shows each table's columns, rows, files, size and snapshots, with connection samples for PyIceberg, DuckDB and Spark. Not supported yet: multi-table transactions, views, and vended (temporary) S3 credentials: engines use an S3 access key.
+
 ## Importing and migrating from Supabase
 
 Storage → Imports, or `POST /admin/v1/storage/imports`. Imports run in the background with progress; credentials are used for that import only and never stored. Re-running an import skips files already copied (same name and size), so it can be repeated to pick up new files before switching over.

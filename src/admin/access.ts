@@ -269,6 +269,11 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route.startsWith('/storage/v1/s3')) return 'deny';
   // Storage administration: explaining access and reading logs change nothing.
   if (route === '/admin/v1/storage/explain') return 'storage:read';
+  // Revoking a URL signing key cancels every link it signed: a security decision.
+  if (route.startsWith('/admin/v1/storage/signing-keys')) return rw('storage:read', 'security:write');
+  // Vector buckets (gap batch 8): Get, List and Query only read.
+  if (route.startsWith('/storage/v1/vector/'))
+    return /\/(Get|List|Query)\w+$/.test(route) ? 'storage:read' : 'storage:write';
   if (route.startsWith('/admin/v1/storage/')) return rw('storage:read', 'storage:write');
   if (route === '/storage/v1/object/list/:bucket') return 'storage:read';
   if (route.startsWith('/storage/v1/object/sign/') || route.startsWith('/storage/v1/render/image/sign/'))

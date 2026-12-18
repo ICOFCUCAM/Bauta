@@ -261,7 +261,10 @@
 <tr><td>GraphQL (<code>pg_graphql</code>)</td><td>✅ built in at <code>/graphql/v1</code> (see the Database API section)</td></tr>
 <tr><td>Vault (encrypted secrets in the database)</td><td>✅ <code>vault.secrets</code>, <code>vault.create_secret()</code>, <code>vault.decrypted_secrets</code> (pgcrypto; readable only through Bauta’s connections)</td></tr>
 <tr><td>Cron and queues (<code>pg_cron</code>, <code>pgmq</code>)</td><td>✅ queues: pgmq’s SQL API and <code>pgmq_public</code> built in; 🟡 cron: Edge Function schedules, or install <code>pg_cron</code></td></tr>
-<tr><td>Vector search (<code>pgvector</code>)</td><td>🟡 install the extension; it works through REST and RPC</td></tr>
+<tr><td>Vector search (<code>pgvector</code>)</td><td>✅ install the extension and use it through REST and RPC; or use vector buckets (below)</td></tr>
+<tr><td>Vector buckets (embeddings with metadata filters, Supabase’s vector API)</td><td>✅ at <code>/storage/v1/vector</code>, HNSW through pgvector when installed, exact search without it</td></tr>
+<tr><td>Analytics buckets (Apache Iceberg REST catalog)</td><td>✅ at <code>/storage/v1/iceberg</code>; engines write Parquet through the S3 API; tested with PyIceberg</td></tr>
+<tr><td>Rotating and revoking the keys that sign storage URLs</td><td>✅ Storage → S3 &amp; delivery</td></tr>
 <tr><td>CLI for local development, migrations, functions, secrets, linking</td><td>✅ <code>bauta</code> CLI: local stack, migrations (dry runs on the real target, drift, pull, generate, rollback), branches, users, templates, CI pipelines. <a href="/docs/cli">docs/cli.md</a></td></tr>
 <tr><td>Logs explorer</td><td>✅ every service’s log with traces, dashboards, alerts and drains; <a href="/docs/observability">observability.md</a></td></tr>
 <tr><td>Daily backups</td><td>✅ scheduled, encrypted, and <strong>test-restored after every backup</strong> (➕); restore into a new database or in place. <a href="/docs/backups">docs/backups.md</a></td></tr>

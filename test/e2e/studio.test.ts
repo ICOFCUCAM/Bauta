@@ -1323,6 +1323,91 @@ test('API: keys shown once and revoked, generated docs, GraphQL, event webhooks,
   await shot('audit-log-search');
 });
 
+test('storage: vector buckets with similarity search, analytics buckets, URL signing keys', async () => {
+  const api = (path: string, body?: object) =>
+    fetch(`${base}${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: { apikey: serviceKey, 'content-type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+
+  // Vector buckets: create a bucket and an index in Studio, add vectors from "the server", search.
+  await go('storage/~vectors');
+  await page.waitForSelector('text=No vector buckets yet');
+  await page.getByRole('button', { name: 'New vector bucket' }).click();
+  await fillDialog({ Name: 'embeddings' }, 'Create');
+  await page.waitForSelector('text=No indexes');
+  await page.getByRole('button', { name: 'New index' }).click();
+  await fillDialog({ Name: 'docs', Dimensions: '3', Distance: 'cosine' }, 'Create');
+  await page.waitForSelector('td a:text-is("docs")');
+  const put = await api('/storage/v1/vector/PutVectors', {
+    vectorBucketName: 'embeddings',
+    indexName: 'docs',
+    vectors: [
+      { key: 'cats', data: { float32: [1, 0, 0] }, metadata: { lang: 'en' } },
+      { key: 'kittens', data: { float32: [0.9, 0.1, 0] }, metadata: { lang: 'en' } },
+      { key: 'katzen', data: { float32: [0.95, 0.05, 0] }, metadata: { lang: 'de' } },
+      { key: 'cars', data: { float32: [0, 0, 1] }, metadata: { lang: 'en' } },
+    ],
+  });
+  assert.equal(put.status, 200);
+  await page.locator('td a', { hasText: 'docs' }).click();
+  await page.waitForSelector('td code:text-is("kittens")');
+  await page.locator('tr', { hasText: 'cats' }).first().getByRole('button', { name: 'Find similar' }).click();
+  await page.waitForSelector('h2:text-is("Nearest to cats")');
+  const order = await page.locator('h2:text-is("Nearest to cats") + table tbody td:first-child').allTextContents();
+  assert.deepEqual(order, ['cats', 'katzen', 'kittens', 'cars']);
+  await page.getByLabel('Metadata filter (JSON)').fill('{"lang": "en"}');
+  await page.locator('tr', { hasText: 'cats' }).first().getByRole('button', { name: 'Find similar' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('h2 + table tbody tr').length === 3);
+  await shot('storage-vectors');
+
+  // Analytics buckets: create one, then a table from "an engine" through the Iceberg catalog.
+  await go('storage/~analytics');
+  await page.getByRole('button', { name: 'New analytics bucket' }).click();
+  await fillDialog({ Name: 'lake' }, 'Create');
+  await page.waitForSelector('dd code:text-is("lake")');
+  const ice = (path: string, body?: object) =>
+    fetch(`${base}/storage/v1/iceberg/v1/lake${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: { authorization: `Bearer ${serviceKey}`, 'content-type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  assert.equal((await ice('/namespaces', { namespace: ['web'] })).status, 200);
+  const t = await ice('/namespaces/web/tables', {
+    name: 'pageviews',
+    schema: {
+      type: 'struct',
+      fields: [
+        { id: 1, name: 'path', required: true, type: 'string' },
+        { id: 2, name: 'at', required: false, type: 'timestamptz' },
+      ],
+    },
+  });
+  assert.equal(t.status, 200);
+  await go('storage/~analytics');
+  await page.locator('td a', { hasText: 'lake' }).click();
+  await page.waitForSelector('td code:text-is("web.pageviews")');
+  await page.waitForSelector('text=path string not null, at timestamptz');
+  await page.waitForSelector('.doc-example strong:text-is("PyIceberg")');
+  await shot('storage-analytics');
+  // Analytics buckets stay off the ordinary bucket list.
+  await go('storage');
+  assert.equal(await page.locator('a', { hasText: /^lake$/ }).count(), 0);
+
+  // URL signing keys: rotate, then revoke the legacy key.
+  await go('storage/~s3');
+  await page.waitForSelector('h2:text-is("URL signing keys")');
+  await page.waitForSelector('tr:has(code:text-is("legacy")) .badge:text-is("current")');
+  await page.getByRole('button', { name: 'New signing key' }).click();
+  await fillDialog({ 'Why (optional)': 'Rotation drill', 'Start signing with it now': true }, 'Create');
+  await page.waitForSelector('tr:has(code:text-is("legacy")) .badge:text-is("previous")');
+  await page.locator('tr', { hasText: 'legacy' }).getByRole('button', { name: 'Revoke' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Revoke' }).click();
+  await page.waitForSelector('tr:has(code:text-is("legacy")) .badge:text-is("revoked")');
+  await shot('storage-signing-keys');
+});
+
 test('audit log shows Studio actions; sign-out clears the key and SQL history', async () => {
   await go('logs?action=sql.execute');
   await page.waitForSelector('.badge:has-text("sql.execute")');

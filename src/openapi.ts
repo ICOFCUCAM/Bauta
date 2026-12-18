@@ -1939,6 +1939,247 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 204: ok('Revoked'), ...errors(404) },
         }),
       },
+      '/storage/v1/vector/CreateVectorBucket': {
+        post: op('Vector buckets', 'Create a vector bucket', SERVICE, {
+          requestBody: body({ type: 'object' }, false),
+          responses: { 200: ok('Result'), ...errors(400, 404, 409) },
+        }),
+      },
+      '/storage/v1/vector/GetVectorBucket': {
+        post: op('Vector buckets', 'Describe a vector bucket', SERVICE, {
+          requestBody: body({ type: 'object' }, false),
+          responses: { 200: ok('Result'), ...errors(400, 404, 409) },
+        }),
+      },
+      '/storage/v1/vector/ListVectorBuckets': {
+        post: op('Vector buckets', 'List vector buckets (with index and vector counts)', SERVICE, {
+          requestBody: body({ type: 'object' }, false),
+          responses: { 200: ok('Result'), ...errors(400, 404, 409) },
+        }),
+      },
+      '/storage/v1/vector/DeleteVectorBucket': {
+        post: op('Vector buckets', 'Delete an empty vector bucket', SERVICE, {
+          requestBody: body({ type: 'object' }, false),
+          responses: { 200: ok('Result'), ...errors(400, 404, 409) },
+        }),
+      },
+      '/storage/v1/vector/CreateIndex': {
+        post: op(
+          'Vector buckets',
+          'Create a vector index (dimension, distance metric, non-filterable metadata keys)',
+          SERVICE,
+          {
+            requestBody: body({ type: 'object' }, false),
+            responses: { 200: ok('Result'), ...errors(400, 404, 409) },
+          },
+        ),
+      },
+      '/storage/v1/vector/GetIndex': {
+        post: op('Vector buckets', 'Describe a vector index', SERVICE, {
+          requestBody: body({ type: 'object' }, false),
+          responses: { 200: ok('Result'), ...errors(400, 404, 409) },
+        }),
+      },
+      '/storage/v1/vector/ListIndexes': {
+        post: op('Vector buckets', 'List a bucket’s vector indexes', SERVICE, {
+          requestBody: body({ type: 'object' }, false),
+          responses: { 200: ok('Result'), ...errors(400, 404, 409) },
+        }),
+      },
+      '/storage/v1/vector/DeleteIndex': {
+        post: op('Vector buckets', 'Delete a vector index and its vectors', SERVICE, {
+          requestBody: body({ type: 'object' }, false),
+          responses: { 200: ok('Result'), ...errors(400, 404, 409) },
+        }),
+      },
+      '/storage/v1/vector/PutVectors': {
+        post: op('Vector buckets', 'Add or replace up to 500 vectors', SERVICE, {
+          requestBody: body({ type: 'object' }, false),
+          responses: { 200: ok('Result'), ...errors(400, 404, 409) },
+        }),
+      },
+      '/storage/v1/vector/GetVectors': {
+        post: op('Vector buckets', 'Get vectors by key', SERVICE, {
+          requestBody: body({ type: 'object' }, false),
+          responses: { 200: ok('Result'), ...errors(400, 404, 409) },
+        }),
+      },
+      '/storage/v1/vector/ListVectors': {
+        post: op('Vector buckets', 'List vectors, paged or in parallel segments', SERVICE, {
+          requestBody: body({ type: 'object' }, false),
+          responses: { 200: ok('Result'), ...errors(400, 404, 409) },
+        }),
+      },
+      '/storage/v1/vector/QueryVectors': {
+        post: op('Vector buckets', 'The nearest vectors to a query vector, optionally filtered by metadata', SERVICE, {
+          requestBody: body({ type: 'object' }, false),
+          responses: { 200: ok('Result'), ...errors(400, 404, 409) },
+        }),
+      },
+      '/storage/v1/vector/DeleteVectors': {
+        post: op('Vector buckets', 'Delete vectors by key', SERVICE, {
+          requestBody: body({ type: 'object' }, false),
+          responses: { 200: ok('Result'), ...errors(400, 404, 409) },
+        }),
+      },
+      '/storage/v1/iceberg/v1/config': {
+        get: op('Analytics buckets (Iceberg)', 'Catalog configuration for a warehouse (an analytics bucket)', SERVICE, {
+          parameters: [{ name: 'warehouse', in: 'query', required: true, schema: { type: 'string' } }],
+          responses: { 200: ok('Defaults, overrides and supported endpoints'), ...errors(400, 404) },
+        }),
+      },
+      '/storage/v1/iceberg/v1/{prefix}/namespaces': {
+        get: op('Analytics buckets (Iceberg)', 'List namespaces', SERVICE, {
+          parameters: [path('prefix', 'The analytics bucket (from /v1/config)')],
+          responses: { 200: ok('Namespaces') },
+        }),
+        post: op('Analytics buckets (Iceberg)', 'Create a namespace', SERVICE, {
+          parameters: [path('prefix', 'The analytics bucket (from /v1/config)')],
+          requestBody: body({ type: 'object' }, true),
+          responses: { 200: ok('Created'), ...errors(400, 404, 409) },
+        }),
+      },
+      '/storage/v1/iceberg/v1/{prefix}/namespaces/{ns}': {
+        get: op('Analytics buckets (Iceberg)', 'Load a namespace’s properties', SERVICE, {
+          parameters: [
+            path('prefix', 'The analytics bucket (from /v1/config)'),
+            path('ns', 'Namespace; levels joined by %1F'),
+          ],
+          responses: { 200: ok('Namespace'), ...errors(404) },
+        }),
+        head: op('Analytics buckets (Iceberg)', 'Whether a namespace exists', SERVICE, {
+          parameters: [
+            path('prefix', 'The analytics bucket (from /v1/config)'),
+            path('ns', 'Namespace; levels joined by %1F'),
+          ],
+          responses: { 204: ok('Exists'), ...errors(404) },
+        }),
+        delete: op('Analytics buckets (Iceberg)', 'Drop an empty namespace', SERVICE, {
+          parameters: [
+            path('prefix', 'The analytics bucket (from /v1/config)'),
+            path('ns', 'Namespace; levels joined by %1F'),
+          ],
+          responses: { 204: ok('Dropped'), ...errors(404, 409) },
+        }),
+      },
+      '/storage/v1/iceberg/v1/{prefix}/namespaces/{ns}/properties': {
+        post: op('Analytics buckets (Iceberg)', 'Set and remove namespace properties', SERVICE, {
+          parameters: [
+            path('prefix', 'The analytics bucket (from /v1/config)'),
+            path('ns', 'Namespace; levels joined by %1F'),
+          ],
+          requestBody: body({ type: 'object' }, true),
+          responses: { 200: ok('Updated, removed and missing keys'), ...errors(404) },
+        }),
+      },
+      '/storage/v1/iceberg/v1/{prefix}/namespaces/{ns}/tables': {
+        get: op('Analytics buckets (Iceberg)', 'List tables', SERVICE, {
+          parameters: [
+            path('prefix', 'The analytics bucket (from /v1/config)'),
+            path('ns', 'Namespace; levels joined by %1F'),
+          ],
+          responses: { 200: ok('Table identifiers'), ...errors(404) },
+        }),
+        post: op('Analytics buckets (Iceberg)', 'Create a table (or stage it)', SERVICE, {
+          parameters: [
+            path('prefix', 'The analytics bucket (from /v1/config)'),
+            path('ns', 'Namespace; levels joined by %1F'),
+          ],
+          requestBody: body({ type: 'object' }, true),
+          responses: { 200: ok('Table metadata and file settings'), ...errors(400, 404, 409) },
+        }),
+      },
+      '/storage/v1/iceberg/v1/{prefix}/namespaces/{ns}/tables/{table}': {
+        get: op('Analytics buckets (Iceberg)', 'Load a table', SERVICE, {
+          parameters: [
+            path('prefix', 'The analytics bucket (from /v1/config)'),
+            path('ns', 'Namespace; levels joined by %1F'),
+            path('table', 'Table name'),
+          ],
+          responses: { 200: ok('Table metadata'), ...errors(404) },
+        }),
+        head: op('Analytics buckets (Iceberg)', 'Whether a table exists', SERVICE, {
+          parameters: [
+            path('prefix', 'The analytics bucket (from /v1/config)'),
+            path('ns', 'Namespace; levels joined by %1F'),
+            path('table', 'Table name'),
+          ],
+          responses: { 204: ok('Exists'), ...errors(404) },
+        }),
+        post: op(
+          'Analytics buckets (Iceberg)',
+          'Commit changes to a table (checked against its requirements)',
+          SERVICE,
+          {
+            parameters: [
+              path('prefix', 'The analytics bucket (from /v1/config)'),
+              path('ns', 'Namespace; levels joined by %1F'),
+              path('table', 'Table name'),
+            ],
+            requestBody: body({ type: 'object' }, true),
+            responses: { 200: ok('New metadata'), ...errors(400, 404, 409) },
+          },
+        ),
+        delete: op('Analytics buckets (Iceberg)', 'Drop a table; purgeRequested=true also deletes its files', SERVICE, {
+          parameters: [
+            path('prefix', 'The analytics bucket (from /v1/config)'),
+            path('ns', 'Namespace; levels joined by %1F'),
+            path('table', 'Table name'),
+            { name: 'purgeRequested', in: 'query', schema: { type: 'boolean' } },
+          ],
+          responses: { 204: ok('Dropped'), ...errors(404) },
+        }),
+      },
+      '/storage/v1/iceberg/v1/{prefix}/tables/rename': {
+        post: op('Analytics buckets (Iceberg)', 'Rename or move a table', SERVICE, {
+          parameters: [path('prefix', 'The analytics bucket (from /v1/config)')],
+          requestBody: body({ type: 'object' }, true),
+          responses: { 204: ok('Renamed'), ...errors(404, 409) },
+        }),
+      },
+      '/admin/v1/storage/analytics-buckets': {
+        get: op('Admin', 'Analytics buckets with their namespace, table and file counts', SERVICE, {
+          responses: { 200: ok('Buckets') },
+        }),
+        post: op('Admin', 'Create an analytics bucket (a private bucket for Iceberg tables)', SERVICE, {
+          requestBody: body({ type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }, true),
+          responses: { 201: ok('Created'), ...errors(400, 409) },
+        }),
+      },
+      '/admin/v1/storage/analytics-buckets/{name}': {
+        get: op('Admin', 'An analytics bucket’s namespaces and tables', SERVICE, {
+          parameters: [path('name', 'Bucket')],
+          responses: { 200: ok('Overview'), ...errors(404) },
+        }),
+        delete: op('Admin', 'Delete an analytics bucket without tables or files', SERVICE, {
+          parameters: [path('name', 'Bucket')],
+          responses: { 204: ok('Deleted'), ...errors(404, 409) },
+        }),
+      },
+      '/admin/v1/storage/signing-keys': {
+        get: op('Admin', 'Keys that sign storage URLs (secrets are never returned)', SERVICE, {
+          responses: { 200: ok('Keys') },
+        }),
+        post: op('Admin', 'Create a URL signing key, optionally activating it', SERVICE, {
+          requestBody: body(
+            { type: 'object', properties: { description: { type: 'string' }, activate: { type: 'boolean' } } },
+            false,
+          ),
+          responses: { 201: ok('Created') },
+        }),
+      },
+      '/admin/v1/storage/signing-keys/{kid}/activate': {
+        post: op('Admin', 'Sign new URLs with this key; the current one keeps verifying', SERVICE, {
+          parameters: [path('kid', 'Key id')],
+          responses: { 200: ok('Keys'), ...errors(404, 409) },
+        }),
+      },
+      '/admin/v1/storage/signing-keys/{kid}/revoke': {
+        post: op('Admin', 'Revoke a key: every URL it signed stops working', SERVICE, {
+          parameters: [path('kid', 'Key id')],
+          responses: { 200: ok('Keys'), ...errors(404, 409) },
+        }),
+      },
       '/admin/v1/backups/offsite': {
         get: op('Backups', 'Backups in the off-site bucket, and whether each is also on this server', SERVICE, {
           responses: { 200: ok('Off-site backups') },

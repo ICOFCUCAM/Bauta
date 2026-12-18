@@ -62,6 +62,9 @@ import { StorageEngine } from './storage/engine.js';
 import { UploadStore } from './storage/uploads.js';
 import { TUS_HEADERS, tusRoutes } from './storage/tus.js';
 import { s3KeyRoutes, s3Routes } from './storage/s3-api.js';
+import { StorageKeyRing, storageKeyRoutes } from './storage/signing-keys.js';
+import { VectorStore, vectorRoutes } from './storage/vectors.js';
+import { IcebergCatalog, icebergRoutes } from './storage/iceberg.js';
 import { CdnPurger, LifecycleRunner, ReplicationWorker, replicaBackend } from './storage/workers.js';
 import { StorageLog } from './storage/logs.js';
 import { Importer } from './storage/import.js';
@@ -113,6 +116,8 @@ export interface Server {
   routes: string[];
   webhooks: WebhookWorker;
   projectWebhooks: ProjectWebhooks;
+  /** Vector buckets (gap batch 8). */
+  vectors: VectorStore;
   images: ImageService;
   realtime: Realtime;
   scheduler: FunctionScheduler;
@@ -387,8 +392,15 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   jwt.apiKeys = apiKeys;
   jwt.legacyKeysEnabled = () => cfg.apiKeys.legacyEnabled;
   apiKeys.onChange = () => void coordinator.publish({ type: 'api_keys' });
+  // Keys that sign storage URLs (gap batch 8).
+  const storageKeys = new StorageKeyRing(db, cfg.jwtSecret);
+  await storageKeys.load();
+  jwt.storageKeys = storageKeys;
+  storageKeys.onChange = () => void coordinator.publish({ type: 'storage_keys' });
   coordinator.on((m) => {
-    if (m.type === 'api_keys')
+    if (m.type === 'storage_keys')
+      void storageKeys.load().catch((e) => warn(`storage signing keys: reload failed: ${(e as Error).message}`));
+    else if (m.type === 'api_keys')
       void apiKeys.load().catch((e) => warn(`api keys: reload failed: ${(e as Error).message}`));
     else if (m.type === 'keys')
       void keys.load().catch((e) => warn(`signing keys: reload failed: ${(e as Error).message}`));
@@ -677,6 +689,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   tusRoutes(app, ctx, uploads, cfg.storage.maxResumableBytes);
   if (cfg.storage.s3Api) s3Routes(app, ctx, storage, uploads);
   s3KeyRoutes(app, ctx);
+  storageKeyRoutes(app, ctx, storageKeys);
+  const vectors = new VectorStore(db);
+  vectorRoutes(app, ctx, vectors);
+  icebergRoutes(app, ctx, new IcebergCatalog(ctx, storage));
   storageAdminRoutes(app, ctx, { engine: storage, lifecycle, replication, cdn, importer, media });
   // Before sentinelRoutes: /sentinel/v1/events/export must win over any later pattern.
   securityOperationsRoutes(app, ctx);
@@ -825,6 +841,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     routes,
     webhooks,
     projectWebhooks,
+    vectors,
     images,
     realtime,
     scheduler,

@@ -24,6 +24,11 @@ export class Jwt {
   revoked?: RevokedSessions;
   /** Publishable and secret API keys (gap batch 7). */
   apiKeys?: { resolve(token: string): Claims };
+  /** Keys that sign storage URLs (gap batch 8); without them, BAUTA_JWT_SECRET signs them. */
+  storageKeys?: {
+    signer(): { kid?: string; secret: Uint8Array };
+    verifier(kid: string | undefined): Uint8Array | undefined;
+  };
   /** Whether the JWT anon and service_role keys still work (API_LEGACY_KEYS_ENABLED). */
   legacyKeysEnabled: () => boolean = () => true;
   private thirdParty = new Map<string, { cfg: ThirdPartyIssuer; jwks: ReturnType<typeof createRemoteJWKSet> }>();
@@ -73,20 +78,41 @@ export class Jwt {
     return signer ? jwt.sign(signer.privateKey) : jwt.sign(this.key);
   }
 
+  /** The key that signs storage URLs, and its id (none for BAUTA_JWT_SECRET). */
+  private storageSigner() {
+    const s = this.storageKeys?.signer() ?? { secret: this.key };
+    return { header: { alg: 'HS256', typ: 'JWT', ...(s.kid && { kid: s.kid }) }, secret: s.secret };
+  }
+
+  /** The secret that verifies a storage URL token, by its key id; throws when that key may not verify. */
+  private storageVerifier(token: string): Uint8Array {
+    if (!this.storageKeys) return this.key;
+    let kid: string | undefined;
+    try {
+      kid = decodeProtectedHeader(token).kid;
+    } catch {
+      throw new Error('malformed');
+    }
+    const k = this.storageKeys.verifier(kid);
+    if (!k) throw new Error('key not usable');
+    return k;
+  }
+
   /** Short-lived token embedded in a signed storage URL. Distinct issuer, so it can't be used as an API token. */
   signStorageUrl(bucket: string, name: string, expiresInSec: number, transform?: Record<string, unknown>) {
+    const { header, secret } = this.storageSigner();
     return new SignJWT({ bucket, name, ...(transform && { transform }) })
-      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+      .setProtectedHeader(header)
       .setIssuer('bauta-storage')
       .setIssuedAt()
       .setExpirationTime(Math.floor(Date.now() / 1000) + expiresInSec)
-      .sign(this.key);
+      .sign(secret);
   }
 
   /** Verifies a signed URL token; returns the transform it was signed with, if any. */
   async verifyStorageUrl(token: string, bucket: string, name: string): Promise<Record<string, unknown> | undefined> {
     try {
-      const { payload } = await jwtVerify(token, this.key, {
+      const { payload } = await jwtVerify(token, this.storageVerifier(token), {
         issuer: ['bauta-storage', 'stopalava-storage'],
         algorithms: ['HS256'],
       });
@@ -103,12 +129,13 @@ export class Jwt {
    * different object, and works once: an upload gives the object a new id.
    */
   signUploadToken(bucket: string, name: string, owner: string | null, upsert: boolean, replaces: string | null) {
+    const { header, secret } = this.storageSigner();
     return new SignJWT({ bucket, name, owner, upsert, replaces })
-      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+      .setProtectedHeader(header)
       .setIssuer('bauta-storage-upload')
       .setIssuedAt()
       .setExpirationTime(Math.floor(Date.now() / 1000) + 2 * 3600)
-      .sign(this.key);
+      .sign(secret);
   }
 
   async verifyUploadToken(
@@ -117,7 +144,7 @@ export class Jwt {
     name: string,
   ): Promise<{ owner: string | null; upsert: boolean; replaces: string | null }> {
     try {
-      const { payload } = await jwtVerify(token, this.key, {
+      const { payload } = await jwtVerify(token, this.storageVerifier(token), {
         issuer: ['bauta-storage-upload', 'stopalava-storage-upload'],
         algorithms: ['HS256'],
       });

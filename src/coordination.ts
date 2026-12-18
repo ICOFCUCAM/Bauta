@@ -24,6 +24,7 @@ export type CoordinationMessage =
   | { type: 'access'; tokenHash?: string; all?: boolean }
   | { type: 'keys' }
   | { type: 'api_keys' }
+  | { type: 'storage_keys' }
   | { type: 'project_webhooks' }
   | { type: 'session_revoked'; id: string }
   | { type: 'settings' };

@@ -128,6 +128,13 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
     const b = (req.body ?? {}) as Record<string, unknown>;
     const id = bucketId(b.id ?? b.name);
     const settings = bucketSettings(b);
+    // Analytics buckets (gap batch 8) hold Iceberg tables: always private.
+    if (b.type !== undefined && b.type !== 'STANDARD' && b.type !== 'ANALYTICS')
+      throw new ApiError(400, 'type must be STANDARD or ANALYTICS');
+    if (b.type === 'ANALYTICS') {
+      if (settings.public === true) throw new ApiError(400, 'Analytics buckets are always private');
+      settings.type = 'ANALYTICS';
+    }
     const cols = ['id', ...Object.keys(settings)];
     const vals = [id, ...Object.values(settings)];
     await db

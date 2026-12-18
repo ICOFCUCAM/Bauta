@@ -16,6 +16,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Vector buckets.** Indexes of embeddings with metadata, searched by similarity with metadata filters, through the same API as Supabase's vector buckets (`/storage/v1/vector/*`). Queries use an HNSW index when pgvector is installed and exact SQL otherwise. Studio browses indexes and finds similar vectors.
+- **Analytics buckets.** An Apache Iceberg REST catalog at `/storage/v1/iceberg`, over a private bucket: DuckDB, Spark, Trino and PyIceberg create tables, write Parquet files through the S3 API and commit atomically. Studio lists tables with their columns, rows and snapshots, and shows how to connect.
+- **URL signing keys.** Signed download, image and upload URLs are signed with keys that can be rotated, and revoked to cancel every link a key signed (Storage → S3 & delivery).
+
 - **Publishable and secret API keys** (`bauta_publishable_…`, `bauta_secret_…`): named, revocable one at a time, with when each was last used. A secret key is shown once and refused from other sites' browser pages. The legacy anon and service_role JWTs can be turned off (`API_LEGACY_KEYS_ENABLED`). Edge Functions get `BAUTA_PUBLISHABLE_KEY` and `BAUTA_SECRET_KEY`.
 - **Event webhooks for the project**: every audited action is an event, by name, group (`member.*`) or all. Deliveries are signed the Standard Webhooks way, retried with backoff and logged, and can be tested and sent again.
 - **Audit log search and export**: filters for action group, actor, target, text and time, paging, and CSV or JSON export (each export is itself audited).

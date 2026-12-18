@@ -3,11 +3,14 @@ import { api } from '../api.js';
 import { bytes, confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, stat, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { barChart } from '../charts.js';
+import { analyticsBucketsPage, signingKeysSection, vectorsPage } from './storage-platform.js';
 
 /** The storage section's tabs. @param {string} active */
 export function storageTabs(active) {
   const tabs = [
     ['buckets', 'Buckets', '#/storage'],
+    ['vectors', 'Vector buckets', '#/storage/~vectors'],
+    ['analytics', 'Analytics buckets', '#/storage/~analytics'],
     ['usage', 'Usage', '#/storage/~usage'],
     ['logs', 'Logs', '#/storage/~logs'],
     ['lifecycle', 'Lifecycle', '#/storage/~lifecycle'],
@@ -36,6 +39,8 @@ export async function storageAdminPage(params) {
     s3: s3Page,
     presets: presetsPage,
     imports: importsPage,
+    vectors: vectorsPage,
+    analytics: analyticsBucketsPage,
   });
   const page = pages[section];
   if (!page) return h('div', null, empty('Unknown storage section.'));
@@ -759,7 +764,11 @@ async function accessPage() {
 // ---------------------------------------------------------------------------- S3, keys, delivery
 
 async function s3Page() {
-  const [s, keys] = await Promise.all([api.get('/admin/v1/storage/settings'), api.get('/admin/v1/storage/s3-keys')]);
+  const [s, keys, signing] = await Promise.all([
+    api.get('/admin/v1/storage/settings'),
+    api.get('/admin/v1/storage/s3-keys'),
+    signingKeysSection(),
+  ]);
   const endpoint = `${location.origin}${s.s3_api.endpoint}`;
   const createKey = async () => {
     const v = await formDialog(
@@ -927,6 +936,7 @@ async function s3Page() {
         ),
       ),
     ),
+    signing,
     h('h2', null, 'S3 access keys'),
     keys.length === 0
       ? empty(

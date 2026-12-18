@@ -633,7 +633,12 @@ export class Sentinel {
     let body = '';
     if (withBody) {
       body =
-        typeof req.body === 'string' ? req.body : Buffer.isBuffer(req.body) ? textBody(req) : JSON.stringify(req.body);
+        typeof req.body === 'string'
+          ? req.body
+          : Buffer.isBuffer(req.body)
+            ? textBody(req)
+            : // Some parsers keep 64-bit integers as BigInt (the Iceberg catalog): serialize them as text.
+              JSON.stringify(req.body, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
     }
     const all: Match[] = inspect(this.rules, {
       path: withBody ? '' : q >= 0 ? url.slice(0, q) : url,
