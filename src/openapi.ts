@@ -1286,6 +1286,94 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 204: ok('Deleted'), ...errors(403, 404) },
         }),
       },
+      '/admin/v1/branches/{name}/connect': {
+        get: op('Branches', 'How to connect to the branch’s database (URI, psql, environment variables)', SERVICE, {
+          parameters: [path('name', 'Branch name')],
+          responses: { 200: ok('Result'), ...errors(403, 404) },
+        }),
+      },
+      '/admin/v1/branches/{name}/reset': {
+        post: op('Branches', 'Recreate the branch from main as it is now, discarding its changes', SERVICE, {
+          parameters: [path('name', 'Branch name')],
+          responses: { 200: ok('Result'), ...errors(403, 404, 409) },
+        }),
+      },
+      '/admin/v1/branches/{name}/sync': {
+        post: op(
+          'Branches',
+          'Bring main’s changes since branching into the branch, keeping its own (refused on conflicts)',
+          SERVICE,
+          {
+            parameters: [path('name', 'Branch name')],
+            responses: { 200: ok('Result'), ...errors(403, 404, 409) },
+          },
+        ),
+      },
+      '/admin/v1/branches/{name}/review': {
+        put: op('Branches', 'Open or edit the branch’s merge request', SERVICE, {
+          parameters: [path('name', 'Branch name')],
+          requestBody: body({ type: 'object', properties: { title: { type: 'string' }, notes: { type: 'string' } } }),
+          responses: { 200: ok('Result'), ...errors(400, 403, 404) },
+        }),
+        delete: op('Branches', 'Close the branch’s merge request without merging', SERVICE, {
+          parameters: [path('name', 'Branch name')],
+          responses: { 204: ok('Closed'), ...errors(403, 404, 409) },
+        }),
+      },
+      '/admin/v1/notebooks': {
+        get: op('Notebooks', 'My notebooks and the team’s shared ones (q searches names and cells)', SERVICE, {
+          parameters: [query('q', 'Search text')],
+          responses: { 200: ok('Result'), ...errors(403) },
+        }),
+        post: op('Notebooks', 'Create a notebook', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              description: { type: 'string' },
+              shared: { type: 'boolean' },
+              cells: { type: 'array', items: { type: 'object' } },
+            },
+          }),
+          responses: { 201: ok('Created'), ...errors(400, 403, 409, 413) },
+        }),
+      },
+      '/admin/v1/notebooks/{id}': {
+        get: op('Notebooks', 'A notebook with its cells and their last results', SERVICE, {
+          parameters: [path('id', 'Notebook id')],
+          responses: { 200: ok('Result'), ...errors(403, 404) },
+        }),
+        put: op('Notebooks', 'Save a notebook; version refuses to overwrite a newer save', SERVICE, {
+          parameters: [path('id', 'Notebook id')],
+          requestBody: body({
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              description: { type: 'string' },
+              shared: { type: 'boolean' },
+              cells: { type: 'array', items: { type: 'object' } },
+              version: { type: 'string' },
+            },
+          }),
+          responses: { 200: ok('Result'), ...errors(400, 403, 404, 409, 413) },
+        }),
+        delete: op('Notebooks', 'Delete a notebook (its owner only)', SERVICE, {
+          parameters: [path('id', 'Notebook id')],
+          responses: { 204: ok('Deleted'), ...errors(403, 404) },
+        }),
+      },
+      '/admin/v1/notebooks/{id}/markdown': {
+        get: op('Notebooks', 'The notebook as Markdown, with results as tables', SERVICE, {
+          parameters: [path('id', 'Notebook id')],
+          responses: { 200: ok('Markdown'), ...errors(403, 404) },
+        }),
+      },
+      '/admin/v1/notebooks/{id}/duplicate': {
+        post: op('Notebooks', 'Copy a notebook into a new, private one', SERVICE, {
+          parameters: [path('id', 'Notebook id')],
+          responses: { 201: ok('Created'), ...errors(403, 404) },
+        }),
+      },
       '/admin/v1/vault': {
         get: op('Vault', 'Vault secrets: names and descriptions (values are never returned)', SERVICE, {
           responses: { 200: ok('Result'), ...errors(403, 501) },

@@ -81,6 +81,7 @@ import { databaseRoutes } from './schema/routes.js';
 import { Advisor } from './schema/advisor.js';
 import { connectRoutes } from './admin/connect.js';
 import { snippetRoutes } from './admin/snippets.js';
+import { notebookRoutes } from './admin/notebooks.js';
 import { Assistant } from './ai/assistant.js';
 import { aiRoutes } from './ai/routes.js';
 import { mcpRoutes } from './mcp/server.js';
@@ -737,6 +738,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const licences = new LicenceService(db, app.log);
   licenceRoutes(app, ctx, licences);
   snippetRoutes(app, ctx);
+  notebookRoutes(app, ctx);
   aiRoutes(app, ctx, new Assistant(db, cfg.ai));
   mcpRoutes(app, ctx);
   graphqlRoutes(app, ctx);

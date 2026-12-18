@@ -44,8 +44,9 @@ function saveJson(key, value) {
  * Markdown to DOM, without HTML parsing: fenced code, headings, lists, paragraphs, and inline
  * `code`, **bold** and _emphasis_. Model output is untrusted text, so nothing is ever innerHTML.
  * @param {string} md
+ * @param {number} [shift] how many levels headings move down (# is h3 in chat)
  */
-export function markdown(md) {
+export function markdown(md, shift = 2) {
   const root = h('div', { class: 'md' });
   const lines = md.replace(/\r/g, '').split('\n');
   /** @type {HTMLElement | null} */
@@ -71,7 +72,7 @@ export function markdown(md) {
     if (head) {
       flushPara();
       list = null;
-      root.append(h(`h${Math.min(4, head[1].length + 2)}`, null, inline(head[2])));
+      root.append(h(`h${Math.min(5, head[1].length + shift)}`, null, inline(head[2])));
       continue;
     }
     const item = /^\s*(?:[-*]|\d+\.)\s+(.*)$/.exec(line);

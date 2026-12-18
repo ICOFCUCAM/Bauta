@@ -90,6 +90,8 @@ const ICONS = {
   sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
   moon: 'M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z',
   external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
+  branch: 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9',
+  notebook: 'M6 3h13v18H6zM9 3v18M12 8h4M12 12h4',
   book: 'M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4zM20 4h-6a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h7z',
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
@@ -414,7 +416,7 @@ export function qi(name) {
   return '"' + String(name).replace(/"/g, '""') + '"';
 }
 
-/** @param {string} title @param {Child} [actions] @param {Child} [subtitle] */
+/** @param {Child} title @param {Child} [actions] @param {Child} [subtitle] */
 export function pageHeader(title, actions, subtitle) {
   return h(
     'header',

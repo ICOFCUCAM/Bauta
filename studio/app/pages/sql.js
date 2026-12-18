@@ -806,7 +806,7 @@ export async function sqlPage() {
  * shown with their warnings and need a confirmation; the check itself is advice, never a blocker.
  * @param {string} query
  */
-async function confirmRisky(query) {
+export async function confirmRisky(query) {
   /** @type {{ risk: string; statements: { kind: string; risk: string; warnings: string[] }[] }} */
   let r;
   try {
@@ -845,7 +845,7 @@ export function csvCell(v) {
 }
 
 /** @param {string} name @param {string} text @param {string} type */
-function saveFile(name, text, type) {
+export function saveFile(name, text, type) {
   const a = /** @type {HTMLAnchorElement} */ (h('a', { download: name }));
   a.href = URL.createObjectURL(new Blob([text], { type }));
   document.body.appendChild(a);
@@ -856,8 +856,11 @@ function saveFile(name, text, type) {
 
 const isNumber = (/** @type {unknown} */ v) => v !== null && v !== '' && Number.isFinite(Number(v));
 
-/** @param {{ command: string; row_count: number | null; columns: string[]; rows: unknown[][]; truncated: boolean }} r */
-function resultView(r) {
+/**
+ * @param {{ command: string; row_count: number | null; columns: string[]; rows: unknown[][]; truncated?: boolean }} r
+ * @param {number} [shown] how many rows are kept when there are more
+ */
+export function resultView(r, shown = 1000) {
   if (!r.columns.length) {
     return h(
       'div',
@@ -922,7 +925,7 @@ function resultView(r) {
       'p',
       { class: 'muted' },
       `${r.rows.length} row${r.rows.length === 1 ? '' : 's'}`,
-      r.truncated ? ' (first 1000 shown)' : '',
+      r.truncated ? ` (first ${shown} shown)` : '',
       ' ',
       h(
         'button',

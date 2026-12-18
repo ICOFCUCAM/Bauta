@@ -276,7 +276,8 @@
 <tr><td>Daily backups</td><td>✅ scheduled, encrypted, and <strong>test-restored after every backup</strong> (➕); restore into a new database or in place. <a href="/docs/backups">docs/backups.md</a></td></tr>
 <tr><td>Point-in-time recovery</td><td>✅ WAL streaming, base backups, named restore points, recovery to any second, and <strong>recovery drills that prove it</strong> (➕). Self-hosted PostgreSQL with replication access. <a href="/docs/backups#point-in-time-recovery">docs/backups.md</a></td></tr>
 <tr><td>Multi-project hosting</td><td>❌ one Bauta instance per project</td></tr>
-<tr><td>Database branching</td><td>✅ branches as separate databases, merged back as reviewed migrations with conflict detection; per-PR branches from CI. 🟡 no separate API server per branch</td></tr>
+<tr><td>Database branching</td><td>✅ branches as separate databases, merged back as reviewed migrations with conflict detection; sync from main (rebase), reset, merge requests, per-branch connection details; per-PR branches from CI. 🟡 no separate API server per branch</td></tr>
+<tr><td>SQL notebooks</td><td>✅ Markdown and SQL cells with stored results, read-only by default, private or shared, Markdown export. <a href="/docs/database#notebooks">docs/database.md</a></td></tr>
 <tr><td>MCP server for AI coding agents</td><td>✅ <code>/mcp</code> with scoped tokens; writes off unless <code>MCP_ALLOW_WRITES</code></td></tr>
 <tr><td>Moving from Supabase: compatibility checks</td><td>➕ <code>bauta compat</code> scans a project; CI runs <code>@supabase/supabase-js</code> against Bauta</td></tr>
 </tbody>

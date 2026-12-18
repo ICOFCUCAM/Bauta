@@ -261,17 +261,29 @@ Studio → **Advisors** (`GET /admin/v1/advisors?type=security|performance|healt
 - **Results.** Download them as CSV or JSON, or _Chart_ a numeric column against a label column.
 - **Safety.** Destructive statements need a confirmation. _Explain_ opens the query in the plan viewer.
 
+## Notebooks
+
+A notebook (Studio → **Notebooks**) keeps notes and SQL in one document, with each query's answer saved beside it, so an investigation, a report or a runbook reads top to bottom with its results.
+
+- **Cells.** Text cells are Markdown; SQL cells run with **Run** (or Ctrl/⌘ + Enter), or all at once with **Run all**, which stops at the first error. Cells can be added anywhere, moved and deleted.
+- **Results are kept.** Each SQL cell stores its last result (up to 500 rows per statement) or its error, and when it ran. The notebook saves itself a moment after every change.
+- **Safe by default.** A SQL cell runs in a read-only transaction unless you tick _Allow writes_, which needs `sql:write` and asks for confirmation before destructive statements, like the SQL editor.
+- **Private or shared.** A notebook is its owner's until shared with the team. Anyone who can see a shared notebook can edit it; only its owner can unshare or delete it. Saving refuses to overwrite a newer save made by someone else meanwhile.
+- **Export.** _Markdown_ downloads the notebook with SQL in code blocks and results as tables. _Duplicate_ makes a private copy.
+
+The API is `/admin/v1/notebooks` (list and search, create, read, save, duplicate, `…/markdown`, delete). Keeping notebooks needs `sql:read`; running a cell goes through `/admin/v1/sql` and its permissions.
+
 ## Branches
 
 A branch is a separate database on the same server, holding a copy of the schema. You use it for feature work, previews, tests and AI agents, so experiments never touch the main database.
 
 **Create one:**
 
-- **Where:** `bauta branch create feature-x` (or Studio → Database → Branches, or `POST /admin/v1/branches {name, with_data, hours}`).
+- **Where:** `bauta branch create feature-x` (or Studio → Branches, or `POST /admin/v1/branches {name, with_data, hours}`).
 - **What's copied:**
   - grants, policies and the migration history are copied with the schema;
   - with `with_data`, the app's data is copied too, but never the platform's: users, keys, sessions, audit and storage records.
-- **Connecting:** the branch's connection string is listed (without the password), for an ORM, psql or a second Bauta server.
+- **Connecting:** each branch's page shows its connection URI, a `psql` command and `.env` lines (without the password), for an ORM, psql or a second Bauta server; `GET /admin/v1/branches/:name/connect` returns the same.
 - **Requirements:** `pg_dump` and `psql` (`PG_BIN_DIR`), and a role allowed to create databases.
 
 **Compare and merge:**
@@ -280,6 +292,13 @@ A branch is a separate database on the same server, holding a copy of the schema
 - `bauta branch merge feature-x add_tags` applies the branch's changes to main as an ordinary, recorded migration, refused while there are conflicts. It writes the migration (and its `.down.sql`) into `bauta/migrations`, so the repository stays the source of truth.
 - Merges that drop data need `--allow-danger`.
 - After a merge, the branch keeps comparing from the merge point.
+
+**Keep a branch current:**
+
+- **Sync from main** (`POST /admin/v1/branches/:name/sync`) brings what changed on main since the branch was made, or last synced, into the branch, and keeps the branch's own changes: a rebase. Changes the branch already has are skipped. It is refused, changing nothing, while an object was changed differently on both sides; undo that change on the branch (or reset it) first. Main's migration history is copied too.
+- **Reset** (`POST /admin/v1/branches/:name/reset`) throws the branch's database away and copies main again, keeping its name, data choice and expiry. Everything changed on the branch is lost.
+
+**Merge requests:** put a branch up for review before merging it (`PUT /admin/v1/branches/:name/review {title, notes}`). Studio's **Branches → Merge requests** lists them, and each branch's page shows its title and Markdown notes beside its changes, conflicts and merge migration. Merging marks the request merged; `DELETE …/review` closes it without merging; a reset closes it too.
 
 **Expiry and limits:**
 

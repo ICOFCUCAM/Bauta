@@ -244,6 +244,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route.startsWith('/admin/v1/replicas')) return read ? 'project:read' : 'sql:write';
   // Saved queries: saving runs nothing, so anyone who may read SQL may keep and share them.
   if (route.startsWith('/admin/v1/sql/snippets')) return 'sql:read';
+  // Notebooks, likewise: running a cell goes through /admin/v1/sql and its own permission.
+  if (route.startsWith('/admin/v1/notebooks')) return 'sql:read';
   if (route === '/admin/v1/sql') {
     return (body as { read_only?: unknown } | undefined)?.read_only === true ? 'sql:read' : 'sql:write';
   }

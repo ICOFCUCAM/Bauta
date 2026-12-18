@@ -1121,9 +1121,9 @@ test('assistant setup, MCP setup, branches, vault and queues', async () => {
   await page.waitForSelector('h2:has-text("e2e_jobs: waiting messages")');
   await page.waitForSelector('td code.json:has-text("job")');
 
+  // Branches moved to their own page; the old tab sends you there.
   await go('database/~branches');
-  await page.waitForSelector('text=A branch is a separate copy of the database');
-  await shot('database-branches');
+  await page.waitForSelector('h1:text-is("Branches")');
 });
 
 test('webhooks: creating one shows the secret once', async () => {
@@ -1615,6 +1615,67 @@ test('database: add a read replica, see its lag, and REST reads served by it', a
   } finally {
     await s.ctx.db.query(`DELETE FROM bauta.read_replicas WHERE name = 'eu-1'`);
   }
+});
+
+test('branches: create, fall behind main, sync, open a merge request, connect', async () => {
+  const onBranch = async (database: string, sql: string) => {
+    const u = new URL(s.ctx.cfg.databaseUrl);
+    u.pathname = `/${database}`;
+    const c = new pg.Client({ connectionString: u.toString() });
+    await c.connect();
+    try {
+      await c.query(sql);
+    } finally {
+      await c.end();
+    }
+  };
+  try {
+    await go('branches');
+    await page.getByRole('button', { name: 'New branch' }).click();
+    await fillDialog({ Name: 'e2e-feature' }, 'Create branch');
+    await page.waitForSelector('h1:text-is("e2e-feature")', { timeout: 60_000 });
+    const b = (await s.branches.list()).find((x) => x.name === 'e2e-feature')!;
+    await onBranch(b.database, `CREATE TABLE public.e2e_tags (id int PRIMARY KEY, label text)`);
+    await s.ctx.db.query(`CREATE TABLE public.e2e_from_main (id int PRIMARY KEY)`);
+    await page.reload();
+    await page.waitForSelector('.stat:has-text("Behind main by") :text-is("1 change")');
+    await page.waitForSelector('li:has(code:text-is("public.e2e_tags"))');
+    await page.getByRole('button', { name: 'Sync from main' }).click();
+    await page.waitForSelector('.stat:has-text("Behind main by") :text-is("0 changes")');
+    await page.getByRole('button', { name: 'Open merge request' }).click();
+    await fillDialog({ Title: 'Add tags', 'Notes (Markdown)': 'Adds a **tags** table.' }, 'Open merge request');
+    await page.waitForSelector('h2:text-is("Add tags")');
+    await page.waitForSelector('.md strong:text-is("tags")');
+    await page.waitForSelector(`.copy-row code:has-text("/${b.database}")`);
+    await shot('branch-detail');
+    await go('branches/merge-requests');
+    await page.waitForSelector('td a:has-text("Add tags")');
+    await page.waitForSelector('.badge:text-is("open")');
+  } finally {
+    await s.branches.remove('e2e-feature').catch(() => {});
+    await s.ctx.db.query(`DROP TABLE IF EXISTS public.e2e_from_main`);
+  }
+});
+
+test('notebooks: text and SQL cells, run, and the results are kept', async () => {
+  await go('notebooks');
+  await page.getByRole('button', { name: 'New notebook' }).click();
+  await fillDialog({ Name: 'E2E investigation' }, 'Create notebook');
+  await page.waitForSelector('h1:text-is("E2E investigation")');
+  await page.getByLabel('SQL cell 2').fill('select 6 * 7 as answer');
+  await page.locator('[data-cell="q1"]').getByRole('button', { name: 'Run' }).click();
+  await page.waitForSelector('[data-cell="q1"] td:text-is("42")');
+  await page.locator('.notebook-add').getByRole('button', { name: 'Text' }).click();
+  await page.getByLabel('Text cell 3').fill('## Finding\n\nThe answer is **42**.');
+  await page.locator('.notebook-cell').nth(2).getByRole('button', { name: 'Done' }).click();
+  await page.waitForSelector('.notebook-md h3:text-is("Finding")');
+  await page.waitForSelector('[aria-live]:text-is("Saved")');
+  await page.reload();
+  await page.waitForSelector('[data-cell="q1"] td:text-is("42")');
+  await page.waitForSelector('.notebook-md strong:text-is("42")');
+  await shot('notebook');
+  await go('notebooks');
+  await page.waitForSelector('a.template-card:has-text("E2E investigation")');
 });
 
 test('audit log shows Studio actions; sign-out clears the key and SQL history', async () => {

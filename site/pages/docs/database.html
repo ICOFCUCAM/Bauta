@@ -153,6 +153,7 @@
               <li><a href="#performance-and-operations">Performance and operations</a></li>
               <li><a href="#the-database-advisor">The database advisor</a></li>
               <li><a href="#the-sql-editor">The SQL editor</a></li>
+              <li><a href="#notebooks">Notebooks</a></li>
               <li><a href="#branches">Branches</a></li>
               <li><a href="#vault">Vault</a></li>
               <li><a href="#queues">Queues</a></li>
@@ -390,17 +391,27 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_customer_idx ON public.orders (cu
 <li><p><strong>Results.</strong> Download them as CSV or JSON, or <em>Chart</em> a numeric column against a label column.</p></li>
 <li><p><strong>Safety.</strong> Destructive statements need a confirmation. <em>Explain</em> opens the query in the plan viewer.</p></li>
 </ul>
+<h2 id="notebooks">Notebooks</h2>
+<p>A notebook (Studio → <strong>Notebooks</strong>) keeps notes and SQL in one document, with each query's answer saved beside it, so an investigation, a report or a runbook reads top to bottom with its results.</p>
+<ul>
+<li><strong>Cells.</strong> Text cells are Markdown; SQL cells run with <strong>Run</strong> (or Ctrl/⌘ + Enter), or all at once with <strong>Run all</strong>, which stops at the first error. Cells can be added anywhere, moved and deleted.</li>
+<li><strong>Results are kept.</strong> Each SQL cell stores its last result (up to 500 rows per statement) or its error, and when it ran. The notebook saves itself a moment after every change.</li>
+<li><strong>Safe by default.</strong> A SQL cell runs in a read-only transaction unless you tick <em>Allow writes</em>, which needs <code>sql:write</code> and asks for confirmation before destructive statements, like the SQL editor.</li>
+<li><strong>Private or shared.</strong> A notebook is its owner's until shared with the team. Anyone who can see a shared notebook can edit it; only its owner can unshare or delete it. Saving refuses to overwrite a newer save made by someone else meanwhile.</li>
+<li><strong>Export.</strong> <em>Markdown</em> downloads the notebook with SQL in code blocks and results as tables. <em>Duplicate</em> makes a private copy.</li>
+</ul>
+<p>The API is <code>/admin/v1/notebooks</code> (list and search, create, read, save, duplicate, <code>…/markdown</code>, delete). Keeping notebooks needs <code>sql:read</code>; running a cell goes through <code>/admin/v1/sql</code> and its permissions.</p>
 <h2 id="branches">Branches</h2>
 <p>A branch is a separate database on the same server, holding a copy of the schema. You use it for feature work, previews, tests and AI agents, so experiments never touch the main database.</p>
 <p><strong>Create one:</strong></p>
 <ul>
-<li><strong>Where:</strong> <code>bauta branch create feature-x</code> (or Studio → Database → Branches, or <code>POST /admin/v1/branches {name, with_data, hours}</code>).</li>
+<li><strong>Where:</strong> <code>bauta branch create feature-x</code> (or Studio → Branches, or <code>POST /admin/v1/branches {name, with_data, hours}</code>).</li>
 <li><strong>What's copied:</strong>
 <ul>
 <li>grants, policies and the migration history are copied with the schema;</li>
 <li>with <code>with_data</code>, the app's data is copied too, but never the platform's: users, keys, sessions, audit and storage records.</li>
 </ul></li>
-<li><strong>Connecting:</strong> the branch's connection string is listed (without the password), for an ORM, psql or a second Bauta server.</li>
+<li><strong>Connecting:</strong> each branch's page shows its connection URI, a <code>psql</code> command and <code>.env</code> lines (without the password), for an ORM, psql or a second Bauta server; <code>GET /admin/v1/branches/:name/connect</code> returns the same.</li>
 <li><strong>Requirements:</strong> <code>pg_dump</code> and <code>psql</code> (<code>PG_BIN_DIR</code>), and a role allowed to create databases.</li>
 </ul>
 <p><strong>Compare and merge:</strong></p>
@@ -410,6 +421,12 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_customer_idx ON public.orders (cu
 <li>Merges that drop data need <code>--allow-danger</code>.</li>
 <li>After a merge, the branch keeps comparing from the merge point.</li>
 </ul>
+<p><strong>Keep a branch current:</strong></p>
+<ul>
+<li><strong>Sync from main</strong> (<code>POST /admin/v1/branches/:name/sync</code>) brings what changed on main since the branch was made, or last synced, into the branch, and keeps the branch's own changes: a rebase. Changes the branch already has are skipped. It is refused, changing nothing, while an object was changed differently on both sides; undo that change on the branch (or reset it) first. Main's migration history is copied too.</li>
+<li><strong>Reset</strong> (<code>POST /admin/v1/branches/:name/reset</code>) throws the branch's database away and copies main again, keeping its name, data choice and expiry. Everything changed on the branch is lost.</li>
+</ul>
+<p><strong>Merge requests:</strong> put a branch up for review before merging it (<code>PUT /admin/v1/branches/:name/review {title, notes}</code>). Studio's <strong>Branches → Merge requests</strong> lists them, and each branch's page shows its title and Markdown notes beside its changes, conflicts and merge migration. Merging marks the request merged; <code>DELETE …/review</code> closes it without merging; a reset closes it too.</p>
 <p><strong>Expiry and limits:</strong></p>
 <ul>
 <li>Branches expire after <code>BRANCH_DEFAULT_HOURS</code> (72) unless created with <code>--hours 0</code>.</li>

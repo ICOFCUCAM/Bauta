@@ -62,7 +62,6 @@ const TABS = [
   ['connections', 'Connections'],
   ['explain', 'Explain'],
   ['migrations', 'Migrations'],
-  ['branches', 'Branches'],
   ['vault', 'Vault'],
   ['queues', 'Queues'],
   ['cron', 'Cron'],
@@ -1948,148 +1947,10 @@ async function advisorTab() {
 
 // ---------------------------------------------------------------------------- branches
 
+/** Branches have their own page now (#/branches); old links land there. */
 async function branchesTab() {
-  const rows = await api.get('/admin/v1/branches');
-  const selected = query().get('branch');
-  const detail = selected ? await api.get(`/admin/v1/branches/${encodeURIComponent(selected)}/diff`) : null;
-  const create = async () => {
-    const r = await formDialog(
-      'New branch',
-      [
-        {
-          name: 'name',
-          label: 'Name',
-          required: true,
-          placeholder: 'feature-tags',
-          hint: 'lowercase letters, digits and -',
-        },
-        { name: 'with_data', label: 'Copy app data too (never users, keys or audit)', type: 'checkbox' },
-        { name: 'hours', label: 'Delete after (hours, 0 = never)', type: 'number', value: '72' },
-      ],
-      'Create',
-    );
-    if (!r) return;
-    try {
-      toast('Copying the database…');
-      await api.post('/admin/v1/branches', { name: r.name, with_data: r.with_data, hours: Number(r.hours) });
-      location.hash = tabLink('branches', { branch: r.name });
-      await refresh();
-    } catch (e) {
-      reportError(e);
-    }
-  };
-  const merge = async (/** @type {string} */ name) => {
-    const r = await formDialog(
-      `Merge ${name} into main`,
-      [
-        {
-          name: 'migration_name',
-          label: 'Migration file',
-          required: true,
-          value: `${String(Date.now()).slice(-4)}_merge_${name.replace(/-/g, '_')}.sql`,
-          hint: 'NNNN_description.sql; add it to bauta/migrations too',
-        },
-        { name: 'allow_danger', label: 'Allow changes that drop data', type: 'checkbox' },
-      ],
-      'Merge',
-    );
-    if (!r) return;
-    try {
-      const m = await api.post(`/admin/v1/branches/${encodeURIComponent(name)}/merge`, r);
-      toast(`Merged ${m.changes} changes as ${m.migration}`);
-      await refresh();
-    } catch (e) {
-      reportError(e);
-    }
-  };
-  const remove = async (/** @type {string} */ name) => {
-    if (!(await confirmDialog(`Delete the branch ${name} and its database?`))) return;
-    try {
-      await api.del(`/admin/v1/branches/${encodeURIComponent(name)}`);
-      location.hash = tabLink('branches');
-      await refresh();
-    } catch (e) {
-      reportError(e);
-    }
-  };
-  const canWrite = api.can('sql:write');
-  return h(
-    'div',
-    null,
-    h(
-      'div',
-      { class: 'toolbar' },
-      canWrite ? h('button', { onclick: create }, icon('plus'), ' New branch') : null,
-      h(
-        'small',
-        { class: 'muted' },
-        'A branch is a separate copy of the database for feature work, previews and AI agents. Merge brings its schema changes to main as a migration. CLI: bauta branch.',
-      ),
-    ),
-    rows.length
-      ? grid(
-          ['Branch', 'Copy', 'Size', 'Expires', 'Connection', ''],
-          rows.map((/** @type {any} */ b) => [
-            h('a', { href: tabLink('branches', { branch: b.name }) }, b.name),
-            b.merged_as ? badge(`merged as ${b.merged_as}`, 'good') : b.with_data ? 'schema + data' : 'schema',
-            b.bytes === null ? '' : bytes(b.bytes),
-            b.expires_at ? when(b.expires_at) : 'never',
-            h('code', { class: 'truncate', title: b.connection }, b.connection),
-            canWrite
-              ? h(
-                  'div',
-                  { class: 'row-actions' },
-                  h('button', { class: 'ghost small', onclick: () => merge(b.name) }, 'Merge…'),
-                  h(
-                    'button',
-                    { class: 'ghost small', 'aria-label': `Delete ${b.name}`, onclick: () => remove(b.name) },
-                    icon('trash'),
-                  ),
-                )
-              : null,
-          ]),
-        )
-      : empty('No branches yet.'),
-    detail
-      ? h(
-          'section',
-          { class: 'card' },
-          h('h2', null, `${selected}: changes since it was created`),
-          detail.conflicts.length
-            ? h(
-                'p',
-                { class: 'error-text' },
-                `Conflicts (changed on both): ${detail.conflicts.map((/** @type {any} */ c) => c.object).join(', ')}`,
-              )
-            : null,
-          detail.branch_changes.length
-            ? h(
-                'ul',
-                null,
-                detail.branch_changes.map((/** @type {any} */ c) =>
-                  h(
-                    'li',
-                    null,
-                    badge(c.risk, c.risk === 'danger' ? 'bad' : c.risk === 'caution' ? 'warn' : ''),
-                    ` ${c.action} `,
-                    code(c.object),
-                  ),
-                ),
-              )
-            : h('p', { class: 'muted' }, 'No changes on the branch yet.'),
-          detail.main_changes.length
-            ? h(
-                'p',
-                { class: 'muted' },
-                `Main changed meanwhile: ${detail.main_changes.map((/** @type {any} */ c) => c.object).join(', ')}`,
-              )
-            : null,
-          detail.migration
-            ? [h('h3', null, 'Merge migration'), h('pre', { class: 'code' }, detail.migration.up)]
-            : null,
-        )
-      : null,
-  );
+  location.replace('#/branches');
+  return h('div');
 }
 
 // ---------------------------------------------------------------------------- vault and queues

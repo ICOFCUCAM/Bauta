@@ -16,6 +16,8 @@ import { assistantPage } from './pages/assistant.js';
 import { webhooksPage, webhookPage } from './pages/webhooks.js';
 import { realtimePage } from './pages/realtime.js';
 import { realtimeInspectorPage } from './pages/realtime-inspector.js';
+import { branchPage, branchesPage, mergeRequestsPage } from './pages/branches.js';
+import { notebookPage, notebooksPage } from './pages/notebooks.js';
 import { integrationsPage, pipelinePage, pipelinesPage, wrapperPage, wrappersPage } from './pages/integrations.js';
 import { securityOpsPage } from './pages/security-ops.js';
 import { securityPage } from './pages/security.js';
@@ -57,6 +59,11 @@ const ROUTES = [
   { pattern: /^integrations$/, nav: 'integrations', render: integrationsPage },
   { pattern: /^integrations\/wrappers$/, nav: 'integrations', render: wrappersPage },
   { pattern: /^integrations\/wrappers\/([^/]+)$/, nav: 'integrations', render: wrapperPage },
+  { pattern: /^branches$/, nav: 'branches', render: branchesPage },
+  { pattern: /^branches\/merge-requests$/, nav: 'branches', render: mergeRequestsPage },
+  { pattern: /^branches\/([^/?]+)$/, nav: 'branches', render: branchPage },
+  { pattern: /^notebooks$/, nav: 'notebooks', render: notebooksPage },
+  { pattern: /^notebooks\/([^/?]+)$/, nav: 'notebooks', render: notebookPage },
   { pattern: /^integrations\/pipelines$/, nav: 'integrations', render: pipelinesPage },
   { pattern: /^integrations\/pipelines\/([^/]+)$/, nav: 'integrations', render: pipelinePage },
   { pattern: /^security$/, nav: 'security', render: securityPage },
@@ -98,7 +105,9 @@ export const NAV_GROUPS = [
       // The table editor reads the schema (project:read) as well as the rows (data:read).
       ['tables', 'Table editor', 'table', 'data:read&project:read'],
       ['sql', 'SQL editor', 'code', 'sql:read'],
+      ['notebooks', 'Notebooks', 'notebook', 'sql:read'],
       ['database', 'Database', 'database', 'project:read'],
+      ['branches', 'Branches', 'branch', 'project:read'],
       ['assistant', 'Assistant', 'spark', 'sql:read'],
     ],
   },

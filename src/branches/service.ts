@@ -26,6 +26,13 @@ export interface BranchRow {
   expires_at: string | null;
   merged_at: string | null;
   merged_as: string | null;
+  review_state: 'open' | 'closed' | 'merged' | null;
+  review_title: string | null;
+  review_notes: string | null;
+  review_opened_by: string | null;
+  review_opened_at: string | null;
+  synced_at: string | null;
+  reset_at: string | null;
 }
 
 const PLATFORM_DATA = ['auth', 'storage', 'realtime', 'bauta', 'sentinel'];
@@ -91,6 +98,8 @@ export class Branches {
     const rows = (
       await this.db.query<BranchRow & { bytes: string | null }>(
         `SELECT b.name, b.database, b.with_data, b.created_at, b.created_by, b.expires_at, b.merged_at, b.merged_as,
+                b.review_state, b.review_title, b.review_notes, b.review_opened_by, b.review_opened_at,
+                b.synced_at, b.reset_at,
                 (SELECT pg_database_size(d.oid) FROM pg_database d WHERE d.datname = b.database) AS bytes
            FROM bauta.branches b ORDER BY b.created_at DESC`,
       )
@@ -132,13 +141,29 @@ export class Branches {
       throw new ApiError(400, 'hours: 0 (never expires) to 2160');
     const main = new URL(this.opts.databaseUrl).pathname.slice(1);
     const database = `${main}_branch_${name.replace(/-/g, '_')}`.slice(0, 63);
+    await this.populate(database, Boolean(opts.withData), (base) =>
+      this.db.query(
+        `INSERT INTO bauta.branches (name, database, with_data, base_snapshot, created_by, expires_at)
+         VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::int > 0 THEN now() + make_interval(hours => $6::int) END)`,
+        [name, database, Boolean(opts.withData), JSON.stringify(base), opts.createdBy, Math.round(hours)],
+      ),
+    );
+    return (await this.list()).find((b) => b.name === name)!;
+  }
+
+  /**
+   * Make `database` a fresh copy of main: its schema (pg_dump --schema-only), optionally its app
+   * data (never the platform's: users, keys, sessions, audit), and main's migration history; then
+   * `record` the snapshot it was made from. On failure the database is dropped.
+   */
+  private async populate(database: string, withData: boolean, record: (base: Snapshot) => Promise<unknown>) {
     const base = await snapshot(this.db.pool);
     await this.withAdmin((c) => c.query(`CREATE DATABASE "${database.replace(/"/g, '')}"`));
     try {
       const args = [
         '--no-publications',
         '--no-subscriptions',
-        ...(opts.withData ? PLATFORM_DATA.map((s) => `--exclude-table-data=${s}.*`) : ['--schema-only']),
+        ...(withData ? PLATFORM_DATA.map((s) => `--exclude-table-data=${s}.*`) : ['--schema-only']),
         this.opts.databaseUrl,
       ];
       await pipe(toolPath(this.opts.pgBinDir, 'pg_dump'), args, toolPath(this.opts.pgBinDir, 'psql'), [
@@ -148,21 +173,8 @@ export class Branches {
         'ON_ERROR_STOP=0',
         this.urlFor(database),
       ]);
-      // Main's migration history, so the branch knows what it already has.
-      const migrations = (await this.db.query(`SELECT source, name, checksum, applied_at FROM bauta.schema_migrations`))
-        .rows;
-      await this.onBranch(database, async (c) => {
-        for (const m of migrations)
-          await c.query(
-            `INSERT INTO bauta.schema_migrations (source, name, checksum, applied_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
-            [m.source, m.name, m.checksum, m.applied_at],
-          );
-      });
-      await this.db.query(
-        `INSERT INTO bauta.branches (name, database, with_data, base_snapshot, created_by, expires_at)
-         VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::int > 0 THEN now() + make_interval(hours => $6::int) END)`,
-        [name, database, Boolean(opts.withData), JSON.stringify(base), opts.createdBy, Math.round(hours)],
-      );
+      await this.copyHistory(database);
+      await record(base);
     } catch (e) {
       await this.withAdmin((c) => c.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`)).catch(() => {});
       if (/ENOENT/.test((e as Error).message))
@@ -171,7 +183,133 @@ export class Branches {
         throw new ApiError(409, 'Branches need the CREATEDB privilege', 'createdb_required');
       throw e;
     }
-    return (await this.list()).find((b) => b.name === name)!;
+  }
+
+  /** Main's migration history, so the branch knows what it already has. */
+  private async copyHistory(database: string) {
+    const migrations = (await this.db.query(`SELECT source, name, checksum, applied_at FROM bauta.schema_migrations`))
+      .rows;
+    await this.onBranch(database, async (c) => {
+      for (const m of migrations)
+        await c.query(
+          `INSERT INTO bauta.schema_migrations (source, name, checksum, applied_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+          [m.source, m.name, m.checksum, m.applied_at],
+        );
+    });
+  }
+
+  /**
+   * Throw the branch away and make it again from main as it is now: same name, database, data
+   * choice and expiry. Its changes (and any merge request) are discarded.
+   */
+  async reset(name: string) {
+    const b = await this.get(name);
+    await this.withAdmin((c) => c.query(`DROP DATABASE IF EXISTS "${b.database.replace(/"/g, '')}" WITH (FORCE)`));
+    await this.populate(b.database, b.with_data, (base) =>
+      this.db.query(
+        `UPDATE bauta.branches SET base_snapshot = $2, branch_base = NULL, merged_at = NULL, merged_as = NULL,
+                review_state = CASE WHEN review_state = 'open' THEN 'closed' ELSE review_state END,
+                synced_at = NULL, reset_at = now()
+          WHERE name = $1`,
+        [name, JSON.stringify(base)],
+      ),
+    );
+    return (await this.list()).find((x) => x.name === name)!;
+  }
+
+  /**
+   * Bring what changed on main since the branch was made (or last synced or merged) into the
+   * branch, keeping the branch's own changes: a rebase. An object changed on both sides is a
+   * conflict, and nothing is applied until it is resolved.
+   */
+  async sync(name: string) {
+    const b = await this.get(name);
+    const c = await this.compare(name);
+    if (c.conflicts.length)
+      throw new ApiError(
+        409,
+        `Changed on both the branch and main: ${c.conflicts.map((x) => x.object).join(', ')}. Undo it on the branch (or reset the branch), then sync.`,
+        'conflicts',
+      );
+    const branchNow = await this.onBranch(b.database, (bc) => snapshot(bc));
+    // Changes main made that the branch already has (the same SQL) are skipped.
+    const already = new Set(diff(b.branch_base ?? b.base_snapshot, branchNow).map((x) => `${x.object}\n${x.sql}`));
+    const todo = c.main_changes.filter((x) => !already.has(`${x.object}\n${x.sql}`));
+    if (todo.some((x) => x.nonTransactional))
+      throw new ApiError(
+        409,
+        `Main has a change that can't run in a transaction (${todo.find((x) => x.nonTransactional)!.object}); reset the branch instead.`,
+        'not_transactional',
+      );
+    const mainNow = await snapshot(this.db.pool);
+    if (todo.length)
+      await this.onBranch(b.database, async (bc) => {
+        await bc.query('BEGIN');
+        try {
+          for (const x of todo) await bc.query(x.sql);
+          await bc.query('COMMIT');
+        } catch (e) {
+          await bc.query('ROLLBACK').catch(() => {});
+          throw new ApiError(
+            409,
+            `Applying main's change failed on the branch: ${(e as Error).message}`,
+            'sync_failed',
+          );
+        }
+      });
+    await this.copyHistory(b.database);
+    // Main as it is now is the new common ancestor: the branch's own changes are measured from it.
+    await this.db.query(
+      `UPDATE bauta.branches SET base_snapshot = $2, branch_base = NULL, synced_at = now() WHERE name = $1`,
+      [name, JSON.stringify(mainNow)],
+    );
+    return {
+      synced: name,
+      applied: todo.map((x) => ({ action: x.action, object: x.object })),
+      branch_changes: c.branch_changes.length,
+    };
+  }
+
+  /** Put the branch up for review (a merge request), or update the open one. */
+  async openReview(name: string, opts: { title: string; notes?: string | null; by: string }) {
+    await this.get(name);
+    await this.db.query(
+      `UPDATE bauta.branches SET review_title = $2, review_notes = $3,
+              review_opened_by = CASE WHEN review_state = 'open' THEN review_opened_by ELSE $4 END,
+              review_opened_at = CASE WHEN review_state = 'open' THEN review_opened_at ELSE now() END,
+              review_state = 'open'
+        WHERE name = $1`,
+      [name, opts.title, opts.notes ?? null, opts.by],
+    );
+    return (await this.list()).find((x) => x.name === name)!;
+  }
+
+  async closeReview(name: string) {
+    const b = await this.get(name);
+    if (b.review_state !== 'open') throw new ApiError(409, `Branch ${name} has no open merge request`, 'no_review');
+    await this.db.query(`UPDATE bauta.branches SET review_state = 'closed' WHERE name = $1`, [name]);
+  }
+
+  /** How to connect to the branch's database directly. */
+  async connection(name: string) {
+    const b = await this.get(name);
+    const u = new URL(this.opts.databaseUrl);
+    const user = decodeURIComponent(u.username) || 'postgres';
+    const host = u.hostname;
+    const port = Number(u.port || 5432);
+    const ssl = u.searchParams.get('sslmode');
+    const uri = `postgresql://${user}:[YOUR-PASSWORD]@${host}:${port}/${b.database}${ssl ? `?sslmode=${ssl}` : ''}`;
+    return {
+      branch: name,
+      host,
+      port,
+      database: b.database,
+      user,
+      sslmode: ssl,
+      uri,
+      psql: `psql "${uri}"`,
+      env: { DATABASE_URL: uri, PGHOST: host, PGPORT: String(port), PGDATABASE: b.database, PGUSER: user },
+    };
   }
 
   async remove(name: string) {
@@ -263,7 +401,9 @@ export class Branches {
     ).catch(() => {});
     // Later comparisons start from the merged state.
     await this.db.query(
-      `UPDATE bauta.branches SET merged_at = now(), merged_as = $2, base_snapshot = $3, branch_base = $4 WHERE name = $1`,
+      `UPDATE bauta.branches SET merged_at = now(), merged_as = $2, base_snapshot = $3, branch_base = $4,
+              review_state = CASE WHEN review_state = 'open' THEN 'merged' ELSE review_state END
+        WHERE name = $1`,
       [
         name,
         opts.migrationName,
