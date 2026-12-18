@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import { qi, ql } from './catalog.js';
+import { HOSTED_WRAPPERS, versionAtLeast, wasmOptions, type HostedWrapper } from './wrapper-catalog.js';
 
 /**
  * Foreign data wrappers: query tables that live elsewhere (another Postgres, MySQL, SQL Server,
@@ -36,7 +37,34 @@ export interface WrapperKind {
   canImport: boolean;
   /** Can list the remote side's schemas and tables. */
   canBrowse: boolean;
+  /** One of Supabase Wrappers' (wrapper-catalog.ts). */
+  hosted?: HostedWrapper;
 }
+
+/** Supabase Wrappers as wrapper kinds: credentials are server options, secrets go in the vault. */
+const HOSTED_KINDS: WrapperKind[] = HOSTED_WRAPPERS.map((w) => ({
+  id: w.id,
+  label: w.label,
+  extension: 'wrappers',
+  fdw: w.fdw,
+  description: w.description,
+  server: w.server.map((f) => ({
+    name: f.name,
+    label: f.label,
+    required: f.required,
+    secret: f.vault,
+    default: f.default,
+    hint: f.vault ? (f.hint ? `${f.hint}. Stored in the vault` : 'Stored in the vault') : f.hint,
+  })),
+  user: [],
+  table: [],
+  canImport: !!w.import,
+  canBrowse: false,
+  hosted: w,
+}));
+/** The kind of an installed wrapper: our own list first, then Supabase Wrappers'. */
+const ALL_KINDS = () => [...WRAPPER_KINDS, ...HOSTED_KINDS];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const USER_PASSWORD: Field[] = [
   { name: 'user', label: 'User', required: true },
@@ -155,7 +183,8 @@ export const WRAPPER_KINDS: WrapperKind[] = [
 ];
 
 const NAME = /^[a-z_][a-z0-9_]{0,62}$/;
-const OPTION = /^[a-z_][a-z0-9_]{0,62}$/;
+/** Option names; Iceberg's take a dot (s3.endpoint). */
+const OPTION = /^[a-z_][a-z0-9_]{0,62}(\.[a-z_][a-z0-9_]{0,30})?$/;
 /** A column type: a name, optional modifiers and array brackets; nothing that could end the statement. */
 const TYPE = /^[a-z][a-z0-9_ ]{0,60}(\(\s*\d+\s*(,\s*\d+\s*)?\))?(\[\])?$/i;
 const SECRET_OPTIONS = new Set(['password', 'passfile', 'sslpassword', 'api_key', 'secret', 'token']);
@@ -219,7 +248,83 @@ const mask = (m: Record<string, string>) =>
 export function wrapperRoutes(app: FastifyInstance, ctx: Ctx) {
   const { db } = ctx;
   const q = async (text: string, values: unknown[] = []) => (await db.query(text, values)).rows;
-  const kindOf = (fdw: string) => WRAPPER_KINDS.find((k) => k.fdw === fdw);
+  const kindOf = (fdw: string) => ALL_KINDS().find((k) => k.fdw === fdw);
+
+  /** The `wrappers` extension: whether it can be installed, and which version is. */
+  async function wrappersExtension(c?: pg.PoolClient) {
+    const run = (t: string) => (c ? c.query(t) : db.query(t));
+    const r = (
+      await run(`SELECT default_version, installed_version FROM pg_available_extensions WHERE name = 'wrappers'`)
+    ).rows[0] as { default_version: string; installed_version: string | null } | undefined;
+    return { available: !!r, version: r?.installed_version ?? null, default_version: r?.default_version ?? null };
+  }
+
+  /** A function that already exists (the extension made it), by name, as a qualified call target. */
+  async function findFunction(c: pg.PoolClient, name: string, returns?: string) {
+    const r = await c.query(
+      `SELECT p.oid::regproc::text AS fn FROM pg_proc p
+        WHERE p.proname = $1 AND ($2::text IS NULL OR p.prorettype = $2::regtype) ORDER BY p.oid LIMIT 1`,
+      [name, returns ?? null],
+    );
+    return (r.rows[0]?.fn as string | undefined) ?? null;
+  }
+
+  /**
+   * Make the FOREIGN DATA WRAPPER for one of Supabase Wrappers: install the extension when it is
+   * there but not yet created, then point a wrapper at its handler and validator.
+   */
+  async function ensureHosted(c: pg.PoolClient, w: HostedWrapper) {
+    if ((await c.query(`SELECT 1 FROM pg_foreign_data_wrapper WHERE fdwname = $1`, [w.fdw])).rowCount) return;
+    let handler = await findFunction(c, w.handler, 'fdw_handler');
+    if (!handler) {
+      const ext = await wrappersExtension(c);
+      if (!ext.available)
+        throw new ApiError(
+          400,
+          `${w.label} needs the Supabase Wrappers extension (wrappers ${w.minVersion} or later) on the database server. Install its package for your PostgreSQL version, then try again.`,
+          'extension_unavailable',
+        );
+      if (!ext.version) {
+        await c.query(`CREATE SCHEMA IF NOT EXISTS extensions`);
+        await c.query(`CREATE EXTENSION IF NOT EXISTS wrappers WITH SCHEMA extensions`);
+      }
+      const v = ext.version ?? ext.default_version ?? '0';
+      if (!versionAtLeast(v, w.minVersion))
+        throw new ApiError(
+          400,
+          `${w.label} needs wrappers ${w.minVersion} or later; the database has ${v}. Update the extension (ALTER EXTENSION wrappers UPDATE) first.`,
+          'extension_too_old',
+        );
+      handler = await findFunction(c, w.handler, 'fdw_handler');
+      if (!handler)
+        throw new ApiError(400, `The wrappers extension has no ${w.handler}: update it`, 'extension_too_old');
+    }
+    const validator = await findFunction(c, w.validator);
+    await c.query(
+      `CREATE FOREIGN DATA WRAPPER ${qi(w.fdw)} HANDLER ${handler}${validator ? ` VALIDATOR ${validator}` : ''}`,
+    );
+  }
+
+  /** Keep a secret in the vault, for a wrapper option that holds its id. */
+  async function vaultSecret(c: pg.PoolClient, server: string, field: string, value: string, current?: string) {
+    if (!(await c.query(`SELECT to_regclass('vault.secrets') IS NOT NULL AS ok`)).rows[0].ok)
+      throw new ApiError(400, 'The vault is not set up (it needs the pgcrypto extension)', 'vault_unavailable');
+    if (current && UUID.test(current)) {
+      const r = await c.query(`SELECT 1 FROM vault.secrets WHERE id = $1`, [current]);
+      if (r.rowCount) {
+        await c.query(`SELECT vault.update_secret($1, $2)`, [current, value]);
+        return current;
+      }
+    }
+    const name = `wrapper:${server}:${field}`;
+    await c.query(`DELETE FROM vault.secrets WHERE name = $1`, [name]);
+    const r = await c.query(`SELECT vault.create_secret($1, $2, $3) AS id`, [
+      value,
+      name,
+      `Used by the ${server} wrapper (${field})`,
+    ]);
+    return r.rows[0].id as string;
+  }
 
   /** Run statements in one transaction; Postgres errors become 400s with their message. */
   async function tx<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
@@ -293,14 +398,33 @@ export function wrapperRoutes(app: FastifyInstance, ctx: Ctx) {
     ]);
     const available = new Map(ext.map((e) => [e.name as string, e.installed as boolean]));
     const fdwNames = new Set(fdws.map((f) => f.fdwname as string));
-    const known = new Set(WRAPPER_KINDS.map((k) => k.fdw));
+    const known = new Set(ALL_KINDS().map((k) => k.fdw));
+    const wext = await wrappersExtension();
+    // The handlers exist when the extension was created in some other way (or by hand).
+    const handlers = new Set(
+      (
+        await q(`SELECT proname FROM pg_proc WHERE proname = ANY($1) AND prorettype = 'fdw_handler'::regtype`, [
+          [...new Set(HOSTED_WRAPPERS.map((w) => w.handler))],
+        ])
+      ).map((r) => r.proname as string),
+    );
     return {
       superuser: su[0]?.rolsuper === true,
+      supabase_wrappers: { ...wext, docs: 'https://github.com/supabase/wrappers' },
       kinds: [
         ...WRAPPER_KINDS.map((k) => ({
           ...k,
           available: available.has(k.extension),
           installed: fdwNames.has(k.fdw),
+        })),
+        ...HOSTED_KINDS.map(({ hosted: w, ...k }) => ({
+          ...k,
+          group: 'Supabase Wrappers',
+          available: wext.available || handlers.has(w!.handler),
+          installed: fdwNames.has(k.fdw),
+          min_version: w!.minVersion,
+          docs: w!.docs,
+          objects: w!.objects.length,
         })),
         // Any other wrapper installed in the database (for example one of Supabase Wrappers'),
         // configured with free-form options.
@@ -344,7 +468,7 @@ export function wrapperRoutes(app: FastifyInstance, ctx: Ctx) {
     };
     const name = checkName('name', b.name);
     const kindId = String(b.kind ?? '');
-    const kind = WRAPPER_KINDS.find((k) => k.id === kindId);
+    const kind = ALL_KINDS().find((k) => k.id === kindId);
     const fdw = kind?.fdw ?? (kindId.startsWith('other:') ? kindId.slice(6) : '');
     if (!fdw) throw new ApiError(400, `kind must be one of ${WRAPPER_KINDS.map((k) => k.id).join(', ')}`);
     if (!NAME.test(fdw)) throw new ApiError(400, 'Invalid wrapper');
@@ -355,14 +479,23 @@ export function wrapperRoutes(app: FastifyInstance, ctx: Ctx) {
       if (f.required && !so[f.name]) throw new ApiError(400, `${f.label} is required`);
     }
     for (const f of kind?.user ?? []) if (f.required && !uo[f.name]) throw new ApiError(400, `${f.label} is required`);
+    const hosted = kind?.hosted;
+    if (hosted) Object.assign(so, wasmOptions(hosted));
     if (kind) {
-      const allowed = new Set([...kind.server.map((f) => f.name)]);
+      const allowed = new Set([
+        ...kind.server.map((f) => f.name),
+        ...Object.keys(wasmOptions(hosted ?? HOSTED_WRAPPERS[0])),
+      ]);
       for (const k of Object.keys(so))
         if (!allowed.has(k) && !['updatable', 'use_remote_estimate', 'extensions', 'keep_connections'].includes(k))
           throw new ApiError(400, `Unknown option ${k} for ${kind.label}`);
     }
     await tx(async (cl) => {
-      if (kind) {
+      if (hosted) {
+        await ensureHosted(cl, hosted);
+        for (const f of hosted.server)
+          if (f.vault && so[f.name]) so[f.name] = await vaultSecret(cl, name, f.name, String(so[f.name]));
+      } else if (kind) {
         const has = (await cl.query(`SELECT 1 FROM pg_foreign_data_wrapper WHERE fdwname = $1`, [fdw])).rowCount;
         if (!has) {
           const avail = (await cl.query(`SELECT 1 FROM pg_available_extensions WHERE name = $1`, [kind.extension]))
@@ -404,6 +537,11 @@ export function wrapperRoutes(app: FastifyInstance, ctx: Ctx) {
       can_import: kind?.canImport ?? true,
       can_browse: kind?.canBrowse ?? false,
       table_fields: kind?.table ?? [],
+      // Supabase Wrappers: the service's tables to choose from, what to import, its docs.
+      objects: kind?.hosted?.objects ?? [],
+      import: kind?.hosted?.import ?? null,
+      server_fields: kind?.hosted ? kind.server : [],
+      docs: kind?.hosted?.docs ?? null,
     };
   });
 
@@ -411,8 +549,14 @@ export function wrapperRoutes(app: FastifyInstance, ctx: Ctx) {
     const c = await requireService(ctx, req);
     const s = await server((req.params as { server: string }).server);
     const b = (req.body ?? {}) as { server_options?: Record<string, unknown>; user_options?: Record<string, unknown> };
+    const hosted = kindOf(s.wrapper)?.hosted;
     await tx(async (cl) => {
-      const so = alterOptions(optionMap(s.options), b.server_options ?? {});
+      const next = { ...b.server_options };
+      const cur = optionMap(s.options);
+      for (const f of hosted?.server ?? [])
+        if (f.vault && typeof next[f.name] === 'string' && next[f.name])
+          next[f.name] = await vaultSecret(cl, s.name, f.name, String(next[f.name]), cur[f.name]);
+      const so = alterOptions(cur, next);
       if (so) await cl.query(`ALTER SERVER ${qi(s.name)}${so}`);
       if (b.user_options) {
         const cur = (
@@ -436,7 +580,17 @@ export function wrapperRoutes(app: FastifyInstance, ctx: Ctx) {
     const c = await requireService(ctx, req);
     const s = await server((req.params as { server: string }).server);
     const tables = await foreignTables(s.name);
-    await tx((cl) => cl.query(`DROP SERVER ${qi(s.name)} CASCADE`));
+    const hosted = kindOf(s.wrapper)?.hosted;
+    const ids = (hosted?.server ?? [])
+      .filter((f) => f.vault)
+      .map((f) => optionMap(s.options)[f.name])
+      .filter((v) => v && UUID.test(v));
+    await tx(async (cl) => {
+      await cl.query(`DROP SERVER ${qi(s.name)} CASCADE`);
+      // The secrets it kept in the vault go with it.
+      if (ids.length && (await cl.query(`SELECT to_regclass('vault.secrets') IS NOT NULL AS ok`)).rows[0].ok)
+        await cl.query(`DELETE FROM vault.secrets WHERE id = ANY($1::uuid[])`, [ids]);
+    });
     await audit(ctx, req, c, 'wrapper.delete', s.name, {
       tables: tables.map((t) => `${t.schema}.${t.name}`),
     });
@@ -517,7 +671,12 @@ export function wrapperRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/admin/v1/wrappers/:server/import', async (req) => {
     const c = await requireService(ctx, req);
     const s = await server((req.params as { server: string }).server);
-    const b = (req.body ?? {}) as { remote_schema?: string; tables?: unknown; into_schema?: string };
+    const b = (req.body ?? {}) as {
+      remote_schema?: string;
+      tables?: unknown;
+      into_schema?: string;
+      options?: Record<string, unknown>;
+    };
     const remote = String(b.remote_schema ?? '');
     if (!remote || remote.length > 63 || /[\0]/.test(remote)) throw new ApiError(400, 'remote_schema is required');
     const into = checkSchema(b.into_schema);
@@ -528,7 +687,7 @@ export function wrapperRoutes(app: FastifyInstance, ctx: Ctx) {
       await cl.query(`CREATE SCHEMA IF NOT EXISTS ${qi(into)}`);
       await cl.query(
         `IMPORT FOREIGN SCHEMA ${qi(remote)}${tables.length ? ` LIMIT TO (${tables.map(qi).join(', ')})` : ''}
-           FROM SERVER ${qi(s.name)} INTO ${qi(into)}`,
+           FROM SERVER ${qi(s.name)} INTO ${qi(into)}${options(b.options)}`,
       );
     });
     const created = (await foreignTables(s.name)).filter((t) => !before.has(`${t.schema}.${t.name}`));

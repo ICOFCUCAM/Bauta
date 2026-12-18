@@ -59,8 +59,11 @@ const card = (label, description, href, tag) =>
 
 export async function integrationsPage() {
   const w = await api.get('/admin/v1/wrappers');
-  const kinds = w.kinds.filter((/** @type {any} */ k) => k.available);
-  const unavailable = w.kinds.filter((/** @type {any} */ k) => !k.available);
+  const own = w.kinds.filter((/** @type {any} */ k) => !k.group);
+  const kinds = own.filter((/** @type {any} */ k) => k.available);
+  const unavailable = own.filter((/** @type {any} */ k) => !k.available);
+  const hosted = w.kinds.filter((/** @type {any} */ k) => k.group === 'Supabase Wrappers');
+  const sw = w.supabase_wrappers ?? {};
   return h(
     'div',
     null,
@@ -100,6 +103,55 @@ export async function integrationsPage() {
               .join(', ')}.`,
           )
         : null,
+    ),
+    h(
+      'section',
+      { class: 'card', 'data-section': 'supabase-wrappers' },
+      h('h2', null, 'Services'),
+      h(
+        'p',
+        { class: 'muted' },
+        'Stripe, Firebase, BigQuery, Notion and other services, queried as tables through Supabase Wrappers. Keys you enter are kept in the vault. ',
+        sw.version
+          ? `The wrappers extension ${sw.version} is installed.`
+          : sw.available
+            ? 'The wrappers extension is on the database server and is created the first time you connect a service.'
+            : h(
+                'span',
+                null,
+                'These need the wrappers extension on the database server: ',
+                h(
+                  'a',
+                  { href: sw.docs ?? 'https://github.com/supabase/wrappers', target: '_blank', rel: 'noopener' },
+                  'install it',
+                ),
+                ', then come back.',
+              ),
+      ),
+      h(
+        'div',
+        { class: 'template-grid' },
+        hosted.map((/** @type {any} */ k) =>
+          k.available
+            ? card(
+                k.label,
+                k.description,
+                `#/integrations/wrappers?new=${encodeURIComponent(k.id)}`,
+                k.installed ? 'Installed' : 'Available',
+              )
+            : h(
+                'div',
+                {
+                  class: 'template-card disabled',
+                  'data-kind': k.id,
+                  title: `Needs wrappers ${k.min_version} or later`,
+                },
+                h('span', { class: 'tag' }, 'Needs extension'),
+                h('strong', null, k.label),
+                h('small', null, k.description),
+              ),
+        ),
+      ),
     ),
     h(
       'section',
@@ -355,6 +407,36 @@ export async function wrapperPage(params) {
     }
   };
   const credentials = async () => {
+    if (s.server_fields.length) {
+      const v = await formDialog(
+        'Change connection settings',
+        s.server_fields.map((/** @type {any} */ f) => ({
+          name: f.name,
+          label: f.secret ? `${f.label} (leave empty to keep)` : f.label,
+          type: f.secret ? 'password' : 'text',
+          value: f.secret ? '' : (s.options[f.name] ?? ''),
+          hint: f.hint,
+        })),
+        'Save',
+      );
+      if (!v) return;
+      /** @type {Record<string, string | undefined>} */
+      const so = {};
+      for (const f of s.server_fields) {
+        const val = v[f.name];
+        if (f.secret) {
+          if (val) so[f.name] = val;
+        } else if (val !== (s.options[f.name] ?? '')) so[f.name] = val;
+      }
+      try {
+        await api.patch(base, { server_options: so });
+        toast('Saved');
+        refresh();
+      } catch (e) {
+        reportError(e);
+      }
+      return;
+    }
     const kind = (await api.get('/admin/v1/wrappers')).kinds.find((/** @type {any} */ k) => k.id === s.kind);
     const fields = kind?.user?.length
       ? kind.user.map((/** @type {any} */ f) => ({
@@ -399,18 +481,51 @@ export async function wrapperPage(params) {
     }
   };
   const addTable = async () => {
+    /** The service's object, when it has a list (Supabase Wrappers). @type {any} */
+    let obj = null;
+    if (s.objects.length) {
+      const pickObj = await formDialog(
+        'New foreign table',
+        [
+          {
+            name: 'object',
+            label: 'Table of',
+            type: 'select',
+            options: s.objects.map((/** @type {any} */ o) => o.label),
+            value: s.objects[0].label,
+          },
+        ],
+        'Next',
+      );
+      if (!pickObj) return;
+      obj = s.objects.find((/** @type {any} */ o) => o.label === pickObj.object);
+    }
+    const slug = obj
+      ? obj.label
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '_')
+          .replace(/^_|_$/g, '')
+      : '';
     const v = await formDialog(
-      'New foreign table',
+      obj ? `New ${obj.label} table` : 'New foreign table',
       [
         { name: 'schema', label: 'Schema', value: name, required: true },
-        { name: 'name', label: 'Table name', required: true },
+        { name: 'name', label: 'Table name', value: slug, required: true },
         {
           name: 'columns',
           label: 'Columns (name and type, one per line)',
           type: 'textarea',
-          value: 'id integer\nname text',
+          value: obj ? obj.columns : 'id integer\nname text',
           required: true,
+          hint: obj && s.docs ? 'Add the fields you need; the service’s documentation lists them' : undefined,
         },
+        ...(obj?.ask ?? []).map((/** @type {any} */ f) => ({
+          name: `o:${f.name}`,
+          label: f.label,
+          value: f.default ?? '',
+          required: f.required,
+          hint: f.hint,
+        })),
         ...s.table_fields.map((/** @type {any} */ f) => ({
           name: `o:${f.name}`,
           label: f.label,
@@ -418,7 +533,7 @@ export async function wrapperPage(params) {
           required: f.required,
           hint: f.hint,
         })),
-        ...(s.table_fields.length
+        ...(s.table_fields.length || obj
           ? []
           : [{ name: 'o_text', label: 'Table options (key=value, one per line)', type: 'textarea' }]),
       ],
@@ -434,7 +549,7 @@ export async function wrapperPage(params) {
         return { name: i < 0 ? l : l.slice(0, i), type: i < 0 ? 'text' : l.slice(i + 1).trim() };
       });
     /** @type {Record<string, string>} */
-    const options = v.o_text !== undefined ? parseOptions(v.o_text) : {};
+    const options = v.o_text !== undefined ? parseOptions(v.o_text) : { ...(obj?.options ?? {}) };
     for (const [k, val] of Object.entries(v)) if (k.startsWith('o:')) options[k.slice(2)] = val;
     try {
       await api.post(`${base}/tables`, { schema: v.schema, name: v.name, columns, options });
@@ -445,12 +560,25 @@ export async function wrapperPage(params) {
     }
   };
   const importSchema = async () => {
+    const imp = s.import;
     const v = await formDialog(
       'Import tables',
       [
-        { name: 'remote_schema', label: 'Remote schema', value: 'public', required: true },
+        {
+          name: 'remote_schema',
+          label: imp?.schemaLabel ?? 'Remote schema',
+          value: imp ? imp.schema : 'public',
+          required: true,
+        },
         { name: 'tables', label: 'Tables (comma-separated; empty imports all)' },
         { name: 'into_schema', label: 'Into schema', value: name, required: true },
+        ...(imp?.options ?? []).map((/** @type {any} */ f) => ({
+          name: `io:${f.name}`,
+          label: f.label,
+          required: f.required,
+          value: f.default ?? '',
+          hint: f.hint,
+        })),
       ],
       'Import',
     );
@@ -460,10 +588,14 @@ export async function wrapperPage(params) {
         .split(',')
         .map((t) => t.trim())
         .filter(Boolean);
+      /** @type {Record<string, string>} */
+      const options = {};
+      for (const [k, val] of Object.entries(v)) if (k.startsWith('io:') && val) options[k.slice(3)] = val;
       const r = await api.post(`${base}/import`, {
         remote_schema: v.remote_schema,
         tables,
         into_schema: v.into_schema,
+        ...(Object.keys(options).length ? { options } : {}),
       });
       toast(`Imported ${r.imported.length} table${r.imported.length === 1 ? '' : 's'}`);
       refresh();
@@ -580,7 +712,14 @@ export async function wrapperPage(params) {
       ],
       `${s.label}${s.comment ? ` · ${s.comment}` : ''}`,
     ),
-    h('p', null, testResult),
+    h(
+      'p',
+      null,
+      testResult,
+      s.docs
+        ? [' ', h('a', { href: s.docs, target: '_blank', rel: 'noopener' }, `${s.label} wrapper documentation`)]
+        : null,
+    ),
     h(
       'section',
       { class: 'card' },

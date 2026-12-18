@@ -1720,6 +1720,36 @@ test('integrations: connect another Postgres, test it, import remote tables and 
   }
 });
 
+test('integrations: a Supabase Wrappers service is set up from its form and its objects', async () => {
+  // A stand-in for the handler the wrappers extension provides.
+  await s.ctx.db.query(`
+    CREATE FUNCTION public.stripe_fdw_handler() RETURNS fdw_handler
+      AS '$libdir/postgres_fdw', 'postgres_fdw_handler' LANGUAGE C STRICT;`);
+  try {
+    await go('integrations');
+    await page.waitForSelector('[data-section=supabase-wrappers] .template-card.disabled[data-kind=bigquery]');
+    await shot('integrations-services');
+    await page.locator('[data-section=supabase-wrappers] a.template-card', { hasText: 'Stripe' }).click();
+    await fillDialog({ Name: 'billing', 'Secret key': 'sk_test_e2e' }, 'Connect');
+    await page.waitForSelector('h1:text-is("billing")');
+    await page.waitForSelector('a:has-text("Stripe wrapper documentation")');
+    await page.getByRole('button', { name: 'New foreign table' }).click();
+    await fillDialog({ 'Table of': 'Subscriptions' }, 'Next');
+    const dlg = page.locator('dialog[open]');
+    assert.equal(await dlg.locator('label', { hasText: 'Table name' }).locator('input').inputValue(), 'subscriptions');
+    assert.match(await dlg.locator('textarea').inputValue(), /attrs jsonb/);
+    await dlg.getByRole('button', { name: 'Create' }).click();
+    await page.waitForSelector('h2:text-is("Foreign tables (1)")');
+    await page.waitForSelector('td code:text-is("billing.subscriptions")');
+    await shot('integrations-stripe');
+  } finally {
+    await s.ctx.db.query(`DROP SERVER IF EXISTS billing CASCADE`);
+    await s.ctx.db.query(`DROP FOREIGN DATA WRAPPER IF EXISTS stripe_wrapper CASCADE`);
+    await s.ctx.db.query(`DROP FUNCTION IF EXISTS public.stripe_fdw_handler()`);
+    await s.ctx.db.query(`DELETE FROM vault.secrets WHERE name LIKE 'wrapper:%'`);
+  }
+});
+
 test('integrations: a pipeline copies a publication into another database and streams changes', async (t) => {
   const level = await s.ctx.db.query(`SHOW wal_level`);
   if (level.rows[0].wal_level !== 'logical') return t.skip('wal_level is not logical');

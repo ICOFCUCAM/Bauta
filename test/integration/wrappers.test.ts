@@ -174,3 +174,121 @@ test('a CSV file as a table, with typed columns; injection in types is refused',
   const list = await call('GET', '/admin/v1/wrappers');
   assert.equal(list.json.servers[0].tables, 1);
 });
+
+test('Supabase Wrappers: guided services, secrets in the vault, tables from objects, wasm packages', async () => {
+  // Stand-ins for the handlers the wrappers extension provides.
+  await s.ctx.db.query(`
+    CREATE FUNCTION public.stripe_fdw_handler() RETURNS fdw_handler
+      AS '$libdir/postgres_fdw', 'postgres_fdw_handler' LANGUAGE C STRICT;
+    CREATE FUNCTION public.stripe_fdw_validator(text[], oid) RETURNS void LANGUAGE plpgsql AS $$ BEGIN END $$;
+    CREATE FUNCTION public.wasm_fdw_handler() RETURNS fdw_handler
+      AS '$libdir/postgres_fdw', 'postgres_fdw_handler' LANGUAGE C STRICT;`);
+  const list = await call('GET', '/admin/v1/wrappers');
+  const kind = (id: string) => list.json.kinds.find((k: any) => k.id === id);
+  assert.equal(list.json.supabase_wrappers.available, false, 'the extension is not on this server');
+  for (const id of ['stripe', 'firebase', 's3', 's3_vectors', 'clickhouse', 'bigquery', 'airtable', 'logflare'])
+    assert.ok(kind(id), id);
+  for (const id of ['auth0', 'cognito', 'redis', 'iceberg', 'paddle', 'snowflake', 'cal', 'calendly', 'clerk'])
+    assert.ok(kind(id), id);
+  for (const id of ['notion', 'slack', 'cfd1', 'hubspot', 'orb']) assert.ok(kind(id), id);
+  assert.equal(kind('stripe').group, 'Supabase Wrappers');
+  assert.equal(kind('stripe').available, true, 'its handler exists');
+  assert.equal(kind('notion').available, true, 'wasm wrappers share one handler');
+  assert.equal(kind('bigquery').available, false);
+  assert.equal(kind('stripe').installed, false);
+  assert.ok(kind('stripe').server.find((f: any) => f.name === 'api_key_id').secret);
+
+  // Without the extension or its handler: a clear message.
+  const missing = await call('POST', '/admin/v1/wrappers', {
+    kind: 'bigquery',
+    name: 'warehouse',
+    server_options: { project_id: 'p', dataset_id: 'd', sa_key_id: '{}' },
+  });
+  assert.equal(missing.status, 400);
+  assert.equal(missing.json.code, 'extension_unavailable');
+  assert.match(missing.json.message, /Supabase Wrappers extension/);
+
+  // Stripe: the wrapper is created from the handler, the key goes in the vault.
+  const created = await call('POST', '/admin/v1/wrappers', {
+    kind: 'stripe',
+    name: 'shop_stripe',
+    server_options: { api_key_id: 'sk_test_123' },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  assert.equal(created.json.wrapper, 'stripe_wrapper');
+  const fdw = await s.ctx.db.query(
+    `SELECT fdwhandler::regproc::text AS h, fdwvalidator::regproc::text AS v FROM pg_foreign_data_wrapper WHERE fdwname = 'stripe_wrapper'`,
+  );
+  assert.deepEqual(fdw.rows[0], { h: 'stripe_fdw_handler', v: 'stripe_fdw_validator' });
+  const detail = await call('GET', '/admin/v1/wrappers/shop_stripe');
+  assert.equal(detail.json.kind, 'stripe');
+  assert.match(detail.json.options.api_key_id, /^[0-9a-f-]{36}$/, 'the option holds the vault id, not the key');
+  assert.equal(detail.json.options.api_url, 'https://api.stripe.com/v1');
+  const secret = async () =>
+    (
+      await s.ctx.db.query(`SELECT decrypted_secret FROM vault.decrypted_secrets WHERE id = $1`, [
+        detail.json.options.api_key_id,
+      ])
+    ).rows[0]?.decrypted_secret;
+  assert.equal(await secret(), 'sk_test_123');
+  assert.ok(detail.json.objects.length >= 24);
+  assert.equal(detail.json.import.schema, 'stripe');
+  assert.match(detail.json.docs, /wrappers\/stripe$/);
+
+  // A table from one of Stripe's objects.
+  const customers = detail.json.objects.find((o: any) => o.label === 'Customers');
+  assert.deepEqual(customers.options, { object: 'customers', rowid_column: 'id' });
+  const t = await call('POST', '/admin/v1/wrappers/shop_stripe/tables', {
+    schema: 'stripe',
+    name: 'customers',
+    columns: customers.columns.split('\n').map((l: string) => ({ name: l.split(' ')[0], type: l.split(' ')[1] })),
+    options: customers.options,
+  });
+  assert.equal(t.status, 201, JSON.stringify(t.json));
+  const tables = (await call('GET', '/admin/v1/wrappers/shop_stripe')).json.tables;
+  assert.deepEqual(tables[0].options, { object: 'customers', rowid_column: 'id' });
+  assert.deepEqual(
+    tables[0].columns.map((c: any) => `${c.name} ${c.type}`),
+    ['id text', 'attrs jsonb'],
+  );
+
+  // A new key replaces the vault secret in place.
+  assert.equal(
+    (await call('PATCH', '/admin/v1/wrappers/shop_stripe', { server_options: { api_key_id: 'sk_live_9' } })).status,
+    200,
+  );
+  const after = (await call('GET', '/admin/v1/wrappers/shop_stripe')).json;
+  assert.equal(after.options.api_key_id, detail.json.options.api_key_id);
+  assert.equal(await secret(), 'sk_live_9');
+
+  // A wasm wrapper gets its pinned package.
+  const cal = await call('POST', '/admin/v1/wrappers', {
+    kind: 'cal',
+    name: 'bookings',
+    server_options: { api_key_id: 'cal_live_1' },
+  });
+  assert.equal(cal.status, 201, JSON.stringify(cal.json));
+  const calOpts = (await call('GET', '/admin/v1/wrappers/bookings')).json.options;
+  assert.equal(calOpts.fdw_package_name, 'supabase:cal-fdw');
+  assert.equal(calOpts.fdw_package_version, '0.1.0');
+  assert.match(
+    calOpts.fdw_package_url,
+    /^https:\/\/github\.com\/supabase\/wrappers\/releases\/download\/wasm_cal_fdw_v0\.1\.0\/cal_fdw\.wasm$/,
+  );
+  assert.match(calOpts.fdw_package_checksum, /^[0-9a-f]{64}$/);
+  assert.equal(calOpts.api_url, 'https://api.cal.com/v2');
+  // Unknown options are refused for a guided kind.
+  const bad = await call('POST', '/admin/v1/wrappers', {
+    kind: 'cal',
+    name: 'x',
+    server_options: { api_key_id: 'k', evil: '1' },
+  });
+  assert.equal(bad.status, 400);
+
+  // Removing the connection removes its secrets from the vault.
+  assert.equal((await call('DELETE', '/admin/v1/wrappers/shop_stripe')).status, 204);
+  assert.equal(await secret(), undefined);
+  assert.equal((await call('DELETE', '/admin/v1/wrappers/bookings')).status, 204);
+  const left = await s.ctx.db.query(`SELECT count(*)::int AS n FROM vault.secrets WHERE name LIKE 'wrapper:%'`);
+  assert.equal(left.rows[0].n, 0);
+});

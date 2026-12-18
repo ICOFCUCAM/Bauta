@@ -156,7 +156,36 @@
 <tr><td>Any other installed wrapper</td><td>—</td><td>if it supports it</td><td></td></tr>
 </tbody>
 </table></div>
-<p><code>postgres_fdw</code> and <code>file_fdw</code> come with PostgreSQL. The others are packages you install on the database server (for example <code>apt-get install postgresql-16-mysql-fdw</code>); Studio lists the ones that are available. Any other foreign data wrapper installed in the database, such as those from Supabase Wrappers, appears too, with its options entered as <code>key=value</code> lines.</p>
+<p><code>postgres_fdw</code> and <code>file_fdw</code> come with PostgreSQL. The others are packages you install on the database server (for example <code>apt-get install postgresql-16-mysql-fdw</code>); Studio lists the ones that are available. Any other foreign data wrapper installed in the database appears too, with its options entered as <code>key=value</code> lines.</p>
+<h3 id="services-supabase-wrappers">Services (Supabase Wrappers)</h3>
+<p>The <strong>Services</strong> section of the Integrations page connects to SaaS APIs and warehouses through <a href="https://github.com/supabase/wrappers">Supabase Wrappers</a>, the <code>wrappers</code> extension:</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Service</th><th>Wrapper</th><th>Needs <code>wrappers</code></th><th>Tables</th></tr></thead>
+<tbody>
+<tr><td>Stripe</td><td><code>stripe_wrapper</code></td><td>0.1.0</td><td>24 objects (customers, subscriptions, invoices…), or import the <code>stripe</code> schema</td></tr>
+<tr><td>Firebase</td><td><code>firebase_wrapper</code></td><td>0.1.0</td><td>Auth users, Firestore collections</td></tr>
+<tr><td>AWS S3</td><td><code>s3_wrapper</code></td><td>0.1.0</td><td>CSV, JSON lines or Parquet files</td></tr>
+<tr><td>AWS S3 Vectors</td><td><code>s3_vectors_wrapper</code></td><td>0.5.6</td><td>Import a vector bucket's indexes</td></tr>
+<tr><td>ClickHouse</td><td><code>clickhouse_wrapper</code></td><td>0.1.0</td><td>Tables or queries, writable with a row id column</td></tr>
+<tr><td>BigQuery</td><td><code>bigquery_wrapper</code></td><td>0.1.0</td><td>Tables or queries in a dataset</td></tr>
+<tr><td>Airtable</td><td><code>airtable_wrapper</code></td><td>0.1.0</td><td>Tables and views of a base</td></tr>
+<tr><td>Logflare</td><td><code>logflare_wrapper</code></td><td>0.1.0</td><td>Endpoints</td></tr>
+<tr><td>Auth0</td><td><code>auth0_wrapper</code></td><td>0.3.0</td><td>Users</td></tr>
+<tr><td>AWS Cognito</td><td><code>cognito_wrapper</code></td><td>0.3.0</td><td>Users, or import the <code>cognito</code> schema</td></tr>
+<tr><td>Redis</td><td><code>redis_wrapper</code></td><td>0.3.0</td><td>Lists, sets, sorted sets, hashes, streams, and several keys at once</td></tr>
+<tr><td>Apache Iceberg</td><td><code>iceberg_wrapper</code></td><td>0.5.3</td><td>Import a namespace from AWS S3 Tables or a REST catalog</td></tr>
+<tr><td>Paddle, Snowflake, Cal.com, Calendly, Clerk, Notion, Slack, Cloudflare D1, HubSpot, Orb</td><td>Wasm wrappers</td><td>0.4.0</td><td>Each service's objects</td></tr>
+</tbody>
+</table></div>
+<p>Each service has its own form. Keys and tokens you enter are stored in the <a href="/docs/database#vault">vault</a>, and the wrapper's option holds the secret's id, as Supabase does. Changing a key replaces the vault secret in place. Removing the connection deletes its secrets.</p>
+<p>The first connection to a service sets the extension up:</p>
+<ul>
+<li><code>CREATE EXTENSION wrappers</code> runs in the <code>extensions</code> schema, when it isn't created yet;</li>
+<li>the service's foreign data wrapper is created from the extension's handler and validator.</li>
+</ul>
+<p>Wasm wrappers load their package from the wrappers project's releases. Each package is pinned to a version and its checksum.</p>
+<p><strong>New foreign table</strong> offers the service's objects, such as Customers, Invoices or a Firestore collection. Each one fills in the table options and a set of columns to start from. Most objects read as <code>id</code> plus the whole object in <code>attrs jsonb</code>; add any other fields you need, as the linked wrapper documentation lists them. <strong>Import tables</strong> imports a service's schema where the wrapper supports it, for example <code>stripe</code>, <code>cognito</code>, an Iceberg namespace or an S3 vector bucket.</p>
+<p>The <code>wrappers</code> extension is a package you install on the database server. Until it's there, its services are listed with <strong>Needs extension</strong>. Its secrets are read through the vault, so queries on these tables work on Bauta's own connections: Studio, the REST and GraphQL APIs, and functions.</p>
 <h3 id="connecting">Connecting</h3>
 <ol>
 <li><strong>Integrations → Wrappers → New connection</strong>, and choose what to connect to.</li>

@@ -16,7 +16,40 @@ A wrapper connects your database to another one, or to a file, using PostgreSQL'
 | CSV and text files                                    | `file_fdw`     | one table at a time   |                                |
 | Any other installed wrapper                           | —              | if it supports it     |                                |
 
-`postgres_fdw` and `file_fdw` come with PostgreSQL. The others are packages you install on the database server (for example `apt-get install postgresql-16-mysql-fdw`); Studio lists the ones that are available. Any other foreign data wrapper installed in the database, such as those from Supabase Wrappers, appears too, with its options entered as `key=value` lines.
+`postgres_fdw` and `file_fdw` come with PostgreSQL. The others are packages you install on the database server (for example `apt-get install postgresql-16-mysql-fdw`); Studio lists the ones that are available. Any other foreign data wrapper installed in the database appears too, with its options entered as `key=value` lines.
+
+### Services (Supabase Wrappers)
+
+The **Services** section of the Integrations page connects to SaaS APIs and warehouses through [Supabase Wrappers](https://github.com/supabase/wrappers), the `wrappers` extension:
+
+| Service                                                                                 | Wrapper              | Needs `wrappers` | Tables                                                                          |
+| --------------------------------------------------------------------------------------- | -------------------- | ---------------- | ------------------------------------------------------------------------------- |
+| Stripe                                                                                  | `stripe_wrapper`     | 0.1.0            | 24 objects (customers, subscriptions, invoices…), or import the `stripe` schema |
+| Firebase                                                                                | `firebase_wrapper`   | 0.1.0            | Auth users, Firestore collections                                               |
+| AWS S3                                                                                  | `s3_wrapper`         | 0.1.0            | CSV, JSON lines or Parquet files                                                |
+| AWS S3 Vectors                                                                          | `s3_vectors_wrapper` | 0.5.6            | Import a vector bucket's indexes                                                |
+| ClickHouse                                                                              | `clickhouse_wrapper` | 0.1.0            | Tables or queries, writable with a row id column                                |
+| BigQuery                                                                                | `bigquery_wrapper`   | 0.1.0            | Tables or queries in a dataset                                                  |
+| Airtable                                                                                | `airtable_wrapper`   | 0.1.0            | Tables and views of a base                                                      |
+| Logflare                                                                                | `logflare_wrapper`   | 0.1.0            | Endpoints                                                                       |
+| Auth0                                                                                   | `auth0_wrapper`      | 0.3.0            | Users                                                                           |
+| AWS Cognito                                                                             | `cognito_wrapper`    | 0.3.0            | Users, or import the `cognito` schema                                           |
+| Redis                                                                                   | `redis_wrapper`      | 0.3.0            | Lists, sets, sorted sets, hashes, streams, and several keys at once             |
+| Apache Iceberg                                                                          | `iceberg_wrapper`    | 0.5.3            | Import a namespace from AWS S3 Tables or a REST catalog                         |
+| Paddle, Snowflake, Cal.com, Calendly, Clerk, Notion, Slack, Cloudflare D1, HubSpot, Orb | Wasm wrappers        | 0.4.0            | Each service's objects                                                          |
+
+Each service has its own form. Keys and tokens you enter are stored in the [vault](database.md#vault), and the wrapper's option holds the secret's id, as Supabase does. Changing a key replaces the vault secret in place. Removing the connection deletes its secrets.
+
+The first connection to a service sets the extension up:
+
+- `CREATE EXTENSION wrappers` runs in the `extensions` schema, when it isn't created yet;
+- the service's foreign data wrapper is created from the extension's handler and validator.
+
+Wasm wrappers load their package from the wrappers project's releases. Each package is pinned to a version and its checksum.
+
+**New foreign table** offers the service's objects, such as Customers, Invoices or a Firestore collection. Each one fills in the table options and a set of columns to start from. Most objects read as `id` plus the whole object in `attrs jsonb`; add any other fields you need, as the linked wrapper documentation lists them. **Import tables** imports a service's schema where the wrapper supports it, for example `stripe`, `cognito`, an Iceberg namespace or an S3 vector bucket.
+
+The `wrappers` extension is a package you install on the database server. Until it's there, its services are listed with **Needs extension**. Its secrets are read through the vault, so queries on these tables work on Bauta's own connections: Studio, the REST and GraphQL APIs, and functions.
 
 ### Connecting
 
