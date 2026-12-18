@@ -415,6 +415,28 @@ test('authentication: create, ban and unban a user', async () => {
   await shot('user');
   await page.getByRole('button', { name: 'Unban' }).click();
   await page.waitForSelector('.badge:has-text("active")');
+  // The user's page shows the account's activity, newest first: created, banned, unbanned by an admin.
+  const activity = page.locator('section[data-card="activity"]');
+  await activity.locator('tr[data-action="user_unbanned"]').waitFor();
+  assert.deepEqual(
+    await activity.locator('tbody tr').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-action'))),
+    ['user_unbanned', 'user_banned', 'user_signedup'],
+  );
+
+  // Authentication → Audit logs: every entry, filtered by action and searched.
+  await go('auth/~audit');
+  await page.locator('tr[data-action="user_banned"]').first().waitFor();
+  await shot('auth-audit-logs');
+  await page.getByLabel('Action').selectOption('user_banned');
+  await page.waitForFunction(() =>
+    Array.from(document.querySelectorAll('tbody tr[data-action]')).every(
+      (r) => r.getAttribute('data-action') === 'user_banned',
+    ),
+  );
+  await page.locator('tbody tr', { hasText: 'studio.user@example.com' }).first().waitFor();
+  await page.getByLabel('Action').selectOption('');
+  await page.getByLabel('Search audit logs').fill('nobody-at-all@nowhere');
+  await page.getByText('No entries match these filters.').waitFor();
 
   // A phone-only user.
   await go('auth');
@@ -1252,6 +1274,18 @@ test('edge functions: create, edit, deploy, invoke, see logs', async () => {
   await page.getByRole('button', { name: 'Pause' }).click();
   await page.waitForSelector('.badge.warn:has-text("paused")');
   await shot('function-schedules');
+
+  // Invocation history: filter by trigger and status, and search the console output.
+  const history = page.locator('.card', { has: page.locator('h2', { hasText: /^Invocations$/ }) });
+  await history.getByLabel('Trigger').selectOption('schedule');
+  await history.locator('details.log-entry .badge', { hasText: 'scheduled' }).first().waitFor();
+  await history.getByLabel('Trigger').selectOption('');
+  await history.getByLabel('Status').selectOption('5xx');
+  await history.getByText('No invocations match these filters.').waitFor();
+  await history.getByLabel('Status').selectOption('');
+  await history.getByLabel('Search invocations').fill('greeting Ada');
+  await history.locator('details.log-entry').first().waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('.card details.log-entry').length === 1);
 });
 
 test('backups: back up, see the restore test pass, restore into a new database', async () => {
@@ -1519,6 +1553,59 @@ test('realtime inspector: join as anon, see broadcasts both ways, presence and d
   await page.getByRole('button', { name: 'Leave' }).click();
   await page.waitForSelector('text=Not connected.');
   other.close();
+});
+
+test('storage and realtime policies: grouped by bucket, created from templates', async () => {
+  await s.ctx.db.query(`INSERT INTO storage.buckets (id, public) VALUES ('avatars', false) ON CONFLICT DO NOTHING`);
+
+  // Storage: a per-user folder policy for one bucket, from a template, reviewed and run.
+  await go('storage/~policies');
+  const bucket = page.locator('section[data-bucket="avatars"]');
+  await bucket.getByText('No policies: only the service role').waitFor();
+  await bucket.getByRole('button', { name: 'Policy for avatars' }).click();
+  await fillDialog({ 'Start from': 'Users manage files in a folder named after their user id' }, 'Next');
+  await fillDialog({}, 'Review SQL');
+  const review = page.locator('dialog[open]');
+  const sql = review.locator('textarea[aria-label="SQL"]');
+  await sql.waitFor();
+  const text = await sql.inputValue();
+  assert.match(text, /CREATE POLICY "avatars_own_folder" ON "storage"\."objects"/);
+  assert.match(text, /FOR ALL/);
+  assert.match(
+    text,
+    /USING \(bucket_id = 'avatars' AND \(storage\.foldername\(name\)\)\[1\] = \(select auth\.uid\(\)\)::text\)/,
+  );
+  await review.getByRole('button', { name: 'Run', exact: true }).click();
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
+  await bucket.locator('td', { hasText: 'avatars_own_folder' }).waitFor();
+  await shot('storage-policies');
+  const pol = await s.ctx.db.query(
+    `SELECT cmd, roles::text[] AS roles FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND policyname = 'avatars_own_folder'`,
+  );
+  assert.deepEqual(pol.rows, [{ cmd: 'ALL', roles: ['authenticated'] }]);
+
+  // Realtime: receiving broadcasts on room:* topics.
+  await go('realtime/policies');
+  const rt = page.locator('section[data-table="realtime.messages"]');
+  await rt.getByText('No policies').waitFor();
+  await page.locator('#content').getByRole('button', { name: 'New policy' }).click();
+  await fillDialog({ 'Start from': 'Signed-in users receive broadcasts', 'Only topics matching': 'room:%' }, 'Next');
+  await fillDialog({}, 'Review SQL');
+  const rsql = page.locator('dialog[open] textarea[aria-label="SQL"]');
+  await rsql.waitFor();
+  assert.match(
+    await rsql.inputValue(),
+    /USING \(realtime\.messages\.extension = 'broadcast' AND realtime\.topic\(\) LIKE 'room:%'\)/,
+  );
+  await page.locator('dialog[open]').getByRole('button', { name: 'Run', exact: true }).click();
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
+  await rt.locator('td', { hasText: 'room_receive_broadcast' }).waitFor();
+  await rt.getByText('join and receive').waitFor();
+  await shot('realtime-policies');
+  await s.ctx.db.query(
+    `DROP POLICY avatars_own_folder ON storage.objects;
+     DROP POLICY room_receive_broadcast ON realtime.messages;`,
+  );
 });
 
 test('integrations: connect another Postgres, test it, import remote tables and preview them', async () => {
@@ -1887,6 +1974,8 @@ test('narrow screens: no page runs past the right edge at 390px', async () => {
     'connect',
     'storage',
     'storage/~s3',
+    'storage/~policies',
+    'realtime/policies',
     'backups',
     'security',
     'logs',

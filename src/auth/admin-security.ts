@@ -224,6 +224,68 @@ export function authSecurityRoutes(app: FastifyInstance, ctx: Ctx) {
 
   // ------------------------------------------------------------------ a user's sessions
 
+  // ------------------------------------------------------------------ audit trail
+
+  /**
+   * The Auth audit trail (auth.audit_log_entries), newest first: filter by user (the actor, or the
+   * user an admin acted on), action, text (actor, action, IP) and time; page with the x-next-cursor
+   * header's value as `cursor`.
+   */
+  app.get('/auth/v1/admin/audit', async (req, reply) => {
+    await requireService(ctx, req);
+    const q = req.query as Record<string, string | undefined>;
+    const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 500);
+    const where: string[] = [];
+    const args: unknown[] = [];
+    const add = (sql: string, ...v: unknown[]) => {
+      let s = sql;
+      for (const x of v) {
+        args.push(x);
+        s = s.replace('?', '$' + String(args.length));
+      }
+      where.push(s);
+    };
+    if (q.user_id) {
+      if (!/^[0-9a-f-]{36}$/i.test(q.user_id)) throw new ApiError(400, 'user_id is a user id', 'invalid_user_id');
+      add(`(payload->>'actor_id' = ? OR payload->'traits'->>'user_id' = ?)`, q.user_id, q.user_id);
+    }
+    if (q.action) add(`payload->>'action' = ?`, q.action);
+    if (q.q) {
+      const like = `%${q.q.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+      add(
+        `(payload->>'actor_username' ILIKE ? OR payload->>'action' ILIKE ? OR ip_address ILIKE ? OR payload->'traits'->>'user_email' ILIKE ?)`,
+        like,
+        like,
+        like,
+        like,
+      );
+    }
+    for (const k of ['since', 'until'] as const) {
+      if (!q[k]) continue;
+      const t = new Date(q[k]!);
+      if (Number.isNaN(t.getTime())) throw new ApiError(400, `${k} is not a date`, 'invalid_time');
+      add(k === 'since' ? 'created_at >= ?::timestamptz' : 'created_at < ?::timestamptz', t.toISOString());
+    }
+    if (q.cursor) {
+      const m = /^(.+)~([0-9a-f-]{36})$/i.exec(q.cursor);
+      if (!m || Number.isNaN(new Date(m[1]).getTime())) throw new ApiError(400, 'Invalid cursor', 'invalid_cursor');
+      add('(created_at, id) < (?::timestamptz, ?::uuid)', m[1], m[2]);
+    }
+    args.push(limit + 1);
+    const { rows } = await db.query(
+      `SELECT id, created_at, created_at::text AS at_text, ip_address, payload
+         FROM auth.audit_log_entries ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+        ORDER BY created_at DESC, id DESC LIMIT $${args.length}`,
+      args,
+    );
+    if (rows.length > limit) {
+      rows.length = limit;
+      const last = rows[rows.length - 1];
+      reply.header('x-next-cursor', `${last.at_text}~${last.id}`);
+    }
+    return rows.map(({ at_text: _, ...r }) => r);
+  });
+
   app.get('/auth/v1/admin/users/:id/sessions', async (req) => {
     await requireService(ctx, req);
     const { id } = req.params as { id: string };

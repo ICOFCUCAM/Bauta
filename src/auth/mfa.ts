@@ -1,3 +1,4 @@
+import { authAudit } from './audit-trail.js';
 import {
   createCipheriv,
   createDecipheriv,
@@ -333,6 +334,13 @@ export function mfaRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!f.rowCount) throw new ApiError(404, 'Factor not found', 'factor_not_found');
     if (f.rows[0].status === 'verified') await requireAal2IfEnrolled(c);
     await db.query(`DELETE FROM auth.mfa_factors WHERE id::text = $1`, [id]);
+    await authAudit(ctx, req, {
+      action: 'factor_unenrolled',
+      logType: 'factor',
+      actorId: c.sub,
+      actorUsername: String(c.email ?? c.phone ?? ''),
+      traits: { factor_id: id, factor_type: f.rows[0].factor_type },
+    });
     if (f.rows[0].status === 'verified') {
       const user = await findUserById(db, c.sub);
       if (user) ctx.auth.notices.send(user, 'mfa_factor_unenrolled', { factorType: f.rows[0].factor_type });

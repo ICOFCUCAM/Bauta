@@ -65,6 +65,10 @@ Redirect targets must be on `SITE_URL` or listed in `AUTH_REDIRECT_URLS`; anythi
 | `DELETE /sessions/{id}`                    | user | Revoke one session                                                                                                                                                                                                                                                      |
 | `DELETE /user/identities/{id}`             | user | Unlink an OAuth identity (one sign-in method must remain)                                                                                                                                                                                                               |
 
+**Rate limits.** Per client IP, shared by every server: 150 token refreshes, 30 code or link verifications, 30 sign-ups and sign-ins, and 30 Web3 sign-ins per 5 minutes, and 30 anonymous sign-ins per hour (`AUTH_RATE_LIMIT_*`, 0 = off; Authentication → Settings → Rate limits). Over a limit the answer is `429` with `error: over_request_rate_limit`. Emails and text messages have their own limits (`AUTH_EMAIL_RATE_LIMIT`, `AUTH_SMS_RATE_LIMIT`).
+
+**Audit trail.** Sign-ups, sign-ins (`login`, with the provider), session refreshes (`token_refreshed`), account and password changes, password-reset requests, second factors verified or removed, providers unlinked, sign-outs, and admins creating, inviting, banning, unbanning and deleting users are written to `auth.audit_log_entries` — the table and payload shape Supabase Auth uses (`actor_id`, `actor_username`, `action`, `log_type`, `traits`) — in the same transaction as the change. Failed sign-ins are security events in Sentinel instead. `GET /auth/v1/admin/audit` (service key, `users:read`) filters by `user_id`, `action`, `q`, `since` and `until`, and pages with the `x-next-cursor` header. Entries are kept 90 days (`AUTH_AUDIT_LOG_RETENTION_DAYS`); `AUTH_AUDIT_LOG=false` stops writing them.
+
 ### Multi-factor authentication (TOTP)
 
 | Method & path                  | Auth | Description                                                                                                              |
@@ -415,7 +419,9 @@ CREATE POLICY "room members" ON realtime.messages FOR SELECT TO authenticated
 
 A public and a private channel with the same name are separate channels.
 
-**Limits:** broadcast payloads up to 4 KB, presence state up to 1 KB, 25 messages/second per connection (bursts up to 50), and 100 channels per connection.
+**Limits:** broadcast payloads up to 4 KB (`REALTIME_MAX_PAYLOAD_BYTES`), presence state up to 1 KB, 25 broadcasts/second per connection (`REALTIME_MAX_EVENTS_PER_SECOND`, bursts of twice that), 10 presence updates/second (`REALTIME_MAX_PRESENCE_EVENTS_PER_SECOND`), and 100 channels per connection. With `REALTIME_PRIVATE_ONLY=true`, clients can join only private channels. All of these are under Realtime → Settings and apply without a restart.
+
+Studio's **Realtime → Policies** lists the policies on `realtime.messages` and creates them from templates: receive or send broadcasts, see or share presence, a user's own `user:<id>` topic, and members of a room — each optionally limited to topics matching a pattern such as `room:%`.
 
 **From the server:** `SELECT realtime.send('{"msg":"hi"}', 'event', 'room:42', true)` in SQL, or `POST /realtime/v1/api/broadcast {messages: [{topic, event, payload, private}]}`. The HTTP API requires the service key for public topics and send permission for private ones.
 

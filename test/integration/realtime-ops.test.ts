@@ -179,3 +179,64 @@ test('after a database outage the listener comes back once: one LISTEN connectio
   await new Promise((r) => setTimeout(r, 9000)); // any duplicate chains would have connected by now
   assert.equal(await listeners(), 1);
 });
+
+test('realtime settings: private channels only, payload size and per-client rates apply at once', async () => {
+  const set = async (values: Record<string, unknown>) => {
+    const r = await s.app.inject({
+      method: 'PATCH',
+      url: '/admin/v1/settings',
+      remoteAddress: '127.0.0.1',
+      headers: { apikey: service },
+      payload: { values },
+    });
+    assert.equal(r.statusCode, 200, r.body);
+  };
+  await set({
+    REALTIME_PRIVATE_ONLY: true,
+    REALTIME_MAX_PAYLOAD_BYTES: 300,
+    REALTIME_MAX_EVENTS_PER_SECOND: 2,
+    REALTIME_MAX_PRESENCE_EVENTS_PER_SECOND: 1,
+  });
+  try {
+    // A public join is refused for clients; the service role may still join.
+    const c = client();
+    await c.until(() => c.msgs.some((m) => m.type === 'connected'));
+    c.send({ type: 'join', id: 'pub', topic: 'lobby' });
+    await c.until(() => c.msgs.some((m) => m.id === 'pub' && m.type === 'error'));
+    assert.match(c.msgs.find((m) => m.id === 'pub').message, /Only private channels/);
+    c.ws.close();
+
+    const svc = client(service);
+    await svc.until(() => svc.msgs.some((m) => m.type === 'connected'));
+    svc.send({ type: 'join', id: 'j', topic: 'ops' });
+    await svc.until(() => svc.msgs.some((m) => m.id === 'j' && m.type === 'joined'));
+
+    // Payload limit
+    svc.send({ type: 'broadcast', id: 'big', topic: 'ops', event: 'e', payload: { x: 'y'.repeat(400) } });
+    await svc.until(() => svc.msgs.some((m) => m.id === 'big' && m.type === 'error'));
+    assert.match(svc.msgs.find((m) => m.id === 'big').message, /exceeds 300 bytes/);
+
+    // Broadcast rate: 2/s with bursts of 4. The bucket was filled at connect under the old rate,
+    // so drain it first, then count what a fast burst gets through.
+    for (let i = 0; i < 60; i++) svc.send({ type: 'broadcast', id: `d${i}`, topic: 'ops', event: 'e', payload: {} });
+    await svc.until(() => svc.msgs.some((m) => m.id === 'd59'));
+    const limited = svc.msgs.filter((m) => /^d\d+$/.test(m.id) && m.type === 'error');
+    assert.ok(limited.length >= 50, `rate limited ${limited.length} of 60`);
+    assert.match(limited[0].message, /Too many realtime messages/);
+
+    // Presence has its own, separate budget: 1/s with bursts of 2.
+    for (let i = 0; i < 5; i++)
+      svc.send({ type: 'presence', event: 'track', id: `p${i}`, topic: 'ops', payload: { n: i } });
+    await svc.until(() => svc.msgs.some((m) => m.id === 'p4'));
+    const pLimited = svc.msgs.filter((m) => /^p\d$/.test(m.id) && m.type === 'error');
+    assert.equal(pLimited.length, 3, JSON.stringify(svc.msgs.filter((m) => /^p\d$/.test(m.id))));
+    svc.ws.close();
+  } finally {
+    await set({
+      REALTIME_PRIVATE_ONLY: null,
+      REALTIME_MAX_PAYLOAD_BYTES: null,
+      REALTIME_MAX_EVENTS_PER_SECOND: null,
+      REALTIME_MAX_PRESENCE_EVENTS_PER_SECOND: null,
+    });
+  }
+});

@@ -7,7 +7,7 @@ n	title	verdict	evidence	missing
 6	Create Table	Done	Batch 9: column grid in newTable (studio/app/pages/tables.js createTableSql): type list with enums, array, default suggestions, PK/required/unique, references with on-delete, schema chosen by the picker, live SQL; Import is on the new table's header	
 7	Exposed Auth Users	Done	src/schema/lints.ts:76 auth_users_exposed; #/advisors	
 8	No Primary Key	Done	src/schema/lints.ts:277 no_primary_key	
-9	Editor	Partial	#/tables	Table editor lists public schema only (src/admin/routes.ts:122, tables.js:199): add a schema switcher (auth, storage, other schemas; protected schemas read-only) to browse and edit rows
+9	Editor	Done	Batch 9 theme 1: schema picker in the table editor (tables.js), platform schemas read-only, /rest/v1 with Accept-/Content-Profile for non-exposed schemas (src/rest/studio-schemas.ts)	
 10	Editor / [id]	Done	#/tables/<name> main.js:41	
 11	Editor / New	Done	#/tables/~new tables.js:94	
 12	Run SQL	Done	#/sql new tab sql.js:209	
@@ -39,10 +39,10 @@ n	title	verdict	evidence	missing
 38	Quickstart: OpenAI Vector Search	Done	studio/app/pages/sql-templates.js:738 Vector search	
 39	Template: Replication status report	Done	studio/app/pages/sql-templates.js:307	
 40	Quickstart: LangChain	Done	studio/app/pages/sql-templates.js:778	
-41	Template: Install dbdev	Missing	no dbdev/pg_tle anywhere in src or studio	Add an "Install dbdev" template (pg_tle + dbdev client from database.dev) or an equivalent package-install flow; document that pg_tle must be available on the server
+41	Template: Install dbdev	Done	Batch 9 theme 4: "Install dbdev" SQL template (studio/app/pages/sql-templates.js install-dbdev; needs pg_tle and http; database.dev API key left as a placeholder)	
 42	Template: Large objects	Done	studio/app/pages/sql-templates.js:294	
-43	Template: Limit MFA verification attempts to one in 2 seconds	Missing	hook supported src/auth/hooks.ts:65 but no template	Add SQL template for mfa_verification_attempt hook limiting attempts to one per 2 seconds (table of last attempts + function) with the AUTH_HOOK_MFA_VERIFICATION setting to set
-44	Template: Add Auth Hook (Password Verification Attempt)	Missing	hook supported src/auth/hooks.ts:64 but no template	Add SQL template for password_verification_attempt hook (lock out after N failed attempts) with the AUTH_HOOK_PASSWORD_VERIFICATION setting to set
+43	Template: Limit MFA verification attempts to one in 2 seconds	Done	Batch 9 theme 4: hook-mfa-verification SQL template (public.mfa_verification_attempt_hook, one attempt per 2 s); test/integration/auth-hook-templates.test.ts	
+44	Template: Add Auth Hook (Password Verification Attempt)	Done	Batch 9 theme 4: hook-password-verification SQL template (locks after 5 failures in 15 min, cleared on success); real sign-in lockout in test/integration/auth-hook-templates.test.ts	
 45	Template: Add Auth Hook (Custom Access Token)	Done	studio/app/pages/sql-templates.js:415	
 46	Template: Add Auth Hook (General)	Done	studio/app/pages/sql-templates.js:415 and :444 (custom claims, before-user-created hook skeletons)	
 47	Quickstart: Instruments	Done	studio/app/pages/sql-templates.js:841	
@@ -108,7 +108,7 @@ n	title	verdict	evidence	missing
 107	Providers	Done	#/auth/~settings (src/settings/catalog.ts:691 providerDefs, 19 providers + email/phone/SAML/web3)	
 108	Providers (Third Party)	Done	#/auth/~settings (src/settings/catalog.ts:479 AUTH_THIRD_PARTY_ISSUERS; listed auth-security.js:230)	
 109	Sessions	Done	#/auth/~settings (src/settings/catalog.ts:274-292 timebox, inactivity, single session)	
-110	Rate Limits	Partial	#/auth/~settings (src/settings/catalog.ts:162,229 email/SMS send interval only)	Configurable per-endpoint auth rate limits are missing: token refreshes, OTP/link verifications, anonymous sign-ins, sign-ups and sign-ins per IP, Web3 sign-ins (per 5 min/hour). Today only email/SMS send interval plus one global SENTINEL_RATE_LIMIT_PER_MIN (env).
+110	Rate Limits	Done	Batch 9 theme 4: per-IP limits for token refreshes, verifications, sign-ups/sign-ins, anonymous and Web3 sign-ins on Sentinel shared counters (src/auth/rate-limits.ts; AUTH_RATE_LIMIT_*; Authentication → Settings → Rate limits; 429 over_request_rate_limit); test/integration/auth-rate-limits.test.ts	
 111	Email Templates	Done	Batch 9: labels for all 13 EMAIL_KINDS and notice_variables for notice templates (auth-security.js templatesPage)	
 112	SMTP Settings	Done	#/auth/~settings (src/settings/catalog.ts:146 SMTP_URL, MAIL_FROM; POST /admin/v1/settings/test-email)	
 113	Multi Factor Authentication (MFA)	Done	#/auth/~settings (src/settings/catalog.ts:333-348 TOTP, max factors, phone MFA)	
@@ -119,11 +119,11 @@ n	title	verdict	evidence	missing
 118	Auth Performance Settings	Cloud-only	n/a	Supabase tunes the separate GoTrue server connection share by compute size. Self-hosted: auth runs in-process on the shared pool DB_POOL_MAX (src/config.ts:1006, env only).
 119	Overview	Done	#/observability/~auth observability.js:881 (sign-ups, failed sign-ins, DAU/MAU, by method/provider)	
 120	OAuth Apps	Done	#/auth/~oauth-apps auth-apps.js:70; /auth/v1/admin/oauth/clients	
-121	Emails	Partial	#/auth/~templates auth-security.js:287	Template editor works for all 13 kinds (src/auth/hooks.ts:19) but the Studio labels map (auth-security.js:290) only names 5, so the reauthentication and 7 security-notice chips render with no text and the Reset dialog says "undefined"; add labels for all EMAIL_KINDS and show notice_variables for notice templates.
+121	Emails	Done	Batch 9 theme 2: labels for all 13 email kinds and notice variables (auth-security.js)	
 122	Passkeys	Done	#/auth/~settings (src/settings/catalog.ts:404-413 passkey RP id/name/origins; user passkeys auth.js:447)	
 123	OAuth Server	Done	#/auth/~settings (src/settings/catalog.ts:371-386 OAuth 2.1 server; src/auth/oauth-server.ts)	
 124	Multi-Factor	Done	#/auth/~settings (src/settings/catalog.ts:333-348)	
-125	Audit Logs	Partial	auth.* events in request logs (src/observability/telemetry.ts:86) via #/observability/~logs	No auth audit trail: sign-in/sign-up/token rows carry no user id (telemetry.ts:272 uses only the bearer claims, null on sign-in) and live only for log retention. Build an auth.audit_log_entries-style table (actor, action, ip, user agent) written by auth routes, an Audit logs tab under Authentication and an Activity section on the user page.
+125	Audit Logs	Done	Batch 9 theme 4: auth.audit_log_entries (migration 0042, Supabase payload shape) written in-transaction by sign-up, login, refresh, MFA, user changes, recovery, logout, unlink and admin actions (src/auth/audit-trail.ts); GET /auth/v1/admin/audit; Authentication → Audit logs tab and user Activity card (studio/app/pages/auth-audit.js); retention AUTH_AUDIT_LOG_RETENTION_DAYS; test/integration/auth-audit-trail.test.ts	
 126	Performance	Cloud-only	n/a	Same as Auth Performance Settings; self-hosted equivalent is DB_POOL_MAX env.
 127	Auth Users	Done	#/auth auth.js:19	
 128	Auth	Done	#/auth auth.js:19	
@@ -140,12 +140,12 @@ n	title	verdict	evidence	missing
 139	Auth OTP Long Expiry	Done	src/schema/lints.ts:760 auth_otp_long_expiry	
 140	Auth OTP Short Length	Done	src/config.ts:1077 AUTH_OTP_LENGTH min 6 enforced, so a short OTP cannot be configured	
 141	Auth Absolute Connection Management Strategy	Cloud-only	n/a	GoTrue absolute vs percentage connection strategy is a hosted compute concern; self-hosted uses DB_POOL_MAX.
-142	Minimum password length not set or inadequate	Partial	#/auth/~settings (src/settings/catalog.ts:300 AUTH_PASSWORD_MIN_LENGTH min 6, default 8)	No advisor lint warns when the minimum password length is set below 8; add auth_password_min_length to src/schema/lints.ts linking to Attack protection.
+142	Minimum password length not set or inadequate	Done	Batch 9 theme 3: auth_password_min_length advisor rule (src/schema/health-lints.ts)	
 143	Leaked Password Protection Disabled	Done	src/schema/lints.ts:751 auth_leaked_password_protection	
 144	Insufficient MFA Options	Done	src/schema/lints.ts:769 auth_insufficient_mfa_options	
-145	Password Policy Missing	Partial	#/auth/~settings (src/settings/catalog.ts:309 AUTH_PASSWORD_REQUIRED_CHARACTERS)	No advisor lint flags an empty password policy (required characters none); add auth_password_policy_missing lint.
+145	Password Policy Missing	Done	Batch 9 theme 3: auth_password_policy_missing advisor rule (src/schema/health-lints.ts)	
 146	No Backup Admin Detected	Done	src/schema/lints.ts:722 no_backup_admin	
-147	Auth / Templates / [templateId]	Partial	#/auth/~templates?kind=<kind> auth-security.js:289	Template editor works for all 13 kinds (src/auth/hooks.ts:19) but the Studio labels map (auth-security.js:290) only names 5, so the reauthentication and 7 security-notice chips render with no text and the Reset dialog says "undefined"; add labels for all EMAIL_KINDS and show notice_variables for notice templates.
+147	Auth / Templates / [templateId]	Done	Batch 9 theme 2: every template kind labelled (auth-security.js)	
 148	Email (sign-in provider)	Done	#/auth/~settings (src/settings/catalog.ts:100-181 sign-ups, confirm email, OTP)	
 149	Phone (sign-in provider)	Done	#/auth/~settings (src/settings/catalog.ts:192-247 Twilio/Vonage/webhook SMS)	
 150	Apple (sign-in provider)	Done	src/auth/providers.ts apple; Studio section auth.providers.apple	
@@ -162,9 +162,9 @@ n	title	verdict	evidence	missing
 161	LinkedIn (OIDC) (sign-in provider)	Done	src/auth/providers.ts linkedin; Studio section auth.providers.linkedin	
 162	Notion (sign-in provider)	Done	src/auth/providers.ts notion; Studio section auth.providers.notion	
 163	Twitch (sign-in provider)	Done	src/auth/providers.ts twitch; Studio section auth.providers.twitch	
-164	Twitter (Deprecated) (sign-in provider)	Missing	src/auth/providers.ts:361 twitter is OAuth 2.0 only	Twitter OAuth 1.0a provider not implemented (deprecated in Supabase; low priority).
+164	Twitter (Deprecated) (sign-in provider)	Missing	src/auth/providers.ts:361 twitter is OAuth 2.0 only	Not planned: deprecated by Supabase (Twitter OAuth 1.0a / legacy Slack); the current Twitter (OAuth 2.0) and Slack (OIDC) providers are implemented.
 165	X / Twitter (OAuth 2.0) (sign-in provider)	Done	src/auth/providers.ts twitter; Studio section auth.providers.twitter	
-166	Slack (Deprecated) (sign-in provider)	Missing	src/auth/providers.ts:164 slack is OIDC only	Legacy Slack OAuth (non-OIDC) provider not implemented (deprecated in Supabase; low priority).
+166	Slack (Deprecated) (sign-in provider)	Missing	src/auth/providers.ts:164 slack is OIDC only	Not planned: deprecated by Supabase (Twitter OAuth 1.0a / legacy Slack); the current Twitter (OAuth 2.0) and Slack (OIDC) providers are implemented.
 167	Slack (OIDC) (sign-in provider)	Done	src/auth/providers.ts slack; Studio section auth.providers.slack	
 168	Spotify (sign-in provider)	Done	src/auth/providers.ts spotify; Studio section auth.providers.spotify	
 169	WorkOS (sign-in provider)	Done	src/auth/providers.ts workos; Studio section auth.providers.workos	
@@ -188,13 +188,13 @@ n	title	verdict	evidence	missing
 187	Storage / Vectors	Done	#/storage/~vectors storage-platform.js:33	
 188	Storage / Vectors / Buckets / [bucketId]	Done	storage-platform.js:152 vectorBucketPage	
 189	Storage / Files / Settings	Done	#/settings/~storage	
-190	Storage / Files / Policies	Partial	#/database/~policies database-more.js:84 (all schemas incl storage.objects)	No storage-specific policy UI: Storage has no Policies tab, and templates (database-more.js:35) are row-owner based; add bucket-grouped policies view for storage.objects with templates (public read of a bucket, per-user folder via storage.foldername(name), authenticated upload) per operation.
+190	Storage / Files / Policies	Done	Batch 9 theme 4: Storage → Policies tab, storage.objects policies grouped by bucket with storage templates (public read, signed-in read/upload, own folder via storage.foldername, own files, images only) (studio/app/pages/scoped-policies.js); e2e "storage and realtime policies"	
 191	Storage / Files / Buckets / [bucketId]	Done	#/storage/<bucket> storage.js:317	
 192	Storage / Analytics	Done	#/storage/~analytics storage-platform.js:456	
 193	Storage / Analytics / Buckets / [bucketId]	Done	storage-platform.js:530 analyticsBucketPage	
 194	Overview	Done	#/functions/<name> functions.js:284, metrics card functions.js:542	
-195	Invocations	Partial	functions.js:507 Recent invocations	Per-function page shows only the latest 30 rows (functions.js:404; API src/functions/routes.ts:293 has only limit, no time range/status/search/paging). Full history needs SQL in Log queries. Add a filterable invocations/log view (time range, status, search, pagination) per function.
-196	Logs	Partial	functions.js:507; function_logs in Log queries (log-sql.ts:24)	Per-function page shows only the latest 30 rows (functions.js:404; API src/functions/routes.ts:293 has only limit, no time range/status/search/paging). Full history needs SQL in Log queries. Add a filterable invocations/log view (time range, status, search, pagination) per function.
+195	Invocations	Done	Batch 9 theme 4: invocation history with time range, status, trigger and text filters and Load more (studio/app/pages/functions.js invocationHistory; GET /admin/v1/functions/:name/logs since/until/status/trigger/version/q/before_id + x-next-before-id; test/integration/function-invocations.test.ts)	
+196	Logs	Done	Batch 9 theme 4: invocation history with time range, status, trigger and text filters and Load more (studio/app/pages/functions.js invocationHistory; GET /admin/v1/functions/:name/logs since/until/status/trigger/version/q/before_id + x-next-before-id; test/integration/function-invocations.test.ts)	
 197	Code	Done	functions.js:299 editor + Deploy, versions functions.js:890	
 198	Settings	Done	functions.js:351 Settings dialog	
 199	Edge Functions	Done	#/functions functions.js:26	
@@ -206,8 +206,8 @@ n	title	verdict	evidence	missing
 205	Create Edge Function Secret	Done	functions.js:82 PUT /admin/v1/function-secrets/:name	
 206	Functions / [functionSlug]	Done	#/functions/<name> functions.js:284	
 207	Functions / [functionSlug] / Code	Done	functions.js:299	
-208	Functions / [functionSlug] / Logs	Partial	functions.js:507	Per-function page shows only the latest 30 rows (functions.js:404; API src/functions/routes.ts:293 has only limit, no time range/status/search/paging). Full history needs SQL in Log queries. Add a filterable invocations/log view (time range, status, search, pagination) per function.
-209	Functions / [functionSlug] / Invocations	Partial	functions.js:507	Per-function page shows only the latest 30 rows (functions.js:404; API src/functions/routes.ts:293 has only limit, no time range/status/search/paging). Full history needs SQL in Log queries. Add a filterable invocations/log view (time range, status, search, pagination) per function.
+208	Functions / [functionSlug] / Logs	Done	Batch 9 theme 4: invocation history with time range, status, trigger and text filters and Load more (studio/app/pages/functions.js invocationHistory; GET /admin/v1/functions/:name/logs since/until/status/trigger/version/q/before_id + x-next-before-id; test/integration/function-invocations.test.ts)	
+209	Functions / [functionSlug] / Invocations	Done	Batch 9 theme 4: invocation history with time range, status, trigger and text filters and Load more (studio/app/pages/functions.js invocationHistory; GET /admin/v1/functions/:name/logs since/until/status/trigger/version/q/before_id + x-next-before-id; test/integration/function-invocations.test.ts)	
 210	Functions / [functionSlug] / Details	Done	functions.js:351	
 211	Template: Simple Hello World	Done	function-templates.js hello-world	
 212	Template: Supabase Database Access	Done	function-templates.js database-access	
@@ -219,14 +219,14 @@ n	title	verdict	evidence	missing
 218	Template: Stripe Webhook Example	Done	function-templates.js stripe-webhook	
 219	Template: Send Emails	Done	function-templates.js send-email	
 220	Template: Image Transformation	Done	function-templates.js image-transform	
-221	Template: WebSocket Server Example	Partial	runtime supports WebSockets (src/functions/runtime.ts:37) but no template	Add a WebSocket server template (Deno.upgradeWebSocket echo/chat) to function-templates.js.
+221	Template: WebSocket Server Example	Done	Batch 9 theme 4: websocket-server function template (Deno.upgradeWebSocket echo) in studio/app/pages/function-templates.js	
 222	Inspector	Done	#/realtime/inspector realtime-inspector.js:342 join, listen, send	
-223	Policies	Partial	#/database/~policies covers realtime.messages generically	Realtime has no Policies tab (realtime-inspector.js:14 tabs: Overview, Inspector); add one listing realtime.messages policies with templates using realtime.topic() and extension (broadcast/presence) for read/write.
-224	Settings	Partial	#/settings/~realtime catalog.ts:583-612 connection/channel/buffer limits	Missing: toggle to allow only private channels (no public channels), events-per-second and presence-events-per-second limits, max payload size (hardcoded 4096, src/realtime/channels.ts:54).
+223	Policies	Done	Batch 9 theme 4: Realtime → Policies tab for realtime.messages with broadcast/presence/own-topic/room templates and topic patterns via realtime.topic() (studio/app/pages/scoped-policies.js)	
+224	Settings	Done	Batch 9 theme 4: REALTIME_PRIVATE_ONLY, REALTIME_MAX_EVENTS_PER_SECOND, REALTIME_MAX_PRESENCE_EVENTS_PER_SECOND, REALTIME_MAX_PAYLOAD_BYTES in the settings catalog, applied live (src/realtime/channels.ts); Realtime → Settings tab; test in test/integration/realtime-ops.test.ts	
 225	Realtime	Done	#/realtime/inspector	
 226	Realtime requests	Done	#/observability/~realtime observability.js:1225	
-227	Realtime authorization checks are slow	Partial	alert metric realtime_authz_p95 (src/observability/alerts.ts:43)	No advisor finding: user must create an alert rule. Add a performance advisor (src/schema/lints.ts) that flags slow realtime.messages policy checks (p95 authz time) and links to the policies.
-228	Realtime concurrent clients are close to the limit	Partial	alert metric realtime_connections_percent (src/observability/alerts.ts:42)	No advisor finding when concurrent clients near REALTIME_MAX_CONNECTIONS; add a performance advisor linking to Realtime settings.
+227	Realtime authorization checks are slow	Done	Batch 9 theme 3: realtime_authz_slow health rule (src/schema/health-lints.ts)	
+228	Realtime concurrent clients are close to the limit	Done	Batch 9 theme 3: realtime_clients_near_limit health rule (src/schema/health-lints.ts)	
 229	Check settings	Done	#/advisors/~rules advisors.js:rulesView; PUT /admin/v1/advisors/rules/:kind	
 230	Health Advisor	Done	#/advisors/~health advisors.js findingsView + /admin/v1/health checks	
 231	Security Advisor	Done	#/advisors/~security advisors.js	

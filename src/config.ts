@@ -209,6 +209,14 @@ export interface Config {
     maxChannelsPerConnection: number;
     /** Bytes queued for one client before messages to it are dropped; at twice this it is disconnected. */
     maxBufferBytes: number;
+    /** Refuse public (non-private) channel joins from clients; private channels are checked by RLS. */
+    privateOnly: boolean;
+    /** Broadcast messages one client may send per second (bursts up to twice this). */
+    maxEventsPerSecond: number;
+    /** Presence updates one client may send per second (bursts up to twice this). */
+    maxPresenceEventsPerSecond: number;
+    /** Largest broadcast payload, as JSON bytes. */
+    maxPayloadBytes: number;
   };
   functions: {
     /** Where function code and the Deno module cache live. */
@@ -291,6 +299,15 @@ export interface AuthConfig {
   otpTtlSec: number;
   /** Minimum seconds between emails of the same kind to the same user. */
   emailRateLimitSec: number;
+  /**
+   * Requests per client IP per window (0 = off): token refreshes, OTP and link verifications,
+   * sign-ups and sign-ins, and Web3 sign-ins per 5 minutes; anonymous sign-ins per hour.
+   */
+  rateLimits: { tokenRefresh: number; verify: number; signIn: number; anonymous: number; web3: number };
+  /** Write sign-ins, sign-outs, refreshes and account changes to auth.audit_log_entries. */
+  auditLog: boolean;
+  /** Days auth.audit_log_entries rows are kept (0 = forever). */
+  auditLogRetentionDays: number;
   /** Optional SQL function (schema.name) that can rewrite access token claims. */
   accessTokenHook?: string;
   oauth: Record<string, OAuthProviderConfig>;
@@ -1055,6 +1072,15 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       mailFrom: str('MAIL_FROM', 'Bauta <no-reply@localhost>'),
       otpTtlSec: int('AUTH_OTP_TTL', 3600, 60, 86_400),
       emailRateLimitSec: int('AUTH_EMAIL_RATE_LIMIT', 60, 0, 3600),
+      rateLimits: {
+        tokenRefresh: int('AUTH_RATE_LIMIT_TOKEN_REFRESH', 150, 0, 1_000_000),
+        verify: int('AUTH_RATE_LIMIT_VERIFY', 30, 0, 1_000_000),
+        signIn: int('AUTH_RATE_LIMIT_SIGN_IN', 30, 0, 1_000_000),
+        anonymous: int('AUTH_RATE_LIMIT_ANONYMOUS', 30, 0, 1_000_000),
+        web3: int('AUTH_RATE_LIMIT_WEB3', 30, 0, 1_000_000),
+      },
+      auditLog: bool('AUTH_AUDIT_LOG', true),
+      auditLogRetentionDays: int('AUTH_AUDIT_LOG_RETENTION_DAYS', 90, 0, 3650),
       accessTokenHook,
       oauth,
       sms,
@@ -1113,6 +1139,10 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       maxSubscriptionsPerConnection: int('REALTIME_MAX_SUBSCRIPTIONS_PER_CONNECTION', 100, 1, 10_000),
       maxChannelsPerConnection: int('REALTIME_MAX_CHANNELS_PER_CONNECTION', 100, 1, 10_000),
       maxBufferBytes: int('REALTIME_MAX_BUFFER_BYTES', 4 * 1024 * 1024, 64 * 1024, 256 * 1024 * 1024),
+      privateOnly: bool('REALTIME_PRIVATE_ONLY', false),
+      maxEventsPerSecond: int('REALTIME_MAX_EVENTS_PER_SECOND', 25, 1, 10_000),
+      maxPresenceEventsPerSecond: int('REALTIME_MAX_PRESENCE_EVENTS_PER_SECOND', 10, 1, 1_000),
+      maxPayloadBytes: int('REALTIME_MAX_PAYLOAD_BYTES', 4096, 256, 3 * 1024 * 1024),
     },
     homepageEnabled: bool('HOMEPAGE_ENABLED', true),
     apiSchemas,

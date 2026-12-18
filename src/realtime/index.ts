@@ -401,7 +401,7 @@ export class Realtime {
         ip: req.ip,
         subs: new Map(),
         joins: new Map(),
-        bucket: { tokens: 50, at: Date.now() },
+        bucket: { tokens: this.ctx.cfg.realtime.maxEventsPerSecond * 2, at: Date.now() },
         socket,
         protocol: session ? 'phoenix' : 'bauta',
         connectedAt: new Date(),

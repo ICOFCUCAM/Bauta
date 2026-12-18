@@ -459,6 +459,127 @@ begin
 end;
 $$;`,
   },
+  {
+    id: 'hook-password-verification',
+    kind: 'template',
+    group: 'Auth',
+    title: 'Auth hook: lock out after repeated wrong passwords',
+    description:
+      'After 5 wrong passwords within 15 minutes, refuses sign-ins for that user until 15 minutes after the last one. Set AUTH_HOOK_PASSWORD_VERIFICATION_ATTEMPT=public.password_verification_attempt_hook.',
+    sql: `create table if not exists public.password_failed_verification_attempts (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  failures int not null default 0,
+  last_failed_at timestamptz not null default now()
+);
+-- Only the hook (running as the database owner) uses this table.
+alter table public.password_failed_verification_attempts enable row level security;
+
+create or replace function public.password_verification_attempt_hook(event jsonb)
+returns jsonb
+language plpgsql
+set search_path = ''
+as $$
+declare
+  uid uuid := (event ->> 'user_id')::uuid;
+  attempts public.password_failed_verification_attempts;
+begin
+  select * into attempts from public.password_failed_verification_attempts where user_id = uid;
+  -- Forget failures older than the window.
+  if attempts.user_id is not null and attempts.last_failed_at < now() - interval '15 minutes' then
+    delete from public.password_failed_verification_attempts where user_id = uid;
+    attempts := null;
+  end if;
+  if attempts.failures >= 5 then
+    return jsonb_build_object(
+      'decision', 'reject',
+      'message', 'Too many wrong passwords. Try again in 15 minutes.',
+      'should_logout_user', false);
+  end if;
+  if (event ->> 'valid')::boolean then
+    delete from public.password_failed_verification_attempts where user_id = uid;
+  else
+    insert into public.password_failed_verification_attempts (user_id, failures, last_failed_at)
+    values (uid, 1, now())
+    on conflict (user_id) do update set failures = password_failed_verification_attempts.failures + 1, last_failed_at = now();
+  end if;
+  return jsonb_build_object('decision', 'continue');
+end;
+$$;`,
+  },
+  {
+    id: 'hook-mfa-verification',
+    kind: 'template',
+    group: 'Auth',
+    title: 'Auth hook: limit MFA code attempts to one every 2 seconds',
+    description:
+      'Refuses a code entered less than 2 seconds after a wrong one for the same factor, which makes guessing codes impractical. Set AUTH_HOOK_MFA_VERIFICATION_ATTEMPT=public.mfa_verification_attempt_hook.',
+    sql: `create table if not exists public.mfa_failed_verification_attempts (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  factor_id uuid not null,
+  last_failed_at timestamptz not null default now(),
+  primary key (user_id, factor_id)
+);
+-- Only the hook (running as the database owner) uses this table.
+alter table public.mfa_failed_verification_attempts enable row level security;
+
+create or replace function public.mfa_verification_attempt_hook(event jsonb)
+returns jsonb
+language plpgsql
+set search_path = ''
+as $$
+declare
+  uid uuid := (event ->> 'user_id')::uuid;
+  fid uuid := (event ->> 'factor_id')::uuid;
+  last_failed timestamptz;
+begin
+  select last_failed_at into last_failed
+    from public.mfa_failed_verification_attempts where user_id = uid and factor_id = fid;
+  if last_failed is not null and now() - last_failed < interval '2 seconds' then
+    return jsonb_build_object('decision', 'reject', 'message', 'Wait a moment before entering another code.');
+  end if;
+  if (event ->> 'valid')::boolean then
+    delete from public.mfa_failed_verification_attempts where user_id = uid and factor_id = fid;
+  else
+    insert into public.mfa_failed_verification_attempts (user_id, factor_id, last_failed_at)
+    values (uid, fid, now())
+    on conflict (user_id, factor_id) do update set last_failed_at = now();
+  end if;
+  return jsonb_build_object('decision', 'continue');
+end;
+$$;`,
+  },
+  {
+    id: 'install-dbdev',
+    kind: 'template',
+    group: 'Schema',
+    title: 'Install dbdev (database.dev packages)',
+    description:
+      'Installs the dbdev client so dbdev.install(package) adds packages from database.dev. Needs the pg_tle and http extensions on the database server, and the public API key from database.dev’s installation instructions in place of the placeholder.',
+    needs: 'pg_tle and http extensions',
+    sql: `create extension if not exists http with schema extensions;
+create extension if not exists pg_tle;
+select pgtle.uninstall_extension_if_exists('supabase-dbdev');
+drop extension if exists "supabase-dbdev";
+select pgtle.install_extension(
+  'supabase-dbdev',
+  resp.contents ->> 'version',
+  'PostgreSQL package manager',
+  resp.contents ->> 'sql'
+)
+from extensions.http((
+  'GET',
+  'https://api.database.dev/rest/v1/package_versions?select=sql,version&package_name=eq.supabase-dbdev&order=version.desc&limit=1',
+  array[('apiKey', '<database.dev public API key>')::extensions.http_header],
+  null,
+  null
+)) x,
+lateral (select ((row_to_json(x) -> 'content') #>> '{}')::json -> 0) resp(contents);
+create extension "supabase-dbdev";
+select dbdev.install('supabase-dbdev');
+drop extension if exists "supabase-dbdev";
+create extension "supabase-dbdev";
+-- Then, for example: select dbdev.install('<handle>-<package>'); create extension "<handle>-<package>";`,
+  },
 
   // ------------------------------------------------------------------ quickstarts
   {

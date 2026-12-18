@@ -5,6 +5,7 @@ import type { Database } from '../db/index.js';
 import { ApiError } from '../rest/query.js';
 import type { Jwt } from './jwt.js';
 import { publicUser, sha256, type DbLike, type UserRow } from './users.js';
+import { userActor, writeAuthAudit } from './audit-trail.js';
 
 export type Aal = 'aal1' | 'aal2';
 export interface AmrEntry {
@@ -87,6 +88,23 @@ export class SessionService {
         opts.clientId ?? null,
         opts.clientId ? (opts.scope ?? '') : null,
       ],
+    );
+
+    // The audit trail, in the same transaction: a sign-in, a refresh, or an in-place MFA upgrade.
+    await writeAuthAudit(
+      client,
+      this.cfg,
+      opts.req,
+      !opts.family
+        ? {
+            action: 'login',
+            logType: 'account',
+            ...userActor(user),
+            traits: { provider: opts.method ?? 'unknown', ...(opts.clientId && { client_id: opts.clientId }) },
+          }
+        : opts.method
+          ? { action: 'mfa_verified', logType: 'factor', ...userActor(user), traits: { method: opts.method } }
+          : { action: 'token_refreshed', logType: 'token', ...userActor(user) },
     );
 
     // Single session per user: a new sign-in ends the user's other sessions (not those of OAuth apps,

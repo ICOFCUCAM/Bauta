@@ -389,20 +389,15 @@ export async function functionPage(params) {
     h('textarea', { rows: 4, 'aria-label': 'Request body', placeholder: '{"name": "Ada"}' }, '{"name": "Ada"}')
   );
   const result = h('div');
-  const logPanel = h('div');
-  /** @param {any[]} list */
-  const renderLogs = (list) =>
-    replace(
-      logPanel,
-      list.length === 0 ? empty('No invocations yet.') : h('div', { class: 'stack' }, list.map(logEntry)),
-    );
-  renderLogs(logs);
+  const logPanel = h('div', { class: 'stack' });
+  const inv = invocationHistory(name, logPanel);
+  inv.render(logs, null);
   /** The log row is written just after the response; poll briefly until it shows up. */
   const refreshLogs = async (/** @type {number} */ known) => {
     for (let i = 0; i < 10; i++) {
       await new Promise((r) => setTimeout(r, 200));
-      const latest = await api.get(`/admin/v1/functions/${encodeURIComponent(name)}/logs`, { limit: 30 });
-      if (latest.length && latest[0].id !== known) return renderLogs(latest);
+      const page = await inv.fetch(undefined);
+      if (page.rows.length && page.rows[0].id !== known) return inv.render(page.rows, page.next);
     }
   };
 
@@ -504,7 +499,7 @@ export async function functionPage(params) {
           result,
         ),
       ),
-      h('div', { class: 'card' }, h('h2', null, 'Recent invocations'), logPanel),
+      h('div', { class: 'card' }, h('h2', null, 'Invocations'), inv.toolbar, logPanel, inv.more),
     ),
     metricsCard(name),
     schedulesCard(name, schedules),
@@ -512,6 +507,106 @@ export async function functionPage(params) {
     dependenciesCard(name),
     versionsCard(name),
   );
+}
+
+/**
+ * Filterable invocation history: time range, status, trigger and text search, newest first,
+ * paged with the server's x-next-before-id header.
+ * @param {string} name @param {HTMLElement} panel
+ */
+function invocationHistory(name, panel) {
+  const range = /** @type {HTMLSelectElement} */ (
+    h(
+      'select',
+      { 'aria-label': 'Time range' },
+      [
+        ['', 'Any time'],
+        ['1', 'Last hour'],
+        ['24', 'Last 24 hours'],
+        ['168', 'Last 7 days'],
+      ].map(([v, l]) => h('option', { value: v }, l)),
+    )
+  );
+  const status = /** @type {HTMLSelectElement} */ (
+    h(
+      'select',
+      { 'aria-label': 'Status' },
+      [
+        ['', 'Any status'],
+        ['2xx', '2xx'],
+        ['3xx', '3xx'],
+        ['4xx', '4xx'],
+        ['5xx', '5xx'],
+        ['error', 'Errors'],
+      ].map(([v, l]) => h('option', { value: v }, l)),
+    )
+  );
+  const trigger = /** @type {HTMLSelectElement} */ (
+    h(
+      'select',
+      { 'aria-label': 'Trigger' },
+      [
+        ['', 'Any trigger'],
+        ['http', 'HTTP'],
+        ['schedule', 'Scheduled'],
+        ['preview', 'Preview'],
+      ].map(([v, l]) => h('option', { value: v }, l)),
+    )
+  );
+  const search = /** @type {HTMLInputElement} */ (
+    h('input', { type: 'search', 'aria-label': 'Search invocations', placeholder: 'Search path, error, output' })
+  );
+  /** @type {string | null} */
+  let next = null;
+  const more = /** @type {HTMLButtonElement} */ (
+    h('button', { class: 'secondary', hidden: true, onclick: () => load(true) }, 'Load more')
+  );
+  const filtered = () => Boolean(range.value || status.value || trigger.value || search.value.trim());
+  /** @param {string | undefined} before */
+  const fetchPage = async (before) => {
+    const res = await api.request('GET', `/admin/v1/functions/${encodeURIComponent(name)}/logs`, {
+      as: 'response',
+      query: {
+        limit: 30,
+        since: range.value ? new Date(Date.now() - Number(range.value) * 3_600_000).toISOString() : undefined,
+        status: status.value,
+        trigger: trigger.value,
+        q: search.value.trim(),
+        before_id: before,
+      },
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(body?.message ?? res.statusText);
+    return { rows: /** @type {any[]} */ (body), next: res.headers.get('x-next-before-id') };
+  };
+  /** @param {any[]} rows @param {string | null} cursor @param {boolean} [append] */
+  const render = (rows, cursor, append = false) => {
+    next = cursor;
+    more.hidden = !next;
+    if (!append) {
+      panel.replaceChildren();
+      if (!rows.length) panel.append(empty(filtered() ? 'No invocations match these filters.' : 'No invocations yet.'));
+    }
+    panel.append(...rows.map(logEntry));
+  };
+  /** @param {boolean} [append] */
+  const load = async (append = false) => {
+    try {
+      const page = await fetchPage(append ? (next ?? undefined) : undefined);
+      render(page.rows, page.next, append);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), 'error');
+    }
+  };
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  for (const el of [range, status, trigger]) el.addEventListener('change', () => load());
+  search.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => load(), 300);
+  });
+  const toolbar = h('div', { class: 'toolbar' }, range, status, trigger, search);
+  return { toolbar, more, render, fetch: fetchPage, filtered };
 }
 
 /** Invocations, errors, latency and cold starts of one function over a chosen range. @param {string} name */

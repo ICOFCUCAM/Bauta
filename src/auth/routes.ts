@@ -1,3 +1,5 @@
+import { checkAuthLimit, grantLimit } from './rate-limits.js';
+import { adminActor, authAudit, userActor, writeAuthAudit } from './audit-trail.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { revokeImpersonation } from './admin-security.js';
 import type pg from 'pg';
@@ -159,7 +161,9 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     await hooks.verifyCaptcha(req, body, caller.role);
 
     // Anonymous sign-in: no email, phone or password.
-    if (body.email === undefined && body.phone === undefined && body.password === undefined) {
+    const anonymous = body.email === undefined && body.phone === undefined && body.password === undefined;
+    checkAuthLimit(ctx, req, anonymous ? 'anonymous' : 'signIn');
+    if (anonymous) {
       if (!cfg.auth.anonymousEnabled) {
         throw new ApiError(422, 'Anonymous sign-ins are disabled', 'anonymous_provider_disabled');
       }
@@ -169,6 +173,12 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
           `INSERT INTO auth.users (is_anonymous, user_metadata, last_sign_in_at) VALUES (true, $1, now()) RETURNING *`,
           [metadata(body.data)],
         );
+        await writeAuthAudit(c, cfg, req, {
+          action: 'user_signedup',
+          logType: 'user',
+          ...userActor(rows[0]),
+          traits: { provider: 'anonymous' },
+        });
         return sessions.issue(c, rows[0], { method: 'anonymous', req });
       });
     }
@@ -197,6 +207,12 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         }
         throw e;
       }
+      await writeAuthAudit(c, cfg, req, {
+        action: 'user_signedup',
+        logType: 'user',
+        ...userActor(user),
+        traits: { provider: 'email' },
+      });
       if (confirm) {
         await sendTokenEmail(c, user, 'signup', email, body.redirect_to);
         // No session until the email is confirmed. Returned (not sent) so the
@@ -232,6 +248,12 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         }
         throw e;
       }
+      await writeAuthAudit(c, cfg, req, {
+        action: 'user_signedup',
+        logType: 'user',
+        ...userActor(user),
+        traits: { provider: 'phone' },
+      });
       if (confirm) {
         await sendSmsCode(c, user, 'sms', phone, req);
         return { user: publicUser(user), session: null, confirmation_sent_at: new Date() };
@@ -350,6 +372,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     await claimsFor(ctx, req);
     const grant = (req.query as Record<string, string>).grant_type;
     const handler = grants.get(grant);
+    if (handler) checkAuthLimit(ctx, req, grantLimit(grant));
     if (!handler) {
       throw new ApiError(
         400,
@@ -442,6 +465,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
 
   // Code entry (and link tokens posted by apps that intercept the link).
   app.post('/auth/v1/verify', async (req) => {
+    checkAuthLimit(ctx, req, 'verify');
     await claimsFor(ctx, req);
     const body = (req.body ?? {}) as Body;
     const kinds = VERIFY_KINDS[String(body.type)];
@@ -479,6 +503,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
 
   // One-click links in emails: verify, then redirect to the app with the session in the URL fragment.
   app.get('/auth/v1/verify', async (req, reply: FastifyReply) => {
+    checkAuthLimit(ctx, req, 'verify');
     const q = req.query as Record<string, string>;
     const fallback = safeRedirect(cfg.auth, q.redirect_to);
     const fail = (code: string, description: string) =>
@@ -516,6 +541,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     const user = await findUserByEmail(db, email);
     if (user && !isBanned(user)) {
       await sendTokenEmail(db, user, 'recovery', email, body.redirect_to).catch(swallowRateLimit);
+      await authAudit(ctx, req, { action: 'user_recovery_requested', logType: 'user', ...userActor(user) });
     }
     return {};
   });
@@ -727,6 +753,16 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       };
     });
     if (before) {
+      await authAudit(ctx, req, {
+        action: body.password !== undefined ? 'user_updated_password' : 'user_modified',
+        logType: 'user',
+        ...userActor(before),
+        traits: {
+          fields: ['email', 'phone', 'password', 'data'].filter(
+            (k) => (body as Record<string, unknown>)[k] !== undefined,
+          ),
+        },
+      });
       const after = { id: before.id, email: (result.email as string | null) ?? null };
       if (body.password !== undefined) ctx.auth.notices.send(after, 'password_changed');
       if (before.email && after.email && after.email !== before.email)
@@ -763,6 +799,13 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     } else {
       await db.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE family = $1`, [c.session_id ?? null]);
     }
+    await authAudit(ctx, req, {
+      action: 'logout',
+      logType: 'account',
+      actorId: c.sub,
+      actorUsername: String(c.email ?? c.phone ?? ''),
+      traits: { scope },
+    });
     await sessionsEnded();
     return reply.code(204).send();
   });
@@ -859,6 +902,12 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         throw e;
       });
     await audit(ctx, req, admin, 'user.create', rows[0].id, { email, phone: phone && maskPhone(phone) });
+    await authAudit(ctx, req, {
+      action: 'user_signedup',
+      logType: 'team',
+      ...adminActor(admin),
+      traits: { user_id: rows[0].id, user_email: rows[0].email ?? null, provider: 'admin' },
+    });
     return publicUser(rows[0]);
   });
 
@@ -878,6 +927,12 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       return u;
     });
     await audit(ctx, req, admin, 'user.invite', user.id, { email });
+    await authAudit(ctx, req, {
+      action: 'user_invited',
+      logType: 'team',
+      ...adminActor(admin),
+      traits: { user_id: user.id, user_email: email },
+    });
     return publicUser(user);
   });
 
@@ -963,6 +1018,12 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       ),
       ...(body.ban_duration !== undefined && { ban_duration: body.ban_duration }),
     });
+    await authAudit(ctx, req, {
+      action: action === 'user.update' ? 'user_modified' : action === 'user.ban' ? 'user_banned' : 'user_unbanned',
+      logType: 'team',
+      ...adminActor(admin),
+      traits: { user_id: id, user_email: rows[0].email ?? null },
+    });
     return publicUser(rows[0]);
   });
 
@@ -973,6 +1034,12 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!r.rowCount) throw new ApiError(404, 'User not found');
     await sessionsEnded();
     await audit(ctx, req, admin, 'user.delete', id, { email: r.rows[0].email });
+    await authAudit(ctx, req, {
+      action: 'user_deleted',
+      logType: 'team',
+      ...adminActor(admin),
+      traits: { user_id: id, user_email: r.rows[0].email ?? null },
+    });
     return reply.code(204).send();
   });
 }

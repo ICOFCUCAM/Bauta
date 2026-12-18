@@ -1,5 +1,6 @@
 // @ts-check
 import { api } from '../api.js';
+import { activityCard } from './auth-audit.js';
 import { authTabs } from './auth-security.js';
 import { confirmDialog, empty, formDialog, h, icon, pageHeader, toast, when, emptyArt } from '../dom.js';
 import { refresh, reportError } from '../main.js';
@@ -483,6 +484,7 @@ export async function userPage(params) {
       ),
     ),
     sessionsCard(id, sessions, act),
+    activityCard(id),
   );
 }
 

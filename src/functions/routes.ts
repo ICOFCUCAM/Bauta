@@ -290,14 +290,59 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     };
   });
 
-  app.get('/admin/v1/functions/:name/logs', async (req) => {
+  // Invocation history: filter by time, status class or code, trigger, version and text (path,
+  // error, request id, console output), newest first; page with before_id (the last id you saw).
+  app.get('/admin/v1/functions/:name/logs', async (req, reply) => {
     await requireService(ctx, req);
-    const q = req.query as Record<string, string>;
+    const q = req.query as Record<string, string | undefined>;
     const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 500);
-    const { rows } = await db.query(`SELECT * FROM bauta.function_logs WHERE function = $1 ORDER BY id DESC LIMIT $2`, [
-      (req.params as { name: string }).name,
-      limit,
-    ]);
+    const where = ['function = $1'];
+    const args: unknown[] = [(req.params as { name: string }).name];
+    const add = (sql: string, v: unknown) => {
+      args.push(v);
+      where.push(sql.replaceAll('?', `$${args.length}`));
+    };
+    const time = (k: 'since' | 'until') => {
+      const v = q[k];
+      if (!v) return;
+      const t = new Date(v);
+      if (Number.isNaN(t.getTime())) throw new ApiError(400, `${k} is not a date`, 'invalid_time');
+      add(k === 'since' ? 'at >= ?::timestamptz' : 'at < ?::timestamptz', t.toISOString());
+    };
+    time('since');
+    time('until');
+    if (q.status) {
+      const s = q.status.toLowerCase();
+      if (/^[1-5]xx$/.test(s)) add('status / 100 = ?::int', Number(s[0]));
+      else if (s === 'error') where.push('(status >= 500 OR error IS NOT NULL)');
+      else if (/^\d{3}$/.test(s)) add('status = ?::int', Number(s));
+      else throw new ApiError(400, 'status is 2xx, 3xx, 4xx, 5xx, error or a status code', 'invalid_status');
+    }
+    if (q.trigger) add(`coalesce(trigger, 'http') = ?`, q.trigger);
+    if (q.version) {
+      if (!/^\d+$/.test(q.version)) throw new ApiError(400, 'version is a number', 'invalid_version');
+      add('version = ?::int', Number(q.version));
+    }
+    if (q.q) {
+      const like = `%${q.q.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+      add(
+        `(path ILIKE ? OR coalesce(error, '') ILIKE ? OR coalesce(request_id, '') ILIKE ? OR logs::text ILIKE ?)`,
+        like,
+      );
+    }
+    if (q.before_id) {
+      if (!/^\d+$/.test(q.before_id)) throw new ApiError(400, 'before_id is a number', 'invalid_cursor');
+      add('id < ?::bigint', q.before_id);
+    }
+    args.push(limit + 1);
+    const { rows } = await db.query(
+      `SELECT * FROM bauta.function_logs WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT $${args.length}`,
+      args,
+    );
+    if (rows.length > limit) {
+      rows.length = limit;
+      reply.header('x-next-before-id', String(rows[rows.length - 1].id));
+    }
     return rows;
   });
 

@@ -282,4 +282,27 @@ Deno.serve(async (req) => {
 });
 `,
   },
+  {
+    id: 'websocket-server',
+    title: 'WebSocket server',
+    description:
+      'Accepts WebSocket connections and echoes each message back; a starting point for chat or live updates. Connect to wss://<server>/functions/v1/<name>?apikey=<publishable key>.',
+    source: `// One process per connection, open for up to 15 minutes.
+// Browsers can't set headers on a WebSocket, so a key comes in the URL (?apikey= or ?access_token=).
+Deno.serve((req) => {
+  if (req.headers.get('upgrade') !== 'websocket') {
+    return new Response('Connect with a WebSocket', { status: 426, headers: { Upgrade: 'websocket' } });
+  }
+  const { socket, response } = Deno.upgradeWebSocket(req);
+  socket.onopen = () => socket.send(JSON.stringify({ type: 'hello', at: new Date().toISOString() }));
+  socket.onmessage = (e) => {
+    if (typeof e.data !== 'string') return socket.send(e.data); // binary: send it back as is
+    socket.send(JSON.stringify({ type: 'echo', text: e.data }));
+  };
+  socket.onclose = () => console.log('connection closed');
+  socket.onerror = (e) => console.error('socket error', e);
+  return response;
+});
+`,
+  },
 ];

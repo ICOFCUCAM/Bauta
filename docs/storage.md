@@ -277,6 +277,10 @@ Every request under `/storage/v1` is logged (`storage.access_log`): time, operat
 - Storage → **Logs** (`GET /admin/v1/storage/logs`): filter by bucket, file, operation, status (`404` or `4xx`), user, IP, request id and time; export as CSV.
 - Storage → **Usage** (`GET /admin/v1/storage/analytics?days=…&bucket=…`): requests, bandwidth and errors per day, stored size over time (snapshotted daily), cache hit rate, usage against quotas per bucket, the largest users, and the slowest operations.
 
+## Policies
+
+Storage → **Policies** groups the row level security policies on `storage.objects` by the bucket their `bucket_id = '…'` condition names, with the ones that name no bucket under "Every bucket" and those on other storage tables after them. Each bucket gets policies from templates — anyone can download, signed-in users can download or upload, users manage files in a folder named after their user id (`(storage.foldername(name))[1] = auth.uid()::text`), users replace or delete files they uploaded (`owner`), signed-in users upload images only — and every change shows its SQL before it runs. Public buckets serve downloads by URL without a policy; uploads, changes and listing still need one.
+
 ## Why can (or can't) someone access a file?
 
 Storage → **Access**, or `POST /admin/v1/storage/explain` with `bucket`, `name`, `operation` (`select`, `insert`, `update`, `delete`) and `user_id` (or `role: "anon"`). For each RLS policy on `storage.objects`, it shows whether it applies and whether its condition passes for that user, evaluated with the user's claims in a read-only transaction that is rolled back; then it tries the operation itself the same way, to confirm the verdict. It also points out missing privileges, missing files, and public buckets.

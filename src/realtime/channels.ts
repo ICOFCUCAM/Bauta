@@ -14,8 +14,10 @@ export interface ChannelConn {
   claims: Claims;
   ip: string;
   joins: Map<string, Join>;
-  /** Token bucket for outgoing messages from this client. */
+  /** Token bucket for broadcasts from this client. */
   bucket: { tokens: number; at: number };
+  /** Token bucket for presence updates from this client (created on first use). */
+  presenceBucket?: { tokens: number; at: number };
 }
 
 interface Join {
@@ -51,9 +53,6 @@ interface Wire {
   all?: { t: string; v: boolean; r: string; key: string; m: Record<string, unknown> }[];
 }
 
-const MAX_PAYLOAD_BYTES = 4096;
-const MSGS_PER_SEC = 25;
-const BURST = 50;
 const PRESENCE_SYNC_MS = 15_000;
 const PRESENCE_EXPIRY_MS = 45_000;
 const TOPIC_RE = /^[\w:.\-/@]{1,255}$/;
@@ -148,6 +147,10 @@ export class Channels {
       throw new ApiError(400, 'Too many channels joined');
     const config = (msg.config ?? {}) as Record<string, any>;
     const priv = config.private === true;
+    if (!priv && this.ctx.cfg.realtime.privateOnly && conn.claims.role !== 'service_role') {
+      debugLog.add({ conn: conn.id, kind: 'join_denied', topic, detail: { private: false, reason: 'private_only' } });
+      throw new ApiError(403, `Only private channels can be joined: set config.private to true for "${topic}"`);
+    }
     let canSend = true;
     if (priv) {
       const perms = await this.authorize(conn.claims, topic);
@@ -196,22 +199,29 @@ export class Channels {
     for (const topic of [...conn.joins.keys()]) this.leave(conn, topic);
   }
 
-  /** Token bucket per connection, so one client can't flood a channel. */
-  private allow(conn: ChannelConn): boolean {
+  /**
+   * Token buckets per connection (one for broadcasts, one for presence), so one client can't
+   * flood a channel. The rates are read on each message, so a settings change applies at once.
+   */
+  private allow(conn: ChannelConn, kind: 'broadcast' | 'presence'): boolean {
+    const rate =
+      kind === 'broadcast'
+        ? this.ctx.cfg.realtime.maxEventsPerSecond
+        : this.ctx.cfg.realtime.maxPresenceEventsPerSecond;
     const now = Date.now();
-    const b = conn.bucket;
-    b.tokens = Math.min(BURST, b.tokens + ((now - b.at) / 1000) * MSGS_PER_SEC);
+    const b = kind === 'broadcast' ? conn.bucket : (conn.presenceBucket ??= { tokens: rate * 2, at: now });
+    b.tokens = Math.min(rate * 2, b.tokens + ((now - b.at) / 1000) * rate);
     b.at = now;
     if (b.tokens < 1) return false;
     b.tokens -= 1;
     return true;
   }
 
-  private requireJoin(conn: ChannelConn, msg: Record<string, any>): Join {
+  private requireJoin(conn: ChannelConn, msg: Record<string, any>, kind: 'broadcast' | 'presence'): Join {
     const join = conn.joins.get(String(msg.topic ?? ''));
     if (!join) throw new ApiError(400, 'Join the channel first');
     if (!join.canSend) throw new ApiError(403, 'Not authorized to send on this channel');
-    if (!this.allow(conn)) {
+    if (!this.allow(conn, kind)) {
       this.ctx.sentinel.record({ ip: conn.ip, kind: 'realtime_rate_limited', severity: 2 });
       throw new ApiError(429, 'Too many realtime messages');
     }
@@ -219,12 +229,13 @@ export class Channels {
   }
 
   async broadcast(conn: ChannelConn, msg: Record<string, any>) {
-    const join = this.requireJoin(conn, msg);
+    const join = this.requireJoin(conn, msg, 'broadcast');
     const event = String(msg.event ?? '').slice(0, 100);
     if (!event) throw new ApiError(400, 'event is required');
     const payload = msg.payload ?? {};
-    if (Buffer.byteLength(JSON.stringify(payload)) > MAX_PAYLOAD_BYTES) {
-      throw new ApiError(413, `Broadcast payload exceeds ${MAX_PAYLOAD_BYTES} bytes`);
+    const max = this.ctx.cfg.realtime.maxPayloadBytes;
+    if (Buffer.byteLength(JSON.stringify(payload)) > max) {
+      throw new ApiError(413, `Broadcast payload exceeds ${max} bytes`);
     }
     await this.publish({ i: this.instance, k: 'b', t: join.topic, v: join.private, e: event, p: payload, c: conn.id });
     debugLog.add({
@@ -241,7 +252,7 @@ export class Channels {
   }
 
   async track(conn: ChannelConn, msg: Record<string, any>) {
-    const join = this.requireJoin(conn, msg);
+    const join = this.requireJoin(conn, msg, 'presence');
     const meta = (msg.payload ?? {}) as Record<string, unknown>;
     if (typeof meta !== 'object' || Array.isArray(meta)) throw new ApiError(400, 'payload must be an object');
     if (Buffer.byteLength(JSON.stringify(meta)) > 1024) throw new ApiError(413, 'Presence state exceeds 1024 bytes');
@@ -268,7 +279,7 @@ export class Channels {
   /** Server-side broadcast (HTTP API). */
   async serverBroadcast(topic: string, event: string, payload: unknown, priv: boolean) {
     if (!TOPIC_RE.test(topic)) throw new ApiError(400, 'Invalid topic');
-    if (Buffer.byteLength(JSON.stringify(payload ?? {})) > MAX_PAYLOAD_BYTES)
+    if (Buffer.byteLength(JSON.stringify(payload ?? {})) > this.ctx.cfg.realtime.maxPayloadBytes)
       throw new ApiError(413, 'Payload too large');
     await this.publish({ i: this.instance, k: 'b', t: topic, v: priv, e: event.slice(0, 100), p: payload ?? {} });
   }

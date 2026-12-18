@@ -16,6 +16,7 @@ import { assistantPage } from './pages/assistant.js';
 import { webhooksPage, webhookPage } from './pages/webhooks.js';
 import { realtimePage } from './pages/realtime.js';
 import { realtimeInspectorPage } from './pages/realtime-inspector.js';
+import { realtimePoliciesPage } from './pages/scoped-policies.js';
 import { branchPage, branchesPage, mergeRequestsPage } from './pages/branches.js';
 import { notebookPage, notebooksPage } from './pages/notebooks.js';
 import { integrationsPage, pipelinePage, pipelinesPage, wrapperPage, wrappersPage } from './pages/integrations.js';
@@ -44,7 +45,7 @@ const ROUTES = [
   { pattern: /^database\/~([a-z-]+)$/, nav: 'database', render: databasePage },
   { pattern: /^auth$/, nav: 'auth', render: authPage },
   { pattern: /^auth\/~settings$/, nav: 'auth', render: authSettingsPage },
-  { pattern: /^auth\/~(security|templates|oauth-apps|sso)$/, nav: 'auth', render: authAdminPage },
+  { pattern: /^auth\/~(security|templates|oauth-apps|sso|audit)$/, nav: 'auth', render: authAdminPage },
   { pattern: /^auth\/([^/]+)$/, nav: 'auth', render: userPage },
   { pattern: /^storage$/, nav: 'storage', render: storagePage },
   { pattern: /^storage\/~([a-z0-9]+)$/, nav: 'storage', render: storageAdminPage },
@@ -56,6 +57,7 @@ const ROUTES = [
   { pattern: /^backups$/, nav: 'backups', render: backupsPage },
   { pattern: /^realtime$/, nav: 'realtime', render: realtimePage },
   { pattern: /^realtime\/inspector$/, nav: 'realtime', render: realtimeInspectorPage },
+  { pattern: /^realtime\/policies$/, nav: 'realtime', render: realtimePoliciesPage },
   { pattern: /^integrations$/, nav: 'integrations', render: integrationsPage },
   { pattern: /^integrations\/wrappers$/, nav: 'integrations', render: wrappersPage },
   { pattern: /^integrations\/wrappers\/([^/]+)$/, nav: 'integrations', render: wrapperPage },

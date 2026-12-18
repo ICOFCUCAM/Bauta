@@ -275,7 +275,7 @@
 </ul>
 <p>Studio shows the versions on each function's page, with <strong>View source</strong> and <strong>Roll back</strong>.</p>
 <h2 id="observability">Observability</h2>
-<p>Each invocation is logged with its status, duration, <code>console.*</code> output and every outbound request. The logs are visible in Studio and at <code>GET /admin/v1/functions/&lt;name&gt;/logs</code>, and kept for 7 days.</p>
+<p>Each invocation is logged with its status, duration, <code>console.*</code> output and every outbound request. The logs are kept for 7 days. In Studio, each function's <strong>Invocations</strong> list filters by time range, status (2xx to 5xx, or errors), trigger (HTTP, scheduled or preview) and text in the path, error, request id or console output, and loads older entries on request. The same filters are query parameters of <code>GET /admin/v1/functions/&lt;name&gt;/logs</code>: <code>since</code>, <code>until</code>, <code>status</code> (<code>2xx</code>…<code>5xx</code>, <code>error</code>, or a code), <code>trigger</code>, <code>version</code>, <code>q</code> and <code>limit</code> (up to 500). When there are more, the <code>x-next-before-id</code> header gives the <code>before_id</code> for the next page.</p>
 <p>Each function's page in Studio also charts its invocations, errors, 95th-percentile duration and cold starts over the last hour, day, week or month, with totals, the median duration, WebSocket sessions and a count by status code. The same numbers are at <code>GET /admin/v1/functions/&lt;name&gt;/stats?range=24h</code> (or <code>from</code> and <code>to</code>).</p>
 <h2 id="current-limitations">Current limitations</h2>
 <ul>

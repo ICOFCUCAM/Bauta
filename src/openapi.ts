@@ -3038,10 +3038,27 @@ export function openApiSpec(): Record<string, unknown> {
         }),
       },
       '/admin/v1/functions/{name}/logs': {
-        get: op('Edge Functions', 'Recent invocations with console output and outbound requests', SERVICE, {
-          parameters: [path('name', 'Function name'), query('limit', 'Max 500', { type: 'integer' })],
-          responses: { 200: ok('Logs') },
-        }),
+        get: op(
+          'Edge Functions',
+          'Invocation history with console output and outbound requests, newest first',
+          SERVICE,
+          {
+            parameters: [
+              path('name', 'Function name'),
+              query('since', 'From this time (ISO 8601)'),
+              query('until', 'Before this time (ISO 8601)'),
+              query('status', '2xx, 3xx, 4xx, 5xx, error, or a status code'),
+              query('trigger', 'http, schedule or preview'),
+              query('version', 'Function version', { type: 'integer' }),
+              query('q', 'Text in the path, error, request id or console output'),
+              query('before_id', 'Page: entries older than this id (from the x-next-before-id header)', {
+                type: 'integer',
+              }),
+              query('limit', 'Max 500', { type: 'integer' }),
+            ],
+            responses: { 200: ok('Invocations; x-next-before-id is set when there are more'), ...errors(400) },
+          },
+        ),
       },
       '/admin/v1/pipelines/requirements': {
         get: op(
@@ -4074,6 +4091,20 @@ export function openApiSpec(): Record<string, unknown> {
         post: op('Auth admin', 'End an impersonation; its token stops working at once', SERVICE, {
           parameters: [path('id', 'Impersonation id')],
           responses: { 200: ok('OK'), ...errors(404) },
+        }),
+      },
+      '/auth/v1/admin/audit': {
+        get: op('Auth admin', 'The Auth audit trail (auth.audit_log_entries), newest first', SERVICE, {
+          parameters: [
+            query('user_id', 'A user: what they did, and what admins did to them'),
+            query('action', 'login, logout, token_refreshed, user_signedup, user_modified, ...'),
+            query('q', 'Text in the actor, action, IP or affected email'),
+            query('since', 'From this time (ISO 8601)'),
+            query('until', 'Before this time (ISO 8601)'),
+            query('cursor', 'Page: the x-next-cursor header of the previous page'),
+            query('limit', 'Max 500', { type: 'integer' }),
+          ],
+          responses: { 200: ok('Entries; x-next-cursor is set when there are more'), ...errors(400) },
         }),
       },
       '/admin/v1/auth/providers': {

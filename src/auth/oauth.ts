@@ -1,3 +1,4 @@
+import { authAudit } from './audit-trail.js';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type pg from 'pg';
@@ -499,6 +500,13 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
       c.sub,
     ]);
     if (!r.rowCount) throw new ApiError(404, 'Identity not found', 'identity_not_found');
+    await authAudit(ctx, req, {
+      action: 'identity_unlinked',
+      logType: 'account',
+      actorId: c.sub,
+      actorUsername: user?.email ?? user?.phone ?? '',
+      traits: { provider: r.rows[0].provider },
+    });
     if (user) ctx.auth.notices.send(user, 'identity_unlinked', { provider: providerLabel(r.rows[0].provider) });
     return reply.code(204).send();
   });

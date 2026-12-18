@@ -825,6 +825,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       await db.query(`DELETE FROM bauta.metric_points WHERE at < now() - make_interval(days => $1)`, [
         o.metricsRetentionDays,
       ]);
+      if (cfg.auth.auditLogRetentionDays > 0)
+        await db.query(`DELETE FROM auth.audit_log_entries WHERE created_at < now() - make_interval(days => $1)`, [
+          cfg.auth.auditLogRetentionDays,
+        ]);
     })().catch((e) => warn(`observability retention: ${(e as Error).message}`));
   }, 3_600_000);
   housekeeping.unref();

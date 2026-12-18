@@ -113,7 +113,7 @@ export function policySql(table, v) {
 }
 
 /** @param {string} table @param {any} [p] an existing policy to edit */
-async function policyForm(table, p) {
+export async function policyForm(table, p) {
   const v = await formDialog(
     p && !p.isNew ? `Edit ${p.name}` : `New policy on ${table}`,
     [

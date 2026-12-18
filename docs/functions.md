@@ -161,7 +161,7 @@ Studio shows the versions on each function's page, with **View source** and **Ro
 
 ## Observability
 
-Each invocation is logged with its status, duration, `console.*` output and every outbound request. The logs are visible in Studio and at `GET /admin/v1/functions/<name>/logs`, and kept for 7 days.
+Each invocation is logged with its status, duration, `console.*` output and every outbound request. The logs are kept for 7 days. In Studio, each function's **Invocations** list filters by time range, status (2xx to 5xx, or errors), trigger (HTTP, scheduled or preview) and text in the path, error, request id or console output, and loads older entries on request. The same filters are query parameters of `GET /admin/v1/functions/<name>/logs`: `since`, `until`, `status` (`2xx`…`5xx`, `error`, or a code), `trigger`, `version`, `q` and `limit` (up to 500). When there are more, the `x-next-before-id` header gives the `before_id` for the next page.
 
 Each function's page in Studio also charts its invocations, errors, 95th-percentile duration and cold starts over the last hour, day, week or month, with totals, the median duration, WebSocket sessions and a count by status code. The same numbers are at `GET /admin/v1/functions/<name>/stats?range=24h` (or `from` and `to`).
 

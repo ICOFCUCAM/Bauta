@@ -7,10 +7,11 @@ import { api } from '../api.js';
 import { confirmDialog, empty, h, icon, pageHeader, replace, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { oauthAppsPage, ssoPage } from './auth-apps.js';
+import { auditLogsPage } from './auth-audit.js';
 
 /**
  * Tabs shared by the Authentication pages.
- * @param {'users' | 'security' | 'templates' | 'oauth-apps' | 'sso' | 'settings'} active
+ * @param {'users' | 'security' | 'templates' | 'oauth-apps' | 'sso' | 'audit' | 'settings'} active
  */
 export function authTabs(active) {
   /** @type {[string, string, string][]} */
@@ -20,6 +21,7 @@ export function authTabs(active) {
     ['templates', 'Email templates', '#/auth/~templates'],
     ['oauth-apps', 'OAuth apps', '#/auth/~oauth-apps'],
     ['sso', 'SSO', '#/auth/~sso'],
+    ['audit', 'Audit logs', '#/auth/~audit'],
     ['settings', 'Settings', '#/auth/~settings'],
   ];
   return h(
@@ -35,6 +37,7 @@ export function authTabs(active) {
 export async function authAdminPage(params) {
   if (params[0] === 'oauth-apps') return oauthAppsPage();
   if (params[0] === 'sso') return ssoPage();
+  if (params[0] === 'audit') return auditLogsPage();
   return params[0] === 'templates' ? templatesPage() : securityPage();
 }
 

@@ -9,11 +9,13 @@ import { reportError } from '../main.js';
 
 const MAX_MESSAGES = 500;
 
-/** Tabs shared by the realtime pages. @param {'overview' | 'inspector'} active */
+/** Tabs shared by the realtime pages. @param {'overview' | 'inspector' | 'policies' | 'settings'} active */
 export function realtimeTabs(active) {
   const tabs = [
     ['overview', 'Overview', '#/realtime'],
     ['inspector', 'Inspector', '#/realtime/inspector'],
+    ['policies', 'Policies', '#/realtime/policies'],
+    ['settings', 'Settings', '#/settings/~realtime'],
   ];
   return h(
     'nav',

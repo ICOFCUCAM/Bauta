@@ -4,6 +4,7 @@ import { bytes, confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, s
 import { refresh, reportError } from '../main.js';
 import { barChart } from '../charts.js';
 import { analyticsBucketsPage, signingKeysSection, vectorsPage } from './storage-platform.js';
+import { storagePoliciesPage } from './scoped-policies.js';
 
 /** The storage section's tabs. @param {string} active */
 export function storageTabs(active) {
@@ -14,6 +15,7 @@ export function storageTabs(active) {
     ['usage', 'Usage', '#/storage/~usage'],
     ['logs', 'Logs', '#/storage/~logs'],
     ['lifecycle', 'Lifecycle', '#/storage/~lifecycle'],
+    ['policies', 'Policies', '#/storage/~policies'],
     ['access', 'Access', '#/storage/~access'],
     ['s3', 'S3 & delivery', '#/storage/~s3'],
     ['presets', 'Image presets', '#/storage/~presets'],
@@ -39,6 +41,7 @@ export async function storageAdminPage(params) {
     s3: s3Page,
     presets: presetsPage,
     imports: importsPage,
+    policies: storagePoliciesPage,
     vectors: vectorsPage,
     analytics: analyticsBucketsPage,
   });
