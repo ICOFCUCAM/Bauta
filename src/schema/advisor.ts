@@ -2,6 +2,7 @@ import type { Database } from '../db/index.js';
 import type { Config } from '../config.js';
 import { performanceAdvisor } from '../observability/health.js';
 import { batch3Lints } from './lints.js';
+import { batch9Lints } from './health-lints.js';
 
 /**
  * The database advisor (design 09): performance, schema, configuration and security findings, each
@@ -350,6 +351,7 @@ export async function analyze(db: Database, opts: { poolMax?: number; cfg?: Conf
 
   // Security and performance lints (gap batch 3).
   await batch3Lints(q, add, check, USER_NS, opts.cfg);
+  await batch9Lints(q, add, check, opts.cfg);
 
   // Rules an administrator turned off or gave another level (bauta.advisor_rules).
   let rules = new Map<string, { enabled: boolean; level: Finding['level'] | null }>();

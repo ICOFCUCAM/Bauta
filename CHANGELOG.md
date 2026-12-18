@@ -17,6 +17,9 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - **Table editor in any schema.** A schema picker opens your own schemas beyond the ones the API serves, and the platform schemas read-only. Studio reads and edits their rows through `/rest/v1` with `Accept-Profile` or `Content-Profile`, which for schemas outside the API takes the service role with `sql:read` (browse) or `sql:write` (change rows) and runs as the database owner. App users' requests are unchanged. `GET /admin/v1/schema` takes `?schema=` and lists the schemas.
+- **More advisor rules.** Short passwords and passwords with no required characters; tables listed in GraphQL to signed-in users; a secret API key sent from a browser (the refusal is now recorded); PostgreSQL patch releases behind the newest known, and majors past end of life (PostgreSQL 14 and older).
+- **Built-in health rules.** Persistent error rates for the Data API, Auth, Storage and Edge Functions, slow realtime authorization, sharp rises in Postgres Changes and realtime connections near the limit appear in the Health advisor without setting up an alert. Observability → Realtime charts Postgres Changes per minute and flags a sharp rise.
+- **Issues by category, and a page per issue.** Issues are security, performance or health, with a filter for each, and every issue opens on a page with its history and earlier occurrences.
 - **New tables from a column grid.** Name, type, array, default, primary key, required, unique and a reference for each column, with the SQL shown as you type.
 
 ### Fixed

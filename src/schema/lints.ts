@@ -1,5 +1,6 @@
 import type { Config } from '../config.js';
 import type { Category, Finding } from './advisor.js';
+import { BATCH9_RULES } from './health-lints.js';
 
 /**
  * The advisor's rule catalogue (gap batch 3): every check the advisor runs, with its category,
@@ -397,6 +398,7 @@ export const RULES: Rule[] = [
     'A check could not run',
     'The advisor couldn’t run one of its checks (permissions or version).',
   ),
+  ...BATCH9_RULES,
 ];
 
 export const RULE_BY_KIND = new Map(RULES.map((x) => [x.kind, x]));

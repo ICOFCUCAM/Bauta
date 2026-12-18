@@ -78,12 +78,25 @@ async function resolveClaims(ctx: Ctx, req: FastifyRequest, opts: { optional?: b
   }
   const claims = await ctx.jwt.verify(token);
   // A secret key belongs on servers: a browser page on another site must never hold one.
-  if ((claims as { api_key_kind?: string }).api_key_kind === 'secret' && fromOtherSite(ctx, req))
+  if ((claims as { api_key_kind?: string }).api_key_kind === 'secret' && fromOtherSite(ctx, req)) {
+    // Recorded so the advisor can say the key leaked and should be replaced (gap batch 9).
+    ctx.telemetry?.log({
+      service: 'security',
+      level: 'warn',
+      event: 'security.secret_key_in_browser',
+      request_id: req.id,
+      method: req.method,
+      path: req.url.split('?')[0].slice(0, 300),
+      ip: req.ip,
+      message: 'A secret API key was sent from a browser page on another site',
+      data: { api_key: (claims as { api_key?: string }).api_key, origin: String(req.headers.origin).slice(0, 200) },
+    });
     throw new ApiError(
       401,
       'Secret API keys can’t be used from a browser: use a publishable key there',
       'secret_key_in_browser',
     );
+  }
   const imp = (claims as { impersonation?: { id: string; read_only: boolean; by: string } }).impersonation;
   if (imp && req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
     // Acting as a user never creates or changes the user's credentials: an MFA factor or a passkey

@@ -87,6 +87,7 @@ export class MetricsSampler {
     add('realtime_joins_per_min', perMin('joins'));
     add('realtime_errors_per_min', perMin('errors'));
     add('realtime_connects_per_min', perMin('connects'));
+    add('realtime_changes_per_min', perMin('changes'));
     if (rt.maxConnections) add('realtime_connections_percent', (rt.connections / rt.maxConnections) * 100);
     // Private channel authorization: how many, how long (p95), how many refused, since the last sample.
     const authz = realtimeAuthz.durations.splice(0).sort((a, b) => a - b);

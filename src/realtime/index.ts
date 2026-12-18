@@ -234,6 +234,7 @@ export class Realtime {
     if (change.schema !== 'public') return;
     const t = await this.ctx.schema.table(change.table);
     if (!t) return;
+    realtimeStats.changes++;
     for (const conn of this.conns) {
       const exp = Number(conn.claims.exp);
       if (exp && exp * 1000 < Date.now()) {

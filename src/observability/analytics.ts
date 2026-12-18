@@ -401,6 +401,7 @@ export async function realtimeDashboard(db: Database, r: Range) {
     'realtime_joins_per_min',
     'realtime_errors_per_min',
     'realtime_connects_per_min',
+    'realtime_changes_per_min',
     'realtime_connections_percent',
     'realtime_authz_per_min',
     'realtime_authz_p95_ms',

@@ -20,4 +20,6 @@ export const realtimeStats = {
   slowDisconnects: 0,
   /** Connections refused by a quota. */
   quotaRejections: 0,
+  /** Database changes captured for Postgres Changes subscribers (gap batch 9). */
+  changes: 0,
 };

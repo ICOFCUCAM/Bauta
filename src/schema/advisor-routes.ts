@@ -129,6 +129,8 @@ export function advisorRoutes(app: FastifyInstance, ctx: Ctx, advisor?: Advisor)
     type Issue = {
       id: string;
       source: 'advisor' | 'alert' | 'sentinel_audit' | 'sentinel_incident';
+      /** Which kind of problem (gap batch 9): the advisor's type; alerts are health; Sentinel is security. */
+      category: AdvisorType;
       severity: 'critical' | 'high' | 'medium' | 'low';
       title: string;
       detail: string | null;
@@ -146,6 +148,7 @@ export function advisorRoutes(app: FastifyInstance, ctx: Ctx, advisor?: Advisor)
       issues.push({
         id: `advisor:${f.key}`,
         source: 'advisor',
+        category: typeOf(f.kind, f.category),
         severity: f.level === 'error' ? 'high' : 'medium',
         title: f.title,
         detail: f.detail,
@@ -161,6 +164,7 @@ export function advisorRoutes(app: FastifyInstance, ctx: Ctx, advisor?: Advisor)
       issues.push({
         id: `alert:${i.id}`,
         source: 'alert',
+        category: 'health',
         severity: i.severity === 'critical' ? 'critical' : i.severity === 'warning' ? 'medium' : 'low',
         title: `Alert: ${i.rule_name}`,
         detail: i.message,
@@ -181,6 +185,7 @@ export function advisorRoutes(app: FastifyInstance, ctx: Ctx, advisor?: Advisor)
         issues.push({
           id: `sentinel_audit:${f.id}`,
           source: 'sentinel_audit',
+          category: 'security',
           severity: f.level as Issue['severity'],
           title: f.title,
           detail: f.detail,
@@ -196,6 +201,7 @@ export function advisorRoutes(app: FastifyInstance, ctx: Ctx, advisor?: Advisor)
       issues.push({
         id: `sentinel_incident:${i.id}`,
         source: 'sentinel_incident',
+        category: 'security',
         severity: i.severity >= 5 ? 'critical' : i.severity >= 4 ? 'high' : i.severity >= 3 ? 'medium' : 'low',
         title: `Incident: ${i.title} (${i.status})`,
         detail: i.summary || null,
@@ -211,8 +217,16 @@ export function advisorRoutes(app: FastifyInstance, ctx: Ctx, advisor?: Advisor)
         rank[a.severity] - rank[b.severity] ||
         String(a.title).localeCompare(String(b.title)),
     );
-    const open = sorted.filter((i) => !i.resolved_at);
+    const want = String((req.query as { category?: string }).category ?? '');
+    if (want && !TYPES.includes(want as AdvisorType))
+      throw new ApiError(400, 'category must be security, performance or health');
+    const byCategory = Object.fromEntries(
+      TYPES.map((t) => [t, sorted.filter((i) => !i.resolved_at && i.category === t).length]),
+    );
+    const shown = want ? sorted.filter((i) => i.category === want) : sorted;
+    const open = shown.filter((i) => !i.resolved_at);
     return {
+      by_category: byCategory,
       counts: {
         open: open.length,
         critical: open.filter((i) => i.severity === 'critical').length,
@@ -221,7 +235,167 @@ export function advisorRoutes(app: FastifyInstance, ctx: Ctx, advisor?: Advisor)
         low: open.filter((i) => i.severity === 'low').length,
       },
       open,
-      resolved: sorted.filter((i) => i.resolved_at),
+      resolved: shown.filter((i) => i.resolved_at),
     };
   });
+
+  /**
+   * One issue with its history (gap batch 9), from any source, also after it was resolved:
+   * advisor findings with the runs that saw them, alert incidents with the rule's earlier
+   * incidents, Sentinel audit findings with the audits that reported them, and incidents with
+   * their timeline.
+   */
+  app.get('/admin/v1/issues/:id', async (req) => {
+    await requireService(ctx, req);
+    const raw = (req.params as { id: string }).id;
+    const sep = raw.indexOf(':');
+    const source = raw.slice(0, sep);
+    const ref = raw.slice(sep + 1);
+    if (sep < 1 || !ref) throw new ApiError(404, 'No such issue', 'not_found');
+    type Event = { at: Date | string; event: string; detail?: string | null };
+    const notFound = () => new ApiError(404, 'No such issue', 'not_found');
+
+    if (source === 'advisor') {
+      const [f] = await q(`SELECT * FROM bauta.advisor_findings WHERE key = $1`, [ref]);
+      if (!f) throw notFound();
+      const rule = RULE_BY_KIND.get(f.kind);
+      const end = f.resolved_at ?? f.last_seen;
+      const [runs] = await q(
+        `SELECT count(*)::int AS n FROM bauta.advisor_runs WHERE at >= $1::timestamptz - interval '1 minute' AND at <= $2::timestamptz + interval '1 minute'`,
+        [f.first_seen, end],
+      );
+      const history: Event[] = [{ at: f.first_seen, event: 'First found' }];
+      if (+new Date(f.last_seen) - +new Date(f.first_seen) > 1000)
+        history.push({ at: f.last_seen, event: 'Last seen by the advisor' });
+      if (f.dismissed_at) history.push({ at: f.dismissed_at, event: 'Dismissed', detail: f.dismissed_by });
+      if (f.resolved_at) history.push({ at: f.resolved_at, event: 'Resolved', detail: 'No longer found' });
+      return {
+        id: raw,
+        source,
+        category: typeOf(f.kind, f.category),
+        severity: f.level === 'error' ? 'high' : f.level === 'warn' ? 'medium' : 'low',
+        title: f.title,
+        detail: f.detail,
+        fix: f.sql,
+        object: f.object,
+        rule: rule ? { kind: rule.kind, title: rule.title, description: rule.description } : { kind: f.kind },
+        first_seen: f.first_seen,
+        last_seen: f.last_seen,
+        resolved_at: f.resolved_at,
+        dismissed_at: f.dismissed_at,
+        occurrences: Math.max(1, runs?.n ?? 1),
+        history: sortEvents(history),
+        link: `#/advisors/~${typeOf(f.kind, f.category)}?key=${encodeURIComponent(f.key)}`,
+      };
+    }
+
+    if (source === 'alert') {
+      if (!/^\d+$/.test(ref)) throw notFound();
+      const [i] = await q(`SELECT * FROM bauta.alert_incidents WHERE id = $1`, [ref]);
+      if (!i) throw notFound();
+      const earlier = await q(
+        `SELECT id, started_at, resolved_at, peak_value, message FROM bauta.alert_incidents
+          WHERE (rule_id = $1 OR ($1::uuid IS NULL AND rule_name = $2)) ORDER BY started_at DESC LIMIT 50`,
+        [i.rule_id, i.rule_name],
+      );
+      const history: Event[] = [{ at: i.started_at, event: 'Started firing', detail: i.message }];
+      if (i.notified_at) history.push({ at: i.notified_at, event: 'Notified' });
+      if (i.resolved_at) history.push({ at: i.resolved_at, event: 'Resolved' });
+      return {
+        id: raw,
+        source,
+        category: 'health',
+        severity: i.severity === 'critical' ? 'critical' : i.severity === 'warning' ? 'medium' : 'low',
+        title: `Alert: ${i.rule_name}`,
+        detail: i.message,
+        fix: null,
+        first_seen: i.started_at,
+        last_seen: i.resolved_at ?? new Date(),
+        resolved_at: i.resolved_at,
+        peak_value: i.peak_value,
+        last_value: i.last_value,
+        occurrences: earlier.length,
+        history: sortEvents(history),
+        related: earlier.map((e) => ({
+          id: `alert:${e.id}`,
+          started_at: e.started_at,
+          resolved_at: e.resolved_at,
+          peak_value: e.peak_value,
+          message: e.message,
+        })),
+        link: '#/observability/~alerts',
+      };
+    }
+
+    if (source === 'sentinel_audit') {
+      const runs = await q(
+        `SELECT at, f AS finding FROM sentinel.audit_runs, jsonb_array_elements(findings) f
+          WHERE f->>'id' = $1 ORDER BY at DESC LIMIT 200`,
+        [ref],
+      ).catch(() => []);
+      if (!runs.length) throw notFound();
+      const [latest] = await q(`SELECT at FROM sentinel.audit_runs ORDER BY id DESC LIMIT 1`);
+      const f = runs[0].finding as { id: string; level: string; title: string; detail: string; fix: string };
+      const stillThere = +new Date(runs[0].at) >= +new Date(latest.at);
+      const first = runs[runs.length - 1].at;
+      const history: Event[] = [{ at: first, event: 'First reported by the security audit' }];
+      if (runs.length > 1) history.push({ at: runs[0].at, event: 'Last reported' });
+      if (!stillThere) history.push({ at: latest.at, event: 'Resolved', detail: 'Not in the latest audit' });
+      return {
+        id: raw,
+        source,
+        category: 'security',
+        severity: ['critical', 'high', 'medium'].includes(f.level) ? f.level : 'low',
+        title: f.title,
+        detail: f.detail,
+        fix: f.fix,
+        first_seen: first,
+        last_seen: runs[0].at,
+        resolved_at: stillThere ? null : latest.at,
+        occurrences: runs.length,
+        history: sortEvents(history),
+        link: '#/security',
+      };
+    }
+
+    if (source === 'sentinel_incident') {
+      if (!/^\d+$/.test(ref)) throw notFound();
+      const [i] = await q(`SELECT * FROM sentinel.incidents WHERE id = $1`, [ref]).catch(() => []);
+      if (!i) throw notFound();
+      const notes = await q(
+        `SELECT at, author, kind, body FROM sentinel.incident_notes WHERE incident_id = $1 ORDER BY at`,
+        [ref],
+      );
+      const [events] = await q(`SELECT count(*)::int AS n FROM sentinel.incident_events WHERE incident_id = $1`, [ref]);
+      const history: Event[] = [
+        { at: i.created_at, event: 'Opened', detail: i.created_by },
+        ...notes.map((n) => ({
+          at: n.at,
+          event: n.kind === 'status' ? 'Status' : n.kind === 'action' ? 'Action' : 'Note',
+          detail: `${n.body}${n.author ? ` (${n.author})` : ''}`,
+        })),
+      ];
+      if (i.resolved_at) history.push({ at: i.resolved_at, event: 'Resolved' });
+      return {
+        id: raw,
+        source,
+        category: 'security',
+        severity: i.severity >= 5 ? 'critical' : i.severity >= 4 ? 'high' : i.severity >= 3 ? 'medium' : 'low',
+        title: `Incident: ${i.title} (${i.status})`,
+        detail: i.summary || null,
+        fix: null,
+        first_seen: i.created_at,
+        last_seen: i.updated_at,
+        resolved_at: i.status === 'resolved' ? i.resolved_at : null,
+        occurrences: events?.n ?? 0,
+        history: sortEvents(history),
+        link: `#/security/~incidents/${i.id}`,
+      };
+    }
+    throw notFound();
+  });
+}
+
+function sortEvents<T extends { at: Date | string }>(events: T[]): T[] {
+  return events.sort((a, b) => +new Date(a.at) - +new Date(b.at));
 }

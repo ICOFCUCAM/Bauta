@@ -264,38 +264,38 @@ n	title	verdict	evidence	missing
 263	Rule: Unsupported reg types	Done	src/schema/lints.ts rule unsupported_reg_types; #/advisors/~security|performance	
 264	Rule: SSL not enforced	Done	src/schema/lints.ts rule ssl_not_enforced (lints.ts:735); #/advisors/~security|performance	
 265	Rule: No network restrictions	Done	src/schema/lints.ts rule network_restrictions_unset; #/advisors/~security|performance	
-266	Rule: Minimum password length not set or inadequate	Partial	src/config.ts:1068 AUTH_PASSWORD_MIN_LENGTH 6-72, no lint	Advisor rule flagging AUTH_PASSWORD_MIN_LENGTH below 8
+266	Rule: Minimum password length not set or inadequate	Done	Batch 9: advisor rule auth_password_min_length in src/schema/health-lints.ts	
 267	Rule: PITR not enabled	Done	src/sentinel/auditor.ts:383 pitr-off finding shown in #/security (Sentinel audit)	
 268	Rule: PITR archiving may be broken	Done	src/sentinel/auditor.ts:349 pitr-not-streaming/pitr-no-base/drill-failed	
 269	Rule: Leaked Password Protection Disabled	Done	src/schema/lints.ts rule auth_leaked_password_protection; #/advisors/~security|performance	
 270	Rule: Insufficient MFA Options	Done	src/schema/lints.ts rule auth_insufficient_mfa_options; #/advisors/~security|performance	
-271	Rule: Password Policy Missing	Partial	src/config.ts:1069 AUTH_PASSWORD_REQUIRED_CHARACTERS (default none), no lint	Advisor rule when required characters = none (password policy missing)
-272	Rule: Leaked Service Key Detected	Partial	src/context.ts:81 secret key refused from browsers (secret_key_in_browser)	No finding raised when a secret/service key is seen in a browser or other leak; add advisor/Sentinel rule counting secret_key_in_browser rejections and prompting rotation
+271	Rule: Password Policy Missing	Done	Batch 9: advisor rule auth_password_policy_missing in src/schema/health-lints.ts	
+272	Rule: Leaked Service Key Detected	Done	Batch 9: advisor rule secret_key_exposed (refusals logged in src/context.ts) in src/schema/health-lints.ts	
 273	Rule: No Backup Admin Detected	Done	src/schema/lints.ts rule no_backup_admin; #/advisors/~security|performance	
-274	Rule: Postgres version has security patches available	Partial	src/sentinel/auditor.ts:214 pg-version only flags major <14	Check server minor version against latest patch release of its major and raise a finding when security patches are available
+274	Rule: Postgres version has security patches available	Done	Batch 9: advisor rule postgres_patch_available / postgres_major_unsupported in src/schema/health-lints.ts	
 275	Rule: Sensitive Columns Exposed	Done	src/schema/lints.ts rule sensitive_columns_exposed; #/advisors/~security|performance	
 276	Rule: RLS Policy Always True	Done	src/schema/lints.ts rule rls_policy_always_true (non-SELECT, like Supabase); #/advisors/~security|performance	
 277	Rule: Public Bucket Allows Listing	Done	src/schema/lints.ts rule public_bucket_allows_listing; #/advisors/~security|performance	
 278	Rule: Public Can See Object in GraphQL Schema	Done	src/schema/lints.ts rule graphql_anon_table_exposed; #/advisors/~security|performance	
-279	Rule: Signed-In Users Can See Object in GraphQL Schema	Partial	lints.ts graphql_anon_table_exposed covers anon only	Add graphql_authenticated_table_exposed rule (has_table_privilege authenticated) for signed-in users
+279	Rule: Signed-In Users Can See Object in GraphQL Schema	Done	Batch 9: advisor rule graphql_authenticated_table_exposed in src/schema/health-lints.ts	
 280	Rule: Public Can Execute SECURITY DEFINER Function	Done	src/schema/lints.ts rule security_definer_function_executable (anon); #/advisors/~security|performance	
 281	Rule: Signed-In Users Can Execute SECURITY DEFINER Function	Done	src/schema/lints.ts rule security_definer_function_executable (authenticated); #/advisors/~security|performance	
 282	Rule: Database process is down	Done	src/observability/health.ts:140 database not answering -> fail	
 283	Rule: Database not usable	Done	src/observability/health.ts:118-135 recovery/read-only/xid wraparound	
 284	Rule: Database connection limit reached	Done	health.ts:176 db-connections; lint connections_near_limit	
-285	Rule: Data API error rate is persistently high	Partial	health.ts:63 only overall error-rate; alerts.ts error_rate kind with service param (user must create)	Built-in health rule for persistent rest/api error rate (per-service error rate check shown in Health advisor without configuring an alert)
-286	Rule: Auth error rate is persistently high	Partial	health.ts:63 only overall error-rate; alerts.ts error_rate kind with service param (user must create)	Built-in health rule for persistent auth error rate (per-service error rate check shown in Health advisor without configuring an alert)
-287	Rule: Storage error rate is persistently high	Partial	health.ts:63 only overall error-rate; alerts.ts error_rate kind with service param (user must create)	Built-in health rule for persistent storage error rate (per-service error rate check shown in Health advisor without configuring an alert)
-288	Rule: Edge Function error rate is persistently high	Partial	health.ts:63 only overall error-rate; alerts.ts error_rate kind with service param (user must create)	Built-in health rule for persistent functions error rate (per-service error rate check shown in Health advisor without configuring an alert)
+285	Rule: Data API error rate is persistently high	Done	Batch 9: advisor rule api_error_rate_high in src/schema/health-lints.ts	
+286	Rule: Auth error rate is persistently high	Done	Batch 9: advisor rule auth_error_rate_high in src/schema/health-lints.ts	
+287	Rule: Storage error rate is persistently high	Done	Batch 9: advisor rule storage_error_rate_high in src/schema/health-lints.ts	
+288	Rule: Edge Function error rate is persistently high	Done	Batch 9: advisor rule functions_error_rate_high in src/schema/health-lints.ts	
 289	Rule: Infrastructure alerts firing	Done	health.ts:52 incidents check -> #/observability/~alerts	
-290	Rule: Realtime authorization checks are slow	Partial	observability.js:1226 realtime_authz_p95_ms chart; alerts.ts realtime_authz_p95 kind	Built-in health rule that flags slow realtime authorization without a user-created alert
-291	Rule: Realtime Postgres Changes volume increased sharply	Partial	realtime metrics: no postgres_changes event series	Metric for Postgres Changes events per minute and a spike-detection health rule (vs baseline)
-292	Rule: Realtime concurrent clients are close to the limit	Partial	realtime_connections_percent chart + alert kind	Built-in health rule when realtime connections near the limit (no alert setup needed)
-293	Health issues	Partial	advisors.js issuesPage filters by source only (advisor/alert/sentinel)	Category filter on #/issues (category=health) grouping issues by health/security/performance
-294	Security issues	Partial	advisors.js issuesPage filters by source only (advisor/alert/sentinel)	Category filter on #/issues (category=security) grouping issues by health/security/performance
-295	Performance issues	Partial	advisors.js issuesPage filters by source only (advisor/alert/sentinel)	Category filter on #/issues (category=performance) grouping issues by health/security/performance
+290	Rule: Realtime authorization checks are slow	Done	Batch 9: advisor rule realtime_authz_slow in src/schema/health-lints.ts	
+291	Rule: Realtime Postgres Changes volume increased sharply	Done	Batch 9: advisor rule realtime_changes_spike over the new realtime_changes_per_min metric in src/schema/health-lints.ts	
+292	Rule: Realtime concurrent clients are close to the limit	Done	Batch 9: advisor rule realtime_clients_near_limit in src/schema/health-lints.ts	
+293	Health issues	Done	Batch 9: issue categories and ?category= filter (src/schema/advisor-routes.ts), category tabs on #/issues	
+294	Security issues	Done	Batch 9: issue categories and ?category= filter (src/schema/advisor-routes.ts), category tabs on #/issues	
+295	Performance issues	Done	Batch 9: issue categories and ?category= filter (src/schema/advisor-routes.ts), category tabs on #/issues	
 296	Issues	Done	main.js:74 #/issues advisors.js:issuesPage; /admin/v1/issues	
-297	Issues / [id]	Partial	issues link out to #/advisors/~type?key= (focused finding) or #/security/~incidents/:id	Issue detail page (#/issues/:id) with history (first/last seen, occurrences, resolution) for every source
+297	Issues / [id]	Done	Batch 9: GET /admin/v1/issues/:id with history and related occurrences for all four sources; #/issues/:id page	
 298	Query Performance	Done	#/database/~performance database-more.js:performanceTab (sort, reset, explain)	
 299	API Gateway	Done	#/observability/~api observability.js:772 services (latency, routes)	
 300	Database Connections	Done	#/observability/~database connections chart, running now, blocked	
@@ -308,7 +308,7 @@ n	title	verdict	evidence	missing
 307	Observability	Cloud-only	Supabase log warehouse; self-hosted equivalent: SQL over logs (#/observability/~query) and log drains	
 308	Create Custom Report	Done	#/observability/~reports observability-more.js:315 new report + charts	
 309	Database connection limit reached	Done	#/observability/~database connections chart, running now, blocked	
-310	Realtime Postgres Changes volume increased sharply	Partial	#/observability/~realtime has no postgres_changes series	Postgres Changes volume chart and spike highlight on realtime observability
+310	Realtime Postgres Changes volume increased sharply	Done	Batch 9: Postgres Changes per minute chart and sharp-rise notice on Observability → Realtime	
 311	Observability / Auth	Done	#/observability/~auth observability.js:881	
 312	Observability / Database	Done	#/observability/~database observability.js:978	
 313	Observability / [id]	Done	observability-more.js:422 reportView (saved custom report by id)	

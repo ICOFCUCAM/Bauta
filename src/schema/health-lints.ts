@@ -1,0 +1,304 @@
+import type { Config } from '../config.js';
+import type { Finding } from './advisor.js';
+import type { Rule } from './lints.js';
+
+/**
+ * Advisor checks added in gap batch 9: password rules, GraphQL visibility for signed-in users,
+ * PostgreSQL patch releases, secret keys seen in browsers, and built-in health rules over the
+ * metrics Bauta already records (per-service error rates, realtime authorization, change volume
+ * and connections). Health rules need no alert to be set up; alerts remain for paging someone.
+ */
+
+type Add = (f: Omit<Finding, 'key'> & { key?: string }) => void;
+type Query = <T = Record<string, unknown>>(sql: string, values?: unknown[]) => Promise<T[]>;
+type Check = (name: string, fn: () => Promise<void>) => Promise<void>;
+
+/**
+ * The newest patch release of each supported major version when this release of Bauta was made.
+ * Patch releases carry security fixes; a server older than these has known, fixed problems.
+ */
+export const LATEST_PATCH: Record<number, string> = { 14: '14.25', 15: '15.20', 16: '16.16', 17: '17.12', 18: '18.7' };
+/** Majors no longer maintained by the PostgreSQL project: below this, no more fixes come. */
+export const OLDEST_SUPPORTED_MAJOR = 15;
+
+/** Per-service error rate: share of 5xx answers, checked in three 5-minute windows. */
+const ERROR_RATE = 0.05;
+const MIN_REQUESTS = 20;
+const SERVICES: [string, string, string][] = [
+  ['api', 'Data API', 'api_error_rate_high'],
+  ['auth', 'Auth', 'auth_error_rate_high'],
+  ['storage', 'Storage', 'storage_error_rate_high'],
+  ['functions', 'Edge Functions', 'functions_error_rate_high'],
+];
+
+const rule = (
+  kind: string,
+  type: Rule['type'],
+  category: Rule['category'],
+  level: Rule['level'],
+  title: string,
+  description: string,
+): Rule => ({ kind, type, category, level, title, description });
+
+export const BATCH9_RULES: Rule[] = [
+  rule(
+    'auth_password_min_length',
+    'security',
+    'configuration',
+    'warn',
+    'Minimum password length below 8',
+    'Short passwords are guessed quickly. Authentication → Settings → Passwords → Minimum length: 8 or more.',
+  ),
+  rule(
+    'auth_password_policy_missing',
+    'security',
+    'configuration',
+    'info',
+    'Password policy missing',
+    'Passwords need no particular characters, so "aaaaaaaa" is accepted. Require letters and digits, or more, under Authentication → Settings → Passwords.',
+  ),
+  rule(
+    'graphql_authenticated_table_exposed',
+    'security',
+    'security',
+    'info',
+    'Table visible in GraphQL to signed-in users',
+    'With GraphQL introspection on, every signed-in user sees the table’s name and columns in the schema, even if row level security hides its rows.',
+  ),
+  rule(
+    'secret_key_exposed',
+    'security',
+    'security',
+    'error',
+    'Secret key sent from a browser',
+    'A web page on another site sent a secret API key. Bauta refused it, but the key is in that page’s code and anyone can copy it: replace it with a new secret key and revoke it.',
+  ),
+  rule(
+    'postgres_patch_available',
+    'security',
+    'configuration',
+    'warn',
+    'PostgreSQL has security patches available',
+    'The server runs an older patch release of its major version. Patch releases fix security issues and bugs, and need no data migration.',
+  ),
+  rule(
+    'postgres_major_unsupported',
+    'security',
+    'configuration',
+    'error',
+    'PostgreSQL version no longer supported',
+    'The PostgreSQL project no longer fixes security issues in this major version. Upgrade to a supported major version.',
+  ),
+  ...SERVICES.map(([, label, kind]) =>
+    rule(
+      kind,
+      'health',
+      'performance',
+      'warn',
+      `${label} error rate is persistently high`,
+      `At least ${ERROR_RATE * 100}% of ${label} requests failed with a server error in each of the last three 5-minute windows. Open Logs filtered on the service and status 5xx to see why.`,
+    ),
+  ),
+  rule(
+    'realtime_authz_slow',
+    'health',
+    'performance',
+    'warn',
+    'Realtime authorization checks are slow',
+    'Joining private channels waits on the policies of realtime.messages. Slow policies delay every join: index the columns they use, and wrap auth functions in subqueries.',
+  ),
+  rule(
+    'realtime_changes_spike',
+    'health',
+    'performance',
+    'info',
+    'Realtime Postgres Changes volume increased sharply',
+    'Many more database changes than usual are being sent to subscribers. Each one is checked against the subscriber’s policies, which loads the database.',
+  ),
+  rule(
+    'realtime_clients_near_limit',
+    'health',
+    'configuration',
+    'warn',
+    'Realtime concurrent clients are close to the limit',
+    'New realtime connections will soon be refused. Raise REALTIME_MAX_CONNECTIONS, or add servers.',
+  ),
+];
+
+/** `16.4 (Ubuntu...)` -> [16, 4]. */
+export function parseVersion(v: string): [number, number] | undefined {
+  const m = /^(\d+)(?:\.(\d+))?/.exec(v.trim());
+  return m ? [Number(m[1]), Number(m[2] ?? 0)] : undefined;
+}
+
+/** What the patch rule says about a server version, or nothing. */
+export function patchFinding(version: string): Pick<Finding, 'kind' | 'level' | 'title' | 'detail'> | undefined {
+  const v = parseVersion(version);
+  if (!v) return undefined;
+  const [major, minor] = v;
+  if (major < OLDEST_SUPPORTED_MAJOR)
+    return {
+      kind: 'postgres_major_unsupported',
+      level: 'error',
+      title: `PostgreSQL ${major} no longer receives security fixes`,
+      detail: `The server runs ${major}.${minor}. Upgrade to PostgreSQL ${OLDEST_SUPPORTED_MAJOR} or later (dump and restore, or pg_upgrade).`,
+    };
+  const latest = LATEST_PATCH[major];
+  if (!latest) return undefined;
+  const latestMinor = Number(latest.split('.')[1]);
+  if (minor >= latestMinor) return undefined;
+  return {
+    kind: 'postgres_patch_available',
+    level: 'warn',
+    title: `PostgreSQL ${major}.${minor} is behind the ${latest} patch release`,
+    detail: `${latestMinor - minor} patch release${latestMinor - minor === 1 ? '' : 's'} with security and bug fixes. Install ${latest} or later from your PostgreSQL packages and restart the server; no data migration is needed.`,
+  };
+}
+
+export async function batch9Lints(q: Query, add: Add, check: Check, cfg?: Config) {
+  if (cfg) {
+    const p = cfg.auth.password;
+    if (p.minLength < 8)
+      add({
+        kind: 'auth_password_min_length',
+        object: 'auth',
+        category: 'configuration',
+        level: 'warn',
+        title: `Passwords may be as short as ${p.minLength} characters`,
+        detail: 'Authentication → Settings → Passwords → Minimum length: 8 or more (AUTH_PASSWORD_MIN_LENGTH).',
+      });
+    if (p.required === 'none')
+      add({
+        kind: 'auth_password_policy_missing',
+        object: 'auth',
+        category: 'configuration',
+        level: 'info',
+        title: 'Passwords need no particular characters',
+        detail:
+          'Authentication → Settings → Passwords → Required characters: letters and digits or more (AUTH_PASSWORD_REQUIRED_CHARACTERS).',
+      });
+  }
+
+  if (cfg?.graphql.enabled && cfg.graphql.introspection)
+    await check('GraphQL exposure to signed-in users', async () => {
+      for (const x of await q<{ tbl: string }>(
+        `SELECT format('%I.%I', n.nspname, c.relname) AS tbl
+           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE c.relkind IN ('r', 'p', 'v', 'm') AND n.nspname = ANY($1)
+            AND has_table_privilege('authenticated', c.oid, 'SELECT')`,
+        [cfg.apiSchemas],
+      ))
+        add({
+          kind: 'graphql_authenticated_table_exposed',
+          object: x.tbl,
+          category: 'security',
+          level: 'info',
+          title: `${x.tbl} is listed in the GraphQL schema for signed-in users`,
+          detail:
+            'Revoke SELECT from authenticated if users should not know it exists, or turn GraphQL introspection off.',
+        });
+    });
+
+  await check('PostgreSQL version', async () => {
+    const [s] = await q<{ v: string }>(`SELECT current_setting('server_version') AS v`);
+    const f = s && patchFinding(s.v);
+    if (f) add({ ...f, object: 'postgres', category: 'configuration' });
+  });
+
+  await check('secret keys seen in browsers', async () => {
+    for (const x of await q<{ id: string; name: string; n: number; origins: string[]; last: Date }>(
+      `SELECT k.id, k.name, count(*)::int AS n, max(l.at) AS last,
+              (array_agg(DISTINCT l.data->>'origin'))[1:5] AS origins
+         FROM bauta.logs l JOIN bauta.api_keys k ON k.id::text = l.data->>'api_key'
+        WHERE l.event = 'security.secret_key_in_browser' AND l.at > now() - interval '7 days'
+          AND k.revoked_at IS NULL
+        GROUP BY k.id, k.name`,
+    ))
+      add({
+        kind: 'secret_key_exposed',
+        object: x.id,
+        category: 'security',
+        level: 'error',
+        title: `The secret key “${x.name}” was sent from a browser ${x.n} time${x.n === 1 ? '' : 's'} this week`,
+        detail: `From ${x.origins.filter(Boolean).join(', ') || 'another site'}. Create a new secret key under API → Keys, move your servers to it, then revoke this one. Use a publishable key in browsers.`,
+      });
+  });
+
+  await check('service error rates', async () => {
+    const rows = await q<{ service: string; w: number; total: number; errors: number }>(
+      `SELECT service, floor(extract(epoch FROM now() - minute) / 300)::int AS w,
+              sum(count)::float8 AS total, sum(count) FILTER (WHERE status_class = 5)::float8 AS errors
+         FROM bauta.request_stats
+        WHERE minute > now() - interval '15 minutes' AND service = ANY($1)
+        GROUP BY 1, 2`,
+      [SERVICES.map((s) => s[0])],
+    );
+    for (const [service, label, kind] of SERVICES) {
+      const windows = [0, 1, 2].map((w) => rows.find((r) => r.service === service && r.w === w));
+      const high = windows.every((r) => r && r.total >= MIN_REQUESTS && (r.errors ?? 0) / r.total >= ERROR_RATE);
+      if (!high) continue;
+      const total = windows.reduce((a, r) => a + (r?.total ?? 0), 0);
+      const errors = windows.reduce((a, r) => a + (r?.errors ?? 0), 0);
+      add({
+        kind,
+        object: service,
+        category: 'performance',
+        level: 'warn',
+        title: `${label}: ${Math.round((errors / total) * 100)}% of requests failed in the last 15 minutes`,
+        detail: `${errors} of ${total} requests answered with a 5xx status, in every 5-minute window. Logs → ${label}, status 5xx, shows the errors.`,
+      });
+    }
+  });
+
+  await check('realtime health', async () => {
+    const metric = (name: string, interval: string, agg: 'avg' | 'max' | 'count') =>
+      q<{ v: number | null; n: number }>(
+        `SELECT ${agg === 'count' ? 'count(*)' : `${agg}(value)`}::float8 AS v, count(*)::int AS n
+           FROM bauta.metric_points WHERE name = $1 AND at > now() - $2::interval`,
+        [name, interval],
+      ).then((r) => r[0]);
+    const authz = await metric('realtime_authz_p95_ms', '15 minutes', 'avg');
+    if (authz && authz.n >= 3 && (authz.v ?? 0) >= 500)
+      add({
+        kind: 'realtime_authz_slow',
+        object: 'realtime',
+        category: 'performance',
+        level: 'warn',
+        title: `Private channel joins wait ${Math.round(authz.v ?? 0)} ms for authorization (95th percentile)`,
+        detail:
+          'Database → Policies → realtime.messages: index the columns the policies use, and wrap auth functions in subqueries.',
+      });
+
+    const [recent] = await q<{ v: number | null; n: number }>(
+      `SELECT avg(value)::float8 AS v, count(*)::int AS n FROM bauta.metric_points
+        WHERE name = 'realtime_changes_per_min' AND at > now() - interval '5 minutes'`,
+    );
+    const [baseline] = await q<{ v: number | null; n: number }>(
+      `SELECT avg(value)::float8 AS v, count(*)::int AS n FROM bauta.metric_points
+        WHERE name = 'realtime_changes_per_min' AND at <= now() - interval '5 minutes' AND at > now() - interval '2 hours'`,
+    );
+    const now = recent?.v ?? 0;
+    const usual = baseline?.v ?? 0;
+    if (recent && recent.n >= 2 && baseline && baseline.n >= 10 && now >= 100 && now >= Math.max(usual, 1) * 5)
+      add({
+        kind: 'realtime_changes_spike',
+        object: 'realtime',
+        category: 'performance',
+        level: 'info',
+        title: `Realtime sends ${Math.round(now)} database changes a minute, ${Math.round(now / Math.max(usual, 1))}× the usual ${Math.round(usual)}`,
+        detail:
+          'Observability → Realtime shows the change volume. Narrow subscriptions with filters, or turn realtime off for tables that don’t need it.',
+      });
+
+    const clients = await metric('realtime_connections_percent', '5 minutes', 'max');
+    if (clients && clients.n >= 1 && (clients.v ?? 0) >= 80)
+      add({
+        kind: 'realtime_clients_near_limit',
+        object: 'realtime',
+        category: 'configuration',
+        level: 'warn',
+        title: `Realtime connections reached ${Math.round(clients.v ?? 0)}% of the limit`,
+        detail: 'Raise REALTIME_MAX_CONNECTIONS, or add servers, before new clients are refused.',
+      });
+  });
+}

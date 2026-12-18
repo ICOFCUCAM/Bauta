@@ -1206,17 +1206,31 @@ async function realtime() {
       (r.series[name] ?? []).map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.value })),
       (n) => String(n),
     );
+  // A sharp rise in Postgres Changes (gap batch 9): the latest point against the range's average.
+  const changes = /** @type {{ value: number }[]} */ (r.series.realtime_changes_per_min ?? []);
+  const latest = changes.at(-1)?.value ?? 0;
+  const usual = changes.length > 1 ? changes.slice(0, -1).reduce((a, x) => a + x.value, 0) / (changes.length - 1) : 0;
+  const spike = latest >= 100 && latest >= Math.max(usual, 1) * 5;
   return h(
     'div',
     null,
     pageHeader('Observability', null, 'Connections, channels and message rates'),
     tabs('realtime'),
     rangePicker('realtime', range),
+    spike
+      ? h(
+          'div',
+          { class: 'callout warn', role: 'status' },
+          h('strong', null, 'Postgres Changes volume increased sharply. '),
+          `${Math.round(latest)} database changes a minute, ${Math.round(latest / Math.max(usual, 1))}× the average over this range. Each change is checked against every subscriber’s policies.`,
+        )
+      : null,
     h(
       'div',
       { class: 'chart-grid' },
       c('realtime_connections', 'Connections'),
       c('realtime_subscriptions', 'Table subscriptions'),
+      c('realtime_changes_per_min', 'Postgres Changes per minute'),
       c('realtime_messages_in_per_min', 'Messages received per minute'),
       c('realtime_messages_out_per_min', 'Messages sent per minute'),
       c('realtime_joins_per_min', 'Channel joins per minute'),

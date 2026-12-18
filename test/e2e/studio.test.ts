@@ -934,6 +934,23 @@ test('advisors: security findings with a fix, level filter, rules and the issues
   await page.locator('li.finding', { hasText: 'Alert: Disk almost full' }).waitFor();
   await page.locator('li.finding', { hasText: 'secret_token' }).getByRole('link', { name: 'Open' }).click();
   await page.locator('li.finding.focus').waitFor();
+
+  // Categories, and a page per issue with its history (gap batch 9).
+  await go('issues');
+  await page.getByRole('tab', { name: /^Health · / }).click();
+  await page.waitForSelector('[role=tab][aria-selected="true"]:has-text("Health")');
+  await page.locator('li.finding', { hasText: 'Alert: Disk almost full' }).waitFor();
+  assert.equal(await page.locator('li.finding', { hasText: 'secret_token' }).count(), 0);
+  await page.getByRole('tab', { name: /^Security · / }).click();
+  await page.waitForSelector('[role=tab][aria-selected="true"]:has-text("Security")');
+  await page.locator('li.finding', { hasText: 'secret_token' }).first().waitFor();
+  await page.getByRole('tab', { name: /^Health · / }).click();
+  await page.waitForSelector('[role=tab][aria-selected="true"]:has-text("Health")');
+  await page.getByRole('link', { name: 'Alert: Disk almost full' }).click();
+  await page.waitForSelector('h1:text-is("Alert: Disk almost full")');
+  await page.locator('ol.timeline li', { hasText: 'Started firing' }).waitFor();
+  await page.waitForSelector('h2:text-is("Every time this alert fired")');
+  await shot('issue-detail');
   await s.ctx.db.query(`
     UPDATE bauta.alert_incidents SET resolved_at = now() WHERE resolved_at IS NULL;
     DROP VIEW public.leaky_view; DROP TABLE public.leaky;

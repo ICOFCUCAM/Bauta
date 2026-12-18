@@ -350,11 +350,25 @@ const SOURCE_LABEL = /** @type {Record<string, string>} */ ({
 });
 const SEV_TONE = /** @type {Record<string, string>} */ ({ critical: 'bad', high: 'bad', medium: 'warn', low: '' });
 
-/** #/issues: everything that needs attention. */
+const CATEGORY_LABEL = /** @type {Record<string, string>} */ ({
+  security: 'Security',
+  performance: 'Performance',
+  health: 'Health',
+});
+
+/** #/issues: everything that needs attention, by category and source. */
 export async function issuesPage() {
-  const r = await api.get('/admin/v1/issues');
+  const category = query().get('category') ?? '';
   const source = query().get('source') ?? '';
+  const r = await api.get('/admin/v1/issues', category ? { category } : undefined);
   const open = /** @type {any[]} */ (r.open).filter((i) => !source || i.source === source);
+  /** @param {Record<string, string>} patch */
+  const href = (patch) => {
+    const next = new URLSearchParams({ category, source, ...patch });
+    for (const [k, v] of [...next.entries()]) if (!v) next.delete(k);
+    const qs = next.toString();
+    return `#/issues${qs ? `?${qs}` : ''}`;
+  };
   const row = (/** @type {any} */ i) =>
     h(
       'li',
@@ -373,9 +387,11 @@ export async function issuesPage() {
           null,
           h('span', { class: ['badge', SEV_TONE[i.severity]] }, i.severity),
           ' ',
+          h('span', { class: 'badge' }, CATEGORY_LABEL[i.category] ?? i.category),
+          ' ',
           h('span', { class: 'badge' }, SOURCE_LABEL[i.source] ?? i.source),
           ' ',
-          h('strong', null, i.title),
+          h('a', { class: 'issue-title', href: `#/issues/${encodeURIComponent(i.id)}` }, h('strong', null, i.title)),
         ),
         h(
           'div',
@@ -391,6 +407,27 @@ export async function issuesPage() {
       i.since ? h('small', { class: 'muted' }, `Since ${when(i.since)}`) : null,
     );
   const sources = ['', 'advisor', 'alert', 'sentinel_audit', 'sentinel_incident'];
+  const total = Object.values(/** @type {Record<string, number>} */ (r.by_category)).reduce((a, b) => a + b, 0);
+  /** @param {string[]} items @param {string} current @param {string} label @param {(v: string) => string} name @param {(v: string) => string} link */
+  const tabs = (items, current, label, name, link) =>
+    h(
+      'div',
+      { class: 'segmented', role: 'tablist', 'aria-label': label },
+      items.map((v) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            role: 'tab',
+            'aria-selected': String(v === current),
+            onclick: () => {
+              location.hash = link(v);
+            },
+          },
+          name(v),
+        ),
+      ),
+    );
   return h(
     'div',
     { class: 'page' },
@@ -410,28 +447,125 @@ export async function issuesPage() {
     h(
       'div',
       { class: 'toolbar' },
+      tabs(
+        ['', 'security', 'performance', 'health'],
+        category,
+        'Category',
+        (v) => (v ? `${CATEGORY_LABEL[v]} · ${r.by_category[v]}` : `All · ${total}`),
+        (v) => href({ category: v }),
+      ),
+      tabs(
+        sources,
+        source,
+        'Source',
+        (v) => (v ? SOURCE_LABEL[v] : 'All sources'),
+        (v) => href({ source: v }),
+      ),
+    ),
+    open.length
+      ? h('ul', { class: 'findings' }, open.map(row))
+      : empty(category ? `No ${category} issues need attention.` : 'Nothing needs attention.'),
+    r.resolved.length
+      ? [h('h2', null, 'Resolved this week'), h('ul', { class: 'findings' }, r.resolved.map(row))]
+      : null,
+  );
+}
+
+/** #/issues/:id: one issue, its history and earlier occurrences. @param {string[]} params */
+export async function issuePage(params) {
+  const id = params[0] ?? '';
+  const i = await api.get(`/admin/v1/issues/${encodeURIComponent(id)}`);
+  const status = i.resolved_at ? 'resolved' : i.dismissed_at ? 'dismissed' : 'open';
+  return h(
+    'div',
+    { class: 'page' },
+    h('p', null, h('a', { href: `#/issues?category=${i.category}` }, '← Issues')),
+    pageHeader(i.title, h('a', { class: 'button secondary', href: i.link }, 'Open where it comes from'), [
+      h('span', { class: ['badge', SEV_TONE[i.severity]] }, i.severity),
+      ' ',
+      h('span', { class: 'badge' }, CATEGORY_LABEL[i.category] ?? i.category),
+      ' ',
+      h('span', { class: 'badge' }, SOURCE_LABEL[i.source] ?? i.source),
+      ' ',
+      h('span', { class: ['badge', status === 'open' ? 'warn' : 'good'] }, status),
+    ]),
+    h(
+      'div',
+      { class: 'stats' },
+      stat('First seen', when(i.first_seen)),
+      stat('Last seen', when(i.last_seen)),
+      stat(i.source === 'sentinel_incident' ? 'Events' : 'Occurrences', i.occurrences),
+      stat('Resolved', i.resolved_at ? when(i.resolved_at) : '—', i.resolved_at ? 'good' : undefined),
+    ),
+    h(
+      'div',
+      { class: 'grid-2' },
       h(
-        'div',
-        { class: 'segmented', role: 'tablist', 'aria-label': 'Source' },
-        sources.map((s) =>
-          h(
-            'button',
-            {
-              type: 'button',
-              role: 'tab',
-              'aria-selected': String(s === source),
-              onclick: () => {
-                location.hash = `#/issues${s ? `?source=${s}` : ''}`;
-              },
-            },
-            s ? SOURCE_LABEL[s] : 'All',
+        'section',
+        { class: 'card' },
+        h('h2', null, 'What it is'),
+        i.detail ? h('p', null, i.detail) : null,
+        i.rule?.description ? h('p', { class: 'muted' }, i.rule.description) : null,
+        i.object ? h('p', { class: 'fine' }, 'Object: ', h('code', null, i.object)) : null,
+        i.fix ? [h('h3', null, 'How to fix'), h('pre', { class: 'code' }, i.fix)] : null,
+      ),
+      h(
+        'section',
+        { class: 'card' },
+        h('h2', null, 'History'),
+        h(
+          'ol',
+          { class: 'timeline', 'aria-label': 'History' },
+          /** @type {any[]} */ (i.history).map((e) =>
+            h(
+              'li',
+              null,
+              h('time', { datetime: e.at, title: new Date(e.at).toLocaleString() }, when(e.at)),
+              ' ',
+              h('strong', null, e.event),
+              e.detail ? h('div', { class: 'muted' }, e.detail) : null,
+            ),
           ),
         ),
       ),
     ),
-    open.length ? h('ul', { class: 'findings' }, open.map(row)) : empty('Nothing needs attention.'),
-    r.resolved.length
-      ? [h('h2', null, 'Resolved this week'), h('ul', { class: 'findings' }, r.resolved.map(row))]
+    i.related?.length
+      ? h(
+          'section',
+          { class: 'card' },
+          h('h2', null, 'Every time this alert fired'),
+          h(
+            'div',
+            { class: 'grid-wrap' },
+            h(
+              'table',
+              { class: 'grid' },
+              h(
+                'thead',
+                null,
+                h(
+                  'tr',
+                  null,
+                  ['Started', 'Resolved', 'Peak', 'Message'].map((x) => h('th', null, x)),
+                ),
+              ),
+              h(
+                'tbody',
+                null,
+                /** @type {any[]} */ (i.related).map((x) =>
+                  h(
+                    'tr',
+                    { class: x.id === i.id ? 'current' : '' },
+                    h('td', null, h('a', { href: `#/issues/${encodeURIComponent(x.id)}` }, when(x.started_at))),
+                    h('td', null, x.resolved_at ? when(x.resolved_at) : h('span', { class: 'badge warn' }, 'firing')),
+                    h('td', null, x.peak_value === null ? '—' : String(Math.round(x.peak_value * 100) / 100)),
+                    h('td', null, x.message),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )
       : null,
   );
 }

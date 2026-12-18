@@ -226,7 +226,7 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/advisors') return read ? 'metrics:read' : undefined;
   if (route.startsWith('/admin/v1/advisors/rules')) return rw('metrics:read', 'security:write');
   // The Issues inbox includes Sentinel's audit and incidents.
-  if (route === '/admin/v1/issues') return read ? 'security:read' : undefined;
+  if (route === '/admin/v1/issues' || route === '/admin/v1/issues/:id') return read ? 'security:read' : undefined;
   // Query performance shows query text, like the performance dashboards; resetting it is a change.
   if (route === '/admin/v1/database/query-performance') return read ? 'metrics:read' : undefined;
   // A new role password is a credential: security staff who may also run SQL.

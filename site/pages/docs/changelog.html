@@ -190,6 +190,9 @@
 <h3 id="added">Added</h3>
 <ul>
 <li><strong>Table editor in any schema.</strong> A schema picker opens your own schemas beyond the ones the API serves, and the platform schemas read-only. Studio reads and edits their rows through <code>/rest/v1</code> with <code>Accept-Profile</code> or <code>Content-Profile</code>, which for schemas outside the API takes the service role with <code>sql:read</code> (browse) or <code>sql:write</code> (change rows) and runs as the database owner. App users' requests are unchanged. <code>GET /admin/v1/schema</code> takes <code>?schema=</code> and lists the schemas.</li>
+<li><strong>More advisor rules.</strong> Short passwords and passwords with no required characters; tables listed in GraphQL to signed-in users; a secret API key sent from a browser (the refusal is now recorded); PostgreSQL patch releases behind the newest known, and majors past end of life (PostgreSQL 14 and older).</li>
+<li><strong>Built-in health rules.</strong> Persistent error rates for the Data API, Auth, Storage and Edge Functions, slow realtime authorization, sharp rises in Postgres Changes and realtime connections near the limit appear in the Health advisor without setting up an alert. Observability → Realtime charts Postgres Changes per minute and flags a sharp rise.</li>
+<li><strong>Issues by category, and a page per issue.</strong> Issues are security, performance or health, with a filter for each, and every issue opens on a page with its history and earlier occurrences.</li>
 <li><strong>New tables from a column grid.</strong> Name, type, array, default, primary key, required, unique and a reference for each column, with the SQL shown as you type.</li>
 </ul>
 <h3 id="fixed">Fixed</h3>

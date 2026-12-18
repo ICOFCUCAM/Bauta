@@ -3599,9 +3599,23 @@ export function openApiSpec(): Record<string, unknown> {
           'Open and recently resolved issues: advisor findings, alerts, Sentinel audit and incidents',
           SERVICE,
           {
-            responses: { 200: ok('Issues') },
+            description:
+              'Each issue has a category (security, performance or health); by_category counts the open ones.',
+            parameters: [query('category', 'Only this category', { enum: ['security', 'performance', 'health'] })],
+            responses: { 200: ok('Issues'), ...errors(400) },
           },
         ),
+      },
+      '/admin/v1/issues/{id}': {
+        get: op('Advisors', 'One issue with its history, also after it was resolved', SERVICE, {
+          parameters: [
+            path(
+              'id',
+              'The issue id from the list: advisor:<key>, alert:<id>, sentinel_audit:<id> or sentinel_incident:<id>',
+            ),
+          ],
+          responses: { 200: ok('The issue, its history and related occurrences'), ...errors(404) },
+        }),
       },
       '/admin/v1/settings': {
         get: op(

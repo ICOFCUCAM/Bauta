@@ -29,7 +29,7 @@ import { licencePage } from './pages/licence.js';
 import { accessPage } from './pages/access.js';
 import { accountPage } from './pages/account.js';
 import { authSettingsPage, projectSettingsPage } from './pages/settings.js';
-import { advisorsPage, issuesPage } from './pages/advisors.js';
+import { advisorsPage, issuePage, issuesPage } from './pages/advisors.js';
 import { acceptScreen, mfaSetupScreen, resetScreen, signInScreen, ssoReturn } from './pages/signin.js';
 import { mcpConsentPage } from './pages/account.js';
 
@@ -72,6 +72,7 @@ const ROUTES = [
   { pattern: /^advisors$/, nav: 'advisors', render: advisorsPage },
   { pattern: /^advisors\/~([a-z]+)$/, nav: 'advisors', render: advisorsPage },
   { pattern: /^issues$/, nav: 'issues', render: issuesPage },
+  { pattern: /^issues\/(.+)$/, nav: 'issues', render: issuePage },
   { pattern: /^observability$/, nav: 'observability', render: observabilityPage },
   { pattern: /^observability\/~([a-z]+)$/, nav: 'observability', render: observabilityPage },
   { pattern: /^api$/, nav: 'api', render: apiPage },
