@@ -32,6 +32,8 @@ export interface Ctx {
   /** Runtime settings stored on top of the environment (gap batch 2). */
   settings?: import('./settings/store.js').SettingsStore;
   telemetry?: import('./observability/telemetry.js').Telemetry;
+  /** Read replicas that answer REST reads while they keep up (gap batch 8). */
+  replicas?: import('./db/replicas.js').ReplicaSet;
   log: FastifyBaseLogger;
   auth: {
     sessions: SessionService;

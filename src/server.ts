@@ -4,6 +4,7 @@ import { PgLogCollector } from './observability/pglogs.js';
 import { SqlCron, databaseDepthRoutes } from './schema/database-depth.js';
 import { wrapperRoutes } from './schema/wrappers.js';
 import { PipelineManager, pipelineRoutes } from './pipelines/index.js';
+import { ReplicaSet, replicaRoutes } from './db/replicas.js';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import websocket from '@fastify/websocket';
@@ -724,6 +725,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   wrapperRoutes(app, ctx);
   const pipelines = new PipelineManager(ctx);
   pipelineRoutes(app, ctx, pipelines);
+  const replicas = new ReplicaSet(ctx);
+  replicaRoutes(app, ctx, replicas);
+  if (cfg.readReplicasEnabled) {
+    ctx.replicas = replicas;
+    replicas.start();
+  }
   if (cfg.sqlCronEnabled) sqlCron.start();
   if (cfg.pipelinesEnabled) pipelines.start();
   connectRoutes(app, ctx);
@@ -894,6 +901,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       await scheduler.stop();
       await sqlCron.stop();
       await pipelines.stop();
+      await replicas.stop();
       await realtime.stop();
       // Stop accepting requests and let the ones in flight finish, then stop what serves them:
       // stopping the function and image workers first failed in-flight invocations with a 502.

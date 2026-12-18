@@ -174,6 +174,33 @@ Studio → Database has a tab for each kind of object. Every change goes through
 - **Cron** (`/admin/v1/database/cron`; Database → Cron): SQL run on a schedule (five-field cron in UTC, or `@hourly`, `@daily`...). Each run is one transaction with the job's timeout (1–3600 s, default 60). Any number of servers can run jobs; each occurrence is claimed by one (`FOR UPDATE SKIP LOCKED`). _Run now_, enable or disable, edit, delete; the newest 200 runs of each job are kept with their status, duration and result or error (`GET .../cron/{id}/runs`). `SQL_CRON_ENABLED=false` stops a server from running them.
 - **Replication** (`GET /admin/v1/database/replication`): the WAL level, replication slots (inactive ones keep WAL; drop them), streaming replicas and subscribers with their lag, subscriptions, and **large objects** (`GET /admin/v1/database/large-objects`) with their count, size and owners.
 
+## Read replicas
+
+A read replica is a PostgreSQL standby of this database, kept up to date by streaming replication. Register one under **Database → Read replicas** (or `POST /admin/v1/replicas`) and Bauta sends REST reads (`GET` and `HEAD` on tables and views) to it while it keeps up, taking that load off the primary. Bauta doesn't create the standby: make one with `pg_basebackup -R` (or your provider's replica feature), start it, then add it here.
+
+Before saving, Bauta connects and checks that it really is a standby of this database: a database that accepts writes, or a standby of a different cluster, is refused. Its password is sealed with the server's key and never shown again.
+
+**Health.** Every server checks every replica every 5 seconds. A replica that has replayed everything the primary has written is 0 seconds behind; otherwise it is as far behind as its last replayed commit. It serves reads while it is a standby of this database and no further behind than its limit (10 seconds by default, `max_lag_seconds`). When it lags, can't be reached, or was promoted, reads go back to the primary on their own, and return once it recovers.
+
+**Routing.** When replicas are registered, every REST read answer says where it came from in `x-bauta-served-by` (`replica:<name>` or `primary`). Reads are spread at random over the healthy replicas.
+
+- Writes, RPC calls, GraphQL, Realtime and Studio always use the primary.
+- A client that must see what it just wrote sends `x-bauta-read-from: primary`.
+- A read that fails on a replica for a reason the primary wouldn't have is run again on the primary: a lost connection, a query cancelled by a conflict with recovery, or a view that writes (which a standby refuses). Other errors, such as a bad filter, are returned as they are.
+- A replica can be kept registered but out of rotation (`serve_reads: false`), for maintenance.
+
+Row level security, `auth.uid()` and the API roles work the same on a replica: it holds the same schema, roles and policies, because it is a copy of the whole cluster.
+
+| Endpoint                              | Does                                                                                                                       |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `GET /admin/v1/replicas`              | Each replica: status, lag in seconds and WAL bytes, reads served, limit.                                                   |
+| `POST /admin/v1/replicas`             | Register one: `name`, `host`, `port`, `dbname`, `user`, `password`, `sslmode`, `region`, `max_lag_seconds`, `serve_reads`. |
+| `PATCH /admin/v1/replicas/:name`      | Change any of those; a new address or password is checked first.                                                           |
+| `POST /admin/v1/replicas/:name/check` | Check it now.                                                                                                              |
+| `DELETE /admin/v1/replicas/:name`     | Stop using it. The standby keeps running.                                                                                  |
+
+Reading needs `project:read`; changes need `sql:write` and are recorded in the audit log. `READ_REPLICAS_ENABLED=false` turns checks and routing off on a server.
+
 ## Performance and operations
 
 - **Size** (`GET /admin/v1/database/storage`): the database's total size, split into table data, indexes and TOAST, with the largest tables first.

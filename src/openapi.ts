@@ -3031,6 +3031,64 @@ export function openApiSpec(): Record<string, unknown> {
           },
         ),
       },
+      '/admin/v1/replicas': {
+        get: op('Read replicas', 'Registered read replicas with their health, lag and the reads they served', SERVICE, {
+          responses: { 200: ok('Replicas') },
+        }),
+        post: op('Read replicas', 'Register a standby of this database; it is checked before it is saved', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              host: { type: 'string' },
+              port: { type: 'integer' },
+              dbname: { type: 'string' },
+              user: { type: 'string' },
+              password: { type: 'string' },
+              sslmode: { type: 'string', enum: ['disable', 'prefer', 'require', 'verify-full'] },
+              region: { type: 'string' },
+              serve_reads: { type: 'boolean' },
+              max_lag_seconds: { type: 'integer', minimum: 1, maximum: 3600 },
+            },
+          }),
+          responses: { 201: ok('Replica'), ...errors(400, 409) },
+        }),
+      },
+      '/admin/v1/replicas/{name}': {
+        get: op('Read replicas', 'One replica', SERVICE, {
+          parameters: [path('name', 'Replica name')],
+          responses: { 200: ok('Replica'), ...errors(404) },
+        }),
+        patch: op('Read replicas', 'Change where it is, its lag limit, or whether it serves reads', SERVICE, {
+          parameters: [path('name', 'Replica name')],
+          requestBody: body({
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              host: { type: 'string' },
+              port: { type: 'integer' },
+              dbname: { type: 'string' },
+              user: { type: 'string' },
+              password: { type: 'string' },
+              sslmode: { type: 'string', enum: ['disable', 'prefer', 'require', 'verify-full'] },
+              region: { type: 'string' },
+              serve_reads: { type: 'boolean' },
+              max_lag_seconds: { type: 'integer', minimum: 1, maximum: 3600 },
+            },
+          }),
+          responses: { 200: ok('Replica'), ...errors(400, 404) },
+        }),
+        delete: op('Read replicas', 'Stop using a replica (the standby itself is left running)', SERVICE, {
+          parameters: [path('name', 'Replica name')],
+          responses: { 204: ok('Deleted'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/replicas/{name}/check': {
+        post: op('Read replicas', 'Check its health and lag now', SERVICE, {
+          parameters: [path('name', 'Replica name')],
+          responses: { 200: ok('Replica'), ...errors(404) },
+        }),
+      },
       '/admin/v1/wrappers': {
         get: op('Wrappers', 'Wrapper kinds (installed or installable) and connections to other databases', SERVICE, {
           responses: { 200: ok('{superuser, kinds, servers}') },

@@ -4,22 +4,23 @@ All configuration is read from environment variables at startup and validated. I
 
 ## Core
 
-| Variable               | Default                                       | Description                                                                                                                                            |
-| ---------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `NODE_ENV`             | `development`                                 | `development`, `production` or `test`. Production enforces the stricter checks below.                                                                  |
-| `PORT`                 | `8000`                                        |                                                                                                                                                        |
-| `HOST`                 | `0.0.0.0`                                     |                                                                                                                                                        |
-| `LOG_LEVEL`            | `info`                                        | `fatal` `error` `warn` `info` `debug` `trace` `silent`                                                                                                 |
-| `DATABASE_URL`         | `postgres://postgres@127.0.0.1:5432/postgres` | Use a non-superuser owner role in production                                                                                                           |
-| `DB_POOL_MAX`          | `20`                                          | Maximum database connections per instance                                                                                                              |
-| `SQL_CRON_ENABLED`     | `true`                                        | Run SQL cron jobs (Database → Cron) on this instance                                                                                                   |
-| `PIPELINES_ENABLED`    | `true`                                        | Run pipelines (Integrations → Pipelines) on this instance; with several, each pipeline runs on one of them                                             |
-| `NETWORK_ALLOWLIST`    | —                                             | Client IPs or CIDR ranges allowed to reach the project (also in Project settings → Network restrictions). Others get 403; `/health` stays open.        |
-| `MIGRATIONS_DIR`       | —                                             | Directory of your own `NNNN_name.sql` migrations                                                                                                       |
-| `CORS_ORIGINS`         | `*`                                           | Comma-separated origins, for example `https://app.example.com`. `*` is refused in production with the `public`, `enterprise` and `high-risk` profiles. |
-| `SECURITY_PROFILE`     | `standard`                                    | `standard`, `public`, `internal`, `enterprise` or `high-risk`: hardened defaults for the kind of project. See [Security profiles](#security-profiles). |
-| `DATABASE_REQUIRE_TLS` | `false`                                       | Refuse to start unless the database connection is encrypted. Choose TLS in `DATABASE_URL` (`sslmode=verify-full&sslrootcert=/path/ca.pem`).            |
-| `SHUTDOWN_TIMEOUT`     | `20`                                          | Seconds to drain before a forced exit                                                                                                                  |
+| Variable                | Default                                       | Description                                                                                                                                            |
+| ----------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `NODE_ENV`              | `development`                                 | `development`, `production` or `test`. Production enforces the stricter checks below.                                                                  |
+| `PORT`                  | `8000`                                        |                                                                                                                                                        |
+| `HOST`                  | `0.0.0.0`                                     |                                                                                                                                                        |
+| `LOG_LEVEL`             | `info`                                        | `fatal` `error` `warn` `info` `debug` `trace` `silent`                                                                                                 |
+| `DATABASE_URL`          | `postgres://postgres@127.0.0.1:5432/postgres` | Use a non-superuser owner role in production                                                                                                           |
+| `DB_POOL_MAX`           | `20`                                          | Maximum database connections per instance                                                                                                              |
+| `SQL_CRON_ENABLED`      | `true`                                        | Run SQL cron jobs (Database → Cron) on this instance                                                                                                   |
+| `PIPELINES_ENABLED`     | `true`                                        | Run pipelines (Integrations → Pipelines) on this instance; with several, each pipeline runs on one of them                                             |
+| `READ_REPLICAS_ENABLED` | `true`                                        | Check the read replicas registered under Database → Read replicas and send REST reads to the healthy ones                                              |
+| `NETWORK_ALLOWLIST`     | —                                             | Client IPs or CIDR ranges allowed to reach the project (also in Project settings → Network restrictions). Others get 403; `/health` stays open.        |
+| `MIGRATIONS_DIR`        | —                                             | Directory of your own `NNNN_name.sql` migrations                                                                                                       |
+| `CORS_ORIGINS`          | `*`                                           | Comma-separated origins, for example `https://app.example.com`. `*` is refused in production with the `public`, `enterprise` and `high-risk` profiles. |
+| `SECURITY_PROFILE`      | `standard`                                    | `standard`, `public`, `internal`, `enterprise` or `high-risk`: hardened defaults for the kind of project. See [Security profiles](#security-profiles). |
+| `DATABASE_REQUIRE_TLS`  | `false`                                       | Refuse to start unless the database connection is encrypted. Choose TLS in `DATABASE_URL` (`sslmode=verify-full&sslrootcert=/path/ca.pem`).            |
+| `SHUTDOWN_TIMEOUT`      | `20`                                          | Seconds to drain before a forced exit                                                                                                                  |
 
 ## Auth
 

@@ -53,6 +53,8 @@ export interface Config {
   sqlCronEnabled: boolean;
   /** Run pipelines (change data capture to other databases and endpoints) on this server. */
   pipelinesEnabled: boolean;
+  /** Check registered read replicas and send API reads to the healthy ones. */
+  readReplicasEnabled: boolean;
   /** PostgreSQL's server log in the logs explorer: off, auto, sql (through PostgreSQL) or dir. */
   postgresLogs: { source: 'off' | 'auto' | 'sql' | 'dir'; dir?: string };
   /** Directory of the project's own SQL migrations, applied after Bauta's core migrations. */
@@ -1004,6 +1006,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     dbPoolMax: int('DB_POOL_MAX', 20, 1, 1000),
     sqlCronEnabled: bool('SQL_CRON_ENABLED', true),
     pipelinesEnabled: bool('PIPELINES_ENABLED', true),
+    readReplicasEnabled: bool('READ_REPLICAS_ENABLED', true),
     postgresLogs: {
       source: oneOf('POSTGRES_LOG_SOURCE', 'auto', ['off', 'auto', 'sql', 'dir'] as const),
       dir: opt('POSTGRES_LOG_DIR'),

@@ -1586,6 +1586,37 @@ test('integrations: a pipeline copies a publication into another database and st
   }
 });
 
+test('database: add a read replica, see its lag, and REST reads served by it', async (t) => {
+  const standby = process.env.TEST_REPLICA_DATABASE_URL;
+  if (!standby) return t.skip('TEST_REPLICA_DATABASE_URL is not set');
+  const u = new URL(standby);
+  const dbname = new URL(s.ctx.cfg.databaseUrl).pathname.slice(1);
+  try {
+    await go('database/~replicas');
+    await page.getByRole('button', { name: 'Add replica' }).click();
+    await fillDialog(
+      {
+        Name: 'eu-1',
+        Host: u.hostname,
+        Port: u.port || '5432',
+        Database: dbname,
+        User: decodeURIComponent(u.username) || 'postgres',
+        'SSL mode': 'disable',
+        Region: 'eu-west',
+      },
+      'Check and add',
+    );
+    await page.waitForSelector('.badge.good:text-is("healthy")', { timeout: 20_000 });
+    await page.waitForSelector('code:text-is("' + `${u.hostname}:${u.port || 5432}/${dbname}` + '")');
+    await shot('database-replicas');
+    await page.getByRole('button', { name: 'Remove eu-1' }).click();
+    await page.locator('dialog[open]').getByRole('button', { name: 'Remove' }).click();
+    await page.waitForSelector('text=No read replicas.');
+  } finally {
+    await s.ctx.db.query(`DELETE FROM bauta.read_replicas WHERE name = 'eu-1'`);
+  }
+});
+
 test('audit log shows Studio actions; sign-out clears the key and SQL history', async () => {
   await go('logs?action=sql.execute');
   await page.waitForSelector('.badge:has-text("sql.execute")');

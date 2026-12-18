@@ -22,12 +22,23 @@ export class Database {
    * `settings` are set on every connection at start-up (e.g. the vault key, design 10): they live
    * only in Bauta's sessions, never in the database or its backups.
    */
-  constructor(connectionString: string, max = 20, settings: Record<string, string> = {}) {
+  constructor(
+    connectionString: string,
+    max = 20,
+    settings: Record<string, string> = {},
+    /** Connection settings instead of a URL (a read replica's, whose password is kept apart). */
+    poolConfig?: pg.PoolConfig,
+  ) {
     this.connectionString = connectionString;
     const options = Object.entries(settings)
       .map(([k, v]) => `-c ${k}=${v.replace(/[\\ ]/g, (m) => `\\${m}`)}`)
       .join(' ');
-    this.pool = new pg.Pool({ connectionString, max, application_name: 'bauta', ...(options ? { options } : {}) });
+    this.pool = new pg.Pool({
+      ...(poolConfig ?? { connectionString }),
+      max,
+      application_name: 'bauta',
+      ...(options ? { options } : {}),
+    });
     // An idle client losing its connection must not crash the process.
     this.pool.on('error', () => {});
   }

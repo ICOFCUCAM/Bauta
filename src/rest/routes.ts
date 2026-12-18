@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { claimsFor, requireService, type Ctx } from '../context.js';
 import { ident } from '../db/index.js';
-import type { Claims } from '../db/index.js';
+import type { Claims, Database } from '../db/index.js';
 import { API_TYPES, ApiError, Params, insertSql, qualified, updateSet, whereClause } from './query.js';
 import { planRead, topLevelQuery } from './embed.js';
 import { generateTypes } from './typegen.js';
@@ -133,7 +133,14 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   /** Run a read plan; `count` adds an exact total computed with the same filters. */
-  async function read(cache: SchemaCache, claims: Claims, t: Table, q: Query, withCount: boolean) {
+  async function read(
+    cache: SchemaCache,
+    claims: Claims,
+    t: Table,
+    q: Query,
+    withCount: boolean,
+    route?: { req: FastifyRequest; reply: FastifyReply },
+  ) {
     const p = new Params();
     const plan = planRead(cache, t, q, p, { aggregates });
     const where = plan.conditions.length ? ` WHERE ${plan.conditions.join(' AND ')}` : '';
@@ -141,11 +148,16 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     const sql = `SELECT ${plan.select} FROM ${from}${where}${plan.group}${plan.order}${plan.limit}`;
     // The count reuses the same select (and therefore the same bind parameters), without paging.
     const countSql = `SELECT count(*) AS n FROM (SELECT ${plan.select} FROM ${from}${where}${plan.group}) AS counted`;
-    return db.asUser(claims, async (c) => {
-      const r = await c.query({ text: sql, values: p.values, types: API_TYPES });
-      const total = withCount ? Number((await c.query(countSql, p.values)).rows[0].n) : undefined;
-      return { rows: r.rows, columns: r.fields.map((f) => f.name), total };
-    });
+    const run = (via: Database) =>
+      via.asUser(claims, async (c) => {
+        const r = await c.query({ text: sql, values: p.values, types: API_TYPES });
+        const total = withCount ? Number((await c.query(countSql, p.values)).rows[0].n) : undefined;
+        return { rows: r.rows, columns: r.fields.map((f) => f.name), total };
+      });
+    // A read replica answers when one is healthy; it falls back to the primary on its own errors.
+    const replicas = ctx.replicas;
+    if (!route || !replicas) return run(db);
+    return replicas.read(replicas.route(route.req, route.reply), route.reply, run);
   }
 
   /** Wrap a data-modifying statement so the response can embed related resources. */
@@ -165,7 +177,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
       if (q.offset === undefined) q.offset = String(range.offset);
       if (q.limit === undefined && range.limit !== undefined) q.limit = String(range.limit);
     }
-    const { rows, columns, total } = await read(cache, claims, t, q, prefer(req).count === 'exact');
+    const { rows, columns, total } = await read(cache, claims, t, q, prefer(req).count === 'exact', { req, reply });
     const offset = Number(single(q, 'offset') ?? 0);
     if (total !== undefined && offset > 0 && offset >= total) {
       reply.header('Content-Range', `*/${total}`);
@@ -181,7 +193,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     const claims = await claimsFor(ctx, req);
     const cache = profile(req, reply, false);
     const t = await tableOr404(cache, (req.params as { table: string }).table);
-    const { total } = await read(cache, claims, t, { ...(req.query as Query), limit: '0' }, true);
+    const { total } = await read(cache, claims, t, { ...(req.query as Query), limit: '0' }, true, { req, reply });
     reply.header('Content-Range', `*/${total}`);
     return reply.code(200).send();
   });

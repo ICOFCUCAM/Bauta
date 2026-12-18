@@ -1,5 +1,6 @@
 // @ts-check
 import { api } from '../api.js';
+import { replicasTab } from './replicas.js';
 import { barChart } from '../charts.js';
 import {
   bytes,
@@ -54,6 +55,7 @@ const TABS = [
   ['roles', 'Roles'],
   ['publications', 'Publications'],
   ['replication', 'Replication'],
+  ['replicas', 'Read replicas'],
   ['storage', 'Size'],
   ['statistics', 'Statistics'],
   ['performance', 'Query performance'],
@@ -2299,6 +2301,7 @@ const RENDER = /** @type {Record<string, () => Promise<HTMLElement>>} */ ({
   policies: policiesTab,
   'event-triggers': eventTriggersTab,
   replication: replicationTab,
+  replicas: replicasTab,
   performance: performanceTab,
   cron: cronTab,
   settings: dbSettingsTab,

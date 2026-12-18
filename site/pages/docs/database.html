@@ -149,6 +149,7 @@
               <li><a href="#migrations">Migrations</a></li>
               <li><a href="#object-managers">Object managers</a></li>
               <li><a href="#policies-settings-cron-and-replication">Policies, settings, cron and replication</a></li>
+              <li><a href="#read-replicas">Read replicas</a></li>
               <li><a href="#performance-and-operations">Performance and operations</a></li>
               <li><a href="#the-database-advisor">The database advisor</a></li>
               <li><a href="#the-sql-editor">The SQL editor</a></li>
@@ -305,6 +306,29 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_customer_idx ON public.orders (cu
 <li><strong>Cron</strong> (<code>/admin/v1/database/cron</code>; Database → Cron): SQL run on a schedule (five-field cron in UTC, or <code>@hourly</code>, <code>@daily</code>...). Each run is one transaction with the job's timeout (1–3600 s, default 60). Any number of servers can run jobs; each occurrence is claimed by one (<code>FOR UPDATE SKIP LOCKED</code>). <em>Run now</em>, enable or disable, edit, delete; the newest 200 runs of each job are kept with their status, duration and result or error (<code>GET .../cron/{id}/runs</code>). <code>SQL_CRON_ENABLED=false</code> stops a server from running them.</li>
 <li><strong>Replication</strong> (<code>GET /admin/v1/database/replication</code>): the WAL level, replication slots (inactive ones keep WAL; drop them), streaming replicas and subscribers with their lag, subscriptions, and <strong>large objects</strong> (<code>GET /admin/v1/database/large-objects</code>) with their count, size and owners.</li>
 </ul>
+<h2 id="read-replicas">Read replicas</h2>
+<p>A read replica is a PostgreSQL standby of this database, kept up to date by streaming replication. Register one under <strong>Database → Read replicas</strong> (or <code>POST /admin/v1/replicas</code>) and Bauta sends REST reads (<code>GET</code> and <code>HEAD</code> on tables and views) to it while it keeps up, taking that load off the primary. Bauta doesn't create the standby: make one with <code>pg_basebackup -R</code> (or your provider's replica feature), start it, then add it here.</p>
+<p>Before saving, Bauta connects and checks that it really is a standby of this database: a database that accepts writes, or a standby of a different cluster, is refused. Its password is sealed with the server's key and never shown again.</p>
+<p><strong>Health.</strong> Every server checks every replica every 5 seconds. A replica that has replayed everything the primary has written is 0 seconds behind; otherwise it is as far behind as its last replayed commit. It serves reads while it is a standby of this database and no further behind than its limit (10 seconds by default, <code>max_lag_seconds</code>). When it lags, can't be reached, or was promoted, reads go back to the primary on their own, and return once it recovers.</p>
+<p><strong>Routing.</strong> When replicas are registered, every REST read answer says where it came from in <code>x-bauta-served-by</code> (<code>replica:&lt;name&gt;</code> or <code>primary</code>). Reads are spread at random over the healthy replicas.</p>
+<ul>
+<li>Writes, RPC calls, GraphQL, Realtime and Studio always use the primary.</li>
+<li>A client that must see what it just wrote sends <code>x-bauta-read-from: primary</code>.</li>
+<li>A read that fails on a replica for a reason the primary wouldn't have is run again on the primary: a lost connection, a query cancelled by a conflict with recovery, or a view that writes (which a standby refuses). Other errors, such as a bad filter, are returned as they are.</li>
+<li>A replica can be kept registered but out of rotation (<code>serve_reads: false</code>), for maintenance.</li>
+</ul>
+<p>Row level security, <code>auth.uid()</code> and the API roles work the same on a replica: it holds the same schema, roles and policies, because it is a copy of the whole cluster.</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Endpoint</th><th>Does</th></tr></thead>
+<tbody>
+<tr><td><code>GET /admin/v1/replicas</code></td><td>Each replica: status, lag in seconds and WAL bytes, reads served, limit.</td></tr>
+<tr><td><code>POST /admin/v1/replicas</code></td><td>Register one: <code>name</code>, <code>host</code>, <code>port</code>, <code>dbname</code>, <code>user</code>, <code>password</code>, <code>sslmode</code>, <code>region</code>, <code>max_lag_seconds</code>, <code>serve_reads</code>.</td></tr>
+<tr><td><code>PATCH /admin/v1/replicas/:name</code></td><td>Change any of those; a new address or password is checked first.</td></tr>
+<tr><td><code>POST /admin/v1/replicas/:name/check</code></td><td>Check it now.</td></tr>
+<tr><td><code>DELETE /admin/v1/replicas/:name</code></td><td>Stop using it. The standby keeps running.</td></tr>
+</tbody>
+</table></div>
+<p>Reading needs <code>project:read</code>; changes need <code>sql:write</code> and are recorded in the audit log. <code>READ_REPLICAS_ENABLED=false</code> turns checks and routing off on a server.</p>
 <h2 id="performance-and-operations">Performance and operations</h2>
 <ul>
 <li><p><strong>Size</strong> (<code>GET /admin/v1/database/storage</code>): the database's total size, split into table data, indexes and TOAST, with the largest tables first.</p></li>
