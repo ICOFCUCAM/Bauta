@@ -33,6 +33,9 @@ services:
       SERVER_RESTART_ENABLED: ${SERVER_RESTART_ENABLED:-true}
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
       BAUTA_JWT_SECRET: ${BAUTA_JWT_SECRET:?set BAUTA_JWT_SECRET in .env}
+      # The built-in connection pooler (docs/database.md#connection-pooler): transaction and session mode.
+      POOLER_PORT: ${POOLER_PORT:-6543}
+      POOLER_SESSION_PORT: ${POOLER_SESSION_PORT:-5433}
       SENTINEL_RULE_FEED_URL: ${SENTINEL_RULE_FEED_URL:-}
       SENTINEL_RULE_FEED_PUBLIC_KEY: ${SENTINEL_RULE_FEED_PUBLIC_KEY:-}
       TRUST_PROXY: ${TRUST_PROXY:-false}
@@ -47,6 +50,9 @@ services:
       REDIS_URL: ${REDIS_URL:-}
     ports:
       - '8000:8000'
+      # Uncomment to reach the pooler from outside Docker (apps sign in with a database role's password).
+      # - '6543:6543'
+      # - '5433:5433'
     volumes:
       - storage-data:/data/storage
       - functions-data:/data/functions

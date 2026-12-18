@@ -1208,6 +1208,34 @@ test('settings: auth sign-up switch, password rules, test email, providers and p
   assert.equal(await page.getByRole('button', { name: 'Download certificate' }).isDisabled(), true);
   await page.locator('[data-card="db-password"]').waitFor();
   await shot('settings-database');
+
+  // The built-in pooler: its card lists the pools, and its settings have their own section.
+  const ports = await s.pooler.start({ port: 0, sessionPort: 0, host: '127.0.0.1' });
+  await s.ctx.db
+    .query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'studio_pool_app') THEN CREATE ROLE studio_pool_app LOGIN; END IF; END $$;
+    SET password_encryption = 'scram-sha-256'; ALTER ROLE studio_pool_app PASSWORD 'pool-pass-1'`);
+  const pgmod = (await import('pg')).default;
+  const viaPool = new pgmod.Client({
+    host: '127.0.0.1',
+    port: ports.transaction!,
+    user: 'studio_pool_app',
+    password: 'pool-pass-1',
+    database: new URL(s.ctx.cfg.databaseUrl).pathname.slice(1),
+  });
+  await viaPool.connect();
+  await viaPool.query('SELECT 1');
+  await page.reload();
+  const card = page.locator('[data-card="pooler"]');
+  await card.locator('td', { hasText: 'studio_pool_app' }).waitFor();
+  await card.getByText(`Transaction mode on port ${ports.transaction}`).waitFor();
+  await page.locator('.settings-nav').getByRole('link', { name: 'Connection pooling' }).click();
+  await page.locator('[data-setting="POOLER_DEFAULT_POOL_SIZE"]').waitFor();
+  await shot('settings-database-pooling');
+  await go('settings/~database');
+  await card.locator('td', { hasText: 'studio_pool_app' }).waitFor();
+  await card.scrollIntoViewIfNeeded();
+  await shot('settings-database-pooler');
+  await viaPool.end();
   await s.ctx.db.query(`DELETE FROM bauta.settings`);
   await s.ctx.settings?.load();
 });

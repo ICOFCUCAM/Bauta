@@ -108,6 +108,8 @@ test('media jobs are limited; a copy that fails leaves no temporary file behind'
   const streams: InstanceType<typeof PassThrough>[] = [];
   const hang = async () => {
     const s = new PassThrough();
+    // The timer below can destroy a source before the job attaches its own error handler.
+    s.on('error', () => {});
     s.write('partial bytes');
     streams.push(s);
     return s;

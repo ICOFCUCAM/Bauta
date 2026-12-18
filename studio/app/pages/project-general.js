@@ -5,7 +5,7 @@
  * then apply only what differs.
  */
 import { api } from '../api.js';
-import { confirmDialog, copyText, dialog, formDialog, h, replace, toast, when } from '../dom.js';
+import { confirmDialog, copyText, dialog, formDialog, h, replace, stat, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { download } from './database.js';
 
@@ -285,8 +285,118 @@ function reviewDialog(values, diff) {
 /** The cards under the Database settings form: encryption, the certificate and the password. */
 export async function databaseCards() {
   /** @type {any} */
-  const t = await api.get('/admin/v1/database/tls').catch(() => null);
-  return [tlsCard(t), passwordCard()];
+  const [t, p] = await Promise.all([
+    api.get('/admin/v1/database/tls').catch(() => null),
+    api.get('/admin/v1/database/pooler').catch(() => null),
+  ]);
+  return [poolerCard(p), tlsCard(t), passwordCard()];
+}
+
+/** The built-in connection pooler: its ports and, per pool, clients and server connections. @param {any} p */
+function poolerCard(p) {
+  const reconnect = async (/** @type {string} */ id) => {
+    try {
+      await api.post(`/admin/v1/database/pooler/pools/${id}/reconnect`);
+      toast('Idle server connections closed: they reopen when needed');
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const port = (/** @type {number | null} */ n) => (n ? String(n) : 'off');
+  return h(
+    'section',
+    { class: 'card stack', 'data-card': 'pooler' },
+    h('h2', null, 'Connection pooler'),
+    !p
+      ? h('p', null, 'The pooler state could not be loaded.')
+      : !p.enabled
+        ? h(
+            'p',
+            null,
+            'The built-in pooler is off. Set POOLER_PORT (transaction mode, e.g. 6543) and POOLER_SESSION_PORT (session mode) and restart: apps then share a few database connections. ',
+            h('a', { href: '/docs/database#connection-pooler', target: '_blank', rel: 'noopener' }, 'How it works'),
+          )
+        : [
+            h(
+              'p',
+              null,
+              `Transaction mode on port ${port(p.ports.transaction)}, session mode on port ${port(p.ports.session)}`,
+              p.tls ? ', TLS offered' : ', no TLS (set POOLER_TLS_CERT and POOLER_TLS_KEY)',
+              `. Up to ${p.settings.pool_size} server connections per role and database, ${p.settings.max_client_connections} clients in all. `,
+              h('a', { href: '#/connect' }, 'Connection strings'),
+            ),
+            h(
+              'div',
+              { class: 'stats' },
+              stat('Clients', String(p.clients)),
+              stat('Server connections', String(p.pools.reduce((n, x) => n + x.servers.total, 0))),
+              stat('Failed logins', String(p.auth_failures), p.auth_failures ? 'warn' : undefined),
+            ),
+            p.pools.length
+              ? h(
+                  'div',
+                  { class: 'grid-wrap' },
+                  h(
+                    'table',
+                    { class: 'grid', 'aria-label': 'Pools' },
+                    h(
+                      'thead',
+                      null,
+                      h(
+                        'tr',
+                        null,
+                        [
+                          'Role',
+                          'Database',
+                          'Mode',
+                          'Clients',
+                          'Waiting',
+                          'Server connections',
+                          'Transactions',
+                          'Avg wait',
+                          'Timeouts',
+                          '',
+                        ].map((c) => h('th', { scope: 'col' }, c)),
+                      ),
+                    ),
+                    h(
+                      'tbody',
+                      null,
+                      p.pools.map((/** @type {any} */ x) =>
+                        h(
+                          'tr',
+                          null,
+                          h('td', null, x.user),
+                          h('td', null, x.database),
+                          h('td', null, x.mode),
+                          h('td', null, `${x.clients.active} active / ${x.clients.total}`),
+                          h('td', { class: x.clients.waiting ? 'warn' : '' }, String(x.clients.waiting)),
+                          h('td', null, `${x.servers.active} busy, ${x.servers.idle} idle`),
+                          h('td', null, x.transactions.toLocaleString()),
+                          h('td', null, `${x.avg_wait_ms} ms`),
+                          h('td', { class: x.timeouts ? 'warn' : '' }, String(x.timeouts)),
+                          h(
+                            'td',
+                            null,
+                            h(
+                              'button',
+                              {
+                                class: 'secondary small',
+                                onclick: () => void reconnect(x.id),
+                                title: 'Close idle server connections',
+                              },
+                              'Reconnect',
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              : h('p', { class: 'muted' }, 'No client has connected through the pooler since the server started.'),
+          ],
+  );
 }
 
 /** @param {any} t */

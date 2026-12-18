@@ -356,9 +356,20 @@
 <tr><td><code>CONNECT_API_URL</code></td><td>request's URL</td><td>The API address Studio's Connect page shows</td></tr>
 <tr><td><code>CONNECT_DATABASE_HOST</code></td><td><code>DATABASE_URL</code>'s host</td><td>The database host apps should use (when Bauta reaches it by an internal name)</td></tr>
 <tr><td><code>CONNECT_DATABASE_PORT</code></td><td><code>DATABASE_URL</code>'s port</td><td>Its port</td></tr>
-<tr><td><code>DATABASE_POOLER_URL</code></td><td></td><td>A connection pooler (PgBouncer...) in front of PostgreSQL, shown on the Connect page</td></tr>
+<tr><td><code>DATABASE_POOLER_URL</code></td><td></td><td>An outside connection pooler (PgBouncer...) in front of PostgreSQL, shown on the Connect page instead of the built-in one</td></tr>
 <tr><td><code>DATABASE_POOLER_MODE</code></td><td><code>transaction</code></td><td><code>transaction</code> or <code>session</code></td></tr>
 <tr><td><code>DATABASE_POOLER_SESSION_URL</code></td><td>—</td><td>A second pooler address in session mode (e.g. PgBouncer on another port). Connect then offers direct, transaction and session connections</td></tr>
+<tr><td><code>POOLER_PORT</code></td><td>—</td><td>The built-in pooler in transaction mode on this port (e.g. 6543). Unset: off. See <a href="/docs/database#connection-pooler">Connection pooler</a></td></tr>
+<tr><td><code>POOLER_SESSION_PORT</code></td><td>—</td><td>The built-in pooler in session mode on this port (e.g. 5433). Unset: off</td></tr>
+<tr><td><code>POOLER_HOST</code></td><td><code>HOST</code></td><td>Address the pooler listens on</td></tr>
+<tr><td><code>POOLER_PUBLIC_HOST</code></td><td><code>CONNECT_DATABASE_HOST</code></td><td>Host shown in the pooler connection strings</td></tr>
+<tr><td><code>POOLER_DEFAULT_POOL_SIZE</code></td><td><code>15</code></td><td>Database connections per role and database, per server</td></tr>
+<tr><td><code>POOLER_MAX_CLIENT_CONN</code></td><td><code>200</code></td><td>Clients accepted at once, per server</td></tr>
+<tr><td><code>POOLER_QUERY_WAIT_TIMEOUT</code></td><td><code>120</code></td><td>Seconds a client waits for a free database connection</td></tr>
+<tr><td><code>POOLER_SERVER_IDLE_TIMEOUT</code></td><td><code>600</code></td><td>Seconds before an unused database connection closes</td></tr>
+<tr><td><code>POOLER_SERVER_LIFETIME</code></td><td><code>3600</code></td><td>Seconds before a database connection is replaced</td></tr>
+<tr><td><code>POOLER_TLS_CERT</code> / <code>POOLER_TLS_KEY</code></td><td>—</td><td>PEM certificate and key: clients can use TLS</td></tr>
+<tr><td><code>POOLER_REQUIRE_TLS</code></td><td><code>false</code></td><td>Refuse clients that don't use TLS</td></tr>
 </tbody>
 </table></div>
 <h2 id="observability">Observability</h2>

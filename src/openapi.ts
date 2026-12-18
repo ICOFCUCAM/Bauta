@@ -4320,6 +4320,180 @@ export function openApiSpec(): Record<string, unknown> {
           },
         ),
       },
+      '/admin/v1/database/pooler': {
+        get: op(
+          'Database',
+          'The built-in connection pooler: ports, settings and each pool (clients, server connections, waits)',
+          SERVICE,
+          {
+            responses: { 200: ok('Pooler state') },
+          },
+        ),
+      },
+      '/admin/v1/database/pooler/pools/{id}/reconnect': {
+        post: op('Database', "Close a pool's idle server connections (they reopen when needed)", SERVICE, {
+          parameters: [path('id', 'Pool id (from GET /admin/v1/database/pooler)')],
+          responses: { 200: ok('OK'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/api-keys/{id}/rotate': {
+        post: op('Access', 'Replace a secret or publishable key with a new one (the old one stops at once)', SERVICE, {
+          parameters: [path('id', 'Key id')],
+          responses: { 200: ok('The new key, shown once'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/api-keys/{id}/clear-leak': {
+        post: op('Access', 'Mark a key reported as leaked as reviewed', SERVICE, {
+          parameters: [path('id', 'Key id')],
+          responses: { 200: ok('OK'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/api-keys/report-leaks': {
+        post: op('Access', 'Report keys found in public code (from a secret scanner)', SERVICE, {
+          responses: { 200: ok('Which reported keys matched') },
+        }),
+      },
+      '/admin/v1/me/preferences': {
+        get: op('Members', 'Your Studio preferences (keyboard shortcuts...)', SERVICE, {
+          responses: { 200: ok('Preferences') },
+        }),
+        put: op('Members', 'Change your Studio preferences', SERVICE, {
+          requestBody: body({ type: 'object' }),
+          responses: { 200: ok('Preferences'), ...errors(400) },
+        }),
+      },
+      '/admin/v1/integrations/stripe-sync': {
+        get: op('Integrations', 'The Stripe Sync Engine: connection, tables and sync state', SERVICE, {
+          responses: { 200: ok('State') },
+        }),
+        post: op('Integrations', 'Connect a Stripe account: its objects become tables', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            properties: {
+              secret_key: { type: 'string' },
+              webhook_secret: { type: 'string' },
+              schema: { type: 'string' },
+            },
+          }),
+          responses: { 200: ok('State'), ...errors(400, 409, 502) },
+        }),
+        patch: op('Integrations', 'Change the Stripe key, webhook secret or objects synced', SERVICE, {
+          requestBody: body({ type: 'object' }),
+          responses: { 200: ok('State'), ...errors(400, 404) },
+        }),
+        delete: op('Integrations', 'Disconnect Stripe (the tables stay unless asked)', SERVICE, {
+          responses: { 200: ok('OK'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/integrations/stripe-sync/backfill': {
+        post: op('Integrations', 'Copy every Stripe object again from the API', SERVICE, {
+          responses: { 200: ok('Started'), ...errors(404, 409) },
+        }),
+      },
+      '/admin/v1/integrations/stripe-sync/refresh': {
+        post: op('Integrations', 'Fetch objects changed since the last sync', SERVICE, {
+          responses: { 200: ok('Started'), ...errors(404, 409) },
+        }),
+      },
+      '/stripe/v1/webhook': {
+        post: op('Integrations', "Stripe's signed webhook events for the Sync Engine", NONE, {
+          responses: { 200: ok('Received'), ...errors(400) },
+        }),
+      },
+      '/admin/v1/integrations/github': {
+        get: op('Integrations', 'The GitHub connection: repository, branches and recent runs', SERVICE, {
+          responses: { 200: ok('State') },
+        }),
+        post: op('Integrations', 'Connect a GitHub repository for preview branches and deploys', SERVICE, {
+          requestBody: body({ type: 'object', properties: { repo: { type: 'string' }, token: { type: 'string' } } }),
+          responses: { 200: ok('State'), ...errors(400, 409, 502) },
+        }),
+        patch: op('Integrations', 'Change the connection (branch, directory, token, options)', SERVICE, {
+          requestBody: body({ type: 'object' }),
+          responses: { 200: ok('State'), ...errors(400, 404) },
+        }),
+        delete: op('Integrations', 'Disconnect the repository', SERVICE, {
+          responses: { 200: ok('OK'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/integrations/github/webhook-secret': {
+        get: op('Integrations', 'The webhook address and secret to enter in GitHub', SERVICE, {
+          responses: { 200: ok('OK'), ...errors(404) },
+        }),
+        post: op('Integrations', 'Make a new webhook secret', SERVICE, {
+          responses: { 200: ok('OK'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/integrations/github/deploy': {
+        post: op('Integrations', "Deploy the production branch's migrations now", SERVICE, {
+          responses: { 200: ok('Run'), ...errors(404, 409) },
+        }),
+      },
+      '/github/v1/webhook': {
+        post: op('Integrations', "GitHub's signed webhook events (pull requests, pushes)", NONE, {
+          responses: { 200: ok('Received'), ...errors(400, 401) },
+        }),
+      },
+      '/secret-scanning/v1/report': {
+        post: op('Access', 'Signed reports of leaked keys from a secret-scanning partner', NONE, {
+          responses: { 200: ok('Matches'), ...errors(400, 401) },
+        }),
+      },
+      '/admin/v1/branches/{name}/functions': {
+        get: op('Branches', "A branch's Edge Functions compared with main", SERVICE, {
+          parameters: [path('name', 'Branch name')],
+          responses: { 200: ok('Functions'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/branches/{name}/functions/{fn}': {
+        get: op('Branches', 'One function on a branch', SERVICE, {
+          parameters: [path('name', 'Branch name'), path('fn', 'Function name')],
+          responses: { 200: ok('Function'), ...errors(404) },
+        }),
+        put: op('Branches', 'Deploy a function to a branch only', SERVICE, {
+          parameters: [path('name', 'Branch name'), path('fn', 'Function name')],
+          requestBody: body({ type: 'object' }),
+          responses: { 200: ok('Function'), ...errors(400, 404) },
+        }),
+        delete: op('Branches', 'Remove a function from a branch', SERVICE, {
+          parameters: [path('name', 'Branch name'), path('fn', 'Function name')],
+          responses: { 200: ok('OK'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/branches/{name}/functions/{fn}/diff': {
+        get: op('Branches', "A function's code on the branch against main", SERVICE, {
+          parameters: [path('name', 'Branch name'), path('fn', 'Function name')],
+          responses: { 200: ok('Diff'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/branches/{name}/secrets': {
+        get: op('Branches', "A branch's function secrets (names, never values) compared with main", SERVICE, {
+          parameters: [path('name', 'Branch name')],
+          responses: { 200: ok('Secrets'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/branches/{name}/secrets/{secret}': {
+        put: op('Branches', 'Set a function secret on a branch only', SERVICE, {
+          parameters: [path('name', 'Branch name'), path('secret', 'Secret name')],
+          requestBody: body({ type: 'object', properties: { value: { type: 'string' } } }),
+          responses: { 200: ok('OK'), ...errors(400, 404) },
+        }),
+        delete: op('Branches', 'Remove a function secret from a branch', SERVICE, {
+          parameters: [path('name', 'Branch name'), path('secret', 'Secret name')],
+          responses: { 200: ok('OK'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/branches/{name}/settings': {
+        get: op('Branches', "A branch's stored settings compared with main", SERVICE, {
+          parameters: [path('name', 'Branch name')],
+          responses: { 200: ok('Settings'), ...errors(404) },
+        }),
+        patch: op('Branches', 'Change settings on a branch only', SERVICE, {
+          parameters: [path('name', 'Branch name')],
+          requestBody: body({ type: 'object' }),
+          responses: { 200: ok('Settings'), ...errors(400, 404) },
+        }),
+      },
       '/admin/v1/database/tls': {
         get: op(
           'Database',

@@ -19,6 +19,8 @@ import { Auditor } from './sentinel/auditor.js';
 import { ApiError } from './rest/query.js';
 import { authRoutes } from './auth/routes.js';
 import { mfaRoutes, registerPreviousSecret } from './auth/mfa.js';
+import { Pooler } from './pooler/index.js';
+import { poolerRoutes } from './pooler/routes.js';
 import { oauthRoutes } from './auth/oauth.js';
 import { ApiKeyStore } from './admin/api-keys.js';
 import { ProjectWebhooks, projectWebhookRoutes } from './admin/project-webhooks.js';
@@ -129,6 +131,8 @@ export interface Server {
   /** Vector buckets (gap batch 8). */
   vectors: VectorStore;
   pipelines: PipelineManager;
+  /** The built-in connection pooler: `start()` listens on its ports (src/index.ts does). */
+  pooler: Pooler;
   images: ImageService;
   realtime: Realtime;
   scheduler: FunctionScheduler;
@@ -745,6 +749,9 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   stripeSyncRoutes(app, ctx, stripeSync);
   app.addHook('onClose', async () => stripeSync.close());
   const pipelines = new PipelineManager(ctx, { catalog: iceberg, engine: storage });
+  const pooler = new Pooler(cfg, db, telemetry);
+  ctx.pooler = pooler;
+  poolerRoutes(app, ctx);
   pipelineRoutes(app, ctx, pipelines);
   const replicas = new ReplicaSet(ctx);
   replicaRoutes(app, ctx, replicas);
@@ -888,6 +895,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     projectWebhooks,
     vectors,
     pipelines,
+    pooler,
     images,
     realtime,
     scheduler,
@@ -911,6 +919,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     licences,
     async close() {
       clearInterval(housekeeping);
+      await pooler.stop();
       revokedSessions.stop();
       projectWebhooks.stop();
       retention.stop();

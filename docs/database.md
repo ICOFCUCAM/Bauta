@@ -345,6 +345,48 @@ SELECT * FROM pgmq.metrics('emails');
 - **In Studio:** Database → Queues shows queue lengths and ages, peeks at messages, and sends, purges and drops.
 - **Real pgmq:** if the pgmq extension is installed, Bauta's queues aren't created and the extension is used.
 
+## Connection pooler
+
+Bauta has its own connection pooler, inside the server process: no PgBouncer or Supavisor container. It speaks PostgreSQL's protocol, so any driver, ORM or `psql` connects to it as to the database, and many clients share a few database connections. Turn it on with ports:
+
+| Mode        | Variable              | Typical port | A client gets a database connection…                                |
+| ----------- | --------------------- | ------------ | ------------------------------------------------------------------- |
+| Transaction | `POOLER_PORT`         | 6543         | for each transaction (or statement outside one), then gives it back |
+| Session     | `POOLER_SESSION_PORT` | 5433         | for as long as it stays connected                                   |
+
+Use transaction mode for serverless functions and apps that open many short connections; session mode for clients that need `LISTEN`, session `SET`s, temporary tables, advisory locks or `WITH HOLD` cursors, and for tools that hold a connection (migrations, `pg_dump`). Connect (Studio's **Connect** button) shows both connection strings next to the direct one. Replication connections are refused: they go to the database directly.
+
+**Logins.** Clients sign in with the role's own password, using SCRAM-SHA-256 (what PostgreSQL uses by default). The pooler checks the proof against the role's stored verifier and never sees the password; the key that proof yields lets it log in to PostgreSQL as that role, so its database connections run with the role's own privileges, row-level security and limits. A wrong password, an unknown role, a role without a SCRAM password (md5) and a `NOLOGIN` or expired role all get the same answer. Twenty failed logins from one address in five minutes block it for fifteen. Network restrictions (`NETWORK_ALLOWLIST`) apply to the pooler as they do to the API.
+
+To read verifiers the pooler uses Bauta's own connection, which needs to be a superuser to read `pg_authid` (the default in Docker Compose). When Bauta connects as a less privileged role, a superuser creates this function once and the pooler uses it:
+
+```sql
+CREATE FUNCTION bauta.pooler_auth(p_user text)
+RETURNS TABLE (secret text, valid_until timestamptz, can_login boolean)
+LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$
+  SELECT rolpassword, rolvaliduntil, rolcanlogin FROM pg_catalog.pg_authid
+   WHERE rolname = p_user AND NOT rolsuper
+$$;
+REVOKE ALL ON FUNCTION bauta.pooler_auth(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION bauta.pooler_auth(text) TO bauta_app;  -- the role in DATABASE_URL
+```
+
+(That version also keeps superusers out of the pooler.) If the database asks the pooler for an md5 or clear-text password, set `password_encryption = scram-sha-256` and the role's password again.
+
+**What carries over between connections in transaction mode.**
+
+- **Named prepared statements** work: each client's statements are prepared on whichever database connection runs them, and shared between clients that prepare the same query.
+- **Settings PostgreSQL reports** (`TimeZone`, `DateStyle`, `IntervalStyle`, `client_encoding`, `application_name`), from the connection string or a `SET`, are applied to each database connection the client uses. Other startup options (`options=-c search_path=…`) give the client its own group of connections that start with them.
+- **Other session state does not**: `SET` of other settings, `LISTEN`, temporary tables, advisory locks, SQL `PREPARE` and `WITH HOLD` cursors. Use session mode for those; it runs `DISCARD ALL` when a client leaves, so the next one starts clean.
+
+**Limits.** `POOLER_DEFAULT_POOL_SIZE` (15) is the number of database connections per role and database, on each Bauta server; keep the total under the database's `max_connections`. Clients beyond it wait up to `POOLER_QUERY_WAIT_TIMEOUT` seconds (120), then get an error (SQLSTATE 53300). `POOLER_MAX_CLIENT_CONN` (200) caps clients per server. Idle database connections close after `POOLER_SERVER_IDLE_TIMEOUT` (600 s) and are replaced after `POOLER_SERVER_LIFETIME` (3600 s). These change from **Project settings → Database → Connection pooling** without a restart; the ports and `POOLER_REQUIRE_TLS` take effect at the next one. Cancel requests (Ctrl-C in `psql`, a driver's cancel) reach the query running for that client.
+
+**TLS.** With `POOLER_TLS_CERT` and `POOLER_TLS_KEY` (PEM files) clients can connect with `sslmode=require` or `verify-full`; `POOLER_REQUIRE_TLS=true` refuses the rest. The pooler's own connections to PostgreSQL follow `sslmode` in `DATABASE_URL`.
+
+**Watching it.** Project settings → Database shows each pool: clients (active and waiting), database connections (busy and idle), transactions, average wait and timeouts, and **Reconnect** closes a pool's idle connections. The same is `GET /admin/v1/database/pooler`; failed logins and wait timeouts are in the logs (service `pooler`).
+
+Benchmark on one machine: 20 `pgbench -M prepared` clients through 5 database connections ran 1,900 TPC-B transactions per second with no failures, and 50 read-only clients ran 12,900. A pgbench thread that prepares while its other clients hold transactions open can stall when clients outnumber connections; give pgbench one thread per client (`-j` = `-c`).
+
 ## Connection encryption
 
 Database → Connections shows whether Bauta's own connection is encrypted (protocol and cipher), whether the server has `ssl` on, and how many client connections don't use TLS (`GET /admin/v1/database/tls`). Choose TLS in `DATABASE_URL` with `sslmode=verify-full` and `sslrootcert`, and set `DATABASE_REQUIRE_TLS=true` so the server refuses to start over an unencrypted connection. The posture audit flags an unencrypted connection to a database on another machine (high in production).

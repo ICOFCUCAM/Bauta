@@ -63,6 +63,7 @@ export async function diagnose(cfg: Config): Promise<Check[]> {
   checks.push(...db.checks);
   checks.push(...securityChecks(cfg, prod));
   checks.push(...(await rotationChecks(cfg)));
+  checks.push(...(await poolerChecks(cfg)));
   checks.push(...(await fileChecks(cfg)));
   checks.push(...(await objectStorageChecks(cfg)));
   checks.push(...(await toolChecks(cfg, db.serverMajor)));
@@ -284,6 +285,71 @@ async function migrationChecks(c: pg.Client, cfg: Config): Promise<Check[]> {
       : ok('migrations', 'migrations', 'All migrations are applied'),
   );
   return out;
+}
+
+// ---------------------------------------------------------------------------- pooler
+
+/** With the built-in pooler on: can it read role verifiers, and do its ports fit the database's limits? */
+async function poolerChecks(cfg: Config): Promise<Check[]> {
+  const p = cfg.pooler;
+  if (p.port === undefined && p.sessionPort === undefined) return [];
+  const id = 'pooler';
+  const c = new pg.Client({ connectionString: cfg.databaseUrl });
+  c.on('error', () => {});
+  try {
+    await c.connect();
+    const r = (
+      await c.query(
+        `SELECT to_regprocedure('bauta.pooler_auth(text)') IS NOT NULL AS fn,
+                (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS su,
+                current_setting('max_connections')::int AS max`,
+      )
+    ).rows[0];
+    if (!r.fn && !r.su)
+      return [
+        {
+          id,
+          area: 'database',
+          status: 'fail',
+          title: 'The connection pooler cannot check passwords',
+          detail:
+            'Bauta does not connect as a superuser, so it cannot read pg_authid, and bauta.pooler_auth does not exist.',
+          fix: 'As a superuser, create bauta.pooler_auth (docs/database.md#connection-pooler).',
+        },
+      ];
+    const modes = [p.port, p.sessionPort].filter((x) => x !== undefined).length;
+    if (p.poolSize * modes >= r.max)
+      return [
+        {
+          id,
+          area: 'database',
+          status: 'warn',
+          title: `The pooler may open ${p.poolSize * modes} connections per role and database; the database allows ${r.max} in all`,
+          detail: 'POOLER_DEFAULT_POOL_SIZE applies per role, database and mode, on each Bauta server.',
+          fix: 'Lower POOLER_DEFAULT_POOL_SIZE or raise max_connections.',
+        },
+      ];
+    return [
+      ok(
+        id,
+        'database',
+        `Connection pooler on (transaction: ${p.port ?? 'off'}, session: ${p.sessionPort ?? 'off'}; ${p.poolSize} connections per pool)`,
+      ),
+    ];
+  } catch (e) {
+    return [
+      {
+        id,
+        area: 'database',
+        status: 'warn',
+        title: 'Could not check the connection pooler',
+        detail: (e as Error).message,
+        fix: 'Check DATABASE_URL.',
+      },
+    ];
+  } finally {
+    await c.end().catch(() => {});
+  }
 }
 
 // ---------------------------------------------------------------------------- secret rotation

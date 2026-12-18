@@ -33,6 +33,8 @@ export interface Ctx {
   /** Runtime settings stored on top of the environment (gap batch 2). */
   settings?: import('./settings/store.js').SettingsStore;
   telemetry?: import('./observability/telemetry.js').Telemetry;
+  /** The built-in connection pooler. */
+  pooler?: import('./pooler/index.js').Pooler;
   /** Read replicas that answer REST reads while they keep up (gap batch 8). */
   replicas?: import('./db/replicas.js').ReplicaSet;
   log: FastifyBaseLogger;

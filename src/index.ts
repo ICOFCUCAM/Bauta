@@ -36,6 +36,9 @@ log.info(`anon key: ${await server.ctx.jwt.anonKey}`);
 log.info('service_role key: run "node dist/keys.js" (or "npm run keys" in a checkout) to print it (keep it secret)');
 
 await server.app.listen({ port: cfg.port, host: cfg.host });
+const pooled = await server.pooler.start();
+if (server.pooler.enabled)
+  log.info(`connection pooler: transaction ${pooled.transaction ?? 'off'}, session ${pooled.session ?? 'off'}`);
 log.info(`Bauta ${VERSION} ready (${cfg.env})`);
 
 const shutdownTimeoutMs = cfg.shutdownTimeoutSec * 1000;

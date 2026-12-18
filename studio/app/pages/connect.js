@@ -692,7 +692,7 @@ const { rows } = await pool.query('select id, title from public.todos order by i
     code: `import os
 import psycopg
 
-# With a pooler in transaction mode, add prepare_threshold=None to turn prepared statements off.
+# Bauta's pooler keeps prepared statements working; behind an outside transaction pooler without that, add prepare_threshold=None.
 with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
     rows = conn.execute("select id, title from public.todos order by id desc limit %s", (10,)).fetchall()`,
   },
@@ -820,8 +820,8 @@ datasource db {
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 
-// With a pooler in transaction mode, turn prepared statements off.
-const client = postgres(process.env.DATABASE_URL!, { prepare: false });
+// Bauta's pooler keeps prepared statements working; behind an outside transaction pooler without that, pass { prepare: false }.
+const client = postgres(process.env.DATABASE_URL!);
 export const db = drizzle(client);
 
 // npx drizzle-kit pull  # generate the schema from your database`,
@@ -1135,8 +1135,8 @@ function connectionMethods(db) {
             'p',
             { class: 'muted' },
             current === 'session'
-              ? 'No session pooler is configured. Run the pooler in session mode on a second port and set DATABASE_POOLER_SESSION_URL.'
-              : 'No transaction pooler is configured. For serverless functions or many app servers, run PgBouncer in front of PostgreSQL and set DATABASE_POOLER_URL.',
+              ? 'The session pooler is off. Set POOLER_SESSION_PORT (e.g. 5433) and restart to turn on Bauta’s built-in pooler in session mode, or point DATABASE_POOLER_SESSION_URL at your own.'
+              : 'The transaction pooler is off. For serverless functions or many app servers, set POOLER_PORT (e.g. 6543) and restart to turn on Bauta’s built-in pooler, or point DATABASE_POOLER_URL at your own.',
           ),
       h('p', null, h('strong', null, 'Use it for: '), m.when),
       h('p', { class: 'muted' }, m.note),

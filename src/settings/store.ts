@@ -26,6 +26,7 @@ const LIVE_ROOTS = [
   'dataApi',
   'projectName',
   'databaseRequireTls',
+  'pooler',
   'adminRequireMfa',
   'adminSessionHours',
   'adminSessionIdleMinutes',

@@ -76,7 +76,7 @@ n	title	verdict	evidence	missing
 75	Database settings	Done	#/database/~settings	
 76	Database password	Done	#/settings/~database Reset database password; POST /admin/v1/database/password (src/schema/database-depth.ts), DATABASE_PASSWORD_FILE (src/config.ts)	Closed in batch 9 theme 5: own-role rotation, verified on a new connection and rolled back on failure, kept in DATABASE_PASSWORD_FILE
 77	Reset database password	Done	Same as 76	Closed in batch 9 theme 5 (same as 76)
-78	Connection pooling	Partial	database-more.js pool stat; DATABASE_POOLER_URL / DATABASE_POOLER_SESSION_URL shown in Connect	No bundled pooler: shipping one adds a third-party image to docker-compose.yml, an owner decision (raised after theme 5)
+78	Connection pooling	Done	src/pooler (built-in pooler: transaction mode on POOLER_PORT with prepared statements rewritten, session mode on POOLER_SESSION_PORT, SCRAM-SHA-256, TLS, cancel, per-role/database pools); Studio Settings > Database pooler card + Connection pooling settings; GET /admin/v1/database/pooler; test/integration/pooler.test.ts	
 79	SSL configuration	Done	#/settings/~database: DATABASE_REQUIRE_TLS setting (refused over an unencrypted connection), Download certificate (GET /admin/v1/database/tls/certificate, src/db/tls.ts presentedChain)	Closed in batch 9 theme 5
 80	Network restrictions	Done	#/settings/~network NETWORK_ALLOWLIST src/settings/catalog.ts:530; enforced src/server.ts:458	
 81	Banned IPs	Done	#/security block/unblock IPs security.js:19,180; /sentinel/v1/blocks (HTTP edge; Postgres itself is user-run)	
@@ -601,5 +601,5 @@ n	title	verdict	evidence	missing
 600	Connect > MCP: fx	Done	Batch 9 theme 7: fx entry (~/.fx/mcp.json, http URL, OAuth sign-in)	
 601	Connect > MCP: omp	Done	Batch 9 theme 7: omp entry (.omp/mcp.json, http URL, OAuth sign-in)	
 602	Connect > Connection method: Direct connection	Done	studio/app/pages/connect.js:1070; src/admin/connect.ts:65	
-603	Connect > Connection method: Transaction pooler	Partial	connect.js transaction pooler tab; DATABASE_POOLER_URL	Same as 78: bundled pooler awaits an owner decision
-604	Connect > Connection method: Session pooler	Partial	connect.js session pooler tab; DATABASE_POOLER_SESSION_URL	Same as 78: bundled pooler awaits an owner decision
+603	Connect > Connection method: Transaction pooler	Done	connect.js transaction pooler offers the built-in pooler (POOLER_PORT) when DATABASE_POOLER_URL is unset; src/pooler (built-in pooler: transaction mode on POOLER_PORT with prepared statements rewritten, session mode on POOLER_SESSION_PORT, SCRAM-SHA-256, TLS, cancel, per-role/database pools); Studio Settings > Database pooler card + Connection pooling settings; GET /admin/v1/database/pooler; test/integration/pooler.test.ts	
+604	Connect > Connection method: Session pooler	Done	connect.js session pooler offers the built-in pooler (POOLER_SESSION_PORT); src/pooler (built-in pooler: transaction mode on POOLER_PORT with prepared statements rewritten, session mode on POOLER_SESSION_PORT, SCRAM-SHA-256, TLS, cancel, per-role/database pools); Studio Settings > Database pooler card + Connection pooling settings; GET /admin/v1/database/pooler; test/integration/pooler.test.ts	

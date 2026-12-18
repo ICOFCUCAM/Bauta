@@ -34,9 +34,24 @@ export function connectRoutes(app: FastifyInstance, ctx: Ctx) {
     // The password is never sent: apps get their own role (or the owner's password from the operator).
     const conn = (host: string, port: string, extra = '') =>
       `postgresql://${decodeURIComponent(u.username) || 'postgres'}:[YOUR-PASSWORD]@${host}:${port}/${info.database}${extra}`;
-    const pooler = cfg.connect.poolerUrl ? new URL(cfg.connect.poolerUrl) : undefined;
     const dbHost = cfg.connect.databaseHost ?? u.hostname;
     const dbPort = cfg.connect.databasePort ?? (u.port || '5432');
+    // An outside pooler (DATABASE_POOLER_URL) wins; otherwise the built-in one, when it listens.
+    const builtin = !cfg.connect.poolerUrl && ctx.pooler?.enabled ? ctx.pooler.stats().ports : undefined;
+    const poolerHost = cfg.pooler.publicHost ?? dbHost;
+    const pooler = cfg.connect.poolerUrl
+      ? new URL(cfg.connect.poolerUrl)
+      : builtin?.transaction
+        ? new URL(`postgresql://${poolerHost}:${builtin.transaction}`)
+        : builtin?.session
+          ? new URL(`postgresql://${poolerHost}:${builtin.session}`)
+          : undefined;
+    const poolerMode = builtin ? (builtin.transaction ? 'transaction' : 'session') : cfg.connect.poolerMode;
+    const sessionPoolerUrl = builtin
+      ? builtin.transaction && builtin.session
+        ? `postgresql://${poolerHost}:${builtin.session}`
+        : undefined
+      : cfg.connect.sessionPoolerUrl;
     return {
       version: VERSION,
       api_url: cfg.connect.apiUrl ?? apiUrl(req as never),
@@ -58,7 +73,13 @@ export function connectRoutes(app: FastifyInstance, ctx: Ctx) {
         pooler: pooler
           ? {
               url: conn(pooler.hostname, pooler.port || '6432', info.server_ssl ? '?sslmode=require' : ''),
-              mode: cfg.connect.poolerMode,
+              mode: poolerMode,
+              builtin: Boolean(builtin),
+              ...(builtin && {
+                pool_size: cfg.pooler.poolSize,
+                max_client_connections: cfg.pooler.maxClients,
+                tls: Boolean(cfg.pooler.tlsCert),
+              }),
             }
           : null,
         // Every way to connect, in the order Studio offers them.
@@ -67,18 +88,18 @@ export function connectRoutes(app: FastifyInstance, ctx: Ctx) {
           ...(pooler
             ? [
                 {
-                  id: cfg.connect.poolerMode,
+                  id: poolerMode,
                   url: conn(pooler.hostname, pooler.port || '6432', info.server_ssl ? '?sslmode=require' : ''),
                 },
               ]
             : []),
-          ...(cfg.connect.sessionPoolerUrl && cfg.connect.poolerMode !== 'session'
+          ...(sessionPoolerUrl && poolerMode !== 'session'
             ? [
                 {
                   id: 'session',
                   url: conn(
-                    new URL(cfg.connect.sessionPoolerUrl).hostname,
-                    new URL(cfg.connect.sessionPoolerUrl).port || '5432',
+                    new URL(sessionPoolerUrl).hostname,
+                    new URL(sessionPoolerUrl).port || '5432',
                     info.server_ssl ? '?sslmode=require' : '',
                   ),
                 },

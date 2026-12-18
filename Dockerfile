@@ -42,7 +42,7 @@ COPY site ./site
 COPY runtime ./runtime
 RUN mkdir -p /data/storage /data/functions /data/backups && chown -R node:node /data
 USER node
-EXPOSE 8000
+EXPOSE 8000 6543 5433
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \
   CMD node -e "fetch('http://127.0.0.1:8000/health/live').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"

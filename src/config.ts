@@ -191,6 +191,24 @@ export interface Config {
   vaultKey: string;
   /** The vault key being rotated out, during a JWT secret (or VAULT_KEY) rotation. */
   vaultKeyPrevious?: string;
+  /** The built-in connection pooler (items 78, 603, 604). */
+  pooler: {
+    /** Transaction-mode port (POOLER_PORT); unset: off. */
+    port?: number;
+    /** Session-mode port (POOLER_SESSION_PORT); unset: off. */
+    sessionPort?: number;
+    host: string;
+    /** Address apps use to reach it (Connect page); default: the database's public host. */
+    publicHost?: string;
+    poolSize: number;
+    maxClients: number;
+    queryWaitTimeoutSec: number;
+    serverIdleTimeoutSec: number;
+    serverLifetimeSec: number;
+    tlsCert?: string;
+    tlsKey?: string;
+    requireTls: boolean;
+  };
   /** Database branches (design 10). */
   branches: { max: number; defaultHours: number };
   /** The GraphQL API (design 10). */
@@ -1249,6 +1267,20 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       maxToolRounds: int('AI_MAX_TOOL_ROUNDS', 12, 1, 50),
     },
     vaultKey: opt('VAULT_KEY') ?? vaultKeyFrom(jwtSecret),
+    pooler: {
+      port: opt('POOLER_PORT') ? int('POOLER_PORT', 6543, 0, 65535) : undefined,
+      sessionPort: opt('POOLER_SESSION_PORT') ? int('POOLER_SESSION_PORT', 5433, 0, 65535) : undefined,
+      host: str('POOLER_HOST', str('HOST', '0.0.0.0')),
+      publicHost: opt('POOLER_PUBLIC_HOST'),
+      poolSize: int('POOLER_DEFAULT_POOL_SIZE', 15, 1, 1000),
+      maxClients: int('POOLER_MAX_CLIENT_CONN', 200, 1, 100_000),
+      queryWaitTimeoutSec: int('POOLER_QUERY_WAIT_TIMEOUT', 120, 1, 3600),
+      serverIdleTimeoutSec: int('POOLER_SERVER_IDLE_TIMEOUT', 600, 10, 86_400),
+      serverLifetimeSec: int('POOLER_SERVER_LIFETIME', 3600, 60, 604_800),
+      tlsCert: opt('POOLER_TLS_CERT'),
+      tlsKey: opt('POOLER_TLS_KEY'),
+      requireTls: bool('POOLER_REQUIRE_TLS', false),
+    },
     // The vault key the previous JWT secret gave (only when VAULT_KEY is not set), or VAULT_KEY_PREVIOUS.
     vaultKeyPrevious:
       opt('VAULT_KEY_PREVIOUS') ??
@@ -1351,6 +1383,12 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     problems.push('SENTINEL_ENABLED=false is not allowed when NODE_ENV=production');
   }
 
+  if (Boolean(opt('POOLER_TLS_CERT')) !== Boolean(opt('POOLER_TLS_KEY')))
+    problems.push('POOLER_TLS_CERT and POOLER_TLS_KEY go together');
+  if (opt('POOLER_REQUIRE_TLS') === 'true' && !opt('POOLER_TLS_CERT'))
+    problems.push('POOLER_REQUIRE_TLS needs POOLER_TLS_CERT and POOLER_TLS_KEY');
+  if (opt('POOLER_PORT') && opt('POOLER_PORT') !== '0' && opt('POOLER_PORT') === opt('POOLER_SESSION_PORT'))
+    problems.push('POOLER_PORT and POOLER_SESSION_PORT must differ');
   if (problems.length) throw new ConfigError(problems);
   // Kept so settings changed in Studio can be applied on top of the same environment.
   Object.defineProperty(cfg, 'envSource', { value: source, enumerable: false });
