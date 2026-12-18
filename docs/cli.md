@@ -185,7 +185,15 @@ An existing file is only replaced with `--upsert`.
 
 ## Working with a server
 
-Create an access token in **Studio → Access** with the permissions the job needs, then link:
+Sign in from the terminal:
+
+```bash
+bauta login https://api.example.com
+```
+
+It shows a code and a Studio link. Open it, check the code, choose what the CLI may do (never more than your role) and how long the token lasts, and approve. The CLI receives an access token named after your machine, saves it and links the project if you are in one. Codes expire after 10 minutes and each token is handed over once. You can see and revoke the token in **Studio → Access**.
+
+For scripts and CI, create an access token in **Studio → Access** with the permissions the job needs, then link:
 
 ```bash
 bauta link --url https://api.example.com --token stp_pat_…

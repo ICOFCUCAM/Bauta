@@ -17,7 +17,7 @@ import {
   webhooksDashboard,
 } from './analytics.js';
 import { supportBundle } from './bundle.js';
-import { DRAIN_KINDS, type DrainShipper } from './drains.js';
+import { DRAIN_KINDS, DRAIN_SOURCES, type DrainShipper } from './drains.js';
 import { exportLogs, logHistogram, searchLogs, traceView, type LogFilter } from './explorer.js';
 import { healthReport, performanceAdvisor, statusPage, type HealthInputs } from './health.js';
 import { LEVELS } from './telemetry.js';
@@ -366,8 +366,10 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     await requireService(ctx, req);
     return (
       await db.query(
-        `SELECT d.id, d.name, d.kind, d.config, d.services, d.min_level, d.enabled, d.shipped, d.last_shipped_at, d.last_error, d.created_at,
-                (SELECT count(*) FROM bauta.logs l WHERE l.id > d.cursor)::int AS behind
+        `SELECT d.id, d.name, d.kind, d.source, d.actions, d.config, d.services, d.min_level, d.enabled, d.shipped,
+                d.last_shipped_at, d.last_error, d.created_at,
+                CASE WHEN d.source = 'audit' THEN (SELECT count(*) FROM bauta.audit_log a WHERE a.id > d.cursor)
+                     ELSE (SELECT count(*) FROM bauta.logs l WHERE l.id > d.cursor) END::int AS behind
            FROM bauta.log_drains d ORDER BY d.created_at`,
       )
     ).rows;
@@ -386,7 +388,23 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
       out.min_level = b.min_level;
     }
     if (b.enabled !== undefined) out.enabled = b.enabled === true;
+    if (b.actions !== undefined) {
+      if (
+        b.actions !== null &&
+        (!Array.isArray(b.actions) ||
+          b.actions.length > 50 ||
+          b.actions.some((a) => !/^[a-z0-9_.]{1,80}$/.test(String(a))))
+      )
+        throw new ApiError(400, 'actions must be null or a list of action prefixes such as member. or settings.update');
+      out.actions = Array.isArray(b.actions) && b.actions.length ? b.actions.map(String) : null;
+    }
     return out;
+  };
+  /** The audit log leaves the server through an audit drain: that needs audit:read too. */
+  const mayShipAudit = (req: FastifyRequest) => {
+    const actor = req.adminActor;
+    if (actor && !actor.permissions.has('audit:read'))
+      throw new ApiError(403, 'Shipping the audit log also needs the audit:read permission', 'insufficient_permission');
   };
 
   app.post('/admin/v1/log-drains', async (req) => {
@@ -399,11 +417,18 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     if ((b.kind === 'datadog' || b.kind === 's3') && !b.secret)
       throw new ApiError(400, `secret is required for ${b.kind}`);
     const extra = drainFields(b);
+    const source = b.source === undefined ? 'logs' : String(b.source);
+    if (!(DRAIN_SOURCES as readonly string[]).includes(source))
+      throw new ApiError(400, `source must be one of ${DRAIN_SOURCES.join(', ')}`);
+    if (source === 'audit') mayShipAudit(req);
+    // A new drain starts from now: the log, or the audit log, it ships.
     const row = (
       await db.query(
-        `INSERT INTO bauta.log_drains (name, kind, config, secret_sealed, services, min_level, enabled, cursor)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, (SELECT coalesce(max(id), 0) FROM bauta.logs))
-         RETURNING id, name, kind, config, services, min_level, enabled, created_at`,
+        `INSERT INTO bauta.log_drains (name, kind, config, secret_sealed, services, min_level, enabled, source, actions, cursor)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+                 CASE WHEN $8 = 'audit' THEN (SELECT coalesce(max(id), 0) FROM bauta.audit_log)
+                      ELSE (SELECT coalesce(max(id), 0) FROM bauta.logs) END)
+         RETURNING id, name, kind, source, actions, config, services, min_level, enabled, created_at`,
         [
           b.name.trim().slice(0, 100),
           b.kind,
@@ -412,10 +437,12 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
           extra.services ?? null,
           extra.min_level ?? 'info',
           extra.enabled ?? true,
+          source,
+          extra.actions ?? null,
         ],
       )
     ).rows[0];
-    await audit(ctx, req, admin, 'log_drain.create', row.id, { kind: b.kind, config });
+    await audit(ctx, req, admin, 'log_drain.create', row.id, { kind: b.kind, source, config });
     return row;
   });
 
@@ -424,6 +451,8 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     const id = uuid((req.params as { id: string }).id);
     const b = (req.body ?? {}) as Record<string, unknown>;
     const sets = drainFields(b);
+    const current = (await db.query(`SELECT source FROM bauta.log_drains WHERE id = $1`, [id])).rows[0];
+    if (current?.source === 'audit') mayShipAudit(req);
     if (typeof b.name === 'string' && b.name.trim()) sets.name = b.name.trim().slice(0, 100);
     if (typeof b.secret === 'string' && b.secret) sets.secret_sealed = deps.drains.seal(b.secret);
     if (b.config !== undefined) {
@@ -436,7 +465,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     const row = (
       await db.query(
         `UPDATE bauta.log_drains SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1
-         RETURNING id, name, kind, config, services, min_level, enabled`,
+         RETURNING id, name, kind, source, actions, config, services, min_level, enabled`,
         [id, ...Object.values(sets)],
       )
     ).rows[0];

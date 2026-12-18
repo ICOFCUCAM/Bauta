@@ -1184,6 +1184,32 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(403) },
         }),
       },
+      '/admin/v1/ai/chats': {
+        get: op('AI', 'Your saved assistant conversations, newest first', SERVICE, {
+          responses: { 200: ok('{items: [{id, mode, title, messages, updated_at}]}') },
+        }),
+      },
+      '/admin/v1/ai/chats/{id}': {
+        parameters: [path('id', 'Conversation id (a UUID the client chooses)')],
+        get: op('AI', 'One of your saved conversations', SERVICE, {
+          responses: { 200: ok('The conversation'), ...errors(404) },
+        }),
+        put: op('AI', 'Save a conversation (created on first save; yours only)', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['messages'],
+            properties: {
+              mode: { type: 'string' },
+              title: { type: 'string' },
+              messages: { type: 'array', items: { type: 'object' } },
+            },
+          }),
+          responses: { 200: ok('Saved'), ...errors(400, 404, 413) },
+        }),
+        delete: op('AI', 'Delete one of your conversations', SERVICE, {
+          responses: { 204: ok('Deleted'), ...errors(404) },
+        }),
+      },
       '/admin/v1/ai/chat': {
         post: op(
           'AI',
@@ -1704,16 +1730,26 @@ export function openApiSpec(): Record<string, unknown> {
           parameters: [],
           responses: { 200: ok('Result'), ...errors(400, 403) },
         }),
-        post: op('Observability', 'Create a log drain: http, datadog, loki, otlp or s3 (alerts:write)', SERVICE, {
-          requestBody: body({ type: 'object', required: ['name', 'kind'] }),
-          responses: { 200: ok('The drain'), ...errors(400) },
-        }),
+        post: op(
+          'Observability',
+          'Create a log drain: http, datadog, loki, otlp or s3 (alerts:write); source logs or audit (audit also needs audit:read)',
+          SERVICE,
+          {
+            requestBody: body({ type: 'object', required: ['name', 'kind'] }),
+            responses: { 200: ok('The drain'), ...errors(400) },
+          },
+        ),
       },
       '/admin/v1/log-drains/{id}': {
-        put: op('Observability', 'Change a drain (name, secret, config, services, min_level, enabled)', SERVICE, {
-          parameters: [path('id', 'Drain id')],
-          responses: { 200: ok('The drain'), ...errors(400, 404) },
-        }),
+        put: op(
+          'Observability',
+          'Change a drain (name, secret, config, services, min_level, actions, enabled)',
+          SERVICE,
+          {
+            parameters: [path('id', 'Drain id')],
+            responses: { 200: ok('The drain'), ...errors(400, 404) },
+          },
+        ),
         delete: op('Observability', 'Delete a drain', SERVICE, {
           parameters: [path('id', 'Drain id')],
           responses: { 204: ok('Deleted'), ...errors(404) },
@@ -2572,6 +2608,12 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 202: ok('Sent if the email is a member'), ...errors(400, 429, 501) },
         }),
       },
+      '/admin/v1/session/email-change': {
+        post: op('Members', 'Confirm a new email address with the link sent to it; every session ends', NONE, {
+          requestBody: body({ type: 'object', required: ['token'], properties: { token: { type: 'string' } } }),
+          responses: { 200: ok('{changed, email}'), ...errors(400, 409, 429) },
+        }),
+      },
       '/admin/v1/session/reset/complete': {
         post: op('Members', 'Set a new password with a reset link; every session ends', NONE, {
           requestBody: body({
@@ -2695,6 +2737,94 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 204: ok('Disconnected'), ...errors(403, 404) },
         }),
       },
+      '/admin/v1/cli/device': {
+        post: op('Access', 'bauta login: ask for a sign-in code to approve in Studio', NONE, {
+          requestBody: body({ type: 'object', properties: { client_name: { type: 'string' } } }),
+          responses: {
+            201: ok('{device_code, user_code, verification_uri, verification_uri_complete, expires_in, interval}'),
+            ...errors(429),
+          },
+        }),
+      },
+      '/admin/v1/cli/device/token': {
+        post: op('Access', 'bauta login: collect the access token once the code is approved', NONE, {
+          description:
+            'Until then: 400 with error authorization_pending, slow_down, access_denied or expired_token (RFC 8628).',
+          requestBody: body({
+            type: 'object',
+            required: ['device_code'],
+            properties: { device_code: { type: 'string' } },
+          }),
+          responses: { 200: ok('{access_token, token_type, expires_at, scope, member}'), ...errors(400) },
+        }),
+      },
+      '/admin/v1/me/cli-device': {
+        get: op('Access', 'A waiting CLI sign-in, by its code', SERVICE, {
+          parameters: [query('code', 'The 8-letter code the CLI shows')],
+          responses: {
+            200: ok('{user_code, client_name, ip, created_at, permissions, suggested}'),
+            ...errors(400, 403, 404),
+          },
+        }),
+        post: op('Access', 'Approve (with permissions and lifetime) or deny a CLI sign-in', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['code', 'approve'],
+            properties: {
+              code: { type: 'string' },
+              approve: { type: 'boolean' },
+              scopes: { type: 'array', items: { type: 'string' } },
+              days: { type: 'integer' },
+            },
+          }),
+          responses: { 200: ok('{approved, token?}'), ...errors(400, 403, 404, 409) },
+        }),
+      },
+      '/admin/v1/oauth-apps': {
+        get: op('Access', 'OAuth apps registered for the admin API, with the endpoints they use', SERVICE, {
+          responses: { 200: ok('{items, endpoints, permissions}'), ...errors(403) },
+        }),
+        post: op('Access', 'Register an OAuth app; its client secret is returned only now', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              description: { type: 'string' },
+              client_uri: { type: 'string' },
+              redirect_uris: { type: 'array', items: { type: 'string' } },
+              scopes: { type: 'array', items: { type: 'string' } },
+              confidential: { type: 'boolean' },
+            },
+          }),
+          responses: { 201: ok('The app, with client_secret'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/oauth-apps/{id}': {
+        parameters: [path('id', 'App id')],
+        patch: op('Access', 'Change an app (narrowed permissions apply to its connections at once)', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              description: { type: 'string' },
+              client_uri: { type: 'string' },
+              redirect_uris: { type: 'array', items: { type: 'string' } },
+              scopes: { type: 'array', items: { type: 'string' } },
+              confidential: { type: 'boolean' },
+            },
+          }),
+          responses: { 200: ok('The app'), ...errors(400, 403, 404) },
+        }),
+        delete: op('Access', 'Delete an app and end all its connections', SERVICE, {
+          responses: { 204: ok('Deleted'), ...errors(403, 404) },
+        }),
+      },
+      '/admin/v1/oauth-apps/{id}/secret': {
+        parameters: [path('id', 'App id')],
+        post: op('Access', 'Make a new client secret (the old one stops working)', SERVICE, {
+          responses: { 200: ok('The app, with client_secret'), ...errors(403, 404) },
+        }),
+      },
       '/admin/v1/keys': {
         get: op('Admin', 'The keys apps use: the anon key (when legacy keys are on) and a publishable key', SERVICE, {
           responses: { 200: ok('Keys'), ...errors(403) },
@@ -2716,7 +2846,31 @@ export function openApiSpec(): Record<string, unknown> {
       '/admin/v1/me': {
         get: op('Access', 'The acting credential and its permissions', SERVICE, {
           description: 'Works with the service key (every permission) or any access token.',
-          responses: { 200: ok('{kind, label, name, permissions}'), ...errors(401) },
+          responses: { 200: ok('{kind, label, name, permissions, member, session_policy}'), ...errors(401) },
+        }),
+        patch: op('Access', 'Change your display name', SERVICE, {
+          requestBody: body({ type: 'object', properties: { name: { type: 'string', maxLength: 100 } } }),
+          responses: { 200: ok('The member'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/me/email': {
+        post: op('Access', 'Change your email address: a confirmation link goes to the new one', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['email', 'password'],
+            properties: { email: { type: 'string' }, password: { type: 'string' } },
+          }),
+          responses: { 202: ok('{pending_email}'), ...errors(400, 403, 409, 501) },
+        }),
+      },
+      '/admin/v1/me/audit': {
+        get: op('Access', 'Your own audit trail, newest first', SERVICE, {
+          parameters: [
+            query('before', 'Entries older than this id'),
+            query('limit', 'At most this many (1-200, default 50)'),
+            query('action', 'Actions starting with this, e.g. member.'),
+          ],
+          responses: { 200: ok('{actor, entries, next}'), ...errors(403) },
         }),
       },
       '/admin/v1/session': {
@@ -3723,6 +3877,22 @@ export function openApiSpec(): Record<string, unknown> {
           requestBody: body({ type: 'object', required: ['to'], properties: { to: { type: 'string' } } }),
           responses: { 200: ok('Sent') },
         }),
+      },
+      '/admin/v1/settings/test-sso': {
+        post: op(
+          'Settings',
+          'Check a member single sign-on identity provider (its OpenID discovery document)',
+          SERVICE,
+          {
+            requestBody: body({ type: 'object', properties: { issuer: { type: 'string' } } }),
+            responses: {
+              200: ok(
+                '{ok, issuer, authorization_endpoint, token_endpoint, jwks_uri, redirect_url} or {ok: false, error}',
+              ),
+              ...errors(400),
+            },
+          },
+        ),
       },
       '/admin/v1/auth/email-templates': {
         get: op('Auth admin', 'Auth email templates and the variables they can use', SERVICE, {

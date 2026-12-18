@@ -29,9 +29,17 @@ import { backupsPage } from './pages/backups.js';
 import { licencePage } from './pages/licence.js';
 import { accessPage } from './pages/access.js';
 import { accountPage } from './pages/account.js';
+import { cliLoginPage } from './pages/cli-login.js';
 import { authSettingsPage, projectSettingsPage } from './pages/settings.js';
 import { advisorsPage, issuePage, issuesPage } from './pages/advisors.js';
-import { acceptScreen, mfaSetupScreen, resetScreen, signInScreen, ssoReturn } from './pages/signin.js';
+import {
+  acceptScreen,
+  emailChangeScreen,
+  mfaSetupScreen,
+  resetScreen,
+  signInScreen,
+  ssoReturn,
+} from './pages/signin.js';
 import { mcpConsentPage } from './pages/account.js';
 
 /** @typedef {(params: string[]) => Promise<HTMLElement>} Page */
@@ -80,13 +88,16 @@ const ROUTES = [
   { pattern: /^api$/, nav: 'api', render: apiPage },
   { pattern: /^api\/~([a-z]+)$/, nav: 'api', render: apiPage },
   { pattern: /^mcp-consent$/, nav: 'account', render: mcpConsentPage },
+  { pattern: /^cli-login$/, nav: 'account', render: cliLoginPage },
   { pattern: /^connect$/, nav: 'connect', render: connectPage },
   { pattern: /^assistant$/, nav: 'assistant', render: assistantPage },
+  { pattern: /^assistant\/chat\/([0-9a-f-]{36})$/, nav: 'assistant', render: assistantPage },
   { pattern: /^access$/, nav: 'access', render: accessPage },
   { pattern: /^settings$/, nav: 'settings', render: projectSettingsPage },
   { pattern: /^settings\/~([a-z]+)$/, nav: 'settings', render: projectSettingsPage },
   { pattern: /^licence$/, nav: 'licence', render: licencePage },
   { pattern: /^account$/, nav: 'account', render: accountPage },
+  { pattern: /^account\/~(activity)$/, nav: 'account', render: accountPage },
 ];
 
 /** Page id, label, icon, and the permission needed to see it. @typedef {[string, string, Parameters<typeof icon>[0], string]} NavItem */
@@ -156,7 +167,7 @@ export const navLabel = (id) => NAV.find(([n]) => n === id)?.[1] ?? (id === 'acc
 const navGroup = (id) => NAV_GROUPS.find((g) => g.items.some(([n]) => n === id));
 
 /** Load who is signed in; the first page they may see. */
-async function loadMe() {
+export async function loadMe() {
   api.me = await api.get('/admin/v1/me');
   return NAV.find(([, , , p]) => canSee(p))?.[0] ?? 'overview';
 }
@@ -203,6 +214,16 @@ function currentTheme() {
     (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
   );
 }
+/** The chosen theme: 'light', 'dark', or null to follow the system. */
+export function themePreference() {
+  const t = prefs().theme;
+  return t === 'light' || t === 'dark' ? t : null;
+}
+/** @param {'light' | 'dark' | null} theme */
+export function setTheme(theme) {
+  savePrefs({ theme: theme ?? undefined });
+  applyTheme();
+}
 export function toggleTheme() {
   savePrefs({ theme: currentTheme() === 'dark' ? 'light' : 'dark' });
   applyTheme();
@@ -239,6 +260,15 @@ export async function signOut() {
 }
 
 /** Who is signed in, described without ever showing a credential. */
+/** Show a changed name in the sidebar's account button without rebuilding the shell. */
+export function showIdentity() {
+  const who = identity();
+  const avatar = document.querySelector('.account-btn .avatar');
+  const name = document.querySelector('.account-btn .account-text strong');
+  if (avatar) avatar.textContent = who.initials;
+  if (name) name.textContent = who.name;
+}
+
 function identity() {
   const me = api.me;
   if (me?.kind === 'member')
@@ -645,6 +675,13 @@ function openInvite() {
   if (reset) {
     api.clear();
     resetScreen(root, reset[1], signedIn);
+    return true;
+  }
+  // Confirming a new email address (from the link sent to it).
+  const emailChange = /^#\/email-change\?token=(stp_eml_[\w-]+)$/.exec(location.hash);
+  if (emailChange) {
+    api.clear();
+    emailChangeScreen(root, emailChange[1], signedIn);
     return true;
   }
   const sso = /^#\/sso\?code=([\w-]+)$/.exec(location.hash);

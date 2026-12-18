@@ -250,6 +250,8 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
       member: actor.member
         ? { id: actor.member.id, email: actor.member.email, role: actor.member.role, mfa: actor.member.mfa }
         : null,
+      // How long Studio sessions last (Settings → Team access).
+      session_policy: { hours: ctx.cfg.adminSessionHours, idle_minutes: ctx.cfg.adminSessionIdleMinutes },
     };
   });
 

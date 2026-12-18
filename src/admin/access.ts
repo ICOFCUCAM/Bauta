@@ -161,9 +161,13 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Sign-in, invitations and one's own account: the handlers check who is asking.
   if (route === '/admin/v1/me' || route.startsWith('/admin/v1/me/')) return 'open';
   if (route.startsWith('/admin/v1/session') || route === '/admin/v1/invites/accept') return 'open';
+  // `bauta login`: the CLI asks for a code and collects its token; a member approves in Studio (/me/).
+  if (route === '/admin/v1/cli/device' || route === '/admin/v1/cli/device/token') return 'open';
   // OAuth for MCP clients (gap batch 7): public endpoints; the handlers check who is asking.
   if (route.startsWith('/admin/v1/oauth/') || route.startsWith('/.well-known/oauth-')) return 'open';
   if (route.startsWith('/admin/v1/mcp-connections')) return 'access:manage';
+  // OAuth apps an owner registers (batch 9 theme 6): their secrets and permissions are access control.
+  if (route.startsWith('/admin/v1/oauth-apps')) return 'access:manage';
   if (route === '/admin/v1/overview' || route === '/admin/v1/schema') return read ? 'project:read' : undefined;
   // Settings → General: the project's name and id; restarting the servers is for operations staff.
   if (route === '/admin/v1/project') return read ? 'project:read' : undefined;
@@ -186,6 +190,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // AI assistants (design 10): they read the schema and run read-only queries; the policies mode
   // also runs setup SQL in a rolled-back transaction, and so does the policy tester.
   if (route === '/admin/v1/ai') return read ? 'project:read' : undefined;
+  // Saved assistant conversations: each person sees only their own (the handler checks).
+  if (route.startsWith('/admin/v1/ai/chats')) return 'sql:read';
   // MCP: each tool call is an internal request checked against the caller's own permissions.
   if (route === '/mcp') return 'open';
   if (route === '/admin/v1/ai/chat')
@@ -210,7 +216,11 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Runtime settings hold provider secrets and SMTP credentials: security staff only.
   // Exporting the settings file (no secret values) and comparing one with them change nothing.
   if (route === '/admin/v1/settings/export' || route === '/admin/v1/settings/diff') return 'security:read';
-  if (route === '/admin/v1/settings' || route === '/admin/v1/settings/test-email')
+  if (
+    route === '/admin/v1/settings' ||
+    route === '/admin/v1/settings/test-email' ||
+    route === '/admin/v1/settings/test-sso'
+  )
     return rw('security:read', 'security:write');
   if (route.startsWith('/admin/v1/security/configuration') || route.startsWith('/admin/v1/retention'))
     return rw('security:read', 'security:write');
@@ -335,7 +345,9 @@ export const SESSION_PREFIX = 'stp_ses_';
 const TOKEN_RE = /^stp_pat_[A-Za-z0-9_-]{43}$/;
 const SESSION_RE = /^stp_ses_[A-Za-z0-9_-]{43}$/;
 /** Member sessions end after an hour without use (and 12 hours after sign-in at the latest). */
-export const SESSION_IDLE = '1 hour';
+/** The idle limit for member sessions, as an SQL interval (a validated integer, so safe to inline). */
+export const sessionIdle = (cfg: { adminSessionIdleMinutes: number }) =>
+  `${Math.trunc(cfg.adminSessionIdleMinutes)} minutes`;
 const CACHE_MS = 10_000;
 const MAX_DAYS = 365;
 
@@ -374,7 +386,7 @@ export class AccessService {
     private db: Database,
     private log: FastifyBaseLogger,
     /** Read on every check, so a configuration change applies at once. */
-    private settings: { adminRequireMfa: boolean },
+    private settings: { adminRequireMfa: boolean; adminSessionIdleMinutes: number },
     /** Records the use of an expired, revoked or unknown token (a leaked credential being tried). */
     private onBadToken: (req: FastifyRequest, reason: string) => void = () => {},
   ) {}
@@ -510,7 +522,7 @@ export class AccessService {
                   (m.totp_secret_enc IS NOT NULL) AS has_mfa
              FROM bauta.admin_sessions s JOIN bauta.admin_members m ON m.id = s.member_id
             WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
-              AND s.last_seen_at > now() - interval '${SESSION_IDLE}' AND m.status = 'active'`,
+              AND s.last_seen_at > now() - interval '${sessionIdle(this.settings)}' AND m.status = 'active'`,
           [hash],
         );
         const m = r.rows[0];

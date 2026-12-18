@@ -170,6 +170,7 @@
 <tr><td>Performance</td><td>Explains plans (<code>EXPLAIN ANALYZE</code>, rolled back), reads the advisor and statistics, and proposes indexes or rewrites with their cost</td></tr>
 </tbody>
 </table></div>
+<p>Conversations are saved per person. <strong>Past conversations</strong> lists them; each has its own link (<code>#/assistant/chat/&lt;id&gt;</code>) and can be deleted. Nobody else can open yours. <code>GET /admin/v1/ai/chats</code>, <code>GET/PUT/DELETE /admin/v1/ai/chats/{id}</code>.</p>
 <h3 id="how-it-works">How it works</h3>
 <p>The assistant runs a tool loop on the Claude Messages API. It can call these tools:</p>
 <ul>

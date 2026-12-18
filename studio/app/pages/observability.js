@@ -1767,6 +1767,14 @@ async function drains() {
       [
         { name: 'name', label: 'Name', required: true, placeholder: 'grafana' },
         {
+          name: 'source',
+          label: 'What it ships',
+          type: 'select',
+          options: ['The log (requests, functions, auth, …)', 'The audit log (who changed what)'],
+          value: 'The log (requests, functions, auth, …)',
+          hint: 'Shipping the audit log also needs the audit:read permission.',
+        },
+        {
           name: 'kind',
           label: 'Destination',
           type: 'select',
@@ -1783,6 +1791,11 @@ async function drains() {
         { name: 'access_key_id', label: 'S3 access key id / Loki username' },
         { name: 'secret', label: 'Secret (token, API key, or S3 secret key)', type: 'password' },
         { name: 'services', label: 'Only these services, comma-separated (empty = all)', placeholder: 'api, auth' },
+        {
+          name: 'actions',
+          label: 'Audit log: only actions starting with, comma-separated (empty = all)',
+          placeholder: 'member., settings., access_token.',
+        },
         {
           name: 'min_level',
           label: 'Minimum level',
@@ -1808,6 +1821,13 @@ async function drains() {
         secret: v.secret || undefined,
         min_level: v.min_level,
         services: v.services.trim() ? v.services.split(',').map((/** @type {string} */ s) => s.trim()) : null,
+        source: v.source.startsWith('The audit') ? 'audit' : 'logs',
+        actions: v.actions.trim()
+          ? v.actions
+              .split(',')
+              .map((/** @type {string} */ s) => s.trim())
+              .filter(Boolean)
+          : null,
       });
       toast('Drain created; it ships entries from now on');
       refresh();
@@ -1821,7 +1841,7 @@ async function drains() {
     pageHeader(
       'Observability',
       h('button', { onclick: create }, icon('plus'), 'New drain'),
-      'Ship the log to Datadog, Grafana Loki, an OpenTelemetry collector, S3 or any HTTP endpoint',
+      'Ship the log or the audit log to Datadog, Grafana Loki, an OpenTelemetry collector, S3 or any HTTP endpoint',
     ),
     tabs('drains'),
     list.length
@@ -1853,7 +1873,18 @@ async function drains() {
                   d.kind,
                   h('small', { class: 'muted' }, ` ${d.config.url ?? d.config.endpoint ?? d.config.site ?? ''}`),
                 ),
-                h('td', null, `${d.services ? d.services.join(', ') : 'all services'}, ${d.min_level}+`),
+                h(
+                  'td',
+                  null,
+                  d.source === 'audit'
+                    ? h(
+                        'span',
+                        null,
+                        h('span', { class: 'badge' }, 'audit log'),
+                        ` ${d.actions ? d.actions.join(', ') : 'every action'}`,
+                      )
+                    : `${d.services ? d.services.join(', ') : 'all services'}, ${d.min_level}+`,
+                ),
                 h('td', null, Number(d.shipped).toLocaleString()),
                 h('td', null, d.behind ? h('span', { class: 'badge warn' }, String(d.behind)) : '0'),
                 h('td', null, d.last_shipped_at ? when(d.last_shipped_at) : 'never'),

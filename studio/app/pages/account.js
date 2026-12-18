@@ -1,19 +1,115 @@
 // @ts-check
 import { api } from '../api.js';
-import { confirmDialog, copyText, dialog, empty, formDialog, h, pageHeader, toast, when } from '../dom.js';
-import { refresh, reportError, setUpMfa } from '../main.js';
+import { confirmDialog, copyText, dialog, empty, formDialog, h, pageHeader, replace, toast, when } from '../dom.js';
+import { loadMe, refresh, reportError, setTheme, setUpMfa, showIdentity, themePreference } from '../main.js';
 
-/** A team member's own account: role, two-factor authentication, password and sessions. */
-export async function accountPage() {
+const ACCOUNT_TABS = /** @type {[string, string, string][]} */ ([
+  ['profile', 'Profile', '#/account'],
+  ['activity', 'Your activity', '#/account/~activity'],
+]);
+
+/** @param {string} tab */
+function accountTabs(tab) {
+  return h(
+    'nav',
+    { class: 'tabs', 'aria-label': 'Account' },
+    ACCOUNT_TABS.map(([id, label, href]) =>
+      h('a', { href, class: ['tab', id === tab && 'active'], 'aria-current': id === tab ? 'page' : null }, label),
+    ),
+  );
+}
+
+/**
+ * A team member's own account: profile, preferences, two-factor authentication, password and
+ * sessions; and, on its second tab, what they did (their own audit trail).
+ * @param {string[]} [params]
+ */
+export async function accountPage(params = []) {
   const me = api.me;
+  if (params[0] === 'activity') return activityPage();
   if (me?.kind !== 'member' || !me.member) {
     return h(
       'div',
       null,
       pageHeader('Account', null),
+      accountTabs('profile'),
       empty('You are signed in with an access token or the service key, not as a team member.'),
     );
   }
+  const member = me.member;
+  const policy = me.session_policy ?? { hours: 12, idle_minutes: 60 };
+  const span = (/** @type {number} */ n, /** @type {string} */ unit) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+  const idle =
+    policy.idle_minutes % 60 === 0 ? span(policy.idle_minutes / 60, 'hour') : span(policy.idle_minutes, 'minute');
+
+  const rename = async () => {
+    const v = await formDialog(
+      'Your name',
+      [
+        {
+          name: 'name',
+          label: 'Name',
+          value: me.name ?? '',
+          placeholder: 'Ada Lovelace',
+          hint: 'Shown to your team and in the audit log.',
+        },
+      ],
+      'Save',
+    );
+    if (!v) return;
+    try {
+      await api.patch('/admin/v1/me', { name: v.name });
+      await loadMe();
+      showIdentity();
+      toast('Name saved');
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+
+  const changeEmail = async () => {
+    const v = await formDialog(
+      'Change your email address',
+      [
+        { name: 'email', label: 'New email address', type: 'email', required: true },
+        {
+          name: 'password',
+          label: 'Your password',
+          type: 'password',
+          required: true,
+          hint: 'We send a link to the new address; it changes once you open it. Your current address is told.',
+        },
+      ],
+      'Send confirmation link',
+    );
+    if (!v) return;
+    try {
+      const r = await api.post('/admin/v1/me/email', v);
+      toast(`Check ${r.pending_email} for the confirmation link`);
+    } catch (e) {
+      reportError(e);
+    }
+  };
+
+  const themeSelect = /** @type {HTMLSelectElement} */ (
+    h(
+      'select',
+      {
+        name: 'theme',
+        onchange: (/** @type {Event} */ e) => {
+          const v = /** @type {HTMLSelectElement} */ (e.target).value;
+          setTheme(v === 'light' || v === 'dark' ? v : null);
+          toast('Theme saved for this browser');
+        },
+      },
+      [
+        ['system', 'Same as the system'],
+        ['light', 'Light'],
+        ['dark', 'Dark'],
+      ].map(([value, label]) => h('option', { value, selected: (themePreference() ?? 'system') === value }, label)),
+    )
+  );
   const [sessions, recovery, connections] = await Promise.all([
     api.get('/admin/v1/me/sessions'),
     api.get('/admin/v1/me/recovery-codes').catch(() => ({ total: 0, left: 0 })),
@@ -86,16 +182,29 @@ export async function accountPage() {
   return h(
     'div',
     null,
-    pageHeader('Account', null, me.member.email),
+    pageHeader('Account', null, member.email),
+    accountTabs('profile'),
     h(
       'div',
-      { class: 'card' },
+      { class: 'card', 'data-card': 'profile' },
       h(
         'dl',
         { class: 'kv' },
         ...[
-          ['Name', me.name ?? '—'],
-          ['Email', me.member.email],
+          [
+            'Name',
+            h(
+              'span',
+              null,
+              h('span', { 'data-name': '' }, me.name ?? '—'),
+              ' ',
+              h('button', { class: 'link', onclick: rename }, 'Edit'),
+            ),
+          ],
+          [
+            'Email',
+            h('span', null, member.email, ' ', h('button', { class: 'link', onclick: changeEmail }, 'Change…')),
+          ],
           ['Role', h('span', { class: 'badge' }, me.member.role.replace('_', ' '))],
           ['Permissions', `${me.permissions.length}`],
         ].flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)]),
@@ -110,6 +219,17 @@ export async function accountPage() {
         'p',
         { class: 'fine' },
         'Setting up two-factor authentication again replaces your current authenticator. Lost your device? Ask an owner or admin to reset it.',
+      ),
+    ),
+    h(
+      'div',
+      { class: 'card', 'data-card': 'preferences' },
+      h('h2', null, 'Preferences'),
+      h('label', { class: 'field' }, h('span', null, 'Theme'), themeSelect),
+      h(
+        'p',
+        { class: 'fine' },
+        'Kept in this browser, like the sidebar groups you open and close. Ctrl+K (Cmd+K on a Mac) searches pages, tables and actions.',
       ),
     ),
     h(
@@ -132,11 +252,11 @@ export async function accountPage() {
     h(
       'div',
       { class: 'card' },
-      h('h2', null, 'Connected AI apps'),
+      h('h2', null, 'Connected apps'),
       h(
         'p',
         { class: 'muted' },
-        'Apps such as Claude or ChatGPT you allowed to use the MCP server as you. They never get more than your role allows.',
+        'AI apps such as Claude or ChatGPT you allowed to use the MCP server as you, and your team’s OAuth apps. They never get more than your role allows.',
       ),
       connections.items.length
         ? h(
@@ -160,7 +280,11 @@ export async function accountPage() {
       'div',
       { class: 'card' },
       h('h2', null, 'Sessions'),
-      h('p', { class: 'muted' }, 'Sessions end after an hour without use, and 12 hours after signing in.'),
+      h(
+        'p',
+        { class: 'muted' },
+        `Sessions end after ${idle} without use, and ${span(policy.hours, 'hour')} after signing in.`,
+      ),
       h(
         'ul',
         { class: 'plain stack' },
@@ -192,6 +316,81 @@ export async function accountPage() {
           ),
         ),
       ),
+    ),
+  );
+}
+
+/** Account → Your activity: the caller's own audit trail, newest first, a page at a time. */
+async function activityPage() {
+  const list = h('div', { class: 'grid-wrap' });
+  const more = h('div', { class: 'toolbar' });
+  /** @type {any[]} */
+  const rows = [];
+  const render = () =>
+    replace(
+      list,
+      rows.length
+        ? h(
+            'table',
+            { class: 'grid', 'data-activity': '' },
+            h(
+              'thead',
+              null,
+              h(
+                'tr',
+                null,
+                h('th', null, 'When'),
+                h('th', null, 'Action'),
+                h('th', null, 'Target'),
+                h('th', null, 'From'),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              rows.map((e) =>
+                h(
+                  'tr',
+                  { 'data-action': e.action, title: JSON.stringify(e.detail) },
+                  h('td', null, when(e.at)),
+                  h('td', null, h('code', null, e.action)),
+                  h('td', null, e.target ?? ''),
+                  h('td', null, e.ip ?? ''),
+                ),
+              ),
+            ),
+          )
+        : empty('Nothing recorded yet.'),
+    );
+  /** @param {string | null} before */
+  const load = async (before) => {
+    const r = await api.get('/admin/v1/me/audit', before ? { before } : {});
+    rows.push(...r.entries);
+    render();
+    replace(
+      more,
+      r.next
+        ? h('button', { class: 'secondary', onclick: () => void load(r.next).catch(reportError) }, 'Older entries')
+        : null,
+    );
+    return r;
+  };
+  const first = await load(null);
+  return h(
+    'div',
+    null,
+    pageHeader('Account', null, api.me?.member?.email ?? first.actor),
+    accountTabs('activity'),
+    h(
+      'div',
+      { class: 'card stack', 'data-card': 'activity' },
+      h(
+        'p',
+        { class: 'muted' },
+        'What you did in Studio and the admin API, as recorded in the audit log: sign-ins, tokens, settings and changes.',
+      ),
+      list,
+      more,
     ),
   );
 }
@@ -251,7 +450,9 @@ export async function mcpConsentPage() {
       h(
         'p',
         null,
-        'It will use the MCP server as you, ',
+        info.client.kind === 'app'
+          ? 'It will use this project’s admin API as you, '
+          : 'It will use the MCP server as you, ',
         h('strong', null, api.me.member?.email),
         ` (${info.role.replace('_', ' ')}), and return to `,
         h('code', null, info.client.redirect_host),
@@ -261,14 +462,16 @@ export async function mcpConsentPage() {
       h('label', { class: 'check' }, readOnly, h('span', null, 'Read only: look, but change nothing')),
       h(
         'details',
-        null,
+        { open: info.client.kind === 'app' },
         h('summary', null, 'What it may do'),
         h('p', { class: 'fine' }, (readOnly.checked ? info.permissions.read_only : info.permissions.full).join(', ')),
       ),
       h(
         'p',
         { class: 'fine' },
-        'Only connect apps you trust. You can disconnect it at any time from your account page. Writes through MCP also depend on the server allowing them.',
+        info.client.kind === 'app'
+          ? 'Only connect apps you trust. You can disconnect it at any time from your account page.'
+          : 'Only connect apps you trust. You can disconnect it at any time from your account page. Writes through MCP also depend on the server allowing them.',
       ),
       h(
         'div',

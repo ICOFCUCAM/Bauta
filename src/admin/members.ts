@@ -10,7 +10,7 @@ import { ApiError } from '../rest/query.js';
 import {
   hashToken,
   ROLES,
-  SESSION_IDLE,
+  sessionIdle,
   SESSION_PREFIX,
   type AccessService,
   type AdminActor,
@@ -37,7 +37,6 @@ export interface Member {
 
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
 const INVITE_DAYS = 7;
-const SESSION_HOURS = 12;
 const MFA_PENDING_MINUTES = 5;
 const MAX_MFA_ATTEMPTS = 5;
 const ISSUER = 'Bauta Studio';
@@ -50,6 +49,13 @@ const RECOVERY_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 
 const MEMBER_COLUMNS = `id, email, name, role, status, (totp_secret_enc IS NOT NULL) AS mfa, invited_by, created_at,
                         last_sign_in_at, invite_expires_at`;
+/** The member behind a fully signed-in session (MFA done), or a 403. */
+function signedInMember(actor: AdminActor) {
+  const m = actor.member;
+  if (!m || m.mfa !== 'ok')
+    throw new ApiError(403, 'Only a signed-in member can change their profile', 'member_required');
+  return m;
+}
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 function memberRow(r: Record<string, unknown>): Member {
   return {
@@ -194,7 +200,7 @@ export class MemberService {
     const pending = Boolean(m.has_mfa);
     const s = await this.db.query(
       `INSERT INTO bauta.admin_sessions (member_id, token_hash, mfa_pending, ip, user_agent, expires_at)
-       VALUES ($1, $2, $3, $4, $5, now() + ${pending ? `interval '${MFA_PENDING_MINUTES} minutes'` : `interval '${SESSION_HOURS} hours'`})
+       VALUES ($1, $2, $3, $4, $5, now() + ${pending ? `interval '${MFA_PENDING_MINUTES} minutes'` : `interval '${Math.trunc(this.cfg.adminSessionHours)} hours'`})
        RETURNING expires_at`,
       [m.id, hashToken(token), pending, req.ip, String(req.headers['user-agent'] ?? '').slice(0, 300)],
     );
@@ -251,7 +257,7 @@ export class MemberService {
       throw new ApiError(400, 'That code is not valid', 'invalid_code');
     }
     const r = await this.db.query(
-      `UPDATE bauta.admin_sessions SET mfa_pending = false, aal = 'aal2', expires_at = now() + interval '${SESSION_HOURS} hours'
+      `UPDATE bauta.admin_sessions SET mfa_pending = false, aal = 'aal2', expires_at = now() + interval '${Math.trunc(this.cfg.adminSessionHours)} hours'
         WHERE id = $1 RETURNING expires_at`,
       [m.sessionId],
     );
@@ -416,7 +422,7 @@ export class MemberService {
     const pending = Boolean(m.has_mfa);
     const s = await this.db.query(
       `INSERT INTO bauta.admin_sessions (member_id, token_hash, mfa_pending, ip, user_agent, expires_at)
-       VALUES ($1, $2, $3, $4, $5, now() + ${pending ? `interval '${MFA_PENDING_MINUTES} minutes'` : `interval '${SESSION_HOURS} hours'`})
+       VALUES ($1, $2, $3, $4, $5, now() + ${pending ? `interval '${MFA_PENDING_MINUTES} minutes'` : `interval '${Math.trunc(this.cfg.adminSessionHours)} hours'`})
        RETURNING expires_at`,
       [m.id, hashToken(token), pending, req.ip, String(req.headers['user-agent'] ?? '').slice(0, 300)],
     );
@@ -474,11 +480,112 @@ export class MemberService {
     await this.revokeSessions(m.id, m.sessionId);
   }
 
+  // ------------------------------------------------------------------ own profile (batch 9 theme 6)
+
+  /** Change one's display name (empty clears it). */
+  async rename(actor: AdminActor, nameIn: unknown): Promise<Member> {
+    const m = signedInMember(actor);
+    const name = String(nameIn ?? '').trim();
+    if (name.length > 100) throw new ApiError(400, 'The name is too long (100 characters at most)', 'invalid_name');
+    const r = await this.db.query(
+      `UPDATE bauta.admin_members SET name = NULLIF($2, '') WHERE id = $1 RETURNING ${MEMBER_COLUMNS}`,
+      [m.id, name],
+    );
+    // Signed-in credentials carry the name: let them pick up the new one.
+    this.access.forgetAll();
+    return memberRow(r.rows[0]);
+  }
+
+  /**
+   * Start changing one's email address: the current password proves it is the member, and a link
+   * sent to the new address proves they own it. The old address is told. Members who sign in
+   * through single sign-on take their address from the identity provider.
+   */
+  async requestEmailChange(actor: AdminActor, emailIn: unknown, password: unknown): Promise<{ pending_email: string }> {
+    const m = signedInMember(actor);
+    if (!this.mailer)
+      throw new ApiError(501, 'Email is not set up: ask an owner to change your address', 'mail_not_configured');
+    const email = String(emailIn ?? '')
+      .trim()
+      .toLowerCase();
+    if (!EMAIL_RE.test(email)) throw new ApiError(400, 'A valid email is required', 'invalid_email');
+    if (email === m.email) throw new ApiError(400, 'That is already your address', 'same_email');
+    const r = await this.db.query(`SELECT password_hash FROM bauta.admin_members WHERE id = $1`, [m.id]);
+    if (!r.rows[0]?.password_hash)
+      throw new ApiError(409, 'You sign in through single sign-on: your address comes from there', 'sso_member');
+    if (!(await verifyPassword(String(password ?? ''), r.rows[0].password_hash)))
+      throw new ApiError(400, 'The password is wrong', 'invalid_credentials');
+    const taken = await this.db.query(`SELECT 1 FROM bauta.admin_members WHERE email = $1`, [email]);
+    if (taken.rowCount) throw new ApiError(409, 'Another member already uses that address', 'email_taken');
+    const token = `stp_eml_${randomBytes(32).toString('base64url')}`;
+    await this.db.query(
+      `UPDATE bauta.admin_members SET pending_email = $2, email_change_token_hash = $3,
+              email_change_expires_at = now() + make_interval(mins => $4::int)
+        WHERE id = $1`,
+      [m.id, email, hashToken(token), RESET_MINUTES],
+    );
+    const url = new URL('/studio/', this.cfg.auth.externalUrl);
+    url.hash = `#/email-change?token=${token}`;
+    const link = url.toString();
+    const safe = (v: string) => v.replace(/[<>&"]/g, '');
+    await this.mailer.send({
+      to: email,
+      subject: 'Confirm your new Bauta Studio email address',
+      text: `${m.email} asked to use this address to sign in to Bauta Studio.\n\nConfirm it: ${link}\n\nThe link works once, for ${RESET_MINUTES} minutes.`,
+      html: `<p><b>${safe(m.email)}</b> asked to use this address to sign in to Bauta Studio.</p><p><a href="${link}">Confirm the new address</a></p><p>The link works once, for ${RESET_MINUTES} minutes.</p>`,
+    });
+    await this.mailer
+      .send({
+        to: m.email,
+        subject: 'Your Bauta Studio email address is changing',
+        text: `Someone signed in as you asked to change your Bauta Studio address to ${email}. It changes once the new address is confirmed. If it wasn't you, change your password and tell an owner.`,
+        html: `<p>Someone signed in as you asked to change your Bauta Studio address to <b>${safe(email)}</b>. It changes once the new address is confirmed.</p><p>If it wasn't you, change your password and tell an owner.</p>`,
+      })
+      .catch(() => {});
+    return { pending_email: email };
+  }
+
+  /** Finish an email change with the link from the new address. */
+  async confirmEmailChange(tokenIn: unknown, req: FastifyRequest): Promise<{ member: Member; previous: string }> {
+    const token = String(tokenIn ?? '');
+    const bad = () =>
+      new ApiError(400, 'This confirmation link has expired or was already used', 'invalid_email_change');
+    const wait = this.sentinel.loginLockedFor(req.ip, `admin-reset:${req.ip}`);
+    if (wait > 0) throw new ApiError(429, `Too many attempts. Try again in ${wait}s.`, 'too_many_attempts');
+    if (!/^stp_eml_[A-Za-z0-9_-]{43}$/.test(token)) throw bad();
+    const found = await this.db.query(
+      `SELECT id, email, pending_email FROM bauta.admin_members
+        WHERE email_change_token_hash = $1 AND email_change_expires_at > now() AND status = 'active'`,
+      [hashToken(token)],
+    );
+    if (!found.rowCount) {
+      this.sentinel.recordLoginFailure(req.ip, `admin-reset:${req.ip}`, { method: req.method, path: req.url });
+      throw bad();
+    }
+    const { id, email: previous, pending_email } = found.rows[0];
+    try {
+      const r = await this.db.query(
+        `UPDATE bauta.admin_members SET email = pending_email, pending_email = NULL,
+                email_change_token_hash = NULL, email_change_expires_at = NULL
+          WHERE id = $1 AND email_change_token_hash = $2 RETURNING ${MEMBER_COLUMNS}`,
+        [id, hashToken(token)],
+      );
+      if (!r.rowCount) throw bad();
+      // Sessions carry the old address in their audit label: sign in again with the new one.
+      await this.revokeSessions(id);
+      return { member: memberRow(r.rows[0]), previous: previous as string };
+    } catch (e) {
+      if ((e as { code?: string }).code === '23505')
+        throw new ApiError(409, `Another member already uses ${pending_email}`, 'email_taken');
+      throw e;
+    }
+  }
+
   async sessions(memberId: string) {
     const r = await this.db.query(
       `SELECT id, host(ip) AS ip, user_agent, aal, created_at, last_seen_at, expires_at FROM bauta.admin_sessions
         WHERE member_id = $1 AND revoked_at IS NULL AND expires_at > now()
-          AND last_seen_at > now() - interval '${SESSION_IDLE}' AND NOT mfa_pending
+          AND last_seen_at > now() - interval '${sessionIdle(this.cfg)}' AND NOT mfa_pending
         ORDER BY last_seen_at DESC`,
       [memberId],
     );

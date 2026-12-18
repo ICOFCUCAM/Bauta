@@ -132,6 +132,8 @@ Members can sign in to Studio through your company's identity provider, such as 
 
 Register the callback URL `<AUTH_EXTERNAL_URL>/admin/v1/session/sso/callback` at the provider.
 
+Owners can also set these under **Project settings → Team access**, without a restart. An incomplete set (an issuer without a client id, secret or domains) is refused. **Test identity provider…** fetches the provider's discovery document (`POST /admin/v1/settings/test-sso {issuer?}`) and shows its endpoints and the callback URL to register, before anyone depends on it.
+
 **What Bauta checks.** The flow uses PKCE, state and a nonce. The ID token's signature, issuer, audience and expiry are checked, and its email must be verified and belong to an allowed domain.
 
 **How people are matched to members.**
@@ -163,3 +165,20 @@ Claude.ai, ChatGPT and other apps that follow the [MCP authorization specificati
 **Seeing and ending connections.** Members see and disconnect their apps on their account page. Owners and admins with `access:manage` see every connection at `/admin/v1/mcp-connections`. Disconnecting stops the refresh token and every access token the connection issued. Connections and disconnections are recorded in the audit log, and `/admin/v1/oauth/revoke` (RFC 7009) also works.
 
 Whether tools that change data are offered still depends on `MCP_ALLOW_WRITES`.
+
+## OAuth apps
+
+Besides AI apps that register themselves, owners and admins can register your own applications under **Access → OAuth apps** (`access:manage`). Such an app signs a team member in to Bauta and acts with the permissions they approve: a status board, an internal tool, a deployment bot.
+
+- **Registration:** name, description, website, redirect URIs (https; http only for localhost) and the **permissions it may ask for**. Confidential apps get a client secret (`stp_cs_…`), shown once; public apps (single-page or mobile) use PKCE alone.
+- **Sign-in:** the standard authorization code flow with PKCE S256 at `/admin/v1/oauth/authorize` and `/admin/v1/oauth/token`. The app asks for permission names in `scope` (for example `project:read logs:read`). Asking for anything outside its list is refused with `invalid_scope`. Confidential apps send their secret with HTTP Basic or `client_secret`.
+- **Consent:** the member sees the app and what it asks for, and grants full or read-only access. The app never gets more than both the member's role and its own list allow.
+- **Changes apply at once:** narrowing an app's permissions narrows its live tokens; **New secret** replaces the secret; deleting an app ends every connection. Members see their connected apps on the Account page and can disconnect them.
+
+| Method & path                           | Description                                                                 |
+| --------------------------------------- | --------------------------------------------------------------------------- |
+| `GET /admin/v1/oauth-apps`              | Registered apps, the endpoints and the permissions they can ask for         |
+| `POST /admin/v1/oauth-apps`             | Register → 201 with `client_id` and, for confidential apps, `client_secret` |
+| `PATCH /admin/v1/oauth-apps/{id}`       | Change the name, description, website, redirect URIs or permissions         |
+| `POST /admin/v1/oauth-apps/{id}/secret` | A new client secret; the old one stops working                              |
+| `DELETE /admin/v1/oauth-apps/{id}`      | Delete the app and end its connections                                      |

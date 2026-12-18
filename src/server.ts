@@ -105,6 +105,7 @@ import {
 } from './sentinel/counters.js';
 import { memberRoutes } from './admin/member-routes.js';
 import { memberSsoRoutes } from './admin/member-sso.js';
+import { cliLoginRoutes } from './admin/cli-login.js';
 import { mcpOAuthRoutes } from './mcp/oauth.js';
 import { LicenceService } from './licensing/service.js';
 import { licenceRoutes } from './licensing/routes.js';
@@ -671,6 +672,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   members.mailer = auth.mailer;
   memberRoutes(app, ctx, members);
   memberSsoRoutes(app, ctx, members);
+  cliLoginRoutes(app, ctx);
   mcpOAuthRoutes(app, ctx);
   const functions = new FunctionRuntime(ctx, {
     ...cfg.functions,

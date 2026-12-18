@@ -489,39 +489,39 @@ n	title	verdict	evidence	missing
 488	Switch project	Cloud-only	One project per installation; no switcher needed	
 489	Compute	Done	#/functions (functions.js) - assuming Compute is the functions/compute area	
 490	Explorer / Query / [id]	Done	Saved snippets linkable via #/sql?snippet=id (sql.js:716; /admin/v1/sql/snippets)	
-491	Explorer / Chat / [id]	Partial	Assistant chats kept only in sessionStorage (assistant.js:24-40)	Save assistant chats server-side, list past chats and open one by id/link
+491	Explorer / Chat / [id]	Done	Batch 9 theme 6: /admin/v1/ai/chats (src/ai/routes.ts) saves conversations per person; assistant.js lists past chats, opens #/assistant/chat/<id>, deletes	
 492	Explorer / Notebook / [id]	Done	#/notebooks/:id (main.js:66, notebooks.js; /admin/v1/notebooks/:id)	
 493	Compute / [name]	Done	#/functions/:name (main.js:55, functions.js)	
 494	General	Cloud-only	Org name/delete: hosted multi-tenant; single install has no orgs	
-495	Security	Partial	Members list shows two-factor status, reset MFA (access.js:240; /admin/v1/members/:id/reset-mfa); ADMIN_REQUIRE_MFA env (config.ts)	Studio security policy page: require MFA for members toggle (not just env), see who lacks MFA, session/idle policies
-496	SSO	Partial	Member SSO via OIDC configured by ADMIN_SSO_* env (src/admin/member-sso.ts:44-90); sign-in button	Studio page to configure member SSO (provider, domains, auto-join role) and test it, instead of env only
-497	OAuth Apps	Partial	MCP OAuth dynamic client registration and per-user connected apps (/admin/v1/oauth/register, account.js:135)	Admin page to register and manage OAuth apps (client id/secret, redirect URIs, scopes) that act on the admin API, and list/revoke all grants
+495	Security	Done	Batch 9 theme 6: Project settings → Team access (settings.js team tab, project-general.js teamCards): ADMIN_REQUIRE_MFA toggle, members without MFA, ADMIN_SESSION_HOURS and ADMIN_SESSION_IDLE_MINUTES live	
+496	SSO	Done	Batch 9 theme 6: ADMIN_SSO_* in the settings catalog (live, validated together) and POST /admin/v1/settings/test-sso with a Test identity provider dialog	
+497	OAuth Apps	Done	Batch 9 theme 6: Access → OAuth apps (oauth-apps.js; /admin/v1/oauth-apps): client id/secret, redirect URIs, allowed permissions, rotate, delete ends grants; narrowing applies to live tokens	
 498	Private Apps	Done	Scoped, expiring access tokens for automation (access.js:427; /admin/v1/tokens)	
 499	Webhooks	Done	#/api/~events project event webhooks (api.js:693)	
 500	Audit Logs	Done	studio/app/pages/logs.js:7,86 (#/logs filters actor/action/date, pagination, export)	
-501	Audit Log Drains	Partial	src/context.ts:160 audit->project webhooks; src/observability/drains.ts ships unified log only	Audit events are not a drain source: add the audit log as a source for log drains (Datadog/OTLP/Loki/S3/HTTP) with per-drain filter; today only signed HTTP event webhooks receive audited actions
+501	Audit Log Drains	Done	Batch 9 theme 6: log drains take source audit with action-prefix filters (src/observability/drains.ts); needs audit:read	
 502	Legal Documents	Cloud-only	-	Vendor legal docs (DPA, SOC2, TIA); not applicable self-hosted
 503	Projects	Cloud-only	one project per instance; #/overview, #/branches	Org project list is hosted multi-project; self-hosted equivalent is one instance per project plus branches
 504	Team	Done	studio/app/pages/access.js:230 (invite, roles, remove, reset MFA); /admin/v1/members	
 505	Integrations	Partial	src/cli/ci.ts (bauta ci github|gitlab); no GitHub connection in Studio	No GitHub/GitLab repository connection in Studio (link repo, auto preview branch per PR, deploy migrations on merge, status checks); only CLI-generated CI workflow files
 506	Usage	Cloud-only	studio/app/pages/observability.js:1911 (#/observability/~usage, /admin/v1/usage)	Org quota usage is hosted; self-hosted usage view exists
 507	Billing	Cloud-only	-	
-508	Organization settings	Partial	#/settings/~general PROJECT_NAME shown in the Studio sidebar and browser tab	Name done in batch 9 theme 5; org-wide member policy (ADMIN_REQUIRE_MFA as a setting, SSO) is theme 6
+508	Organization settings	Done	Batch 9 themes 5 and 6: project name; member policy (MFA, sessions, SSO) under Project settings → Team access	
 509	Organization Webhooks	Done	studio/app/pages/api.js:693 (#/api/~events); /admin/v1/project-webhooks	
 510	Subscription	Cloud-only	studio/app/pages/licence.js (self-hosted licence/entitlements)	Plan management is hosted; licence page is the self-hosted equivalent
 511	Review usage	Cloud-only	observability.js:1911 usage tab	
 512	Review billing	Cloud-only	-	
 513	Resolve billing issues	Cloud-only	-	
-514	Configure organization	Partial	Same as 508	Same as 508: member policy is theme 6
-515	Apps	Partial	src/openapi.ts:2595 /admin/v1/oauth/register (dynamic MCP clients only); account.js:135	No Studio UI to register/manage OAuth apps (client id/secret, redirect URIs, scopes) that act on the admin API for members; only dynamic MCP client registration and a per-user connected-apps list
+514	Configure organization	Done	Same as 508	
+515	Apps	Done	Same as 497	
 516	Audit	Done	studio/app/pages/logs.js (#/logs)	
 517	Documents	Cloud-only	-	
 518	Webhooks / [endpointId]	Done	studio/app/pages/api.js:772-911 deliveries, redeliver, test, rotate secret	
-519	Preferences	Partial	studio/app/pages/account.js:96 (name/email read-only); main.js:175 theme prefs	Members cannot edit their own profile (display name, email change with verification); no preferences section on the account page (theme only in shell menu, no analytics/telemetry opt-out, no keyboard-shortcut prefs); /admin/v1/me has GET only
+519	Preferences	Partial	Batch 9 theme 6: PATCH /admin/v1/me (name), POST /admin/v1/me/email with confirmation link, theme on the account page (account.js profile and preferences cards). Bauta sends no analytics, so there is nothing to opt out of	Keyboard shortcuts are fixed; no per-person shortcut preferences
 520	Security	Done	studio/app/pages/account.js:67,118,162 (password, MFA, recovery codes, sessions)	
 521	Access Tokens	Done	studio/app/pages/access.js:93,121,427 (create scoped/expiring, revoke)	
-522	OAuth Apps	Partial	studio/app/pages/account.js:135 (connected AI apps, revoke)	Authorized apps list exists for MCP only; no way to publish/register your own OAuth app against the admin API (see 515)
-523	Audit Logs	Partial	logs.js requires audit:read; no /me audit route	Personal audit view: members without audit:read cannot see their own actions (sign-ins, token creation); add GET /admin/v1/me/audit and an Account tab
+522	OAuth Apps	Done	Same as 497; members see connected apps (MCP and registered) on the Account page	
+523	Audit Logs	Done	Batch 9 theme 6: GET /admin/v1/me/audit and Account → Your activity (account.js activityPage), including entries under an earlier email	
 524	Account	Done	main.js:86 #/account -> account.js	
 525	Account / Tokens / Scoped	Done	studio/app/pages/access.js:80-93 per-permission scopes + expiry	
 526	New	Cloud-only	src/cli/index.ts:209,371 (bauta init, bauta deploy init)	Hosted project creation (region/compute); self-hosted equivalent is bauta init / deploy init
@@ -543,7 +543,7 @@ n	title	verdict	evidence	missing
 542	Sign in sso	Done	signin.js:150; src/admin/member-sso.ts; /admin/v1/session/sso	
 543	Sign in recovery code	Done	signin.js:294	
 544	Sign in	Done	signin.js; /admin/v1/session	
-545	Cli / Login	Partial	src/cli/index.ts:500 bauta link --token (paste token)	No browser-based CLI login: bauta login should open Studio, let the signed-in member approve, and hand a scoped token back (device/loopback flow) instead of copying a token from Access
+545	Cli / Login	Done	Batch 9 theme 6: bauta login (src/cli/login.ts) device flow; Studio #/cli-login approves with chosen permissions and expiry (src/admin/cli-login.ts)	
 546	Partners / Stripe / Projects / Login	Cloud-only	-	
 547	Organizations	Cloud-only	-	Multi-org list is hosted
 548	Connect > Direct: URI	Done	studio/app/pages/connect.js:1070,1093 connection methods (URI)	

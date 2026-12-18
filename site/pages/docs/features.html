@@ -681,13 +681,17 @@
 <ul>
 <li><strong>Invitations:</strong> by email and a one-time link (7 days); accepting sets a name and a password.</li>
 <li><strong>Sign-in:</strong> email and password, then a <strong>TOTP</strong> code. MFA is required for owners and admins in production (<code>ADMIN_REQUIRE_MFA</code>). Codes are single-use, five wrong codes end the attempt, and an owner or admin can reset a member's MFA.</li>
-<li><strong>Sessions:</strong> hashed, 1 hour idle and 12 hours absolute, listed and revocable on the Account page. A password change ends the other sessions. Account and IP lockout.</li>
+<li><strong>Sessions:</strong> hashed, 1 hour idle and 12 hours absolute by default (set under Project settings → Team access), listed and revocable on the Account page. A password change ends the other sessions. Account and IP lockout.</li>
 <li><strong>Roles:</strong> owner, admin, developer, security, read_only and billing.
 <ul>
 <li>Only owners manage owners, nobody changes their own role, and the last owner is protected.</li>
 <li>Role changes and disabling take effect at once, including on the member's own tokens.</li>
 </ul></li>
 <li><strong>Studio:</strong> email sign-in, invitation and MFA-setup screens, a Members section on the Access page, and an Account page.</li>
+<li><strong>Own profile:</strong> members change their name, change their email with a confirmation link to the new address, pick a theme, and read their own activity from the audit log.</li>
+<li><strong>Team access settings:</strong> two-factor requirement, session length and idle timeout, and single sign-on, with a check of the identity provider before it is turned on.</li>
+<li><strong>OAuth apps:</strong> register your own apps with a client secret and the permissions they may ask for; members approve them; narrowing or deleting an app applies to its live tokens. See <a href="/docs/api-access#oauth-apps">api-access.md</a>.</li>
+<li><strong><code>bauta login</code>:</strong> the CLI shows a code, a member approves it in Studio with chosen permissions, and the CLI receives a token. See <a href="/docs/cli#working-with-a-server">cli.md</a>.</li>
 <li>Separate from the app's own users (<code>auth.users</code>).</li>
 </ul>
 <h3 id="access-tokens-and-permissions">Access tokens and permissions</h3>

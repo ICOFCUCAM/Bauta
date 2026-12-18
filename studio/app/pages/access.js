@@ -2,6 +2,7 @@
 import { api } from '../api.js';
 import { confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, toast, when, copyText } from '../dom.js';
 import { refresh, reportError } from '../main.js';
+import { oauthAppsSection } from './oauth-apps.js';
 
 /** @param {string} text */
 const copy = (text) => void copyText(text);
@@ -11,9 +12,10 @@ const copy = (text) => void copyText(text);
  */
 export async function accessPage() {
   const manage = api.can('access:manage');
-  const [{ tokens, permissions, roles }, members] = await Promise.all([
+  const [{ tokens, permissions, roles }, members, apps] = await Promise.all([
     api.get('/admin/v1/tokens'),
     manage ? api.get('/admin/v1/members') : Promise.resolve(null),
+    manage ? oauthAppsSection() : Promise.resolve(null),
   ]);
   const active = tokens.filter((/** @type {any} */ t) => !t.revoked_at && Date.parse(t.expires_at) > Date.now());
   const inactive = tokens.filter((/** @type {any} */ t) => !active.includes(t));
@@ -439,5 +441,6 @@ export async function accessPage() {
           table(inactive, false),
         )
       : null,
+    apps,
   );
 }

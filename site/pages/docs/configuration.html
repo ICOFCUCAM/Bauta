@@ -418,6 +418,8 @@
 <tr><td><code>PITR_BASE_SCHEDULE</code></td><td><code>@weekly</code></td><td>Cron (UTC) for base backups</td></tr>
 <tr><td><code>PITR_RETENTION_DAYS</code></td><td><code>7</code></td><td>How far back recovery must be possible</td></tr>
 <tr><td><code>ADMIN_REQUIRE_MFA</code></td><td><code>true</code> in production</td><td>Owners and admins must use two-factor authentication to sign in to Studio. See <a href="/docs/access">access.md</a>.</td></tr>
+<tr><td><code>ADMIN_SESSION_HOURS</code></td><td><code>12</code></td><td>How long a Studio session lasts after sign-in (1–720)</td></tr>
+<tr><td><code>ADMIN_SESSION_IDLE_MINUTES</code></td><td><code>60</code></td><td>A Studio session ends after this long without use (5–1440)</td></tr>
 <tr><td><code>BAUTA_RELEASE</code></td><td>the version</td><td>The deployed release (image tag), reported by <code>/health</code> so upgrades know when it is running. Set by <code>deploy init</code>.</td></tr>
 <tr><td><code>FUNCTIONS_DIR</code></td><td><code>./functions-data</code></td><td>Function code and the Deno module cache (<code>/data/functions</code> in Docker)</td></tr>
 <tr><td><code>FUNCTIONS_MAX_CONCURRENCY</code></td><td><code>8</code></td><td>Simultaneous invocations per server. Excess requests queue, up to 4× this, and then get 503.</td></tr>

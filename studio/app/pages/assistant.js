@@ -1,7 +1,7 @@
 // @ts-check
 import { api } from '../api.js';
-import { empty, h, icon, pageHeader, replace } from '../dom.js';
-import { reportError } from '../main.js';
+import { confirmDialog, empty, h, icon, pageHeader, replace, when } from '../dom.js';
+import { refresh, reportError } from '../main.js';
 import { reviewChange } from './database.js';
 
 /**
@@ -9,6 +9,9 @@ import { reviewChange } from './database.js';
  * build and test row level security policies, design schema, document it, and make it faster.
  * Answers are grounded in the real database through read-only tools; changes come back as
  * proposals, reviewed and previewed before anything runs.
+ *
+ * Conversations are saved on the server for whoever had them (batch 9 theme 6): reopen one from
+ * the list or by its link (#/assistant/chat/<id>). This tab remembers the current one per mode.
  */
 
 const MODES = /** @type {const} */ ([
@@ -21,7 +24,17 @@ const MODES = /** @type {const} */ ([
   ['optimize', 'Performance', 'Plans, indexes and maintenance for slow queries.'],
 ]);
 
-const STORE = 'bauta.studio.assistant';
+const STORE = 'bauta.studio.assistant.current';
+
+/** A conversation id: random, chosen here so the first save creates it. */
+function newId() {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const x = [...b].map((v) => v.toString(16).padStart(2, '0')).join('');
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
+}
 
 /** @param {string} key @param {any} fallback */
 function loadJson(key, fallback) {
@@ -124,10 +137,14 @@ function editorSql() {
   }
 }
 
-export async function assistantPage() {
+/** @param {string[]} [params] */
+export async function assistantPage(params = []) {
   const info = await api.get('/admin/v1/ai');
   const q = new URLSearchParams(location.hash.split('?')[1] ?? '');
-  const mode = MODES.some(([id]) => id === q.get('mode')) ? /** @type {string} */ (q.get('mode')) : 'assistant';
+  /** A conversation opened by its link. @type {any} */
+  const opened = params[0] ? await api.get(`/admin/v1/ai/chats/${params[0]}`) : null;
+  const asked = opened?.mode ?? q.get('mode');
+  const mode = MODES.some(([id]) => id === asked) ? /** @type {string} */ (asked) : 'assistant';
   if (!info.enabled)
     return h(
       'div',
@@ -164,11 +181,66 @@ export async function assistantPage() {
       ),
     );
 
-  const state = loadJson(
-    STORE,
-    /** @type {Record<string, { role: string; content: string; proposals?: any[]; tools?: any[] }[]>} */ ({}),
+  /** The current conversation per mode, in this tab. @type {Record<string, string>} */
+  const current = loadJson(STORE, {});
+  let chatId = opened?.id ?? current[mode] ?? newId();
+  /** @type {{ role: string; content: string; proposals?: any[]; tools?: any[] }[]} */
+  const thread = opened
+    ? opened.messages
+    : current[mode]
+      ? ((await api.get(`/admin/v1/ai/chats/${current[mode]}`).catch(() => null))?.messages ?? [])
+      : [];
+  const remember = () => {
+    current[mode] = chatId;
+    saveJson(STORE, current);
+  };
+  const save = async () => {
+    remember();
+    await api.put(`/admin/v1/ai/chats/${chatId}`, { mode, messages: thread });
+    // The address bar links to this conversation (no page reload).
+    window.history.replaceState(null, '', `#/assistant/chat/${chatId}`);
+  };
+  /** @type {any[]} */
+  const past = (await api.get('/admin/v1/ai/chats').catch(() => ({ items: [] }))).items;
+  const pastList = h(
+    'details',
+    { class: 'card', 'data-past-chats': '' },
+    h('summary', null, `Past conversations (${past.length})`),
+    past.length
+      ? h(
+          'ul',
+          { class: 'plain stack' },
+          past.map((c) =>
+            h(
+              'li',
+              { 'data-chat': c.id },
+              h('a', { href: `#/assistant/chat/${c.id}` }, c.title),
+              h(
+                'span',
+                { class: 'muted' },
+                ` · ${MODES.find(([id]) => id === c.mode)?.[1] ?? c.mode} · ${c.messages} messages · ${when(c.updated_at)} `,
+              ),
+              h(
+                'button',
+                {
+                  class: 'ghost small',
+                  onclick: async () => {
+                    if (!(await confirmDialog(`Delete “${c.title}”?`, 'Delete'))) return;
+                    try {
+                      await api.del(`/admin/v1/ai/chats/${c.id}`);
+                      refresh();
+                    } catch (e) {
+                      reportError(e);
+                    }
+                  },
+                },
+                'Delete',
+              ),
+            ),
+          ),
+        )
+      : empty('Your conversations are saved here.'),
   );
-  const thread = state[mode] ?? [];
   const log = h('div', { class: 'chat-log', 'aria-live': 'polite' });
   const input = /** @type {HTMLTextAreaElement} */ (
     h('textarea', {
@@ -254,14 +326,13 @@ export async function assistantPage() {
         context: useSql.checked ? { sql: editorSql() || undefined } : {},
       });
       thread.push({ role: 'assistant', content: r.reply || '_No answer._', proposals: r.proposals, tools: r.tools });
+      await save().catch(reportError);
     } catch (err) {
       thread.pop();
       input.value = content;
       reportError(err);
     } finally {
       sendBtn.removeAttribute('disabled');
-      state[mode] = thread;
-      saveJson(STORE, state);
       draw();
     }
   };
@@ -312,8 +383,9 @@ export async function assistantPage() {
               class: 'ghost small',
               onclick: () => {
                 thread.length = 0;
-                state[mode] = thread;
-                saveJson(STORE, state);
+                chatId = newId();
+                remember();
+                window.history.replaceState(null, '', `#/assistant?mode=${mode}`);
                 draw();
               },
             },
@@ -328,5 +400,6 @@ export async function assistantPage() {
         'The assistant reads your schema and statistics and runs read-only queries. It never changes the database: review its proposals before running them.',
       ),
     ),
+    pastList,
   );
 }

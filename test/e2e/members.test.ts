@@ -120,3 +120,57 @@ test('invite, accept, sign in by email, set up 2FA, sign in with a code', async 
     ['member.invite', 'member.join', 'member.mfa_enabled', 'member.sign_in'],
   );
 });
+
+test('team access: own profile and activity, team settings, OAuth apps, and approving bauta login', async () => {
+  // Rename from the account page; the change is in your own activity.
+  await page.locator('.account-btn').click();
+  await page.getByRole('menuitem', { name: 'Your account' }).click();
+  await page.locator('[data-card=profile] button:has-text("Edit")').click();
+  await page.locator('dialog[open] input[name=name]').fill('Grace Hopper');
+  await page.locator('dialog[open] button[type=submit]').click();
+  await page.waitForSelector('[data-card=profile] [data-name]:has-text("Grace Hopper")');
+  await page.waitForSelector('.account-btn:has-text("Grace Hopper")');
+  await page.waitForSelector('[data-card=preferences] select');
+  await page.getByRole('link', { name: 'Your activity' }).click();
+  await page.waitForSelector('table[data-activity] tr[data-action="member.profile_updated"]');
+  await page.waitForSelector('table[data-activity] tr[data-action="member.mfa_enabled"]');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/account-activity.png` });
+
+  // Team access settings: who lacks two-factor, and single sign-on.
+  await page.goto(`${base}/studio/#/settings/~team`);
+  await page.waitForSelector('[data-card=team-mfa]');
+  await page.waitForSelector('[data-card=team-sso]');
+  await page.waitForSelector('[data-mfa-all]');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/settings-team.png`, fullPage: true });
+
+  // Register an OAuth app: the secret is shown once.
+  await page.click('a[data-nav=access]');
+  await page.waitForSelector('[data-section=oauth-apps]');
+  await page.getByRole('button', { name: 'Register app' }).click();
+  const dlg = page.locator('dialog[open]');
+  await dlg.locator('input[name=name]').fill('Ops dashboard');
+  await dlg.locator('textarea[name=redirect_uris]').fill('https://ops.example.com/cb');
+  await dlg.locator('input[name="logs:read"]').check();
+  await dlg.getByRole('button', { name: 'Register' }).click();
+  const secret = (await page.locator('[data-client-secret]').textContent())!.trim();
+  assert.match(secret, /^stp_cs_/);
+  await page.locator('dialog[open]').getByRole('button', { name: 'Done' }).click();
+  await page.waitForSelector('table[data-oauth-apps] tr[data-app]:has-text("Ops dashboard")');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/oauth-apps.png`, fullPage: true });
+
+  // bauta login: the CLI asks for a code, Grace approves it in Studio.
+  const device = await (await fetch(`${base}/admin/v1/cli/device`, { method: 'POST' })).json();
+  await page.goto(device.verification_uri_complete);
+  await page.waitForSelector(`[data-cli-request="${device.user_code}"]`);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/cli-login.png` });
+  await page.locator('[data-decide]:has-text("Approve")').click();
+  await page.waitForSelector('[data-cli-approved]');
+  await s.ctx.db.query(`UPDATE bauta.cli_device_codes SET polled_at = NULL`);
+  const got = await fetch(`${base}/admin/v1/cli/device/token`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ device_code: device.device_code }),
+  });
+  assert.equal(got.status, 200);
+  assert.equal((await got.json()).member, 'grace@example.com');
+});

@@ -63,6 +63,10 @@ export interface Config {
   jwtSecret: string;
   /** Require TOTP for owners and admins signing in to Studio (default: on in production). */
   adminRequireMfa: boolean;
+  /** How long a Studio member session lasts at most, in hours (ADMIN_SESSION_HOURS). */
+  adminSessionHours: number;
+  /** A Studio member session ends after this many minutes without use (ADMIN_SESSION_IDLE_MINUTES). */
+  adminSessionIdleMinutes: number;
   /** Members sign in to Studio through the company's OpenID Connect provider (gap batch 7). */
   adminSso: {
     issuer: string;
@@ -1067,6 +1071,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     migrationsDir: opt('MIGRATIONS_DIR'),
     jwtSecret,
     adminRequireMfa: bool('ADMIN_REQUIRE_MFA', env === 'production' || strictProfile),
+    adminSessionHours: int('ADMIN_SESSION_HOURS', 12, 1, 24 * 30),
+    adminSessionIdleMinutes: int('ADMIN_SESSION_IDLE_MINUTES', 60, 5, 24 * 60),
     adminSso: opt('ADMIN_SSO_ISSUER')
       ? {
           issuer: opt('ADMIN_SSO_ISSUER')!.replace(/\/$/, ''),

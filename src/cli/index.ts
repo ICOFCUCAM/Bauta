@@ -31,7 +31,8 @@ import { branchCommand } from './branches.js';
 import { compatCommand } from './compat.js';
 import { ciInit, templatesList } from './ci.js';
 import { bold, CliError, consoleIo, dim, green, red, yellow, type Io } from './out.js';
-import { findProject, readLink, saveToken, writeLink } from './project.js';
+import { findProject, readLink, readToken, saveToken, writeLink } from './project.js';
+import { login } from './login.js';
 import { apiRequest, resolveTarget } from './target.js';
 import { copy, createBucket, deleteBucket, listBuckets, listFiles, remove as removeFiles } from './storage.js';
 
@@ -107,6 +108,7 @@ ${bold('Storage')}  (paths in storage: ss:///bucket/path)
   storage rm ss:///bucket/path...
 
 ${bold('Remote project')}
+  login --url <url> [--name n]   Sign in through Studio: approve a code, get a scoped token
   link --url <url> [--token stp_pat_…]   Link this repository to a project (token: Studio → Access)
   unlink
   whoami                         The credential in use and its permissions
@@ -357,6 +359,9 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         else if (sub === 'unset') await unsetSecrets(io, await target(), rest);
         else throw usage('secrets list | set NAME=value | unset NAME');
         break;
+      case 'login':
+        await login(io, required(o.url, 'login --url <url>'), { name: o.name });
+        break;
       case 'link':
         await link(io, required(o.url, 'link --url <url> [--token stp_pat_…]'), o.token);
         break;
@@ -501,11 +506,12 @@ async function link(io: Io, url: string, tokenArg?: string) {
   const p = await findProject();
   const base = url.replace(/\/+$/, '');
   if (!/^https?:\/\//.test(base)) throw new CliError('The URL must start with https:// (or http:// for local tests)');
-  const token = tokenArg ?? process.env.BAUTA_TOKEN ?? (await readTokenFromStdin());
+  // A token saved by `bauta login` for this URL works too.
+  const token = tokenArg ?? process.env.BAUTA_TOKEN ?? (await readTokenFromStdin()) ?? (await readToken(base));
   if (!token)
     throw new CliError(
       'An access token is needed.',
-      'Create one in Studio → Access, then pass --token, set BAUTA_TOKEN, or pipe it in.',
+      'Run `bauta login --url <url>`, or create one in Studio → Access and pass --token, set BAUTA_TOKEN, or pipe it in.',
     );
   const me = await apiRequest<{ label: string; permissions: string[] }>(base, token, 'GET', '/admin/v1/me');
   await writeLink(p, { url: base });

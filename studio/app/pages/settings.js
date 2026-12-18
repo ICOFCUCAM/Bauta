@@ -9,7 +9,7 @@ import { api } from '../api.js';
 import { formDialog, h, pageHeader, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { authTabs } from './auth-security.js';
-import { databaseCards, generalCards } from './project-general.js';
+import { databaseCards, generalCards, teamCards } from './project-general.js';
 
 /**
  * @typedef {{ key: string; label: string; help: string | null; type: string; options: string[] | null;
@@ -22,6 +22,7 @@ import { databaseCards, generalCards } from './project-general.js';
 const PROJECT_TABS = /** @type {[string, string][]} */ ([
   ['general', 'General'],
   ['database', 'Database'],
+  ['team', 'Team access'],
   ['api', 'API'],
   ['network', 'Network restrictions'],
   ['storage', 'Storage'],
@@ -47,8 +48,9 @@ export async function projectSettingsPage(params) {
   const tab = PROJECT_TABS.some(([id]) => id === params[0]) ? params[0] : 'general';
   const [data, extra] = await Promise.all([
     api.get(`/admin/v1/settings?section=${tab}`),
-    tab === 'general' ? generalCards() : tab === 'database' ? databaseCards() : Promise.resolve([]),
+    tab === 'general' ? generalCards() : tab === 'database' ? databaseCards() : Promise.resolve(null),
   ]);
+  const cards = extra ?? (tab === 'team' ? await teamCards(data) : []);
   return h(
     'div',
     { class: 'page' },
@@ -69,7 +71,7 @@ export async function projectSettingsPage(params) {
       ),
     ),
     settingsView(data, `#/settings/~${tab}`),
-    extra,
+    cards,
   );
 }
 

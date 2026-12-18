@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { audit, type Ctx } from '../context.js';
+import { audit, requireService, type Ctx } from '../context.js';
 import { SecretBox } from '../auth/mfa.js';
 import { Oidc, type Http, type ProviderDef } from '../auth/providers.js';
 import type { OAuthProviderConfig } from '../config.js';
@@ -44,6 +44,39 @@ export function memberSsoRoutes(app: FastifyInstance, ctx: Ctx, members: MemberS
     if (!cfg.adminSso) throw new ApiError(404, 'Single sign-on is not set up', 'sso_disabled');
     return cfg.adminSso;
   };
+
+  /**
+   * Settings → Team access: check an identity provider before turning single sign-on on (or the
+   * one in use). Fetches its discovery document; nothing is stored.
+   */
+  app.post('/admin/v1/settings/test-sso', async (req) => {
+    const claims = await requireService(ctx, req);
+    const given = String(((req.body ?? {}) as { issuer?: unknown }).issuer ?? '')
+      .trim()
+      .replace(/\/$/, '');
+    const issuer = given || cfg.adminSso?.issuer;
+    if (!issuer) throw new ApiError(400, 'Enter the issuer URL to test', 'issuer_required');
+    const local = /^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(issuer);
+    if (!/^https:\/\/[^\s]+$/.test(issuer) && !(local && cfg.env !== 'production'))
+      throw new ApiError(400, 'The issuer must be an https URL', 'invalid_issuer');
+    const started = Date.now();
+    try {
+      const doc = await new Oidc(http).discover(issuer);
+      await audit(ctx, req, claims, 'settings.test_sso', issuer, { ok: true });
+      return {
+        ok: true,
+        issuer,
+        authorization_endpoint: doc.authorization_endpoint,
+        token_endpoint: doc.token_endpoint,
+        jwks_uri: doc.jwks_uri,
+        redirect_url: callback(),
+        ms: Date.now() - started,
+      };
+    } catch (e) {
+      await audit(ctx, req, claims, 'settings.test_sso', issuer, { ok: false });
+      return { ok: false, issuer, error: (e as Error).message.slice(0, 300), redirect_url: callback() };
+    }
+  });
 
   /** What the sign-in screen offers. Public: no secrets. */
   app.get('/admin/v1/session/options', async () => ({

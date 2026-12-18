@@ -22,16 +22,23 @@ The invitee opens the link, chooses a name and a password (the project's passwor
 ### Two-factor authentication
 
 - Members set up TOTP from their **Account** page with any authenticator app (1Password, Google Authenticator, Authy…).
-- With `ADMIN_REQUIRE_MFA` (on by default in production), owners and admins must set it up at their first sign-in, and can do nothing else until they do.
+- With `ADMIN_REQUIRE_MFA` (on by default in production; switchable under **Project settings → Team access**, which also lists the members still without it), owners and admins must set it up at their first sign-in, and can do nothing else until they do.
 - After setup, every sign-in asks for a 6-digit code. Each code works once, and five wrong codes end the attempt.
 - Lost device: an owner or admin uses **Reset 2FA** on the member, who then sets it up again.
 - The posture audit flags owners and admins without MFA.
 
 ### Sessions
 
-- Sign-in gives a session (`stp_ses_…`), sent like a token. It ends after **1 hour without use** and **12 hours** after sign-in.
+- Sign-in gives a session (`stp_ses_…`), sent like a token. By default it ends after **1 hour without use** and **12 hours** after sign-in. Owners set both under **Project settings → Team access** (`ADMIN_SESSION_IDLE_MINUTES`, 5 minutes to a day; `ADMIN_SESSION_HOURS`, 1 hour to 30 days). The idle limit applies to every session at once; the length applies to new sign-ins.
 - Members see their sessions on the Account page and can end any of them. Changing the password ends all other sessions.
 - Wrong passwords are counted per account and per IP, like app sign-ins: after repeated failures, sign-in is locked for a while.
+
+### Your profile and activity
+
+- **Name:** members change their own name on the Account page. It shows in the sidebar, the members list and the audit log.
+- **Email:** members change their address with their current password. A link goes to the new address (valid as long as a password-reset link) and the old address is told. The address changes only when the link is used; every session then ends, and the member signs in with the new address. Members who sign in through single sign-on take their address from the identity provider.
+- **Theme:** light, dark or the system's, kept in the browser.
+- **Your activity:** the Account page's second tab lists what you did, from the audit log, newest first, including entries made under an earlier address.
 
 ### Roles and the rules about owners
 
@@ -51,6 +58,10 @@ The invitee opens the link, chooses a name and a password (the project's passwor
 | `POST /admin/v1/me/mfa`, `POST /admin/v1/me/mfa/verify`          | Set up TOTP: get the secret, then confirm with `{code}`                                                                                     |
 | `PUT /admin/v1/me/password`                                      | `{current_password, password}`                                                                                                              |
 | `GET /admin/v1/me/sessions`, `DELETE /admin/v1/me/sessions/{id}` | Your sessions                                                                                                                               |
+| `PATCH /admin/v1/me`                                             | `{name}`: your name                                                                                                                         |
+| `POST /admin/v1/me/email`                                        | `{email, password}` → 202: send a confirmation link to the new address                                                                      |
+| `POST /admin/v1/session/email-change`                            | `{token}`: confirm the change (no sign-in needed)                                                                                           |
+| `GET /admin/v1/me/audit`                                         | Your own audit entries: `?action=` prefix, `?limit=`, `?before=` (the `next` of the previous page)                                          |
 | `GET/POST /admin/v1/members`                                     | List members; invite `{email, role}` (`access:manage`)                                                                                      |
 | `PATCH /admin/v1/members/{id}`                                   | `{role}` or `{status: "active" \| "disabled"}`                                                                                              |
 | `DELETE /admin/v1/members/{id}`                                  | Remove a member                                                                                                                             |

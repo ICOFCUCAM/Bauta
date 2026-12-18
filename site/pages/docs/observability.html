@@ -286,6 +286,7 @@
 <tr><td><code>s3</code></td><td><code>endpoint</code>, <code>bucket</code>, <code>access_key_id</code>, <code>region</code>, <code>prefix</code>; secret = secret key</td><td>gzipped NDJSON files by date</td></tr>
 </tbody>
 </table></div>
+<p><strong>The audit log as a source.</strong> A drain ships either logs or the audit log (<code>source: &quot;audit&quot;</code>), for a SIEM or an archive. An audit drain can be limited to action prefixes (<code>member.</code>, <code>token.</code>, <code>settings.</code>), sends each entry as <code>service: &quot;audit&quot;</code> with its actor, target, detail and IP, and needs <code>audit:read</code> to set up.</p>
 <p>A drain can be limited to some services and a minimum level. It starts from the moment it is created, ships up to 10,000 entries every 5 seconds in batches of 1,000, and remembers how far it got: a destination that is down is caught up when it comes back, without gaps or duplicates (entries are sent once they are 5 seconds old, so ones still being written are not skipped). Studio shows how far behind each drain is.</p>
 <h2 id="health">Health</h2>
 <p><code>GET /admin/v1/health</code> (and the Overview page): a score from 0 to 100, from checks that each say what is wrong and link to where to look: firing alerts, server error rate and p95 latency (15 minutes), backups and their restore tests, security findings, diagnostics, free disk space, database connections, servers that stopped reporting, failed webhook deliveries. A failing check costs 25 points, a warning 8.</p>

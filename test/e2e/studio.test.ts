@@ -2023,6 +2023,8 @@ test('narrow screens: no page runs past the right edge at 390px', async () => {
     'auth',
     'functions',
     'webhooks',
+    'settings/~team',
+    'access',
   ]) {
     await go(route);
     const found = (await page.evaluate(OVERFLOW_SCRIPT)) as string[];

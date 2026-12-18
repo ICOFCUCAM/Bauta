@@ -5,7 +5,7 @@
  * then apply only what differs.
  */
 import { api } from '../api.js';
-import { confirmDialog, copyText, dialog, h, toast, when } from '../dom.js';
+import { confirmDialog, copyText, dialog, formDialog, h, replace, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { download } from './database.js';
 
@@ -406,6 +406,151 @@ function passwordCard() {
       'div',
       { class: 'toolbar' },
       h('button', { class: 'danger', onclick: () => void rotate() }, 'Reset database password'),
+    ),
+  );
+}
+
+/**
+ * Settings → Team access (batch 9 theme 6): who still lacks two-factor authentication, and a check
+ * of the single sign-on identity provider before members depend on it.
+ * @param {{ sections: { id: string; settings: { key: string; value: any }[] }[] }} data
+ */
+export async function teamCards(data) {
+  const value = (/** @type {string} */ key) =>
+    data.sections.flatMap((s) => s.settings).find((s) => s.key === key)?.value ?? null;
+  /** @type {any[] | null} */
+  const members = api.can('access:manage') ? await api.get('/admin/v1/members').catch(() => null) : null;
+  return [mfaCard(members, Boolean(value('ADMIN_REQUIRE_MFA'))), ssoCard(value('ADMIN_SSO_ISSUER'))];
+}
+
+/** @param {any[] | null} members @param {boolean} required */
+function mfaCard(members, required) {
+  const strict = (/** @type {string} */ role) => required && (role === 'owner' || role === 'admin');
+  const without = (members ?? []).filter((m) => m.status !== 'disabled' && !m.mfa);
+  return h(
+    'section',
+    { class: 'card stack', 'data-card': 'team-mfa' },
+    h('h2', null, 'Two-factor authentication'),
+    members === null
+      ? h('p', { class: 'muted' }, 'Seeing who has set it up needs the access:manage permission.')
+      : without.length === 0
+        ? h(
+            'p',
+            { 'data-mfa-all': '' },
+            `All ${members.length} member${members.length === 1 ? ' has' : 's have'} set it up.`,
+          )
+        : [
+            h(
+              'p',
+              null,
+              `${without.length} of ${members.length} member${members.length === 1 ? '' : 's'} without it.`,
+              required ? ' Owners and admins among them must set it up at their next sign-in.' : '',
+            ),
+            h(
+              'div',
+              { class: 'grid-wrap' },
+              h(
+                'table',
+                { class: 'grid', 'data-mfa-missing': '' },
+                h('thead', null, h('tr', null, h('th', null, 'Member'), h('th', null, 'Role'), h('th', null, ''))),
+                h(
+                  'tbody',
+                  null,
+                  without.map((m) =>
+                    h(
+                      'tr',
+                      { 'data-member': m.email },
+                      h('td', null, m.name ? `${m.name} (${m.email})` : m.email),
+                      h('td', null, m.role),
+                      h(
+                        'td',
+                        null,
+                        strict(m.role)
+                          ? h('span', { class: 'badge warn' }, 'required')
+                          : m.status === 'invited'
+                            ? h('span', { class: 'badge' }, 'invited')
+                            : null,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+    h('div', { class: 'toolbar' }, h('a', { class: 'button secondary', href: '#/access' }, 'Manage members')),
+  );
+}
+
+/** @param {string | null} issuer */
+function ssoCard(issuer) {
+  const result = h('div', { class: 'stack', 'data-sso-result': '' });
+  const test = async () => {
+    const v = await formDialog(
+      'Test the identity provider',
+      [
+        {
+          name: 'issuer',
+          label: 'Issuer URL',
+          value: issuer ?? '',
+          required: true,
+          placeholder: 'https://login.example.com',
+          hint: 'Bauta fetches its OpenID discovery document. Nothing is saved.',
+        },
+      ],
+      'Test',
+    );
+    if (!v) return;
+    try {
+      const r = await api.post('/admin/v1/settings/test-sso', { issuer: v.issuer });
+      const row = (/** @type {string} */ label, /** @type {any} */ value) =>
+        h('tr', null, h('th', { scope: 'row' }, label), h('td', null, value));
+      replace(
+        result,
+        r.ok
+          ? h('p', { class: 'callout good' }, `${r.issuer} answered in ${r.ms} ms.`)
+          : h('p', { class: 'callout bad' }, `${r.issuer}: ${r.error}`),
+        h(
+          'table',
+          { class: 'kv' },
+          h(
+            'tbody',
+            null,
+            r.ok ? row('Sign-in page', h('code', null, r.authorization_endpoint)) : null,
+            r.ok ? row('Token endpoint', h('code', null, r.token_endpoint)) : null,
+            r.ok ? row('Signing keys', h('code', null, r.jwks_uri)) : null,
+            row(
+              'Redirect URL to register',
+              h(
+                'span',
+                null,
+                h('code', null, r.redirect_url),
+                ' ',
+                h('button', { class: 'link', onclick: () => void copyText(r.redirect_url, 'Copied') }, 'Copy'),
+              ),
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  return h(
+    'section',
+    { class: 'card stack', 'data-card': 'team-sso' },
+    h('h2', null, 'Single sign-on'),
+    h(
+      'p',
+      null,
+      issuer
+        ? `Members sign in through ${issuer}. Existing members keep their password and two-factor sign-in.`
+        : 'Off. Fill in the single sign-on fields above to let members sign in with your company’s identity provider. Test it first.',
+    ),
+    result,
+    h(
+      'div',
+      { class: 'toolbar' },
+      h('button', { class: 'secondary', onclick: () => void test() }, 'Test identity provider…'),
     ),
   );
 }

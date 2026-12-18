@@ -18,6 +18,10 @@ import { LEVELS } from './telemetry.js';
  *  loki     Grafana Loki push API (bearer token or basic auth)
  *  otlp     OpenTelemetry OTLP/HTTP JSON logs (/v1/logs)
  *  s3       gzipped NDJSON files in an S3-compatible bucket
+ *
+ * A drain ships either the unified log (source "logs") or the admin audit log (source "audit",
+ * batch 9 theme 6): who changed what, as entries with service "audit" and the action as event,
+ * optionally only actions starting with the given prefixes (member., settings., ...).
  */
 
 export const DRAIN_KINDS = ['http', 'datadog', 'loki', 'otlp', 's3'] as const;
@@ -33,6 +37,25 @@ interface DrainRow {
   services: string[] | null;
   min_level: string;
   cursor: string;
+  source?: 'logs' | 'audit';
+  actions?: string[] | null;
+}
+
+export const DRAIN_SOURCES = ['logs', 'audit'] as const;
+
+/** An audit entry in the shape of a log entry, so every destination formats it the same way. */
+export function auditEntry(r: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: r.id,
+    at: r.at,
+    service: 'audit',
+    level: 'info',
+    event: r.action,
+    request_id: r.request_id ?? null,
+    ip: r.ip ?? null,
+    message: `${r.actor} ${r.action}${r.target ? ` ${r.target}` : ''}`,
+    data: { actor: r.actor, action: r.action, target: r.target ?? null, detail: r.detail ?? {} },
+  };
 }
 
 const SEVERITY: Record<string, number> = { debug: 5, info: 9, warn: 13, error: 17 };
@@ -141,24 +164,36 @@ export class DrainShipper {
 
   private async ship(d: DrainRow): Promise<{ sent: number; error?: string }> {
     let sent = 0;
+    const audit = d.source === 'audit';
     // Only rows that have settled: ids are assigned at insert but become visible at commit, so the
     // newest seconds could still gain rows with lower ids. Log batches commit within a second.
     const settled = (
       await this.db.query<{ id: string }>(
-        `SELECT coalesce(max(id), 0) AS id FROM bauta.logs WHERE at < now() - make_interval(secs => $1)`,
+        `SELECT coalesce(max(id), 0) AS id FROM ${audit ? 'bauta.audit_log' : 'bauta.logs'}
+          WHERE at < now() - make_interval(secs => $1)`,
         [this.opts.settleSeconds],
       )
     ).rows[0].id;
     for (let round = 0; round < 10; round++) {
-      const rows = (
-        await this.db.query(
-          `SELECT id, at, service, level, event, request_id, trace_id, method, route, path, status, duration_ms, bytes_in,
+      const rows = audit
+        ? (
+            await this.db.query(
+              `SELECT id, at, actor, action, target, ip, request_id, detail FROM bauta.audit_log
+                WHERE id > $1 AND id <= $3
+                  AND ($2::text[] IS NULL OR EXISTS (SELECT 1 FROM unnest($2::text[]) p WHERE action LIKE p || '%'))
+                ORDER BY id LIMIT ${BATCH}`,
+              [d.cursor, d.actions ?? null, settled],
+            )
+          ).rows.map(auditEntry)
+        : (
+            await this.db.query(
+              `SELECT id, at, service, level, event, request_id, trace_id, method, route, path, status, duration_ms, bytes_in,
                   bytes_out, user_id, role, ip, user_agent, message, data
              FROM bauta.logs WHERE id > $1 AND id <= $4 AND ($2::text[] IS NULL OR service = ANY($2)) AND level = ANY($3)
             ORDER BY id LIMIT ${BATCH}`,
-          [d.cursor, d.services, LEVELS.slice(LEVELS.indexOf(d.min_level as (typeof LEVELS)[number])), settled],
-        )
-      ).rows;
+              [d.cursor, d.services, LEVELS.slice(LEVELS.indexOf(d.min_level as (typeof LEVELS)[number])), settled],
+            )
+          ).rows;
       // Nothing matching up to the settled point: move the cursor there, so filters don't rescan.
       if (!rows.length) {
         await this.db.query(`UPDATE bauta.log_drains SET cursor = greatest(cursor, $3) WHERE id = $1 AND cursor = $2`, [

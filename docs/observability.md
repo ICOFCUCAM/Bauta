@@ -138,6 +138,8 @@ Targets are stored encrypted and never returned; URLs on private networks are re
 | `otlp`    | `url` of an OpenTelemetry collector; optional secret and `header`              | OTLP/HTTP JSON logs (`/v1/logs`), with trace ids                     |
 | `s3`      | `endpoint`, `bucket`, `access_key_id`, `region`, `prefix`; secret = secret key | gzipped NDJSON files by date                                         |
 
+**The audit log as a source.** A drain ships either logs or the audit log (`source: "audit"`), for a SIEM or an archive. An audit drain can be limited to action prefixes (`member.`, `token.`, `settings.`), sends each entry as `service: "audit"` with its actor, target, detail and IP, and needs `audit:read` to set up.
+
 A drain can be limited to some services and a minimum level. It starts from the moment it is created, ships up to 10,000 entries every 5 seconds in batches of 1,000, and remembers how far it got: a destination that is down is caught up when it comes back, without gaps or duplicates (entries are sent once they are 5 seconds old, so ones still being written are not skipped). Studio shows how far behind each drain is.
 
 ## Health

@@ -307,7 +307,10 @@ bauta secrets unset RESEND_KEY</code></pre>
 </table></div>
 <p>An existing file is only replaced with <code>--upsert</code>.</p>
 <h2 id="working-with-a-server">Working with a server</h2>
-<p>Create an access token in <strong>Studio → Access</strong> with the permissions the job needs, then link:</p>
+<p>Sign in from the terminal:</p>
+<pre class="code"><code class="language-bash">bauta login https://api.example.com</code></pre>
+<p>It shows a code and a Studio link. Open it, check the code, choose what the CLI may do (never more than your role) and how long the token lasts, and approve. The CLI receives an access token named after your machine, saves it and links the project if you are in one. Codes expire after 10 minutes and each token is handed over once. You can see and revoke the token in <strong>Studio → Access</strong>.</p>
+<p>For scripts and CI, create an access token in <strong>Studio → Access</strong> with the permissions the job needs, then link:</p>
 <pre class="code"><code class="language-bash">bauta link --url https://api.example.com --token stp_pat_…
 bauta whoami --remote
 bauta migration up --dry-run --remote

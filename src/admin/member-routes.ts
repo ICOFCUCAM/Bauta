@@ -103,6 +103,74 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx, members: MemberServ
     return reply.code(204).send();
   });
 
+  // ------------------------------------------------------------------ own profile (batch 9 theme 6)
+
+  app.patch('/admin/v1/me', async (req) => {
+    const { actor } = await memberOf(req);
+    const m = await members.rename(actor, body(req).name);
+    await audit(ctx, req, claims(actor), 'member.profile_updated', m.id, { name: m.name });
+    return m;
+  });
+
+  app.post('/admin/v1/me/email', async (req, reply) => {
+    const { actor } = await memberOf(req);
+    const b = body(req);
+    const r = await members.requestEmailChange(actor, b.email, b.password);
+    await audit(ctx, req, claims(actor), 'member.email_change_requested', actor.member!.id, r);
+    return reply.code(202).send(r);
+  });
+
+  /** The link from the new address: the token is the proof, so no session is needed. */
+  app.post('/admin/v1/session/email-change', async (req) => {
+    const r = await members.confirmEmailChange(body(req).token, req);
+    await audit(
+      ctx,
+      req,
+      { role: 'service_role', actor: `member:${r.member.email}` },
+      'member.email_changed',
+      r.member.id,
+      {
+        from: r.previous,
+        to: r.member.email,
+      },
+    );
+    return { changed: true, email: r.member.email };
+  });
+
+  /**
+   * What this member (or token) did: their own audit trail, newest first, without the
+   * audit:read permission the full log needs.
+   */
+  app.get('/admin/v1/me/audit', async (req) => {
+    const actor = await actorOf(req);
+    if (actor.member && actor.member.mfa !== 'ok')
+      throw new ApiError(403, 'Finish signing in (two-factor code) first', 'mfa_required');
+    const q = req.query as { before?: string; limit?: string; action?: string };
+    const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 200);
+    const before = q.before && /^\d{1,18}$/.test(q.before) ? q.before : null;
+    const action = q.action && /^[a-z0-9_.]{1,80}$/.test(q.action) ? q.action : null;
+    // A member who changed their email address also acted under the old one.
+    const labels = [actor.label];
+    if (actor.member)
+      labels.push(
+        ...(
+          await ctx.db.query(
+            `SELECT DISTINCT 'member:' || (detail->>'from') AS label FROM bauta.audit_log
+              WHERE action = 'member.email_changed' AND target = $1 AND detail ? 'from'`,
+            [actor.member.id],
+          )
+        ).rows.map((x) => x.label as string),
+      );
+    const r = await ctx.db.query(
+      `SELECT id::text, at, actor, action, target, ip, detail FROM bauta.audit_log
+        WHERE actor = ANY($1::text[]) AND ($2::bigint IS NULL OR id < $2::bigint) AND ($3::text IS NULL OR action LIKE $3 || '%')
+        ORDER BY id DESC LIMIT $4`,
+      [labels, before, action, limit + 1],
+    );
+    const rows = r.rows.slice(0, limit).map((e) => ({ ...e, at: new Date(e.at).toISOString() }));
+    return { actor: actor.label, entries: rows, next: r.rows.length > limit ? rows[rows.length - 1].id : null };
+  });
+
   /** Seeing or ending sessions needs a fully signed-in session: a password alone (MFA pending) isn't enough. */
   const signedIn = async (req: FastifyRequest) => {
     const m = await memberOf(req);

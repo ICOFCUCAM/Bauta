@@ -150,6 +150,7 @@
               <li><a href="#event-webhooks">Event webhooks</a></li>
               <li><a href="#team-members">Team members</a></li>
               <li><a href="#sign-in-for-ai-apps-mcp">Sign-in for AI apps (MCP)</a></li>
+              <li><a href="#oauth-apps">OAuth apps</a></li>
             </ol>
           </nav>
 <p>This page covers how apps and people reach a Bauta project:</p>
@@ -270,6 +271,7 @@
 </tbody>
 </table></div>
 <p>Register the callback URL <code>&lt;AUTH_EXTERNAL_URL&gt;/admin/v1/session/sso/callback</code> at the provider.</p>
+<p>Owners can also set these under <strong>Project settings → Team access</strong>, without a restart. An incomplete set (an issuer without a client id, secret or domains) is refused. <strong>Test identity provider…</strong> fetches the provider's discovery document (<code>POST /admin/v1/settings/test-sso {issuer?}</code>) and shows its endpoints and the callback URL to register, before anyone depends on it.</p>
 <p><strong>What Bauta checks.</strong> The flow uses PKCE, state and a nonce. The ID token's signature, issuer, audience and expiry are checked, and its email must be verified and belong to an allowed domain.</p>
 <p><strong>How people are matched to members.</strong></p>
 <ul>
@@ -302,6 +304,24 @@
 </ol>
 <p><strong>Seeing and ending connections.</strong> Members see and disconnect their apps on their account page. Owners and admins with <code>access:manage</code> see every connection at <code>/admin/v1/mcp-connections</code>. Disconnecting stops the refresh token and every access token the connection issued. Connections and disconnections are recorded in the audit log, and <code>/admin/v1/oauth/revoke</code> (RFC 7009) also works.</p>
 <p>Whether tools that change data are offered still depends on <code>MCP_ALLOW_WRITES</code>.</p>
+<h2 id="oauth-apps">OAuth apps</h2>
+<p>Besides AI apps that register themselves, owners and admins can register your own applications under <strong>Access → OAuth apps</strong> (<code>access:manage</code>). Such an app signs a team member in to Bauta and acts with the permissions they approve: a status board, an internal tool, a deployment bot.</p>
+<ul>
+<li><strong>Registration:</strong> name, description, website, redirect URIs (https; http only for localhost) and the <strong>permissions it may ask for</strong>. Confidential apps get a client secret (<code>stp_cs_…</code>), shown once; public apps (single-page or mobile) use PKCE alone.</li>
+<li><strong>Sign-in:</strong> the standard authorization code flow with PKCE S256 at <code>/admin/v1/oauth/authorize</code> and <code>/admin/v1/oauth/token</code>. The app asks for permission names in <code>scope</code> (for example <code>project:read logs:read</code>). Asking for anything outside its list is refused with <code>invalid_scope</code>. Confidential apps send their secret with HTTP Basic or <code>client_secret</code>.</li>
+<li><strong>Consent:</strong> the member sees the app and what it asks for, and grants full or read-only access. The app never gets more than both the member's role and its own list allow.</li>
+<li><strong>Changes apply at once:</strong> narrowing an app's permissions narrows its live tokens; <strong>New secret</strong> replaces the secret; deleting an app ends every connection. Members see their connected apps on the Account page and can disconnect them.</li>
+</ul>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Method &amp; path</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td><code>GET /admin/v1/oauth-apps</code></td><td>Registered apps, the endpoints and the permissions they can ask for</td></tr>
+<tr><td><code>POST /admin/v1/oauth-apps</code></td><td>Register → 201 with <code>client_id</code> and, for confidential apps, <code>client_secret</code></td></tr>
+<tr><td><code>PATCH /admin/v1/oauth-apps/{id}</code></td><td>Change the name, description, website, redirect URIs or permissions</td></tr>
+<tr><td><code>POST /admin/v1/oauth-apps/{id}/secret</code></td><td>A new client secret; the old one stops working</td></tr>
+<tr><td><code>DELETE /admin/v1/oauth-apps/{id}</code></td><td>Delete the app and end its connections</td></tr>
+</tbody>
+</table></div>
           </div>
         </article>
       </div>

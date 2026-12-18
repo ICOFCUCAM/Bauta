@@ -541,11 +541,15 @@ Source: `studio/app/main.js`, `studio/app/pages/*.js`, `src/studio/serve.ts`, `s
 
 - **Invitations:** by email and a one-time link (7 days); accepting sets a name and a password.
 - **Sign-in:** email and password, then a **TOTP** code. MFA is required for owners and admins in production (`ADMIN_REQUIRE_MFA`). Codes are single-use, five wrong codes end the attempt, and an owner or admin can reset a member's MFA.
-- **Sessions:** hashed, 1 hour idle and 12 hours absolute, listed and revocable on the Account page. A password change ends the other sessions. Account and IP lockout.
+- **Sessions:** hashed, 1 hour idle and 12 hours absolute by default (set under Project settings → Team access), listed and revocable on the Account page. A password change ends the other sessions. Account and IP lockout.
 - **Roles:** owner, admin, developer, security, read_only and billing.
   - Only owners manage owners, nobody changes their own role, and the last owner is protected.
   - Role changes and disabling take effect at once, including on the member's own tokens.
 - **Studio:** email sign-in, invitation and MFA-setup screens, a Members section on the Access page, and an Account page.
+- **Own profile:** members change their name, change their email with a confirmation link to the new address, pick a theme, and read their own activity from the audit log.
+- **Team access settings:** two-factor requirement, session length and idle timeout, and single sign-on, with a check of the identity provider before it is turned on.
+- **OAuth apps:** register your own apps with a client secret and the permissions they may ask for; members approve them; narrowing or deleting an app applies to its live tokens. See [api-access.md](api-access.md#oauth-apps).
+- **`bauta login`:** the CLI shows a code, a member approves it in Studio with chosen permissions, and the CLI receives a token. See [cli.md](cli.md#working-with-a-server).
 - Separate from the app's own users (`auth.users`).
 
 ### Access tokens and permissions

@@ -172,16 +172,23 @@
 <h3 id="two-factor-authentication">Two-factor authentication</h3>
 <ul>
 <li>Members set up TOTP from their <strong>Account</strong> page with any authenticator app (1Password, Google Authenticator, Authy…).</li>
-<li>With <code>ADMIN_REQUIRE_MFA</code> (on by default in production), owners and admins must set it up at their first sign-in, and can do nothing else until they do.</li>
+<li>With <code>ADMIN_REQUIRE_MFA</code> (on by default in production; switchable under <strong>Project settings → Team access</strong>, which also lists the members still without it), owners and admins must set it up at their first sign-in, and can do nothing else until they do.</li>
 <li>After setup, every sign-in asks for a 6-digit code. Each code works once, and five wrong codes end the attempt.</li>
 <li>Lost device: an owner or admin uses <strong>Reset 2FA</strong> on the member, who then sets it up again.</li>
 <li>The posture audit flags owners and admins without MFA.</li>
 </ul>
 <h3 id="sessions">Sessions</h3>
 <ul>
-<li>Sign-in gives a session (<code>stp_ses_…</code>), sent like a token. It ends after <strong>1 hour without use</strong> and <strong>12 hours</strong> after sign-in.</li>
+<li>Sign-in gives a session (<code>stp_ses_…</code>), sent like a token. By default it ends after <strong>1 hour without use</strong> and <strong>12 hours</strong> after sign-in. Owners set both under <strong>Project settings → Team access</strong> (<code>ADMIN_SESSION_IDLE_MINUTES</code>, 5 minutes to a day; <code>ADMIN_SESSION_HOURS</code>, 1 hour to 30 days). The idle limit applies to every session at once; the length applies to new sign-ins.</li>
 <li>Members see their sessions on the Account page and can end any of them. Changing the password ends all other sessions.</li>
 <li>Wrong passwords are counted per account and per IP, like app sign-ins: after repeated failures, sign-in is locked for a while.</li>
+</ul>
+<h3 id="your-profile-and-activity">Your profile and activity</h3>
+<ul>
+<li><strong>Name:</strong> members change their own name on the Account page. It shows in the sidebar, the members list and the audit log.</li>
+<li><strong>Email:</strong> members change their address with their current password. A link goes to the new address (valid as long as a password-reset link) and the old address is told. The address changes only when the link is used; every session then ends, and the member signs in with the new address. Members who sign in through single sign-on take their address from the identity provider.</li>
+<li><strong>Theme:</strong> light, dark or the system's, kept in the browser.</li>
+<li><strong>Your activity:</strong> the Account page's second tab lists what you did, from the audit log, newest first, including entries made under an earlier address.</li>
 </ul>
 <h3 id="roles-and-the-rules-about-owners">Roles and the rules about owners</h3>
 <ul>
@@ -201,6 +208,10 @@
 <tr><td><code>POST /admin/v1/me/mfa</code>, <code>POST /admin/v1/me/mfa/verify</code></td><td>Set up TOTP: get the secret, then confirm with <code>{code}</code></td></tr>
 <tr><td><code>PUT /admin/v1/me/password</code></td><td><code>{current_password, password}</code></td></tr>
 <tr><td><code>GET /admin/v1/me/sessions</code>, <code>DELETE /admin/v1/me/sessions/{id}</code></td><td>Your sessions</td></tr>
+<tr><td><code>PATCH /admin/v1/me</code></td><td><code>{name}</code>: your name</td></tr>
+<tr><td><code>POST /admin/v1/me/email</code></td><td><code>{email, password}</code> → 202: send a confirmation link to the new address</td></tr>
+<tr><td><code>POST /admin/v1/session/email-change</code></td><td><code>{token}</code>: confirm the change (no sign-in needed)</td></tr>
+<tr><td><code>GET /admin/v1/me/audit</code></td><td>Your own audit entries: <code>?action=</code> prefix, <code>?limit=</code>, <code>?before=</code> (the <code>next</code> of the previous page)</td></tr>
 <tr><td><code>GET/POST /admin/v1/members</code></td><td>List members; invite <code>{email, role}</code> (<code>access:manage</code>)</td></tr>
 <tr><td><code>PATCH /admin/v1/members/{id}</code></td><td><code>{role}</code> or <code>{status: &quot;active&quot; | &quot;disabled&quot;}</code></td></tr>
 <tr><td><code>DELETE /admin/v1/members/{id}</code></td><td>Remove a member</td></tr>

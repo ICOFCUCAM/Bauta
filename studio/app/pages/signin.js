@@ -240,6 +240,42 @@ export function resetScreen(root, token, done) {
 }
 
 /**
+ * A new email address is confirmed from the link sent to it (batch 9 theme 6). Every session ends,
+ * so the member signs in again with the new address.
+ * @param {HTMLElement} root @param {string} token @param {() => Promise<void>} done
+ */
+export function emailChangeScreen(root, token, done) {
+  const err = h('p', { class: 'error', role: 'alert' });
+  card(
+    root,
+    h(
+      'form',
+      {
+        class: 'form',
+        onsubmit: async (/** @type {Event} */ e) => {
+          e.preventDefault();
+          try {
+            const r = await api.request('POST', '/admin/v1/session/email-change', { body: { token }, anonymous: true });
+            window.history.replaceState(null, '', location.pathname);
+            signInScreen(root, done, { email: r.email, notice: 'Your email address is changed. Sign in with it.' });
+          } catch (x) {
+            replace(err, message(x));
+          }
+        },
+      },
+      h('h2', null, 'Confirm your new email address'),
+      h(
+        'p',
+        { class: 'muted' },
+        'You sign in to Studio with it from now on. Every session you have open is signed out.',
+      ),
+      err,
+      h('button', { type: 'submit' }, 'Confirm address'),
+    ),
+  );
+}
+
+/**
  * Back from single sign-on: trade the one-time code for a session.
  * @param {HTMLElement} root @param {string} code @param {() => Promise<void>} done
  */

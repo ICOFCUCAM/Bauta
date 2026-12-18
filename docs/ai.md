@@ -23,6 +23,8 @@ Turn it on by setting `AI_API_KEY` (an Anthropic API key) on the server. It then
 | Documentation   | Describes tables and columns as `COMMENT ON` statements, and gives a readable summary                                                                                                   |
 | Performance     | Explains plans (`EXPLAIN ANALYZE`, rolled back), reads the advisor and statistics, and proposes indexes or rewrites with their cost                                                     |
 
+Conversations are saved per person. **Past conversations** lists them; each has its own link (`#/assistant/chat/<id>`) and can be deleted. Nobody else can open yours. `GET /admin/v1/ai/chats`, `GET/PUT/DELETE /admin/v1/ai/chats/{id}`.
+
 ### How it works
 
 The assistant runs a tool loop on the Claude Messages API. It can call these tools:
