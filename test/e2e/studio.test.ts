@@ -1221,6 +1221,12 @@ test('assistant setup, MCP setup, branches, vault and queues', async () => {
   await page.waitForSelector('h2:has-text("AI agents (MCP)")');
   await page.locator('select[aria-label="MCP client"]').selectOption('Claude Code');
   await page.waitForSelector('pre.code:has-text("claude mcp add --transport http")');
+  // Apps that sign in with OAuth need no token.
+  await page.locator('select[aria-label="MCP client"]').selectOption('Claude.ai');
+  await page.waitForSelector('pre.code:has-text("Add custom connector")');
+  await page.locator('select[aria-label="MCP client"]').selectOption('omp');
+  await page.waitForSelector('pre.code:has-text("mcpServers"):not(:has-text("Authorization"))');
+  await page.locator('select[aria-label="MCP client"]').selectOption('Claude Code');
   await page.getByRole('button', { name: 'Create a read-only token' }).click();
   await page.waitForSelector('pre.code:has-text("export BAUTA_MCP_TOKEN=stp_pat_")');
 
@@ -1409,11 +1415,25 @@ test('API: keys shown once and revoked, generated docs, GraphQL, event webhooks,
 
   await go('api/~docs');
   await page.waitForSelector('h2:text-is("Introduction")');
-  await page.locator('.docs-nav a').nth(1).click();
+  await page.locator('.docs-nav a[href*="t=table%3A"]').first().click();
   await page.waitForSelector('.docs-body h3:text-is("Read rows")');
   await page.getByRole('link', { name: 'curl' }).click();
   await page.waitForSelector('.docs-body pre:has-text("curl -X GET")');
   await shot('api-docs');
+
+  // Authentication and user management, in both languages.
+  await page.locator('.docs-nav a', { hasText: 'Authentication' }).click();
+  await page.waitForSelector('[data-docs=auth] pre:has-text("/auth/v1/token?grant_type=password")');
+  await page.getByRole('link', { name: 'JavaScript' }).click();
+  await page.waitForSelector('[data-docs=auth] pre:has-text("bauta.auth.signInWithPassword")');
+  await page.waitForSelector('[data-docs=auth] pre:has-text("bauta.auth.mfa.enroll")');
+  await page.waitForSelector('[data-docs=auth] [data-enabled-methods]');
+  await shot('api-docs-auth');
+  await page.locator('.docs-nav a', { hasText: 'User management' }).click();
+  await page.waitForSelector('[data-docs=users] pre:has-text("admin.auth.admin.createUser")');
+  await page.waitForSelector('[data-docs=users] .callout.warn:has-text("secret key")');
+  await page.getByRole('link', { name: 'curl' }).click();
+  await page.waitForSelector('[data-docs=users] pre:has-text("/auth/v1/admin/users")');
 
   await go('api/~graphql');
   await page.getByRole('button', { name: 'Run' }).click();

@@ -23,6 +23,8 @@ import { healthReport, performanceAdvisor, statusPage, type HealthInputs } from 
 import { LEVELS } from './telemetry.js';
 
 const SERVICES = ['api', 'auth', 'storage', 'realtime', 'functions', 'admin', 'security', 'webhooks', 'system'];
+/** Every service that writes to the unified log, for drain filters. */
+const LOG_SERVICES = [...SERVICES, 'postgres', 'pipelines', 'replicas'];
 const uuid = (raw: unknown, what = 'id') => {
   const v = String(raw);
   if (!/^[0-9a-f-]{36}$/.test(v)) throw new ApiError(400, `Invalid ${what}`);
@@ -378,8 +380,11 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
   const drainFields = (b: Record<string, unknown>) => {
     const out: Record<string, unknown> = {};
     if (b.services !== undefined) {
-      if (b.services !== null && (!Array.isArray(b.services) || b.services.some((s) => !SERVICES.includes(String(s)))))
-        throw new ApiError(400, `services must be null or a list of ${SERVICES.join(', ')}`);
+      if (
+        b.services !== null &&
+        (!Array.isArray(b.services) || b.services.some((s) => !LOG_SERVICES.includes(String(s))))
+      )
+        throw new ApiError(400, `services must be null or a list of ${LOG_SERVICES.join(', ')}`);
       out.services = b.services;
     }
     if (b.min_level !== undefined) {

@@ -353,7 +353,7 @@ n	title	verdict	evidence	missing
 352	Realtime	Done	#/observability/~logs observability.js:372 service=realtime	
 353	Edge Functions	Done	#/observability/~logs observability.js:372 service=functions	
 354	Cron	Done	database-more.js:830 cron job runs history; cron_runs log view	
-355	Pipelines	Partial	integrations.js:959 pipeline page shows only last_error and lag	Pipeline event log (start/stop, batches, errors, retries) stored and shown per pipeline / in logs explorer
+355	Pipelines	Done	Batch 9 theme 7: pipeline events in the unified log (service pipelines: started/stopped, status, every batch with changes and duration, copies, table errors, each retry, paused/resumed/resync) next to the per-pipeline log; Pipeline events and Pipeline throughput templates; pipeline_logs view (src/pipelines/index.ts event())	
 356	Multigres	Cloud-only	Supabase Multigres sharding service; no self-hosted equivalent	
 357	Postgres Version Upgrade	Partial	src/ops/upgrade.ts rehearsed Bauta upgrades (CLI output); no Postgres major upgrade	Postgres major-version upgrade flow with its logs viewable in Studio
 358	Logs Explorer	Done	#/observability/~query observability-more.js:91 SQL over logs	
@@ -371,33 +371,33 @@ n	title	verdict	evidence	missing
 370	Auth error rate is persistently high	Done	health error-rate links #/observability/~logs?level=error; service filter	
 371	Storage error rate is persistently high	Done	health error-rate links #/observability/~logs?level=error; service filter	
 372	Edge Function error rate is persistently high	Done	health error-rate links #/observability/~logs?level=error; service filter	
-373	Logs / Replication logs	Partial	replicas.js shows status/lag/last_error only	Replication log stream (replica/slot events, errors) in logs explorer
+373	Logs / Replication logs	Done	Batch 9 theme 7: replica events (service replicas: status changes with lag, failed reads) and postgres.replication lines from the server log; replica_logs view and a Replication events template (src/db/replicas.ts, src/observability/pglogs.ts)	
 374	Logs / Cron logs	Done	database-more.js:830 cron job runs history; cron_runs log view	
 375	Logs / Explorer / Templates	Done	observability-more.js:286 template list; /admin/v1/logs/templates	
 376	Query template: Recent Errors	Done	src/observability/log-sql.ts LOG_TEMPLATES Recent errors	
-377	Query template: Commits	Partial	postgres_logs view exists, no template	Template listing COMMIT statements from postgres_logs (needs statement logging)
-378	Query template: Commits By User	Partial	postgres_logs view exists, no template	Template counting commits grouped by database role
+377	Query template: Commits	Done	Batch 9 theme 7: statement lines carry data.command (commandOf in pglogs.ts); Commits template over postgres_logs (needs statement logging, as in Supabase)	
+378	Query template: Commits By User	Done	Batch 9 theme 7: Commits by user template (commits grouped by database role), plus Statements by command	
 379	Query template: Metadata IP	Done	src/observability/log-sql.ts LOG_TEMPLATES Top client addresses	
-380	Query template: Requests by Geography	Missing	no GeoIP on request logs	GeoIP country lookup on request logs plus a Requests by Geography template
+380	Query template: Requests by Geography	Done	Batch 9 theme 7: LOG_COUNTRY_HEADER (live setting) records the CDN/proxy country header in data.country; Requests by geography template. Bauta bundles no GeoIP database: the country comes from the CDN or proxy	
 381	Query template: Slow Response Time	Done	src/observability/log-sql.ts LOG_TEMPLATES Slowest routes	
 382	Query template: 500 Request Codes	Done	src/observability/log-sql.ts LOG_TEMPLATES Status codes / Recent errors	
 383	Query template: Top Paths	Done	src/observability/log-sql.ts LOG_TEMPLATES Most requested paths	
 384	Query template: REST Requests	Done	logs explorer service=api; api_logs view	
 385	Query template: Errors	Done	src/observability/log-sql.ts LOG_TEMPLATES Recent errors / Errors by service	
-386	Query template: Error Count by User	Partial	logs have user_id; no template	Template: error count grouped by user_id
+386	Query template: Error Count by User	Done	Batch 9 theme 7: Error count by user template (failed requests per user_id across services)	
 387	Query template: Auth Endpoint Events	Done	src/observability/log-sql.ts LOG_TEMPLATES Failed sign-ins, Sign-ups; auth_logs view	
 388	Query template: Auth Audit Logs	Done	auth_logs view; #/logs audit log	
 389	Query template: Storage Object Requests	Done	src/observability/log-sql.ts LOG_TEMPLATES Most downloaded files	
 390	Query template: Storage Egress Requests	Done	src/observability/log-sql.ts LOG_TEMPLATES Egress by path	
-391	Query template: Storage Top Cache Misses	Partial	src/storage/logs.ts records cache hits for image renders only	Template and data for storage cache misses (object/CDN cache status per request)
+391	Query template: Storage Top Cache Misses	Done	Batch 9 theme 7: storage access log records cache status for downloads (cacheOf in src/storage/logs.ts: hit/miss for renders, revalidated for 304, miss for full downloads); storage_access view and Storage top cache misses template	
 392	Wrappers	Done	#/integrations wrappers card + #/integrations/wrappers (studio/app/pages/integrations.js:60,188; /admin/v1/wrappers)	
 393	Integrations	Done	#/integrations catalog (integrations.js:60, main.js:59)	
 394	API settings	Done	#/settings/~api: API_ENABLED, API_MAX_ROWS, API_EXTRA_SEARCH_PATH (src/rest/routes.ts, src/rest/query.ts setMaxRows, src/db/index.ts searchPath)	Closed in batch 9 theme 5
 395	Data API	Done	#/api shows project URL, keys, client snippet (studio/app/pages/api.js:217)	
 396	Vault	Done	#/database/~vault (database.js TABS; /admin/v1/vault)	
 397	Project API Docs	Done	#/api/~docs generated per table/view/RPC, JS+curl, OpenAPI link (api.js:320-505)	
-398	Auth Docs	Missing	API docs nav has only Introduction/Tables/Functions (api.js:494-500); one sign-in snippet in connect.js:147	Auth section in #/api/~docs: sign up, password/OTP/magic link, OAuth, sign out, session/refresh, MFA snippets with the project URL and key
-399	User Management Docs	Missing	No user-management docs page in Studio (api.js:494-500)	User management docs: admin create/list/update/delete user, invite, generate link, ban, with secret-key snippets
+398	Auth Docs	Done	Batch 9 theme 7: API docs → Authentication (studio/app/pages/api.js authDoc): sign up, password, OTP/magic link, phone, OAuth with enabled providers, anonymous, passkey, sessions, user, reset, MFA, in JS and curl with the project URL and key	
+399	User Management Docs	Done	Batch 9 theme 7: API docs → User management (usersDoc): list, get, create, invite, generate link, update metadata, ban/unban, delete with the secret key, JS and curl	
 400	GraphQL Docs	Done	#/api/~graphql with schema explorer (api.js:520-690)	
 401	Data API settings	Done	Same as 394	Closed in batch 9 theme 5 (same as 394)
 402	Overview	Done	#/api project URL and keys (api.js:217)	
@@ -582,9 +582,9 @@ n	title	verdict	evidence	missing
 581	Connect > ORM: Prisma	Done	studio/app/pages/connect.js:794	
 582	Connect > ORM: Drizzle	Done	studio/app/pages/connect.js:812	
 583	Connect > MCP: Antigravity	Done	studio/app/pages/connect.js:1030 (mcp-remote bridge config)	
-584	Connect > MCP: ChatGPT	Partial	src/mcp/oauth.ts:96-105 OAuth works; studio/app/pages/connect.js:927 no ChatGPT entry	Server supports OAuth sign-in for ChatGPT, but Connect has no ChatGPT entry: add steps (Settings > Connectors > add custom connector with {api}/mcp, OAuth, consent at #/mcp-consent)
+584	Connect > MCP: ChatGPT	Done	Batch 9 theme 7: Connect → MCP: ChatGPT entry with developer-mode custom app steps and OAuth (no token)	
 585	Connect > MCP: Claude Code	Done	studio/app/pages/connect.js:929	
-586	Connect > MCP: Claude.ai	Partial	src/mcp/oauth.ts:8 OAuth works; no Claude.ai entry (studio/app/pages/connect.js:1027 is Claude Desktop via mcp-remote)	Add a Claude.ai entry: custom connector with {api}/mcp URL and OAuth (no token), consent at #/mcp-consent
+586	Connect > MCP: Claude.ai	Done	Batch 9 theme 7: Connect → MCP: Claude.ai custom connector steps with OAuth (no token)	
 587	Connect > MCP: Codex	Done	studio/app/pages/connect.js:973	
 588	Connect > MCP: Cursor	Done	studio/app/pages/connect.js:934	
 589	Connect > MCP: Devin Desktop	Done	studio/app/pages/connect.js:1031 (mcp-remote bridge)	
@@ -598,8 +598,8 @@ n	title	verdict	evidence	missing
 597	Connect > MCP: OpenCode	Done	studio/app/pages/connect.js:989	
 598	Connect > MCP: VS Code	Done	studio/app/pages/connect.js:945	
 599	Connect > MCP: Warp	Done	studio/app/pages/connect.js:1034	
-600	Connect > MCP: fx	Partial	studio/app/pages/connect.js:1056 generic Other clients only	No fx-specific config snippet; only the generic URL/header or mcp-remote instructions
-601	Connect > MCP: omp	Partial	studio/app/pages/connect.js:1056 generic Other clients only	No omp-specific config snippet; only the generic URL/header or mcp-remote instructions
+600	Connect > MCP: fx	Done	Batch 9 theme 7: fx entry (~/.fx/mcp.json, http URL, OAuth sign-in)	
+601	Connect > MCP: omp	Done	Batch 9 theme 7: omp entry (.omp/mcp.json, http URL, OAuth sign-in)	
 602	Connect > Connection method: Direct connection	Done	studio/app/pages/connect.js:1070; src/admin/connect.ts:65	
 603	Connect > Connection method: Transaction pooler	Partial	connect.js transaction pooler tab; DATABASE_POOLER_URL	Same as 78: bundled pooler awaits an owner decision
 604	Connect > Connection method: Session pooler	Partial	connect.js session pooler tab; DATABASE_POOLER_SESSION_URL	Same as 78: bundled pooler awaits an owner decision

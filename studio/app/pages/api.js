@@ -308,6 +308,290 @@ const example = (title, code, note = '') =>
 const sampleValue = (type) =>
   /int|numeric|real|double/.test(type) ? 0 : type === 'boolean' ? false : /json/.test(type) ? {} : 'value';
 
+/**
+ * Authentication docs (sign up, sign in by password, code or link, OAuth, sessions, MFA,
+ * the signed-in user), in JavaScript or curl, with the project URL and publishable key filled in.
+ * @param {{ origin: string; key: string; lang: string; enabled: Record<string, boolean> }} o
+ */
+function authDoc({ origin, key, lang, enabled }) {
+  const js = lang === 'js';
+  const curl = (/** @type {string} */ m, /** @type {string} */ path, /** @type {string} */ body = '', token = false) =>
+    `curl -X ${m} '${origin}${path}' \\\n  -H "apikey: ${key}"` +
+    (token ? ` \\\n  -H "Authorization: Bearer $ACCESS_TOKEN"` : '') +
+    (body ? ` \\\n  -H "Content-Type: application/json" \\\n  -d '${body}'` : '');
+  const providers = Object.entries(enabled)
+    .filter(
+      ([p, on]) => on && !['email', 'phone', 'anonymous_users', 'saml', 'web3_ethereum', 'web3_solana'].includes(p),
+    )
+    .map(([p]) => p);
+  const provider = providers[0] ?? 'github';
+  /** @param {string} t */
+  const section = (t) => h('h3', { class: 'section-title' }, t);
+  return h(
+    'div',
+    { 'data-docs': 'auth' },
+    h('h2', null, 'Authentication'),
+    h(
+      'p',
+      null,
+      'Sign users up and in, keep their session, and add a second factor. Requests use the publishable key; a signed-in user’s requests also carry their access token, which the client library sends and refreshes for you.',
+    ),
+    Object.keys(enabled).length
+      ? h(
+          'p',
+          { class: 'muted', 'data-enabled-methods': '' },
+          'Turned on here: ',
+          ['email', ...providers, enabled.phone ? 'phone' : null, enabled.anonymous_users ? 'anonymous' : null]
+            .filter(Boolean)
+            .join(', '),
+          '. ',
+          h('a', { href: '#/auth/~settings' }, 'Authentication settings'),
+        )
+      : null,
+    section('Sign up'),
+    js
+      ? example(
+          'With email and password',
+          `const { data, error } = await bauta.auth.signUp({\n  email: 'someone@example.com',\n  password: 'a long passphrase',\n  options: { data: { name: 'Ada' } },\n});\n// data.session is null while the email address waits for confirmation.`,
+        )
+      : example(
+          'With email and password',
+          curl(
+            'POST',
+            '/auth/v1/signup',
+            JSON.stringify({ email: 'someone@example.com', password: 'a long passphrase' }),
+          ),
+        ),
+    section('Sign in'),
+    js
+      ? [
+          example(
+            'Email and password',
+            `const { data, error } = await bauta.auth.signInWithPassword({\n  email: 'someone@example.com',\n  password: 'a long passphrase',\n});`,
+          ),
+          example(
+            'One-time code or magic link',
+            `await bauta.auth.signInWithOtp({ email: 'someone@example.com' });\n// Then, with the 6-digit code from the email:\nconst { data, error } = await bauta.auth.verifyOtp({\n  email: 'someone@example.com',\n  token: '123456',\n  type: 'email',\n});`,
+            'The email has both a link and a code. The link signs in on the device it is opened on.',
+          ),
+          enabled.phone
+            ? example(
+                'Phone (SMS code)',
+                `await bauta.auth.signInWithOtp({ phone: '+15555550100' });\nconst { data, error } = await bauta.auth.verifyOtp({ phone: '+15555550100', token: '123456', type: 'sms' });`,
+              )
+            : null,
+          example(
+            `With ${provider}`,
+            `await bauta.auth.signInWithOAuth({\n  provider: '${provider}',\n  options: { redirectTo: 'https://app.example.com/auth/callback' },\n});\n// On the callback page (PKCE):\nconst { data, error } = await bauta.auth.exchangeCodeForSession(\n  new URL(location.href).searchParams.get('code'),\n);`,
+            providers.length
+              ? `Providers turned on: ${providers.join(', ')}.`
+              : 'Turn providers on under Authentication → Settings.',
+          ),
+          enabled.anonymous_users
+            ? example('Anonymously', `const { data, error } = await bauta.auth.signInAnonymously();`)
+            : null,
+          example('With a passkey', `const { data, error } = await bauta.auth.signInWithPasskey();`),
+        ]
+      : [
+          example(
+            'Email and password',
+            curl(
+              'POST',
+              '/auth/v1/token?grant_type=password',
+              JSON.stringify({ email: 'someone@example.com', password: 'a long passphrase' }),
+            ),
+            'Returns access_token, refresh_token, expires_in and the user.',
+          ),
+          example(
+            'Send a one-time code or magic link',
+            curl('POST', '/auth/v1/otp', JSON.stringify({ email: 'someone@example.com' })),
+          ),
+          example(
+            'Verify the code',
+            curl(
+              'POST',
+              '/auth/v1/verify',
+              JSON.stringify({ email: 'someone@example.com', token: '123456', type: 'email' }),
+            ),
+          ),
+          example(
+            `With ${provider}`,
+            `# Open in a browser; it comes back to redirect_to with a code (PKCE) or tokens.\n${origin}/auth/v1/authorize?provider=${provider}&redirect_to=https://app.example.com/auth/callback`,
+          ),
+        ],
+    section('Sessions'),
+    js
+      ? [
+          example(
+            'The current session and changes to it',
+            `const { data: { session } } = await bauta.auth.getSession();\n\nbauta.auth.onAuthStateChange((event, session) => {\n  // SIGNED_IN, SIGNED_OUT, TOKEN_REFRESHED, USER_UPDATED, PASSWORD_RECOVERY\n});`,
+            'The client refreshes the access token before it expires.',
+          ),
+          example('Sign out', `await bauta.auth.signOut(); // or { scope: 'global' } for every device`),
+        ]
+      : [
+          example(
+            'Refresh the session',
+            curl(
+              'POST',
+              '/auth/v1/token?grant_type=refresh_token',
+              JSON.stringify({ refresh_token: '<refresh token>' }),
+            ),
+          ),
+          example('Sign out', curl('POST', '/auth/v1/logout?scope=local', '', true)),
+        ],
+    section('The signed-in user'),
+    js
+      ? [
+          example('Get the user', `const { data: user, error } = await bauta.auth.getUser();`),
+          example(
+            'Update the user',
+            `await bauta.auth.updateUser({ data: { name: 'Ada Lovelace' } });\nawait bauta.auth.updateUser({ password: 'a new passphrase' });\nawait bauta.auth.updateUser({ email: 'new@example.com' }); // confirmed by email`,
+          ),
+          example(
+            'Reset a forgotten password',
+            `await bauta.auth.resetPasswordForEmail('someone@example.com', {\n  redirectTo: 'https://app.example.com/reset',\n});\n// On that page, after the PASSWORD_RECOVERY event:\nawait bauta.auth.updateUser({ password: 'a new passphrase' });`,
+          ),
+        ]
+      : [
+          example('Get the user', curl('GET', '/auth/v1/user', '', true)),
+          example(
+            'Update the user',
+            curl('PUT', '/auth/v1/user', JSON.stringify({ data: { name: 'Ada Lovelace' } }), true),
+          ),
+          example(
+            'Reset a forgotten password',
+            curl('POST', '/auth/v1/recover', JSON.stringify({ email: 'someone@example.com' })),
+          ),
+        ],
+    section('Two-factor authentication'),
+    js
+      ? example(
+          'Authenticator app (TOTP)',
+          `// Enroll: show data.totp.uri as a QR code.\nconst { data } = await bauta.auth.mfa.enroll({ factorType: 'totp' });\nawait bauta.auth.mfa.challengeAndVerify({ factorId: data.id, code: '123456' });\n\n// At sign-in, when the user has a factor:\nconst { data: aal } = await bauta.auth.mfa.getAuthenticatorAssuranceLevel();\nif (aal.next_level === 'aal2' && aal.current_level !== 'aal2') {\n  const { data: factors } = await bauta.auth.mfa.listFactors();\n  await bauta.auth.mfa.challengeAndVerify({ factorId: factors[0].id, code: '123456' });\n}`,
+          "Policies can require it: (auth.jwt() ->> 'aal') = 'aal2'.",
+        )
+      : [
+          example('Enroll', curl('POST', '/auth/v1/factors', JSON.stringify({ factor_type: 'totp' }), true)),
+          example('Challenge', curl('POST', '/auth/v1/factors/<factor id>/challenge', '', true)),
+          example(
+            'Verify',
+            curl(
+              'POST',
+              '/auth/v1/factors/<factor id>/verify',
+              JSON.stringify({ challenge_id: '<challenge id>', code: '123456' }),
+              true,
+            ),
+          ),
+        ],
+  );
+}
+
+/**
+ * User management docs: the admin API, which needs a secret key and belongs on a server.
+ * @param {{ origin: string; lang: string }} o
+ */
+function usersDoc({ origin, lang }) {
+  const js = lang === 'js';
+  const curl = (/** @type {string} */ m, /** @type {string} */ path, /** @type {string} */ body = '') =>
+    `curl -X ${m} '${origin}${path}' \\\n  -H "apikey: $BAUTA_SECRET_KEY"` +
+    (body ? ` \\\n  -H "Content-Type: application/json" \\\n  -d '${body}'` : '');
+  const id = '<user id>';
+  /** @param {string} t */
+  const section = (t) => h('h3', { class: 'section-title' }, t);
+  return h(
+    'div',
+    { 'data-docs': 'users' },
+    h('h2', null, 'User management'),
+    h(
+      'p',
+      { class: 'callout warn' },
+      'These calls need a secret key, which can do anything: use them on a server or in an Edge Function, never in a browser or app. ',
+      h('a', { href: '#/api/~keys' }, 'API keys'),
+    ),
+    js
+      ? example(
+          'A client with the secret key',
+          `import { createClient } from '@bauta/client';\n\nconst admin = createClient('${origin}', process.env.BAUTA_SECRET_KEY);\n// The session lives in memory only: nothing is stored.`,
+        )
+      : null,
+    section('List and find users'),
+    js
+      ? [
+          example('List users', `const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 50 });`),
+          example('Get a user', `const { data: user } = await admin.auth.admin.getUserById('${id}');`),
+        ]
+      : [
+          example('List users', curl('GET', '/auth/v1/admin/users?page=1&per_page=50')),
+          example('Get a user', curl('GET', `/auth/v1/admin/users/${id}`)),
+        ],
+    section('Create, invite and link'),
+    js
+      ? [
+          example(
+            'Create a user',
+            `const { data: user, error } = await admin.auth.admin.createUser({\n  email: 'someone@example.com',\n  password: 'a long passphrase',\n  email_confirm: true,\n  user_metadata: { name: 'Ada' },\n});`,
+          ),
+          example(
+            'Invite by email',
+            `await admin.auth.admin.inviteUserByEmail('someone@example.com', {\n  redirectTo: 'https://app.example.com/welcome',\n});`,
+          ),
+          example(
+            'Generate a sign-in link',
+            `const { data } = await admin.auth.admin.generateLink({\n  type: 'magiclink', // signup, recovery, invite, email_change\n  email: 'someone@example.com',\n});\n// data.action_link: send it your own way.`,
+          ),
+        ]
+      : [
+          example(
+            'Create a user',
+            curl(
+              'POST',
+              '/auth/v1/admin/users',
+              JSON.stringify({ email: 'someone@example.com', password: 'a long passphrase', email_confirm: true }),
+            ),
+          ),
+          example('Invite by email', curl('POST', '/auth/v1/invite', JSON.stringify({ email: 'someone@example.com' }))),
+          example(
+            'Generate a sign-in link',
+            curl(
+              'POST',
+              '/auth/v1/admin/generate_link',
+              JSON.stringify({ type: 'magiclink', email: 'someone@example.com' }),
+            ),
+          ),
+        ],
+    section('Change, ban and delete'),
+    js
+      ? [
+          example(
+            'Update metadata',
+            `await admin.auth.admin.updateUserById('${id}', {\n  app_metadata: { plan: 'pro' }, // users can't change app_metadata themselves\n});`,
+          ),
+          example(
+            'Ban and unban',
+            `await admin.auth.admin.updateUserById('${id}', { ban_duration: 24 * 3600 }); // seconds\nawait admin.auth.admin.updateUserById('${id}', { ban_duration: 'none' });`,
+            'A ban ends the user’s sessions and refuses sign-ins until it expires.',
+          ),
+          example('Delete a user', `const { error } = await admin.auth.admin.deleteUser('${id}');`),
+        ]
+      : [
+          example(
+            'Update metadata',
+            curl('PUT', `/auth/v1/admin/users/${id}`, JSON.stringify({ app_metadata: { plan: 'pro' } })),
+          ),
+          example('Ban for a day', curl('PUT', `/auth/v1/admin/users/${id}`, JSON.stringify({ ban_duration: 86400 }))),
+          example('Delete a user', curl('DELETE', `/auth/v1/admin/users/${id}`)),
+        ],
+    h(
+      'p',
+      null,
+      'You can also do all of this by hand under ',
+      h('a', { href: '#/auth' }, 'Authentication → Users'),
+      '.',
+    ),
+  );
+}
+
 async function docsPage() {
   const origin = location.origin;
   const [schema, keys] = await Promise.all([
@@ -443,6 +727,18 @@ async function docsPage() {
     );
   };
 
+  // Sign-in methods turned on, for the Auth page (best effort: the page works without them).
+  /** @type {Record<string, boolean>} */
+  const enabled =
+    selected === 'auth'
+      ? await fetch(`${origin}/auth/v1/settings`, { headers: { apikey: key } })
+          .then((r) => (r.ok ? r.json() : { external: {} }))
+          .then((j) => j.external ?? {})
+          .catch(() => ({}))
+      : {};
+  const authPage = () => authDoc({ origin, key, lang, enabled });
+  const usersPage = () => usersDoc({ origin, lang });
+
   const [kind, name] = selected.split(/:(.*)/s);
   const doc =
     kind === 'table' ? tables.find((t) => t.name === name) : kind === 'rpc' ? fns.find((f) => f.name === name) : null;
@@ -494,12 +790,26 @@ async function docsPage() {
         'nav',
         { class: 'docs-nav', 'aria-label': 'API resources' },
         navLink('intro', 'Introduction'),
+        navLink('auth', 'Authentication'),
+        navLink('users', 'User management'),
         h('h4', null, 'Tables and views'),
         tables.length ? tables.map((t) => navLink(`table:${t.name}`, t.name)) : h('p', { class: 'fine' }, 'None yet'),
         h('h4', null, 'Functions'),
         fns.length ? fns.map((f) => navLink(`rpc:${f.name}`, f.name)) : h('p', { class: 'fine' }, 'None'),
       ),
-      h('div', { class: 'card docs-body' }, doc ? (kind === 'table' ? tableDoc(doc) : fnDoc(doc)) : intro),
+      h(
+        'div',
+        { class: 'card docs-body' },
+        doc
+          ? kind === 'table'
+            ? tableDoc(doc)
+            : fnDoc(doc)
+          : selected === 'auth'
+            ? authPage()
+            : selected === 'users'
+              ? usersPage()
+              : intro,
+      ),
     ),
   );
 }

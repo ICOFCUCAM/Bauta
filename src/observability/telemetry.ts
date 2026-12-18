@@ -67,6 +67,19 @@ export interface TraceContext {
 }
 
 /** The service a route belongs to. */
+/**
+ * The client's country from the header a CDN or proxy sets (LOG_COUNTRY_HEADER): two letters,
+ * upper case. Cloudflare's XX (unknown) and T1 (Tor) are kept as they are.
+ */
+export function countryOf(req: { headers: Record<string, unknown> }, header: string): { country?: string } {
+  if (!header) return {};
+  const raw = req.headers[header];
+  const v = String(Array.isArray(raw) ? raw[0] : (raw ?? ''))
+    .trim()
+    .toUpperCase();
+  return /^[A-Z][A-Z0-9]$/.test(v) ? { country: v } : {};
+}
+
 export function serviceOf(route: string): string {
   if (route.startsWith('/rest/v1')) return 'api';
   if (route.startsWith('/auth/v1')) return 'auth';
@@ -132,6 +145,8 @@ interface Rollup {
 export interface TelemetryConfig {
   logRequests: boolean;
   logIps: boolean;
+  /** Request header with the client's country (LOG_COUNTRY_HEADER); '' or unset for none. */
+  logCountryHeader?: string;
   /** Fraction of ordinary requests whose trace is stored (0–1). */
   traceSampleRate: number;
   /** Requests at least this slow have their trace stored. */
@@ -287,7 +302,10 @@ export class Telemetry {
         role: claims?.role ?? null,
         ip: req.ip ?? null,
         user_agent: String(req.headers['user-agent'] ?? '').slice(0, 300) || null,
-        data: ctx && ctx.db.count ? { db_queries: ctx.db.count, db_ms: Math.round(ctx.db.ms) } : {},
+        data: {
+          ...(ctx && ctx.db.count ? { db_queries: ctx.db.count, db_ms: Math.round(ctx.db.ms) } : {}),
+          ...countryOf(req, this.cfg.logCountryHeader ?? ''),
+        },
       });
     }
     if (!ctx) return;

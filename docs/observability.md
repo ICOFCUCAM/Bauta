@@ -18,14 +18,20 @@ Everything about how the project is running, in Studio under **Observability**, 
 
 Every request to every service is logged (`bauta.logs`): time, service, level, event, request id, trace id, method, route, path (with credentials removed), status, duration, bytes in and out, user, role, IP address, user agent. Other events are logged too:
 
-| Service     | Events                                                                                                   |
-| ----------- | -------------------------------------------------------------------------------------------------------- |
-| `auth`      | `auth.signup`, `auth.login.<method>`, `auth.refresh`, `auth.oauth`, `auth.mfa.verify`, `auth.recover`... |
-| `security`  | `security.<kind>`: blocked IPs, attacks, rate limits, rejected tokens (with severity)                    |
-| `functions` | `function.invoke`: status, duration, cold start, number of console lines and outbound calls              |
-| `webhooks`  | `webhook.delivered`, `webhook.failed`, `webhook.dead`, with latency and destination host                 |
-| `system`    | `system.start`, `alert.firing`, `alert.resolved`                                                         |
-| `postgres`  | PostgreSQL's own server log: `postgres.error`, `postgres.slow_query`, `postgres.connection`... (below)   |
+| Service     | Events                                                                                                                                                                                                                                             |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auth`      | `auth.signup`, `auth.login.<method>`, `auth.refresh`, `auth.oauth`, `auth.mfa.verify`, `auth.recover`...                                                                                                                                           |
+| `security`  | `security.<kind>`: blocked IPs, attacks, rate limits, rejected tokens (with severity)                                                                                                                                                              |
+| `functions` | `function.invoke`: status, duration, cold start, number of console lines and outbound calls                                                                                                                                                        |
+| `webhooks`  | `webhook.delivered`, `webhook.failed`, `webhook.dead`, with latency and destination host                                                                                                                                                           |
+| `system`    | `system.start`, `alert.firing`, `alert.resolved`                                                                                                                                                                                                   |
+| `postgres`  | PostgreSQL's own server log: `postgres.error`, `postgres.slow_query`, `postgres.connection`... (below)                                                                                                                                             |
+| `pipelines` | `pipeline.created`, `.started`, `.stopped`, `.status`, `.batch` (changes, transactions, duration), `.copy_started`, `.copy_done`, `.table_error`, `.error` (each retry, with the attempt and wait), `.recovered`, `.paused`, `.resumed`, `.resync` |
+| `replicas`  | `replica.status` (healthy, lagging, unreachable, with the lag) and `replica.read_failed`                                                                                                                                                           |
+
+**Country.** Set `LOG_COUNTRY_HEADER` (Settings → Logs) to the header your CDN or proxy sets, such as `cf-ipcountry`, `cloudfront-viewer-country` or `x-vercel-ip-country`, and each logged request records the client's country in `data.country`. Set it only when every request comes through that proxy: anyone can send the header.
+
+**Storage cache.** The storage access log records whether a read came from a cache: `hit` or `miss` for image renders, `revalidated` for a 304, and `miss` for any other download served in full (what a CDN in front of Bauta passes through).
 
 Levels: `error` (5xx and failures), `warn` (4xx, retries), `info`. Health probes and Studio's static files are not logged unless they fail. Entries are written in batches, so logging adds no database round trip to requests, and kept `LOG_RETENTION_DAYS` (7); use a [log drain](#log-drains) to keep them longer.
 
@@ -42,13 +48,13 @@ Errors, slow statements, connections, checkpoints and autovacuum runs from Postg
 | `sql`  | Through SQL only                                                                                                                        |
 | `off`  | Nothing                                                                                                                                 |
 
-PostgreSQL needs `logging_collector = on`; `stderr`, `csvlog` and `jsonlog` files are understood (with `DETAIL`, `HINT`, `STATEMENT` and `CONTEXT` lines kept with their message). Statements slower than `log_min_duration_statement` become `postgres.slow_query` with their duration. Observability → Log queries shows whether the log is read and why not, and **Read now** reads it at once (`GET /admin/v1/logs/sources`, `POST /admin/v1/logs/sources/postgres/read`).
+PostgreSQL needs `logging_collector = on`; `stderr`, `csvlog` and `jsonlog` files are understood (with `DETAIL`, `HINT`, `STATEMENT` and `CONTEXT` lines kept with their message). Statements slower than `log_min_duration_statement` become `postgres.slow_query` with their duration. With statement logging (`log_statement = 'all'` or `'mod'`), each statement is `postgres.statement`, and every statement line carries its SQL command in `data.command` (`COMMIT`, `BEGIN`, `INSERT`, `CREATE TABLE`...; `END` counts as `COMMIT`). Replication messages (slots, WAL senders, logical decoding, standbys) are `postgres.replication`. Observability → Log queries shows whether the log is read and why not, and **Read now** reads it at once (`GET /admin/v1/logs/sources`, `POST /admin/v1/logs/sources/postgres/read`).
 
 ### SQL over logs
 
-Observability → Log queries (`POST /admin/v1/logs/sql` with `sql` and a time range) runs one read-only `SELECT` over the log views in the `bauta_logs` schema: `logs`, `api_logs`, `auth_logs`, `storage_logs`, `realtime_logs`, `postgres_logs`, `security_logs`, `webhook_logs`, `admin_logs`, `function_logs`, `requests` (per-minute statistics), `metrics`, `spans` and `cron_runs`. `:since` and `:until` stand for the chosen range. Queries run as the `bauta_log_reader` role, which can read those views and nothing else, for 15 seconds at most, and return up to 10,000 rows; an administrator with `sql:read` can also read other tables (for example to join with `auth.users`). A result with a label and a number is also drawn as a chart.
+Observability → Log queries (`POST /admin/v1/logs/sql` with `sql` and a time range) runs one read-only `SELECT` over the log views in the `bauta_logs` schema: `logs`, `api_logs`, `auth_logs`, `storage_logs`, `realtime_logs`, `postgres_logs`, `security_logs`, `webhook_logs`, `admin_logs`, `function_logs`, `requests` (per-minute statistics), `metrics`, `spans`, `cron_runs`, `pipeline_logs`, `replica_logs` and `storage_access` (the storage access log, with its cache column). `:since` and `:until` stand for the chosen range. Queries run as the `bauta_log_reader` role, which can read those views and nothing else, for 15 seconds at most, and return up to 10,000 rows; an administrator with `sql:read` can also read other tables (for example to join with `auth.users`). A result with a label and a number is also drawn as a chart.
 
-18 **templates** cover common questions (recent errors, errors by service, requests per hour, slowest routes, status codes, top paths and IPs, egress, failed sign-ins, sign-ups per day, downloads, function errors and durations, Postgres errors, slow queries, security events, realtime errors, failed cron runs; `GET /admin/v1/logs/templates`), and queries can be **saved** under a name (`/admin/v1/logs/queries`).
+27 **templates** cover common questions (recent errors, errors by service, requests per hour, slowest routes, status codes, top paths and IPs, egress, failed sign-ins, sign-ups per day, downloads, function errors and durations, Postgres errors, slow queries, commits, commits by user, statements by command, error count by user, requests by geography, storage top cache misses, pipeline events and throughput, replication events, security events, realtime errors, failed cron runs; `GET /admin/v1/logs/templates`), and queries can be **saved** under a name (`/admin/v1/logs/queries`).
 
 ## Reports
 

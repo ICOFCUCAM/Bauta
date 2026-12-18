@@ -353,9 +353,11 @@ class Worker {
     await this.done;
   }
 
-  private async log(level: 'info' | 'warn' | 'error', message: string) {
-    await this.m.log(this.id, level, message);
+  private async log(level: 'info' | 'warn' | 'error', message: string, event: string, data?: Record<string, unknown>) {
+    await this.m.log(this.id, level, message, event, data);
   }
+
+  private lastStatus: string | null = null;
 
   private async main(onLocked: (ok: boolean) => void) {
     this.source = new pg.Client({ connectionString: this.m.ctx.cfg.databaseUrl, application_name: 'bauta-pipeline' });
@@ -367,7 +369,9 @@ class Worker {
       ]);
       onLocked(lock.rows[0].ok === true);
       if (!lock.rows[0].ok) return;
+      this.m.event(this.id, 'info', 'pipeline.started', 'Started on this server');
       await this.loop();
+      this.m.event(this.id, 'info', 'pipeline.stopped', 'Stopped on this server');
     } catch {
       onLocked(false);
     } finally {
@@ -381,6 +385,13 @@ class Worker {
   }
 
   private async setStatus(status: string, error: string | null = null) {
+    if (status !== this.lastStatus) {
+      this.m.event(this.id, status === 'retrying' ? 'warn' : 'info', 'pipeline.status', `Now ${status}`, {
+        status,
+        from: this.lastStatus,
+      });
+      this.lastStatus = status;
+    }
     await this.m.ctx.db.query(
       `UPDATE bauta.pipelines SET status = $2, last_error = $3, updated_at = now()
         WHERE id = $1 AND (status IS DISTINCT FROM $2 OR last_error IS DISTINCT FROM $3)`,
@@ -401,16 +412,21 @@ class Worker {
         const copying = await this.copy();
         busy ||= copying;
         await this.setStatus(copying ? 'copying' : 'streaming');
-        if (this.failures) await this.log('info', 'Delivering again');
+        if (this.failures)
+          await this.log('info', 'Delivering again', 'pipeline.recovered', { attempts: this.failures });
         this.failures = 0;
       } catch (e) {
         this.failures++;
         const msg = (e as Error).message.slice(0, 1000);
         await this.setStatus('retrying', msg);
-        if (this.failures === 1 || this.failures % 10 === 0) await this.log('error', msg);
+        const wait = Math.min(300_000, 1000 * 2 ** Math.min(this.failures, 9));
+        // Every attempt is in the logs explorer; the pipeline's own log keeps the first and every tenth.
+        if (this.failures === 1 || this.failures % 10 === 0)
+          await this.log('error', msg, 'pipeline.error', { attempt: this.failures, retry_in_ms: wait });
+        else this.m.event(this.id, 'error', 'pipeline.error', msg, { attempt: this.failures, retry_in_ms: wait });
         await this.dest?.close();
         this.dest = null;
-        await this.idle(Math.min(300_000, 1000 * 2 ** Math.min(this.failures, 9)));
+        await this.idle(wait);
         continue;
       }
       if (!busy) await this.idle(this.m.pollMs);
@@ -436,7 +452,7 @@ class Worker {
       `UPDATE bauta.pipeline_tables SET state = 'copying', rows_copied = 0, error = NULL, updated_at = now() WHERE pipeline_id = $1`,
       [this.id],
     );
-    await this.log('info', `Created replication slot ${p.slot_name}`);
+    await this.log('info', `Created replication slot ${p.slot_name}`, 'pipeline.slot_created', { slot: p.slot_name });
   }
 
   /** The publication's tables, as pipeline tables: new ones are copied, removed ones forgotten. */
@@ -457,7 +473,7 @@ class Worker {
           `INSERT INTO bauta.pipeline_tables (pipeline_id, schema_name, table_name) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
           [this.id, t.schema, t.name],
         );
-        await this.log('info', `Copying ${relKey(t)}`);
+        await this.log('info', `Copying ${relKey(t)}`, 'pipeline.copy_started', { table: relKey(t) });
       }
     for (const t of have.rows)
       if (!want.has(relKey(t)))
@@ -478,6 +494,7 @@ class Worker {
 
   /** Deliver the next batch of committed transactions; true when there may be more right away. */
   private async stream(p: PipelineRow): Promise<boolean> {
+    const started = performance.now();
     const upto = (await this.source.query(`SELECT pg_current_wal_insert_lsn()::text AS l`)).rows[0].l as string;
     const r = await this.source.query({
       text: `SELECT lsn::text, data FROM pg_logical_slot_peek_binary_changes($1, $2::pg_lsn, $3,
@@ -520,12 +537,22 @@ class Worker {
       if (!conf || lsnValue(target) > lsnValue(conf))
         await this.source.query(`SELECT pg_replication_slot_advance($1, $2::pg_lsn)`, [p.slot_name, target]);
     }
-    if (changes)
+    if (changes) {
       await this.m.ctx.db.query(
         `UPDATE bauta.pipelines SET changes_delivered = changes_delivered + $2, last_delivery_at = now(), last_lsn = $3::pg_lsn
           WHERE id = $1`,
         [this.id, changes, txs[txs.length - 1].endLsn],
       );
+      const ms = Math.round(performance.now() - started);
+      this.m.event(
+        this.id,
+        'info',
+        'pipeline.batch',
+        `Delivered ${changes} change${changes === 1 ? '' : 's'} in ${txs.length} transaction${txs.length === 1 ? '' : 's'}`,
+        { changes, transactions: txs.length, lsn: txs[txs.length - 1].endLsn },
+        ms,
+      );
+    }
     return full;
   }
 
@@ -535,7 +562,7 @@ class Worker {
         WHERE pipeline_id = $1 AND schema_name = $2 AND table_name = $3`,
       [this.id, rel.schema, rel.name, error.slice(0, 500)],
     );
-    await this.log('warn', `${relKey(rel)}: ${error}`);
+    await this.log('warn', `${relKey(rel)}: ${error}`, 'pipeline.table_error', { table: relKey(rel) });
   }
 
   private relation(schema: string, name: string) {
@@ -595,7 +622,10 @@ class Worker {
         WHERE pipeline_id = $1 AND schema_name = $2 AND table_name = $3 AND state = 'copying'`,
       [this.id, rel.schema, rel.name],
     );
-    await this.log('info', `Copied ${copied} row${copied === 1 ? '' : 's'} of ${relKey(rel)}`);
+    await this.log('info', `Copied ${copied} row${copied === 1 ? '' : 's'} of ${relKey(rel)}`, 'pipeline.copy_done', {
+      table: relKey(rel),
+      rows: copied,
+    });
     return true;
   }
 }
@@ -626,7 +656,43 @@ export class PipelineManager {
     return new HttpDestination(p, d, secret, this.ctx.cfg.webhooks.allowPrivateNetworks);
   }
 
-  async log(id: string, level: 'info' | 'warn' | 'error', message: string) {
+  /** Pipeline names by id, for log entries. */
+  private names = new Map<string, string>();
+
+  remember(id: string, name: string) {
+    this.names.set(id, name);
+  }
+
+  /**
+   * An event in the unified log (service "pipelines"): starts and stops, status changes, batches,
+   * copies, errors and retries. It shows in the logs explorer and as pipeline_logs in SQL over logs.
+   */
+  event(
+    id: string,
+    level: 'info' | 'warn' | 'error',
+    event: string,
+    message: string,
+    data: Record<string, unknown> = {},
+    duration_ms?: number,
+  ) {
+    this.ctx.telemetry?.log({
+      service: 'pipelines',
+      level,
+      event,
+      message: message.slice(0, 2000),
+      ...(duration_ms !== undefined ? { duration_ms } : {}),
+      data: { pipeline: this.names.get(id) ?? null, pipeline_id: id, ...data },
+    });
+  }
+
+  async log(
+    id: string,
+    level: 'info' | 'warn' | 'error',
+    message: string,
+    event = 'pipeline.log',
+    data?: Record<string, unknown>,
+  ) {
+    this.event(id, level, event, message, data);
     await this.ctx.db
       .query(`INSERT INTO bauta.pipeline_log (pipeline_id, level, message) VALUES ($1, $2, $3)`, [
         id,
@@ -650,10 +716,12 @@ export class PipelineManager {
   sync(): Promise<void> {
     this.syncing ??= (async () => {
       try {
-        const rows = (await this.ctx.db.query(`SELECT id, enabled FROM bauta.pipelines`)).rows as {
+        const rows = (await this.ctx.db.query(`SELECT id, name, enabled FROM bauta.pipelines`)).rows as {
           id: string;
+          name: string;
           enabled: boolean;
         }[];
+        for (const r of rows) this.names.set(r.id, r.name);
         const enabled = new Set(rows.filter((r) => r.enabled).map((r) => r.id));
         for (const [id, w] of this.workers)
           if (!enabled.has(id)) {
@@ -903,10 +971,13 @@ export function pipelineRoutes(app: FastifyInstance, ctx: Ctx, m: PipelineManage
           throw e;
         })
     ).rows[0].id as string;
+    m.remember(id, name);
     await m.log(
       id,
       'info',
       `Created: ${pub} → ${destination.type === 'http' ? destination.url : `${destination.host}/${destination.dbname}`}`,
+      'pipeline.created',
+      { publication: pub, destination: destination.type },
     );
     await audit(ctx, req, c, 'pipeline.create', name, { publication: pub, destination: destination.type });
     void m.sync();
@@ -941,7 +1012,12 @@ export function pipelineRoutes(app: FastifyInstance, ctx: Ctx, m: PipelineManage
               last_error = NULL, updated_at = now() WHERE id = $1`,
       [p.id, enabled],
     );
-    await m.log(p.id, 'info', enabled ? 'Resumed' : 'Paused: changes wait in the replication slot');
+    await m.log(
+      p.id,
+      'info',
+      enabled ? 'Resumed' : 'Paused: changes wait in the replication slot',
+      enabled ? 'pipeline.resumed' : 'pipeline.paused',
+    );
     await audit(ctx, req, c, enabled ? 'pipeline.resume' : 'pipeline.pause', p.name);
     if (!enabled) await m.release(p.id);
     await m.sync();
@@ -963,7 +1039,13 @@ export function pipelineRoutes(app: FastifyInstance, ctx: Ctx, m: PipelineManage
       `UPDATE bauta.pipelines SET enabled = true, status = 'starting', last_error = NULL, updated_at = now() WHERE id = $1`,
       [p.id],
     );
-    await m.log(p.id, 'info', truncate ? 'Resync requested: emptied the destination’s copies' : 'Resync requested');
+    await m.log(
+      p.id,
+      'info',
+      truncate ? 'Resync requested: emptied the destination’s copies' : 'Resync requested',
+      'pipeline.resync',
+      { truncate },
+    );
     await audit(ctx, req, c, 'pipeline.resync', p.name, { truncate });
     await m.sync();
     return one(p.id);

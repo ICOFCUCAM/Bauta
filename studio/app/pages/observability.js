@@ -365,6 +365,8 @@ const SERVICES = [
   'admin',
   'security',
   'webhooks',
+  'pipelines',
+  'replicas',
   'system',
 ];
 const TOP_BY = ['path', 'route', 'ip', 'user_id', 'status', 'event', 'service', 'user_agent', 'role', 'method'];

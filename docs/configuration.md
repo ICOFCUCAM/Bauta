@@ -200,6 +200,7 @@ It copies every file listed in the database (current files and previous versions
 | -------------------------- | ------------------------- | ----------------------------------------------------------------------- |
 | `LOG_REQUESTS`             | `true`                    | Log every request in the unified log (statistics are kept either way)   |
 | `LOG_IPS`                  | `true`                    | Record IP addresses in the log                                          |
+| `LOG_COUNTRY_HEADER`       |                           | Header with the client's country set by your CDN, e.g. `cf-ipcountry`   |
 | `LOG_RETENTION_DAYS`       | `7`                       | How long log entries and traces are kept                                |
 | `METRICS_RETENTION_DAYS`   | `90`                      | How long request statistics and metric samples are kept                 |
 | `TRACE_SAMPLE_RATE`        | `0.01`                    | Fraction (0–1) of ordinary requests whose trace is stored               |

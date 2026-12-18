@@ -180,6 +180,20 @@ test('a replica that falls behind its limit stops serving reads until it catches
   assert.equal(r.json.status, 'healthy', JSON.stringify(r.json));
   assert.equal((await rest('/rest/v1/items?id=eq.11')).servedBy, 'replica:eu-1');
 
+  // Falling behind and catching up are in the logs explorer (service "replicas").
+  await s.ctx.telemetry!.flush();
+  const events = (
+    await s.ctx.db.query(
+      `SELECT level, message, data FROM bauta.logs WHERE service = 'replicas' AND event = 'replica.status' ORDER BY id`,
+    )
+  ).rows;
+  const lagging = events.findIndex((e) => e.data.status === 'lagging');
+  assert.ok(lagging >= 0, JSON.stringify(events));
+  assert.equal(events[lagging].level, 'warn');
+  assert.equal(events[lagging].data.replica, 'eu-1');
+  assert.match(events[lagging].message, /Behind the primary/);
+  assert.ok(events.slice(lagging + 1).some((e) => e.data.status === 'healthy' && e.data.from === 'lagging'));
+
   // Taking it out of rotation, then removing it.
   assert.equal((await call('PATCH', '/admin/v1/replicas/eu-1', { serve_reads: false })).json.routing, false);
   assert.equal((await rest('/rest/v1/items')).servedBy, 'primary');

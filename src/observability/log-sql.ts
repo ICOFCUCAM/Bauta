@@ -6,7 +6,7 @@ import { splitStatements, stripComments } from '../schema/risk.js';
 /**
  * SQL over logs (gap batch 5): one read-only SELECT over the views in bauta_logs (logs, api_logs,
  * auth_logs, storage_logs, realtime_logs, postgres_logs, security_logs, webhook_logs, admin_logs,
- * function_logs, requests, metrics, spans, cron_runs). It runs as bauta_log_reader, a role that can
+ * function_logs, requests, metrics, spans, cron_runs, pipeline_logs, replica_logs, storage_access). It runs as bauta_log_reader, a role that can
  * read those views and nothing else of Bauta's, in a READ ONLY transaction with a timeout.
  * `:since` and `:until` stand for the chosen time range.
  */
@@ -26,6 +26,9 @@ export const LOG_VIEWS = [
   'metrics',
   'spans',
   'cron_runs',
+  'pipeline_logs',
+  'replica_logs',
+  'storage_access',
 ];
 
 export interface LogSqlResult {
@@ -278,6 +281,114 @@ from postgres_logs
 where event = 'postgres.slow_query' and at between :since and :until
 order by duration_ms desc
 limit 50`,
+  },
+  {
+    id: 'commits',
+    title: 'Commits',
+    description:
+      'Transactions committed, from statement logging (log_statement = all, or log_min_duration_statement = 0).',
+    sql: `select at, role, data->>'database' as database, data->>'application' as application, message
+from postgres_logs
+where data->>'command' = 'COMMIT' and at between :since and :until
+order by at desc
+limit 100`,
+  },
+  {
+    id: 'commits-by-user',
+    title: 'Commits by user',
+    description: 'Committed transactions per database role, from statement logging.',
+    chart: 'bar',
+    sql: `select coalesce(role, '(unknown)') as role, count(*) as commits
+from postgres_logs
+where data->>'command' = 'COMMIT' and at between :since and :until
+group by 1
+order by commits desc`,
+  },
+  {
+    id: 'statements-by-command',
+    title: 'Statements by command',
+    description: 'What the database ran, by SQL command, from statement logging.',
+    chart: 'bar',
+    sql: `select data->>'command' as command, count(*) as statements
+from postgres_logs
+where data->>'command' is not null and at between :since and :until
+group by 1
+order by statements desc`,
+  },
+  {
+    id: 'error-count-by-user',
+    title: 'Error count by user',
+    description: 'Failed requests per signed-in user, across every service.',
+    sql: `select user_id, count(*) as errors, count(distinct path) as paths, max(at) as last, min(status) as lowest_status
+from logs
+where user_id is not null and status >= 400 and at between :since and :until
+group by user_id
+order by errors desc
+limit 50`,
+  },
+  {
+    id: 'requests-by-geography',
+    title: 'Requests by geography',
+    description:
+      'Requests per country. Needs the country header setting (Settings → Logs), filled in by your CDN or proxy.',
+    chart: 'bar',
+    sql: `select coalesce(data->>'country', '(unknown)') as country, count(*) as requests,
+       count(*) filter (where status >= 500) as errors
+from logs
+where method is not null and at between :since and :until
+group by 1
+order by requests desc
+limit 50`,
+  },
+  {
+    id: 'storage-cache-misses',
+    title: 'Storage top cache misses',
+    description: 'Objects served in full from storage most often: candidates for a longer cache-control or a CDN.',
+    sql: `select bucket_id, name, count(*) as misses, pg_size_pretty(sum(bytes_out)) as sent,
+       count(*) filter (where cache = 'hit') as hits
+from storage_access
+where cache in ('miss', 'hit') and at between :since and :until
+group by bucket_id, name
+having count(*) filter (where cache = 'miss') > 0
+order by misses desc
+limit 25`,
+  },
+  {
+    id: 'pipeline-events',
+    title: 'Pipeline events',
+    description: 'Starts, stops, status changes, copies, errors and retries of every pipeline.',
+    sql: `select at, data->>'pipeline' as pipeline, level, event, message
+from pipeline_logs
+where event <> 'pipeline.batch' and at between :since and :until
+order by at desc
+limit 200`,
+  },
+  {
+    id: 'pipeline-throughput',
+    title: 'Pipeline throughput',
+    description: 'Changes delivered per pipeline and hour, with the slowest batch.',
+    chart: 'bar',
+    sql: `select date_trunc('hour', at) as hour, data->>'pipeline' as pipeline,
+       sum((data->>'changes')::int) as changes, max(duration_ms) as slowest_batch_ms
+from pipeline_logs
+where event = 'pipeline.batch' and at between :since and :until
+group by 1, 2
+order by 1, 2`,
+  },
+  {
+    id: 'replica-events',
+    title: 'Replication events',
+    description:
+      'Read replicas falling behind, becoming unreachable, recovering and failing reads, with replication messages from the PostgreSQL log (slots, WAL senders, logical decoding).',
+    sql: `select at, data->>'replica' as source, level, event, message
+from replica_logs
+where at between :since and :until
+union all
+select at, 'postgres', level, event, message
+from postgres_logs
+where event = 'postgres.replication' and at between :since and :until
+order by at desc
+limit 200`,
   },
   {
     id: 'security-events',

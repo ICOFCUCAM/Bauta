@@ -100,10 +100,37 @@ const SEVERITY: Record<string, PgLogRecord['level']> = {
   PANIC: 'error',
 };
 
+/**
+ * The SQL command a statement line ran (COMMIT, INSERT, CREATE TABLE...), from
+ * "statement: …", "execute <name>: …" or "duration: … ms  statement: …". Null for other lines.
+ */
+export function commandOf(message: string, tag?: string | null): string | null {
+  const m =
+    /(?:^|\s)(?:statement|execute [^:]*): \s*(?:\/\*[\s\S]*?\*\/\s*)?([A-Za-z]+(?:\s+(?:TABLE|INDEX|VIEW|FUNCTION|SCHEMA|ROLE|POLICY|TRIGGER|TYPE|EXTENSION|SEQUENCE|DATABASE|PREPARED|TRANSACTION|WORK))?)/i.exec(
+      message,
+    );
+  if (m) {
+    const c = m[1].toUpperCase().replace(/\s+/g, ' ');
+    // END is COMMIT; START TRANSACTION is BEGIN; COMMIT PREPARED stays as it is.
+    if (c === 'END' || c === 'COMMIT WORK' || c === 'COMMIT TRANSACTION' || c === 'END WORK' || c === 'END TRANSACTION')
+      return 'COMMIT';
+    if (c === 'START TRANSACTION' || c === 'BEGIN WORK' || c === 'BEGIN TRANSACTION') return 'BEGIN';
+    if (c === 'ROLLBACK WORK' || c === 'ROLLBACK TRANSACTION' || c === 'ABORT') return 'ROLLBACK';
+    return c;
+  }
+  // csvlog / jsonlog also carry the command tag of the statement being run.
+  const t = String(tag ?? '')
+    .trim()
+    .toUpperCase();
+  return t && /^[A-Z ]{2,30}$/.test(t) && t !== 'IDLE' && !t.startsWith('IDLE ') && t !== 'AUTHENTICATION' ? t : null;
+}
+
 /** The event name and duration of a log message. */
 export function classify(severity: string, message: string): { event: string; duration_ms: number | null } {
   const dur = /^duration: ([\d.]+) ms/.exec(message);
   if (dur) return { event: 'postgres.slow_query', duration_ms: Number(dur[1]) };
+  // log_statement = 'all' / 'mod' / 'ddl': one line per statement.
+  if (/^(statement|execute [^:]*): /.test(message)) return { event: 'postgres.statement', duration_ms: null };
   if (['ERROR', 'FATAL', 'PANIC'].includes(severity)) return { event: 'postgres.error', duration_ms: null };
   if (/^(connection (received|authorized|authenticated)|disconnection:|replication connection)/.test(message)) {
     const s = /session time: (\d+):(\d+):([\d.]+)/.exec(message);
@@ -113,6 +140,12 @@ export function classify(severity: string, message: string): { event: string; du
     };
   }
   if (/^(checkpoint|restartpoint)/.test(message)) return { event: 'postgres.checkpoint', duration_ms: null };
+  if (
+    /replication slot|logical decoding|starting logical decoding|walsender|WAL sender|walreceiver|started streaming WAL|replication terminated|standby "[^"]*" is now/i.test(
+      message,
+    )
+  )
+    return { event: 'postgres.replication', duration_ms: null };
   if (/^automatic (vacuum|analyze|aggressive vacuum)/.test(message))
     return { event: 'postgres.autovacuum', duration_ms: null };
   if (/^(database system|server process|shutting down|received .* shutdown|starting PostgreSQL)/.test(message))
@@ -136,6 +169,7 @@ function record(fields: {
   context?: string | null;
   application?: string | null;
   backend_type?: string | null;
+  command_tag?: string | null;
 }): PgLogRecord | null {
   const raw = String(fields.at ?? '').trim();
   let at = new Date(raw.replace(/ (UTC|GMT)$/, 'Z'));
@@ -158,6 +192,12 @@ function record(fields: {
   ] as const) {
     const v = fields[k];
     if (v !== null && v !== undefined && v !== '') data[k] = k === 'pid' ? Number(v) : v;
+  }
+  const command = event === 'postgres.statement' || event === 'postgres.slow_query' ? commandOf(fields.message) : null;
+  if (command) data.command = command;
+  else if (fields.command_tag && (event === 'postgres.error' || event === 'postgres.slow_query')) {
+    const tag = commandOf('', fields.command_tag);
+    if (tag) data.command = tag;
   }
   // "10.0.0.5(5432)" (stderr/json) or "10.0.0.5:5432" (csv): the address without the port.
   const ip = fields.ip
@@ -241,6 +281,7 @@ export function parseChunk(name: string, chunk: Buffer): { records: PgLogRecord[
         statement: f[19],
         application: f[22],
         backend_type: f[23],
+        command_tag: f[7],
       });
       if (rec) records.push(rec);
     }
@@ -272,6 +313,7 @@ export function parseChunk(name: string, chunk: Buffer): { records: PgLogRecord[
         context: (j.context as string) ?? null,
         application: (j.application_name as string) ?? null,
         backend_type: (j.backend_type as string) ?? null,
+        command_tag: (j.ps as string) ?? null,
       });
       if (rec) records.push(rec);
     }

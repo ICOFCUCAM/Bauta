@@ -1053,11 +1053,42 @@ bearer_token_env_var = "BAUTA_MCP_TOKEN"`,
         },
       ]),
     ),
+    'Claude.ai': {
+      note: 'No token: Claude signs in through Studio, where a team member approves it with full or read-only access (never more than their role). The server must be reachable from the internet over https. The connector then also works in the Claude desktop and mobile apps.',
+      file: 'claude.ai → Settings → Connectors',
+      text: `1. Settings → Connectors → Add custom connector
+2. Name: Bauta
+   Remote MCP server URL: ${endpoint}
+3. Add, then Connect: Claude opens Bauta Studio to sign in and approve
+4. In a chat, turn the Bauta connector on from the tools menu`,
+    },
+    ChatGPT: {
+      note: 'No token: ChatGPT signs in through Studio with OAuth, and a team member approves it. Custom MCP apps need developer mode, which ChatGPT offers on some plans. The server must be reachable from the internet over https.',
+      file: 'chatgpt.com → Settings → Apps',
+      text: `1. Settings → Apps → Advanced settings: turn on Developer mode
+2. Create app
+   Name: Bauta
+   MCP server URL: ${endpoint}
+   Authentication: OAuth
+3. Create, then sign in: ChatGPT opens Bauta Studio to approve it
+4. In a chat, choose Bauta from the + menu (Developer mode)`,
+    },
+    fx: {
+      note: 'fx signs in through your browser the first time it connects (OAuth): no token in the file.',
+      file: '~/.fx/mcp.json',
+      text: JSON.stringify({ mcp: { bauta: { type: 'http', url: endpoint } } }, null, 2),
+    },
+    omp: {
+      note: 'omp (oh-my-pi) signs in through your browser the first time it connects (OAuth): no token in the file.',
+      file: '.omp/mcp.json',
+      text: JSON.stringify({ mcpServers: { bauta: { type: 'http', url: endpoint } } }, null, 2),
+    },
     'Other clients': {
       note: 'Any client that speaks MCP over Streamable HTTP; for stdio-only clients, bridge with mcp-remote.',
       file: 'settings',
       text: `URL:     ${endpoint}
 Header:  Authorization: Bearer <token>
+         (or no header: clients that support MCP authorization sign in through Studio)
 
 # stdio bridge:
 npx mcp-remote ${endpoint} --header "Authorization: Bearer \${BAUTA_MCP_TOKEN}"`,

@@ -818,6 +818,14 @@ const base: SettingDef[] = [
   // ---------------------------------------------------------------- logs
   { key: 'LOG_REQUESTS', section: 'logs', label: 'Log every API request', type: 'bool' },
   { key: 'LOG_IPS', section: 'logs', label: 'Keep client IP addresses in logs', type: 'bool' },
+  {
+    key: 'LOG_COUNTRY_HEADER',
+    section: 'logs',
+    label: 'Country header',
+    help: 'The request header your CDN or proxy sets to the client’s country, such as cf-ipcountry (Cloudflare), cloudfront-viewer-country (CloudFront) or x-vercel-ip-country. Each logged request then records it, for Requests by geography. Only set it when every request comes through that proxy: clients can send any header.',
+    type: 'string',
+    placeholder: 'cf-ipcountry',
+  },
   { key: 'LOG_RETENTION_DAYS', section: 'logs', label: 'Log retention', type: 'int', min: 1, unit: 'days' },
   {
     key: 'METRICS_RETENTION_DAYS',
@@ -1138,6 +1146,7 @@ const PATHS: Record<string, string> = {
   REALTIME_MAX_PAYLOAD_BYTES: 'realtime.maxPayloadBytes',
   LOG_REQUESTS: 'observability.logRequests',
   LOG_IPS: 'observability.logIps',
+  LOG_COUNTRY_HEADER: 'observability.logCountryHeader',
   LOG_RETENTION_DAYS: 'observability.logRetentionDays',
   METRICS_RETENTION_DAYS: 'observability.metricsRetentionDays',
   TRACE_SAMPLE_RATE: 'observability.traceSampleRate',

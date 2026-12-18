@@ -209,6 +209,41 @@ test('to PostgreSQL: copy, then every change in order; new columns; pause; survi
     const log = (await get()).log.map((l: any) => l.message);
     assert.ok(log.some((m: string) => /Copied 2500 rows of public\.orders/.test(m)));
     assert.ok(log.some((m: string) => /public\.notes: .*primary key/.test(m)));
+
+    // The same story, and every batch, is in the logs explorer (service "pipelines").
+    await s.ctx.telemetry!.flush();
+    const events = (
+      await s.ctx.db.query(
+        `SELECT event, level, duration_ms, data FROM bauta.logs WHERE service = 'pipelines' AND data->>'pipeline_id' = $1 ORDER BY id`,
+        [id],
+      )
+    ).rows;
+    const kinds = new Set(events.map((e) => e.event));
+    for (const k of [
+      'pipeline.created',
+      'pipeline.started',
+      'pipeline.slot_created',
+      'pipeline.copy_done',
+      'pipeline.table_error',
+      'pipeline.status',
+      'pipeline.batch',
+      'pipeline.paused',
+      'pipeline.resumed',
+      'pipeline.resync',
+    ])
+      assert.ok(kinds.has(k), `${k} in ${[...kinds].join(', ')}`);
+    const batch = events.find((e) => e.event === 'pipeline.batch');
+    assert.ok(batch.data.changes > 0 && batch.data.transactions > 0 && batch.duration_ms !== null);
+    assert.ok(
+      events.every((e) => e.data.pipeline),
+      'each entry names the pipeline',
+    );
+    const sql = await call('POST', '/admin/v1/logs/sql', {
+      sql: `select count(*)::int as n from pipeline_logs where event = 'pipeline.batch'`,
+      range: '24h',
+    });
+    assert.equal(sql.status, 200, JSON.stringify(sql.json));
+    assert.ok(sql.json.rows[0].n > 0);
   } finally {
     await other.stop();
   }

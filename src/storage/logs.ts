@@ -69,6 +69,22 @@ export function operationOf(method: string, route: string, url: string): string 
   return m ?? method.toLowerCase();
 }
 
+/**
+ * Whether a read came from a cache. Image renders say so themselves (x-transform-cache: hit or
+ * miss). A 304 means the client's copy was still good. Any other successful download was served
+ * from storage itself: a miss for a CDN in front of Bauta, which is what "cache misses" counts.
+ */
+export function cacheOf(operation: string, status: number, transform?: string): string | null {
+  if (transform === 'hit' || transform === 'miss') return transform;
+  if (status === 304) return 'revalidated';
+  if (
+    (operation === 'download' || operation === 's3:GetObject' || operation === 'render') &&
+    (status === 200 || status === 206)
+  )
+    return 'miss';
+  return null;
+}
+
 /** Bucket and object name from the request, when the URL names them. */
 export function targetOf(route: string, params: unknown, url: string): { bucket: string | null; name: string | null } {
   const p = (params ?? {}) as Record<string, string>;
@@ -124,11 +140,12 @@ export class StorageLog {
       return Number.isFinite(n) && n > 0 ? n : 0;
     };
     const uid = claims?.sub && /^[0-9a-f-]{36}$/.test(claims.sub) ? claims.sub : null;
+    const operation = operationOf(req.method, route, req.url);
     this.buffer.push({
       at: new Date(),
       request_id: req.id,
       method: req.method,
-      operation: operationOf(req.method, route, req.url),
+      operation,
       bucket_id: bucket?.slice(0, 63) ?? null,
       name: name?.slice(0, 1024) ?? null,
       status: reply.statusCode,
@@ -139,9 +156,7 @@ export class StorageLog {
       user_id: uid,
       ip: req.ip ?? null,
       user_agent: String(req.headers['user-agent'] ?? '').slice(0, 300) || null,
-      cache:
-        (reply.getHeader('x-transform-cache') as string | undefined) ??
-        (reply.statusCode === 304 ? 'revalidated' : null),
+      cache: cacheOf(operation, reply.statusCode, reply.getHeader('x-transform-cache') as string | undefined),
     });
     if (this.buffer.length >= 500) void this.flush();
   }

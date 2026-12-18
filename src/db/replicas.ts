@@ -138,7 +138,36 @@ export class ReplicaSet {
   /** A read failed on this replica: stop sending it reads until its next good check. */
   failed(l: Live, e: unknown) {
     l.fallbacks++;
-    if (!(e as { code?: string })?.code || /^(08|57P)/.test(String((e as { code?: string }).code))) l.healthy = false;
+    const code = (e as { code?: string })?.code;
+    if (!code || /^(08|57P)/.test(String(code))) {
+      if (l.healthy)
+        this.event(l, 'warn', 'replica.read_failed', `A read failed; reads go to the primary until the next check`, {
+          error: String((e as Error)?.message ?? e).slice(0, 500),
+          ...(code ? { sqlstate: code } : {}),
+        });
+      l.healthy = false;
+    }
+  }
+
+  /**
+   * An event in the unified log (service "replicas"): a replica becoming healthy, falling behind,
+   * becoming unreachable or failing a read. It shows in the logs explorer and as replica_logs in
+   * SQL over logs. Status changes are logged by the server that first sees them.
+   */
+  private event(
+    l: Live,
+    level: 'info' | 'warn' | 'error',
+    event: string,
+    message: string,
+    data: Record<string, unknown>,
+  ) {
+    this.ctx.telemetry?.log({
+      service: 'replicas',
+      level,
+      event,
+      message,
+      data: { replica: l.row.name, region: l.row.region ?? null, ...data },
+    });
   }
 
   stats(id: string) {
@@ -205,6 +234,22 @@ export class ReplicaSet {
       !l.row.checked_at ||
       Date.now() - new Date(l.row.checked_at).getTime() > 30_000;
     // Every server checks; the stored row is for people, so only rewrite it when it says something new.
+    if (l.row.status !== r.status) {
+      const level = r.status === 'healthy' ? 'info' : r.status === 'lagging' ? 'warn' : 'error';
+      const what = {
+        healthy: 'Healthy: serving reads',
+        lagging: 'Behind the primary: reads go to the primary',
+        unreachable: 'Unreachable',
+        not_a_replica: 'Not a replica of this database',
+        unknown: 'Unknown',
+      }[r.status];
+      this.event(l, level, 'replica.status', r.error ? `${what}. ${r.error}` : what, {
+        status: r.status,
+        from: l.row.status,
+        lag_seconds: r.lag_seconds,
+        lag_bytes: r.lag_bytes,
+      });
+    }
     if (changed) {
       await this.ctx.db.query(
         `UPDATE bauta.read_replicas SET status = $2, lag_seconds = $3, lag_bytes = $4, last_error = $5, checked_at = now()

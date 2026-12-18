@@ -207,6 +207,8 @@ export interface Config {
   observability: {
     logRequests: boolean;
     logIps: boolean;
+    /** Request header with the client's country (ISO 3166 alpha-2), set by a CDN or proxy; '' for none. */
+    logCountryHeader: string;
     logRetentionDays: number;
     metricsRetentionDays: number;
     traceSampleRate: number;
@@ -1236,6 +1238,14 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     observability: {
       logRequests: bool('LOG_REQUESTS', true),
       logIps: bool('LOG_IPS', true),
+      logCountryHeader: (() => {
+        const v = str('LOG_COUNTRY_HEADER', '').trim().toLowerCase();
+        if (v && !/^[a-z0-9-]{1,64}$/.test(v)) {
+          problems.push(`LOG_COUNTRY_HEADER must be a header name, such as cf-ipcountry (got "${v}")`);
+          return '';
+        }
+        return v;
+      })(),
       logRetentionDays: int('LOG_RETENTION_DAYS', 7, 1, 3650),
       metricsRetentionDays: int('METRICS_RETENTION_DAYS', 90, 1, 3650),
       traceSampleRate: (() => {

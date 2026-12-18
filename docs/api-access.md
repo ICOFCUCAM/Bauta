@@ -39,7 +39,9 @@ Edge Functions always receive `BAUTA_PUBLISHABLE_KEY`, and they receive `BAUTA_S
 
 - each table's columns, types, which are required, defaults and comments;
 - examples for reading, filtering, inserting, updating, deleting and listening to changes, in JavaScript or curl;
-- a warning on tables without row level security.
+- a warning on tables without row level security;
+- **Authentication**: sign up, sign in with a password, a one-time code or magic link, a phone code, OAuth (with the providers turned on), anonymously or with a passkey; sessions and sign-out; the signed-in user and password reset; two-factor authentication;
+- **User management**: listing, creating, inviting, generating sign-in links, updating, banning and deleting users with a secret key, on a server.
 
 The full machine-readable reference is at `/openapi.json`.
 
