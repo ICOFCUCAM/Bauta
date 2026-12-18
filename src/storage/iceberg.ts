@@ -647,11 +647,17 @@ export class IcebergCatalog {
       )
         throw new IcebergError(400, 'BadRequestException', 'A staged create must set the schema, spec and sort order');
       this.objectName(bucket, next.location);
-      if (current)
-        next['metadata-log'] = [
+      // write.metadata.previous-versions-max: how many earlier versions the log keeps (Iceberg's property).
+      const keep = Math.max(1, Number(next.properties['write.metadata.previous-versions-max']) || 100);
+      let dropped: string[] = [];
+      if (current) {
+        const log = [
           ...base['metadata-log'],
           { 'timestamp-ms': base['last-updated-ms'], 'metadata-file': current.metadata_location },
-        ].slice(-100);
+        ];
+        next['metadata-log'] = log.slice(-keep);
+        dropped = log.slice(0, Math.max(0, log.length - keep)).map((x) => x['metadata-file']);
+      }
       const version = next['metadata-log'].length;
       const location = await this.writeMetadata(bucket, next, version);
       if (current)
@@ -667,6 +673,20 @@ export class IcebergCatalog {
           [bucket, ns, name, location, stringifyExact(next)],
         );
       await c.query('COMMIT');
+      // write.metadata.delete-after-commit.enabled: delete the versions that fell out of the log.
+      if (next.properties['write.metadata.delete-after-commit.enabled'] === 'true' && dropped.length) {
+        const prefix = `${this.objectName(bucket, next.location)}/metadata/`;
+        const names = dropped
+          .map((f) => {
+            try {
+              return this.objectName(bucket, f);
+            } catch {
+              return '';
+            }
+          })
+          .filter((n) => n.startsWith(prefix) && n.endsWith('.metadata.json'));
+        if (names.length) await this.engine.remove({ role: 'service_role' } as Claims, bucket, names).catch(() => {});
+      }
       return { 'metadata-location': location, metadata: next };
     } catch (e) {
       await c.query('ROLLBACK').catch(() => {});

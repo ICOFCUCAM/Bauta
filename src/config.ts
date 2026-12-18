@@ -145,6 +145,9 @@ export interface Config {
   stripeApiUrl: string;
   /** GITHUB_API_URL: where the GitHub connection calls GitHub (GitHub Enterprise, or a test server). */
   githubApiUrl: string;
+  /** BigQuery's API and Google's OAuth token endpoint (pipelines to BigQuery). */
+  bigqueryApiUrl: string;
+  googleTokenUrl: string;
   /**
    * SERVER_RESTART_ENABLED: Studio may restart the servers. Each drains its requests and exits with
    * code 75, so only turn this on under a supervisor that starts it again (Docker restart policy,
@@ -1201,6 +1204,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     projectName: str('PROJECT_NAME', '').slice(0, 80),
     stripeApiUrl: str('STRIPE_API_URL', 'https://api.stripe.com').replace(/\/+$/, ''),
     githubApiUrl: str('GITHUB_API_URL', 'https://api.github.com').replace(/\/+$/, ''),
+    bigqueryApiUrl: str('BIGQUERY_API_URL', 'https://bigquery.googleapis.com').replace(/\/+$/, ''),
+    googleTokenUrl: str('GOOGLE_TOKEN_URL', 'https://oauth2.googleapis.com/token'),
     restartEnabled: bool('SERVER_RESTART_ENABLED', false),
     apiSchemas,
     apiAggregates: bool('API_AGGREGATES', true),

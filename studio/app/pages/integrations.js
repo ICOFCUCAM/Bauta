@@ -43,7 +43,7 @@ const BUILT_IN = [
   [
     'pipelines',
     'Pipelines',
-    'Copy changes from your tables to another Postgres database or an HTTPS endpoint',
+    'Copy changes from your tables to Postgres, an HTTPS endpoint, an analytics bucket (Iceberg) or BigQuery',
     '#/integrations/pipelines',
   ],
   ['webhooks', 'Database webhooks', 'Call a URL when rows change, signed and retried', '#/webhooks'],
@@ -862,10 +862,163 @@ const lag = (n) =>
         ? `${(n / 1024).toFixed(1)} KB`
         : `${(n / 1048576).toFixed(1)} MB`;
 /** @param {any} p */
-const where = (p) =>
-  p.destination.type === 'http'
-    ? p.destination.url
-    : `${p.destination.host}/${p.destination.dbname}${p.destination.schema ? ` (schema ${p.destination.schema})` : ''}`;
+const where = (p) => {
+  const d = p.destination;
+  if (d.type === 'http') return d.url;
+  if (d.type === 'analytics_bucket') return `Analytics bucket ${d.bucket} · ${d.namespace}`;
+  if (d.type === 'bigquery') return `BigQuery ${d.project_id}.${d.dataset}`;
+  return `${d.host}/${d.dbname}${d.schema ? ` (schema ${d.schema})` : ''}`;
+};
+/** @param {number | null} ms */
+const delay = (ms) =>
+  ms === null || ms === undefined
+    ? '–'
+    : ms < 1000
+      ? `${ms} ms`
+      : ms < 120_000
+        ? `${(ms / 1000).toFixed(1)} s`
+        : `${Math.round(ms / 60_000)} min`;
+const DESTINATIONS = ['PostgreSQL database', 'HTTP endpoint', 'Analytics bucket (Iceberg)', 'BigQuery'];
+
+/** The fields for a destination type, and how to turn them into the API's destination. */
+async function destinationForm(/** @type {string} */ type) {
+  if (type === 'Analytics bucket (Iceberg)') {
+    const buckets = await api.get('/admin/v1/storage/analytics-buckets');
+    if (!buckets.length) {
+      toast('Create an analytics bucket first (Storage → Analytics buckets)');
+      return null;
+    }
+    return {
+      title: 'Destination analytics bucket',
+      intro:
+        'Each table becomes an Iceberg table of its changes (<schema>_<table>_changelog): every insert, update and delete as a row, with _bauta_op, _bauta_lsn, _bauta_seq and _bauta_committed_at. Read it with DuckDB, Spark, Trino or PyIceberg through the bucket’s catalog.',
+      fields: [
+        {
+          name: 'bucket',
+          label: 'Analytics bucket',
+          type: 'select',
+          options: buckets.map((/** @type {any} */ b) => b.name),
+          value: buckets[0].name,
+        },
+        { name: 'namespace', label: 'Namespace (empty: the pipeline’s name)' },
+        { name: 'flush_interval_s', label: 'Seconds between commits (fewer, larger files)', value: '10' },
+        { name: 'snapshot_retention_hours', label: 'Keep snapshots for (hours, for time travel)', value: '24' },
+      ],
+      /** @param {any} v */
+      body: (v) => ({ type: 'analytics_bucket', ...v }),
+    };
+  }
+  if (type === 'BigQuery')
+    return {
+      title: 'Destination BigQuery dataset',
+      intro:
+        'Each table gets a changelog table (<schema>_<table>_changelog, partitioned by day and clustered by key) and a view of its current rows (<schema>_<table>). The service account needs BigQuery Data Editor on the dataset (and BigQuery User to create it).',
+      fields: [
+        {
+          name: 'service_account',
+          label: 'Service account key (JSON)',
+          type: 'textarea',
+          rows: 6,
+          required: true,
+          placeholder: '{"type": "service_account", ...}',
+        },
+        { name: 'project_id', label: 'Project (empty: the key’s project)' },
+        { name: 'dataset', label: 'Dataset (created if missing; empty: the pipeline’s name)' },
+        { name: 'location', label: 'Location for a new dataset', placeholder: 'US, EU, europe-west1…' },
+        { name: 'flush_interval_s', label: 'Seconds between deliveries', value: '5' },
+      ],
+      /** @param {any} v */
+      body: (v) => ({ type: 'bigquery', ...v }),
+    };
+  if (type === 'PostgreSQL database')
+    return {
+      title: 'Destination database',
+      fields: [
+        { name: 'host', label: 'Host', required: true },
+        { name: 'port', label: 'Port', value: '5432' },
+        { name: 'dbname', label: 'Database', value: 'postgres', required: true },
+        { name: 'user', label: 'User', required: true },
+        { name: 'password', label: 'Password', type: 'password' },
+        {
+          name: 'sslmode',
+          label: 'SSL mode',
+          type: 'select',
+          options: ['require', 'verify-full', 'prefer', 'disable'],
+        },
+        { name: 'schema', label: 'Into schema (empty: the same schema names)' },
+      ],
+      /** @param {any} v */
+      body: (v) => ({ type: 'postgres', ...v }),
+    };
+  return {
+    title: 'Destination endpoint',
+    fields: [
+      { name: 'url', label: 'URL', placeholder: 'https://example.com/ingest', required: true },
+      { name: 'headers', label: 'Extra headers (Name: value, one per line)', type: 'textarea' },
+    ],
+    /** @param {any} v */
+    body: (v) => {
+      /** @type {Record<string, string>} */
+      const headers = {};
+      for (const l of String(v.headers ?? '').split('\n')) {
+        const i = l.indexOf(':');
+        if (i > 0) headers[l.slice(0, i).trim()] = l.slice(i + 1).trim();
+      }
+      return { type: 'http', url: v.url, headers };
+    },
+  };
+}
+
+/** What each column of a table becomes in a warehouse. */
+function mappingDialog(/** @type {any} */ t) {
+  return dialog(`${t.schema}.${t.name} in the warehouse`, () =>
+    h(
+      'div',
+      { class: 'stack' },
+      h(
+        'dl',
+        { class: 'kv' },
+        h('dt', null, 'Changelog'),
+        h('dd', null, h('code', null, t.destination.changelog)),
+        t.destination.current
+          ? [h('dt', null, 'Current rows (view)'), h('dd', null, h('code', null, t.destination.current))]
+          : null,
+      ),
+      h(
+        'table',
+        { class: 'grid compact' },
+        h(
+          'thead',
+          null,
+          h(
+            'tr',
+            null,
+            ['Column', 'Type here', 'Column there', 'Type there'].map((x) => h('th', null, x)),
+          ),
+        ),
+        h(
+          'tbody',
+          null,
+          t.destination.columns.map((/** @type {any} */ c) =>
+            h(
+              'tr',
+              null,
+              h('td', null, h('code', null, c.name)),
+              h('td', { class: 'muted' }, c.source_type),
+              h('td', null, h('code', null, c.destination_name)),
+              h('td', null, c.destination_type),
+            ),
+          ),
+        ),
+      ),
+      h(
+        'p',
+        { class: 'fine' },
+        'Values a warehouse can’t hold (infinity, NaN in an exact number, dates outside its range) arrive as null. Types without an exact match arrive as text.',
+      ),
+    ),
+  );
+}
 /** @param {string} status */
 const statusBadge = (status) => h('span', { class: ['badge', STATUS_TONE[status] ?? ''] }, status);
 
@@ -881,7 +1034,7 @@ async function newPipeline(/** @type {any} */ reqs) {
         options: reqs.publications.map((/** @type {any} */ p) => p.name),
         value: reqs.publications[0]?.name,
       },
-      { name: 'type', label: 'Send to', type: 'select', options: ['PostgreSQL database', 'HTTP endpoint'] },
+      { name: 'type', label: 'Send to', type: 'select', options: DESTINATIONS },
     ],
     'Next',
     {
@@ -890,43 +1043,20 @@ async function newPipeline(/** @type {any} */ reqs) {
     },
   );
   if (!first) return;
-  const pg = first.type === 'PostgreSQL database';
+  const form = await destinationForm(first.type);
+  if (!form) return;
   const second = await formDialog(
-    pg ? 'Destination database' : 'Destination endpoint',
-    pg
-      ? [
-          { name: 'host', label: 'Host', required: true },
-          { name: 'port', label: 'Port', value: '5432' },
-          { name: 'dbname', label: 'Database', value: 'postgres', required: true },
-          { name: 'user', label: 'User', required: true },
-          { name: 'password', label: 'Password', type: 'password' },
-          {
-            name: 'sslmode',
-            label: 'SSL mode',
-            type: 'select',
-            options: ['require', 'verify-full', 'prefer', 'disable'],
-          },
-          { name: 'schema', label: 'Into schema (empty: the same schema names)' },
-        ]
-      : [
-          { name: 'url', label: 'URL', placeholder: 'https://example.com/ingest', required: true },
-          { name: 'headers', label: 'Extra headers (Name: value, one per line)', type: 'textarea' },
-        ],
+    form.title,
+    form.fields,
     'Create pipeline',
+    form.intro ? { intro: form.intro } : undefined,
   );
   if (!second) return;
-  /** @type {Record<string, string>} */
-  const headers = {};
-  if (!pg)
-    for (const l of String(second.headers ?? '').split('\n')) {
-      const i = l.indexOf(':');
-      if (i > 0) headers[l.slice(0, i).trim()] = l.slice(i + 1).trim();
-    }
   try {
     const p = await api.post('/admin/v1/pipelines', {
       name: first.name,
       publication: first.publication,
-      destination: pg ? { type: 'postgres', ...second } : { type: 'http', url: second.url, headers },
+      destination: form.body(second),
     });
     if (p.signing_secret)
       await dialog('Signing secret', () =>
@@ -1130,7 +1260,9 @@ export async function pipelinePage(params) {
                 h(
                   'tr',
                   null,
-                  ['Table', 'State', 'Rows copied', ''].map((x) => h('th', null, x)),
+                  ['Table', 'State', 'Rows copied', 'Inserts', 'Updates', 'Deletes', 'Lag', 'Last change', ''].map(
+                    (x) => h('th', null, x),
+                  ),
                 ),
               ),
               h(
@@ -1151,7 +1283,36 @@ export async function pipelinePage(params) {
                       ),
                     ),
                     h('td', null, t.rows_copied.toLocaleString()),
-                    h('td', { class: 'muted' }, t.error ?? ''),
+                    h('td', null, t.inserts.toLocaleString()),
+                    h('td', null, t.updates.toLocaleString()),
+                    h(
+                      'td',
+                      null,
+                      t.deletes.toLocaleString(),
+                      t.truncates ? ` · ${t.truncates} truncate${t.truncates === 1 ? '' : 's'}` : '',
+                    ),
+                    h(
+                      'td',
+                      { title: 'From the source’s commit to delivery, for the newest change delivered' },
+                      delay(t.lag_ms),
+                    ),
+                    h(
+                      'td',
+                      { class: 'muted nowrap' },
+                      t.last_commit_at ? new Date(t.last_commit_at).toLocaleString() : '–',
+                    ),
+                    h(
+                      'td',
+                      { class: 'muted' },
+                      t.error ?? '',
+                      t.destination
+                        ? h(
+                            'button',
+                            { class: 'ghost small', type: 'button', onclick: () => void mappingDialog(t) },
+                            'Columns',
+                          )
+                        : null,
+                    ),
                   ),
                 ),
               ),
@@ -1171,6 +1332,17 @@ export async function pipelinePage(params) {
           h('dt', null, 'Replication slot'),
           h('dd', null, h('code', null, p.slot_name), p.slot_active ? ' · in use' : ''),
         ),
+        p.destination.type === 'analytics_bucket'
+          ? h(
+              'p',
+              null,
+              h(
+                'a',
+                { href: `#/storage/~analytics?bucket=${encodeURIComponent(p.destination.bucket)}` },
+                'Open the analytics bucket →',
+              ),
+            )
+          : null,
       ),
       h(
         'section',

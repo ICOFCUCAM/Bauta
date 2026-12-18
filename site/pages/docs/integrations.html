@@ -269,6 +269,8 @@ curl -X POST https://api.example.com/admin/v1/wrappers/shop/import \
 <tbody>
 <tr><td>PostgreSQL database</td><td>Each table is created on the other side with the same columns and primary key (types that aren't built in arrive as <code>text</code>), into the same schema names or one schema you choose. New columns are added as they appear. Each batch is one transaction.</td></tr>
 <tr><td>HTTP endpoint</td><td>Signed JSON <code>POST</code> requests: one per chunk of the first copy, then one per batch of committed transactions.</td></tr>
+<tr><td>Analytics bucket</td><td>An Apache Iceberg table per source table, in one of this server's analytics buckets: a changelog of every change, readable by DuckDB, Spark, Trino, PyIceberg and other Iceberg engines. See <a href="#warehouses-analytics-buckets-and-bigquery">Warehouses</a>.</td></tr>
+<tr><td>BigQuery</td><td>A changelog table per source table in a BigQuery dataset, and a view of each table's current rows. See <a href="#warehouses-analytics-buckets-and-bigquery">Warehouses</a>.</td></tr>
 </tbody>
 </table></div>
 <h3 id="before-you-start">Before you start</h3>
@@ -316,20 +318,64 @@ curl -X POST https://api.example.com/admin/v1/wrappers/shop/import \
 }</code></pre>
 <p>Values are sent as PostgreSQL's text form (<code>&quot;20.00&quot;</code>, <code>&quot;t&quot;</code>, <code>&quot;2026-12-18 09:30:00+00&quot;</code>) so nothing loses precision; <code>null</code> stays <code>null</code>. An update lists <code>unchanged_columns</code> when a large value was not rewritten and so isn't included. <code>old_record</code> holds the primary key, or the whole old row when the table's replica identity is <code>FULL</code>.</p>
 <p>Answer any 2xx status to accept a batch; anything else, or no answer within 30 seconds, is retried. Endpoints on private addresses are refused unless webhooks may reach them too (<code>WEBHOOK_ALLOW_PRIVATE_NETWORKS=true</code>).</p>
+<h3 id="warehouses-analytics-buckets-and-bigquery">Warehouses: analytics buckets and BigQuery</h3>
+<p>A warehouse destination keeps a <strong>changelog</strong>: every copied row, insert, update, delete and truncate becomes a new row, and nothing is updated in place. You get the full history as well as the current state, and a batch delivered twice can't corrupt anything. Each table gets four extra columns:</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Column</th><th>Holds</th></tr></thead>
+<tbody>
+<tr><td><code>_bauta_op</code></td><td><code>copy</code> (the first copy), <code>insert</code>, <code>update</code>, <code>delete</code> or <code>truncate</code>.</td></tr>
+<tr><td><code>_bauta_lsn</code></td><td>The commit's position in the write-ahead log, which orders changes. A copied row has the position read just before it.</td></tr>
+<tr><td><code>_bauta_seq</code></td><td>The change's position in its transaction.</td></tr>
+<tr><td><code>_bauta_committed_at</code></td><td>When the source committed it (for a copied row, when it was copied).</td></tr>
+</tbody>
+</table></div>
+<p>A delete carries the primary key (or the whole old row with <code>REPLICA IDENTITY FULL</code>); a truncate is a single marker row with no values. When an update leaves a large (TOASTed) value unchanged, PostgreSQL doesn't send it: the pipeline reads it from the table. A key change arrives as a <code>delete</code> of the old key and an <code>update</code> of the new one.</p>
+<p><strong>The current state</strong> of a table is the latest row for each key after the last truncate, leaving out deletes:</p>
+<pre class="code"><code class="language-sql">SELECT * FROM (
+  SELECT *, row_number() OVER (PARTITION BY id ORDER BY _bauta_lsn DESC, _bauta_seq DESC) AS rn
+  FROM changelog
+  WHERE _bauta_op &lt;&gt; 'truncate'
+    AND _bauta_lsn &gt; coalesce((SELECT max(_bauta_lsn) FROM changelog WHERE _bauta_op = 'truncate'), -1)
+) WHERE rn = 1 AND _bauta_op &lt;&gt; 'delete';</code></pre>
+<p><strong>Column types.</strong> <code>boolean</code>, <code>smallint</code>/<code>integer</code>, <code>bigint</code>, <code>real</code>, <code>double precision</code>, <code>numeric(p,s)</code> (up to 38 digits), <code>date</code>, <code>time</code>, <code>timestamp</code>, <code>timestamptz</code>, <code>uuid</code> and <code>bytea</code> keep their type; JSON becomes a JSON column in BigQuery and a string in Iceberg; everything else (unbounded <code>numeric</code>, enums, arrays, intervals...) arrives as text. Values a warehouse can't hold, such as infinity or NaN in an exact number, arrive as null. A new column on the source is added to the warehouse table. Widening a type (<code>integer</code> to <code>bigint</code>, <code>real</code> to <code>double precision</code>) widens the column. Any other type change sets the table aside with an error that says so. Studio's <strong>Columns</strong> button on each table of a pipeline shows the mapping.</p>
+<p>Tables without a primary key are set aside, since their current state can't be worked out.</p>
+<p><strong>Analytics buckets.</strong> Choose a bucket (Storage → Analytics buckets) and a namespace (by default the pipeline's name). Each table becomes <code>&lt;namespace&gt;.&lt;schema&gt;_&lt;table&gt;_changelog</code>, an unpartitioned Iceberg v2 table with Parquet data files. Every delivery is one Iceberg snapshot, and the snapshot records how far the table is delivered (<code>bauta.lsn</code> in its summary), so a batch sent again after a restart is skipped: each change arrives once. To keep reads fast:</p>
+<ul>
+<li><code>flush_interval_s</code> (default 10) waits between commits, so files are fewer and larger.</li>
+<li>Once 16 manifests pile up, the pipeline merges them into one.</li>
+<li>Snapshots older than <code>snapshot_retention_hours</code> (default 24; the newest 10 are always kept) are expired, and the files only they used are deleted.</li>
+<li>Only the newest 20 metadata versions are kept.</li>
+</ul>
+<p>Engines can still compact the data files (<code>rewrite_data_files</code>) or change the table, and the pipeline builds on their commits. Connect an engine as the analytics bucket's page in Studio shows: the catalog at <code>/storage/v1/iceberg</code> with a secret key, the bucket's name as the warehouse, and an S3 access key for the files. With DuckDB, attach with <code>ACCESS_DELEGATION_MODE 'none'</code> and an S3 secret for Bauta's S3 endpoint.</p>
+<p><strong>BigQuery.</strong> Paste a service account key (JSON) with BigQuery Data Editor on the dataset; to have the dataset created, it also needs BigQuery User. Bauta checks the key and creates the dataset, in <code>location</code> if you give one, before the pipeline is saved. The key is sealed and never shown again. Each table gets:</p>
+<ul>
+<li><code>&lt;schema&gt;_&lt;table&gt;_changelog</code>: partitioned by day on <code>_bauta_committed_at</code>, and clustered by the primary key when its types allow.</li>
+<li>A view <code>&lt;schema&gt;_&lt;table&gt;</code> that computes the current rows with the query above.</li>
+</ul>
+<p>Column names become names BigQuery accepts (letters, digits and <code>_</code>; <code>Coupon Code</code> becomes <code>Coupon_Code</code>). Rows are streamed with an insert id per change, so BigQuery drops most repeats, and the view picks one row per key anyway. <code>flush_interval_s</code> (default 5) spaces deliveries out. <code>BIGQUERY_API_URL</code> and <code>GOOGLE_TOKEN_URL</code> change where Bauta calls Google, for a proxy or tests.</p>
+<h3 id="per-table-metrics">Per-table metrics</h3>
+<p>Each pipeline's page shows, for every table:</p>
+<ul>
+<li>how many rows were copied;</li>
+<li>how many inserts, updates, deletes and truncates were delivered;</li>
+<li><strong>lag</strong>: the time from the source's commit to delivery, for the newest change delivered;</li>
+<li>when that change was committed.</li>
+</ul>
+<p>The pipeline itself shows how far its slot is behind the database, in bytes. <code>GET /admin/v1/pipelines/:id</code> returns the same figures. For warehouses it also returns each table's destination and column mapping.</p>
 <h3 id="managing-pipelines">Managing pipelines</h3>
 <p>Pipelines run inside the Bauta server, one worker per pipeline. With several servers sharing a database, each pipeline still runs on only one at a time (an advisory lock decides which). Set <code>PIPELINES_ENABLED=false</code> on servers that should never run them.</p>
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Endpoint</th><th>Does</th></tr></thead>
 <tbody>
 <tr><td><code>GET /admin/v1/pipelines</code></td><td>Every pipeline, with its status, how far behind it is, and what it has sent.</td></tr>
-<tr><td><code>POST /admin/v1/pipelines</code></td><td>Creates one: <code>name</code>, <code>publication</code>, <code>destination</code> (<code>type</code> <code>postgres</code> or <code>http</code>).</td></tr>
+<tr><td><code>POST /admin/v1/pipelines</code></td><td>Creates one: <code>name</code>, <code>publication</code>, <code>destination</code> (<code>type</code> <code>postgres</code>, <code>http</code>, <code>analytics_bucket</code> or <code>bigquery</code>).</td></tr>
 <tr><td><code>GET /admin/v1/pipelines/:id</code></td><td>One pipeline, with its tables and recent log.</td></tr>
 <tr><td><code>POST /admin/v1/pipelines/:id/pause</code> / <code>resume</code></td><td>Stops or restarts sending.</td></tr>
 <tr><td><code>POST /admin/v1/pipelines/:id/resync</code></td><td>Copies everything again; <code>{ &quot;truncate&quot;: true }</code> empties the copies first.</td></tr>
 <tr><td><code>DELETE /admin/v1/pipelines/:id</code></td><td>Deletes it and drops its replication slot. The destination keeps what it got.</td></tr>
 </tbody>
 </table></div>
-<p>Reading needs <code>project:read</code>; everything else needs <code>sql:write</code> and is recorded in the audit log. Destination passwords are sealed with the server's encryption key and never returned.</p>
+<p>Reading needs <code>project:read</code>; everything else needs <code>sql:write</code> and is recorded in the audit log. Destination passwords and service account keys are sealed with the server's encryption key and never returned.</p>
           </div>
         </article>
       </div>

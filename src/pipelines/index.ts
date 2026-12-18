@@ -6,7 +6,19 @@ import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import { qi } from '../schema/catalog.js';
 import { post, signPayload, validateWebhookUrl } from '../webhooks/index.js';
+import type { StorageEngine } from '../storage/engine.js';
+import type { IcebergCatalog } from '../storage/iceberg.js';
 import { Decoder, lsnValue, type Change, type Relation, type Transaction, type Tuple } from './pgoutput.js';
+import {
+  AnalyticsBucketDestination,
+  BigQueryClient,
+  BigQueryDestination,
+  bigQueryTable,
+  columnMapping,
+  parseServiceAccount,
+  TableError,
+  type WarehouseConfig,
+} from './warehouse.js';
 
 /**
  * Pipelines (gap batch 8): copy a publication's tables to another PostgreSQL database or an HTTP
@@ -39,7 +51,11 @@ export type DestinationConfig =
       /** Where the copies go; empty keeps each table's own schema name. */
       schema?: string;
     }
-  | { type: 'http'; url: string; headers?: Record<string, string> };
+  | { type: 'http'; url: string; headers?: Record<string, string> }
+  | WarehouseConfig;
+
+const isWarehouse = (d: DestinationConfig): d is WarehouseConfig =>
+  d.type === 'analytics_bucket' || d.type === 'bigquery';
 
 /** Text values of a row, in the relation's column order (undefined: unchanged, not sent). */
 type Row = Tuple;
@@ -47,14 +63,24 @@ type Row = Tuple;
 interface Destination {
   /** Make sure a table exists at the destination with these columns. */
   prepare(rel: Relation): Promise<void>;
-  /** Rows of the initial copy. */
-  copy(rel: Relation, rows: Row[]): Promise<void>;
+  /** Rows of the initial copy, read just after the WAL was at `at.lsn`. */
+  copy(rel: Relation, rows: Row[], at?: { lsn: string }): Promise<void>;
+  /** The copy of a table is complete (flush anything held back). */
+  copyDone?(rel: Relation): Promise<void>;
   /** Whole transactions, in commit order. */
   apply(txs: Transaction[], skip: Set<string>): Promise<void>;
   /** Empty the destination's copies (a full resync). */
   truncate?(rels: Relation[]): Promise<void>;
   close(): Promise<void>;
+  /** Wait at least this long between deliveries (warehouses prefer fewer, larger batches). */
+  flushMs?: number;
 }
+
+/** A table problem that sets the table aside instead of stopping the pipeline. */
+const tableProblem = (e: unknown) => e instanceof TableError || /primary key/.test((e as Error).message);
+
+/** Text forms warehouses can read unambiguously: times in UTC, ISO dates, hex bytea. */
+const WAREHOUSE_SESSION = `SET TimeZone = 'UTC'; SET DateStyle = 'ISO, YMD'; SET bytea_output = 'hex'; SET extra_float_digits = 1`;
 
 const relKey = (r: { schema: string; name: string }) => `${r.schema}.${r.name}`;
 
@@ -405,7 +431,10 @@ class Worker {
       if (!p || !p.enabled) return;
       let busy = false;
       try {
-        this.dest ??= this.m.destination(p, () => this.source);
+        if (!this.dest) {
+          if (isWarehouse(p.destination)) await this.source.query(WAREHOUSE_SESSION);
+          this.dest = this.m.destination(p, () => this.source);
+        }
         await this.ensureSlot(p);
         await this.syncTables(p);
         busy = await this.stream(p);
@@ -429,7 +458,7 @@ class Worker {
         await this.idle(wait);
         continue;
       }
-      if (!busy) await this.idle(this.m.pollMs);
+      if (!busy) await this.idle(Math.max(this.m.pollMs, this.dest?.flushMs ?? 0));
     }
   }
 
@@ -518,11 +547,14 @@ class Worker {
               try {
                 await this.dest!.prepare(rel);
               } catch (e) {
-                if (!/primary key/.test((e as Error).message)) throw e;
+                if (!tableProblem(e)) throw e;
                 skip.add(relKey(rel));
                 await this.markError(rel, (e as Error).message);
               }
-      if (changes) await this.dest!.apply(txs, skip);
+      if (changes) {
+        await this.dest!.apply(txs, skip);
+        await this.tableMetrics(txs, skip);
+      }
     }
     // Everything up to `upto` was decoded unless the batch filled up.
     const full = changes >= p.batch_size;
@@ -554,6 +586,34 @@ class Worker {
       );
     }
     return full;
+  }
+
+  /** Per-table counts and lag for a delivered batch. */
+  private async tableMetrics(txs: Transaction[], skip: Set<string>) {
+    const per = new Map<
+      string,
+      { schema: string; name: string; i: number; u: number; d: number; t: number; at: Date }
+    >();
+    const bump = (rel: { schema: string; name: string }, op: 'i' | 'u' | 'd' | 't', at: Date) => {
+      const k = relKey(rel);
+      if (skip.has(k)) return;
+      const x = per.get(k) ?? { schema: rel.schema, name: rel.name, i: 0, u: 0, d: 0, t: 0, at };
+      x[op]++;
+      if (at > x.at) x.at = at;
+      per.set(k, x);
+    };
+    for (const t of txs)
+      for (const ch of t.changes)
+        if (ch.op === 'truncate') for (const r of ch.relations) bump(r, 't', t.commitTime);
+        else bump(ch.relation, ch.op === 'insert' ? 'i' : ch.op === 'update' ? 'u' : 'd', t.commitTime);
+    for (const x of per.values())
+      await this.m.ctx.db.query(
+        `UPDATE bauta.pipeline_tables SET inserts = inserts + $4, updates = updates + $5, deletes = deletes + $6,
+                truncates = truncates + $7, last_commit_at = greatest(last_commit_at, $8), last_delivered_at = now(),
+                lag_ms = greatest(0, (extract(epoch FROM now() - $8::timestamptz) * 1000)::bigint)
+          WHERE pipeline_id = $1 AND schema_name = $2 AND table_name = $3`,
+        [this.id, x.schema, x.name, x.i, x.u, x.d, x.t, x.at],
+      );
   }
 
   private async markError(rel: { schema: string; name: string }, error: string) {
@@ -589,7 +649,7 @@ class Worker {
       if (!keys.length) throw new Error('The table has no primary key, so its changes can’t be applied by key');
       await this.dest!.prepare(rel);
     } catch (e) {
-      if (!/primary key/.test((e as Error).message)) throw e;
+      if (!tableProblem(e)) throw e;
       await this.markError(rel, (e as Error).message);
       return true;
     }
@@ -600,12 +660,14 @@ class Worker {
     while (!this.stopped) {
       const keyIdx = rel.columns.map((c, i) => (c.key ? i : -1)).filter((i) => i >= 0);
       const where: string = after ? `WHERE (${order}) > (${keys.map((_, i) => `$${i + 1}`).join(', ')})` : '';
+      // Read before the rows: a change committed after this point sorts after the copied row.
+      const lsn = (await this.source.query(`SELECT pg_current_wal_insert_lsn()::text AS l`)).rows[0].l as string;
       const r = await this.source.query({
         text: `SELECT ${cols} FROM ${qi(rel.schema)}.${qi(rel.name)} AS t ${where} ORDER BY ${order} LIMIT ${COPY_CHUNK}`,
         values: after ?? [],
         rowMode: 'array',
       });
-      if (r.rows.length) await this.dest!.copy(rel, r.rows as Row[]);
+      if (r.rows.length) await this.dest!.copy(rel, r.rows as Row[], { lsn });
       copied += r.rows.length;
       await this.m.ctx.db.query(
         `UPDATE bauta.pipeline_tables SET rows_copied = $4, updated_at = now()
@@ -617,6 +679,7 @@ class Worker {
       after = keyIdx.map((i) => last[i]);
     }
     if (this.stopped) return true;
+    await this.dest!.copyDone?.(rel);
     await this.m.ctx.db.query(
       `UPDATE bauta.pipeline_tables SET state = 'ready', updated_at = now()
         WHERE pipeline_id = $1 AND schema_name = $2 AND table_name = $3 AND state = 'copying'`,
@@ -641,8 +704,17 @@ export class PipelineManager {
   /** How often an idle pipeline looks for new changes. */
   pollMs = 1000;
 
-  constructor(readonly ctx: Ctx) {
+  constructor(
+    readonly ctx: Ctx,
+    /** For analytics bucket destinations. */
+    readonly storage?: { catalog: IcebergCatalog; engine: StorageEngine },
+  ) {
     this.box = new SecretBox(ctx.cfg.jwtSecret, 'pipeline-destination-secrets');
+  }
+
+  /** Where BigQuery and Google's token endpoint are (tests point these at stand-ins). */
+  bigQueryUrls() {
+    return { api: this.ctx.cfg.bigqueryApiUrl, token: this.ctx.cfg.googleTokenUrl };
   }
 
   seal(s: string) {
@@ -653,6 +725,11 @@ export class PipelineManager {
     const secret = p.secret ? this.box.open(p.secret).toString('utf8') : '';
     const d = p.destination;
     if (d.type === 'postgres') return new PostgresDestination(d, secret, source);
+    if (d.type === 'analytics_bucket') {
+      if (!this.storage) throw new Error('Analytics buckets aren’t available on this server');
+      return new AnalyticsBucketDestination(d, { ...this.storage, db: this.ctx.db, pipelineId: p.id }, source);
+    }
+    if (d.type === 'bigquery') return new BigQueryDestination(d, secret, this.bigQueryUrls(), source);
     return new HttpDestination(p, d, secret, this.ctx.cfg.webhooks.allowPrivateNetworks);
   }
 
@@ -777,6 +854,7 @@ export class PipelineManager {
     const src = new pg.Client({ connectionString: this.ctx.cfg.databaseUrl });
     src.on('error', () => {});
     await src.connect();
+    if (isWarehouse(p.destination)) await src.query(WAREHOUSE_SESSION);
     const dest = this.destination(p, () => src);
     try {
       const t = await this.ctx.db.query(
@@ -807,6 +885,27 @@ export class PipelineManager {
 // ---------------------------------------------------------------------------- routes
 
 const NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+
+function bounded(v: unknown, dflt: number, min: number, max: number, what: string) {
+  if (v === undefined || v === null || v === '') return dflt;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < min || n > max) throw new ApiError(400, `${what} must be ${min} to ${max}`);
+  return n;
+}
+
+/** Where a pipeline sends to, in a line. */
+function describe(d: DestinationConfig) {
+  switch (d.type) {
+    case 'http':
+      return d.url;
+    case 'postgres':
+      return `${d.host}/${d.dbname}`;
+    case 'analytics_bucket':
+      return `analytics bucket ${d.bucket} (namespace ${d.namespace})`;
+    case 'bigquery':
+      return `BigQuery ${d.project_id}.${d.dataset}`;
+  }
+}
 const SCHEMA = /^[a-z_][a-z0-9_]{0,62}$/;
 
 export function pipelineRoutes(app: FastifyInstance, ctx: Ctx, m: PipelineManager) {
@@ -957,7 +1056,54 @@ export function pipelineRoutes(app: FastifyInstance, ctx: Ctx, m: PipelineManage
       destination = { type: 'http', url, headers: headers as Record<string, string> };
       secret = `pps_${randomBytes(24).toString('base64url')}`;
       revealSecret = secret;
-    } else throw new ApiError(400, 'destination.type must be postgres or http');
+    } else if (d.type === 'analytics_bucket') {
+      if (!m.storage) throw new ApiError(400, 'Analytics buckets aren’t available on this server');
+      const bucket = String(d.bucket ?? '').trim();
+      try {
+        await m.storage.catalog.warehouse(bucket);
+      } catch {
+        throw new ApiError(400, `No analytics bucket named ${bucket}; create one under Storage → Analytics buckets`);
+      }
+      const namespace = String(d.namespace ?? '').trim() || name.replace(/-/g, '_');
+      if (!SCHEMA.test(namespace)) throw new ApiError(400, 'namespace: lowercase letters, digits and _');
+      destination = {
+        type: 'analytics_bucket',
+        bucket,
+        namespace,
+        flush_interval_s: bounded(d.flush_interval_s, 10, 0, 3600, 'flush_interval_s'),
+        snapshot_retention_hours: bounded(d.snapshot_retention_hours, 24, 1, 8760, 'snapshot_retention_hours'),
+      };
+      secret = '';
+    } else if (d.type === 'bigquery') {
+      let sa;
+      try {
+        sa = parseServiceAccount(d.service_account);
+      } catch (e) {
+        throw new ApiError(400, (e as Error).message);
+      }
+      const project = String(d.project_id ?? sa.project_id ?? '').trim();
+      if (!/^([a-z][a-z0-9.-]*:)?[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project))
+        throw new ApiError(400, 'project_id: a Google Cloud project id');
+      const dataset = String(d.dataset ?? '').trim() || name.replace(/-/g, '_');
+      if (!/^[A-Za-z0-9_]{1,1024}$/.test(dataset)) throw new ApiError(400, 'dataset: letters, digits and _');
+      const location = String(d.location ?? '').trim();
+      if (location && !/^[A-Za-z0-9-]{1,64}$/.test(location)) throw new ApiError(400, 'Invalid location');
+      destination = {
+        type: 'bigquery',
+        project_id: project,
+        dataset,
+        ...(location && { location }),
+        client_email: sa.client_email,
+        flush_interval_s: bounded(d.flush_interval_s, 5, 0, 3600, 'flush_interval_s'),
+      };
+      secret = typeof d.service_account === 'string' ? d.service_account : JSON.stringify(d.service_account);
+      // Check the key and the dataset now (creating the dataset if it's new).
+      try {
+        await new BigQueryClient(sa, project, m.bigQueryUrls()).dataset(dataset, location || undefined);
+      } catch (e) {
+        throw new ApiError(400, `Can't reach BigQuery: ${(e as Error).message}`, 'destination_unreachable');
+      }
+    } else throw new ApiError(400, 'destination.type must be postgres, http, analytics_bucket or bigquery');
 
     const id = (
       await db
@@ -972,13 +1118,10 @@ export function pipelineRoutes(app: FastifyInstance, ctx: Ctx, m: PipelineManage
         })
     ).rows[0].id as string;
     m.remember(id, name);
-    await m.log(
-      id,
-      'info',
-      `Created: ${pub} → ${destination.type === 'http' ? destination.url : `${destination.host}/${destination.dbname}`}`,
-      'pipeline.created',
-      { publication: pub, destination: destination.type },
-    );
+    await m.log(id, 'info', `Created: ${pub} → ${describe(destination)}`, 'pipeline.created', {
+      publication: pub,
+      destination: destination.type,
+    });
     await audit(ctx, req, c, 'pipeline.create', name, { publication: pub, destination: destination.type });
     void m.sync();
     return reply.code(201).send({ ...(await one(id)), ...(revealSecret && { signing_secret: revealSecret }) });
@@ -989,7 +1132,8 @@ export function pipelineRoutes(app: FastifyInstance, ctx: Ctx, m: PipelineManage
     const p = await one((req.params as { id: string }).id);
     const [tables, log] = await Promise.all([
       db.query(
-        `SELECT schema_name AS schema, table_name AS name, state, rows_copied::bigint AS rows_copied, error, updated_at
+        `SELECT schema_name AS schema, table_name AS name, state, rows_copied::bigint AS rows_copied, error, updated_at,
+                inserts, updates, deletes, truncates, last_commit_at, last_delivered_at, lag_ms
            FROM bauta.pipeline_tables WHERE pipeline_id = $1 ORDER BY 1, 2`,
         [p.id],
       ),
@@ -997,12 +1141,51 @@ export function pipelineRoutes(app: FastifyInstance, ctx: Ctx, m: PipelineManage
         p.id,
       ]),
     ]);
+    const d = p.destination as DestinationConfig;
+    const mapping = isWarehouse(d) ? await warehouseMapping(d, tables.rows) : undefined;
     return {
       ...p,
-      tables: tables.rows.map((t) => ({ ...t, rows_copied: Number(t.rows_copied) })),
+      tables: tables.rows.map((t) => ({
+        ...t,
+        rows_copied: Number(t.rows_copied),
+        inserts: Number(t.inserts),
+        updates: Number(t.updates),
+        deletes: Number(t.deletes),
+        truncates: Number(t.truncates),
+        lag_ms: t.lag_ms === null ? null : Number(t.lag_ms),
+        ...(mapping && { destination: mapping.get(`${t.schema}.${t.name}`) }),
+      })),
       log: log.rows,
     };
   });
+
+  /** For warehouses: where each table goes and what each column becomes. */
+  async function warehouseMapping(d: WarehouseConfig, tables: { schema: string; name: string }[]) {
+    const out = new Map<string, unknown>();
+    for (const t of tables) {
+      const cols = await db.query(
+        `SELECT a.attname AS name, a.atttypid::int AS type_oid, a.atttypmod AS typmod,
+                format_type(a.atttypid, a.atttypmod) AS source_type
+           FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = $1 AND c.relname = $2 AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum`,
+        [t.schema, t.name],
+      );
+      const columns = columnMapping(
+        d.type,
+        cols.rows.map((c) => ({ name: c.name, typeOid: c.type_oid, typmod: c.typmod, sourceType: c.source_type })),
+      );
+      out.set(`${t.schema}.${t.name}`, {
+        ...(d.type === 'bigquery'
+          ? {
+              changelog: `${d.project_id}.${d.dataset}.${bigQueryTable(t)}_changelog`,
+              current: `${d.project_id}.${d.dataset}.${bigQueryTable(t)}`,
+            }
+          : { changelog: `${d.namespace}.${AnalyticsBucketDestination.tableName(t)}` }),
+        columns,
+      });
+    }
+    return out;
+  }
 
   const setEnabled = (enabled: boolean) => async (req: any) => {
     const c = await requireService(ctx, req);

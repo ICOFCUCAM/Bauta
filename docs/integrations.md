@@ -144,6 +144,8 @@ A pipeline sends to one of these:
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | PostgreSQL database | Each table is created on the other side with the same columns and primary key (types that aren't built in arrive as `text`), into the same schema names or one schema you choose. New columns are added as they appear. Each batch is one transaction. |
 | HTTP endpoint       | Signed JSON `POST` requests: one per chunk of the first copy, then one per batch of committed transactions.                                                                                                                                            |
+| Analytics bucket    | An Apache Iceberg table per source table, in one of this server's analytics buckets: a changelog of every change, readable by DuckDB, Spark, Trino, PyIceberg and other Iceberg engines. See [Warehouses](#warehouses-analytics-buckets-and-bigquery). |
+| BigQuery            | A changelog table per source table in a BigQuery dataset, and a view of each table's current rows. See [Warehouses](#warehouses-analytics-buckets-and-bigquery).                                                                                       |
 
 ### Before you start
 
@@ -209,17 +211,72 @@ Values are sent as PostgreSQL's text form (`"20.00"`, `"t"`, `"2026-12-18 09:30:
 
 Answer any 2xx status to accept a batch; anything else, or no answer within 30 seconds, is retried. Endpoints on private addresses are refused unless webhooks may reach them too (`WEBHOOK_ALLOW_PRIVATE_NETWORKS=true`).
 
+### Warehouses: analytics buckets and BigQuery
+
+A warehouse destination keeps a **changelog**: every copied row, insert, update, delete and truncate becomes a new row, and nothing is updated in place. You get the full history as well as the current state, and a batch delivered twice can't corrupt anything. Each table gets four extra columns:
+
+| Column                | Holds                                                                                                                  |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `_bauta_op`           | `copy` (the first copy), `insert`, `update`, `delete` or `truncate`.                                                   |
+| `_bauta_lsn`          | The commit's position in the write-ahead log, which orders changes. A copied row has the position read just before it. |
+| `_bauta_seq`          | The change's position in its transaction.                                                                              |
+| `_bauta_committed_at` | When the source committed it (for a copied row, when it was copied).                                                   |
+
+A delete carries the primary key (or the whole old row with `REPLICA IDENTITY FULL`); a truncate is a single marker row with no values. When an update leaves a large (TOASTed) value unchanged, PostgreSQL doesn't send it: the pipeline reads it from the table. A key change arrives as a `delete` of the old key and an `update` of the new one.
+
+**The current state** of a table is the latest row for each key after the last truncate, leaving out deletes:
+
+```sql
+SELECT * FROM (
+  SELECT *, row_number() OVER (PARTITION BY id ORDER BY _bauta_lsn DESC, _bauta_seq DESC) AS rn
+  FROM changelog
+  WHERE _bauta_op <> 'truncate'
+    AND _bauta_lsn > coalesce((SELECT max(_bauta_lsn) FROM changelog WHERE _bauta_op = 'truncate'), -1)
+) WHERE rn = 1 AND _bauta_op <> 'delete';
+```
+
+**Column types.** `boolean`, `smallint`/`integer`, `bigint`, `real`, `double precision`, `numeric(p,s)` (up to 38 digits), `date`, `time`, `timestamp`, `timestamptz`, `uuid` and `bytea` keep their type; JSON becomes a JSON column in BigQuery and a string in Iceberg; everything else (unbounded `numeric`, enums, arrays, intervals...) arrives as text. Values a warehouse can't hold, such as infinity or NaN in an exact number, arrive as null. A new column on the source is added to the warehouse table. Widening a type (`integer` to `bigint`, `real` to `double precision`) widens the column. Any other type change sets the table aside with an error that says so. Studio's **Columns** button on each table of a pipeline shows the mapping.
+
+Tables without a primary key are set aside, since their current state can't be worked out.
+
+**Analytics buckets.** Choose a bucket (Storage → Analytics buckets) and a namespace (by default the pipeline's name). Each table becomes `<namespace>.<schema>_<table>_changelog`, an unpartitioned Iceberg v2 table with Parquet data files. Every delivery is one Iceberg snapshot, and the snapshot records how far the table is delivered (`bauta.lsn` in its summary), so a batch sent again after a restart is skipped: each change arrives once. To keep reads fast:
+
+- `flush_interval_s` (default 10) waits between commits, so files are fewer and larger.
+- Once 16 manifests pile up, the pipeline merges them into one.
+- Snapshots older than `snapshot_retention_hours` (default 24; the newest 10 are always kept) are expired, and the files only they used are deleted.
+- Only the newest 20 metadata versions are kept.
+
+Engines can still compact the data files (`rewrite_data_files`) or change the table, and the pipeline builds on their commits. Connect an engine as the analytics bucket's page in Studio shows: the catalog at `/storage/v1/iceberg` with a secret key, the bucket's name as the warehouse, and an S3 access key for the files. With DuckDB, attach with `ACCESS_DELEGATION_MODE 'none'` and an S3 secret for Bauta's S3 endpoint.
+
+**BigQuery.** Paste a service account key (JSON) with BigQuery Data Editor on the dataset; to have the dataset created, it also needs BigQuery User. Bauta checks the key and creates the dataset, in `location` if you give one, before the pipeline is saved. The key is sealed and never shown again. Each table gets:
+
+- `<schema>_<table>_changelog`: partitioned by day on `_bauta_committed_at`, and clustered by the primary key when its types allow.
+- A view `<schema>_<table>` that computes the current rows with the query above.
+
+Column names become names BigQuery accepts (letters, digits and `_`; `Coupon Code` becomes `Coupon_Code`). Rows are streamed with an insert id per change, so BigQuery drops most repeats, and the view picks one row per key anyway. `flush_interval_s` (default 5) spaces deliveries out. `BIGQUERY_API_URL` and `GOOGLE_TOKEN_URL` change where Bauta calls Google, for a proxy or tests.
+
+### Per-table metrics
+
+Each pipeline's page shows, for every table:
+
+- how many rows were copied;
+- how many inserts, updates, deletes and truncates were delivered;
+- **lag**: the time from the source's commit to delivery, for the newest change delivered;
+- when that change was committed.
+
+The pipeline itself shows how far its slot is behind the database, in bytes. `GET /admin/v1/pipelines/:id` returns the same figures. For warehouses it also returns each table's destination and column mapping.
+
 ### Managing pipelines
 
 Pipelines run inside the Bauta server, one worker per pipeline. With several servers sharing a database, each pipeline still runs on only one at a time (an advisory lock decides which). Set `PIPELINES_ENABLED=false` on servers that should never run them.
 
-| Endpoint                                        | Does                                                                             |
-| ----------------------------------------------- | -------------------------------------------------------------------------------- |
-| `GET /admin/v1/pipelines`                       | Every pipeline, with its status, how far behind it is, and what it has sent.     |
-| `POST /admin/v1/pipelines`                      | Creates one: `name`, `publication`, `destination` (`type` `postgres` or `http`). |
-| `GET /admin/v1/pipelines/:id`                   | One pipeline, with its tables and recent log.                                    |
-| `POST /admin/v1/pipelines/:id/pause` / `resume` | Stops or restarts sending.                                                       |
-| `POST /admin/v1/pipelines/:id/resync`           | Copies everything again; `{ "truncate": true }` empties the copies first.        |
-| `DELETE /admin/v1/pipelines/:id`                | Deletes it and drops its replication slot. The destination keeps what it got.    |
+| Endpoint                                        | Does                                                                                                             |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `GET /admin/v1/pipelines`                       | Every pipeline, with its status, how far behind it is, and what it has sent.                                     |
+| `POST /admin/v1/pipelines`                      | Creates one: `name`, `publication`, `destination` (`type` `postgres`, `http`, `analytics_bucket` or `bigquery`). |
+| `GET /admin/v1/pipelines/:id`                   | One pipeline, with its tables and recent log.                                                                    |
+| `POST /admin/v1/pipelines/:id/pause` / `resume` | Stops or restarts sending.                                                                                       |
+| `POST /admin/v1/pipelines/:id/resync`           | Copies everything again; `{ "truncate": true }` empties the copies first.                                        |
+| `DELETE /admin/v1/pipelines/:id`                | Deletes it and drops its replication slot. The destination keeps what it got.                                    |
 
-Reading needs `project:read`; everything else needs `sql:write` and is recorded in the audit log. Destination passwords are sealed with the server's encryption key and never returned.
+Reading needs `project:read`; everything else needs `sql:write` and is recorded in the audit log. Destination passwords and service account keys are sealed with the server's encryption key and never returned.

@@ -710,7 +710,8 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   storageKeyRoutes(app, ctx, storageKeys);
   const vectors = new VectorStore(db);
   vectorRoutes(app, ctx, vectors);
-  icebergRoutes(app, ctx, new IcebergCatalog(ctx, storage));
+  const iceberg = new IcebergCatalog(ctx, storage);
+  icebergRoutes(app, ctx, iceberg);
   storageAdminRoutes(app, ctx, { engine: storage, lifecycle, replication, cdn, importer, media });
   // Before sentinelRoutes: /sentinel/v1/events/export must win over any later pattern.
   securityOperationsRoutes(app, ctx);
@@ -740,7 +741,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const stripeSync = new StripeSync(ctx);
   stripeSyncRoutes(app, ctx, stripeSync);
   app.addHook('onClose', async () => stripeSync.close());
-  const pipelines = new PipelineManager(ctx);
+  const pipelines = new PipelineManager(ctx, { catalog: iceberg, engine: storage });
   pipelineRoutes(app, ctx, pipelines);
   const replicas = new ReplicaSet(ctx);
   replicaRoutes(app, ctx, replicas);

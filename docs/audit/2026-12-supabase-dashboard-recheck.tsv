@@ -52,7 +52,7 @@ n	title	verdict	evidence	missing
 51	Policies	Done	#/database/~policies database-more.js:259 any schema, search, test-as	
 52	Extensions	Done	#/database/~extensions (Enable)	
 53	Roles	Done	#/database/~roles (New/Edit/Drop role)	
-54	Pipelines	Partial	#/integrations/pipelines integrations.js:801; src/pipelines/index.ts	Pipelines replicate a publication only to PostgreSQL or HTTP (src/pipelines/index.ts:22): add analytics destinations (BigQuery, Iceberg/analytics bucket) and per-table lag/metrics
+54	Pipelines	Done	Pipelines send to PostgreSQL, HTTP, analytics buckets (Iceberg) and BigQuery (src/pipelines/warehouse.ts); per-table inserts/updates/deletes/truncates, last commit and commit-to-delivery lag (migrations/0049, GET /admin/v1/pipelines/:id, Studio pipeline page); test/integration/pipeline-warehouses.test.ts	
 55	Backups	Done	#/backups backups.js:28	
 56	Point in time recovery	Done	#/backups pitr.js Recover → Restore into a new database / in place; POST /admin/v1/backups/pitr/restore (src/backup/pitr.ts startRestore, BackupService.restoreDump)	Closed in batch 9 theme 5: one-click restore into a new database or in place (safety backup, one transaction); needs same-version server binaries, as drills; stored files are not rewound
 57	Migrations	Done	#/database/~migrations (apply, rollback)	
@@ -403,7 +403,7 @@ n	title	verdict	evidence	missing
 402	Overview	Done	#/api project URL and keys (api.js:217)	
 403	GraphiQL	Done	#/api/~graphql query editor, variables, act-as-user, introspection explorer (api.js:666-690)	
 404	API Gateway	Done	#/api project URL; REST served at /rest/v1 (api.js:217)	
-405	Set up Warehouse	Partial	Pipelines #/integrations/pipelines (integrations.js:801) and analytics buckets #/storage/~analytics	Pipelines only send to postgres or http (src/pipelines/index.ts:892) though the card at integrations.js:34 claims analytics buckets; add an Iceberg/analytics-bucket destination with schema mapping
+405	Set up Warehouse	Done	Pipeline destination analytics_bucket writes Iceberg v2 changelog tables with Parquet data files, manifests and snapshots into the bucket's catalog (src/pipelines/warehouse.ts, parquet.ts, avro.ts); schema mapping per column shown in Studio (Columns); read back with pyiceberg and DuckDB; BigQuery destination with changelog + current-state view	
 406	Integrations / [id]	Done	Integration detail routes: integrations/wrappers/:id, integrations/pipelines/:id (main.js:61,68); built-ins link to own pages	
 407	Integrations / [id] / [pageId]	Done	Sub-pages per integration via their own routes (main.js:60-68, database ~cron/~queues/~vault)	
 408	Integrations / [id] / [pageId] / [childId]	Done	Nested pages: wrapper -> foreign tables / remote tables (integrations.js:322-690)	
@@ -412,7 +412,7 @@ n	title	verdict	evidence	missing
 411	Vault (integration)	Done	#/database/~vault (/admin/v1/vault)	
 412	Database Webhooks (integration)	Done	#/webhooks (webhooks.js, signed+retried)	
 413	Data API (integration)	Done	#/api (api.js)	
-414	Warehouse (integration)	Partial	Pipelines (integrations.js:801) + analytics buckets (storage-platform.js)	No pipeline destination into an analytics bucket/Iceberg warehouse (pipelines/index.ts:892 accepts only postgres|http)
+414	Warehouse (integration)	Done	Analytics bucket destination for pipelines: Iceberg changelog per table, exactly once per table via snapshot bauta.lsn, manifest merging, snapshot expiry and metadata cleanup (src/pipelines/warehouse.ts); Studio New pipeline → Analytics bucket (Iceberg); test/integration/pipeline-warehouses.test.ts and e2e test	
 415	GraphQL (integration)	Done	#/api/~graphql (api.js:666)	
 416	Stripe Sync Engine (integration)	Done	#/integrations/stripe-sync (studio/app/pages/stripe-sync.js); src/integrations/stripe-sync.ts installs a stripe schema (stripe-objects.ts: 18 tables, raw jsonb + generated columns), resumable backfill from the Stripe API, signed webhooks at /stripe/v1/webhook applied once and in order; test/integration/stripe-sync.test.ts; docs/integrations.md#stripe-sync-engine	
 417	Stripe Wrapper (integration)	Done	Batch 9 theme 8: guided Stripe entry in Integrations → Services (src/schema/wrapper-catalog.ts, src/schema/wrappers.ts): creates the wrappers extension and the FDW from its handler/validator, secrets in the vault, table presets per object, import where supported; test/integration/wrappers.test.ts, test/e2e/studio.test.ts. Needs the wrappers extension on the database server	

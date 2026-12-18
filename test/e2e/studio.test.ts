@@ -1750,6 +1750,60 @@ test('integrations: a Supabase Wrappers service is set up from its form and its 
   }
 });
 
+test('integrations: a pipeline sends a publication into an analytics bucket as Iceberg changelogs', async (t) => {
+  const level = await s.ctx.db.query(`SHOW wal_level`);
+  if (level.rows[0].wal_level !== 'logical') return t.skip('wal_level is not logical');
+  const auth = { authorization: `Bearer ${serviceKey}`, 'content-type': 'application/json' };
+  await fetch(`${base}/admin/v1/storage/analytics-buckets`, {
+    method: 'POST',
+    headers: auth,
+    body: JSON.stringify({ name: 'e2e-lake' }),
+  });
+  await s.ctx.db
+    .query(`CREATE TABLE public.e2e_lake_orders (id int PRIMARY KEY, customer text, total numeric(10,2), placed timestamptz DEFAULT now());
+                        INSERT INTO public.e2e_lake_orders (id, customer, total) VALUES (1, 'ada', 12.5), (2, 'grace', 7);
+                        CREATE PUBLICATION e2e_lake FOR TABLE public.e2e_lake_orders;`);
+  try {
+    await go('integrations/pipelines');
+    await page.getByRole('button', { name: 'New pipeline' }).click();
+    await fillDialog(
+      { Name: 'to-lake', 'Tables (a publication)': 'e2e_lake', 'Send to': 'Analytics bucket (Iceberg)' },
+      'Next',
+    );
+    await page.waitForSelector('dialog[open] :text("_bauta_op")');
+    await fillDialog(
+      { 'Analytics bucket': 'e2e-lake', 'Seconds between commits (fewer, larger files)': '0' },
+      'Create pipeline',
+    );
+    await page.waitForSelector('h1:text-is("to-lake")');
+    await page.waitForSelector('.badge.good:text-is("streaming")', { timeout: 30_000 });
+    await s.ctx.db.query(`INSERT INTO public.e2e_lake_orders (id, customer, total) VALUES (3, 'linus', 1);
+                          UPDATE public.e2e_lake_orders SET total = 13 WHERE id = 1`);
+    // The page refreshes itself: the table's counts move as the changes land.
+    const row = page.locator('tr', { has: page.locator('code:text-is("public.e2e_lake_orders")') });
+    await row.locator('td:nth-child(4):text-is("1")').waitFor({ timeout: 30_000 });
+    await row.locator('td:nth-child(5):text-is("1")').waitFor();
+    await page.waitForSelector('a:text("Open the analytics bucket")');
+    await shot('integrations-pipeline-lake');
+    await row.getByRole('button', { name: 'Columns' }).click();
+    const d = page.locator('dialog[open]');
+    await d.locator('code:text-is("to_lake.public_e2e_lake_orders_changelog")').waitFor();
+    await d
+      .locator('tr', { has: page.locator('code:text-is("total")') })
+      .locator('td:text-is("decimal(10, 2)")')
+      .waitFor();
+    await shot('integrations-pipeline-mapping');
+    await d.getByLabel('Close').click();
+    const tables = await (await fetch(`${base}/admin/v1/storage/analytics-buckets/e2e-lake`, { headers: auth })).json();
+    const tbl = tables.tables.find((x: any) => x.name === 'public_e2e_lake_orders_changelog');
+    assert.ok(tbl && tbl.records >= 4, JSON.stringify(tables));
+  } finally {
+    for (const r of (await s.ctx.db.query(`SELECT id FROM bauta.pipelines WHERE name = 'to-lake'`)).rows)
+      await fetch(`${base}/admin/v1/pipelines/${r.id}`, { method: 'DELETE', headers: auth }).catch(() => {});
+    await s.ctx.db.query(`DROP PUBLICATION IF EXISTS e2e_lake; DROP TABLE IF EXISTS public.e2e_lake_orders`);
+  }
+});
+
 test('integrations: a pipeline copies a publication into another database and streams changes', async (t) => {
   const level = await s.ctx.db.query(`SHOW wal_level`);
   if (level.rows[0].wal_level !== 'logical') return t.skip('wal_level is not logical');
