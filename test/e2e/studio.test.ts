@@ -5,6 +5,7 @@
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import pg from 'pg';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1459,6 +1460,60 @@ test('realtime inspector: join as anon, see broadcasts both ways, presence and d
   await page.getByRole('button', { name: 'Leave' }).click();
   await page.waitForSelector('text=Not connected.');
   other.close();
+});
+
+test('integrations: connect another Postgres, test it, import remote tables and preview them', async () => {
+  const adminUrl = new URL(s.ctx.cfg.databaseUrl);
+  const remoteName = 'bauta_e2e_remote_shop';
+  const admin = new pg.Client({ connectionString: s.ctx.cfg.databaseUrl });
+  await admin.connect();
+  await admin.query(`DROP DATABASE IF EXISTS ${remoteName} WITH (FORCE)`);
+  await admin.query(`CREATE DATABASE ${remoteName}`);
+  await admin.end();
+  const remote = new pg.Client({
+    connectionString: Object.assign(new URL(adminUrl), { pathname: `/${remoteName}` }).toString(),
+  });
+  await remote.connect();
+  await remote.query(`CREATE TABLE public.orders (id int PRIMARY KEY, customer text);
+                      INSERT INTO public.orders VALUES (1, 'ada'), (2, 'grace');
+                      CREATE TABLE public.refunds (id int PRIMARY KEY);`);
+  await remote.end();
+  try {
+    await go('integrations');
+    await page.locator('a.template-card', { hasText: 'PostgreSQL' }).click();
+    await fillDialog(
+      {
+        Name: 'shop',
+        Host: adminUrl.hostname,
+        Port: adminUrl.port || '5432',
+        Database: remoteName,
+        'SSL mode': 'disable',
+        User: decodeURIComponent(adminUrl.username) || 'postgres',
+        Description: 'Orders from the shop',
+      },
+      'Connect',
+    );
+    await page.waitForSelector('h1:text-is("shop")');
+    await page.getByRole('button', { name: 'Test connection' }).click();
+    await page.waitForSelector('.badge.good:text-is("Connected")');
+    await page.waitForSelector('h2:text-is("Remote tables (2)")');
+    await page.getByLabel('public.orders').check();
+    await page.getByRole('button', { name: 'Import selected' }).click();
+    await page.waitForSelector('h2:text-is("Foreign tables (1)")');
+    await page.waitForSelector('td code:text-is("shop.orders")');
+    await shot('integrations-wrapper');
+    await page.getByRole('button', { name: 'Preview' }).click();
+    await page.waitForSelector('dialog td:text-is("grace")');
+    await page.keyboard.press('Escape');
+    await go('integrations/wrappers');
+    await page.waitForSelector('td:text-is("Orders from the shop")');
+  } finally {
+    await s.ctx.db.query(`DROP SERVER IF EXISTS shop CASCADE`);
+    const a2 = new pg.Client({ connectionString: s.ctx.cfg.databaseUrl });
+    await a2.connect();
+    await a2.query(`DROP DATABASE IF EXISTS ${remoteName} WITH (FORCE)`);
+    await a2.end();
+  }
 });
 
 test('audit log shows Studio actions; sign-out clears the key and SQL history', async () => {

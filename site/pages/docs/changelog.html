@@ -109,6 +109,7 @@
                 <li><a href="/docs/api-access">API keys and access</a></li>
                 <li><a href="/docs/storage">Storage</a></li>
                 <li><a href="/docs/functions">Edge Functions</a></li>
+                <li><a href="/docs/integrations">Integrations</a></li>
                 <li><a href="/docs/ai">AI assistants</a></li>
                 <li><a href="/docs/studio">Studio</a></li>
               </ul>
@@ -188,6 +189,7 @@
 </ul>
 <h3 id="added">Added</h3>
 <ul>
+<li><p><strong>Wrappers.</strong> Query tables in another PostgreSQL, MySQL, SQL Server, Oracle or SQLite database, or a CSV file, as foreign tables: connect, test, browse the remote tables and import them from Studio's new Integrations page, or through <code>/admin/v1/wrappers</code>. Passwords are never shown again, and foreign tables stay off the API until granted.</p></li>
 <li><p><strong>WebSockets in Edge Functions.</strong> A function accepts a WebSocket with <code>Deno.upgradeWebSocket</code>, as in Supabase, and can refuse it with an ordinary response. Browsers pass their key in the URL.</p></li>
 <li><p><strong>Function metrics.</strong> Each function's page charts invocations, errors, 95th-percentile duration and cold starts, with counts by status code (<code>GET /admin/v1/functions/&lt;name&gt;/stats</code>).</p></li>
 <li><p><strong>Realtime inspector.</strong> Studio joins any channel as the anon role, a chosen user or the service role, and shows its broadcasts, presence and database changes live, with broadcasts and presence of your own.</p></li>

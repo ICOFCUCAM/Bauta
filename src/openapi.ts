@@ -2952,6 +2952,99 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Logs') },
         }),
       },
+      '/admin/v1/wrappers': {
+        get: op('Wrappers', 'Wrapper kinds (installed or installable) and connections to other databases', SERVICE, {
+          responses: { 200: ok('{superuser, kinds, servers}') },
+        }),
+        post: op('Wrappers', 'Connect a foreign database: create the extension, server and user mapping', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['kind', 'name'],
+            properties: {
+              kind: {
+                type: 'string',
+                description: 'postgres, mysql, sqlserver, oracle, sqlite, files, or other:<fdw>',
+              },
+              name: { type: 'string' },
+              server_options: { type: 'object', additionalProperties: { type: 'string' } },
+              user_options: { type: 'object', additionalProperties: { type: 'string' } },
+              comment: { type: 'string' },
+            },
+          }),
+          responses: { 201: ok('Created'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/wrappers/{server}': {
+        get: op(
+          'Wrappers',
+          'A connection with its options (secrets hidden), user mappings and foreign tables',
+          SERVICE,
+          {
+            parameters: [path('server', 'Connection name')],
+            responses: { 200: ok('Connection'), ...errors(404) },
+          },
+        ),
+        patch: op('Wrappers', 'Change server or credential options (an empty value removes one)', SERVICE, {
+          parameters: [path('server', 'Connection name')],
+          requestBody: body({ type: 'object' }),
+          responses: { 200: ok('Changed'), ...errors(400, 404) },
+        }),
+        delete: op('Wrappers', 'Remove a connection and its foreign tables', SERVICE, {
+          parameters: [path('server', 'Connection name')],
+          responses: { 204: ok('Removed'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/wrappers/{server}/test': {
+        post: op('Wrappers', 'Reach the remote side and report how long it took', SERVICE, {
+          parameters: [path('server', 'Connection name')],
+          responses: { 200: ok('{ok, ms, detail}'), ...errors(404, 502) },
+        }),
+      },
+      '/admin/v1/wrappers/{server}/remote': {
+        get: op('Wrappers', 'The remote database’s schemas and tables (PostgreSQL connections)', SERVICE, {
+          parameters: [path('server', 'Connection name')],
+          responses: { 200: ok('Remote tables, with where each is imported'), ...errors(400, 404, 502) },
+        }),
+      },
+      '/admin/v1/wrappers/{server}/import': {
+        post: op('Wrappers', 'Import remote tables as foreign tables (IMPORT FOREIGN SCHEMA)', SERVICE, {
+          parameters: [path('server', 'Connection name')],
+          requestBody: body({
+            type: 'object',
+            required: ['remote_schema', 'into_schema'],
+            properties: {
+              remote_schema: { type: 'string' },
+              tables: { type: 'array', items: { type: 'string' } },
+              into_schema: { type: 'string' },
+            },
+          }),
+          responses: { 200: ok('{imported}'), ...errors(400, 404) },
+        }),
+      },
+      '/admin/v1/wrappers/{server}/tables': {
+        post: op('Wrappers', 'Create one foreign table with its columns and options', SERVICE, {
+          parameters: [path('server', 'Connection name')],
+          requestBody: body({ type: 'object', required: ['schema', 'name', 'columns'] }),
+          responses: { 201: ok('Created'), ...errors(400, 404) },
+        }),
+      },
+      '/admin/v1/wrappers/{server}/tables/{schema}/{name}': {
+        delete: op('Wrappers', 'Drop a foreign table (the remote table is untouched)', SERVICE, {
+          parameters: [path('server', 'Connection name'), path('schema', 'Schema'), path('name', 'Table')],
+          responses: { 204: ok('Dropped'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/wrappers/{server}/tables/{schema}/{name}/rows': {
+        get: op('Wrappers', 'The first rows of a foreign table, read through the wrapper', SERVICE, {
+          parameters: [
+            path('server', 'Connection name'),
+            path('schema', 'Schema'),
+            path('name', 'Table'),
+            query('limit', 'Max 500', { type: 'integer' }),
+          ],
+          responses: { 200: ok('{columns, rows}'), ...errors(404, 502) },
+        }),
+      },
       '/admin/v1/realtime/inspector-token': {
         post: op(
           'Realtime',

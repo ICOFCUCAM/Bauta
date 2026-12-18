@@ -46,6 +46,7 @@ function DOC_PAGES(): Record<string, string> {
     '/docs/api-access',
     '/docs/storage',
     '/docs/functions',
+    '/docs/integrations',
     '/docs/ai',
     '/docs/studio',
     '/docs/configuration',

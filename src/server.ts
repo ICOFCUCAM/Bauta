@@ -2,6 +2,7 @@ import { allowlist } from './net/allowlist.js';
 import { logsRoutes } from './observability/logs-routes.js';
 import { PgLogCollector } from './observability/pglogs.js';
 import { SqlCron, databaseDepthRoutes } from './schema/database-depth.js';
+import { wrapperRoutes } from './schema/wrappers.js';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import websocket from '@fastify/websocket';
@@ -718,6 +719,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   advisorRoutes(app, ctx, advisor);
   const sqlCron = new SqlCron(ctx);
   databaseDepthRoutes(app, ctx, sqlCron);
+  wrapperRoutes(app, ctx);
   if (cfg.sqlCronEnabled) sqlCron.start();
   connectRoutes(app, ctx);
   const licences = new LicenceService(db, app.log);

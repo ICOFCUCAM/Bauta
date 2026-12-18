@@ -109,6 +109,7 @@
                 <li><a href="/docs/api-access">API keys and access</a></li>
                 <li><a href="/docs/storage">Storage</a></li>
                 <li><a href="/docs/functions">Edge Functions</a></li>
+                <li><a href="/docs/integrations">Integrations</a></li>
                 <li><a href="/docs/ai">AI assistants</a></li>
                 <li><a href="/docs/studio">Studio</a></li>
               </ul>
@@ -260,6 +261,7 @@
 <tr><td>Edge Function sandbox: no files/env/subprocess, egress gateway with SSRF protection and host allow-lists, egress audit trail, opt-in service key</td><td>➕</td></tr>
 <tr><td>Edge Functions: warm instances, streaming responses, scheduled invocations (cron, exactly-once across servers, no <code>pg_cron</code> setup needed)</td><td>✅</td></tr>
 <tr><td>Edge Functions: WebSockets (<code>Deno.upgradeWebSocket</code>) and per-function charts</td><td>✅</td></tr>
+<tr><td>Foreign data wrappers (Integrations → Wrappers)</td><td>✅ PostgreSQL, MySQL, SQL Server, Oracle, SQLite, CSV files and any installed wrapper; Supabase’s Stripe/Firebase/… wrappers when its <code>wrappers</code> extension is installed. <a href="/docs/integrations">docs/integrations.md</a></td></tr>
 <tr><td>GraphQL (<code>pg_graphql</code>)</td><td>✅ built in at <code>/graphql/v1</code> (see the Database API section)</td></tr>
 <tr><td>Vault (encrypted secrets in the database)</td><td>✅ <code>vault.secrets</code>, <code>vault.create_secret()</code>, <code>vault.decrypted_secrets</code> (pgcrypto; readable only through Bauta’s connections)</td></tr>
 <tr><td>Cron and queues (<code>pg_cron</code>, <code>pgmq</code>)</td><td>✅ queues: pgmq’s SQL API and <code>pgmq_public</code> built in; 🟡 cron: Edge Function schedules, or install <code>pg_cron</code></td></tr>

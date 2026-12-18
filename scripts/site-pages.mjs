@@ -1380,6 +1380,7 @@ const DOC_GROUPS = [
       ['api-access', 'API keys and access', 'docs/api-access.md'],
       ['storage', 'Storage', 'docs/storage.md'],
       ['functions', 'Edge Functions', 'docs/functions.md'],
+      ['integrations', 'Integrations', 'docs/integrations.md'],
       ['ai', 'AI assistants', 'docs/ai.md'],
       ['studio', 'Studio', 'docs/studio.md'],
     ],
