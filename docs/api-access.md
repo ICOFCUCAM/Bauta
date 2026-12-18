@@ -22,8 +22,47 @@ Bauta has two kinds of opaque API key. You manage them in **Studio → API → A
 - **Each key has a name and can be revoked on its own.** A revoked key stops working at once on every server. Replacing a leaked secret key doesn't sign anyone out, which changing the JWT secret would.
 - **A secret key's value is shown once, when you create it.** Only its hash is stored. Publishable keys can be shown again.
 - **Bauta refuses a secret key from a browser page on another site.** The request is refused with `401 secret_key_in_browser` when its `Origin` header isn't the server's own.
+- **A secret key that has leaked is marked, raised and rotated.** See [Leaked secret keys](#leaked-secret-keys).
 - **Bauta records when each key was last used.** It updates this at most once a minute per key.
 - **A new project gets a publishable key named `default`.**
+
+### Leaked secret keys
+
+Bauta marks a secret key **leaked** when either of these happens:
+
+- a browser page on another site sends it (the request is refused, as above);
+- a secret scanner reports finding it, in a repository, a paste or a log.
+
+A key is raised the first time it's marked, however often it's seen afterwards:
+
+- the log gets an error entry, `security.secret_key_leaked`, which drains can ship;
+- the audit log records `api_key.leaked`;
+- the advisors show it as an error, `secret_key_exposed`;
+- Studio → API → API keys shows a **Leaked** badge, with where it was seen.
+
+To be told at once, add an alert rule of kind `leaked_secret_keys` with a threshold of 0. It opens an incident on your alert channels and resolves when the key is revoked.
+
+**Rotate** makes a new secret key with the same name. You can revoke the old key in the same step, or keep it working until your servers use the new one and then revoke it (`POST /admin/v1/api-keys/:id/rotate` with `{"revoke_old": true}`). **Not a leak** clears the mark when the sighting was yours (`POST /admin/v1/api-keys/:id/clear-leak`).
+
+#### Secret scanner reports
+
+Set **Secret scanner signing secret** (`SECRET_SCANNING_SECRET`, at least 32 characters) to turn on `POST /secret-scanning/v1/report`. A scanner — gitleaks or trufflehog in CI, or a job that forwards GitHub secret scanning alerts — posts what it found, in GitHub's shape, signed with that secret:
+
+```bash
+body='[{"token":"bauta_secret_…","type":"bauta_secret_key","url":"https://github.com/acme/app/blob/main/.env","source":"github"}]'
+sig="sha256=$(printf %s "$body" | openssl dgst -sha256 -hmac "$SECRET_SCANNING_SECRET" -hex | sed 's/.* //')"
+curl -X POST https://your-project.example.com/secret-scanning/v1/report \
+  -H 'content-type: application/json' -H "x-bauta-signature: $sig" -d "$body"
+```
+
+The answer labels each token that belongs to this project:
+
+- a secret key is `true_positive` and is marked leaked;
+- a publishable key is `false_positive`, because publishable keys are public anyway.
+
+Tokens it doesn't know are left out of the answer.
+
+With **Revoke secret keys a scanner reports** (`API_KEYS_REVOKE_LEAKED=true`), a reported secret key also stops working at once. An admin credential can send the same report to `POST /admin/v1/api-keys/report-leaks`.
 
 ### Legacy JWT keys
 

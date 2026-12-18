@@ -19,6 +19,7 @@ import {
   when,
 } from '../dom.js';
 import { refresh, reportError } from '../main.js';
+import { matches, shortcutLabel } from '../shortcuts.js';
 
 /** @param {string} text */
 const copy = (text) => void copyText(text);
@@ -138,6 +139,69 @@ async function keysPage() {
     }
   };
 
+  /** Make a new key of the same kind and name; the old one is revoked now or once servers move. */
+  const rotate = async (/** @type {any} */ k) => {
+    const v = await formDialog(
+      `Rotate “${k.name}”`,
+      [
+        {
+          name: 'revoke_old',
+          label: 'Revoke the old key now',
+          type: 'checkbox',
+          hint: 'Leave this off to move your servers to the new key first, then revoke the old one here.',
+        },
+      ],
+      'Make the new key',
+    );
+    if (!v) return;
+    try {
+      const r = await api.post(`/admin/v1/api-keys/${k.id}/rotate`, { revoke_old: !!v.revoke_old });
+      await showOnce(
+        `New secret key “${r.key.name}”`,
+        r.key.secret,
+        r.old.revoked_at
+          ? 'Copy it now: it is shown only once. The old key no longer works.'
+          : 'Copy it now: it is shown only once. The old key keeps working until you revoke it.',
+      );
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+
+  const clearLeak = async (/** @type {any} */ k) => {
+    if (!(await confirmDialog(`Mark “${k.name}” as not leaked? Only do this if the sighting was yours.`, 'Not a leak')))
+      return;
+    try {
+      await api.post(`/admin/v1/api-keys/${k.id}/clear-leak`);
+      toast(`${k.name} is no longer marked leaked`);
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+
+  const leakNote = (/** @type {any} */ k) =>
+    k.leaked_at
+      ? h(
+          'div',
+          { class: 'fine', 'data-leaked': k.id },
+          h('span', { class: 'badge bad' }, 'Leaked'),
+          ' ',
+          k.leak_source === 'browser'
+            ? `Sent from a browser page${k.leak_url ? ` on ${k.leak_url}` : ''} ${when(k.leaked_at)}.`
+            : `Reported by a secret scanner ${when(k.leaked_at)}${k.leak_url ? ` (${k.leak_url})` : ''}.`,
+          k.replaced_by ? ' Replaced: revoke it once your servers use the new key.' : ' Rotate it.',
+        )
+      : k.replaced_by
+        ? h(
+            'div',
+            { class: 'fine' },
+            h('span', { class: 'badge warn' }, 'Replaced'),
+            ' Revoke it once your servers use the new key.',
+          )
+        : null;
+
   /** @param {'publishable' | 'secret'} kind */
   const table = (kind) => {
     const rows = live.filter((k) => k.kind === kind);
@@ -169,6 +233,7 @@ async function keysPage() {
                 null,
                 h('strong', null, k.name),
                 k.description ? h('div', { class: 'fine' }, k.description) : null,
+                leakNote(k),
               ),
               h(
                 'td',
@@ -186,7 +251,13 @@ async function keysPage() {
               h('td', { title: k.created_by }, when(k.created_at)),
               h(
                 'td',
-                null,
+                { class: 'row-actions' },
+                canManage && k.kind === 'secret' && !k.replaced_by
+                  ? h('button', { class: k.leaked_at ? 'small' : 'ghost small', onclick: () => rotate(k) }, 'Rotate')
+                  : null,
+                canManage && k.leaked_at
+                  ? h('button', { class: 'ghost small', onclick: () => clearLeak(k) }, 'Not a leak')
+                  : null,
                 canManage ? h('button', { class: 'ghost small danger', onclick: () => revoke(k) }, 'Revoke') : null,
               ),
             ),
@@ -892,7 +963,7 @@ async function graphqlPage() {
     }
   };
   query.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+    if (matches('run', e)) {
       e.preventDefault();
       void run();
     }
@@ -989,7 +1060,7 @@ async function graphqlPage() {
         h(
           'p',
           { class: 'fine' },
-          'Ctrl+Enter runs the query. Queries use your Studio credential, or the user you are acting as.',
+          `${shortcutLabel('run')} runs the query. Queries use your Studio credential, or the user you are acting as.`,
         ),
       ),
       h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', null, 'Result'), status), result),

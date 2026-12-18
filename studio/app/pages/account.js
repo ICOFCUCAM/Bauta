@@ -2,10 +2,21 @@
 import { api } from '../api.js';
 import { confirmDialog, copyText, dialog, empty, formDialog, h, pageHeader, replace, toast, when } from '../dom.js';
 import { loadMe, refresh, reportError, setTheme, setUpMfa, showIdentity, themePreference } from '../main.js';
+import {
+  SHORTCUTS,
+  comboOf,
+  conflicts,
+  display,
+  keysOf,
+  setShortcutChoices,
+  shortcutChoices,
+  shortcutLabel,
+} from '../shortcuts.js';
 
 const ACCOUNT_TABS = /** @type {[string, string, string][]} */ ([
   ['profile', 'Profile', '#/account'],
   ['activity', 'Your activity', '#/account/~activity'],
+  ['shortcuts', 'Keyboard shortcuts', '#/account/~shortcuts'],
 ]);
 
 /** @param {string} tab */
@@ -27,6 +38,7 @@ function accountTabs(tab) {
 export async function accountPage(params = []) {
   const me = api.me;
   if (params[0] === 'activity') return activityPage();
+  if (params[0] === 'shortcuts') return shortcutsPage();
   if (me?.kind !== 'member' || !me.member) {
     return h(
       'div',
@@ -229,7 +241,9 @@ export async function accountPage(params = []) {
       h(
         'p',
         { class: 'fine' },
-        'Kept in this browser, like the sidebar groups you open and close. Ctrl+K (Cmd+K on a Mac) searches pages, tables and actions.',
+        'Kept in this browser, like the sidebar groups you open and close. ',
+        h('a', { href: '#/account/~shortcuts' }, 'Keyboard shortcuts'),
+        ` follow you to any browser: ${shortcutLabel('palette')} searches pages, tables and actions.`,
       ),
     ),
     h(
@@ -321,6 +335,170 @@ export async function accountPage(params = []) {
 }
 
 /** Account → Your activity: the caller's own audit trail, newest first, a page at a time. */
+/**
+ * Keyboard shortcuts: each can be turned off or bound to other keys. A member's choices are kept
+ * on their account; a session without one (an access token, the service key) keeps them here.
+ */
+function shortcutsPage() {
+  const member = api.me?.kind === 'member' && api.me.member?.mfa === 'ok';
+  const body = h('div');
+  const save = async (/** @type {Record<string, string | false>} */ next) => {
+    const clash = conflicts(next);
+    if (clash.length) {
+      const names = clash[0].map((id) => SHORTCUTS.find((x) => x.id === id)?.label ?? id);
+      if (!(await confirmDialog(`${names.join(' and ')} would use the same keys. Keep both?`, 'Keep both'))) return;
+    }
+    try {
+      if (member) {
+        const r = await api.put('/admin/v1/me/preferences', { shortcuts: next });
+        setShortcutChoices(r.shortcuts);
+      } else setShortcutChoices(next);
+      toast('Shortcuts saved');
+      render();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  /** Wait for the new keys. @param {import('../shortcuts.js').Shortcut} s */
+  const record = (s) =>
+    dialog(`Keys for “${s.label}”`, (close) => {
+      const shown = h('kbd', { 'data-recorded': '' }, display(keysOf(s.id)));
+      /** @type {string | null} */
+      let combo = null;
+      const input = h('input', {
+        'aria-label': 'Press the new keys',
+        placeholder: 'Press the new keys',
+        readonly: true,
+        onkeydown: (/** @type {KeyboardEvent} */ e) => {
+          if (e.key === 'Tab') return;
+          e.preventDefault();
+          if (e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey) return close(undefined);
+          const c = comboOf(e);
+          if (!c) return;
+          combo = c;
+          replace(shown, display(c));
+        },
+      });
+      setTimeout(() => /** @type {HTMLInputElement} */ (input).focus());
+      return h(
+        'div',
+        { class: 'form' },
+        h(
+          'p',
+          { class: 'muted' },
+          'Press the keys, then Save. A shortcut without Ctrl, ⌘ or Alt only works outside text fields.',
+        ),
+        input,
+        h('p', null, 'New keys: ', shown),
+        h(
+          'footer',
+          null,
+          h('button', { type: 'button', class: 'ghost', onclick: () => close(undefined) }, 'Cancel'),
+          h(
+            'button',
+            {
+              type: 'button',
+              onclick: () => {
+                close(undefined);
+                if (combo) void save({ ...shortcutChoices(), [s.id]: combo });
+              },
+            },
+            'Save',
+          ),
+        ),
+      );
+    });
+  const render = () => {
+    const c = shortcutChoices();
+    replace(
+      body,
+      h(
+        'div',
+        { class: 'grid-wrap' },
+        h(
+          'table',
+          { class: 'grid', 'data-shortcuts': '' },
+          h(
+            'thead',
+            null,
+            h(
+              'tr',
+              null,
+              ['Shortcut', 'Where', 'Keys', 'On', ''].map((x) => h('th', null, x)),
+            ),
+          ),
+          h(
+            'tbody',
+            null,
+            SHORTCUTS.map((s) => {
+              const on = c[s.id] !== false;
+              const changed = s.id in c;
+              const toggle = h('input', {
+                type: 'checkbox',
+                checked: on,
+                'aria-label': `${s.label}: on`,
+                onchange: (/** @type {Event} */ e) => {
+                  const next = { ...shortcutChoices() };
+                  if (/** @type {HTMLInputElement} */ (e.target).checked) delete next[s.id];
+                  else next[s.id] = false;
+                  void save(next);
+                },
+              });
+              return h(
+                'tr',
+                { 'data-shortcut': s.id },
+                h('td', null, s.label),
+                h('td', { class: 'muted' }, s.where),
+                h('td', null, on ? h('kbd', null, display(keysOf(s.id))) : h('span', { class: 'muted' }, 'Off')),
+                h('td', null, toggle),
+                h(
+                  'td',
+                  { class: 'row-actions' },
+                  on ? h('button', { class: 'ghost small', onclick: () => record(s) }, 'Change keys') : null,
+                  changed
+                    ? h(
+                        'button',
+                        {
+                          class: 'ghost small',
+                          onclick: () => {
+                            const next = { ...shortcutChoices() };
+                            delete next[s.id];
+                            void save(next);
+                          },
+                        },
+                        `Reset to ${display(s.keys)}`,
+                      )
+                    : null,
+                ),
+              );
+            }),
+          ),
+        ),
+      ),
+    );
+  };
+  render();
+  return h(
+    'div',
+    null,
+    pageHeader('Account', null),
+    accountTabs('shortcuts'),
+    h(
+      'div',
+      { class: 'card' },
+      h('h2', null, 'Keyboard shortcuts'),
+      h(
+        'p',
+        { class: 'muted' },
+        member
+          ? 'Kept on your account, so they follow you to any browser. Press ? anywhere to come back here.'
+          : 'You are signed in without a team account, so these are kept in this browser only.',
+      ),
+      body,
+    ),
+  );
+}
+
 async function activityPage() {
   const list = h('div', { class: 'grid-wrap' });
   const more = h('div', { class: 'toolbar' });

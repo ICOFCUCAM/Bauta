@@ -72,6 +72,22 @@ function memberRow(r: Record<string, unknown>): Member {
   };
 }
 
+export interface MemberPreferences {
+  shortcuts: Record<string, string | false>;
+}
+const SHORTCUT_ID = /^[a-z][a-z0-9.-]{0,39}$/;
+/** Modifiers then one key: mod+k, ctrl+space, shift+?, mod+shift+l. */
+const SHORTCUT_COMBO =
+  /^((mod|ctrl|meta|alt|shift)\+){0,4}([a-z0-9]|[!-/:-@[-`{-~]|enter|space|escape|tab|f[1-9]|f1[0-2]|arrow(up|down|left|right))$/;
+function cleanPreferences(v: unknown): MemberPreferences {
+  const s = (v as { shortcuts?: Record<string, unknown> } | null)?.shortcuts;
+  const shortcuts: Record<string, string | false> = {};
+  if (s && typeof s === 'object')
+    for (const [id, c] of Object.entries(s))
+      if (SHORTCUT_ID.test(id) && (c === false || (typeof c === 'string' && SHORTCUT_COMBO.test(c)))) shortcuts[id] = c;
+  return { shortcuts };
+}
+
 const isOwnerish = (a: AdminActor) => a.kind === 'service_key' || a.member?.role === 'owner';
 
 export class MemberService {
@@ -494,6 +510,36 @@ export class MemberService {
     // Signed-in credentials carry the name: let them pick up the new one.
     this.access.forgetAll();
     return memberRow(r.rows[0]);
+  }
+
+  /** What the member chose for themselves in Studio (keyboard shortcuts). */
+  async preferences(actor: AdminActor): Promise<MemberPreferences> {
+    const m = actor.member;
+    if (!m) return { shortcuts: {} };
+    const r = await this.db.query(`SELECT preferences FROM bauta.admin_members WHERE id = $1`, [m.id]);
+    return cleanPreferences(r.rows[0]?.preferences);
+  }
+
+  /** Replace the member's preferences: shortcuts turned off (false) or bound to other keys. */
+  async setPreferences(actor: AdminActor, input: unknown): Promise<MemberPreferences> {
+    const m = signedInMember(actor);
+    const raw = (input ?? {}) as { shortcuts?: unknown };
+    if (typeof raw !== 'object' || Array.isArray(raw))
+      throw new ApiError(400, 'Preferences must be an object', 'invalid_preferences');
+    const s = raw.shortcuts ?? {};
+    if (typeof s !== 'object' || s === null || Array.isArray(s))
+      throw new ApiError(400, 'shortcuts must be an object of shortcut ids', 'invalid_preferences');
+    const entries = Object.entries(s as Record<string, unknown>);
+    if (entries.length > 50) throw new ApiError(400, 'Too many shortcuts', 'invalid_preferences');
+    for (const [id, v] of entries) {
+      if (!SHORTCUT_ID.test(id))
+        throw new ApiError(400, `Unknown shortcut id “${id.slice(0, 40)}”`, 'invalid_preferences');
+      if (v !== false && !(typeof v === 'string' && SHORTCUT_COMBO.test(v)))
+        throw new ApiError(400, `${id}: use false to turn it off, or keys such as mod+shift+k`, 'invalid_preferences');
+    }
+    const prefs = cleanPreferences({ shortcuts: s });
+    await this.db.query(`UPDATE bauta.admin_members SET preferences = $2 WHERE id = $1`, [m.id, JSON.stringify(prefs)]);
+    return prefs;
   }
 
   /**

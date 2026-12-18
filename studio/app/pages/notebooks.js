@@ -7,6 +7,7 @@
 import { api } from '../api.js';
 import { confirmDialog, empty, formDialog, h, icon, pageHeader, replace, toast, when } from '../dom.js';
 import { reportError } from '../main.js';
+import { matches, shortcutLabel } from '../shortcuts.js';
 import { markdown } from './assistant.js';
 import { badge } from './database.js';
 import { confirmRisky, resultView, saveFile } from './sql.js';
@@ -216,7 +217,7 @@ export async function notebookPage(params) {
       await save();
     };
     editor.addEventListener('keydown', (e) => {
-      if (c.type === 'sql' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      if (c.type === 'sql' && matches('run', e)) {
         e.preventDefault();
         void runOne();
       }
@@ -227,7 +228,7 @@ export async function notebookPage(params) {
     });
     const runBtn = h(
       'button',
-      { class: 'small', onclick: () => void runOne(), title: 'Run (Ctrl+Enter)' },
+      { class: 'small', onclick: () => void runOne(), title: `Run (${shortcutLabel('run')})` },
       icon('play'),
       'Run',
     );

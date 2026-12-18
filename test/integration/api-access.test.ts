@@ -116,7 +116,13 @@ test('API keys: a default publishable key, secret keys shown once, revocation, b
   assert.equal((await call('GET', '/rest/v1/notes', `bauta_publishable_${'A'.repeat(43)}`)).statusCode, 401);
 
   const actions = (await s.ctx.db.query(`SELECT action FROM bauta.audit_log WHERE action LIKE 'api_key.%'`)).rows;
-  assert.deepEqual(actions.map((r) => r.action).sort(), ['api_key.create', 'api_key.revoke']);
+  // The browser sighting marked the key leaked (once), in the background.
+  const names = actions.map((r) => r.action).sort();
+  assert.deepEqual(
+    names.filter((a) => a !== 'api_key.leaked'),
+    ['api_key.create', 'api_key.revoke'],
+  );
+  assert.ok(names.filter((a) => a === 'api_key.leaked').length <= 1);
 });
 
 test('API keys: legacy JWT keys can be turned off; the new and internal keys keep working', async () => {

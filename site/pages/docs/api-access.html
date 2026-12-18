@@ -176,9 +176,38 @@
 <li><strong>Each key has a name and can be revoked on its own.</strong> A revoked key stops working at once on every server. Replacing a leaked secret key doesn't sign anyone out, which changing the JWT secret would.</li>
 <li><strong>A secret key's value is shown once, when you create it.</strong> Only its hash is stored. Publishable keys can be shown again.</li>
 <li><strong>Bauta refuses a secret key from a browser page on another site.</strong> The request is refused with <code>401 secret_key_in_browser</code> when its <code>Origin</code> header isn't the server's own.</li>
+<li><strong>A secret key that has leaked is marked, raised and rotated.</strong> See <a href="#leaked-secret-keys">Leaked secret keys</a>.</li>
 <li><strong>Bauta records when each key was last used.</strong> It updates this at most once a minute per key.</li>
 <li><strong>A new project gets a publishable key named <code>default</code>.</strong></li>
 </ul>
+<h3 id="leaked-secret-keys">Leaked secret keys</h3>
+<p>Bauta marks a secret key <strong>leaked</strong> when either of these happens:</p>
+<ul>
+<li>a browser page on another site sends it (the request is refused, as above);</li>
+<li>a secret scanner reports finding it, in a repository, a paste or a log.</li>
+</ul>
+<p>A key is raised the first time it's marked, however often it's seen afterwards:</p>
+<ul>
+<li>the log gets an error entry, <code>security.secret_key_leaked</code>, which drains can ship;</li>
+<li>the audit log records <code>api_key.leaked</code>;</li>
+<li>the advisors show it as an error, <code>secret_key_exposed</code>;</li>
+<li>Studio → API → API keys shows a <strong>Leaked</strong> badge, with where it was seen.</li>
+</ul>
+<p>To be told at once, add an alert rule of kind <code>leaked_secret_keys</code> with a threshold of 0. It opens an incident on your alert channels and resolves when the key is revoked.</p>
+<p><strong>Rotate</strong> makes a new secret key with the same name. You can revoke the old key in the same step, or keep it working until your servers use the new one and then revoke it (<code>POST /admin/v1/api-keys/:id/rotate</code> with <code>{&quot;revoke_old&quot;: true}</code>). <strong>Not a leak</strong> clears the mark when the sighting was yours (<code>POST /admin/v1/api-keys/:id/clear-leak</code>).</p>
+<h4 id="secret-scanner-reports">Secret scanner reports</h4>
+<p>Set <strong>Secret scanner signing secret</strong> (<code>SECRET_SCANNING_SECRET</code>, at least 32 characters) to turn on <code>POST /secret-scanning/v1/report</code>. A scanner — gitleaks or trufflehog in CI, or a job that forwards GitHub secret scanning alerts — posts what it found, in GitHub's shape, signed with that secret:</p>
+<pre class="code"><code class="language-bash">body='[{&quot;token&quot;:&quot;bauta_secret_…&quot;,&quot;type&quot;:&quot;bauta_secret_key&quot;,&quot;url&quot;:&quot;https://github.com/acme/app/blob/main/.env&quot;,&quot;source&quot;:&quot;github&quot;}]'
+sig=&quot;sha256=$(printf %s &quot;$body&quot; | openssl dgst -sha256 -hmac &quot;$SECRET_SCANNING_SECRET&quot; -hex | sed 's/.* //')&quot;
+curl -X POST https://your-project.example.com/secret-scanning/v1/report \
+  -H 'content-type: application/json' -H &quot;x-bauta-signature: $sig&quot; -d &quot;$body&quot;</code></pre>
+<p>The answer labels each token that belongs to this project:</p>
+<ul>
+<li>a secret key is <code>true_positive</code> and is marked leaked;</li>
+<li>a publishable key is <code>false_positive</code>, because publishable keys are public anyway.</li>
+</ul>
+<p>Tokens it doesn't know are left out of the answer.</p>
+<p>With <strong>Revoke secret keys a scanner reports</strong> (<code>API_KEYS_REVOKE_LEAKED=true</code>), a reported secret key also stops working at once. An admin credential can send the same report to <code>POST /admin/v1/api-keys/report-leaks</code>.</p>
 <h3 id="legacy-jwt-keys">Legacy JWT keys</h3>
 <p>The anon and service_role JWTs keep working until you turn them off. Use the <strong>Legacy JWT API keys</strong> switch in Studio → Settings → API, or set <code>API_LEGACY_KEYS_ENABLED=false</code>.</p>
 <p>Once they're off, requests that use them are refused with <code>401 legacy_api_keys_disabled</code>. Tokens of signed-in users are not affected.</p>

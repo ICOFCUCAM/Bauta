@@ -6,6 +6,7 @@
 import { api } from './api.js';
 import { h, icon, replace } from './dom.js';
 import { NAV_GROUPS, canSee, signOut, toggleTheme } from './main.js';
+import { matches, shortcutLabel } from './shortcuts.js';
 
 /** @typedef {{ group: string; label: string; hint?: string; icon: Parameters<typeof icon>[0]; run: () => void }} Entry */
 
@@ -61,7 +62,14 @@ async function entries() {
     });
   if (canSee('metrics:read'))
     out.push({ group: 'Actions', label: 'Search logs', icon: 'search', run: go('#/observability/~logs') });
-  out.push({ group: 'Actions', label: 'Switch light / dark', icon: 'moon', run: () => toggleTheme() });
+  out.push({
+    group: 'Actions',
+    label: 'Switch light / dark',
+    hint: shortcutLabel('theme') === 'Off' ? undefined : shortcutLabel('theme'),
+    icon: 'moon',
+    run: () => toggleTheme(),
+  });
+  out.push({ group: 'Actions', label: 'Keyboard shortcuts', icon: 'sliders', run: go('#/account/~shortcuts') });
   out.push({ group: 'Actions', label: 'Sign out', icon: 'logout', run: () => void signOut() });
   return out;
 }
@@ -199,9 +207,18 @@ export async function openPalette() {
 /** Ctrl/⌘ K anywhere in Studio. */
 export function installPalette() {
   document.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    // Not while typing: a shortcut without Ctrl/⌘ (like ?) would eat the key.
+    const t = /** @type {HTMLElement | null} */ (e.target);
+    const typing = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    if (matches('palette', e)) {
       e.preventDefault();
       void openPalette();
+    } else if (matches('theme', e)) {
+      e.preventDefault();
+      toggleTheme();
+    } else if (!typing && !document.querySelector('dialog[open]') && matches('shortcuts', e)) {
+      e.preventDefault();
+      location.hash = '#/account/~shortcuts';
     }
   });
 }

@@ -158,6 +158,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
     route.startsWith('/site/')
   )
     return 'open';
+  // Secret scanner reports are signed with their own secret, never sent with an admin token.
+  if (route.startsWith('/secret-scanning/')) return 'deny';
   // Sign-in, invitations and one's own account: the handlers check who is asking.
   if (route === '/admin/v1/me' || route.startsWith('/admin/v1/me/')) return 'open';
   if (route.startsWith('/admin/v1/session') || route === '/admin/v1/invites/accept') return 'open';

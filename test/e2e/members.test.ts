@@ -174,3 +174,67 @@ test('team access: own profile and activity, team settings, OAuth apps, and appr
   assert.equal(got.status, 200);
   assert.equal((await got.json()).member, 'grace@example.com');
 });
+
+test('keyboard shortcuts follow the member; a leaked secret key is shown and rotated', async () => {
+  // Turn the theme shortcut off and move the command menu to other keys.
+  await page.goto(`${base}/studio/#/account/~shortcuts`);
+  await page.waitForSelector('table[data-shortcuts] tr[data-shortcut=palette]');
+  await page.locator('tr[data-shortcut=theme] input[type=checkbox]').uncheck();
+  await page.waitForSelector('tr[data-shortcut=theme] td:has-text("Off")');
+  await page.locator('tr[data-shortcut=palette] button:has-text("Change keys")').click();
+  const rec = page.locator('dialog[open] input');
+  await rec.focus();
+  await page.keyboard.press('Control+Shift+P');
+  await page.waitForSelector('dialog[open] [data-recorded]:has-text("P")');
+  await page.locator('dialog[open] button:has-text("Save")').click();
+  await page.waitForSelector('tr[data-shortcut=palette] button:has-text("Reset to")');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/account-shortcuts.png`, fullPage: true });
+
+  const stored = await s.ctx.db.query(`SELECT preferences FROM bauta.admin_members WHERE email = 'grace@example.com'`);
+  assert.deepEqual(stored.rows[0].preferences, { shortcuts: { theme: false, palette: 'mod+shift+p' } });
+
+  // The new keys open the command menu; the old ones no longer do.
+  await page.locator('main h1').click();
+  await page.keyboard.press('Control+k');
+  await page.waitForTimeout(150);
+  assert.equal(await page.locator('dialog.cmdk[open]').count(), 0, 'Ctrl+K is no longer bound');
+  await page.keyboard.press('Control+Shift+P');
+  await page.waitForSelector('dialog.cmdk[open]');
+  await page.keyboard.press('Escape');
+
+  // Kept on the account: a fresh page load picks them up from the server.
+  await page.evaluate(() => localStorage.removeItem('bauta.shortcuts'));
+  await page.reload();
+  await page.waitForSelector('table[data-shortcuts] tr[data-shortcut=theme] td:has-text("Off")');
+  await page.locator('tr[data-shortcut=palette] button:has-text("Reset to")').click();
+  await page.waitForSelector('tr[data-shortcut=palette]:not(:has(button:has-text("Reset to")))');
+
+  // A secret key sent from another site's page is marked leaked; rotating it revokes it.
+  const service = await s.ctx.jwt.serviceKey;
+  const made = await (
+    await fetch(`${base}/admin/v1/api-keys`, {
+      method: 'POST',
+      headers: { apikey: service, 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'secret', name: 'worker' }),
+    })
+  ).json();
+  const refused = await fetch(`${base}/rest/v1/`, { headers: { apikey: made.secret, origin: 'https://shop.example' } });
+  assert.equal(refused.status, 401);
+  for (let i = 0; i < 50; i++) {
+    const r = await s.ctx.db.query(`SELECT leaked_at FROM bauta.api_keys WHERE id = $1`, [made.id]);
+    if (r.rows[0].leaked_at) break;
+    await new Promise((ok) => setTimeout(ok, 20));
+  }
+  await page.goto(`${base}/studio/#/api/~keys`);
+  await page.waitForSelector(`[data-leaked="${made.id}"]:has-text("shop.example")`);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/api-keys-leaked.png`, fullPage: true });
+  await page.locator(`tr:has([data-leaked="${made.id}"]) button:has-text("Rotate")`).click();
+  await page.locator('dialog[open] input[name=revoke_old]').check();
+  await page.locator('dialog[open] button[type=submit]').click();
+  const fresh = (await page.locator('dialog[open] code.key').textContent())!.trim();
+  assert.match(fresh, /^bauta_secret_/);
+  await page.locator('dialog[open]').getByRole('button', { name: 'Done' }).click();
+  await page.waitForSelector(`[data-leaked="${made.id}"]`, { state: 'detached' });
+  assert.equal((await fetch(`${base}/rest/v1/`, { headers: { apikey: made.secret } })).status, 401);
+  assert.equal((await fetch(`${base}/rest/v1/`, { headers: { apikey: fresh } })).status, 200);
+});

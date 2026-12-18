@@ -471,7 +471,7 @@ n	title	verdict	evidence	missing
 470	See API keys in Project Settings	Done	#/api (api.js:80)	
 471	Go to API Keys	Done	#/api (api.js:80)	
 472	Project Settings	Done	#/settings/~logs LOG_REQUESTS/LOG_IPS/LOG_RETENTION_DAYS (catalog.ts:622-626)	
-473	Leaked Service Key Detected	Partial	Secret keys refused from browser origins with secret_key_in_browser (src/context.ts:80-85); revoke in #/api	No leaked-key detection or alert: surface browser-use attempts as an incident/advisor finding with a rotate prompt, optional secret-scanning feed
+473	Leaked Service Key Detected	Done	Batch 9 theme 8: a secret key used from another site's page or reported by a secret scanner (POST /secret-scanning/v1/report, HMAC SECRET_SCANNING_SECRET, GitHub report shape) is marked leaked (bauta.api_keys.leaked_at, migration 0045) and raised once: security.secret_key_leaked log entry, api_key.leaked audit, advisor finding secret_key_exposed, Leaked badge in #/api/~keys, alert kind leaked_secret_keys; Rotate (POST /admin/v1/api-keys/:id/rotate) and optional auto-revoke API_KEYS_REVOKE_LEAKED (src/admin/secret-scanning.ts, test/integration/leaked-keys.test.ts)	
 474	Infrastructure alerts firing	Done	#/observability alerts rules/incidents (/admin/v1/alerts/*)	
 475	JWT Signing Keys	Done	Auth signing keys create/activate/revoke (auth-security.js:44-170; /admin/v1/auth/signing-keys)	
 476	Settings	Done	#/settings (main.js:83, settings.js)	
@@ -517,7 +517,7 @@ n	title	verdict	evidence	missing
 516	Audit	Done	studio/app/pages/logs.js (#/logs)	
 517	Documents	Cloud-only	-	
 518	Webhooks / [endpointId]	Done	studio/app/pages/api.js:772-911 deliveries, redeliver, test, rotate secret	
-519	Preferences	Partial	Batch 9 theme 6: PATCH /admin/v1/me (name), POST /admin/v1/me/email with confirmation link, theme on the account page (account.js profile and preferences cards). Bauta sends no analytics, so there is nothing to opt out of	Keyboard shortcuts are fixed; no per-person shortcut preferences
+519	Preferences	Done	Batch 9 theme 6 profile, email change and theme; batch 9 theme 8: #/account/~shortcuts turns each Studio shortcut off or rebinds it, kept on the member account (GET/PUT /admin/v1/me/preferences, studio/app/shortcuts.js; test/e2e/members.test.ts)	
 520	Security	Done	studio/app/pages/account.js:67,118,162 (password, MFA, recovery codes, sessions)	
 521	Access Tokens	Done	studio/app/pages/access.js:93,121,427 (create scoped/expiring, revoke)	
 522	OAuth Apps	Done	Same as 497; members see connected apps (MCP and registered) on the Account page	

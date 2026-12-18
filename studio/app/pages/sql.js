@@ -16,6 +16,7 @@ import {
   copyText,
 } from '../dom.js';
 import { reportError } from '../main.js';
+import { matches, shortcutLabel } from '../shortcuts.js';
 import { SQL_TEMPLATES, SQL_TEMPLATE_GROUPS } from './sql-templates.js';
 
 /**
@@ -149,7 +150,7 @@ export async function sqlPage() {
   const output = h(
     'div',
     { class: 'sql-output' },
-    empty('Run a query to see results. Ctrl/⌘ + Enter runs; Ctrl + Space completes.'),
+    empty(`Run a query to see results. ${shortcutLabel('run')} runs; ${shortcutLabel('complete')} completes.`),
   );
   const status = h('span', { class: 'muted' });
   const tabBar = h('div', { class: 'sql-tabs', role: 'tablist', 'aria-label': 'Queries' });
@@ -355,16 +356,16 @@ export async function sqlPage() {
         return hideSuggest();
       }
     }
-    if (e.ctrlKey && e.key === ' ') {
+    if (matches('complete', e)) {
       e.preventDefault();
       return showSuggest(true);
     }
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    if (matches('run', e)) {
       e.preventDefault();
       hideSuggest();
       void run();
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    if (matches('save', e)) {
       e.preventDefault();
       void saveQuery();
     }
@@ -431,7 +432,7 @@ export async function sqlPage() {
               ),
             ),
           )
-        : h('p', { class: 'muted fine' }, 'Save a query (Ctrl/⌘ + S) to keep it here.'),
+        : h('p', { class: 'muted fine' }, `Save a query (${shortcutLabel('save')}) to keep it here.`),
     );
   }
 
@@ -762,7 +763,7 @@ export async function sqlPage() {
             { class: 'toolbar' },
             h('button', { onclick: run }, icon('play'), 'Run'),
             h('label', { class: 'check' }, readOnly, h('span', null, 'Read-only (one statement)')),
-            h('button', { class: 'secondary', onclick: saveQuery, title: 'Ctrl/⌘ + S' }, 'Save'),
+            h('button', { class: 'secondary', onclick: saveQuery, title: shortcutLabel('save') }, 'Save'),
             h('button', { class: 'ghost', onclick: queryMenu, 'aria-label': 'Saved query options' }, '⋯'),
             h(
               'a',

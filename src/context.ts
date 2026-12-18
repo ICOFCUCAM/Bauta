@@ -7,6 +7,7 @@ import type { SchemaCache } from './rest/schema.js';
 import type { Sentinel } from './sentinel/index.js';
 import type { Auditor } from './sentinel/auditor.js';
 import { ApiError } from './rest/query.js';
+import { raiseLeak } from './admin/secret-scanning.js';
 import type { Metrics } from './metrics.js';
 import type { SessionService } from './auth/session.js';
 import type { OneTimeTokens } from './auth/otp.js';
@@ -93,6 +94,13 @@ async function resolveClaims(ctx: Ctx, req: FastifyRequest, opts: { optional?: b
       message: 'A secret API key was sent from a browser page on another site',
       data: { api_key: (claims as { api_key?: string }).api_key, origin: String(req.headers.origin).slice(0, 200) },
     });
+    // The first sighting marks the key leaked (shown on the API keys page, raised once).
+    const keyId = (claims as { api_key?: string }).api_key;
+    if (keyId && keyId !== 'internal' && ctx.apiKeys)
+      void ctx.apiKeys
+        .markLeaked(keyId, 'browser', String(req.headers.origin ?? '').slice(0, 200) || null)
+        .then((k) => k && raiseLeak(ctx, req, k, false))
+        .catch((err) => ctx.log.warn({ err }, 'could not mark the secret key leaked'));
     throw new ApiError(
       401,
       'Secret API keys can’t be used from a browser: use a publishable key there',

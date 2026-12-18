@@ -101,25 +101,26 @@ Each server samples every minute (`bauta.metric_points`): `process_cpu_percent`,
 
 A rule measures something over a window and fires when it crosses its threshold (above, or below for free disk space). Rules are checked every minute by one server.
 
-| Kind                                                                           | Measures                                                                                      |
-| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| `error_rate` (`service`, `min_requests`)                                       | % of requests answered 5xx                                                                    |
-| `latency_p95` (`service`)                                                      | p95 latency in ms                                                                             |
-| `failed_logins`                                                                | Failed sign-ins                                                                               |
-| `security_events` (`min_severity`, 4 by default)                               | Sentinel events at or above a severity                                                        |
-| `function_errors` (`function`)                                                 | Failed invocations                                                                            |
-| `webhook_dead`, `webhook_backlog`                                              | Deliveries given up / waiting                                                                 |
-| `disk_free_percent`                                                            | Lowest free disk space (below the threshold fires)                                            |
-| `db_connections_percent`, `db_lock_waits`, `db_longest_query_seconds`          | Database saturation                                                                           |
-| `event_loop_delay`                                                             | A server's event loop delay (p99, ms)                                                         |
-| `backup_age_hours`                                                             | Hours since the last successful backup                                                        |
-| `servers_down`                                                                 | Servers that stopped reporting                                                                |
-| `db_size_bytes`, `storage_bytes`, `monthly_active_users`, `egress_bytes_month` | Usage limits                                                                                  |
-| `log_count` (`service`, `level`, `event`)                                      | Log entries matching a filter, e.g. `event: "security.blocked"`                               |
-| `realtime_connections_percent`                                                 | Realtime connections as a % of the limit                                                      |
-| `realtime_authz_p95`, `realtime_authz_denied`                                  | Channel authorization time (p95, ms) / refused joins                                          |
-| `database_unavailable`                                                         | 1 when the database is unreachable, in recovery, read-only, or near transaction ID wraparound |
-| `cron_failures`                                                                | Failed SQL cron runs and scheduled function runs                                              |
+| Kind                                                                           | Measures                                                                                              |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `error_rate` (`service`, `min_requests`)                                       | % of requests answered 5xx                                                                            |
+| `latency_p95` (`service`)                                                      | p95 latency in ms                                                                                     |
+| `failed_logins`                                                                | Failed sign-ins                                                                                       |
+| `security_events` (`min_severity`, 4 by default)                               | Sentinel events at or above a severity                                                                |
+| `function_errors` (`function`)                                                 | Failed invocations                                                                                    |
+| `webhook_dead`, `webhook_backlog`                                              | Deliveries given up / waiting                                                                         |
+| `disk_free_percent`                                                            | Lowest free disk space (below the threshold fires)                                                    |
+| `db_connections_percent`, `db_lock_waits`, `db_longest_query_seconds`          | Database saturation                                                                                   |
+| `event_loop_delay`                                                             | A server's event loop delay (p99, ms)                                                                 |
+| `backup_age_hours`                                                             | Hours since the last successful backup                                                                |
+| `servers_down`                                                                 | Servers that stopped reporting                                                                        |
+| `db_size_bytes`, `storage_bytes`, `monthly_active_users`, `egress_bytes_month` | Usage limits                                                                                          |
+| `log_count` (`service`, `level`, `event`)                                      | Log entries matching a filter, e.g. `event: "security.blocked"`                                       |
+| `realtime_connections_percent`                                                 | Realtime connections as a % of the limit                                                              |
+| `realtime_authz_p95`, `realtime_authz_denied`                                  | Channel authorization time (p95, ms) / refused joins                                                  |
+| `database_unavailable`                                                         | 1 when the database is unreachable, in recovery, read-only, or near transaction ID wraparound         |
+| `cron_failures`                                                                | Failed SQL cron runs and scheduled function runs                                                      |
+| `leaked_secret_keys`                                                           | Secret API keys marked leaked and not yet revoked ([api-access.md](api-access.md#leaked-secret-keys)) |
 
 When a rule fires, an **incident** opens and its **channels** are told; while it keeps firing nothing more is sent; when it comes back, the incident resolves and the channels are told again. Channels:
 

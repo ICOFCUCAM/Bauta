@@ -104,6 +104,7 @@ import {
   type CounterBackend,
 } from './sentinel/counters.js';
 import { memberRoutes } from './admin/member-routes.js';
+import { secretScanningRoutes } from './admin/secret-scanning.js';
 import { memberSsoRoutes } from './admin/member-sso.js';
 import { cliLoginRoutes } from './admin/cli-login.js';
 import { mcpOAuthRoutes } from './mcp/oauth.js';
@@ -671,6 +672,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const members = new MemberService(db, cfg, access, sentinel);
   members.mailer = auth.mailer;
   memberRoutes(app, ctx, members);
+  secretScanningRoutes(app, ctx);
   memberSsoRoutes(app, ctx, members);
   cliLoginRoutes(app, ctx);
   mcpOAuthRoutes(app, ctx);

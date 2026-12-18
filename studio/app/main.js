@@ -2,6 +2,7 @@
 import { api, ApiError } from './api.js';
 import { append, h, icon, replace, toast } from './dom.js';
 import { openPalette, installPalette } from './cmdk.js';
+import { setShortcutChoices, shortcutLabel } from './shortcuts.js';
 import { overviewPage } from './pages/overview.js';
 import { tablesPage } from './pages/tables.js';
 import { SQL_STORAGE_KEYS, sqlPage } from './pages/sql.js';
@@ -97,7 +98,7 @@ const ROUTES = [
   { pattern: /^settings\/~([a-z]+)$/, nav: 'settings', render: projectSettingsPage },
   { pattern: /^licence$/, nav: 'licence', render: licencePage },
   { pattern: /^account$/, nav: 'account', render: accountPage },
-  { pattern: /^account\/~(activity)$/, nav: 'account', render: accountPage },
+  { pattern: /^account\/~(activity|shortcuts)$/, nav: 'account', render: accountPage },
 ];
 
 /** Page id, label, icon, and the permission needed to see it. @typedef {[string, string, Parameters<typeof icon>[0], string]} NavItem */
@@ -169,6 +170,12 @@ const navGroup = (id) => NAV_GROUPS.find((g) => g.items.some(([n]) => n === id))
 /** Load who is signed in; the first page they may see. */
 export async function loadMe() {
   api.me = await api.get('/admin/v1/me');
+  // A member's shortcut choices follow them; without an account they stay in this browser.
+  if (api.me?.kind === 'member' && api.me.member?.mfa === 'ok')
+    await api
+      .get('/admin/v1/me/preferences')
+      .then((p) => setShortcutChoices(p.shortcuts))
+      .catch(() => {});
   return NAV.find(([, , , p]) => canSee(p))?.[0] ?? 'overview';
 }
 
@@ -504,7 +511,7 @@ function shell() {
       { type: 'button', class: 'secondary search-btn', onclick: () => openPalette(), 'aria-label': 'Search Studio' },
       icon('search'),
       h('span', { class: 'search-label' }, 'Search tables, pages, actions'),
-      h('kbd', null, navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'),
+      shortcutLabel('palette') === 'Off' ? null : h('kbd', null, shortcutLabel('palette')),
     ),
     h(
       'button',

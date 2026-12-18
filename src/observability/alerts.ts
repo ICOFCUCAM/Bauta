@@ -51,6 +51,11 @@ export const RULE_KINDS: Record<
     unit: 'count',
     direction: 'above',
   },
+  leaked_secret_keys: {
+    label: 'Secret API keys marked leaked and not revoked',
+    unit: 'count',
+    direction: 'above',
+  },
   cron_failures: { label: 'Failed cron runs (SQL jobs and scheduled functions)', unit: 'count', direction: 'above' },
   log_count: {
     label: 'Log entries matching (service, level, event)',
@@ -210,6 +215,10 @@ export class AlertEngine {
         return one(
           `SELECT count(*) AS v FROM bauta.webhook_deliveries WHERE status = 'dead' AND next_attempt_at > now() - make_interval(mins => $1)`,
           [w],
+        );
+      case 'leaked_secret_keys':
+        return one(
+          `SELECT count(*) AS v FROM bauta.api_keys WHERE kind = 'secret' AND leaked_at IS NOT NULL AND revoked_at IS NULL`,
         );
       case 'webhook_backlog':
         return one(`SELECT count(*) AS v FROM bauta.webhook_deliveries WHERE status = 'pending'`);

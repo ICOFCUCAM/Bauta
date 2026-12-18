@@ -205,23 +205,43 @@ export async function batch9Lints(q: Query, add: Add, check: Check, cfg?: Config
     if (f) add({ ...f, object: 'postgres', category: 'configuration' });
   });
 
-  await check('secret keys seen in browsers', async () => {
-    for (const x of await q<{ id: string; name: string; n: number; origins: string[]; last: Date }>(
-      `SELECT k.id, k.name, count(*)::int AS n, max(l.at) AS last,
-              (array_agg(DISTINCT l.data->>'origin'))[1:5] AS origins
-         FROM bauta.logs l JOIN bauta.api_keys k ON k.id::text = l.data->>'api_key'
-        WHERE l.event = 'security.secret_key_in_browser' AND l.at > now() - interval '7 days'
-          AND k.revoked_at IS NULL
-        GROUP BY k.id, k.name`,
-    ))
+  await check('leaked secret keys', async () => {
+    for (const x of await q<{
+      id: string;
+      name: string;
+      source: string;
+      url: string | null;
+      replaced: boolean;
+      n: number;
+      origins: string[] | null;
+    }>(
+      `SELECT k.id, k.name, k.leak_source AS source, k.leak_url AS url, (k.replaced_by IS NOT NULL) AS replaced,
+              (SELECT count(*)::int FROM bauta.logs l WHERE l.event = 'security.secret_key_in_browser'
+                  AND l.data->>'api_key' = k.id::text AND l.at > now() - interval '7 days') AS n,
+              (SELECT (array_agg(DISTINCT l.data->>'origin'))[1:5] FROM bauta.logs l
+                WHERE l.event = 'security.secret_key_in_browser' AND l.data->>'api_key' = k.id::text
+                  AND l.at > now() - interval '7 days') AS origins
+         FROM bauta.api_keys k
+        WHERE k.kind = 'secret' AND k.revoked_at IS NULL
+          AND (k.leaked_at IS NOT NULL OR EXISTS (
+                SELECT 1 FROM bauta.logs l WHERE l.event = 'security.secret_key_in_browser'
+                   AND l.data->>'api_key' = k.id::text AND l.at > now() - interval '7 days'))`,
+    )) {
+      const where =
+        x.source === 'browser' || !x.source
+          ? `It was sent from a browser${x.n ? ` ${x.n} time${x.n === 1 ? '' : 's'} this week` : ''}, from ${(x.origins ?? []).filter(Boolean).join(', ') || 'another site'}.`
+          : `A secret scanner found it${x.url ? ` at ${x.url}` : ''}.`;
       add({
         kind: 'secret_key_exposed',
         object: x.id,
         category: 'security',
         level: 'error',
-        title: `The secret key “${x.name}” was sent from a browser ${x.n} time${x.n === 1 ? '' : 's'} this week`,
-        detail: `From ${x.origins.filter(Boolean).join(', ') || 'another site'}. Create a new secret key under API → Keys, move your servers to it, then revoke this one. Use a publishable key in browsers.`,
+        title: `The secret key “${x.name}” has leaked`,
+        detail: x.replaced
+          ? `${where} A new key replaces it: revoke this one under API → Keys once your servers use the new one.`
+          : `${where} Rotate it under API → Keys (a new key is made and this one revoked when you say), then use a publishable key in browsers.`,
       });
+    }
   });
 
   await check('service error rates', async () => {

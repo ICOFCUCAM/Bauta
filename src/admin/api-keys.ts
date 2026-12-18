@@ -32,6 +32,19 @@ export interface ApiKey {
   last_used_at: string | null;
   revoked_at: string | null;
   revoked_by: string | null;
+  /** Secret keys: when it was seen where it should not be (a browser page, a scanner report). */
+  leaked_at: string | null;
+  leak_source: string | null;
+  leak_url: string | null;
+  replaced_by: string | null;
+}
+
+/** One finding from a secret scanner, in the shape GitHub secret scanning sends. */
+export interface LeakReport {
+  token: string;
+  type?: string;
+  url?: string;
+  source?: string;
 }
 
 export const isApiKey = (t: string | undefined): t is string =>
@@ -39,7 +52,8 @@ export const isApiKey = (t: string | undefined): t is string =>
 
 const hash = (t: string) => createHash('sha256').update(t).digest('hex');
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
-const COLUMNS = `id, kind, name, description, prefix, value, created_by, created_at, last_used_at, revoked_at, revoked_by`;
+const COLUMNS = `id, kind, name, description, prefix, value, created_by, created_at, last_used_at, revoked_at, revoked_by,
+                 leaked_at, leak_source, leak_url, replaced_by`;
 const row = (r: Record<string, unknown>): ApiKey => ({
   id: r.id as string,
   kind: r.kind as ApiKeyKind,
@@ -52,6 +66,10 @@ const row = (r: Record<string, unknown>): ApiKey => ({
   last_used_at: iso(r.last_used_at as Date | null),
   revoked_at: iso(r.revoked_at as Date | null),
   revoked_by: (r.revoked_by as string | null) ?? null,
+  leaked_at: iso((r.leaked_at as Date | null) ?? null),
+  leak_source: (r.leak_source as string | null) ?? null,
+  leak_url: (r.leak_url as string | null) ?? null,
+  replaced_by: (r.replaced_by as string | null) ?? null,
 });
 
 export class ApiKeyStore {
@@ -150,5 +168,81 @@ export class ApiKeyStore {
     this.active.delete(r.rows[0].key_hash);
     this.onChange();
     return row(r.rows[0]);
+  }
+
+  /**
+   * Mark a secret key leaked. The first sighting is kept (when and where it was first seen);
+   * returns the key when this is news, so the caller can raise it once.
+   */
+  async markLeaked(id: string, source: string, url: string | null): Promise<ApiKey | null> {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+    const r = await this.db.query(
+      `UPDATE bauta.api_keys SET leaked_at = now(), leak_source = $2, leak_url = $3
+        WHERE id = $1 AND kind = 'secret' AND leaked_at IS NULL AND revoked_at IS NULL
+        RETURNING ${COLUMNS}`,
+      [id, source.slice(0, 100), url ? url.slice(0, 500) : null],
+    );
+    return r.rowCount ? row(r.rows[0]) : null;
+  }
+
+  /** Clear the mark: the sighting was a false alarm (it was a test, the page is ours). */
+  async clearLeak(id: string): Promise<ApiKey> {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ApiError(404, 'API key not found', 'not_found');
+    const r = await this.db.query(
+      `UPDATE bauta.api_keys SET leaked_at = NULL, leak_source = NULL, leak_url = NULL WHERE id = $1 RETURNING ${COLUMNS}`,
+      [id],
+    );
+    if (!r.rowCount) throw new ApiError(404, 'API key not found', 'not_found');
+    return row(r.rows[0]);
+  }
+
+  /**
+   * Replace a key: a new one of the same kind and name, the old one pointing at it. The old key
+   * keeps working until it is revoked (revokeOld), so servers can move to the new key first.
+   */
+  async rotate(id: string, by: string, revokeOld: boolean) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ApiError(404, 'API key not found', 'not_found');
+    const old = await this.db.query(`SELECT ${COLUMNS} FROM bauta.api_keys WHERE id = $1 AND revoked_at IS NULL`, [id]);
+    if (!old.rowCount) throw new ApiError(404, 'API key not found or already revoked', 'not_found');
+    const o = row(old.rows[0]);
+    if (o.replaced_by)
+      throw new ApiError(
+        409,
+        'This key was already replaced: revoke it once your servers use the new one',
+        'already_rotated',
+      );
+    const created = await this.create(o.kind, o.name, `Replaces ${o.prefix}…`, by);
+    await this.db.query(`UPDATE bauta.api_keys SET replaced_by = $2 WHERE id = $1`, [id, created.id]);
+    const revoked = revokeOld ? await this.revoke(id, by) : null;
+    return { key: created, old: revoked ?? { ...o, replaced_by: created.id } };
+  }
+
+  /**
+   * Findings from a secret scanner. Each token that is one of this project's keys is labelled as
+   * GitHub secret scanning expects: a secret key is a true positive (and marked leaked, or
+   * revoked), a publishable key a false positive (they are public). Unknown tokens are left out.
+   */
+  async reportLeaks(items: LeakReport[], revoke: boolean) {
+    const results: { token_raw: string; token_type: string; label: 'true_positive' | 'false_positive' }[] = [];
+    const leaked: { key: ApiKey; revoked: boolean; report: LeakReport }[] = [];
+    for (const it of items) {
+      const token = String(it.token ?? '');
+      if (!KEY_RE.test(token)) continue;
+      const r = await this.db.query(`SELECT ${COLUMNS} FROM bauta.api_keys WHERE key_hash = $1`, [hash(token)]);
+      if (!r.rowCount) continue;
+      const k = row(r.rows[0]);
+      const type = String(it.type ?? `bauta_${k.kind}_key`).slice(0, 100);
+      if (k.kind === 'publishable') {
+        results.push({ token_raw: token, token_type: type, label: 'false_positive' });
+        continue;
+      }
+      results.push({ token_raw: token, token_type: type, label: 'true_positive' });
+      if (k.revoked_at) continue;
+      const source = `scanner${it.source ? `:${String(it.source).slice(0, 80)}` : ''}`;
+      const marked = (await this.markLeaked(k.id, source, it.url ? String(it.url) : null)) ?? k;
+      const done = revoke ? await this.revoke(k.id, 'secret-scanner') : null;
+      leaked.push({ key: done ?? marked, revoked: !!done, report: it });
+    }
+    return { results, leaked };
   }
 }

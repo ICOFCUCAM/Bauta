@@ -189,7 +189,11 @@ export interface Config {
    * legacyEnabled: the JWT anon and service_role keys work. legacySecretUserTokens: user tokens
    * signed with BAUTA_JWT_SECRET (HS256) are accepted while an asymmetric signing key is in use.
    */
-  apiKeys: { legacyEnabled: boolean; legacySecretUserTokens: boolean };
+  /**
+   * scanningSecret: signs reports from a secret scanner (POST /secret-scanning/v1/report); empty
+   * turns the endpoint off. revokeLeaked: a secret key a scanner reports is revoked at once.
+   */
+  apiKeys: { legacyEnabled: boolean; legacySecretUserTokens: boolean; scanningSecret: string; revokeLeaked: boolean };
   /** The MCP server for AI agents (design 10). */
   mcp: { enabled: boolean; allowWrites: boolean };
   /** The database advisor's autopilot (design 09). */
@@ -1222,6 +1226,15 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     apiKeys: {
       legacyEnabled: bool('API_LEGACY_KEYS_ENABLED', true),
       legacySecretUserTokens: bool('AUTH_LEGACY_SECRET_USER_TOKENS', true),
+      scanningSecret: (() => {
+        const v = str('SECRET_SCANNING_SECRET', '');
+        if (v && v.length < 32) {
+          problems.push('SECRET_SCANNING_SECRET must be at least 32 characters');
+          return '';
+        }
+        return v;
+      })(),
+      revokeLeaked: bool('API_KEYS_REVOKE_LEAKED', false),
     },
     mcp: { enabled: bool('MCP_ENABLED', true), allowWrites: bool('MCP_ALLOW_WRITES', false) },
     advisor: {

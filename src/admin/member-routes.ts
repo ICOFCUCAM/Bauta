@@ -112,6 +112,16 @@ export function memberRoutes(app: FastifyInstance, ctx: Ctx, members: MemberServ
     return m;
   });
 
+  app.get('/admin/v1/me/preferences', async (req) => {
+    const { actor } = await memberOf(req);
+    return members.preferences(actor);
+  });
+
+  app.put('/admin/v1/me/preferences', async (req) => {
+    const { actor } = await memberOf(req);
+    return members.setPreferences(actor, req.body);
+  });
+
   app.post('/admin/v1/me/email', async (req, reply) => {
     const { actor } = await memberOf(req);
     const b = body(req);

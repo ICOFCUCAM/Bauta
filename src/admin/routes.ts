@@ -3,6 +3,7 @@ import { audit, requireService, type Ctx } from '../context.js';
 import { applyMigrations, checksumOf, MigrationError, MIGRATION_NAME_RE } from '../db/migrate.js';
 import { PERMISSION_INFO, PERMISSIONS, ROLES, SERVICE_KEY_ACTOR, type AdminActor } from './access.js';
 import { ApiError } from '../rest/query.js';
+import { leakItems, raiseLeak } from './secret-scanning.js';
 import { hiddenSchema, readOnlySchema, studioSchemas } from '../rest/studio-schemas.js';
 import { VERSION } from '../version.js';
 
@@ -109,6 +110,40 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
     const key = await ctx.apiKeys.revoke((req.params as { id: string }).id, by);
     await audit(ctx, req, claims, 'api_key.revoke', key.id, { kind: key.kind, name: key.name });
     return key;
+  });
+
+  /** Replace a key with a new one of the same kind; the old one is revoked now or later. */
+  app.post('/admin/v1/api-keys/:id/rotate', async (req, reply) => {
+    const claims = await requireService(ctx, req);
+    if (!ctx.apiKeys) throw new ApiError(503, 'API keys are unavailable');
+    const by = String(claims.actor ?? claims.sub ?? claims.role);
+    const revokeOld = (req.body as { revoke_old?: unknown } | undefined)?.revoke_old === true;
+    const r = await ctx.apiKeys.rotate((req.params as { id: string }).id, by, revokeOld);
+    await audit(ctx, req, claims, 'api_key.rotate', r.old.id, {
+      kind: r.key.kind,
+      name: r.key.name,
+      replaced_by: r.key.id,
+      revoked_old: revokeOld,
+    });
+    return reply.code(201).send(r);
+  });
+
+  /** The leak was a false alarm. */
+  app.post('/admin/v1/api-keys/:id/clear-leak', async (req) => {
+    const claims = await requireService(ctx, req);
+    if (!ctx.apiKeys) throw new ApiError(503, 'API keys are unavailable');
+    const key = await ctx.apiKeys.clearLeak((req.params as { id: string }).id);
+    await audit(ctx, req, claims, 'api_key.leak_cleared', key.id, { name: key.name });
+    return key;
+  });
+
+  /** Report tokens found somewhere (a repository, a paste): the same as the scanner endpoint. */
+  app.post('/admin/v1/api-keys/report-leaks', async (req) => {
+    await requireService(ctx, req);
+    if (!ctx.apiKeys) throw new ApiError(503, 'API keys are unavailable');
+    const { results, leaked } = await ctx.apiKeys.reportLeaks(leakItems(req.body), ctx.cfg.apiKeys.revokeLeaked);
+    for (const l of leaked) await raiseLeak(ctx, req, l.key, l.revoked);
+    return { results, leaked: leaked.map((l) => ({ id: l.key.id, name: l.key.name, revoked: l.revoked })) };
   });
 
   /**

@@ -264,6 +264,7 @@
 <tr><td><code>realtime_authz_p95</code>, <code>realtime_authz_denied</code></td><td>Channel authorization time (p95, ms) / refused joins</td></tr>
 <tr><td><code>database_unavailable</code></td><td>1 when the database is unreachable, in recovery, read-only, or near transaction ID wraparound</td></tr>
 <tr><td><code>cron_failures</code></td><td>Failed SQL cron runs and scheduled function runs</td></tr>
+<tr><td><code>leaked_secret_keys</code></td><td>Secret API keys marked leaked and not yet revoked (<a href="/docs/api-access#leaked-secret-keys">api-access.md</a>)</td></tr>
 </tbody>
 </table></div>
 <p>When a rule fires, an <strong>incident</strong> opens and its <strong>channels</strong> are told; while it keeps firing nothing more is sent; when it comes back, the incident resolves and the channels are told again. Channels:</p>
