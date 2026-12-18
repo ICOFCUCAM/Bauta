@@ -519,7 +519,7 @@ n	title	verdict	evidence	missing
 518	Webhooks / [endpointId]	Done	studio/app/pages/api.js:772-911 deliveries, redeliver, test, rotate secret	
 519	Preferences	Done	Batch 9 theme 6 profile, email change and theme; batch 9 theme 8: #/account/~shortcuts turns each Studio shortcut off or rebinds it, kept on the member account (GET/PUT /admin/v1/me/preferences, studio/app/shortcuts.js; test/e2e/members.test.ts)	
 520	Security	Done	studio/app/pages/account.js:67,118,162 (password, MFA, recovery codes, sessions)	
-521	Access Tokens	Done	studio/app/pages/access.js:93,121,427 (create scoped/expiring, revoke)	
+521	Access Tokens	Done	Account > Access tokens tab (studio/app/pages/tokens.js, account.js #/account/~tokens): masked stp_pat_ + last4, filter, API/CLI docs links, Configure > Review with expiry 7d recommended/custom date/never (owners), scoped by group None/Read/Write or full access (legacy badge, dismissible notice), menu rename/allowed addresses/activity/regenerate with grace/revoke; PATCH, /regenerate, /activity routes; migration 0051; advisors never-expire/expiring; test/integration/access.test.ts, members.test.ts, e2e	
 522	OAuth Apps	Done	Same as 497; members see connected apps (MCP and registered) on the Account page	
 523	Audit Logs	Done	Batch 9 theme 6: GET /admin/v1/me/audit and Account → Your activity (account.js activityPage), including entries under an earlier email	
 524	Account	Done	main.js:86 #/account -> account.js	

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyBaseLogger, FastifyRequest } from 'fastify';
 import type { Claims, Database } from '../db/index.js';
+import { allowlist, cidrProblem, type Allowlist } from '../net/allowlist.js';
 import { ApiError } from '../rest/query.js';
 
 /**
@@ -69,6 +70,59 @@ export const PERMISSION_INFO: Record<Permission, string> = {
   'licence:manage': 'Activate, renew and remove the Bauta licence',
 };
 
+/**
+ * Permissions in groups, for choosing them a group at a time (None, Read or Write). Every
+ * permission is in exactly one group (a test checks). Read gives the group's `:read` permissions;
+ * Write gives all of them.
+ */
+export const PERMISSION_GROUPS: { id: string; label: string; description: string; permissions: Permission[] }[] = [
+  {
+    id: 'project',
+    label: 'Project',
+    description: 'Overview, metrics, logs and alerts',
+    permissions: ['project:read', 'metrics:read', 'logs:read', 'alerts:write'],
+  },
+  {
+    id: 'database',
+    label: 'Database',
+    description: 'SQL, table data and backups',
+    permissions: [
+      'sql:read',
+      'sql:write',
+      'data:read',
+      'data:write',
+      'backups:read',
+      'backups:write',
+      'backups:restore',
+    ],
+  },
+  {
+    id: 'services',
+    label: 'Application services',
+    description: 'Users, storage and realtime',
+    permissions: [
+      'users:read',
+      'users:write',
+      'users:impersonate',
+      'storage:read',
+      'storage:write',
+      'realtime:broadcast',
+    ],
+  },
+  {
+    id: 'delivery',
+    label: 'Infrastructure and delivery',
+    description: 'Edge Functions, their secrets, and webhooks',
+    permissions: ['functions:read', 'functions:write', 'functions:secrets', 'webhooks:read', 'webhooks:write'],
+  },
+  {
+    id: 'account',
+    label: 'Account and organization',
+    description: 'Members and tokens, security, the audit log and the licence',
+    permissions: ['access:manage', 'security:read', 'security:write', 'audit:read', 'licence:manage'],
+  },
+];
+
 const all = [...PERMISSIONS];
 const reads = all.filter((p) => p.endsWith(':read'));
 export const ROLES = {
@@ -123,6 +177,8 @@ export interface AdminActor {
   permissions: ReadonlySet<Permission>;
   /** Tokens: the member who owns the token, if any (its permissions are capped by the member's role). */
   ownerMemberId?: string;
+  /** Tokens: the addresses the token may be used from (none: anywhere). */
+  allow?: Allowlist;
   /** Members: their session, email and role, and what MFA still needs (pending: code; setup: enrolment). */
   member?: { id: string; email: string; role: RoleName; sessionId?: string; mfa: 'ok' | 'pending' | 'setup' };
 }
@@ -356,16 +412,31 @@ const SESSION_RE = /^stp_ses_[A-Za-z0-9_-]{43}$/;
 export const sessionIdle = (cfg: { adminSessionIdleMinutes: number }) =>
   `${Math.trunc(cfg.adminSessionIdleMinutes)} minutes`;
 const CACHE_MS = 10_000;
-const MAX_DAYS = 365;
+export const MAX_DAYS = 365;
+/** How long a regenerated token's old value keeps working, at most. */
+export const MAX_GRACE_HOURS = 168;
+const MAX_CIDRS = 20;
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 export interface AccessToken {
   id: string;
   name: string;
   prefix: string;
+  /** The token's last four characters (null for tokens made before they were kept). */
+  last4: string | null;
   scopes: Permission[];
+  /** Follows the member's role (or every permission, for a token without a member) instead of fixed scopes. */
+  full_access: boolean;
+  /** Addresses or CIDR ranges the token may be used from; empty: anywhere. */
+  allowed_cidrs: string[];
+  /** The token that replaced this one when it was regenerated. */
+  replaced_by: string | null;
+  member_id: string | null;
   created_by: string;
   created_at: string;
-  expires_at: string;
+  /** null: never expires. */
+  expires_at: string | null;
+  updated_at: string | null;
   last_used_at: string | null;
   last_used_ip: string | null;
   revoked_at: string | null;
@@ -401,17 +472,33 @@ export class AccessService {
   async create(opts: {
     name: string;
     scopes: unknown;
+    /** Follow the member's role instead of fixed scopes (members and the service key only). */
+    fullAccess?: unknown;
+    /** Days, or null / "never" for a token that never expires (owners only). */
     expiresInDays?: unknown;
+    /** An exact expiry instead of a number of days (ISO 8601). */
+    expiresAt?: unknown;
+    allowedCidrs?: unknown;
     by: AdminActor;
   }): Promise<{ token: string; record: AccessToken }> {
-    const name = String(opts.name ?? '').trim();
-    if (!/^[\w .@:-]{1,64}$/.test(name))
-      throw new ApiError(400, 'name must be 1-64 letters, digits, spaces or . _ - @ :', 'invalid_name');
-    if (!Array.isArray(opts.scopes) || opts.scopes.length === 0)
-      throw new ApiError(400, 'scopes must be a non-empty list of permissions', 'invalid_scopes');
-    const scopes = [...new Set(opts.scopes.map(String))];
-    const unknown = scopes.filter((s) => !(PERMISSIONS as readonly string[]).includes(s));
-    if (unknown.length) throw new ApiError(400, `Unknown permissions: ${unknown.join(', ')}`, 'invalid_scopes');
+    const name = checkName(opts.name);
+    const fullAccess = opts.fullAccess === true;
+    let scopes: string[];
+    if (fullAccess) {
+      if (!(opts.by.kind === 'service_key' || (opts.by.kind === 'member' && opts.by.member?.mfa === 'ok')))
+        throw new ApiError(
+          403,
+          'Only a signed-in member or the service key can make a full-access token',
+          'full_access_not_allowed',
+        );
+      scopes = [...(opts.by.member ? ROLES[opts.by.member.role] : PERMISSIONS)];
+    } else {
+      if (!Array.isArray(opts.scopes) || opts.scopes.length === 0)
+        throw new ApiError(400, 'scopes must be a non-empty list of permissions', 'invalid_scopes');
+      scopes = [...new Set(opts.scopes.map(String))];
+      const unknown = scopes.filter((s) => !(PERMISSIONS as readonly string[]).includes(s));
+      if (unknown.length) throw new ApiError(400, `Unknown permissions: ${unknown.join(', ')}`, 'invalid_scopes');
+    }
     const missing = scopes.filter((s) => !opts.by.permissions.has(s as Permission));
     if (missing.length)
       throw new ApiError(
@@ -419,32 +506,250 @@ export class AccessService {
         `A token can't have permissions its creator lacks: ${missing.join(', ')}`,
         'scope_escalation',
       );
-    const days = opts.expiresInDays === undefined ? 90 : Number(opts.expiresInDays);
-    if (!Number.isInteger(days) || days < 1 || days > MAX_DAYS)
-      throw new ApiError(400, `expires_in_days must be a whole number from 1 to ${MAX_DAYS}`, 'invalid_expiry');
+    const expiry = this.expiry(opts.expiresInDays, opts.expiresAt, opts.by, 90);
+    const cidrs = checkCidrs(opts.allowedCidrs);
     const token = TOKEN_PREFIX + randomBytes(32).toString('base64url');
     const r = await this.db.query(
-      `INSERT INTO bauta.access_tokens (name, prefix, token_hash, scopes, created_by, expires_at, member_id)
-       VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6), $7)
+      `INSERT INTO bauta.access_tokens AS t (name, prefix, last4, token_hash, scopes, full_access, allowed_cidrs,
+                                         created_by, expires_at, member_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, coalesce($9::timestamptz, now() + make_interval(days => $10::int)), $11)
        RETURNING ${COLUMNS}`,
       // A member's token (directly or through one of their tokens) belongs to the member.
       [
         name,
         token.slice(0, 12),
+        token.slice(-4),
         hashToken(token),
         scopes.sort(),
+        fullAccess,
+        cidrs,
         opts.by.label,
-        days,
+        expiry.at,
+        expiry.days,
         opts.by.member?.id ?? opts.by.ownerMemberId ?? null,
       ],
     );
     return { token, record: row(r.rows[0]) };
   }
 
+  /**
+   * When a new token expires: `{ days }` from now, `{ at }` exactly, or neither for never. Never is
+   * only for owners and the service key; an exact time must be an hour to a year away.
+   */
+  private expiry(
+    days: unknown,
+    at: unknown,
+    by: AdminActor,
+    fallbackDays: number | null,
+  ): { days: number | null; at: string | null } {
+    if (days === null || days === 'never') {
+      if (!(by.kind === 'service_key' || (by.kind === 'member' && by.member?.role === 'owner')))
+        throw new ApiError(403, 'Only owners can make a token that never expires', 'never_expires_not_allowed');
+      return { days: null, at: null };
+    }
+    if (at !== undefined && at !== null && at !== '') {
+      const t = Date.parse(String(at));
+      if (!Number.isFinite(t)) throw new ApiError(400, 'expires_at must be a date and time', 'invalid_expiry');
+      if (t < Date.now() + 3_600_000 || t > Date.now() + MAX_DAYS * 86_400_000)
+        throw new ApiError(400, `expires_at must be between an hour and ${MAX_DAYS} days from now`, 'invalid_expiry');
+      return { days: null, at: new Date(t).toISOString() };
+    }
+    if (days === undefined && fallbackDays === null) return { days: null, at: null };
+    const n = days === undefined ? fallbackDays! : Number(days);
+    if (!Number.isInteger(n) || n < 1 || n > MAX_DAYS)
+      throw new ApiError(400, `expires_in_days must be a whole number from 1 to ${MAX_DAYS}`, 'invalid_expiry');
+    return { days: n, at: null };
+  }
+
+  /** The token, if `memberId` (when given) owns it; MCP connection tokens are managed with their connection. */
+  private async find(id: string, memberId?: string) {
+    if (!/^[0-9a-f-]{36}$/.test(id)) throw new ApiError(404, 'Token not found', 'token_not_found');
+    const r = await this.db.query(
+      `SELECT ${COLUMNS}, t.token_hash, m.role AS member_role
+         FROM bauta.access_tokens t LEFT JOIN bauta.admin_members m ON m.id = t.member_id
+        WHERE t.id = $1 AND t.mcp_grant_id IS NULL AND ($2::uuid IS NULL OR t.member_id = $2)`,
+      [id, memberId ?? null],
+    );
+    if (!r.rowCount) throw new ApiError(404, 'Token not found', 'token_not_found');
+    return {
+      record: row(r.rows[0]),
+      hash: r.rows[0].token_hash as string,
+      role: r.rows[0].member_role as RoleName | null,
+    };
+  }
+
+  /** Rename a token or change the addresses it may be used from. */
+  async update(
+    id: string,
+    patch: { name?: unknown; allowedCidrs?: unknown },
+    memberId?: string,
+  ): Promise<{ record: AccessToken; before: AccessToken }> {
+    const { record: before, hash } = await this.find(id, memberId);
+    if (before.revoked_at) throw new ApiError(409, 'This token is revoked', 'token_revoked');
+    const name = patch.name === undefined ? null : checkName(patch.name);
+    const cidrs = patch.allowedCidrs === undefined ? null : checkCidrs(patch.allowedCidrs);
+    if (name === null && cidrs === null)
+      throw new ApiError(400, 'Nothing to change: send name or allowed_cidrs', 'empty_patch');
+    const r = await this.db.query(
+      `UPDATE bauta.access_tokens t SET name = coalesce($2, name), allowed_cidrs = coalesce($3, allowed_cidrs),
+              updated_at = now()
+        WHERE id = $1 RETURNING ${COLUMNS}`,
+      [id, name, cidrs],
+    );
+    this.forget(hash);
+    return { record: row(r.rows[0]), before };
+  }
+
+  /**
+   * A new value for a token, with the same name, permissions and allow-list. The old value stops
+   * now, or keeps working for `graceHours` (up to a week) so whatever uses it can be updated first.
+   * Only the token's own member can regenerate a member's token (it would hand over their
+   * credential), and never with more permissions than they have.
+   */
+  async regenerate(
+    id: string,
+    opts: { graceHours?: unknown; expiresInDays?: unknown; expiresAt?: unknown; by: AdminActor },
+    memberId?: string,
+  ): Promise<{ token: string; record: AccessToken; previous: AccessToken }> {
+    const { record: old, role } = await this.find(id, memberId);
+    if (old.revoked_at || old.replaced_by)
+      throw new ApiError(409, 'This token is revoked or was already regenerated', 'token_revoked');
+    if (old.expires_at && Date.parse(old.expires_at) <= Date.now())
+      throw new ApiError(409, 'This token has expired; create a new one', 'token_expired');
+    const own =
+      opts.by.kind === 'service_key' ||
+      (old.member_id ? (opts.by.member?.id ?? opts.by.ownerMemberId) === old.member_id : true);
+    if (!own)
+      throw new ApiError(403, 'You can only regenerate your own tokens; revoke this one instead', 'not_your_token');
+    const effective = old.full_access ? (role ? ROLES[role] : PERMISSIONS) : old.scopes;
+    const missing = effective.filter((p) => !opts.by.permissions.has(p));
+    if (missing.length)
+      throw new ApiError(403, `This token has permissions you lack: ${missing.join(', ')}`, 'scope_escalation');
+    const grace = opts.graceHours === undefined ? 0 : Number(opts.graceHours);
+    if (!Number.isInteger(grace) || grace < 0 || grace > MAX_GRACE_HOURS)
+      throw new ApiError(400, `grace_hours must be a whole number from 0 to ${MAX_GRACE_HOURS}`, 'invalid_grace');
+    // By default the new value lasts as long as the old one was meant to (or never expires, like it).
+    const lifetime =
+      old.expires_at === null
+        ? null
+        : Math.min(
+            MAX_DAYS,
+            Math.max(1, Math.round((Date.parse(old.expires_at) - Date.parse(old.created_at)) / 86_400_000)),
+          );
+    const expiry =
+      opts.expiresInDays === undefined && opts.expiresAt === undefined
+        ? { days: lifetime, at: null }
+        : this.expiry(opts.expiresInDays, opts.expiresAt, opts.by, lifetime);
+    const token = TOKEN_PREFIX + randomBytes(32).toString('base64url');
+    const r = await this.db.query(
+      `WITH old AS (
+         SELECT * FROM bauta.access_tokens WHERE id = $1 AND revoked_at IS NULL AND replaced_by IS NULL FOR UPDATE
+       ), fresh AS (
+         INSERT INTO bauta.access_tokens AS t (name, prefix, last4, token_hash, scopes, full_access, allowed_cidrs,
+                                           created_by, expires_at, member_id)
+         SELECT name, $2, $3, $4, scopes, full_access, allowed_cidrs, $5,
+                coalesce($6::timestamptz, now() + make_interval(days => $7::int)), member_id
+           FROM old
+         RETURNING ${COLUMNS}
+       ), retired AS (
+         UPDATE bauta.access_tokens t
+            SET replaced_by = (SELECT id FROM fresh), updated_at = now(),
+                revoked_at = CASE WHEN $8::int = 0 THEN now() END,
+                revoked_by = CASE WHEN $8::int = 0 THEN $5 END,
+                expires_at = CASE WHEN $8::int = 0 THEN t.expires_at
+                                  ELSE least(coalesce(t.expires_at, 'infinity'), now() + make_interval(hours => $8::int)) END
+           FROM old WHERE t.id = old.id
+         RETURNING ${prefixed('t')}, t.token_hash
+       )
+       SELECT (SELECT row_to_json(fresh) FROM fresh) AS fresh, (SELECT row_to_json(retired) FROM retired) AS retired`,
+      [id, token.slice(0, 12), token.slice(-4), hashToken(token), opts.by.label, expiry.at, expiry.days, grace],
+    );
+    const { fresh, retired } = r.rows[0] as {
+      fresh: Record<string, unknown> | null;
+      retired: Record<string, unknown> | null;
+    };
+    if (!fresh || !retired)
+      throw new ApiError(409, 'This token was changed at the same time; try again', 'token_revoked');
+    this.forget(retired.token_hash as string);
+    return { token, record: row(fresh), previous: row(retired) };
+  }
+
+  /** What a token did: requests per day and address (the last 30 days), and its audited changes. */
+  async activity(id: string, memberId?: string) {
+    const { record } = await this.find(id, memberId);
+    await this.flush();
+    const [usage, audit] = await Promise.all([
+      this.db.query(
+        `SELECT day::text AS day, ip, reads::int, writes::int, denied::int, last_at
+           FROM bauta.access_token_usage WHERE token_id = $1 AND day > current_date - 30
+          ORDER BY day DESC, reads + writes DESC LIMIT 500`,
+        [id],
+      ),
+      // Audit entries name the token by name and prefix; the creation time rules out older tokens.
+      this.db.query(
+        `SELECT id::text, at, action, target, ip, detail FROM bauta.audit_log
+          WHERE at >= $2 AND (actor LIKE 'token:%(' || $3 || '…)%' OR target = $1::text)
+          ORDER BY at DESC LIMIT 100`,
+        [id, record.created_at, record.prefix],
+      ),
+    ]);
+    return { token: record, usage: usage.rows, audit: audit.rows };
+  }
+
+  private usage = new Map<string, { id: string; ip: string; reads: number; writes: number; denied: number }>();
+  private flushTimer?: NodeJS.Timeout;
+
+  /** Count a request made with a token (added to the database about once a minute). */
+  private count(actor: AdminActor, req: FastifyRequest, denied: boolean) {
+    const ip = req.ip ?? '';
+    const key = `${actor.id}|${ip}`;
+    let u = this.usage.get(key);
+    if (!u) {
+      if (this.usage.size >= 10_000) return;
+      u = { id: actor.id!, ip, reads: 0, writes: 0, denied: 0 };
+      this.usage.set(key, u);
+    }
+    if (denied) u.denied++;
+    else if (READ_METHODS.has(req.method)) u.reads++;
+    else u.writes++;
+    if (!this.flushTimer) {
+      this.flushTimer = setTimeout(() => void this.flush(), 60_000);
+      this.flushTimer.unref();
+    }
+  }
+
+  /** Write the counted requests (and keep 180 days of them). */
+  async flush() {
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushTimer = undefined;
+    if (!this.usage.size) return;
+    const rows = [...this.usage.values()];
+    this.usage.clear();
+    await this.db
+      .query(
+        `INSERT INTO bauta.access_token_usage AS u (token_id, day, ip, reads, writes, denied)
+         SELECT x.id, current_date, x.ip, x.reads, x.writes, x.denied
+           FROM unnest($1::uuid[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[]) AS x(id, ip, reads, writes, denied)
+          WHERE EXISTS (SELECT 1 FROM bauta.access_tokens t WHERE t.id = x.id)
+         ON CONFLICT (token_id, day, ip) DO UPDATE
+           SET reads = u.reads + excluded.reads, writes = u.writes + excluded.writes,
+               denied = u.denied + excluded.denied, last_at = now()`,
+        [
+          rows.map((r) => r.id),
+          rows.map((r) => r.ip),
+          rows.map((r) => r.reads),
+          rows.map((r) => r.writes),
+          rows.map((r) => r.denied),
+        ],
+      )
+      .then(() => this.db.query(`DELETE FROM bauta.access_token_usage WHERE day < current_date - 180`))
+      .catch((e) => this.log.warn({ err: e }, 'could not record token usage'));
+  }
+
   /** All tokens, or only one member's own. */
   async list(memberId?: string): Promise<AccessToken[]> {
     const r = await this.db.query(
-      `SELECT ${COLUMNS} FROM bauta.access_tokens
+      `SELECT ${COLUMNS} FROM bauta.access_tokens t
         WHERE mcp_grant_id IS NULL AND ($1::uuid IS NULL OR member_id = $1) ORDER BY created_at DESC`,
       [memberId ?? null],
     );
@@ -455,7 +760,7 @@ export class AccessService {
   async revoke(id: string, by: AdminActor, memberId?: string): Promise<AccessToken> {
     if (!/^[0-9a-f-]{36}$/.test(id)) throw new ApiError(404, 'Token not found', 'token_not_found');
     const r = await this.db.query(
-      `UPDATE bauta.access_tokens SET revoked_at = coalesce(revoked_at, now()), revoked_by = coalesce(revoked_by, $2)
+      `UPDATE bauta.access_tokens t SET revoked_at = coalesce(revoked_at, now()), revoked_by = coalesce(revoked_by, $2)
         WHERE id = $1 AND ($3::uuid IS NULL OR member_id = $3) RETURNING ${COLUMNS}, token_hash`,
       [id, by.label, memberId ?? null],
     );
@@ -502,8 +807,8 @@ export class AccessService {
       actor = null;
       if (TOKEN_RE.test(token)) {
         const r = await this.db.query(
-          `SELECT t.id, t.name, t.prefix, t.scopes, t.expires_at, t.revoked_at, (t.expires_at <= now()) AS expired,
-                  t.member_id, m.email, m.role, m.status
+          `SELECT t.id, t.name, t.prefix, t.scopes, t.full_access, t.allowed_cidrs, t.expires_at, t.revoked_at,
+                  coalesce(t.expires_at <= now(), false) AS expired, t.member_id, m.email, m.role, m.status
              FROM bauta.access_tokens t LEFT JOIN bauta.admin_members m ON m.id = t.member_id
             WHERE t.token_hash = $1`,
           [hash],
@@ -513,15 +818,22 @@ export class AccessService {
         else if (t && !t.revoked_at && !t.expired) {
           // A member's token never does more than the member's role allows now.
           const allowed = t.member_id ? new Set<string>(ROLES[t.role as RoleName]) : null;
+          // A full-access token follows the member's role as it is now (every permission without a member).
+          const scopes: readonly Permission[] = t.full_access
+            ? allowed
+              ? ROLES[t.role as RoleName]
+              : PERMISSIONS
+            : t.scopes;
           actor = {
             kind: 'token',
             id: t.id,
             name: t.name,
             label: `token:${t.name} (${t.prefix}…)${t.member_id ? ` of member:${t.email}` : ''}`,
             ownerMemberId: t.member_id ?? undefined,
-            permissions: new Set((t.scopes as Permission[]).filter((p) => !allowed || allowed.has(p))),
+            permissions: new Set(scopes.filter((p) => !allowed || allowed.has(p))),
+            allow: (t.allowed_cidrs as string[]).length ? allowlist(t.allowed_cidrs) : undefined,
           };
-          expires = Math.min(expires, new Date(t.expires_at).getTime());
+          if (t.expires_at) expires = Math.min(expires, new Date(t.expires_at).getTime());
         } else if (t) reason = t.revoked_at ? 'revoked' : 'expired';
       } else if (SESSION_RE.test(token)) {
         const r = await this.db.query(
@@ -556,7 +868,7 @@ export class AccessService {
       if (!actor) {
         // An ended session is routine (idle timeout); anything else may be a leaked credential.
         if (reason !== 'session_ended') this.onBadToken(req, reason);
-      } else if (actor.kind === 'token') {
+      } else if (actor.kind === 'token' && (!actor.allow || actor.allow.allows(req.ip))) {
         void this.db
           .query(
             `UPDATE bauta.access_tokens SET last_used_at = now(), last_used_ip = $2
@@ -575,6 +887,14 @@ export class AccessService {
       }
     }
     if (!actor) throw new ApiError(401, 'This access token or session is invalid, expired or revoked', 'invalid_token');
+    if (actor.kind === 'token') {
+      if (actor.allow && !actor.allow.allows(req.ip)) {
+        this.count(actor, req, true);
+        this.onBadToken(req, 'ip_not_allowed');
+        throw new ApiError(403, "This access token can't be used from your address", 'token_ip_not_allowed');
+      }
+      this.count(actor, req, false);
+    }
     return actor;
   }
 
@@ -584,18 +904,47 @@ export class AccessService {
   }
 }
 
-const COLUMNS = `id, name, prefix, scopes, created_by, created_at, expires_at, last_used_at, host(last_used_ip) AS last_used_ip,
-                 revoked_at, revoked_by`;
+const prefixed = (t: string) =>
+  `${t}.id, ${t}.name, ${t}.prefix, ${t}.last4, ${t}.scopes, ${t}.full_access, ${t}.allowed_cidrs, ${t}.replaced_by,
+   ${t}.member_id, ${t}.created_by, ${t}.created_at, ${t}.expires_at, ${t}.updated_at, ${t}.last_used_at,
+   host(${t}.last_used_ip) AS last_used_ip, ${t}.revoked_at, ${t}.revoked_by`;
+const COLUMNS = prefixed('t');
+
+function checkName(v: unknown): string {
+  const name = String(v ?? '').trim();
+  if (!/^[\w .@:-]{1,64}$/.test(name))
+    throw new ApiError(400, 'name must be 1-64 letters, digits, spaces or . _ - @ :', 'invalid_name');
+  return name;
+}
+
+function checkCidrs(v: unknown): string[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v))
+    throw new ApiError(400, 'allowed_cidrs must be a list of addresses or CIDR ranges', 'invalid_cidrs');
+  const list = [...new Set(v.map((x) => String(x).trim()).filter(Boolean))];
+  if (list.length > MAX_CIDRS) throw new ApiError(400, `At most ${MAX_CIDRS} addresses or ranges`, 'invalid_cidrs');
+  for (const e of list) {
+    const problem = cidrProblem(e);
+    if (problem) throw new ApiError(400, problem, 'invalid_cidrs');
+  }
+  return list;
+}
 function row(r: Record<string, unknown>): AccessToken {
   const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
   return {
     id: r.id as string,
     name: r.name as string,
     prefix: r.prefix as string,
+    last4: (r.last4 as string | null) ?? null,
     scopes: r.scopes as Permission[],
+    full_access: r.full_access === true,
+    allowed_cidrs: (r.allowed_cidrs as string[] | null) ?? [],
+    replaced_by: (r.replaced_by as string | null) ?? null,
+    member_id: (r.member_id as string | null) ?? null,
     created_by: r.created_by as string,
     created_at: iso(r.created_at)!,
-    expires_at: iso(r.expires_at)!,
+    expires_at: iso(r.expires_at),
+    updated_at: iso(r.updated_at),
     last_used_at: iso(r.last_used_at),
     last_used_ip: (r.last_used_ip as string | null) ?? null,
     revoked_at: iso(r.revoked_at),

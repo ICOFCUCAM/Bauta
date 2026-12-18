@@ -2976,12 +2976,12 @@ export function openApiSpec(): Record<string, unknown> {
         }),
       },
       '/admin/v1/tokens': {
-        get: op('Access', 'Access tokens, plus the permission catalog and roles', SERVICE, {
-          responses: { 200: ok('{tokens, permissions, roles}'), ...errors(403) },
+        get: op('Access', 'Access tokens, plus the permission catalog, groups, roles and limits', SERVICE, {
+          responses: { 200: ok('{tokens, permissions, groups, roles, limits}'), ...errors(403) },
         }),
-        post: op('Access', 'Create a scoped, expiring access token (shown once)', SERVICE, {
+        post: op('Access', 'Create an access token (shown once)', SERVICE, {
           description:
-            'Give scopes (permissions) or a role preset. A token can only grant permissions its creator has.',
+            "Give scopes (permissions), a role preset, or full_access (follows the member's role; members and the service key only). A token can only grant permissions its creator has. Expiry: expires_in_days, an exact expires_at, or expires_in_days null for never (owners only).",
           requestBody: body({
             type: 'object',
             required: ['name'],
@@ -2989,16 +2989,51 @@ export function openApiSpec(): Record<string, unknown> {
               name: { type: 'string', maxLength: 64 },
               scopes: { type: 'array', items: { type: 'string' } },
               role: { enum: ['owner', 'admin', 'developer', 'security', 'read_only', 'billing'] },
-              expires_in_days: { type: 'integer', minimum: 1, maximum: 365, default: 90 },
+              full_access: { type: 'boolean', default: false },
+              expires_in_days: { type: ['integer', 'null'], minimum: 1, maximum: 365, default: 90 },
+              expires_at: { type: 'string', format: 'date-time' },
+              allowed_cidrs: { type: 'array', maxItems: 20, items: { type: 'string' } },
             },
           }),
           responses: { 201: ok('The token record, with token'), ...errors(400, 403) },
         }),
       },
       '/admin/v1/tokens/{id}': {
+        parameters: [path('id', 'Token id')],
+        patch: op('Access', 'Rename a token or change the addresses it may be used from', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            properties: {
+              name: { type: 'string', maxLength: 64 },
+              allowed_cidrs: { type: 'array', maxItems: 20, items: { type: 'string' } },
+            },
+          }),
+          responses: { 200: ok('The token'), ...errors(400, 404, 409) },
+        }),
         delete: op('Access', 'Revoke an access token', SERVICE, {
-          parameters: [path('id', 'Token id')],
           responses: { 200: ok('The revoked token'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/tokens/{id}/regenerate': {
+        post: op('Access', 'A new value for a token; the old one stops now or after grace_hours', SERVICE, {
+          description:
+            "Only the token's own member can regenerate a member's token. Keeps name, permissions and allowed addresses.",
+          parameters: [path('id', 'Token id')],
+          requestBody: body({
+            type: 'object',
+            properties: {
+              grace_hours: { type: 'integer', minimum: 0, maximum: 168, default: 0 },
+              expires_in_days: { type: ['integer', 'null'], minimum: 1, maximum: 365 },
+              expires_at: { type: 'string', format: 'date-time' },
+            },
+          }),
+          responses: { 201: ok('The new token record, with token and previous'), ...errors(400, 403, 404, 409) },
+        }),
+      },
+      '/admin/v1/tokens/{id}/activity': {
+        get: op('Access', 'Requests per day and address (30 days), and audited changes', SERVICE, {
+          parameters: [path('id', 'Token id')],
+          responses: { 200: ok('{token, usage, audit}'), ...errors(404) },
         }),
       },
       '/admin/v1/backups': {

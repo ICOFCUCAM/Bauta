@@ -2231,6 +2231,77 @@ test('narrow screens: the navigation drawer works from the keyboard', async () =
   await page.setViewportSize({ width: 1360, height: 860 });
 });
 
+test('account access tokens: configure, review, masked list, rename, activity, regenerate, full-access notice', async () => {
+  await go('account/~tokens');
+  await page.getByRole('button', { name: 'Generate new token' }).click();
+  const dlg = page.locator('dialog[open]');
+  await dlg.locator('input[name=name]').fill('e2e-ci');
+  // "No access" to start with; then Database read and Project write.
+  await dlg.locator('[data-group=database] [data-level=read]').click();
+  await dlg.locator('[data-group=project] [data-level=write]').click();
+  assert.equal(await dlg.locator('input[name="sql:read"]').isChecked(), true);
+  assert.equal(await dlg.locator('input[name="sql:write"]').isChecked(), false);
+  assert.equal(await dlg.locator('select[name=expiry]').inputValue(), '7');
+  await shot('account-tokens-configure');
+  await dlg.getByRole('button', { name: 'Review' }).click();
+  await dlg.locator('.review-list').waitFor();
+  const review = await dlg.locator('.review-list').innerText();
+  assert.match(review, /Database: read/);
+  assert.match(review, /Project: write/);
+  assert.match(review, /Anywhere/);
+  await shot('account-tokens-review');
+  await dlg.getByRole('button', { name: 'Generate token' }).click();
+  const value = await page.locator('dialog[open] code[data-new-token]').innerText();
+  assert.match(value, /^stp_pat_/);
+  await page.locator('dialog[open]').getByRole('button', { name: 'Done' }).click();
+  await page.waitForSelector(`text=${value.slice(-4)}`);
+  const row = page.locator('tr', { hasText: 'e2e-ci' }).first();
+  assert.ok((await row.locator('.token-mask').innerText()).endsWith(value.slice(-4)));
+
+  // Rename from the ⋮ menu.
+  await row.getByRole('button', { name: 'Actions for e2e-ci' }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.locator('dialog[open] input[name=name]').fill('e2e-ci-renamed');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Save' }).click();
+  await page.waitForSelector('text=e2e-ci-renamed');
+  const renamed = page.locator('tr', { hasText: 'e2e-ci-renamed' }).first();
+
+  // Activity, after a request made with the token.
+  await fetch(`${base}/admin/v1/overview`, { headers: { apikey: value } });
+  await renamed.getByRole('button', { name: 'Actions for e2e-ci-renamed' }).click();
+  await page.getByRole('menuitem', { name: 'Activity' }).click();
+  await page.locator('dialog[open] .token-activity').waitFor();
+  assert.match(await page.locator('dialog[open]').innerText(), /token\.update/);
+  await shot('account-tokens-activity');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Done' }).click();
+
+  // Regenerate with a grace period: a new value, and the old one still works for now.
+  await renamed.getByRole('button', { name: 'Actions for e2e-ci-renamed' }).click();
+  await page.getByRole('menuitem', { name: 'Regenerate' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Regenerate' }).click();
+  const next = await page.locator('dialog[open] code[data-new-token]').innerText();
+  assert.notEqual(next, value);
+  await page.locator('dialog[open]').getByRole('button', { name: 'Done' }).click();
+  assert.equal((await fetch(`${base}/admin/v1/overview`, { headers: { apikey: value } })).status, 200);
+
+  // A full-access token brings a notice that can be dismissed for good.
+  const full = await fetch(`${base}/admin/v1/tokens`, {
+    method: 'POST',
+    headers: { apikey: serviceKey, 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'e2e-full', full_access: true }),
+  });
+  assert.equal(full.status, 201);
+  await page.reload();
+  await page.waitForSelector('.token-notice');
+  await page.fill('input[aria-label="Filter tokens"]', 'e2e-full');
+  assert.equal(await page.locator('.tokens-grid tbody tr').count(), 1);
+  await shot('account-tokens-list');
+  await page.locator('.token-notice').getByRole('button', { name: 'Dismiss' }).click();
+  await page.reload();
+  await page.waitForSelector('[data-section=access-tokens]');
+  assert.equal(await page.locator('.token-notice').count(), 0);
+});
+
 /** Text below 4.5:1 against its actual background. A string: runs in the page as written. */
 const CONTRAST_SCRIPT = `(() => {
   // rgb(255 255 255 / a) or color(srgb 1 1 1 / a), the form color-mix() results take.

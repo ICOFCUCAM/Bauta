@@ -388,16 +388,43 @@ export class Auditor {
       });
     }
 
-    // Access tokens: credentials nobody uses, or that can do everything, are risk without benefit.
+    // Access tokens: credentials nobody uses, that can do everything, or that never expire, are risk
+    // without benefit; tokens about to expire are about to break whatever uses them.
     const tokens = await this.db
       .query(
         `SELECT name,
                 (coalesce(last_used_at, created_at) < now() - interval '90 days') AS stale,
-                (cardinality(scopes) >= $1) AS everything
-           FROM bauta.access_tokens WHERE revoked_at IS NULL AND expires_at > now()`,
+                (full_access OR cardinality(scopes) >= $1) AS everything,
+                (expires_at IS NULL) AS never,
+                (expires_at < now() + interval '7 days' AND replaced_by IS NULL
+                   AND last_used_at > now() - interval '30 days') AS expiring
+           FROM bauta.access_tokens
+          WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now()) AND mcp_grant_id IS NULL`,
         [PERMISSIONS.length],
       )
-      .catch(() => ({ rows: [] as { name: string; stale: boolean; everything: boolean }[] }));
+      .catch(() => ({
+        rows: [] as { name: string; stale: boolean; everything: boolean; never: boolean; expiring: boolean }[],
+      }));
+    const never = tokens.rows.filter((t) => t.never).map((t) => t.name);
+    if (never.length) {
+      f.push({
+        id: 'access-tokens-never-expire',
+        level: 'medium',
+        title: `${never.length} access token${never.length > 1 ? 's never expire' : ' never expires'}`,
+        detail: `A token that never expires keeps working wherever it leaks until someone notices: ${never.slice(0, 5).join(', ')}${never.length > 5 ? '…' : ''}.`,
+        fix: 'Regenerate it with an expiry (Account → Access tokens → ⋮ → Regenerate), or limit it to known addresses.',
+      });
+    }
+    const expiring = tokens.rows.filter((t) => t.expiring).map((t) => t.name);
+    if (expiring.length) {
+      f.push({
+        id: 'access-tokens-expiring',
+        level: 'low',
+        title: `${expiring.length} access token${expiring.length > 1 ? 's' : ''} in use expire${expiring.length > 1 ? '' : 's'} within 7 days`,
+        detail: `Whatever uses ${expiring.slice(0, 5).join(', ')}${expiring.length > 5 ? '…' : ''} stops working when ${expiring.length > 1 ? 'they expire' : 'it expires'}.`,
+        fix: 'Regenerate the token with a grace period and update what uses it (Account → Access tokens → ⋮ → Regenerate).',
+      });
+    }
     const stale = tokens.rows.filter((t) => t.stale).map((t) => t.name);
     if (stale.length) {
       f.push({

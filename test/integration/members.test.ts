@@ -290,3 +290,31 @@ test('a password alone (MFA pending) can’t see or end sessions; only owners to
   const still = await s.ctx.db.query(`SELECT role FROM bauta.admin_members WHERE email = 'next-owner@example.com'`);
   assert.equal(still.rows[0].role, 'owner');
 });
+
+test("full-access member tokens follow the member's role; only the member regenerates them", async () => {
+  const dev = await join('fullaccess-dev@example.com', 'developer');
+  const admin = await join('fullaccess-admin@example.com', 'admin');
+  const r = await call('POST', '/admin/v1/tokens', dev.session, { name: 'dev-laptop', full_access: true });
+  assert.equal(r.statusCode, 201, r.body);
+  const t = json(r);
+  assert.equal(t.full_access, true);
+  assert.ok(!t.scopes.includes('access:manage'), 'capped at the developer role');
+  // Developers can't make a token that never expires; owners can.
+  const never = await call('POST', '/admin/v1/tokens', dev.session, {
+    name: 'dev-forever',
+    scopes: ['project:read'],
+    expires_in_days: null,
+  });
+  assert.equal(never.statusCode, 403);
+  // An admin can revoke anyone's token, but regenerating it would hand over the developer's credential.
+  const steal = await call('POST', `/admin/v1/tokens/${t.id}/regenerate`, admin.session, {});
+  assert.equal(steal.statusCode, 403);
+  assert.equal(json(steal).error, 'not_your_token');
+  const own = await call('POST', `/admin/v1/tokens/${t.id}/regenerate`, dev.session, { grace_hours: 1 });
+  assert.equal(own.statusCode, 201, own.body);
+  assert.equal(json(own).full_access, true);
+  // Promoted to admin, the developer's full-access token can do what an admin can.
+  assert.equal((await call('PATCH', `/admin/v1/members/${dev.id}`, service, { role: 'admin' })).statusCode, 200);
+  const me = json(await call('GET', '/admin/v1/me', json(own).token));
+  assert.ok(me.permissions.includes('access:manage'), JSON.stringify(me.permissions));
+});

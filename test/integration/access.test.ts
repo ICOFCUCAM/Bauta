@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Server } from '../../src/server.js';
-import { PERMISSIONS, policyFor } from '../../src/admin/access.js';
+import { PERMISSION_GROUPS, PERMISSIONS, policyFor } from '../../src/admin/access.js';
 import { freshServer, newIp } from './helpers.js';
 
 /** Scoped, expiring admin access tokens and the route policy (design 02, stage A). */
@@ -211,4 +211,156 @@ test('posture: access tokens with every permission, or unused for 90 days, are f
   const ids = (await s.ctx.auditor.audit()).map((f) => f.id);
   assert.ok(ids.includes('access-tokens-all-permissions'));
   assert.ok(ids.includes('access-tokens-unused'));
+});
+
+// ---------------------------------------------------------------- theme 8K: tokens like an account's personal tokens
+
+const from = (ip: string, method: string, url: string, key: string, payload?: object) =>
+  s.app.inject({ method: method as 'GET', url, payload, headers: { apikey: key }, remoteAddress: ip });
+
+test('permission groups cover every permission exactly once', () => {
+  const seen = PERMISSION_GROUPS.flatMap((g) => g.permissions);
+  assert.deepEqual([...seen].sort(), [...PERMISSIONS].sort());
+  assert.equal(new Set(seen).size, seen.length);
+});
+
+test('a token keeps its last four characters, can be renamed, and lists the groups', async () => {
+  const t = await token(['data:read']);
+  const list = JSON.parse((await call('GET', '/admin/v1/tokens', service)).body);
+  const listed = list.tokens.find((x: { id: string }) => x.id === t.id);
+  assert.equal(listed.last4, t.token.slice(-4));
+  assert.equal(list.groups.length, 5);
+  assert.equal(list.limits.can_never_expire, true);
+  const renamed = await call('PATCH', `/admin/v1/tokens/${t.id}`, service, { name: 'renamed-bot' });
+  assert.equal(renamed.statusCode, 200, renamed.body);
+  assert.equal(JSON.parse(renamed.body).name, 'renamed-bot');
+  assert.equal((await call('PATCH', `/admin/v1/tokens/${t.id}`, service, { name: 'bad/name' })).statusCode, 400);
+  assert.equal((await call('PATCH', `/admin/v1/tokens/${t.id}`, service, {})).statusCode, 400);
+  // The token still works under its new name, and the audit log names the rename.
+  const me = JSON.parse((await call('GET', '/admin/v1/me', t.token)).body);
+  assert.equal(me.name, 'renamed-bot');
+  const a = await s.ctx.db.query(`SELECT detail FROM bauta.audit_log WHERE action = 'token.update' AND target = $1`, [
+    t.id,
+  ]);
+  assert.equal(a.rows[0].detail.previous_name, listed.name);
+});
+
+test('an IP allow-list limits where a token works, and is checked on every request', async () => {
+  const r = await call('POST', '/admin/v1/tokens', service, {
+    name: 'office-only',
+    scopes: ['project:read'],
+    allowed_cidrs: ['203.0.113.0/24', '2001:db8::/32'],
+  });
+  assert.equal(r.statusCode, 201, r.body);
+  const t = JSON.parse(r.body);
+  assert.deepEqual(t.allowed_cidrs, ['203.0.113.0/24', '2001:db8::/32']);
+  assert.equal((await from('203.0.113.9', 'GET', '/admin/v1/overview', t.token)).statusCode, 200);
+  // Cached a moment ago: the address is checked all the same.
+  const denied = await from('198.51.100.7', 'GET', '/admin/v1/overview', t.token);
+  assert.equal(denied.statusCode, 403);
+  assert.equal(JSON.parse(denied.body).error, 'token_ip_not_allowed');
+  const bad = await call('POST', '/admin/v1/tokens', service, {
+    name: 'bad-cidr',
+    scopes: ['project:read'],
+    allowed_cidrs: ['10.0.0.0/33'],
+  });
+  assert.equal(bad.statusCode, 400);
+  // Opening it up again applies at once.
+  assert.equal((await call('PATCH', `/admin/v1/tokens/${t.id}`, service, { allowed_cidrs: [] })).statusCode, 200);
+  assert.equal((await from('198.51.100.7', 'GET', '/admin/v1/overview', t.token)).statusCode, 200);
+  const activity = JSON.parse((await call('GET', `/admin/v1/tokens/${t.id}/activity`, service)).body);
+  const byIp = Object.fromEntries(activity.usage.map((u: { ip: string }) => [u.ip, u]));
+  assert.equal(byIp['203.0.113.9'].reads, 1);
+  assert.equal(byIp['198.51.100.7'].denied, 1);
+  assert.equal(byIp['198.51.100.7'].reads, 1);
+  assert.ok(activity.audit.some((e: { action: string }) => e.action === 'token.update'));
+});
+
+test('never-expiring tokens are for owners only and are flagged; exact expiry dates work', async () => {
+  const never = await call('POST', '/admin/v1/tokens', service, {
+    name: 'forever',
+    scopes: ['project:read'],
+    expires_in_days: null,
+  });
+  assert.equal(never.statusCode, 201, never.body);
+  const forever = JSON.parse(never.body);
+  assert.equal(forever.expires_at, null);
+  assert.equal((await call('GET', '/admin/v1/overview', forever.token)).statusCode, 200);
+  const mgr = await token(['access:manage', 'project:read']);
+  const refused = await call('POST', '/admin/v1/tokens', mgr.token, {
+    name: 'forever-2',
+    scopes: ['project:read'],
+    expires_in_days: 'never',
+  });
+  assert.equal(refused.statusCode, 403);
+  assert.equal(JSON.parse(refused.body).error, 'never_expires_not_allowed');
+  const at = new Date(Date.now() + 3 * 86_400_000).toISOString();
+  const dated = JSON.parse(
+    (await call('POST', '/admin/v1/tokens', service, { name: 'dated', scopes: ['project:read'], expires_at: at })).body,
+  );
+  assert.equal(dated.expires_at, at);
+  const tooFar = await call('POST', '/admin/v1/tokens', service, {
+    name: 'too-far',
+    scopes: ['project:read'],
+    expires_at: new Date(Date.now() + 400 * 86_400_000).toISOString(),
+  });
+  assert.equal(tooFar.statusCode, 400);
+  // In use and expiring within a week: a warning, like the never-expiring token.
+  await s.ctx.db.query(`UPDATE bauta.access_tokens SET last_used_at = now() WHERE id = $1`, [dated.id]);
+  const ids = (await s.ctx.auditor.audit()).map((f) => f.id);
+  assert.ok(ids.includes('access-tokens-never-expire'));
+  assert.ok(ids.includes('access-tokens-expiring'));
+});
+
+test('full-access tokens follow every permission; only members and the service key make them', async () => {
+  const r = await call('POST', '/admin/v1/tokens', service, { name: 'full', full_access: true });
+  assert.equal(r.statusCode, 201, r.body);
+  const t = JSON.parse(r.body);
+  assert.equal(t.full_access, true);
+  assert.equal(t.scopes.length, PERMISSIONS.length);
+  const mgr = await token(['access:manage', 'project:read']);
+  const refused = await call('POST', '/admin/v1/tokens', mgr.token, { name: 'full-2', full_access: true });
+  assert.equal(refused.statusCode, 403);
+});
+
+test('regenerate: a new value with the same settings, and the old one stops now or after a grace period', async () => {
+  const r = await call('POST', '/admin/v1/tokens', service, {
+    name: 'rotating',
+    scopes: ['project:read'],
+    allowed_cidrs: ['0.0.0.0/0', '::/0'],
+    expires_in_days: 30,
+  });
+  const old = JSON.parse(r.body);
+  const regen = await call('POST', `/admin/v1/tokens/${old.id}/regenerate`, service, { grace_hours: 24 });
+  assert.equal(regen.statusCode, 201, regen.body);
+  const fresh = JSON.parse(regen.body);
+  assert.notEqual(fresh.token, old.token);
+  assert.equal(fresh.name, 'rotating');
+  assert.deepEqual(fresh.scopes, ['project:read']);
+  assert.deepEqual(fresh.allowed_cidrs, ['0.0.0.0/0', '::/0']);
+  assert.equal(fresh.previous.replaced_by, fresh.id);
+  const lifetime = (Date.parse(fresh.expires_at) - Date.now()) / 86_400_000;
+  assert.ok(lifetime > 29 && lifetime <= 30, String(lifetime));
+  // Both work during the grace period; the old value ends within a day.
+  assert.equal((await call('GET', '/admin/v1/overview', fresh.token)).statusCode, 200);
+  assert.equal((await call('GET', '/admin/v1/overview', old.token)).statusCode, 200);
+  assert.ok(Date.parse(fresh.previous.expires_at) <= Date.now() + 24 * 3_600_000 + 1000);
+  // A token is regenerated once.
+  assert.equal((await call('POST', `/admin/v1/tokens/${old.id}/regenerate`, service, {})).statusCode, 409);
+  // Without a grace period the old value stops at once.
+  const again = JSON.parse((await call('POST', `/admin/v1/tokens/${fresh.id}/regenerate`, service, {})).body);
+  assert.equal((await call('GET', '/admin/v1/overview', fresh.token)).statusCode, 401);
+  assert.equal((await call('GET', '/admin/v1/overview', again.token)).statusCode, 200);
+  assert.equal(
+    (await call('POST', `/admin/v1/tokens/${again.id}/regenerate`, service, { grace_hours: 500 })).statusCode,
+    400,
+  );
+});
+
+test('regenerate never hands over more than the caller has', async () => {
+  const broad = await token(['project:read', 'sql:write']);
+  const mgr = await token(['access:manage', 'project:read']);
+  const r = await call('POST', `/admin/v1/tokens/${broad.id}/regenerate`, mgr.token, {});
+  assert.equal(r.statusCode, 403);
+  assert.equal(JSON.parse(r.body).error, 'scope_escalation');
 });

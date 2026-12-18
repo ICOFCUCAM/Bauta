@@ -2,6 +2,7 @@
 import { api } from '../api.js';
 import { confirmDialog, copyText, dialog, empty, formDialog, h, pageHeader, replace, toast, when } from '../dom.js';
 import { loadMe, refresh, reportError, setTheme, setUpMfa, showIdentity, themePreference } from '../main.js';
+import { tokensSection } from './tokens.js';
 import {
   SHORTCUTS,
   comboOf,
@@ -15,6 +16,7 @@ import {
 
 const ACCOUNT_TABS = /** @type {[string, string, string][]} */ ([
   ['profile', 'Profile', '#/account'],
+  ['tokens', 'Access tokens', '#/account/~tokens'],
   ['activity', 'Your activity', '#/account/~activity'],
   ['shortcuts', 'Keyboard shortcuts', '#/account/~shortcuts'],
 ]);
@@ -39,6 +41,7 @@ export async function accountPage(params = []) {
   const me = api.me;
   if (params[0] === 'activity') return activityPage();
   if (params[0] === 'shortcuts') return shortcutsPage();
+  if (params[0] === 'tokens') return accountTokensPage();
   if (me?.kind !== 'member' || !me.member) {
     return h(
       'div',
@@ -658,5 +661,16 @@ export async function mcpConsentPage() {
         h('button', { class: 'secondary', onclick: () => decide(false) }, 'Deny'),
       ),
     ),
+  );
+}
+
+/** Your own access tokens (Account → Access tokens). */
+async function accountTokensPage() {
+  return h(
+    'div',
+    null,
+    pageHeader('Account', null, api.me?.member?.email ?? api.me?.label),
+    accountTabs('tokens'),
+    await tokensSection({ mine: api.me?.kind === 'member', title: 'Your access tokens' }),
   );
 }

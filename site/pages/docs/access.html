@@ -229,7 +229,22 @@
 <p>Keep the service key for emergencies and server-side code that truly needs everything.</p>
 <h2 id="create-a-token">Create a token</h2>
 <p>Every member can create tokens for their own scripts, limited to their role, and see and revoke only their own. With <code>access:manage</code>, you see and revoke everyone's.</p>
-<p>In <strong>Studio → Access → New access token</strong>, give the token a name, choose an expiry, and pick its permissions, or start from a role. The token is shown <strong>once</strong>; only its SHA-256 hash is stored.</p>
+<p>In <strong>Studio → Your account → Access tokens → Generate new token</strong> (or on the Access page), there are two steps:</p>
+<ol>
+<li><strong>Configure.</strong> Give the token a name and an expiry: 7 days is recommended; 30 to 365 days, an exact date, or, for owners only, never. Choose <strong>Scoped</strong> (the default) or <strong>Full access</strong>. A scoped token starts with no access; set each group (Project; Database; Application services; Infrastructure and delivery; Account and organization) to None, Read or Write, start from a role, or tick single permissions under <em>Fine-grained permissions</em>. Optionally list the addresses or CIDR ranges the token may be used from.</li>
+<li><strong>Review</strong> what the token can do, then generate it.</li>
+</ol>
+<p>The token is shown <strong>once</strong>; only its SHA-256 hash and its last four characters are stored, so the list can show it as <code>stp_pat_AbCd••••••••wXyZ</code>.</p>
+<p>A <strong>full-access</strong> token has no fixed scopes: it can do whatever its member's role allows now and after the role changes (every permission, for one made with the service key). Only a signed-in member or the service key can make one. Studio marks these tokens <em>Legacy: full access</em> and suggests scoped tokens instead.</p>
+<h3 id="managing-tokens">Managing tokens</h3>
+<p>The ⋮ menu on each token:</p>
+<ul>
+<li><strong>Rename</strong>, and <strong>Allowed addresses</strong>: change the name or the IP allow-list (<code>PATCH /admin/v1/tokens/{id}</code>). Requests from other addresses get <code>403 token_ip_not_allowed</code> and are counted as refused. Changes apply at once on every server.</li>
+<li><strong>Activity</strong>: requests per day and address over the last 30 days (reads, writes and refused), and the audited changes made with or to the token (<code>GET /admin/v1/tokens/{id}/activity</code>). Usage is kept for 180 days.</li>
+<li><strong>Regenerate</strong>: a new value with the same name, permissions and allowed addresses, lasting as long as the old one was meant to. The old value stops at once or keeps working for 1 hour to 7 days (<code>POST /admin/v1/tokens/{id}/regenerate</code> with <code>grace_hours</code>), so whatever uses it can be updated first. Only the token's own member can regenerate a member's token, because the new value is their credential; an admin revokes it instead.</li>
+<li><strong>Revoke</strong>.</li>
+</ul>
+<p>Tokens that expire within 7 days are listed at the top of the page, and the advisors raise them while they are in use.</p>
 <p>With the API (you need <code>access:manage</code>):</p>
 <pre class="code"><code class="language-bash">curl -X POST $URL/admin/v1/tokens -H &quot;apikey: $SERVICE_ROLE_KEY&quot; -H 'content-type: application/json' \
   -d '{&quot;name&quot;: &quot;ci-deploy&quot;, &quot;scopes&quot;: [&quot;functions:read&quot;, &quot;functions:write&quot;], &quot;expires_in_days&quot;: 30}'</code></pre>
@@ -279,15 +294,20 @@
 <ul>
 <li>One token per person and per automation, so revoking one doesn't break the others, and the audit log says who did what.</li>
 <li>Prefer short expiries for laptops (7 to 30 days); rotate automation tokens before they expire.</li>
-<li>The posture audit flags tokens unused for 90 days and tokens with every permission.</li>
+<li>Limit automation tokens to the addresses they run from.</li>
+<li>Regenerate with a grace period instead of making a second token, so the old value ends by itself.</li>
+<li>The advisors flag tokens unused for 90 days, tokens with every permission (including full-access tokens), tokens that never expire, and tokens in use that expire within 7 days.</li>
 </ul>
 <h2 id="api">API</h2>
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Method &amp; path</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td><code>GET /admin/v1/me</code></td><td>The acting credential and its permissions</td></tr>
-<tr><td><code>GET /admin/v1/tokens</code></td><td>Tokens (never the token itself), the permission catalog and roles</td></tr>
-<tr><td><code>POST /admin/v1/tokens</code></td><td><code>{name, scopes | role, expires_in_days?}</code> → <code>201</code> with <code>token</code>, shown once</td></tr>
+<tr><td><code>GET /admin/v1/tokens</code></td><td>Tokens (never the token itself), the permission catalog, groups, roles and limits</td></tr>
+<tr><td><code>POST /admin/v1/tokens</code></td><td><code>{name, scopes | role | full_access, expires_in_days? | expires_at?, allowed_cidrs?}</code> → <code>201</code> with <code>token</code>, shown once; <code>expires_in_days: null</code> never expires (owners)</td></tr>
+<tr><td><code>PATCH /admin/v1/tokens/{id}</code></td><td><code>{name?, allowed_cidrs?}</code></td></tr>
+<tr><td><code>POST /admin/v1/tokens/{id}/regenerate</code></td><td><code>{grace_hours?: 0-168, expires_in_days?, expires_at?}</code> → <code>201</code> with the new <code>token</code> and <code>previous</code></td></tr>
+<tr><td><code>GET /admin/v1/tokens/{id}/activity</code></td><td><code>{token, usage, audit}</code></td></tr>
 <tr><td><code>DELETE /admin/v1/tokens/{id}</code></td><td>Revoke</td></tr>
 </tbody>
 </table></div>

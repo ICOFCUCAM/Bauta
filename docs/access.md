@@ -82,7 +82,25 @@ Keep the service key for emergencies and server-side code that truly needs every
 
 Every member can create tokens for their own scripts, limited to their role, and see and revoke only their own. With `access:manage`, you see and revoke everyone's.
 
-In **Studio → Access → New access token**, give the token a name, choose an expiry, and pick its permissions, or start from a role. The token is shown **once**; only its SHA-256 hash is stored.
+In **Studio → Your account → Access tokens → Generate new token** (or on the Access page), there are two steps:
+
+1. **Configure.** Give the token a name and an expiry: 7 days is recommended; 30 to 365 days, an exact date, or, for owners only, never. Choose **Scoped** (the default) or **Full access**. A scoped token starts with no access; set each group (Project; Database; Application services; Infrastructure and delivery; Account and organization) to None, Read or Write, start from a role, or tick single permissions under _Fine-grained permissions_. Optionally list the addresses or CIDR ranges the token may be used from.
+2. **Review** what the token can do, then generate it.
+
+The token is shown **once**; only its SHA-256 hash and its last four characters are stored, so the list can show it as `stp_pat_AbCd••••••••wXyZ`.
+
+A **full-access** token has no fixed scopes: it can do whatever its member's role allows now and after the role changes (every permission, for one made with the service key). Only a signed-in member or the service key can make one. Studio marks these tokens _Legacy: full access_ and suggests scoped tokens instead.
+
+### Managing tokens
+
+The ⋮ menu on each token:
+
+- **Rename**, and **Allowed addresses**: change the name or the IP allow-list (`PATCH /admin/v1/tokens/{id}`). Requests from other addresses get `403 token_ip_not_allowed` and are counted as refused. Changes apply at once on every server.
+- **Activity**: requests per day and address over the last 30 days (reads, writes and refused), and the audited changes made with or to the token (`GET /admin/v1/tokens/{id}/activity`). Usage is kept for 180 days.
+- **Regenerate**: a new value with the same name, permissions and allowed addresses, lasting as long as the old one was meant to. The old value stops at once or keeps working for 1 hour to 7 days (`POST /admin/v1/tokens/{id}/regenerate` with `grace_hours`), so whatever uses it can be updated first. Only the token's own member can regenerate a member's token, because the new value is their credential; an admin revokes it instead.
+- **Revoke**.
+
+Tokens that expire within 7 days are listed at the top of the page, and the advisors raise them while they are in use.
 
 With the API (you need `access:manage`):
 
@@ -146,13 +164,18 @@ Roles are ready-made sets of permissions.
 
 - One token per person and per automation, so revoking one doesn't break the others, and the audit log says who did what.
 - Prefer short expiries for laptops (7 to 30 days); rotate automation tokens before they expire.
-- The posture audit flags tokens unused for 90 days and tokens with every permission.
+- Limit automation tokens to the addresses they run from.
+- Regenerate with a grace period instead of making a second token, so the old value ends by itself.
+- The advisors flag tokens unused for 90 days, tokens with every permission (including full-access tokens), tokens that never expire, and tokens in use that expire within 7 days.
 
 ## API
 
-| Method & path                  | Description                                                                 |
-| ------------------------------ | --------------------------------------------------------------------------- |
-| `GET /admin/v1/me`             | The acting credential and its permissions                                   |
-| `GET /admin/v1/tokens`         | Tokens (never the token itself), the permission catalog and roles           |
-| `POST /admin/v1/tokens`        | `{name, scopes \| role, expires_in_days?}` → `201` with `token`, shown once |
-| `DELETE /admin/v1/tokens/{id}` | Revoke                                                                      |
+| Method & path                           | Description                                                                                                                                                               |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /admin/v1/me`                      | The acting credential and its permissions                                                                                                                                 |
+| `GET /admin/v1/tokens`                  | Tokens (never the token itself), the permission catalog, groups, roles and limits                                                                                         |
+| `POST /admin/v1/tokens`                 | `{name, scopes \| role \| full_access, expires_in_days? \| expires_at?, allowed_cidrs?}` → `201` with `token`, shown once; `expires_in_days: null` never expires (owners) |
+| `PATCH /admin/v1/tokens/{id}`           | `{name?, allowed_cidrs?}`                                                                                                                                                 |
+| `POST /admin/v1/tokens/{id}/regenerate` | `{grace_hours?: 0-168, expires_in_days?, expires_at?}` → `201` with the new `token` and `previous`                                                                        |
+| `GET /admin/v1/tokens/{id}/activity`    | `{token, usage, audit}`                                                                                                                                                   |
+| `DELETE /admin/v1/tokens/{id}`          | Revoke                                                                                                                                                                    |

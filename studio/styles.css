@@ -3585,3 +3585,119 @@ pre.code.diff > .del {
 .run-error {
   color: var(--bad);
 }
+
+/* Access tokens (theme 8K): the list, its row menu, and the Configure → Review dialog. */
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.section-head .section-title {
+  margin: 0;
+}
+.token-mask {
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.tokens-grid .row-actions {
+  width: 1%;
+}
+.row-menu {
+  position: fixed;
+  min-width: 190px;
+}
+.menu > button.danger-text,
+.danger-text {
+  color: var(--bad);
+}
+.token-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.token-notice > button {
+  margin-left: auto;
+}
+dialog.dialog:has(.token-create) {
+  width: min(720px, calc(100vw - 24px));
+}
+.token-create .row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.token-create .label-text {
+  display: block;
+  font-weight: 500;
+  margin-bottom: 6px;
+}
+.steps-mini {
+  display: flex;
+  gap: 18px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  counter-reset: step;
+  font-size: 13px;
+  color: var(--muted);
+}
+.steps-mini li {
+  counter-increment: step;
+}
+.steps-mini li::before {
+  content: counter(step) '. ';
+}
+.steps-mini li[aria-current='step'] {
+  color: var(--text);
+  font-weight: 600;
+}
+.perm-groups {
+  display: grid;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.perm-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+}
+.perm-group + .perm-group {
+  border-top: 1px solid var(--border);
+}
+.segmented > button[aria-checked='true'] {
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.review-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 16px;
+  margin: 0;
+}
+.review-list dt {
+  color: var(--muted);
+}
+.review-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.plain-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+@media (max-width: 640px) {
+  .perm-group {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

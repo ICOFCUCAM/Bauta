@@ -102,7 +102,7 @@ const ROUTES = [
   { pattern: /^settings\/~([a-z]+)$/, nav: 'settings', render: projectSettingsPage },
   { pattern: /^licence$/, nav: 'licence', render: licencePage },
   { pattern: /^account$/, nav: 'account', render: accountPage },
-  { pattern: /^account\/~(activity|shortcuts)$/, nav: 'account', render: accountPage },
+  { pattern: /^account\/~(tokens|activity|shortcuts)$/, nav: 'account', render: accountPage },
 ];
 
 /** Page id, label, icon, and the permission needed to see it. @typedef {[string, string, Parameters<typeof icon>[0], string]} NavItem */

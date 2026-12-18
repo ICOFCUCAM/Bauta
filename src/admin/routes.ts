@@ -1,7 +1,16 @@
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
 import { applyMigrations, checksumOf, MigrationError, MIGRATION_NAME_RE } from '../db/migrate.js';
-import { PERMISSION_INFO, PERMISSIONS, ROLES, SERVICE_KEY_ACTOR, type AdminActor } from './access.js';
+import {
+  MAX_DAYS,
+  MAX_GRACE_HOURS,
+  PERMISSION_GROUPS,
+  PERMISSION_INFO,
+  PERMISSIONS,
+  ROLES,
+  SERVICE_KEY_ACTOR,
+  type AdminActor,
+} from './access.js';
 import { ApiError } from '../rest/query.js';
 import { leakItems, raiseLeak } from './secret-scanning.js';
 import { hiddenSchema, readOnlySchema, studioSchemas } from '../rest/studio-schemas.js';
@@ -305,14 +314,30 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
     return {
       tokens: await ctx.access.list(tokenScope(actor)),
       permissions: PERMISSIONS.map((p) => ({ name: p, description: PERMISSION_INFO[p] })),
+      groups: PERMISSION_GROUPS,
       roles: ROLES,
+      limits: {
+        max_days: MAX_DAYS,
+        max_grace_hours: MAX_GRACE_HOURS,
+        // Tokens that never expire are for owners (and the service key) only.
+        can_never_expire: actor.kind === 'service_key' || (actor.kind === 'member' && actor.member?.role === 'owner'),
+        can_full_access: actor.kind === 'service_key' || (actor.kind === 'member' && actor.member?.mfa === 'ok'),
+      },
     };
   });
 
   app.post('/admin/v1/tokens', async (req, reply) => {
     const actor = await actorOf(req);
     tokenScope(actor);
-    const b = (req.body ?? {}) as { name?: unknown; scopes?: unknown; role?: unknown; expires_in_days?: unknown };
+    const b = (req.body ?? {}) as {
+      name?: unknown;
+      scopes?: unknown;
+      role?: unknown;
+      full_access?: unknown;
+      expires_in_days?: unknown;
+      expires_at?: unknown;
+      allowed_cidrs?: unknown;
+    };
     let scopes = b.scopes;
     if (scopes === undefined && typeof b.role === 'string') {
       if (!Object.hasOwn(ROLES, b.role)) throw new ApiError(400, `Unknown role ${b.role}`, 'invalid_role');
@@ -321,16 +346,57 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
     const { token, record } = await ctx.access.create({
       name: String(b.name ?? ''),
       scopes,
+      fullAccess: b.full_access,
       expiresInDays: b.expires_in_days,
+      expiresAt: b.expires_at,
+      allowedCidrs: b.allowed_cidrs,
       by: actor,
     });
     await audit(ctx, req, await requireService(ctx, req), 'token.create', record.id, {
       name: record.name,
       scopes: record.scopes,
+      full_access: record.full_access,
       expires_at: record.expires_at,
+      allowed_cidrs: record.allowed_cidrs,
     });
     // The token is shown once: only its hash is kept.
     return reply.code(201).send({ ...record, token });
+  });
+
+  app.patch('/admin/v1/tokens/:id', async (req) => {
+    const actor = await actorOf(req);
+    const b = (req.body ?? {}) as { name?: unknown; allowed_cidrs?: unknown };
+    const { record, before } = await ctx.access.update(
+      (req.params as { id: string }).id,
+      { name: b.name, allowedCidrs: b.allowed_cidrs },
+      tokenScope(actor),
+    );
+    await audit(ctx, req, await requireService(ctx, req), 'token.update', record.id, {
+      ...(record.name !== before.name ? { name: record.name, previous_name: before.name } : { name: record.name }),
+      ...(b.allowed_cidrs !== undefined ? { allowed_cidrs: record.allowed_cidrs } : {}),
+    });
+    return record;
+  });
+
+  app.post('/admin/v1/tokens/:id/regenerate', async (req, reply) => {
+    const actor = await actorOf(req);
+    const b = (req.body ?? {}) as { grace_hours?: unknown; expires_in_days?: unknown; expires_at?: unknown };
+    const { token, record, previous } = await ctx.access.regenerate(
+      (req.params as { id: string }).id,
+      { graceHours: b.grace_hours, expiresInDays: b.expires_in_days, expiresAt: b.expires_at, by: actor },
+      tokenScope(actor),
+    );
+    await audit(ctx, req, await requireService(ctx, req), 'token.regenerate', previous.id, {
+      name: record.name,
+      new_token: record.id,
+      old_value_until: previous.revoked_at ?? previous.expires_at,
+    });
+    return reply.code(201).send({ ...record, token, previous });
+  });
+
+  app.get('/admin/v1/tokens/:id/activity', async (req) => {
+    const actor = await actorOf(req);
+    return ctx.access.activity((req.params as { id: string }).id, tokenScope(actor));
   });
 
   app.delete('/admin/v1/tokens/:id', async (req) => {
