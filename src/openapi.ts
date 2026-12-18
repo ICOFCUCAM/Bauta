@@ -2952,6 +2952,85 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Logs') },
         }),
       },
+      '/admin/v1/pipelines/requirements': {
+        get: op(
+          'Pipelines',
+          'Whether this database can run pipelines (wal_level, REPLICATION, free slots), and its publications',
+          SERVICE,
+          {
+            responses: { 200: ok('{ready, problems, wal_level, publications, ...}') },
+          },
+        ),
+      },
+      '/admin/v1/pipelines': {
+        get: op('Pipelines', 'Pipelines with status, lag behind the database and changes delivered', SERVICE, {
+          responses: { 200: ok('Pipelines') },
+        }),
+        post: op(
+          'Pipelines',
+          'Copy a publication’s tables to PostgreSQL or an HTTP endpoint, then send every change',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              required: ['name', 'publication', 'destination'],
+              properties: {
+                name: { type: 'string' },
+                publication: { type: 'string' },
+                batch_size: { type: 'integer', minimum: 1, maximum: 50000 },
+                destination: {
+                  type: 'object',
+                  description:
+                    '{type: "postgres", host, port, dbname, user, password, sslmode, schema} or {type: "http", url, headers}',
+                },
+              },
+            }),
+            responses: {
+              201: ok('The pipeline; an HTTP destination’s signing_secret, shown once'),
+              ...errors(400, 409),
+            },
+          },
+        ),
+      },
+      '/admin/v1/pipelines/{id}': {
+        get: op('Pipelines', 'A pipeline with its tables (copy state, rows copied) and recent log', SERVICE, {
+          parameters: [path('id', 'Pipeline id')],
+          responses: { 200: ok('Pipeline'), ...errors(404) },
+        }),
+        delete: op(
+          'Pipelines',
+          'Stop a pipeline and drop its replication slot (the destination keeps its data)',
+          SERVICE,
+          {
+            parameters: [path('id', 'Pipeline id')],
+            responses: { 204: ok('Deleted'), ...errors(404, 409) },
+          },
+        ),
+      },
+      '/admin/v1/pipelines/{id}/pause': {
+        post: op('Pipelines', 'Pause: changes wait in the replication slot', SERVICE, {
+          parameters: [path('id', 'Pipeline id')],
+          responses: { 200: ok('Pipeline'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/pipelines/{id}/resume': {
+        post: op('Pipelines', 'Resume from where it stopped', SERVICE, {
+          parameters: [path('id', 'Pipeline id')],
+          responses: { 200: ok('Pipeline'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/pipelines/{id}/resync': {
+        post: op(
+          'Pipelines',
+          'Start over from a fresh copy; truncate first empties the destination’s copies',
+          SERVICE,
+          {
+            parameters: [path('id', 'Pipeline id')],
+            requestBody: body({ type: 'object', properties: { truncate: { type: 'boolean' } } }),
+            responses: { 200: ok('Pipeline'), ...errors(404, 409) },
+          },
+        ),
+      },
       '/admin/v1/wrappers': {
         get: op('Wrappers', 'Wrapper kinds (installed or installable) and connections to other databases', SERVICE, {
           responses: { 200: ok('{superuser, kinds, servers}') },

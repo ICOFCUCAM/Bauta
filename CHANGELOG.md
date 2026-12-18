@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Pipelines.** Keep a copy of a publication's tables in another PostgreSQL database or at an HTTP endpoint: Bauta copies what is there, then streams every insert, update, delete and truncate from the write-ahead log, at least once and in commit order. HTTP batches are signed and carry an idempotency key; Studio shows each pipeline's status, lag, tables and log, and pauses, resumes, resyncs and deletes them. See `/admin/v1/pipelines` and `PIPELINES_ENABLED`. The Compose file now starts PostgreSQL with `wal_level=logical`.
 - **Wrappers.** Query tables in another PostgreSQL, MySQL, SQL Server, Oracle or SQLite database, or a CSV file, as foreign tables: connect, test, browse the remote tables and import them from Studio's new Integrations page, or through `/admin/v1/wrappers`. Passwords are never shown again, and foreign tables stay off the API until granted.
 
 - **WebSockets in Edge Functions.** A function accepts a WebSocket with `Deno.upgradeWebSocket`, as in Supabase, and can refuse it with an ordinary response. Browsers pass their key in the URL.

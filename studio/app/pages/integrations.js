@@ -1,6 +1,18 @@
 // @ts-check
 import { api } from '../api.js';
-import { confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, replace, toast } from '../dom.js';
+import {
+  confirmDialog,
+  copyText,
+  dialog,
+  empty,
+  formDialog,
+  h,
+  icon,
+  pageHeader,
+  replace,
+  stat,
+  toast,
+} from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
 /**
@@ -676,4 +688,378 @@ export async function wrapperPage(params) {
       ),
     ),
   );
+}
+
+// ---------------------------------------------------------------------------- pipelines
+
+const STATUS_TONE = /** @type {Record<string, string>} */ ({
+  streaming: 'good',
+  copying: 'accent',
+  starting: '',
+  paused: '',
+  retrying: 'bad',
+  failed: 'bad',
+});
+
+/** @param {number | null} n */
+const lag = (n) =>
+  n === null || n === undefined
+    ? '–'
+    : n < 1024
+      ? `${n} B`
+      : n < 1048576
+        ? `${(n / 1024).toFixed(1)} KB`
+        : `${(n / 1048576).toFixed(1)} MB`;
+/** @param {any} p */
+const where = (p) =>
+  p.destination.type === 'http'
+    ? p.destination.url
+    : `${p.destination.host}/${p.destination.dbname}${p.destination.schema ? ` (schema ${p.destination.schema})` : ''}`;
+/** @param {string} status */
+const statusBadge = (status) => h('span', { class: ['badge', STATUS_TONE[status] ?? ''] }, status);
+
+async function newPipeline(/** @type {any} */ reqs) {
+  const first = await formDialog(
+    'New pipeline',
+    [
+      { name: 'name', label: 'Name', placeholder: 'to-warehouse', required: true },
+      {
+        name: 'publication',
+        label: 'Tables (a publication)',
+        type: 'select',
+        options: reqs.publications.map((/** @type {any} */ p) => p.name),
+        value: reqs.publications[0]?.name,
+      },
+      { name: 'type', label: 'Send to', type: 'select', options: ['PostgreSQL database', 'HTTP endpoint'] },
+    ],
+    'Next',
+    {
+      validate: (/** @type {any} */ x) =>
+        /^[a-z0-9][a-z0-9_-]{0,62}$/.test(x.name) ? undefined : 'Use lowercase letters, digits, - and _',
+    },
+  );
+  if (!first) return;
+  const pg = first.type === 'PostgreSQL database';
+  const second = await formDialog(
+    pg ? 'Destination database' : 'Destination endpoint',
+    pg
+      ? [
+          { name: 'host', label: 'Host', required: true },
+          { name: 'port', label: 'Port', value: '5432' },
+          { name: 'dbname', label: 'Database', value: 'postgres', required: true },
+          { name: 'user', label: 'User', required: true },
+          { name: 'password', label: 'Password', type: 'password' },
+          {
+            name: 'sslmode',
+            label: 'SSL mode',
+            type: 'select',
+            options: ['require', 'verify-full', 'prefer', 'disable'],
+          },
+          { name: 'schema', label: 'Into schema (empty: the same schema names)' },
+        ]
+      : [
+          { name: 'url', label: 'URL', placeholder: 'https://example.com/ingest', required: true },
+          { name: 'headers', label: 'Extra headers (Name: value, one per line)', type: 'textarea' },
+        ],
+    'Create pipeline',
+  );
+  if (!second) return;
+  /** @type {Record<string, string>} */
+  const headers = {};
+  if (!pg)
+    for (const l of String(second.headers ?? '').split('\n')) {
+      const i = l.indexOf(':');
+      if (i > 0) headers[l.slice(0, i).trim()] = l.slice(i + 1).trim();
+    }
+  try {
+    const p = await api.post('/admin/v1/pipelines', {
+      name: first.name,
+      publication: first.publication,
+      destination: pg ? { type: 'postgres', ...second } : { type: 'http', url: second.url, headers },
+    });
+    if (p.signing_secret)
+      await dialog('Signing secret', () =>
+        h(
+          'div',
+          { class: 'stack' },
+          h(
+            'p',
+            null,
+            'Each request carries x-bauta-signature: t=<time>,v1=<HMAC-SHA256 of "<time>.<body>"> made with this secret. It is shown only now.',
+          ),
+          h('pre', { class: 'code' }, p.signing_secret),
+          h('button', { class: 'secondary', type: 'button', onclick: () => void copyText(p.signing_secret) }, 'Copy'),
+        ),
+      );
+    toast(`Pipeline ${p.name} created`);
+    go(`#/integrations/pipelines/${p.id}`);
+  } catch (e) {
+    reportError(e);
+  }
+}
+
+export async function pipelinesPage() {
+  const [reqs, list] = await Promise.all([api.get('/admin/v1/pipelines/requirements'), api.get('/admin/v1/pipelines')]);
+  const canCreate = reqs.ready && reqs.publications.length > 0 && api.can('sql:write');
+  return h(
+    'div',
+    null,
+    h('p', null, h('a', { href: '#/integrations' }, '← Integrations')),
+    pageHeader(
+      'Pipelines',
+      h('button', { onclick: () => void newPipeline(reqs), disabled: !canCreate }, icon('plus'), 'New pipeline'),
+      'Copy your tables to another database or an endpoint, and keep every change flowing',
+    ),
+    reqs.ready
+      ? reqs.publications.length
+        ? null
+        : h(
+            'div',
+            { class: 'callout' },
+            'A pipeline sends the tables of a publication. Create one under ',
+            h('a', { href: '#/database/~publications' }, 'Database → Publications'),
+            ' first.',
+          )
+      : h(
+          'div',
+          { class: 'callout bad' },
+          h('strong', null, 'This database can’t run pipelines yet. '),
+          reqs.problems.join(' '),
+        ),
+    list.length === 0
+      ? empty('No pipelines yet.')
+      : h(
+          'div',
+          { class: 'grid-wrap' },
+          h(
+            'table',
+            { class: 'grid' },
+            h(
+              'thead',
+              null,
+              h(
+                'tr',
+                null,
+                ['Name', 'Tables', 'Destination', 'Status', 'Behind by', 'Changes sent', 'Last sent'].map((x) =>
+                  h('th', null, x),
+                ),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              list.map((/** @type {any} */ p) =>
+                h(
+                  'tr',
+                  null,
+                  h('td', null, h('a', { href: `#/integrations/pipelines/${p.id}` }, p.name)),
+                  h('td', null, h('code', null, p.publication)),
+                  h('td', { class: 'truncate' }, where(p)),
+                  h('td', null, statusBadge(p.status)),
+                  h('td', null, lag(p.lag_bytes)),
+                  h('td', null, p.changes_delivered.toLocaleString()),
+                  h('td', { class: 'muted' }, p.last_delivery_at ? new Date(p.last_delivery_at).toLocaleString() : '–'),
+                ),
+              ),
+            ),
+          ),
+        ),
+  );
+}
+
+/** @param {string[]} params */
+export async function pipelinePage(params) {
+  const id = params[0];
+  const base = `/admin/v1/pipelines/${encodeURIComponent(id)}`;
+  const body = h('div');
+  const write = api.can('sql:write');
+  /** @param {string} path @param {object} [payload] @param {string} [done] */
+  const act = async (path, payload, done) => {
+    try {
+      await api.post(`${base}/${path}`, payload ?? {});
+      if (done) toast(done);
+      await render();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const render = async () => {
+    const p = await api.get(base);
+    replace(
+      body,
+      pageHeader(
+        p.name,
+        [
+          p.enabled
+            ? h(
+                'button',
+                { class: 'secondary', onclick: () => void act('pause', {}, 'Paused'), disabled: !write },
+                'Pause',
+              )
+            : h(
+                'button',
+                { onclick: () => void act('resume', {}, 'Resumed'), disabled: !write },
+                icon('play'),
+                'Resume',
+              ),
+          h(
+            'button',
+            {
+              class: 'secondary',
+              disabled: !write,
+              onclick: async () => {
+                const v = await formDialog(
+                  'Resync from a fresh copy',
+                  [
+                    {
+                      name: 'truncate',
+                      label: 'Empty the destination’s copies first (removes rows deleted meanwhile)',
+                      type: 'checkbox',
+                    },
+                  ],
+                  'Resync',
+                );
+                if (v) await act('resync', { truncate: v.truncate }, 'Copying again');
+              },
+            },
+            icon('refresh'),
+            'Resync',
+          ),
+          h(
+            'button',
+            {
+              class: 'danger-ghost',
+              disabled: !write,
+              onclick: async () => {
+                if (!(await confirmDialog(`Delete the pipeline ${p.name}? The destination keeps what it received.`)))
+                  return;
+                try {
+                  await api.del(base);
+                  toast('Pipeline deleted');
+                  go('#/integrations/pipelines');
+                } catch (e) {
+                  reportError(e);
+                }
+              },
+            },
+            icon('trash'),
+            'Delete',
+          ),
+        ],
+        `${p.publication} → ${where(p)}`,
+      ),
+      h(
+        'section',
+        { class: 'stats' },
+        stat('Status', statusBadge(p.status)),
+        stat('Behind the database by', lag(p.lag_bytes), p.lag_bytes > 64 * 1048576 ? 'warn' : ''),
+        stat('Changes sent', p.changes_delivered.toLocaleString()),
+        stat('Last sent', p.last_delivery_at ? new Date(p.last_delivery_at).toLocaleTimeString() : '–'),
+      ),
+      p.last_error ? h('div', { class: 'callout bad' }, h('strong', null, 'Retrying: '), p.last_error) : null,
+      !p.enabled
+        ? h(
+            'p',
+            { class: 'fine' },
+            'While paused, changes wait in the replication slot and the database keeps the WAL they need: resume, or delete the pipeline, before that grows too large.',
+          )
+        : null,
+      h(
+        'section',
+        { class: 'card' },
+        h('h2', null, `Tables (${p.tables.length})`),
+        p.tables.length === 0
+          ? empty('The publication has no tables yet.')
+          : h(
+              'table',
+              { class: 'grid' },
+              h(
+                'thead',
+                null,
+                h(
+                  'tr',
+                  null,
+                  ['Table', 'State', 'Rows copied', ''].map((x) => h('th', null, x)),
+                ),
+              ),
+              h(
+                'tbody',
+                null,
+                p.tables.map((/** @type {any} */ t) =>
+                  h(
+                    'tr',
+                    null,
+                    h('td', null, h('code', null, `${t.schema}.${t.name}`)),
+                    h(
+                      'td',
+                      null,
+                      h(
+                        'span',
+                        { class: ['badge', t.state === 'ready' ? 'good' : t.state === 'error' ? 'bad' : 'accent'] },
+                        t.state === 'ready' ? 'streaming' : t.state,
+                      ),
+                    ),
+                    h('td', null, t.rows_copied.toLocaleString()),
+                    h('td', { class: 'muted' }, t.error ?? ''),
+                  ),
+                ),
+              ),
+            ),
+      ),
+      h(
+        'section',
+        { class: 'card' },
+        h('h2', null, 'Destination'),
+        h(
+          'dl',
+          { class: 'kv' },
+          Object.entries(p.destination).flatMap(([k, v]) => [
+            h('dt', null, k),
+            h('dd', null, h('code', null, typeof v === 'object' ? JSON.stringify(v) : String(v))),
+          ]),
+          h('dt', null, 'Replication slot'),
+          h('dd', null, h('code', null, p.slot_name), p.slot_active ? ' · in use' : ''),
+        ),
+      ),
+      h(
+        'section',
+        { class: 'card' },
+        h('h2', null, 'Log'),
+        p.log.length === 0
+          ? empty('Nothing yet.')
+          : h(
+              'table',
+              { class: 'grid compact' },
+              h(
+                'tbody',
+                null,
+                p.log.map((/** @type {any} */ l) =>
+                  h(
+                    'tr',
+                    null,
+                    h('td', { class: 'nowrap muted' }, new Date(l.at).toLocaleString()),
+                    h(
+                      'td',
+                      null,
+                      h(
+                        'span',
+                        { class: ['badge', l.level === 'error' ? 'bad' : l.level === 'warn' ? 'warn' : ''] },
+                        l.level,
+                      ),
+                    ),
+                    h('td', null, l.message),
+                  ),
+                ),
+              ),
+            ),
+      ),
+    );
+  };
+  await render();
+  // Keep the numbers current while the page is open.
+  const timer = window.setInterval(() => {
+    if (!document.body.contains(body)) return window.clearInterval(timer);
+    if (!document.querySelector('dialog[open]')) void render().catch(() => {});
+  }, 3000);
+  return h('div', null, h('p', null, h('a', { href: '#/integrations/pipelines' }, '← Pipelines')), body);
 }

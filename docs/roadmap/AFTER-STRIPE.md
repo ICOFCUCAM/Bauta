@@ -40,6 +40,14 @@ Stripe expects these on the website of a business that takes payments. None exis
 | 13  | **Refund and cancellation policy**                                                                                                                                       | How subscriptions end and renew (licence draft clause 7)                                                                                                                                                                                       |
 | 14  | **Contact**                                                                                                                                                              | A business contact address, shown in the footer                                                                                                                                                                                                |
 
+## Left out of the gap batches
+
+Worth building, but they need something that needs the owner's approval first.
+
+| #   | What                                                                                           | Why it waits                                                                                                                                      |
+| --- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 15  | Pipelines into an **analytics (Iceberg) bucket**, and into BigQuery (Integrations → Pipelines) | Needs Parquet and Avro writers, which means new npm dependencies, a change to the package metadata; pipelines already send to PostgreSQL and HTTP |
+
 ## Not adding back
 
 | Removed                                                                       | Why not                                                                                   |

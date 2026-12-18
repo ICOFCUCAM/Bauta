@@ -16,7 +16,7 @@ import { assistantPage } from './pages/assistant.js';
 import { webhooksPage, webhookPage } from './pages/webhooks.js';
 import { realtimePage } from './pages/realtime.js';
 import { realtimeInspectorPage } from './pages/realtime-inspector.js';
-import { integrationsPage, wrapperPage, wrappersPage } from './pages/integrations.js';
+import { integrationsPage, pipelinePage, pipelinesPage, wrapperPage, wrappersPage } from './pages/integrations.js';
 import { securityOpsPage } from './pages/security-ops.js';
 import { securityPage } from './pages/security.js';
 import { logsPage } from './pages/logs.js';
@@ -57,6 +57,8 @@ const ROUTES = [
   { pattern: /^integrations$/, nav: 'integrations', render: integrationsPage },
   { pattern: /^integrations\/wrappers$/, nav: 'integrations', render: wrappersPage },
   { pattern: /^integrations\/wrappers\/([^/]+)$/, nav: 'integrations', render: wrapperPage },
+  { pattern: /^integrations\/pipelines$/, nav: 'integrations', render: pipelinesPage },
+  { pattern: /^integrations\/pipelines\/([^/]+)$/, nav: 'integrations', render: pipelinePage },
   { pattern: /^security$/, nav: 'security', render: securityPage },
   { pattern: /^security\/~(rules|incidents|history)(?:\/(\d+))?$/, nav: 'security', render: securityOpsPage },
   { pattern: /^logs$/, nav: 'logs', render: logsPage },

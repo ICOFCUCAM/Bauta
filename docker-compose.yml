@@ -1,6 +1,8 @@
 services:
   db:
     image: postgres:16-alpine
+    # Logical replication, for pipelines (Integrations → Pipelines).
+    command: postgres -c wal_level=logical
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes:

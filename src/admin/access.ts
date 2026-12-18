@@ -238,6 +238,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/wrappers/:server/tables/:schema/:name/rows') return 'data:read';
   if (route === '/admin/v1/wrappers/:server/remote' || route === '/admin/v1/wrappers/:server/test') return 'sql:read';
   if (route.startsWith('/admin/v1/wrappers')) return read ? 'sql:read' : 'sql:write';
+  // Pipelines send table contents elsewhere: setting one up is as powerful as writing SQL.
+  if (route.startsWith('/admin/v1/pipelines')) return read ? 'project:read' : 'sql:write';
   // Saved queries: saving runs nothing, so anyone who may read SQL may keep and share them.
   if (route.startsWith('/admin/v1/sql/snippets')) return 'sql:read';
   if (route === '/admin/v1/sql') {

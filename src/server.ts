@@ -3,6 +3,7 @@ import { logsRoutes } from './observability/logs-routes.js';
 import { PgLogCollector } from './observability/pglogs.js';
 import { SqlCron, databaseDepthRoutes } from './schema/database-depth.js';
 import { wrapperRoutes } from './schema/wrappers.js';
+import { PipelineManager, pipelineRoutes } from './pipelines/index.js';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import websocket from '@fastify/websocket';
@@ -119,6 +120,7 @@ export interface Server {
   projectWebhooks: ProjectWebhooks;
   /** Vector buckets (gap batch 8). */
   vectors: VectorStore;
+  pipelines: PipelineManager;
   images: ImageService;
   realtime: Realtime;
   scheduler: FunctionScheduler;
@@ -720,7 +722,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const sqlCron = new SqlCron(ctx);
   databaseDepthRoutes(app, ctx, sqlCron);
   wrapperRoutes(app, ctx);
+  const pipelines = new PipelineManager(ctx);
+  pipelineRoutes(app, ctx, pipelines);
   if (cfg.sqlCronEnabled) sqlCron.start();
+  if (cfg.pipelinesEnabled) pipelines.start();
   connectRoutes(app, ctx);
   const licences = new LicenceService(db, app.log);
   licenceRoutes(app, ctx, licences);
@@ -844,6 +849,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     webhooks,
     projectWebhooks,
     vectors,
+    pipelines,
     images,
     realtime,
     scheduler,
@@ -887,6 +893,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       webhooks.stop();
       await scheduler.stop();
       await sqlCron.stop();
+      await pipelines.stop();
       await realtime.stop();
       // Stop accepting requests and let the ones in flight finish, then stop what serves them:
       // stopping the function and image workers first failed in-flight invocations with a 502.

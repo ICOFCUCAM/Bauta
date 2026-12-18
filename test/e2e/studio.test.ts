@@ -1516,6 +1516,76 @@ test('integrations: connect another Postgres, test it, import remote tables and 
   }
 });
 
+test('integrations: a pipeline copies a publication into another database and streams changes', async (t) => {
+  const level = await s.ctx.db.query(`SHOW wal_level`);
+  if (level.rows[0].wal_level !== 'logical') return t.skip('wal_level is not logical');
+  const adminUrl = new URL(s.ctx.cfg.databaseUrl);
+  const destName = 'bauta_e2e_pipeline_dest';
+  const admin = new pg.Client({ connectionString: s.ctx.cfg.databaseUrl });
+  await admin.connect();
+  await admin.query(`DROP DATABASE IF EXISTS ${destName} WITH (FORCE)`);
+  await admin.query(`CREATE DATABASE ${destName}`);
+  await admin.end();
+  await s.ctx.db.query(`CREATE TABLE public.e2e_pipe_orders (id int PRIMARY KEY, customer text);
+                        INSERT INTO public.e2e_pipe_orders VALUES (1, 'ada'), (2, 'grace');
+                        CREATE PUBLICATION e2e_pipe FOR TABLE public.e2e_pipe_orders;`);
+  const dest = () => Object.assign(new URL(adminUrl), { pathname: `/${destName}` }).toString();
+  try {
+    await go('integrations/pipelines');
+    await page.getByRole('button', { name: 'New pipeline' }).click();
+    await fillDialog(
+      { Name: 'to-warehouse', 'Tables (a publication)': 'e2e_pipe', 'Send to': 'PostgreSQL database' },
+      'Next',
+    );
+    await fillDialog(
+      {
+        Host: adminUrl.hostname,
+        Port: adminUrl.port || '5432',
+        Database: destName,
+        User: decodeURIComponent(adminUrl.username) || 'postgres',
+        'SSL mode': 'disable',
+      },
+      'Create pipeline',
+    );
+    await page.waitForSelector('h1:text-is("to-warehouse")');
+    await page.waitForSelector('.badge.good:text-is("streaming")', { timeout: 30_000 });
+    await s.ctx.db.query(`INSERT INTO public.e2e_pipe_orders VALUES (3, 'linus')`);
+    const c = new pg.Client({ connectionString: dest() });
+    await c.connect();
+    try {
+      let rows: { id: number }[] = [];
+      for (let i = 0; i < 60 && rows.length < 3; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        rows = (await c.query(`SELECT id FROM public.e2e_pipe_orders ORDER BY id`).catch(() => ({ rows: [] }))).rows;
+      }
+      assert.deepEqual(
+        rows.map((r) => r.id),
+        [1, 2, 3],
+      );
+    } finally {
+      await c.end();
+    }
+    await page.waitForSelector('td code:text-is("public.e2e_pipe_orders")');
+    await shot('integrations-pipeline');
+    await page.getByRole('button', { name: 'Pause' }).click();
+    await page.waitForSelector('.badge:text-is("paused")');
+    await page.getByRole('button', { name: 'Delete' }).click();
+    await page.locator('dialog[open]').getByRole('button', { name: 'Delete' }).click();
+    await page.waitForSelector('h1:text-is("Pipelines")');
+  } finally {
+    for (const r of (await s.ctx.db.query(`SELECT id FROM bauta.pipelines WHERE name = 'to-warehouse'`)).rows)
+      await fetch(`${base}/admin/v1/pipelines/${r.id}`, {
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${serviceKey}` },
+      }).catch(() => {});
+    await s.ctx.db.query(`DROP PUBLICATION IF EXISTS e2e_pipe; DROP TABLE IF EXISTS public.e2e_pipe_orders`);
+    const a2 = new pg.Client({ connectionString: s.ctx.cfg.databaseUrl });
+    await a2.connect();
+    await a2.query(`DROP DATABASE IF EXISTS ${destName} WITH (FORCE)`);
+    await a2.end();
+  }
+});
+
 test('audit log shows Studio actions; sign-out clears the key and SQL history', async () => {
   await go('logs?action=sql.execute');
   await page.waitForSelector('.badge:has-text("sql.execute")');
