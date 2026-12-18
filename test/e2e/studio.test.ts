@@ -1996,6 +1996,84 @@ test('integrations: the Stripe Sync Engine installs, backfills and shows webhook
   }
 });
 
+test('integrations: a GitHub repository gives pull requests a preview branch', async () => {
+  const { createServer } = await import('node:http');
+  const { createHmac } = await import('node:crypto');
+  const token = 'ghp_' + 'q'.repeat(36);
+  const sha = 'e'.repeat(40);
+  const fake = createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      const p = new URL(req.url!, 'http://x').pathname;
+      const send = (code: number, b: unknown, type = 'application/json') => {
+        res.writeHead(code, { 'content-type': type });
+        res.end(typeof b === 'string' ? b : JSON.stringify(b));
+      };
+      if (req.headers.authorization !== `Bearer ${token}`) return send(401, { message: 'Bad credentials' });
+      if (p === '/repos/acme/e2e') return send(200, { full_name: 'acme/e2e', default_branch: 'main', private: true });
+      if (p === '/repos/acme/e2e/hooks') return send(201, { id: 42 });
+      if (p.startsWith('/repos/acme/e2e/statuses/')) return send(201, {});
+      if (p === '/repos/acme/e2e/contents/bauta/migrations')
+        return send(200, [{ name: '0001_e2e_gh.sql', path: 'bauta/migrations/0001_e2e_gh.sql', type: 'file' }]);
+      if (p === '/repos/acme/e2e/contents/bauta/migrations/0001_e2e_gh.sql')
+        return send(200, 'CREATE TABLE public.e2e_gh (id int PRIMARY KEY);', 'text/plain');
+      if (p.startsWith('/repos/acme/e2e/hooks/')) return send(204, '');
+      send(404, { message: 'Not Found' });
+    });
+  });
+  await new Promise<void>((r) => fake.listen(0, '127.0.0.1', r));
+  const before = s.ctx.cfg.githubApiUrl;
+  s.ctx.cfg.githubApiUrl = `http://127.0.0.1:${(fake.address() as import('node:net').AddressInfo).port}`;
+  try {
+    await go('integrations');
+    await page.locator('a.template-card', { hasText: 'GitHub' }).click();
+    await page.waitForSelector('[data-section=github-intro]');
+    await page.getByRole('button', { name: 'Connect repository' }).click();
+    await fillDialog({ Repository: 'acme/e2e', 'GitHub token': token }, 'Connect');
+    await page.waitForSelector('[data-section=github-runs]');
+    await page.waitForSelector('[data-no-events]');
+    const secret = (
+      await (
+        await fetch(`${base}/admin/v1/integrations/github/webhook-secret`, { headers: { apikey: serviceKey } })
+      ).json()
+    ).secret as string;
+    const body = JSON.stringify({
+      action: 'opened',
+      number: 12,
+      repository: { full_name: 'acme/e2e' },
+      pull_request: {
+        number: 12,
+        title: 'Add the e2e table',
+        head: { sha, ref: 'e2e', repo: { full_name: 'acme/e2e' } },
+      },
+    });
+    const res = await fetch(`${base}/github/v1/webhook`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-github-event': 'pull_request',
+        'x-github-delivery': 'e2e-1',
+        'x-hub-signature-256': `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`,
+      },
+      body,
+    });
+    assert.equal(res.status, 202, await res.text());
+    await page.reload();
+    await page.waitForSelector('[data-section=github-runs] .badge:text-is("success")', { timeout: 60_000 });
+    await page.waitForSelector('[data-section=github-previews] code:text-is("pr-12")');
+    await page.waitForSelector('[data-section=github-runs] :text("applied 0001_e2e_gh.sql")');
+    await shot('github-connection');
+    await page.getByRole('button', { name: 'Disconnect' }).click();
+    await page.locator('dialog[open]').getByRole('button', { name: 'Disconnect' }).click();
+    await page.waitForSelector('[data-section=github-intro]');
+  } finally {
+    s.ctx.cfg.githubApiUrl = before;
+    fake.close();
+    await s.branches.remove('pr-12').catch(() => {});
+    await s.ctx.db.query(`DELETE FROM bauta.github_connection`);
+  }
+});
+
 test('notebooks: text and SQL cells, run, and the results are kept', async () => {
   await go('notebooks');
   await page.getByRole('button', { name: 'New notebook' }).click();

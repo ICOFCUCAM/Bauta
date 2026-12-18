@@ -3580,3 +3580,8 @@ pre.code.diff > .del {
 [data-section='branch-assets'] .card-head {
   margin-top: 1rem;
 }
+
+/* A GitHub run that failed: its error, in the activity list. */
+.run-error {
+  color: var(--bad);
+}

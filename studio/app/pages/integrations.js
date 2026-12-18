@@ -27,6 +27,12 @@ const go = (/** @type {string} */ hash) => {
 /** @type {[string, string, string, string][]} id, label, description, link */
 const BUILT_IN = [
   [
+    'github',
+    'GitHub',
+    'Preview branches for pull requests and migrations deployed on merge, with commit statuses',
+    '#/integrations/github',
+  ],
+  [
     'stripe-sync',
     'Stripe Sync Engine',
     'Your Stripe customers, subscriptions and invoices as tables, kept current from webhooks',

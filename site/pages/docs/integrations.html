@@ -145,6 +145,7 @@
             <p class="docs-group">On this page</p>
             <ol>
               <li><a href="#wrappers">Wrappers</a></li>
+              <li><a href="#github">GitHub</a></li>
               <li><a href="#stripe-sync-engine">Stripe Sync Engine</a></li>
               <li><a href="#pipelines">Pipelines</a></li>
             </ol>
@@ -214,6 +215,24 @@ curl -X POST https://api.example.com/admin/v1/wrappers/shop/import \
 <h3 id="who-can-read-the-remote-data">Who can read the remote data</h3>
 <p>Every query through a connection uses its stored login, whoever runs it. So foreign tables start out reachable only from the SQL editor and by the database owner. They are <strong>not</strong> exposed through the REST or GraphQL API until you add their schema to the exposed schemas and grant access, and Studio shows which API roles have been granted each table. When users should see only part of the remote data, grant them a view that filters it rather than the foreign table itself. Use a login on the remote side that can only read what you mean to share.</p>
 <p>Creating a connection for a wrapper whose extension isn't installed yet runs <code>CREATE EXTENSION</code>, which needs a database superuser; when Bauta connects without one, a database administrator installs the extension first. Connections, imports and removals are recorded in the audit log, and need the <code>sql:write</code> permission. Previewing rows needs <code>data:read</code>.</p>
+<h2 id="github">GitHub</h2>
+<p>Connect a GitHub repository and the server does what <code>bauta ci github --preview-branches</code> would do in GitHub Actions, driven by GitHub's webhooks: Studio → <strong>Integrations → GitHub</strong>, or <code>/admin/v1/integrations/github</code>.</p>
+<h3 id="connect">Connect</h3>
+<ul>
+<li><strong>Repository and token:</strong> <code>owner/name</code> and a fine-grained token for that repository with <em>Contents: read</em> and <em>Commit statuses: read and write</em>, plus <em>Webhooks: read and write</em> if Bauta should add the webhook. The token is checked against the repository and kept sealed on the server.</li>
+<li><strong>Production branch:</strong> the repository's default branch unless you choose another.</li>
+<li><strong>Migrations folder:</strong> <code>bauta/migrations</code> unless you choose another. Files are named <code>NNNN_description.sql</code>, with an optional <code>NNNN_description.down.sql</code> each, as the CLI writes them.</li>
+<li><strong>Webhook:</strong> tick <em>Add the webhook in GitHub for me</em>, or add it yourself (Settings → Webhooks) with the URL and secret from <strong>Webhook → Show secret</strong>, content type <code>application/json</code>, and the <em>Pull requests</em> and <em>Pushes</em> events. <strong>New secret</strong> makes another one and updates the webhook in GitHub when Bauta added it.</li>
+</ul>
+<h3 id="what-runs">What runs</h3>
+<ul>
+<li><strong>Preview branches:</strong> a pull request opened from the repository (not from a fork) gets a database branch, <code>pr-&lt;number&gt;</code>, with the pull request's migrations applied. Each push to the pull request applies its new migrations. Editing a migration that was already applied fails the check, as on main. Closing the pull request, merged or not, deletes the branch.</li>
+<li><strong>Deploys:</strong> a push to the production branch applies its new migrations to the database, recorded as applied by <code>github:&lt;repo&gt;@&lt;commit&gt;</code>. <strong>Deploy now</strong> applies the production branch's latest commit without waiting for a push.</li>
+<li><strong>Commit statuses:</strong> each preview and deploy is reported on its commit as <code>bauta/preview</code> or <code>bauta/deploy</code> (pending, then success or failure, with the reason), linked to Studio.</li>
+<li>Events are answered at once and handled one at a time, in the order they came. A delivery GitHub sends twice is handled once, and deliveries for another repository are ignored. Every signature is checked (<code>X-Hub-Signature-256</code>).</li>
+<li>Studio shows the preview branches and the last 30 runs with what each applied or why it failed.</li>
+</ul>
+<p>Any of the three can be turned off in <strong>Settings</strong>. <strong>Disconnect</strong> removes the webhook Bauta added; preview branches stay until they expire or you delete them.</p>
 <h2 id="stripe-sync-engine">Stripe Sync Engine</h2>
 <p>Your Stripe customers, subscriptions, invoices, payments and other objects as tables in this project's database, so you can join them with your own data in SQL, use them in policies and build reports on them. Studio → <strong>Integrations → Stripe Sync Engine</strong>, or <code>/admin/v1/integrations/stripe-sync</code>.</p>
 <h3 id="install">Install</h3>

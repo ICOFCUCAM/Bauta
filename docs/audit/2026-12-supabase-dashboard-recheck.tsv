@@ -453,7 +453,7 @@ n	title	verdict	evidence	missing
 452	General settings	Done	#/settings/~general: PROJECT_NAME (sidebar, browser tab), installation id, version, servers, Restart (studio/app/pages/project-general.js, src/admin/project.ts)	Closed in batch 9 theme 5; deleting the project is out of scope for a self-hosted server
 453	Code configuration	Done	#/settings/~general Settings file: GET /admin/v1/settings/export (no secret values), POST /admin/v1/settings/diff, apply via PATCH	Closed in batch 9 theme 5
 454	Project webhooks	Done	#/api/~events project event webhooks, test, rotate secret, deliveries (api.js:693-947; /admin/v1/project-webhooks)	
-455	Project Integrations	Partial	CLI bauta ci github --preview-branches writes a workflow (src/cli/ci.ts:25)	Studio page to connect a GitHub repo (deploy migrations on merge, branch per PR) and show its status
+455	Project Integrations	Done	#/integrations/github (studio/app/pages/github.js); src/integrations/github.ts: connect a repo (token checked, webhook added), preview branch pr-N per pull request with its migrations, deploy on push to the production branch, commit statuses bauta/preview and bauta/deploy; test/integration/github-connection.test.ts; docs/integrations.md#github	
 456	Custom domains	Cloud-only	Self-hosted runs on whatever domain the operator points at it (SITE_URL setting)	
 457	Project availability	Done	#/settings/~general Restart (all servers in turn, or this one): POST /admin/v1/restart, coordinator restart message, exit code 75 for the supervisor; SERVER_RESTART_ENABLED, compose restart: unless-stopped	Closed in batch 9 theme 5 for the Bauta servers; restarting PostgreSQL itself is left to the host (the app has no control of the database process)
 458	Pause project	Cloud-only	Hosted pausing	
@@ -462,7 +462,7 @@ n	title	verdict	evidence	missing
 461	Log drains	Done	#/observability/~drains http/datadog/loki/otlp/s3 (observability.js:1746; /admin/v1/log-drains)	
 462	General	Done	Same as 452	Closed in batch 9 theme 5 (same as 452)
 463	API Keys	Done	#/api publishable/secret keys, create, revoke, last used (api.js:80-300; /admin/v1/api-keys)	
-464	Integrations	Partial	CLI ci github only (src/cli/ci.ts:25)	Same as 455: GitHub connection page in Studio (Vercel is hosted marketplace)
+464	Integrations	Done	Same as 455: Integrations → GitHub connects a repository (studio/app/pages/github.js, src/integrations/github.ts)	
 465	Webhooks	Done	#/api/~events (api.js:693)	
 466	Dashboard	Done	#/settings/~ai (AI model, AI_ALLOW_DATA) and #/account (settings.js:22, account.js)	
 467	API Keys Settings	Done	#/api keys (api.js:80)	
@@ -503,7 +503,7 @@ n	title	verdict	evidence	missing
 502	Legal Documents	Cloud-only	-	Vendor legal docs (DPA, SOC2, TIA); not applicable self-hosted
 503	Projects	Cloud-only	one project per instance; #/overview, #/branches	Org project list is hosted multi-project; self-hosted equivalent is one instance per project plus branches
 504	Team	Done	studio/app/pages/access.js:230 (invite, roles, remove, reset MFA); /admin/v1/members	
-505	Integrations	Partial	src/cli/ci.ts (bauta ci github|gitlab); no GitHub connection in Studio	No GitHub/GitLab repository connection in Studio (link repo, auto preview branch per PR, deploy migrations on merge, status checks); only CLI-generated CI workflow files
+505	Integrations	Done	Integrations → GitHub: link a repo, preview branch per PR, deploy migrations on merge, commit status checks (src/integrations/github.ts); GitLab keeps the CI pipeline from bauta ci gitlab --preview-branches	
 506	Usage	Cloud-only	studio/app/pages/observability.js:1911 (#/observability/~usage, /admin/v1/usage)	Org quota usage is hosted; self-hosted usage view exists
 507	Billing	Cloud-only	-	
 508	Organization settings	Done	Batch 9 themes 5 and 6: project name; member policy (MFA, sessions, SSO) under Project settings → Team access	

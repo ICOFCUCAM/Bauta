@@ -79,6 +79,27 @@ Every query through a connection uses its stored login, whoever runs it. So fore
 
 Creating a connection for a wrapper whose extension isn't installed yet runs `CREATE EXTENSION`, which needs a database superuser; when Bauta connects without one, a database administrator installs the extension first. Connections, imports and removals are recorded in the audit log, and need the `sql:write` permission. Previewing rows needs `data:read`.
 
+## GitHub
+
+Connect a GitHub repository and the server does what `bauta ci github --preview-branches` would do in GitHub Actions, driven by GitHub's webhooks: Studio → **Integrations → GitHub**, or `/admin/v1/integrations/github`.
+
+### Connect
+
+- **Repository and token:** `owner/name` and a fine-grained token for that repository with _Contents: read_ and _Commit statuses: read and write_, plus _Webhooks: read and write_ if Bauta should add the webhook. The token is checked against the repository and kept sealed on the server.
+- **Production branch:** the repository's default branch unless you choose another.
+- **Migrations folder:** `bauta/migrations` unless you choose another. Files are named `NNNN_description.sql`, with an optional `NNNN_description.down.sql` each, as the CLI writes them.
+- **Webhook:** tick _Add the webhook in GitHub for me_, or add it yourself (Settings → Webhooks) with the URL and secret from **Webhook → Show secret**, content type `application/json`, and the _Pull requests_ and _Pushes_ events. **New secret** makes another one and updates the webhook in GitHub when Bauta added it.
+
+### What runs
+
+- **Preview branches:** a pull request opened from the repository (not from a fork) gets a database branch, `pr-<number>`, with the pull request's migrations applied. Each push to the pull request applies its new migrations. Editing a migration that was already applied fails the check, as on main. Closing the pull request, merged or not, deletes the branch.
+- **Deploys:** a push to the production branch applies its new migrations to the database, recorded as applied by `github:<repo>@<commit>`. **Deploy now** applies the production branch's latest commit without waiting for a push.
+- **Commit statuses:** each preview and deploy is reported on its commit as `bauta/preview` or `bauta/deploy` (pending, then success or failure, with the reason), linked to Studio.
+- Events are answered at once and handled one at a time, in the order they came. A delivery GitHub sends twice is handled once, and deliveries for another repository are ignored. Every signature is checked (`X-Hub-Signature-256`).
+- Studio shows the preview branches and the last 30 runs with what each applied or why it failed.
+
+Any of the three can be turned off in **Settings**. **Disconnect** removes the webhook Bauta added; preview branches stay until they expire or you delete them.
+
 ## Stripe Sync Engine
 
 Your Stripe customers, subscriptions, invoices, payments and other objects as tables in this project's database, so you can join them with your own data in SQL, use them in policies and build reports on them. Studio → **Integrations → Stripe Sync Engine**, or `/admin/v1/integrations/stripe-sync`.

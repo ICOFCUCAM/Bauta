@@ -206,6 +206,18 @@ export class Branches {
     }
   }
 
+  /** Apply migration files to a branch's database, as they would be applied to main. */
+  async applyOn(name: string, files: Parameters<typeof applyMigrations>[1][number]['files'], appliedBy: string) {
+    const b = await this.get(name);
+    const pool = new pg.Pool({ connectionString: this.urlFor(b.database), max: 1 });
+    pool.on('error', () => {});
+    try {
+      return await applyMigrations(pool, [{ source: 'app', files }], { appliedBy });
+    } finally {
+      await pool.end().catch(() => {});
+    }
+  }
+
   /** Main's migration history, so the branch knows what it already has. */
   private async copyHistory(database: string) {
     const migrations = (await this.db.query(`SELECT source, name, checksum, applied_at FROM bauta.schema_migrations`))

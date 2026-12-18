@@ -4,6 +4,7 @@ import { PgLogCollector } from './observability/pglogs.js';
 import { SqlCron, databaseDepthRoutes } from './schema/database-depth.js';
 import { wrapperRoutes } from './schema/wrappers.js';
 import { StripeSync, stripeSyncRoutes } from './integrations/stripe-sync.js';
+import { GitHubConnection, githubRoutes } from './integrations/github.js';
 import { PipelineManager, pipelineRoutes } from './pipelines/index.js';
 import { ReplicaSet, replicaRoutes } from './db/replicas.js';
 import { randomUUID } from 'node:crypto';
@@ -767,6 +768,9 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   });
   branches.assets = new BranchAssets(db, cfg, functions, settings);
   branchRoutes(app, ctx, branches);
+  const github = new GitHubConnection(ctx, branches);
+  githubRoutes(app, ctx, github);
+  app.addHook('onClose', async () => github.idle());
   vaultQueueRoutes(app, ctx);
   authSecurityRoutes(app, ctx);
   securityConfigRoutes(app, ctx, drift, retention);
