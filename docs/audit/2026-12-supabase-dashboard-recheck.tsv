@@ -439,10 +439,10 @@ n	title	verdict	evidence	missing
 438	HubSpot Wrapper (integration)	Done	Batch 9 theme 8: guided HubSpot entry in Integrations → Services (src/schema/wrapper-catalog.ts, src/schema/wrappers.ts): creates the wrappers extension and the FDW from its handler/validator, secrets in the vault, table presets per object, import where supported; test/integration/wrappers.test.ts, test/e2e/studio.test.ts. Needs the wrappers extension on the database server	
 439	Orb Wrapper (integration)	Done	Batch 9 theme 8: guided Orb entry in Integrations → Services (src/schema/wrapper-catalog.ts, src/schema/wrappers.ts): creates the wrappers extension and the FDW from its handler/validator, secrets in the vault, table presets per object, import where supported; test/integration/wrappers.test.ts, test/e2e/studio.test.ts. Needs the wrappers extension on the database server	
 440	Api	Done	#/api (main.js:77, api.js)	
-441	Branches	Partial	#/branches (branches.js:66; /admin/v1/branches create/diff/sync/reset/merge)	Branches copy only the database; Edge Functions, function secrets and project settings are not branched or merged
+441	Branches	Done	#/branches/:name Functions, secrets and settings card (branches.js); src/branches/assets.ts copies, compares, syncs and merges Edge Functions, function secrets and settings; /admin/v1/branches/:name/functions|secrets|settings; test/integration/branch-assets.test.ts	
 442	Merge requests	Done	#/branches/merge-requests (branches.js:100; PUT/DELETE /admin/v1/branches/:name/review)	
-443	Branching	Partial	#/branches (branches.js:66)	Same as 441: functions/secrets/settings not part of a branch
-444	Branch management	Partial	#/branches/:name sync, reset, delete, connect (branches.js:135-260)	Same as 441: functions/secrets/settings not part of a branch
+443	Branching	Done	Same as 441: a branch is its database plus its own functions, secrets and settings (src/branches/assets.ts, docs/database.md#branches)	
+444	Branch management	Done	#/branches/:name sync, reset, merge and delete cover functions, secrets and settings; bauta branch deploy|secret|merge (src/cli/branches.ts)	
 445	Merge	Done	Branch page merge with diff and merge migration (branches.js:208,365; /admin/v1/branches/:name/merge)	
 446	Add-ons	Cloud-only	Hosted add-ons; no self-hosted equivalent needed	
 447	Infrastructure	Cloud-only	Hosted compute/disk; self-hosted: Overview Infrastructure card (overview.js:249)	

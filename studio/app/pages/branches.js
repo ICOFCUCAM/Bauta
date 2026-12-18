@@ -5,7 +5,20 @@
  * changes, connection details and actions (sync from main, reset, merge, delete).
  */
 import { api } from '../api.js';
-import { bytes, confirmDialog, copyText, empty, formDialog, h, icon, pageHeader, stat, toast, when } from '../dom.js';
+import {
+  bytes,
+  confirmDialog,
+  copyText,
+  dialog,
+  empty,
+  formDialog,
+  h,
+  icon,
+  pageHeader,
+  stat,
+  toast,
+  when,
+} from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { markdown } from './assistant.js';
 import { badge, code, grid } from './database.js';
@@ -131,15 +144,78 @@ export async function mergeRequestsPage() {
   );
 }
 
+/**
+ * Lines removed and added between two texts (a longest-common-subsequence diff), for showing how
+ * a function differs between main and a branch. Long sources fall back to "everything changed".
+ * @param {string} a @param {string} b
+ * @returns {{ op: ' ' | '-' | '+', line: string }[]}
+ */
+export function lineDiff(a, b) {
+  const x = a.split('\n');
+  const y = b.split('\n');
+  if (x.length * y.length > 4_000_000)
+    return [
+      ...x.map((line) => ({ op: /** @type {'-'} */ ('-'), line })),
+      ...y.map((line) => ({ op: /** @type {'+'} */ ('+'), line })),
+    ];
+  const n = x.length;
+  const m = y.length;
+  const t = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--) t[i][j] = x[i] === y[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
+  /** @type {{ op: ' ' | '-' | '+', line: string }[]} */
+  const out = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (x[i] === y[j]) {
+      out.push({ op: ' ', line: x[i] });
+      i++;
+      j++;
+    } else if (t[i + 1][j] >= t[i][j + 1]) out.push({ op: '-', line: x[i++] });
+    else out.push({ op: '+', line: y[j++] });
+  }
+  while (i < n) out.push({ op: '-', line: x[i++] });
+  while (j < m) out.push({ op: '+', line: y[j++] });
+  return out;
+}
+
+const KIND_LABEL = { function: 'function', secret: 'secret', setting: 'setting' };
+
+/** @param {any} a an asset change */
+function assetItem(a) {
+  const detail =
+    a.kind === 'function' && a.fields?.length
+      ? ` (${a.fields.join(' and ')})`
+      : a.kind === 'setting' && !a.secret && a.action !== 'delete'
+        ? ` = ${JSON.stringify(a.branch_value ?? a.main_value)}`
+        : '';
+  return [
+    badge(
+      KIND_LABEL[/** @type {'function'} */ (a.kind)] ?? a.kind,
+      a.action === 'delete' && a.kind !== 'setting' ? 'bad' : '',
+    ),
+    ` ${a.action} `,
+    code(a.name),
+    detail,
+  ];
+}
+
 /** @param {string[]} params */
 export async function branchPage(params) {
   const name = params[0];
   const base = `/admin/v1/branches/${encodeURIComponent(name)}`;
-  const [all, diff, conn] = await Promise.all([
+  const [all, diff, conn, fns, secrets, settings] = await Promise.all([
     api.get('/admin/v1/branches'),
     api.get(`${base}/diff`),
     api.get(`${base}/connect`),
+    api.get(`${base}/functions`).catch(() => []),
+    api.get(`${base}/secrets`).catch(() => []),
+    api.get(`${base}/settings`).catch(() => []),
   ]);
+  const assets = diff.assets ?? { branch_changes: [], main_changes: [], conflicts: [] };
+  const changed = (/** @type {string} */ kind, /** @type {string} */ n) =>
+    assets.branch_changes.some((/** @type {any} */ a) => a.kind === kind && a.name === n);
   const b = all.find((/** @type {any} */ x) => x.name === name);
   if (!b) return empty(`No branch ${name}.`);
   const write = api.can('sql:write');
@@ -190,25 +266,177 @@ export async function branchPage(params) {
     const r = await formDialog(
       `Merge ${name} into main`,
       [
-        {
-          name: 'migration_name',
-          label: 'Migration file',
-          required: true,
-          value: `${String(Date.now()).slice(-4)}_merge_${name.replace(/-/g, '_')}.sql`,
-          hint: 'NNNN_description.sql; add it to bauta/migrations too',
-        },
+        ...(diff.migration
+          ? [
+              {
+                name: 'migration_name',
+                label: 'Migration file',
+                required: true,
+                value: `${String(Date.now()).slice(-4)}_merge_${name.replace(/-/g, '_')}.sql`,
+                hint: 'NNNN_description.sql; add it to bauta/migrations too',
+              },
+            ]
+          : []),
         ...(diff.risk === 'danger'
-          ? [{ name: 'allow_danger', label: 'Allow changes that drop data or weaken security', type: 'checkbox' }]
+          ? [
+              {
+                name: 'allow_danger',
+                label: 'Allow changes that drop data, delete functions or secrets, or weaken security',
+                type: 'checkbox',
+              },
+            ]
           : []),
       ],
       'Merge',
+      assets.branch_changes.length
+        ? {
+            intro: `Also merged: ${assets.branch_changes
+              .map((/** @type {any} */ a) => `${a.action} ${a.kind} ${a.name}`)
+              .join(', ')}.`,
+          }
+        : {},
     );
     if (!r) return;
     await act(async () => {
       const m = await api.post(`${base}/merge`, r);
-      toast(`Merged ${m.changes} change(s) as ${m.migration}`);
+      const parts = [
+        m.migration ? `${m.changes} schema change(s) as ${m.migration}` : null,
+        m.asset_changes.length ? `${m.asset_changes.length} function, secret or setting change(s)` : null,
+      ].filter(Boolean);
+      toast(`Merged ${parts.join(' and ')}`);
     });
   };
+  const showFunctionDiff = async (/** @type {string} */ fn) => {
+    try {
+      const d = await api.get(`${base}/functions/${encodeURIComponent(fn)}/diff`);
+      const lines = lineDiff((d.main?.source ?? '').replace(/\n$/, ''), (d.branch?.source ?? '').replace(/\n$/, ''));
+      const settingKeys = ['verify_jwt', 'timeout_ms', 'memory_mb', 'allowed_hosts', 'service_key', 'warm_instances'];
+      const settingRows = settingKeys
+        .filter((k) => JSON.stringify(d.main?.[k]) !== JSON.stringify(d.branch?.[k]))
+        .map((k) => [code(k), JSON.stringify(d.main?.[k] ?? null), JSON.stringify(d.branch?.[k] ?? null)]);
+      await dialog(`${fn}: main → ${name}`, () =>
+        h(
+          'div',
+          { 'data-function-diff': fn },
+          !d.main ? h('p', { class: 'muted' }, 'New on the branch.') : null,
+          !d.branch ? h('p', { class: 'muted' }, 'Deleted on the branch.') : null,
+          d.main && d.branch && settingRows.length ? grid(['Setting', 'Main', 'Branch'], settingRows) : null,
+          h(
+            'pre',
+            { class: 'code diff' },
+            lines.map((l) =>
+              h('div', { class: l.op === '+' ? 'add' : l.op === '-' ? 'del' : '' }, `${l.op} ${l.line}`),
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const editFunction = async (/** @type {string | null} */ fn) => {
+    const current = fn ? await api.get(`${base}/functions/${encodeURIComponent(fn)}`) : null;
+    const v = await formDialog(
+      fn ? `Deploy ${fn} to ${name}` : `New function on ${name}`,
+      [
+        ...(fn ? [] : [{ name: 'fn', label: 'Name', required: true, placeholder: 'hello-world' }]),
+        {
+          name: 'source',
+          label: 'Source (TypeScript)',
+          type: 'textarea',
+          rows: 14,
+          required: true,
+          value: current?.source ?? "Deno.serve(async (req) => {\n  return Response.json({ hello: 'branch' });\n});\n",
+        },
+        {
+          name: 'verify_jwt',
+          label: 'Require a valid JWT',
+          type: 'checkbox',
+          value: current ? current.verify_jwt : true,
+        },
+      ],
+      'Deploy to branch',
+    );
+    if (!v) return;
+    const target = fn ?? v.fn;
+    await act(
+      () => api.put(`${base}/functions/${encodeURIComponent(target)}`, { source: v.source, verify_jwt: v.verify_jwt }),
+      `${target} deployed to ${name}`,
+    );
+  };
+  const removeFunction = async (/** @type {string} */ fn) => {
+    if (!(await confirmDialog(`Delete ${fn} from ${name}? Merging then deletes it from main too.`))) return;
+    await act(() => api.del(`${base}/functions/${encodeURIComponent(fn)}`), `${fn} deleted from ${name}`);
+  };
+  const editSecret = async (/** @type {any} */ sec) => {
+    const v = await formDialog(
+      sec ? `Change ${sec.name} on ${name}` : `New secret on ${name}`,
+      [
+        ...(sec
+          ? []
+          : [{ name: 'name', label: 'Name', required: true, placeholder: 'STRIPE_KEY', hint: 'A-Z, 0-9 and _' }]),
+        {
+          name: 'value',
+          label: 'Value',
+          type: 'password',
+          required: !sec,
+          hint: sec ? 'Leave empty to keep the current value' : undefined,
+        },
+        { name: 'description', label: 'Description', value: sec?.description ?? '' },
+      ],
+      'Save',
+    );
+    if (!v) return;
+    const key = sec?.name ?? v.name;
+    await act(
+      () =>
+        api.put(`${base}/secrets/${encodeURIComponent(key)}`, {
+          ...(v.value ? { value: v.value } : {}),
+          description: v.description,
+        }),
+      `${key} saved on ${name}`,
+    );
+  };
+  const removeSecret = async (/** @type {string} */ key) => {
+    if (!(await confirmDialog(`Remove the secret ${key} from ${name}?`))) return;
+    await act(() => api.del(`${base}/secrets/${encodeURIComponent(key)}`), `${key} removed from ${name}`);
+  };
+  const editSetting = async (/** @type {any} */ st) => {
+    const v = await formDialog(
+      st ? `Change ${st.key} on ${name}` : `Set a setting on ${name}`,
+      [
+        ...(st
+          ? []
+          : [
+              {
+                name: 'key',
+                label: 'Setting',
+                required: true,
+                placeholder: 'SITE_URL',
+                hint: 'Its environment variable name, as listed in Settings',
+              },
+            ]),
+        {
+          name: 'value',
+          label: 'Value',
+          type: st?.secret ? 'password' : 'text',
+          required: true,
+          value:
+            st && !st.secret && st.value !== null
+              ? Array.isArray(st.value)
+                ? st.value.join(',')
+                : String(st.value)
+              : '',
+        },
+      ],
+      'Save',
+    );
+    if (!v) return;
+    const key = st?.key ?? v.key;
+    await act(() => api.patch(`${base}/settings`, { values: { [key]: v.value } }), `${key} saved on ${name}`);
+  };
+  const removeSetting = (/** @type {string} */ key) =>
+    act(() => api.patch(`${base}/settings`, { values: { [key]: null } }), `${key} back to the environment on ${name}`);
   const remove = async () => {
     if (!(await confirmDialog(`Delete the branch ${name} and its database?`))) return;
     try {
@@ -248,7 +476,10 @@ export async function branchPage(params) {
             ),
             h(
               'button',
-              { onclick: () => void merge(), disabled: !diff.migration || diff.conflicts.length > 0 },
+              {
+                onclick: () => void merge(),
+                disabled: (!diff.migration && !assets.branch_changes.length) || diff.conflicts.length > 0,
+              },
               'Merge into main',
             ),
             h('button', { class: 'ghost', onclick: () => void reset() }, 'Reset'),
@@ -264,14 +495,18 @@ export async function branchPage(params) {
     h(
       'section',
       { class: 'stats' },
-      stat('Changes on the branch', String(diff.branch_changes.length)),
+      stat('Changes on the branch', String(diff.branch_changes.length + assets.branch_changes.length)),
       stat(
         'Behind main by',
-        `${diff.main_changes.length} change${diff.main_changes.length === 1 ? '' : 's'}`,
-        diff.main_changes.length ? 'warn' : '',
+        `${diff.main_changes.length + assets.main_changes.length} change${diff.main_changes.length + assets.main_changes.length === 1 ? '' : 's'}`,
+        diff.main_changes.length + assets.main_changes.length ? 'warn' : '',
       ),
       stat('Conflicts', String(diff.conflicts.length), diff.conflicts.length ? 'bad' : ''),
-      stat('Merge risk', diff.branch_changes.length ? diff.risk : '—', diff.branch_changes.length ? riskTone : ''),
+      stat(
+        'Merge risk',
+        diff.branch_changes.length || assets.branch_changes.length ? diff.risk : '—',
+        diff.branch_changes.length || assets.branch_changes.length ? riskTone : '',
+      ),
     ),
     b.review_state
       ? h(
@@ -306,10 +541,10 @@ export async function branchPage(params) {
         'section',
         { class: 'card' },
         h('h2', null, 'Changes on this branch'),
-        diff.branch_changes.length
+        diff.branch_changes.length || assets.branch_changes.length
           ? h(
               'ul',
-              { class: 'change-list' },
+              { class: 'change-list', 'data-branch-changes': '' },
               diff.branch_changes.map((/** @type {any} */ c) =>
                 h(
                   'li',
@@ -319,6 +554,16 @@ export async function branchPage(params) {
                   code(c.object),
                 ),
               ),
+              assets.branch_changes.map((/** @type {any} */ a) =>
+                h(
+                  'li',
+                  { 'data-asset': `${a.kind}:${a.name}` },
+                  assetItem(a),
+                  a.kind === 'function'
+                    ? h('button', { class: 'ghost small', onclick: () => void showFunctionDiff(a.name) }, 'Compare')
+                    : null,
+                ),
+              ),
             )
           : h('p', { class: 'muted' }, 'No changes yet. Change the schema on the branch’s database, then come back.'),
       ),
@@ -326,12 +571,13 @@ export async function branchPage(params) {
         'section',
         { class: 'card' },
         h('h2', null, 'Changed on main since'),
-        diff.main_changes.length
+        diff.main_changes.length || assets.main_changes.length
           ? [
               h(
                 'ul',
                 { class: 'change-list' },
                 diff.main_changes.map((/** @type {any} */ c) => h('li', null, `${c.action} `, code(c.object))),
+                assets.main_changes.map((/** @type {any} */ a) => h('li', null, assetItem(a))),
               ),
               h('p', { class: 'fine' }, 'Sync from main brings these into the branch and keeps its own changes.'),
             ]
@@ -343,6 +589,145 @@ export async function branchPage(params) {
                 : 'Nothing: the branch is up to date with main.',
             ),
       ),
+    ),
+    h(
+      'section',
+      { class: 'card', 'data-section': 'branch-assets' },
+      h('h2', null, 'Functions, secrets and settings'),
+      h(
+        'p',
+        { class: 'muted' },
+        'The branch’s own copies, made from main when it was created. Change them here without touching main; merging brings the changes to main.',
+      ),
+      h(
+        'div',
+        { class: 'card-head' },
+        h('h3', null, 'Edge Functions'),
+        write
+          ? h(
+              'button',
+              { class: 'secondary small', onclick: () => void editFunction(null) },
+              icon('plus'),
+              'New function',
+            )
+          : null,
+      ),
+      fns.length
+        ? grid(
+            ['Function', 'Version', 'Size', 'Updated', ''],
+            fns.map((/** @type {any} */ f) => [
+              h(
+                'span',
+                { 'data-branch-function': f.name },
+                code(f.name),
+                changed('function', f.name) ? [' ', badge('changed', 'accent')] : null,
+              ),
+              `v${f.version}`,
+              bytes(Number(f.size)),
+              when(f.updated_at),
+              write
+                ? h(
+                    'span',
+                    { class: 'row-actions' },
+                    h('button', { class: 'ghost small', onclick: () => void editFunction(f.name) }, 'Deploy'),
+                    h('button', { class: 'ghost small', onclick: () => void showFunctionDiff(f.name) }, 'Compare'),
+                    h(
+                      'button',
+                      {
+                        class: 'danger-ghost small',
+                        'aria-label': `Delete ${f.name}`,
+                        onclick: () => void removeFunction(f.name),
+                      },
+                      icon('trash'),
+                    ),
+                  )
+                : null,
+            ]),
+          )
+        : h('p', { class: 'muted' }, 'No functions on this branch.'),
+      h(
+        'div',
+        { class: 'card-head' },
+        h('h3', null, 'Function secrets'),
+        write
+          ? h('button', { class: 'secondary small', onclick: () => void editSecret(null) }, icon('plus'), 'New secret')
+          : null,
+      ),
+      secrets.length
+        ? grid(
+            ['Secret', 'Description', 'Updated', ''],
+            secrets.map((/** @type {any} */ x) => [
+              h(
+                'span',
+                { 'data-branch-secret': x.name },
+                code(x.name),
+                changed('secret', x.name) ? [' ', badge('changed', 'accent')] : null,
+              ),
+              x.description || '',
+              when(x.updated_at),
+              write
+                ? h(
+                    'span',
+                    { class: 'row-actions' },
+                    h('button', { class: 'ghost small', onclick: () => void editSecret(x) }, 'Change'),
+                    h(
+                      'button',
+                      {
+                        class: 'danger-ghost small',
+                        'aria-label': `Remove ${x.name}`,
+                        onclick: () => void removeSecret(x.name),
+                      },
+                      icon('trash'),
+                    ),
+                  )
+                : null,
+            ]),
+          )
+        : h('p', { class: 'muted' }, 'No function secrets on this branch.'),
+      h(
+        'div',
+        { class: 'card-head' },
+        h('h3', null, 'Settings'),
+        write
+          ? h(
+              'button',
+              { class: 'secondary small', onclick: () => void editSetting(null) },
+              icon('plus'),
+              'Set a setting',
+            )
+          : null,
+      ),
+      settings.length
+        ? grid(
+            ['Setting', 'On the branch', 'On main', ''],
+            settings.map((/** @type {any} */ st) => [
+              h(
+                'span',
+                { 'data-branch-setting': st.key, title: st.label },
+                code(st.key),
+                st.differs ? [' ', badge('differs', 'accent')] : null,
+              ),
+              st.on_branch === false
+                ? h('span', { class: 'muted' }, 'environment')
+                : st.secret
+                  ? '••••••'
+                  : JSON.stringify(st.value),
+              st.on_main
+                ? st.secret
+                  ? '••••••'
+                  : JSON.stringify(st.main_value)
+                : h('span', { class: 'muted' }, 'environment'),
+              write && st.on_branch !== false
+                ? h(
+                    'span',
+                    { class: 'row-actions' },
+                    h('button', { class: 'ghost small', onclick: () => void editSetting(st) }, 'Change'),
+                    h('button', { class: 'ghost small', onclick: () => void removeSetting(st.key) }, 'Use environment'),
+                  )
+                : null,
+            ]),
+          )
+        : h('p', { class: 'muted' }, 'No stored settings on main or this branch: both use the environment.'),
     ),
     h(
       'section',

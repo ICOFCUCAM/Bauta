@@ -88,6 +88,7 @@ import { mcpRoutes } from './mcp/server.js';
 import { graphqlRoutes } from './graphql/routes.js';
 import { Branches } from './branches/service.js';
 import { branchRoutes } from './branches/routes.js';
+import { BranchAssets } from './branches/assets.js';
 import { vaultQueueRoutes } from './admin/vault-queues.js';
 import { diagnose } from './ops/diagnostics.js';
 import { storageAdminRoutes } from './storage/admin.js';
@@ -760,6 +761,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     defaultHours: cfg.branches.defaultHours,
     log: warn,
   });
+  branches.assets = new BranchAssets(db, cfg, functions, settings);
   branchRoutes(app, ctx, branches);
   vaultQueueRoutes(app, ctx);
   authSecurityRoutes(app, ctx);

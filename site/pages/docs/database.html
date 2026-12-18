@@ -421,6 +421,14 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_customer_idx ON public.orders (cu
 <li>Merges that drop data need <code>--allow-danger</code>.</li>
 <li>After a merge, the branch keeps comparing from the merge point.</li>
 </ul>
+<p><strong>Edge Functions, secrets and settings:</strong> a branch carries its own copies of main's Edge Functions, function secrets and stored runtime settings, made when the branch is created or reset. Changing them on the branch never touches main:</p>
+<ul>
+<li><strong>Change them on the branch:</strong> Studio's branch page has a <em>Functions, secrets and settings</em> card, or use the API: <code>PUT|DELETE /admin/v1/branches/:name/functions/:fn</code> (the same body as a deploy to main, with the same checks and dependency lockfile), <code>PUT|DELETE /admin/v1/branches/:name/secrets/:secret</code> (<code>{value, description, functions}</code>), and <code>PATCH /admin/v1/branches/:name/settings {values}</code> (checked together, like a change on main; <code>null</code> removes a value from the branch). From the CLI: <code>bauta branch deploy &lt;branch&gt; &lt;function&gt; &lt;file&gt;</code> and <code>bauta branch secret &lt;branch&gt; KEY=value</code>.</li>
+<li><strong>Compare:</strong> the diff lists the functions, secrets and settings created, changed or deleted on each side since the branch was made, as for the schema. For a function it says whether the source, the settings or both differ, and <code>GET …/functions/:fn/diff</code> returns main's and the branch's versions side by side. Settings that aren't secret show both values. Secret values are never shown: they are compared by fingerprint.</li>
+<li><strong>Conflicts:</strong> an item changed differently on the branch and on main is a conflict, and blocks sync and merge like a schema conflict.</li>
+<li><strong>Merge:</strong> after the schema migration (if any), the branch's secrets, functions and settings reach main through main's own admin API, as the person merging. Function deploys keep the branch's dependency lockfile, a new secret value becomes a new version (the old one can be restored), and settings are applied in one checked change. Everything is checked first: settings that wouldn't work on main and functions that fail to build stop the merge before anything is applied. Deleting a function or a secret counts as dangerous and needs <code>allow_danger</code>. A branch that changed only functions, secrets or settings merges without a migration name.</li>
+<li><strong>Sync and reset</strong> bring main's functions, secrets and settings in as well.</li>
+</ul>
 <p><strong>Keep a branch current:</strong></p>
 <ul>
 <li><strong>Sync from main</strong> (<code>POST /admin/v1/branches/:name/sync</code>) brings what changed on main since the branch was made, or last synced, into the branch, and keeps the branch's own changes: a rebase. Changes the branch already has are skipped. It is refused, changing nothing, while an object was changed differently on both sides; undo that change on the branch (or reset it) first. Main's migration history is copied too.</li>
@@ -434,7 +442,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_customer_idx ON public.orders (cu
 <li><code>BRANCH_MAX</code> (10) limits how many exist at once.</li>
 <li><code>bauta ci github --preview-branches</code> gives every pull request its own branch, deleted when it closes.</li>
 </ul>
-<p><strong>Not included:</strong> a branch is a database, not a separate Bauta server. To run the API against a branch, point a Bauta instance's <code>DATABASE_URL</code> at it.</p>
+<p><strong>Not included:</strong> a branch is a database, not a separate Bauta server. To run the API, and the branch's own functions, secrets and settings, against a branch, point a Bauta instance's <code>DATABASE_URL</code> at it: it reads them from the branch's database.</p>
 <h2 id="vault">Vault</h2>
 <p>Use the vault for secrets that SQL needs, such as API keys used by functions and triggers. They're stored encrypted in <code>vault.secrets</code> (pgcrypto).</p>
 <ul>

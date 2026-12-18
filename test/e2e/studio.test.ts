@@ -1891,6 +1891,51 @@ test('branches: create, fall behind main, sync, open a merge request, connect', 
   }
 });
 
+test('branches: functions, secrets and settings changed on a branch, compared and merged', async () => {
+  const before = s.ctx.settings!.state('SITE_URL').override?.value ?? null;
+  try {
+    await s.branches.create('e2e-assets', { createdBy: 'e2e' });
+    await go('branches/e2e-assets');
+    await page.waitForSelector('[data-section=branch-assets]');
+    await page.getByRole('button', { name: 'New function' }).click();
+    await fillDialog({ Name: 'e2e-branch-fn' }, 'Deploy to branch');
+    await page.waitForSelector('[data-branch-function="e2e-branch-fn"] .badge:text-is("changed")', {
+      timeout: 60_000,
+    });
+    await page.getByRole('button', { name: 'New secret' }).click();
+    await fillDialog({ Name: 'E2E_BRANCH_SECRET', Value: 's3cret', Description: 'from the branch' }, 'Save');
+    await page.waitForSelector('[data-branch-secret="E2E_BRANCH_SECRET"] .badge:text-is("changed")');
+    await page.getByRole('button', { name: 'Set a setting' }).click();
+    await fillDialog({ Setting: 'SITE_URL', Value: 'https://e2e-branch.example.com' }, 'Save');
+    await page.waitForSelector('[data-branch-setting="SITE_URL"] .badge:text-is("differs")');
+    await page.waitForSelector('li[data-asset="function:e2e-branch-fn"]');
+    await page.waitForSelector('li[data-asset="secret:E2E_BRANCH_SECRET"]');
+    await page.waitForSelector('li[data-asset="setting:SITE_URL"]:has-text("e2e-branch.example.com")');
+    assert.equal((await s.ctx.db.query(`SELECT 1 FROM bauta.functions WHERE name = 'e2e-branch-fn'`)).rowCount, 0);
+    await shot('branch-assets');
+    await page.locator('li[data-asset="function:e2e-branch-fn"]').getByRole('button', { name: 'Compare' }).click();
+    await page.waitForSelector('[data-function-diff="e2e-branch-fn"] pre.diff > .add');
+    await shot('branch-function-diff');
+    await page.locator('dialog[open]').getByLabel('Close').click();
+    await page.getByRole('button', { name: 'Merge into main' }).click();
+    await page.waitForSelector('dialog[open] p:has-text("Also merged:")');
+    assert.equal(await page.locator('dialog[open] label:has-text("Migration file")').count(), 0);
+    await page.locator('dialog[open]').getByRole('button', { name: 'Merge' }).click();
+    await page.waitForSelector('.stat:has-text("Changes on the branch") :text-is("0")', { timeout: 60_000 });
+    assert.equal((await s.ctx.db.query(`SELECT 1 FROM bauta.functions WHERE name = 'e2e-branch-fn'`)).rowCount, 1);
+    assert.equal(
+      (await s.ctx.db.query(`SELECT 1 FROM bauta.function_secrets WHERE name = 'E2E_BRANCH_SECRET'`)).rowCount,
+      1,
+    );
+    assert.equal(s.ctx.cfg.auth.siteUrl, 'https://e2e-branch.example.com');
+  } finally {
+    await s.branches.remove('e2e-assets').catch(() => {});
+    await s.ctx.db.query(`DELETE FROM bauta.functions WHERE name = 'e2e-branch-fn'`);
+    await s.ctx.db.query(`DELETE FROM bauta.function_secrets WHERE name = 'E2E_BRANCH_SECRET'`);
+    await s.ctx.settings!.save({ SITE_URL: before }, 'e2e');
+  }
+});
+
 test('notebooks: text and SQL cells, run, and the results are kept', async () => {
   await go('notebooks');
   await page.getByRole('button', { name: 'New notebook' }).click();

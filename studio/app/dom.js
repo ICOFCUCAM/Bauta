@@ -184,9 +184,9 @@ export function confirmDialog(message, confirmLabel = 'Delete') {
 /**
  * A form in a dialog. Fields describe inputs; resolves with the values, or undefined if cancelled.
  * @param {string} title
- * @param {{ name: string; label: string; type?: string; value?: any; placeholder?: string; options?: string[]; required?: boolean; hint?: string; step?: string; suggestions?: { value: string; label: string }[] }[]} fields
+ * @param {{ name: string; label: string; type?: string; value?: any; placeholder?: string; options?: string[]; required?: boolean; hint?: string; step?: string; rows?: number; suggestions?: { value: string; label: string }[] }[]} fields
  * @param {string} [submitLabel]
- * @param {{ validate?: (values: Record<string, any>) => string | undefined }} [opts] a message keeps the dialog open
+ * @param {{ validate?: (values: Record<string, any>) => string | undefined; intro?: string }} [opts] a message keeps the dialog open; `intro` is shown above the fields
  * @returns {Promise<Record<string, any> | undefined>}
  */
 export function formDialog(title, fields, submitLabel = 'Save', opts = {}) {
@@ -216,12 +216,13 @@ export function formDialog(title, fields, submitLabel = 'Save', opts = {}) {
           close(out);
         },
       },
+      opts.intro ? h('p', { class: 'muted' }, opts.intro) : null,
       fields.map((f) => {
         let input;
         if (f.type === 'textarea')
           input = h(
             'textarea',
-            { name: f.name, rows: 4, placeholder: f.placeholder, required: f.required },
+            { name: f.name, rows: f.rows ?? 4, placeholder: f.placeholder, required: f.required },
             f.value ?? '',
           );
         else if (f.type === 'select')

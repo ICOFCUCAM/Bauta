@@ -3558,3 +3558,25 @@ pre.inline-json {
   height: auto;
   max-width: 150px;
 }
+
+/* A function compared between main and a branch: removed and added lines. */
+pre.code.diff {
+  max-height: 60vh;
+  overflow: auto;
+}
+pre.code.diff > div {
+  white-space: pre;
+}
+pre.code.diff > .add {
+  background: color-mix(in srgb, var(--good, #2f9e44) 14%, transparent);
+}
+pre.code.diff > .del {
+  background: color-mix(in srgb, var(--bad, #e03131) 14%, transparent);
+}
+[data-section='branch-assets'] h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+[data-section='branch-assets'] .card-head {
+  margin-top: 1rem;
+}

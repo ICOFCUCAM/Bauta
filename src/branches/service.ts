@@ -6,6 +6,7 @@ import { ApiError } from '../rest/query.js';
 import { snapshot, type Snapshot } from '../schema/catalog.js';
 import { diff, overallRisk, toMigration, type Change } from '../schema/diff.js';
 import { toolPath } from '../schema/risk.js';
+import type { BranchAssets, Fingerprints } from './assets.js';
 
 /**
  * Database branches (design 10). A branch is a separate database on the same server: a copy of
@@ -40,6 +41,8 @@ const NAME = /^[a-z][a-z0-9-]{0,39}$/;
 
 export class Branches {
   private timer?: NodeJS.Timeout;
+  /** Edge Functions, function secrets and settings carried by each branch (set by the server). */
+  assets?: BranchAssets;
 
   constructor(
     private db: Database,
@@ -82,7 +85,7 @@ export class Branches {
     }
   }
 
-  private async onBranch<T>(database: string, fn: (c: pg.Client) => Promise<T>) {
+  async onBranch<T>(database: string, fn: (c: pg.Client) => Promise<T>) {
     const c = new pg.Client({ connectionString: this.urlFor(database) });
     // The branch may be dropped WITH (FORCE) while this closes.
     c.on('error', () => {});
@@ -114,10 +117,14 @@ export class Branches {
 
   async get(name: string) {
     const r = (
-      await this.db.query<BranchRow & { base_snapshot: Snapshot; branch_base: Snapshot | null }>(
-        `SELECT * FROM bauta.branches WHERE name = $1`,
-        [name],
-      )
+      await this.db.query<
+        BranchRow & {
+          base_snapshot: Snapshot;
+          branch_base: Snapshot | null;
+          assets_base: Fingerprints | null;
+          assets_branch_base: Fingerprints | null;
+        }
+      >(`SELECT * FROM bauta.branches WHERE name = $1`, [name])
     ).rows[0];
     if (!r) throw new ApiError(404, `No branch ${name}`, 'not_found');
     return r;
@@ -141,11 +148,19 @@ export class Branches {
       throw new ApiError(400, 'hours: 0 (never expires) to 2160');
     const main = new URL(this.opts.databaseUrl).pathname.slice(1);
     const database = `${main}_branch_${name.replace(/-/g, '_')}`.slice(0, 63);
-    await this.populate(database, Boolean(opts.withData), (base) =>
+    await this.populate(database, Boolean(opts.withData), (base, assets) =>
       this.db.query(
-        `INSERT INTO bauta.branches (name, database, with_data, base_snapshot, created_by, expires_at)
-         VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::int > 0 THEN now() + make_interval(hours => $6::int) END)`,
-        [name, database, Boolean(opts.withData), JSON.stringify(base), opts.createdBy, Math.round(hours)],
+        `INSERT INTO bauta.branches (name, database, with_data, base_snapshot, created_by, expires_at, assets_base)
+         VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::int > 0 THEN now() + make_interval(hours => $6::int) END, $7)`,
+        [
+          name,
+          database,
+          Boolean(opts.withData),
+          JSON.stringify(base),
+          opts.createdBy,
+          Math.round(hours),
+          assets && JSON.stringify(assets),
+        ],
       ),
     );
     return (await this.list()).find((b) => b.name === name)!;
@@ -153,10 +168,15 @@ export class Branches {
 
   /**
    * Make `database` a fresh copy of main: its schema (pg_dump --schema-only), optionally its app
-   * data (never the platform's: users, keys, sessions, audit), and main's migration history; then
-   * `record` the snapshot it was made from. On failure the database is dropped.
+   * data (never the platform's: users, keys, sessions, audit), main's migration history, and its
+   * Edge Functions, function secrets and stored settings; then `record` the snapshot and the
+   * fingerprints it was made from. On failure the database is dropped.
    */
-  private async populate(database: string, withData: boolean, record: (base: Snapshot) => Promise<unknown>) {
+  private async populate(
+    database: string,
+    withData: boolean,
+    record: (base: Snapshot, assets: Fingerprints | null) => Promise<unknown>,
+  ) {
     const base = await snapshot(this.db.pool);
     await this.withAdmin((c) => c.query(`CREATE DATABASE "${database.replace(/"/g, '')}"`));
     try {
@@ -174,7 +194,8 @@ export class Branches {
         this.urlFor(database),
       ]);
       await this.copyHistory(database);
-      await record(base);
+      const assets = this.assets ? await this.onBranch(database, (c) => this.assets!.copyInto(c)) : null;
+      await record(base, assets);
     } catch (e) {
       await this.withAdmin((c) => c.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`)).catch(() => {});
       if (/ENOENT/.test((e as Error).message))
@@ -205,13 +226,13 @@ export class Branches {
   async reset(name: string) {
     const b = await this.get(name);
     await this.withAdmin((c) => c.query(`DROP DATABASE IF EXISTS "${b.database.replace(/"/g, '')}" WITH (FORCE)`));
-    await this.populate(b.database, b.with_data, (base) =>
+    await this.populate(b.database, b.with_data, (base, assets) =>
       this.db.query(
         `UPDATE bauta.branches SET base_snapshot = $2, branch_base = NULL, merged_at = NULL, merged_as = NULL,
                 review_state = CASE WHEN review_state = 'open' THEN 'closed' ELSE review_state END,
-                synced_at = NULL, reset_at = now()
+                synced_at = NULL, reset_at = now(), assets_base = $3, assets_branch_base = NULL
           WHERE name = $1`,
-        [name, JSON.stringify(base)],
+        [name, JSON.stringify(base), assets && JSON.stringify(assets)],
       ),
     );
     return (await this.list()).find((x) => x.name === name)!;
@@ -258,15 +279,24 @@ export class Branches {
         }
       });
     await this.copyHistory(b.database);
+    // Main's new and changed functions, secrets and settings come in as main has them.
+    const assetsFrom = c.assets.main_changes.map((x) => `${x.kind}:${x.name}`);
+    const assetsBase = this.assets
+      ? await this.onBranch(b.database, (bc) => this.assets!.pull(bc, assetsFrom))
+      : b.assets_base;
     // Main as it is now is the new common ancestor: the branch's own changes are measured from it.
     await this.db.query(
-      `UPDATE bauta.branches SET base_snapshot = $2, branch_base = NULL, synced_at = now() WHERE name = $1`,
-      [name, JSON.stringify(mainNow)],
+      `UPDATE bauta.branches SET base_snapshot = $2, branch_base = NULL, synced_at = now(),
+              assets_base = $3, assets_branch_base = NULL WHERE name = $1`,
+      [name, JSON.stringify(mainNow), assetsBase && JSON.stringify(assetsBase)],
     );
     return {
       synced: name,
-      applied: todo.map((x) => ({ action: x.action, object: x.object })),
-      branch_changes: c.branch_changes.length,
+      applied: [
+        ...todo.map((x) => ({ action: x.action, object: x.object })),
+        ...c.assets.main_changes.map((x) => ({ action: x.action, object: `${x.kind} ${x.name}` })),
+      ],
+      branch_changes: c.branch_changes.length + c.assets.branch_changes.length,
     };
   }
 
@@ -330,15 +360,23 @@ export class Branches {
     return old.map((b) => b.name);
   }
 
+  /** Functions, secrets and settings compared, with the items themselves (for sync and merge). */
+  private async assetsCompare(b: Awaited<ReturnType<Branches['get']>>) {
+    if (!this.assets) return null;
+    return this.onBranch(b.database, (c) => this.assets!.compare(c, b.assets_base, b.assets_branch_base));
+  }
+
   /**
    * What the branch changed since it was created, what main changed meanwhile, the conflicts
-   * (objects changed on both), and the migration that brings the branch's changes to main.
+   * (objects changed on both), and the migration that brings the branch's changes to main; and
+   * the same for its Edge Functions, function secrets and settings (`assets`).
    */
   async compare(name: string) {
     const b = await this.get(name);
-    const [branchNow, mainNow] = await Promise.all([
+    const [branchNow, mainNow, a] = await Promise.all([
       this.onBranch(b.database, (c) => snapshot(c)),
       snapshot(this.db.pool),
+      this.assetsCompare(b),
     ]);
     const allBranch = diff(b.branch_base ?? b.base_snapshot, branchNow);
     const mainChanges = diff(b.base_snapshot, mainNow);
@@ -348,21 +386,47 @@ export class Branches {
     const conflicts = branchChanges
       .filter((c) => onMain.has(c.object))
       .map((c) => ({ object: c.object, branch: c.action, main: onMain.get(c.object)!.action }));
+    const assets = {
+      branch_changes: a?.branch_changes ?? [],
+      main_changes: a?.main_changes ?? [],
+      conflicts: a?.conflicts ?? [],
+    };
+    // Removing a function or a secret from main is as consequential as dropping a table.
+    const assetDanger = assets.branch_changes.filter((x) => x.action === 'delete' && x.kind !== 'setting');
+    const dbRisk = overallRisk(branchChanges);
     return {
       branch: name,
       branch_changes: branchChanges,
       main_changes: mainChanges,
-      conflicts,
-      risk: overallRisk(branchChanges),
+      conflicts: [...conflicts, ...assets.conflicts.map((x) => ({ object: x.object, branch: x.branch, main: x.main }))],
+      risk: assetDanger.length ? 'danger' : dbRisk,
       migration: branchChanges.length ? toMigration(branchChanges, `Merge branch ${name}`) : null,
+      assets,
     };
   }
 
-  /** Apply the branch's changes to main as a recorded app migration. */
-  async merge(name: string, opts: { migrationName: string; allowDanger?: boolean; appliedBy: string }) {
-    if (!MIGRATION_NAME_RE.test(opts.migrationName)) throw new ApiError(400, 'migration_name: NNNN_description.sql');
+  /**
+   * Apply the branch's changes to main: the schema as a recorded app migration, then its Edge
+   * Functions, function secrets and settings through `applyAssets` (main's own admin API, so its
+   * checks, versions, audit and reloads apply). Everything is checked before anything is applied.
+   */
+  async merge(
+    name: string,
+    opts: {
+      migrationName?: string;
+      allowDanger?: boolean;
+      appliedBy: string;
+      applyAssets?: (calls: ReturnType<BranchAssets['plan']>) => Promise<void>;
+    },
+  ) {
     const c = await this.compare(name);
-    if (!c.migration) throw new ApiError(409, `Branch ${name} has no changes to merge`, 'nothing_to_merge');
+    let b = await this.get(name);
+    const raw = await this.assetsCompare(b);
+    const calls = raw && this.assets ? this.assets.plan(raw) : [];
+    if (!c.migration && !calls.length)
+      throw new ApiError(409, `Branch ${name} has no changes to merge`, 'nothing_to_merge');
+    if (c.migration && (!opts.migrationName || !MIGRATION_NAME_RE.test(opts.migrationName)))
+      throw new ApiError(400, 'migration_name: NNNN_description.sql');
     if (c.conflicts.length)
       throw new ApiError(
         409,
@@ -372,51 +436,80 @@ export class Branches {
     if (c.risk === 'danger' && !opts.allowDanger)
       throw new ApiError(
         409,
-        `The merge drops data or weakens security: ${c.branch_changes
-          .filter((x) => x.risk === 'danger')
-          .map((x) => x.object)
-          .join(', ')}. Review it, then merge with allow_danger.`,
+        `The merge drops data or weakens security: ${[
+          ...c.branch_changes.filter((x) => x.risk === 'danger').map((x) => x.object),
+          ...c.assets.branch_changes
+            .filter((x) => x.action === 'delete' && x.kind !== 'setting')
+            .map((x) => `${x.kind} ${x.name} (deleted)`),
+        ].join(', ')}. Review it, then merge with allow_danger.`,
         'migration_dangerous',
       );
-    const applied = new Set(
-      (await this.db.query<{ name: string }>(`SELECT name FROM bauta.schema_migrations WHERE source = 'app'`)).rows.map(
-        (r) => r.name,
-      ),
-    );
-    if (applied.has(opts.migrationName)) throw new ApiError(409, `${opts.migrationName} is already applied`, 'exists');
-    const file = {
-      name: opts.migrationName,
-      sql: c.migration.up,
-      checksum: checksumOf(c.migration.up),
-      ...(c.migration.down ? { down: c.migration.down } : {}),
-    };
-    await applyMigrations(this.db.pool, [{ source: 'app', files: [file] }], { appliedBy: opts.appliedBy });
-    // Record it on the branch too, so the branch and main agree about history.
-    const b = await this.get(name);
-    await this.onBranch(b.database, (bc) =>
-      bc.query(
-        `INSERT INTO bauta.schema_migrations (source, name, checksum) VALUES ('app', $1, $2) ON CONFLICT DO NOTHING`,
-        [file.name, file.checksum],
-      ),
-    ).catch(() => {});
-    // Later comparisons start from the merged state.
-    await this.db.query(
-      `UPDATE bauta.branches SET merged_at = now(), merged_as = $2, base_snapshot = $3, branch_base = $4,
-              review_state = CASE WHEN review_state = 'open' THEN 'merged' ELSE review_state END
-        WHERE name = $1`,
-      [
-        name,
-        opts.migrationName,
-        JSON.stringify(await snapshot(this.db.pool)),
-        JSON.stringify(await this.onBranch(b.database, (bc) => snapshot(bc))),
-      ],
-    );
+    if (raw && this.assets) {
+      const problems = this.assets.checkSettings(raw);
+      if (problems.length)
+        throw new ApiError(422, `The branch's settings don't work on main: ${problems.join('; ')}`, 'invalid_settings');
+      await this.assets.prepareMerge(raw);
+    }
+    if (calls.length && !opts.applyAssets)
+      throw new ApiError(409, 'Merging functions, secrets and settings needs the admin API', 'not_supported');
+    let file: { name: string; sql: string; checksum: string; down?: string } | null = null;
+    if (c.migration) {
+      const applied = new Set(
+        (
+          await this.db.query<{ name: string }>(`SELECT name FROM bauta.schema_migrations WHERE source = 'app'`)
+        ).rows.map((r) => r.name),
+      );
+      if (applied.has(opts.migrationName!))
+        throw new ApiError(409, `${opts.migrationName} is already applied`, 'exists');
+      file = {
+        name: opts.migrationName!,
+        sql: c.migration.up,
+        checksum: checksumOf(c.migration.up),
+        ...(c.migration.down ? { down: c.migration.down } : {}),
+      };
+      await applyMigrations(this.db.pool, [{ source: 'app', files: [file] }], { appliedBy: opts.appliedBy });
+      // Record it on the branch too, so the branch and main agree about history.
+      const f = file;
+      await this.onBranch(b.database, (bc) =>
+        bc.query(
+          `INSERT INTO bauta.schema_migrations (source, name, checksum) VALUES ('app', $1, $2) ON CONFLICT DO NOTHING`,
+          [f.name, f.checksum],
+        ),
+      ).catch(() => {});
+      // Later comparisons start from the merged state.
+      await this.db.query(
+        `UPDATE bauta.branches SET merged_at = now(), merged_as = $2, base_snapshot = $3, branch_base = $4,
+                review_state = CASE WHEN review_state = 'open' THEN 'merged' ELSE review_state END
+          WHERE name = $1`,
+        [
+          name,
+          opts.migrationName,
+          JSON.stringify(await snapshot(this.db.pool)),
+          JSON.stringify(await this.onBranch(b.database, (bc) => snapshot(bc))),
+        ],
+      );
+    }
+    if (calls.length && this.assets) {
+      // A failure part-way leaves the fingerprints as they were: merging again finishes the rest,
+      // since what already reached main no longer counts as a change.
+      await opts.applyAssets!(calls);
+      b = await this.get(name);
+      const mainFp = await this.assets.fingerprintsOf(this.db);
+      const branchFp = await this.onBranch(b.database, (bc) => this.assets!.fingerprintsOf(bc));
+      await this.db.query(
+        `UPDATE bauta.branches SET merged_at = now(), assets_base = $2, assets_branch_base = $3,
+                review_state = CASE WHEN review_state = 'open' THEN 'merged' ELSE review_state END
+          WHERE name = $1`,
+        [name, JSON.stringify(mainFp), JSON.stringify(branchFp)],
+      );
+    }
     return {
       merged: name,
-      migration: opts.migrationName,
-      up: c.migration.up,
-      down: c.migration.down,
+      migration: file?.name ?? null,
+      up: c.migration?.up ?? null,
+      down: c.migration?.down ?? null,
       changes: c.branch_changes.length,
+      asset_changes: c.assets.branch_changes.map((x) => ({ kind: x.kind, name: x.name, action: x.action })),
     };
   }
 }

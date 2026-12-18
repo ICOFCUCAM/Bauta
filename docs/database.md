@@ -293,6 +293,14 @@ A branch is a separate database on the same server, holding a copy of the schema
 - Merges that drop data need `--allow-danger`.
 - After a merge, the branch keeps comparing from the merge point.
 
+**Edge Functions, secrets and settings:** a branch carries its own copies of main's Edge Functions, function secrets and stored runtime settings, made when the branch is created or reset. Changing them on the branch never touches main:
+
+- **Change them on the branch:** Studio's branch page has a _Functions, secrets and settings_ card, or use the API: `PUT|DELETE /admin/v1/branches/:name/functions/:fn` (the same body as a deploy to main, with the same checks and dependency lockfile), `PUT|DELETE /admin/v1/branches/:name/secrets/:secret` (`{value, description, functions}`), and `PATCH /admin/v1/branches/:name/settings {values}` (checked together, like a change on main; `null` removes a value from the branch). From the CLI: `bauta branch deploy <branch> <function> <file>` and `bauta branch secret <branch> KEY=value`.
+- **Compare:** the diff lists the functions, secrets and settings created, changed or deleted on each side since the branch was made, as for the schema. For a function it says whether the source, the settings or both differ, and `GET …/functions/:fn/diff` returns main's and the branch's versions side by side. Settings that aren't secret show both values. Secret values are never shown: they are compared by fingerprint.
+- **Conflicts:** an item changed differently on the branch and on main is a conflict, and blocks sync and merge like a schema conflict.
+- **Merge:** after the schema migration (if any), the branch's secrets, functions and settings reach main through main's own admin API, as the person merging. Function deploys keep the branch's dependency lockfile, a new secret value becomes a new version (the old one can be restored), and settings are applied in one checked change. Everything is checked first: settings that wouldn't work on main and functions that fail to build stop the merge before anything is applied. Deleting a function or a secret counts as dangerous and needs `allow_danger`. A branch that changed only functions, secrets or settings merges without a migration name.
+- **Sync and reset** bring main's functions, secrets and settings in as well.
+
 **Keep a branch current:**
 
 - **Sync from main** (`POST /admin/v1/branches/:name/sync`) brings what changed on main since the branch was made, or last synced, into the branch, and keeps the branch's own changes: a rebase. Changes the branch already has are skipped. It is refused, changing nothing, while an object was changed differently on both sides; undo that change on the branch (or reset it) first. Main's migration history is copied too.
@@ -307,7 +315,7 @@ A branch is a separate database on the same server, holding a copy of the schema
 - `BRANCH_MAX` (10) limits how many exist at once.
 - `bauta ci github --preview-branches` gives every pull request its own branch, deleted when it closes.
 
-**Not included:** a branch is a database, not a separate Bauta server. To run the API against a branch, point a Bauta instance's `DATABASE_URL` at it.
+**Not included:** a branch is a database, not a separate Bauta server. To run the API, and the branch's own functions, secrets and settings, against a branch, point a Bauta instance's `DATABASE_URL` at it: it reads them from the branch's database.
 
 ## Vault
 

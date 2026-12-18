@@ -166,7 +166,11 @@ export class SettingsStore {
    * doesn't block every change.
    */
   check(changes: Record<string, string | null>): string[] {
-    const current = this.values();
+    return this.checkAgainst(this.values(), changes);
+  }
+
+  /** check() against other stored values than this server's (a branch's own settings). */
+  checkAgainst(current: Map<string, string>, changes: Record<string, string | null>): string[] {
     const candidate = new Map(current);
     for (const [k, v] of Object.entries(changes)) {
       if (v === null) candidate.delete(k);

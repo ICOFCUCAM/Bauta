@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { MIGRATION_NAME_RE } from '../db/migrate.js';
 import { bold, CliError, dim, green, red, table, yellow, type Io } from './out.js';
@@ -29,7 +29,19 @@ interface Compare {
   conflicts: { object: string; branch: string; main: string }[];
   risk: string;
   migration: { up: string; down: string | null } | null;
+  assets?: {
+    branch_changes: AssetChange[];
+    main_changes: AssetChange[];
+  };
 }
+interface AssetChange {
+  kind: string;
+  name: string;
+  action: string;
+  fields?: string[];
+}
+const assetLine = (a: AssetChange) =>
+  `${a.action} ${a.kind} ${a.name}${a.fields?.length ? dim(` (${a.fields.join(', ')})`) : ''}`;
 
 const mb = (n: number | null) => (n === null ? '' : `${(n / 1048576).toFixed(1)} MB`);
 
@@ -52,7 +64,7 @@ export async function branchCommand(
   p: () => Promise<Project>,
   sub: string | undefined,
   args: string[],
-  o: { 'with-data'?: boolean; hours?: string; yes?: boolean; 'allow-danger'?: boolean },
+  o: { 'with-data'?: boolean; hours?: string; yes?: boolean; 'allow-danger'?: boolean; unset?: boolean },
 ) {
   switch (sub) {
     case undefined:
@@ -90,37 +102,84 @@ export async function branchCommand(
       const name = args[0];
       if (!name) throw new CliError('branch diff <name>');
       const c = await t.request<Compare>('GET', `/admin/v1/branches/${encodeURIComponent(name)}/diff`);
-      if (!c.branch_changes.length) io.out(dim(`No changes on ${name} since it was created (or last merged).`));
+      const assets = c.assets ?? { branch_changes: [], main_changes: [] };
+      if (!c.branch_changes.length && !assets.branch_changes.length)
+        io.out(dim(`No changes on ${name} since it was created (or last merged).`));
       else {
         io.out(bold(`On ${name}:`));
         for (const ch of c.branch_changes)
           io.out(
             `  ${ch.risk === 'danger' ? red('!!') : ch.risk === 'caution' ? yellow('! ') : green('+ ')} ${ch.action} ${ch.object}`,
           );
+        for (const a of assets.branch_changes)
+          io.out(`  ${a.action === 'delete' && a.kind !== 'setting' ? red('!!') : green('+ ')} ${assetLine(a)}`);
       }
-      if (c.main_changes.length) {
+      if (c.main_changes.length || assets.main_changes.length) {
         io.out(bold('On main meanwhile:'));
         for (const ch of c.main_changes) io.out(`     ${ch.action} ${ch.object}`);
+        for (const a of assets.main_changes) io.out(`     ${assetLine(a)}`);
       }
       for (const x of c.conflicts) io.out(red(`Conflict: ${x.object} (${x.branch} on the branch, ${x.main} on main)`));
       return c;
     }
     case 'merge': {
       const [name, ...desc] = args;
-      if (!name || !desc.length) throw new CliError('branch merge <name> <description> [--allow-danger]');
-      const project = await p();
-      const file = await nextName(project, desc.join(' '));
-      const r = await t.request<{ migration: string; up: string; down: string | null; changes: number }>(
-        'POST',
-        `/admin/v1/branches/${encodeURIComponent(name)}/merge`,
-        { migration_name: file, allow_danger: Boolean(o['allow-danger']) },
-      );
-      await mkdir(project.migrationsDir, { recursive: true });
-      await writeFile(path.join(project.migrationsDir, file), r.up);
-      if (r.down) await writeFile(path.join(project.migrationsDir, file.replace(/\.sql$/, '.down.sql')), r.down);
-      io.out(`${green('✓')} merged ${bold(name)} into main as ${bold(file)} ${dim(`(${r.changes} changes)`)}`);
-      io.out(dim(`  Wrote ${DIR}/migrations/${file}${r.down ? ' and its .down.sql' : ''}: commit it.`));
+      if (!name) throw new CliError('branch merge <name> <description> [--allow-danger]');
+      const c = await t.request<Compare>('GET', `/admin/v1/branches/${encodeURIComponent(name)}/diff`);
+      // A description names the migration; a branch that changed only functions, secrets or settings needs none.
+      if (c.migration && !desc.length) throw new CliError('branch merge <name> <description> [--allow-danger]');
+      const project = c.migration ? await p() : null;
+      const file = project ? await nextName(project, desc.join(' ')) : undefined;
+      const r = await t.request<{
+        migration: string | null;
+        up: string | null;
+        down: string | null;
+        changes: number;
+        asset_changes: AssetChange[];
+      }>('POST', `/admin/v1/branches/${encodeURIComponent(name)}/merge`, {
+        ...(file && { migration_name: file }),
+        allow_danger: Boolean(o['allow-danger']),
+      });
+      if (project && file && r.up) {
+        await mkdir(project.migrationsDir, { recursive: true });
+        await writeFile(path.join(project.migrationsDir, file), r.up);
+        if (r.down) await writeFile(path.join(project.migrationsDir, file.replace(/\.sql$/, '.down.sql')), r.down);
+        io.out(`${green('✓')} merged ${bold(name)} into main as ${bold(file)} ${dim(`(${r.changes} changes)`)}`);
+        io.out(dim(`  Wrote ${DIR}/migrations/${file}${r.down ? ' and its .down.sql' : ''}: commit it.`));
+      } else io.out(`${green('✓')} merged ${bold(name)} into main`);
+      for (const a of r.asset_changes) io.out(`  ${assetLine(a)}`);
       return r;
+    }
+    case 'deploy': {
+      // bauta branch deploy <branch> <function> <file>: deploy a function to the branch only.
+      const [name, fn, file] = args;
+      if (!name || !fn || !file) throw new CliError('branch deploy <branch> <function> <file.ts>');
+      const r = await t.request<{ version: number; created: boolean }>(
+        'PUT',
+        `/admin/v1/branches/${encodeURIComponent(name)}/functions/${encodeURIComponent(fn)}`,
+        { source: await readFile(file, 'utf8') },
+      );
+      io.out(
+        `${green('✓')} ${r.created ? 'deployed' : 'updated'} ${bold(fn)} on ${bold(name)} ${dim(`(v${r.version})`)}`,
+      );
+      return r;
+    }
+    case 'secret': {
+      // bauta branch secret <branch> NAME=value | NAME --unset
+      const [name, pair] = args;
+      if (!name || !pair) throw new CliError('branch secret <branch> NAME=value  (or NAME --unset)');
+      const eq = pair.indexOf('=');
+      const key = eq < 0 ? pair : pair.slice(0, eq);
+      const url = `/admin/v1/branches/${encodeURIComponent(name)}/secrets/${encodeURIComponent(key)}`;
+      if (eq < 0) {
+        if (!o.unset) throw new CliError('branch secret <branch> NAME=value  (or NAME --unset)');
+        await t.request('DELETE', url);
+        io.out(`${green('✓')} removed ${bold(key)} from ${bold(name)}`);
+        return;
+      }
+      await t.request('PUT', url, { value: pair.slice(eq + 1) });
+      io.out(`${green('✓')} set ${bold(key)} on ${bold(name)}`);
+      return;
     }
     case 'delete': {
       const name = args[0];
@@ -132,7 +191,7 @@ export async function branchCommand(
     }
     default:
       throw new CliError(
-        'branch list | create <name> | diff <name> | merge <name> <description> | delete <name> --yes',
+        'branch list | create <name> | diff <name> | merge <name> [description] | deploy <name> <function> <file> | secret <name> KEY=value | delete <name> --yes',
       );
   }
 }

@@ -64,7 +64,9 @@ ${bold('Branches')}  (isolated copies of the database)
   branch list                    Branches, their size and expiry
   branch create <name> [--with-data] [--hours n]   Copy the schema (and app data) into a branch
   branch diff <name>             What changed on the branch and on main, and conflicts
-  branch merge <name> <description> [--allow-danger]   Apply the branch's changes to main as a migration
+  branch merge <name> [description] [--allow-danger]   Apply the branch's changes (schema as a migration, functions, secrets, settings) to main
+  branch deploy <name> <function> <file>   Deploy an Edge Function to the branch only
+  branch secret <name> KEY=value | KEY --unset   Set or remove a function secret on the branch
   branch delete <name> --yes
 
 ${bold('Templates and CI')}
@@ -150,6 +152,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         'delete-data': { type: 'boolean' },
         'dry-run': { type: 'boolean' },
         'allow-danger': { type: 'boolean' },
+        unset: { type: 'boolean' },
         'with-data': { type: 'boolean' },
         template: { type: 'string' },
         framework: { type: 'string' },
@@ -276,6 +279,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
           hours: o.hours,
           yes: o.yes,
           'allow-danger': o['allow-danger'],
+          unset: o.unset,
         });
         break;
       case 'templates':

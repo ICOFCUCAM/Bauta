@@ -22,6 +22,47 @@ const HOST_RE = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z
 const RESPONSE_HEADER_BLOCKLIST = new Set(['content-length', 'transfer-encoding', 'connection', 'keep-alive']);
 const LOG_RETENTION_DAYS = 7;
 
+/** Validate a deploy (or preview) request; settings not given keep the current function's. */
+export function parseFunctionDeploy(name: string, b: Record<string, unknown>, existing: FunctionRow | undefined) {
+  if (typeof b.source !== 'string' || !b.source.trim()) throw new ApiError(400, 'source is required');
+  if (Buffer.byteLength(b.source) > 1_048_576) throw new ApiError(413, 'source exceeds 1 MB');
+  if (b.lockfile !== undefined && b.lockfile !== null) {
+    if (typeof b.lockfile !== 'string' || b.lockfile.length > 1_048_576)
+      throw new ApiError(400, 'lockfile must be the text of a deno.lock file (up to 1 MB)');
+    try {
+      JSON.parse(b.lockfile);
+    } catch {
+      throw new ApiError(400, 'lockfile is not valid JSON');
+    }
+  }
+  const int = (v: unknown, def: number, min: number, max: number, field: string) => {
+    if (v === undefined) return def;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < min || n > max)
+      throw new ApiError(400, `${field} must be an integer ${min}–${max}`);
+    return n;
+  };
+  let allowed: string[] | null = null;
+  if (b.allowed_hosts !== undefined && b.allowed_hosts !== null) {
+    if (!Array.isArray(b.allowed_hosts) || b.allowed_hosts.some((h) => typeof h !== 'string' || !HOST_RE.test(h))) {
+      throw new ApiError(400, 'allowed_hosts must be an array of host names (e.g. "api.stripe.com", "*.example.com")');
+    }
+    allowed = b.allowed_hosts as string[];
+  }
+  return {
+    name,
+    source: b.source,
+    hash: FunctionRuntime.hash(b.source),
+    verify_jwt: b.verify_jwt === undefined ? (existing?.verify_jwt ?? true) : b.verify_jwt !== false,
+    timeout_ms: int(b.timeout_ms, existing?.timeout_ms ?? 10_000, 100, 150_000, 'timeout_ms'),
+    memory_mb: int(b.memory_mb, existing?.memory_mb ?? 128, 32, 1024, 'memory_mb'),
+    allowed_hosts: b.allowed_hosts === undefined ? (existing?.allowed_hosts ?? null) : allowed,
+    service_key: b.service_key === undefined ? (existing?.service_key ?? false) : b.service_key === true,
+    warm_instances: int(b.warm_instances, existing?.warm_instances ?? 0, 0, 10, 'warm_instances'),
+    lockfile: typeof b.lockfile === 'string' ? b.lockfile : null,
+  };
+}
+
 /**
  * Edge Functions: deploy, manage and invoke sandboxed Deno functions.
  *   Invoke:  ANY /functions/v1/:name[/*]   (Supabase-compatible URL)
@@ -133,58 +174,13 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     return { ...deployed, rolled_back_to: Number(version) };
   });
 
-  /** Deploy (create or update). Dependencies are downloaded now; invocations never touch the network directly. */
-  /** Validate a deploy (or preview) request; settings not given keep the current function's. */
-  function parseDeploy(name: string, b: Record<string, unknown>, existing: FunctionRow | undefined) {
-    if (typeof b.source !== 'string' || !b.source.trim()) throw new ApiError(400, 'source is required');
-    if (Buffer.byteLength(b.source) > 1_048_576) throw new ApiError(413, 'source exceeds 1 MB');
-    if (b.lockfile !== undefined && b.lockfile !== null) {
-      if (typeof b.lockfile !== 'string' || b.lockfile.length > 1_048_576)
-        throw new ApiError(400, 'lockfile must be the text of a deno.lock file (up to 1 MB)');
-      try {
-        JSON.parse(b.lockfile);
-      } catch {
-        throw new ApiError(400, 'lockfile is not valid JSON');
-      }
-    }
-    const int = (v: unknown, def: number, min: number, max: number, field: string) => {
-      if (v === undefined) return def;
-      const n = Number(v);
-      if (!Number.isInteger(n) || n < min || n > max)
-        throw new ApiError(400, `${field} must be an integer ${min}–${max}`);
-      return n;
-    };
-    let allowed: string[] | null = null;
-    if (b.allowed_hosts !== undefined && b.allowed_hosts !== null) {
-      if (!Array.isArray(b.allowed_hosts) || b.allowed_hosts.some((h) => typeof h !== 'string' || !HOST_RE.test(h))) {
-        throw new ApiError(
-          400,
-          'allowed_hosts must be an array of host names (e.g. "api.stripe.com", "*.example.com")',
-        );
-      }
-      allowed = b.allowed_hosts as string[];
-    }
-    return {
-      name,
-      source: b.source,
-      hash: FunctionRuntime.hash(b.source),
-      verify_jwt: b.verify_jwt === undefined ? (existing?.verify_jwt ?? true) : b.verify_jwt !== false,
-      timeout_ms: int(b.timeout_ms, existing?.timeout_ms ?? 10_000, 100, 150_000, 'timeout_ms'),
-      memory_mb: int(b.memory_mb, existing?.memory_mb ?? 128, 32, 1024, 'memory_mb'),
-      allowed_hosts: b.allowed_hosts === undefined ? (existing?.allowed_hosts ?? null) : allowed,
-      service_key: b.service_key === undefined ? (existing?.service_key ?? false) : b.service_key === true,
-      warm_instances: int(b.warm_instances, existing?.warm_instances ?? 0, 0, 10, 'warm_instances'),
-      lockfile: typeof b.lockfile === 'string' ? b.lockfile : null,
-    };
-  }
-
   app.put('/admin/v1/functions/:name', async (req) => {
     const admin = await requireService(ctx, req);
     const name = (req.params as { name: string }).name;
     if (!NAME_RE.test(name)) throw new ApiError(400, 'Function names: lowercase letters, digits, - and _ (max 63)');
     const b = (req.body ?? {}) as Record<string, unknown>;
     const existing = await getFn(name);
-    const fn = parseDeploy(name, b, existing);
+    const fn = parseFunctionDeploy(name, b, existing);
     // Fails the deploy on syntax errors, unavailable imports, or dependencies that don't match a lockfile.
     const lockfile = await runtime.prepare(fn);
     const { rows } = await db.query(
@@ -505,7 +501,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     const existing = await getFn(name);
     if (!existing) throw new ApiError(404, 'Deploy the function once before previewing changes', 'function_not_found');
     const b = (req.body ?? {}) as Record<string, unknown>;
-    const fn = parseDeploy(name, b, existing);
+    const fn = parseFunctionDeploy(name, b, existing);
     const hours = b.expires_in_hours === undefined ? 24 : Number(b.expires_in_hours);
     if (!Number.isInteger(hours) || hours < 1 || hours > 168)
       throw new ApiError(400, 'expires_in_hours must be 1 to 168');

@@ -230,7 +230,10 @@ bauta schema export --format mermaid --out schema.mmd   # markdown, mermaid, dbm
 <pre class="code"><code class="language-bash">bauta branch create feature-x [--with-data] [--hours 72]   # a copy of the database (schema; data optional)
 bauta branch list
 bauta branch diff feature-x            # changes on the branch, on main meanwhile, conflicts
-bauta branch merge feature-x add_tags  # apply to main as a migration; writes bauta/migrations/NNNN_add_tags.sql
+bauta branch deploy feature-x hello functions/hello/index.ts   # an Edge Function on the branch only
+bauta branch secret feature-x STRIPE_KEY=sk_test_…              # a function secret on the branch only
+bauta branch merge feature-x add_tags  # apply to main: the schema as a migration (writes bauta/migrations/NNNN_add_tags.sql),
+                                       # then the branch's functions, secrets and settings
 bauta branch delete feature-x --yes</code></pre>
 <p>See <a href="/docs/database#branches">database.md</a>.</p>
 <h2 id="templates-ci-and-moving-from-supabase">Templates, CI and moving from Supabase</h2>
