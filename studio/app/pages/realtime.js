@@ -6,6 +6,7 @@
 import { api } from '../api.js';
 import { confirmDialog, empty, h, icon, pageHeader, replace, stat, toast, when, emptyArt } from '../dom.js';
 import { refresh, reportError } from '../main.js';
+import { realtimeTabs } from './realtime-inspector.js';
 
 const KIND_TONE = { join_denied: 'bad', error: 'bad', quota: 'warn', slow_consumer: 'bad', broadcast: 'accent' };
 
@@ -113,6 +114,7 @@ export async function realtimePage() {
       h('button', { class: 'secondary', onclick: refresh }, icon('refresh'), 'Refresh'),
       'Live connections, channels and messages on this server',
     ),
+    realtimeTabs('overview'),
     h(
       'section',
       { class: 'stats' },

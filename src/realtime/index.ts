@@ -315,6 +315,22 @@ export class Realtime {
       });
     });
 
+    /**
+     * A token for Studio's channel inspector: the public anon key, or a 10-minute service_role token
+     * (every channel and table, bypassing RLS and channel policies; issuing one is audited). To act
+     * as a user, Studio starts an impersonation instead.
+     */
+    app.post('/admin/v1/realtime/inspector-token', async (req) => {
+      const c = await requireService(this.ctx, req);
+      const role = String((req.body as { role?: unknown } | undefined)?.role ?? '');
+      if (role === 'anon') return { role, access_token: await this.ctx.jwt.anonKey, expires_at: null };
+      if (role !== 'service_role') throw new ApiError(400, 'role must be anon or service_role');
+      const ttl = 600;
+      const token = await this.ctx.jwt.signClaims({ role: 'service_role', inspector: true }, ttl);
+      await audit(this.ctx, req, c, 'realtime.inspector.token', 'service_role', { minutes: ttl / 60 });
+      return { role, access_token: token, expires_at: Math.floor(Date.now() / 1000) + ttl };
+    });
+
     // Server-side broadcast, e.g. from a backend job. Private topics require send permission.
     app.post('/realtime/v1/api/broadcast', async (req, reply) => {
       const claims = await claimsFor(this.ctx, req);

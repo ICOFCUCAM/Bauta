@@ -81,6 +81,23 @@ Deno.serve(() => {
 
 The function's `timeout_ms` covers the whole stream. If the time runs out mid-stream, the response is cut off and the log records why. If the caller disconnects, the function is stopped.
 
+## WebSockets
+
+A function can accept a WebSocket with `Deno.upgradeWebSocket`, as in Supabase. The function's process lives as long as the connection does, and only that connection uses it.
+
+```ts
+Deno.serve((req) => {
+  if (req.headers.get('upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
+  const { socket, response } = Deno.upgradeWebSocket(req);
+  socket.onmessage = (e) => socket.send(`echo: ${e.data}`);
+  return response;
+});
+```
+
+Connect to `wss://<your server>/functions/v1/<name>`. Browsers can't set headers on a WebSocket, so for a function that requires a key, pass it in the URL: `?apikey=<publishable key>` or `?access_token=<user token>`. The function runs before the connection is upgraded, so it can refuse one by returning an ordinary response (a 401 or 403, for example), which the client receives as the handshake's answer.
+
+Text and binary messages work both ways (`binaryType` `blob` or `arraybuffer`), up to 1 MB each. A connection stays open for at most 15 minutes and counts as one running function towards the concurrency limit. The function's logs show one entry per connection, with status 101, its duration and its `console` output.
+
 ## Scheduled runs
 
 Run a function on a timer from **Studio → Edge Functions → (function) → Schedules**, or with the API:
@@ -146,8 +163,10 @@ Studio shows the versions on each function's page, with **View source** and **Ro
 
 Each invocation is logged with its status, duration, `console.*` output and every outbound request. The logs are visible in Studio and at `GET /admin/v1/functions/<name>/logs`, and kept for 7 days.
 
+Each function's page in Studio also charts its invocations, errors, 95th-percentile duration and cold starts over the last hour, day, week or month, with totals, the median duration, WebSocket sessions and a count by status code. The same numbers are at `GET /admin/v1/functions/<name>/stats?range=24h` (or `from` and `to`).
+
 ## Current limitations
 
-- WebSockets to functions aren't supported. Server-Sent Events and other streamed responses are.
+- A WebSocket connection to a function lasts at most 15 minutes.
 - One file per function. Use `npm:`/`jsr:` packages for shared code.
 - Schedules use UTC and have one-minute resolution.

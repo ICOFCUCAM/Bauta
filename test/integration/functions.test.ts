@@ -628,3 +628,86 @@ test('schedules run once per occurrence even when this server’s clock is behin
   }
   assert.equal(runs, 1);
 });
+
+test('WebSockets: Deno.upgradeWebSocket, text and binary both ways, refusals, keys in the query, logs', async () => {
+  const { default: WebSocket } = await import('ws');
+  const d = await deploy(
+    'echo-ws',
+    `Deno.serve((req) => {
+       if (req.headers.get('upgrade') !== 'websocket') return new Response('expected a WebSocket', { status: 426 });
+       if (new URL(req.url).searchParams.get('room') === 'closed') return new Response('no', { status: 403 });
+       const { socket, response } = Deno.upgradeWebSocket(req);
+       socket.binaryType = 'arraybuffer';
+       socket.onopen = () => socket.send('hello');
+       socket.onmessage = (e) => {
+         if (typeof e.data !== 'string') return socket.send(new Uint8Array(e.data).reverse());
+         if (e.data === 'bye') return socket.close(4000, 'asked to');
+         socket.send('echo:' + e.data);
+       };
+       socket.onclose = (e) => console.log('closed', e.code);
+       return response;
+     });`,
+  );
+  assert.equal(d.status, 200, JSON.stringify(d.json));
+  const url = `${base.replace('http', 'ws')}/functions/v1/echo-ws`;
+
+  const open = (u: string, headers: Record<string, string> = { apikey: anon }) =>
+    new Promise<{ ws: InstanceType<typeof WebSocket>; got: (string | Buffer)[] }>((resolve, reject) => {
+      const ws = new WebSocket(u, { headers });
+      const got: (string | Buffer)[] = [];
+      ws.on('message', (m, binary) => got.push(binary ? (m as Buffer) : m.toString()));
+      ws.on('open', () => resolve({ ws, got }));
+      ws.on('unexpected-response', (_req, res) => reject(new Error(`HTTP ${res.statusCode}`)));
+      ws.on('error', reject);
+    });
+  const until = async (fn: () => boolean) => {
+    for (let i = 0; i < 100 && !fn(); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(fn());
+  };
+
+  const { ws, got } = await open(url);
+  await until(() => got.length === 1);
+  assert.equal(got[0], 'hello');
+  ws.send('ping');
+  ws.send(Buffer.from([1, 2, 3]));
+  await until(() => got.length === 3);
+  assert.equal(got[1], 'echo:ping');
+  assert.deepEqual([...(got[2] as Buffer)], [3, 2, 1]);
+  const closed = new Promise<number>((r) => ws.on('close', (code) => r(code)));
+  ws.send('bye');
+  assert.equal(await closed, 4000); // the function closed it
+
+  // The function refuses with an ordinary response; a missing key is refused before it runs.
+  await assert.rejects(open(`${url}?room=closed`), /HTTP 403/);
+  await assert.rejects(open(url, {}), /HTTP 401/);
+  // Browsers can't set headers: the key can go in the query.
+  const q = await open(`${url}?apikey=${anon}`, {});
+  await until(() => q.got.length === 1);
+  const qClosed = new Promise<number>((r) => q.ws.on('close', (code) => r(code)));
+  q.ws.close(1000);
+  assert.equal(await qClosed, 1000);
+
+  // A plain GET still works, and a function that doesn't accept never upgrades.
+  assert.equal((await call('echo-ws')).status, 426);
+  const logs = await logsFor('echo-ws', 4);
+  const upgraded = logs.filter((l) => l.status === 101);
+  assert.equal(upgraded.length, 2);
+  assert.ok(upgraded.some((l) => l.logs.some((x: any) => x.msg === 'closed 1000')));
+  assert.ok(upgraded.some((l) => l.logs.some((x: any) => x.msg === 'closed 4000')));
+});
+
+test('per-function stats: totals, a series with every step, status counts', async () => {
+  const r = await admin('GET', '/admin/v1/functions/echo-ws/stats?range=1h');
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.ok(j.totals.invocations >= 3);
+  assert.equal(j.totals.websockets, 2);
+  assert.ok(j.series.length >= 12 && j.series.length <= 100);
+  assert.equal(
+    j.series.reduce((n: number, p: any) => n + p.invocations, 0),
+    j.totals.invocations,
+  );
+  assert.ok(j.statuses.some((x: any) => x.status === 426));
+  assert.equal((await admin('GET', '/admin/v1/functions/nope/stats')).status, 404);
+  assert.equal((await admin('GET', '/admin/v1/functions/echo-ws/stats?range=2y')).status, 400);
+});

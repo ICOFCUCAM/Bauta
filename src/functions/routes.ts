@@ -1,10 +1,19 @@
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { WebSocket } from 'ws';
+import { isAdminToken } from '../admin/access.js';
 import { SecretBox } from '../auth/mfa.js';
 import { audit, claimsFor, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
+import { parseRange } from '../observability/analytics.js';
 import { nextRun, parseCron } from './cron.js';
-import { FunctionRuntime, type FunctionRow, type InvokeOutcome } from './runtime.js';
+import {
+  FunctionRuntime,
+  WS_MAX_MESSAGE,
+  type FunctionRow,
+  type FunctionSocket,
+  type InvokeOutcome,
+} from './runtime.js';
 import { FunctionScheduler, type ScheduleRow } from './scheduler.js';
 
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
@@ -219,6 +228,66 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     runtime.evict(name);
     await audit(ctx, req, admin, 'function.delete', name);
     return reply.code(204).send();
+  });
+
+  /** One function over time: invocations, errors, latency, cold starts and WebSocket sessions. */
+  app.get('/admin/v1/functions/:name/stats', async (req) => {
+    await requireService(ctx, req);
+    const name = (req.params as { name: string }).name;
+    if (!(await getFn(name))) throw new ApiError(404, 'Function not found', 'function_not_found');
+    const r = parseRange(req.query as Record<string, unknown>);
+    const [totals, series, statuses] = await Promise.all([
+      db.query(
+        `SELECT count(*)::int AS invocations,
+                count(*) FILTER (WHERE status >= 500 OR error IS NOT NULL)::int AS errors,
+                count(*) FILTER (WHERE status BETWEEN 400 AND 499)::int AS client_errors,
+                count(*) FILTER (WHERE cold_start)::int AS cold_starts,
+                count(*) FILTER (WHERE status = 101)::int AS websockets,
+                round(percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms) FILTER (WHERE status <> 101)::numeric, 1) AS p50_ms,
+                round(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) FILTER (WHERE status <> 101)::numeric, 1) AS p95_ms,
+                max(duration_ms) FILTER (WHERE status <> 101) AS max_ms
+           FROM bauta.function_logs WHERE function = $1 AND at >= $2 AND at < $3`,
+        [name, r.from, r.to],
+      ),
+      db.query(
+        `SELECT to_timestamp(floor(extract(epoch FROM at) / $4) * $4) AS t, count(*)::int AS invocations,
+                count(*) FILTER (WHERE status >= 500 OR error IS NOT NULL)::int AS errors,
+                count(*) FILTER (WHERE cold_start)::int AS cold_starts,
+                round(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) FILTER (WHERE status <> 101)::numeric, 1) AS p95_ms
+           FROM bauta.function_logs WHERE function = $1 AND at >= $2 AND at < $3 GROUP BY 1 ORDER BY 1`,
+        [name, r.from, r.to, r.step],
+      ),
+      db.query(
+        `SELECT status, count(*)::int AS count FROM bauta.function_logs
+          WHERE function = $1 AND at >= $2 AND at < $3 GROUP BY 1 ORDER BY 2 DESC`,
+        [name, r.from, r.to],
+      ),
+    ]);
+    // Every step of the range, so charts show quiet periods as zero instead of skipping them.
+    const byT = new Map(series.rows.map((x) => [new Date(x.t).getTime(), x]));
+    const points = [];
+    const stepMs = r.step * 1000;
+    for (let t = Math.floor(r.from.getTime() / stepMs) * stepMs; t < r.to.getTime(); t += stepMs) {
+      const x = byT.get(t);
+      points.push({
+        t: new Date(t).toISOString(),
+        invocations: x?.invocations ?? 0,
+        errors: x?.errors ?? 0,
+        cold_starts: x?.cold_starts ?? 0,
+        p95_ms: x?.p95_ms === null || x?.p95_ms === undefined ? null : Number(x.p95_ms),
+      });
+    }
+    const t = totals.rows[0];
+    return {
+      range: { from: r.from, to: r.to, step: r.step },
+      totals: {
+        ...t,
+        p50_ms: t.p50_ms === null ? null : Number(t.p50_ms),
+        p95_ms: t.p95_ms === null ? null : Number(t.p95_ms),
+      },
+      series: points,
+      statuses: statuses.rows,
+    };
   });
 
   app.get('/admin/v1/functions/:name/logs', async (req) => {
@@ -885,6 +954,16 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
   }
 
   async function invoke(req: FastifyRequest, reply: FastifyReply) {
+    const websocket = req.ws === true;
+    if (websocket) {
+      // Browsers can't set headers on a WebSocket: take the key or user token from the query instead.
+      const q = req.query as { apikey?: unknown; access_token?: unknown };
+      const t = typeof q.access_token === 'string' ? q.access_token : typeof q.apikey === 'string' ? q.apikey : '';
+      if (t && !req.headers.authorization && !req.headers.apikey) {
+        if (isAdminToken(t)) throw new ApiError(401, 'Admin tokens must be sent in the Authorization header');
+        req.headers.authorization = `Bearer ${t}`;
+      }
+    }
     const name = (req.params as { name: string }).name;
     const live = await getFn(name);
     if (!live) throw new ApiError(404, `Function "${name}" not found`, 'function_not_found');
@@ -920,7 +999,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     const body = Buffer.isBuffer(req.body) ? req.body : undefined;
     const result = await runtime.invoke(
       fn,
-      { method: req.method, url: url.toString(), headers, body },
+      { method: req.method, url: url.toString(), headers, body, websocket },
       await envFor({ ...fn, name }),
     );
     void result.done.then((o) =>
@@ -939,6 +1018,11 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
       ),
     );
 
+    if (result.socket) {
+      // Accepted: the route handler upgrades the connection and bridges it (bridgeSocket).
+      sockets.set(req.raw, result.socket);
+      return;
+    }
     if (result.error) {
       return reply.code(result.status).send({ error: 'function_error', message: result.error, request_id: req.id });
     }
@@ -948,6 +1032,27 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     return reply.code(result.status).send(result.body);
   }
 
+  const sockets = new WeakMap<object, FunctionSocket>();
+
+  function bridgeSocket(ws: WebSocket, req: FastifyRequest) {
+    const s = sockets.get(req.raw);
+    sockets.delete(req.raw);
+    if (!s) return ws.close(1011, 'The function did not accept the WebSocket');
+    s.onMessage = (data, binary) => {
+      if (ws.readyState === ws.OPEN) ws.send(data, { binary });
+    };
+    s.onClose = (code, reason) => {
+      if (ws.readyState === ws.OPEN || ws.readyState === ws.CONNECTING)
+        ws.close(sendableCode(code), reason.slice(0, 120));
+    };
+    ws.on('message', (raw, binary) => {
+      const buf = Array.isArray(raw) ? Buffer.concat(raw) : Buffer.from(raw as ArrayBuffer);
+      if (buf.length > WS_MAX_MESSAGE) return ws.close(1009, 'Messages are limited to 1 MB');
+      s.send(binary ? buf : buf.toString('utf8'), binary);
+    });
+    ws.on('close', (code, reason) => s.close(code, reason.toString()));
+  }
+
   // Raw request bodies of any type are passed through to the function.
   void app.register(async (scope) => {
     scope.removeAllContentTypeParsers();
@@ -955,9 +1060,26 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
       done(null, body),
     );
     for (const url of ['/functions/v1/:name', '/functions/v1/:name/*']) {
-      scope.route({ method: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], url, handler: invoke });
+      scope.route({ method: ['POST', 'PUT', 'PATCH', 'DELETE'], url, handler: invoke });
+      // GET also takes WebSocket upgrades: the function runs first (preHandler) and either accepts
+      // with Deno.upgradeWebSocket or answers with an ordinary response, which refuses the upgrade.
+      scope.route({
+        method: 'GET',
+        url,
+        preHandler: async (req, reply) => {
+          if (req.ws) await invoke(req, reply);
+        },
+        handler: invoke,
+        wsHandler: bridgeSocket,
+      });
     }
   });
 
   return new FunctionScheduler(ctx, (s) => runSchedule(s, `schedule-${s.id}`));
+}
+
+/** A close code that may be sent on the wire (1005 and 1006 are reserved for "none" and "abnormal"). */
+function sendableCode(code: number) {
+  if (code === 1000 || (code >= 3000 && code <= 4999)) return code;
+  return [1001, 1002, 1003, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014].includes(code) ? code : 1000;
 }

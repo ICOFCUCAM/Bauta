@@ -215,6 +215,7 @@
 <tr><td>Presence</td><td>✅</td></tr>
 <tr><td>Private channels authorized by RLS on <code>realtime.messages</code></td><td>✅</td></tr>
 <tr><td>Broadcast from SQL (<code>realtime.send</code>) and an HTTP broadcast API</td><td>✅</td></tr>
+<tr><td>Realtime inspector in the dashboard (join a channel as a role, watch and send messages)</td><td>✅ Studio → Realtime → Inspector, also as a chosen user</td></tr>
 <tr><td>Multi-instance fan-out</td><td>✅ (through Postgres NOTIFY)</td></tr>
 <tr><td>Old-record payloads for UPDATE/DELETE</td><td>🟡 DELETE carries the primary key only</td></tr>
 </tbody>
@@ -258,6 +259,7 @@
 <tr><td>Edge Functions (Deno, <code>Deno.serve</code>, <code>/functions/v1/&lt;name&gt;</code>)</td><td>✅ <a href="/docs/functions">docs/functions.md</a></td></tr>
 <tr><td>Edge Function sandbox: no files/env/subprocess, egress gateway with SSRF protection and host allow-lists, egress audit trail, opt-in service key</td><td>➕</td></tr>
 <tr><td>Edge Functions: warm instances, streaming responses, scheduled invocations (cron, exactly-once across servers, no <code>pg_cron</code> setup needed)</td><td>✅</td></tr>
+<tr><td>Edge Functions: WebSockets (<code>Deno.upgradeWebSocket</code>) and per-function charts</td><td>✅</td></tr>
 <tr><td>GraphQL (<code>pg_graphql</code>)</td><td>✅ built in at <code>/graphql/v1</code> (see the Database API section)</td></tr>
 <tr><td>Vault (encrypted secrets in the database)</td><td>✅ <code>vault.secrets</code>, <code>vault.create_secret()</code>, <code>vault.decrypted_secrets</code> (pgcrypto; readable only through Bauta’s connections)</td></tr>
 <tr><td>Cron and queues (<code>pg_cron</code>, <code>pgmq</code>)</td><td>✅ queues: pgmq’s SQL API and <code>pgmq_public</code> built in; 🟡 cron: Edge Function schedules, or install <code>pg_cron</code></td></tr>

@@ -305,6 +305,9 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // The channel debugger shows clients' addresses, users and public payloads, like the logs;
   // disconnecting a client is an enforcement action (design 12).
   if (route === '/admin/v1/realtime/connections/:id') return read ? 'logs:read' : 'security:write';
+  // A service_role token reads every table and channel, bypassing RLS: as much as data:write.
+  if (route === '/admin/v1/realtime/inspector-token')
+    return (body as { role?: unknown } | undefined)?.role === 'service_role' ? 'data:write' : 'logs:read';
   if (route.startsWith('/admin/v1/realtime')) return 'logs:read';
   if (route === '/realtime/v1/websocket') return 'deny';
   return undefined;

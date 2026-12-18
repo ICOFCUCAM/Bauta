@@ -15,7 +15,9 @@ import {
   when,
   emptyArt,
   copyText,
+  stat,
 } from '../dom.js';
+import { barChart } from '../charts.js';
 import { refresh, reportError } from '../main.js';
 
 import { FUNCTION_TEMPLATES } from './function-templates.js';
@@ -504,11 +506,98 @@ export async function functionPage(params) {
       ),
       h('div', { class: 'card' }, h('h2', null, 'Recent invocations'), logPanel),
     ),
+    metricsCard(name),
     schedulesCard(name, schedules),
     previewsCard(name),
     dependenciesCard(name),
     versionsCard(name),
   );
+}
+
+/** Invocations, errors, latency and cold starts of one function over a chosen range. @param {string} name */
+function metricsCard(name) {
+  const body = h('div', { class: 'stack' }, h('p', { class: 'muted' }, 'Loading…'));
+  const range = /** @type {HTMLSelectElement} */ (
+    h(
+      'select',
+      { 'aria-label': 'Time range' },
+      [
+        ['1h', 'Last hour'],
+        ['24h', 'Last 24 hours'],
+        ['7d', 'Last 7 days'],
+        ['30d', 'Last 30 days'],
+      ].map(([v, l]) => h('option', { value: v, selected: v === '24h' }, l)),
+    )
+  );
+  /** @param {string} iso */
+  const label = (iso) => {
+    const d = new Date(iso);
+    return range.value === '1h' || range.value === '24h'
+      ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+      : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  };
+  const ms = (/** @type {number | null} */ n) => (n === null || n === undefined ? '–' : `${Math.round(n)} ms`);
+  const load = async () => {
+    try {
+      const r = await api.get(`/admin/v1/functions/${encodeURIComponent(name)}/stats`, { range: range.value });
+      const t = r.totals;
+      /** @param {string} title @param {string} key @param {(n: number) => string} fmt */
+      const chart = (title, key, fmt) =>
+        h(
+          'div',
+          { class: 'card' },
+          h('h3', null, title),
+          barChart(
+            title,
+            r.series.map((/** @type {any} */ p) => ({ label: label(p.t), value: Number(p[key]) || 0 })),
+            fmt,
+          ),
+        );
+      const count = (/** @type {number} */ n) => n.toLocaleString();
+      replace(
+        body,
+        h(
+          'div',
+          { class: 'stats' },
+          stat('Invocations', count(t.invocations)),
+          stat(
+            'Errors',
+            t.invocations ? `${count(t.errors)} (${((100 * t.errors) / t.invocations).toFixed(1)}%)` : '0',
+            t.errors ? 'bad' : undefined,
+          ),
+          stat('Median duration', ms(t.p50_ms)),
+          stat('95th percentile', ms(t.p95_ms)),
+          stat('Cold starts', count(t.cold_starts)),
+          stat('WebSocket sessions', count(t.websockets)),
+        ),
+        t.invocations === 0
+          ? empty('No invocations in this period.')
+          : h(
+              'div',
+              { class: 'grid-2' },
+              chart('Invocations', 'invocations', count),
+              chart('Errors', 'errors', count),
+              chart('Duration, 95th percentile', 'p95_ms', (n) => `${Math.round(n)} ms`),
+              chart('Cold starts', 'cold_starts', count),
+            ),
+        r.statuses.length
+          ? h(
+              'p',
+              { class: 'muted' },
+              'By status: ',
+              r.statuses
+                .map((/** @type {any} */ x) => `${x.status === 101 ? '101 (WebSocket)' : x.status} × ${x.count}`)
+                .join(', '),
+            )
+          : null,
+      );
+    } catch (e) {
+      replace(body, h('p', { class: 'error' }, /** @type {Error} */ (e).message));
+    }
+  };
+  range.addEventListener('change', load);
+  void load();
+  return h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', null, 'Metrics'), range), body);
 }
 
 /** A schedule's run history. @param {any} s */

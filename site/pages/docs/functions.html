@@ -147,6 +147,7 @@
               <li><a href="#invoking">Invoking</a></li>
               <li><a href="#warm-instances">Warm instances</a></li>
               <li><a href="#streaming-responses">Streaming responses</a></li>
+              <li><a href="#websockets">WebSockets</a></li>
               <li><a href="#scheduled-runs">Scheduled runs</a></li>
               <li><a href="#security-model">Security model</a></li>
               <li><a href="#dependencies-are-locked">Dependencies are locked</a></li>
@@ -214,6 +215,16 @@
   return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
 });</code></pre>
 <p>The function's <code>timeout_ms</code> covers the whole stream. If the time runs out mid-stream, the response is cut off and the log records why. If the caller disconnects, the function is stopped.</p>
+<h2 id="websockets">WebSockets</h2>
+<p>A function can accept a WebSocket with <code>Deno.upgradeWebSocket</code>, as in Supabase. The function's process lives as long as the connection does, and only that connection uses it.</p>
+<pre class="code"><code class="language-ts">Deno.serve((req) =&gt; {
+  if (req.headers.get('upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
+  const { socket, response } = Deno.upgradeWebSocket(req);
+  socket.onmessage = (e) =&gt; socket.send(`echo: ${e.data}`);
+  return response;
+});</code></pre>
+<p>Connect to <code>wss://&lt;your server&gt;/functions/v1/&lt;name&gt;</code>. Browsers can't set headers on a WebSocket, so for a function that requires a key, pass it in the URL: <code>?apikey=&lt;publishable key&gt;</code> or <code>?access_token=&lt;user token&gt;</code>. The function runs before the connection is upgraded, so it can refuse one by returning an ordinary response (a 401 or 403, for example), which the client receives as the handshake's answer.</p>
+<p>Text and binary messages work both ways (<code>binaryType</code> <code>blob</code> or <code>arraybuffer</code>), up to 1 MB each. A connection stays open for at most 15 minutes and counts as one running function towards the concurrency limit. The function's logs show one entry per connection, with status 101, its duration and its <code>console</code> output.</p>
 <h2 id="scheduled-runs">Scheduled runs</h2>
 <p>Run a function on a timer from <strong>Studio → Edge Functions → (function) → Schedules</strong>, or with the API:</p>
 <pre class="code"><code class="language-bash">curl -X POST http://localhost:8000/admin/v1/functions/report/schedules \
@@ -264,9 +275,10 @@
 <p>Studio shows the versions on each function's page, with <strong>View source</strong> and <strong>Roll back</strong>.</p>
 <h2 id="observability">Observability</h2>
 <p>Each invocation is logged with its status, duration, <code>console.*</code> output and every outbound request. The logs are visible in Studio and at <code>GET /admin/v1/functions/&lt;name&gt;/logs</code>, and kept for 7 days.</p>
+<p>Each function's page in Studio also charts its invocations, errors, 95th-percentile duration and cold starts over the last hour, day, week or month, with totals, the median duration, WebSocket sessions and a count by status code. The same numbers are at <code>GET /admin/v1/functions/&lt;name&gt;/stats?range=24h</code> (or <code>from</code> and <code>to</code>).</p>
 <h2 id="current-limitations">Current limitations</h2>
 <ul>
-<li>WebSockets to functions aren't supported. Server-Sent Events and other streamed responses are.</li>
+<li>A WebSocket connection to a function lasts at most 15 minutes.</li>
 <li>One file per function. Use <code>npm:</code>/<code>jsr:</code> packages for shared code.</li>
 <li>Schedules use UTC and have one-minute resolution.</li>
 </ul>

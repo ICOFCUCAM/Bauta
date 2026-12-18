@@ -34,6 +34,20 @@ export interface InvokeRequest {
   url: string;
   headers: [string, string][];
   body?: Buffer;
+  /** The client asked to upgrade to a WebSocket: the function may accept with Deno.upgradeWebSocket. */
+  websocket?: boolean;
+}
+
+/** A function's side of an accepted WebSocket, as seen by the server. */
+export interface FunctionSocket {
+  /** A message from the function. */
+  onMessage: (data: string | Buffer, binary: boolean) => void;
+  /** The function closed the socket, or its process ended (code 1011, or 1001 at the time limit). */
+  onClose: (code: number, reason: string) => void;
+  /** Pass a client message to the function. */
+  send(data: string | Buffer, binary: boolean): void;
+  /** The client closed: tell the function, which then finishes. */
+  close(code: number, reason: string): void;
 }
 
 export interface InvokeOutcome {
@@ -57,6 +71,8 @@ export interface InvokeResponse {
   warm: boolean;
   /** Resolves when the process has exited, with its logs and outbound requests. */
   done: Promise<InvokeOutcome>;
+  /** Set (with status 101) when the function accepted a WebSocket. */
+  socket?: FunctionSocket;
 }
 
 const MAX_OUTPUT = 8 * 1024 * 1024; // deploy-time tool output
@@ -65,6 +81,10 @@ const MAX_RESPONSE_BYTES = 50 * 1024 * 1024;
 /** Raw stdout per process (frames are base64, so about 4/3 of the body, plus logs). */
 const MAX_STDOUT_BYTES = 72 * 1024 * 1024;
 const MAX_WARM_PER_FUNCTION = 10;
+/** How long a function's WebSocket may stay open. */
+export const WS_MAX_MS = 15 * 60_000;
+/** Largest WebSocket message either way. */
+export const WS_MAX_MESSAGE = 1024 * 1024;
 const MAX_EGRESS_REQUESTS = 50;
 const MAX_EGRESS_BYTES = 20 * 1024 * 1024;
 const EGRESS_TIMEOUT_MS = 15_000;
@@ -355,10 +375,19 @@ export class FunctionRuntime {
     if ((fn.warm_instances ?? 0) > 0) setImmediate(() => this.replenish(fn.name));
 
     let timedOut = false;
-    const timer = setTimeout(() => {
+    let limitMs = fn.timeout_ms;
+    const onTimeout = () => {
       timedOut = true;
       inst.kill();
-    }, fn.timeout_ms);
+    };
+    let timer = setTimeout(onTimeout, limitMs);
+    let socket: FunctionSocket | undefined;
+    let socketClosed = false;
+    const closeSocket = (code: number, reason: string) => {
+      if (socketClosed || !socket) return;
+      socketClosed = true;
+      socket.onClose(code, reason);
+    };
     const body = new PassThrough();
     const outcome: InvokeOutcome = { logs: [], egress: inst.inv.egress, durationMs: 0, bytes: 0, warm };
     let headSettled = false;
@@ -377,10 +406,13 @@ export class FunctionRuntime {
         resolveHead(null);
       } else if (!ended) {
         outcome.error ??= timedOut
-          ? `Timed out after ${fn.timeout_ms} ms`
-          : `Response ended unexpectedly: ${inst.exitReason()}`;
+          ? socket
+            ? `WebSocket closed at the ${WS_MAX_MS / 60_000}-minute limit`
+            : `Timed out after ${limitMs} ms`
+          : `${socket ? 'WebSocket' : 'Response'} ended unexpectedly: ${inst.exitReason()}`;
         body.end();
       }
+      if (socket) closeSocket(timedOut ? 1001 : 1011, timedOut ? 'Time limit reached' : 'Function ended');
       return outcome;
     });
 
@@ -396,7 +428,34 @@ export class FunctionRuntime {
       }
     } else {
       inst.onFrame = (kind, payload) => {
-        if (kind === 'H' && !headSettled) {
+        if (kind === 'W' && !headSettled && request.websocket) {
+          headSettled = true;
+          clearTimeout(timer);
+          limitMs = WS_MAX_MS;
+          timer = setTimeout(onTimeout, limitMs);
+          socket = {
+            onMessage: () => {},
+            onClose: () => {},
+            send: (data, binary) => {
+              const size = typeof data === 'string' ? Buffer.byteLength(data) : data.length;
+              outcome.bytes += size;
+              inst.write(binary ? { t: 'b', d: Buffer.from(data).toString('base64') } : { t: 'm', d: String(data) });
+            },
+            close: (code, reason) => {
+              socketClosed = true;
+              inst.write({ t: 'c', code, reason });
+              inst.endInput();
+            },
+          };
+          resolveHead({ status: 101, headers: [] });
+        } else if (kind === 'M' && socket && !ended) {
+          const m = safeJson(payload) as { t?: string; d?: string; code?: number; reason?: string } | undefined;
+          if (m?.t === 'm' || m?.t === 'b') {
+            const data = m.t === 'b' ? Buffer.from(String(m.d ?? ''), 'base64') : String(m.d ?? '');
+            outcome.bytes += typeof data === 'string' ? Buffer.byteLength(data) : data.length;
+            socket.onMessage(data, m.t === 'b');
+          } else if (m?.t === 'c') closeSocket(Number(m.code) || 1000, String(m.reason ?? ''));
+        } else if (kind === 'H' && !headSettled) {
           const h = safeJson(payload) as { status?: number; headers?: [string, string][] } | undefined;
           headSettled = true;
           resolveHead({ status: Number(h?.status) || 200, headers: Array.isArray(h?.headers) ? h.headers : [] });
@@ -431,9 +490,11 @@ export class FunctionRuntime {
       };
       // If the caller stops reading (client went away), stop the function too.
       body.on('close', () => {
-        if (!ended) inst.kill();
+        if (!ended && !socket) inst.kill();
       });
-      inst.send({ ...request, body: request.body?.length ? request.body.toString('base64') : undefined });
+      const line = { ...request, body: request.body?.length ? request.body.toString('base64') : undefined };
+      if (request.websocket) inst.write(line);
+      else inst.send(line);
     }
 
     const h = ready.ok ? await head : null;
@@ -449,6 +510,12 @@ export class FunctionRuntime {
         done,
       };
     }
+    if (socket) {
+      // A request that wasn't upgraded closes stdin once it's answered; this one does when the socket ends.
+      body.end();
+      return { status: 101, headers: [], body, warm, done, socket };
+    }
+    if (request.websocket) inst.endInput();
     return { status: h.status, headers: h.headers, body, warm, done };
   }
 
@@ -824,6 +891,15 @@ class Instance {
 
   send(request: unknown) {
     this.child.stdin!.end(`${JSON.stringify(request)}\n`);
+  }
+
+  /** One JSON line on stdin, keeping it open (WebSocket requests). */
+  write(line: unknown) {
+    if (!this.dead && this.child.stdin!.writable) this.child.stdin!.write(`${JSON.stringify(line)}\n`);
+  }
+
+  endInput() {
+    if (this.child.stdin!.writable) this.child.stdin!.end();
   }
 
   pause() {

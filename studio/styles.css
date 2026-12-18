@@ -3443,3 +3443,14 @@ li.finding details {
     max-height: none;
   }
 }
+
+/* Realtime inspector */
+pre.inline-json {
+  margin: 0;
+  max-height: 8rem;
+  max-width: 48rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.8rem;
+}

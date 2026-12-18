@@ -1408,6 +1408,59 @@ test('storage: vector buckets with similarity search, analytics buckets, URL sig
   await shot('storage-signing-keys');
 });
 
+test('realtime inspector: join as anon, see broadcasts both ways, presence and database changes', async () => {
+  const { default: WS } = await import('ws');
+  const waitFor = async (fn: () => boolean) => {
+    for (let i = 0; i < 100 && !fn(); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(fn());
+  };
+  await s.ctx.db.query(`
+    CREATE TABLE public.inspector_notes (id serial PRIMARY KEY, body text NOT NULL);
+    GRANT SELECT ON public.inspector_notes TO anon;
+    SELECT realtime.enable('public.inspector_notes');
+  `);
+  await s.ctx.schema.load();
+  await go('realtime/inspector');
+  await page.getByLabel('Channel', { exact: true }).fill('lobby');
+  await page.getByRole('button', { name: 'Join channel' }).click();
+  await page.waitForSelector('text=can send');
+
+  // Another client on the same channel.
+  const anon = await s.ctx.jwt.anonKey;
+  const other = new WS(`${base.replace('http', 'ws')}/realtime/v1/websocket?apikey=${anon}`);
+  const got: any[] = [];
+  other.on('message', (m) => got.push(JSON.parse(m.toString())));
+  await new Promise((r) => other.once('open', r));
+  other.send(JSON.stringify({ type: 'join', id: 'j', topic: 'lobby' }));
+  await waitFor(() => got.some((m) => m.type === 'joined'));
+  other.send(JSON.stringify({ type: 'broadcast', id: 'b', topic: 'lobby', event: 'wave', payload: { from: 'node' } }));
+  await page.waitForSelector('td:text-is("wave")');
+
+  // Studio sends; the other client receives.
+  await page.getByRole('button', { name: 'Send broadcast' }).click();
+  await fillDialog({ Event: 'hello' }, 'Send');
+  await waitFor(() => got.some((m) => m.type === 'broadcast' && m.event === 'hello' && m.payload.text === 'hello'));
+  await page.waitForSelector('td:text-is("hello")'); // its own, with "receive my own broadcasts"
+
+  await page.getByRole('button', { name: 'Track presence' }).click();
+  await fillDialog({}, 'Track');
+  await page.waitForSelector('h3:text-is("Present (1)")');
+  await waitFor(() => got.some((m) => m.type === 'presence_diff'));
+
+  await page.getByRole('button', { name: 'Listen to database changes' }).click();
+  await fillDialog({ 'Table (public schema)': 'inspector_notes', Events: 'INSERT' }, 'Listen');
+  await page.waitForSelector('td:text-is("listening")');
+  await s.ctx.db.query(`INSERT INTO public.inspector_notes (body) VALUES ('seen live')`);
+  await page.waitForSelector('td:text-is("INSERT inspector_notes")');
+  await page.waitForSelector('pre:has-text("seen live")');
+  await shot('realtime-inspector');
+  await page.getByLabel('Filter messages').fill('wave');
+  assert.equal(await page.locator('td:text-is("hello")').count(), 0);
+  await page.getByRole('button', { name: 'Leave' }).click();
+  await page.waitForSelector('text=Not connected.');
+  other.close();
+});
+
 test('audit log shows Studio actions; sign-out clears the key and SQL history', async () => {
   await go('logs?action=sql.execute');
   await page.waitForSelector('.badge:has-text("sql.execute")');

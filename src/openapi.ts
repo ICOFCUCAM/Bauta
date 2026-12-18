@@ -2952,6 +2952,40 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Logs') },
         }),
       },
+      '/admin/v1/realtime/inspector-token': {
+        post: op(
+          'Realtime',
+          'A token for the channel inspector: the anon key, or a 10-minute service_role token',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              required: ['role'],
+              properties: { role: { enum: ['anon', 'service_role'] } },
+            }),
+            responses: { 200: ok('{role, access_token, expires_at}'), ...errors(400) },
+          },
+        ),
+      },
+      '/admin/v1/functions/{name}/stats': {
+        get: op(
+          'Edge Functions',
+          'One function over time: invocations, errors, p95 latency, cold starts, status codes',
+          SERVICE,
+          {
+            parameters: [
+              path('name', 'Function name'),
+              query('range', '10m to 90d, e.g. 24h (default)'),
+              query('from', 'Start (ISO date), instead of range'),
+              query('to', 'End (ISO date)'),
+            ],
+            responses: {
+              200: ok('Totals, a series with one point per step, and counts by status'),
+              ...errors(400, 404),
+            },
+          },
+        ),
+      },
       '/admin/v1/functions/{name}/versions': {
         get: op('Edge Functions', 'Deploy history (newest 50 versions), newest first', SERVICE, {
           parameters: [path('name', 'Function name')],

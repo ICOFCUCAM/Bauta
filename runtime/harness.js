@@ -14,6 +14,11 @@
 //   <nonce>C<base64>       response body chunk
 //   <nonce>E{logs,error?}  end of response
 //   <nonce>X{error,logs}   failed before a response started
+//   <nonce>W               the request was upgraded to a WebSocket (instead of H)
+//   <nonce>M{t,d|code,reason}  a WebSocket message (t: m text, b base64) or close (t: c)
+//
+// After W, stdin stays open and carries the client's side as JSON lines in the
+// same shape as M, ending with {t: "c"}.
 
 const encoder = new TextEncoder();
 // Captured before user code runs, so the function can't intercept or replace them.
@@ -121,6 +126,96 @@ Deno.serve = (a, b) => {
   };
 };
 
+// WebSockets: Deno.upgradeWebSocket(req) as in Deno, bridged to the client through the server.
+const MAX_WS_MESSAGE = 1024 * 1024;
+const upgraded = new WeakSet();
+let currentRequest;
+let wsSocket;
+class FunctionWebSocket extends EventTarget {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSING = 2;
+  static CLOSED = 3;
+  CONNECTING = 0;
+  OPEN = 1;
+  CLOSING = 2;
+  CLOSED = 3;
+  readyState = 0;
+  binaryType = 'blob';
+  bufferedAmount = 0;
+  extensions = '';
+  protocol = '';
+  onopen = null;
+  onmessage = null;
+  onclose = null;
+  onerror = null;
+  #queue = Promise.resolve();
+  constructor(url) {
+    super();
+    this.url = url;
+  }
+  #fire(ev) {
+    this.dispatchEvent(ev);
+    const h = this[`on${ev.type}`];
+    if (typeof h === 'function') h.call(this, ev);
+  }
+  send(data) {
+    if (this.readyState === 0) throw new DOMException('readyState not OPEN', 'InvalidStateError');
+    if (this.readyState !== 1) return;
+    const out = (bytes, text) => {
+      const size = text === undefined ? bytes.byteLength : encoder.encode(text).byteLength;
+      if (size > MAX_WS_MESSAGE) throw new RangeError('WebSocket messages are limited to 1 MB');
+      emit('M', JSON.stringify(text === undefined ? { t: 'b', d: b64(bytes) } : { t: 'm', d: text }));
+    };
+    if (typeof data === 'string') return void (this.#queue = this.#queue.then(() => out(undefined, data)));
+    if (data instanceof Blob) {
+      this.#queue = this.#queue.then(async () => out(new Uint8Array(await data.arrayBuffer())));
+      return;
+    }
+    const bytes = ArrayBuffer.isView(data)
+      ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+      : new Uint8Array(data);
+    const copy = bytes.slice();
+    this.#queue = this.#queue.then(() => out(copy));
+  }
+  close(code = 1000, reason = '') {
+    if (code !== 1000 && (code < 3000 || code > 4999))
+      throw new DOMException('Invalid close code', 'InvalidAccessError');
+    if (this.readyState >= 2) return;
+    this.readyState = 2;
+    this.#queue = this.#queue.then(() =>
+      emit('M', JSON.stringify({ t: 'c', code, reason: String(reason).slice(0, 120) })),
+    );
+  }
+  _open() {
+    this.readyState = 1;
+    this.#fire(new Event('open'));
+  }
+  _message(data) {
+    if (this.readyState !== 1) return;
+    this.#fire(new MessageEvent('message', { data }));
+  }
+  _closed(code, reason) {
+    if (this.readyState === 3) return;
+    const clean = code !== 1006;
+    this.readyState = 3;
+    if (!clean) this.#fire(new Event('error'));
+    this.#fire(new CloseEvent('close', { code, reason, wasClean: clean }));
+  }
+  get _drained() {
+    return this.#queue;
+  }
+}
+Deno.upgradeWebSocket = (req) => {
+  if (!currentRequest?.websocket || (req.headers.get('upgrade') ?? '').toLowerCase() !== 'websocket')
+    throw new TypeError("Invalid Headers: 'upgrade' header must contain 'websocket'");
+  if (wsSocket) throw new TypeError('This request has already been upgraded');
+  wsSocket = new FunctionWebSocket(req.url.replace(/^http/, 'ws'));
+  const response = new Response(null, { status: 200 });
+  upgraded.add(response);
+  return { socket: wsSocket, response };
+};
+
 const fail = (error) => {
   emit('X', JSON.stringify({ error, logs }));
   exit(0);
@@ -140,6 +235,7 @@ emit('R');
 const line = await nextLine();
 if (line === null) exit(0); // released without a request (e.g. the pool was shrunk)
 const request = JSON.parse(line);
+currentRequest = request;
 let res;
 try {
   const req = new Request(request.url, {
@@ -151,6 +247,37 @@ try {
   if (!(res instanceof Response)) fail('The handler must return a Response');
 } catch (e) {
   fail(e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+}
+
+if (upgraded.has(res)) {
+  emit('W');
+  wsSocket._open();
+  for (;;) {
+    const l = await nextLine();
+    if (l === null) {
+      wsSocket._closed(1006, '');
+      break;
+    }
+    let m;
+    try {
+      m = JSON.parse(l);
+    } catch {
+      continue;
+    }
+    if (m.t === 'm') wsSocket._message(String(m.d));
+    else if (m.t === 'b') {
+      const bytes = unb64(m.d);
+      wsSocket._message(wsSocket.binaryType === 'arraybuffer' ? bytes.buffer : new Blob([bytes]));
+    } else if (m.t === 'c') {
+      wsSocket._closed(Number(m.code) || 1005, String(m.reason ?? ''));
+      break;
+    }
+  }
+  // Let close handlers (and messages they queue) run before the process ends.
+  await new Promise((r) => setTimeout(r, 50));
+  await wsSocket._drained.catch(() => {});
+  emit('E', JSON.stringify({ logs }));
+  exit(0);
 }
 
 emit('H', JSON.stringify({ status: res.status, headers: [...res.headers] }));

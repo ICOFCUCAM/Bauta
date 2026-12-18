@@ -15,6 +15,7 @@ import { connectPage } from './pages/connect.js';
 import { assistantPage } from './pages/assistant.js';
 import { webhooksPage, webhookPage } from './pages/webhooks.js';
 import { realtimePage } from './pages/realtime.js';
+import { realtimeInspectorPage } from './pages/realtime-inspector.js';
 import { securityOpsPage } from './pages/security-ops.js';
 import { securityPage } from './pages/security.js';
 import { logsPage } from './pages/logs.js';
@@ -51,6 +52,7 @@ const ROUTES = [
   { pattern: /^functions\/([^/]+)$/, nav: 'functions', render: functionPage },
   { pattern: /^backups$/, nav: 'backups', render: backupsPage },
   { pattern: /^realtime$/, nav: 'realtime', render: realtimePage },
+  { pattern: /^realtime\/inspector$/, nav: 'realtime', render: realtimeInspectorPage },
   { pattern: /^security$/, nav: 'security', render: securityPage },
   { pattern: /^security\/~(rules|incidents|history)(?:\/(\d+))?$/, nav: 'security', render: securityOpsPage },
   { pattern: /^logs$/, nav: 'logs', render: logsPage },

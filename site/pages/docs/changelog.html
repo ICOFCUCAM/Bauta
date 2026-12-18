@@ -188,6 +188,9 @@
 </ul>
 <h3 id="added">Added</h3>
 <ul>
+<li><p><strong>WebSockets in Edge Functions.</strong> A function accepts a WebSocket with <code>Deno.upgradeWebSocket</code>, as in Supabase, and can refuse it with an ordinary response. Browsers pass their key in the URL.</p></li>
+<li><p><strong>Function metrics.</strong> Each function's page charts invocations, errors, 95th-percentile duration and cold starts, with counts by status code (<code>GET /admin/v1/functions/&lt;name&gt;/stats</code>).</p></li>
+<li><p><strong>Realtime inspector.</strong> Studio joins any channel as the anon role, a chosen user or the service role, and shows its broadcasts, presence and database changes live, with broadcasts and presence of your own.</p></li>
 <li><p><strong>Vector buckets.</strong> Indexes of embeddings with metadata, searched by similarity with metadata filters, through the same API as Supabase's vector buckets (<code>/storage/v1/vector/*</code>). Queries use an HNSW index when pgvector is installed and exact SQL otherwise. Studio browses indexes and finds similar vectors.</p></li>
 <li><p><strong>Analytics buckets.</strong> An Apache Iceberg REST catalog at <code>/storage/v1/iceberg</code>, over a private bucket: DuckDB, Spark, Trino and PyIceberg create tables, write Parquet files through the S3 API and commit atomically. Studio lists tables with their columns, rows and snapshots, and shows how to connect.</p></li>
 <li><p><strong>URL signing keys.</strong> Signed download, image and upload URLs are signed with keys that can be rotated, and revoked to cancel every link a key signed (Storage → S3 &amp; delivery).</p></li>
