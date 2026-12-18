@@ -1,0 +1,605 @@
+n	title	verdict	evidence	missing
+1	Create new table	Partial	tables.js:2482 newTable; #/tables/~new	Create-table dialog is a free-text "name type" textarea (tables.js:2482): add a column grid with type dropdown, default/nullable/unique/PK toggles, foreign-key picker at creation, schema choice and optional CSV import on create
+2	View your tables	Done	#/tables (tables.js:87); all schemas listed in #/database/~schema	
+3	Table Editor	Partial	#/tables tables.js:87	Table editor lists public schema only (src/admin/routes.ts:122, tables.js:199): add a schema switcher (auth, storage, other schemas; protected schemas read-only) to browse and edit rows
+4	Postgres	Done	overview.js:25 shows PostgreSQL; #/tables	
+5	Database requests	Done	observability.js:321 requests per service (incl. REST)	
+6	Create Table	Partial	tables.js:2482	Create-table dialog is a free-text "name type" textarea (tables.js:2482): add a column grid with type dropdown, default/nullable/unique/PK toggles, foreign-key picker at creation, schema choice and optional CSV import on create
+7	Exposed Auth Users	Done	src/schema/lints.ts:76 auth_users_exposed; #/advisors	
+8	No Primary Key	Done	src/schema/lints.ts:277 no_primary_key	
+9	Editor	Partial	#/tables	Table editor lists public schema only (src/admin/routes.ts:122, tables.js:199): add a schema switcher (auth, storage, other schemas; protected schemas read-only) to browse and edit rows
+10	Editor / [id]	Done	#/tables/<name> main.js:41	
+11	Editor / New	Done	#/tables/~new tables.js:94	
+12	Run SQL	Done	#/sql new tab sql.js:209	
+13	SQL Editor	Done	#/sql sql.js (tabs, saved snippets, folders)	
+14	Sql	Done	#/sql	
+15	Sql / [id]	Done	#/sql?snippet=<id> sql.js:716	
+16	Sql / Templates	Done	#/sql?templates= gallery sql.js:1000	
+17	Sql / Examples	Done	gallery quickstarts sql.js:1000	
+18	Template: Create table	Done	studio/app/pages/sql-templates.js:18	
+19	Template: Add view	Done	studio/app/pages/sql-templates.js:39	
+20	Template: Add column	Done	studio/app/pages/sql-templates.js:51	
+21	Template: Add comments	Done	studio/app/pages/sql-templates.js:61	
+22	Template: Show extensions	Done	studio/app/pages/sql-templates.js:205	
+23	Template: Show version	Done	studio/app/pages/sql-templates.js:220	
+24	Template: Show active connections	Done	studio/app/pages/sql-templates.js:228	
+25	Template: Automatically update timestamps	Done	studio/app/pages/sql-templates.js:70	
+26	Template: Increment field value	Done	studio/app/pages/sql-templates.js:91	
+27	Template: pg_stat_statements report	Done	studio/app/pages/sql-templates.js:324	
+28	Quickstart: Colors	Done	studio/app/pages/sql-templates.js:817	
+29	Quickstart: Slack Clone	Done	studio/app/pages/sql-templates.js:548 Chat app	
+30	Quickstart: Todo List	Done	studio/app/pages/sql-templates.js:468	
+31	Quickstart: Stripe Subscriptions	Done	studio/app/pages/sql-templates.js:614	
+32	Quickstart: User Management Starter	Done	studio/app/pages/sql-templates.js:496	
+33	Quickstart: NextAuth Schema Setup	Done	studio/app/pages/sql-templates.js:677	
+34	Template: Most frequently invoked	Done	studio/app/pages/sql-templates.js:341	
+35	Template: Most time consuming	Done	studio/app/pages/sql-templates.js:353	
+36	Template: Slowest execution time	Done	studio/app/pages/sql-templates.js:366	
+37	Template: Hit rate	Done	studio/app/pages/sql-templates.js:280	
+38	Quickstart: OpenAI Vector Search	Done	studio/app/pages/sql-templates.js:738 Vector search	
+39	Template: Replication status report	Done	studio/app/pages/sql-templates.js:307	
+40	Quickstart: LangChain	Done	studio/app/pages/sql-templates.js:778	
+41	Template: Install dbdev	Missing	no dbdev/pg_tle anywhere in src or studio	Add an "Install dbdev" template (pg_tle + dbdev client from database.dev) or an equivalent package-install flow; document that pg_tle must be available on the server
+42	Template: Large objects	Done	studio/app/pages/sql-templates.js:294	
+43	Template: Limit MFA verification attempts to one in 2 seconds	Missing	hook supported src/auth/hooks.ts:65 but no template	Add SQL template for mfa_verification_attempt hook limiting attempts to one per 2 seconds (table of last attempts + function) with the AUTH_HOOK_MFA_VERIFICATION setting to set
+44	Template: Add Auth Hook (Password Verification Attempt)	Missing	hook supported src/auth/hooks.ts:64 but no template	Add SQL template for password_verification_attempt hook (lock out after N failed attempts) with the AUTH_HOOK_PASSWORD_VERIFICATION setting to set
+45	Template: Add Auth Hook (Custom Access Token)	Done	studio/app/pages/sql-templates.js:415	
+46	Template: Add Auth Hook (General)	Done	studio/app/pages/sql-templates.js:415 and :444 (custom claims, before-user-created hook skeletons)	
+47	Quickstart: Instruments	Done	studio/app/pages/sql-templates.js:841	
+48	Tables	Partial	#/database/~schema database.js:566 lists all schemas read-only	Tables page lists tables in every schema but create/edit/drop table only works for public (via table editor): add create/rename/drop table and column editing for any chosen schema
+49	Triggers	Done	#/database/~triggers database.js triggersTab (New trigger)	
+50	Functions	Done	#/database/~functions (New function)	
+51	Policies	Done	#/database/~policies database-more.js:259 any schema, search, test-as	
+52	Extensions	Done	#/database/~extensions (Enable)	
+53	Roles	Done	#/database/~roles (New/Edit/Drop role)	
+54	Pipelines	Partial	#/integrations/pipelines integrations.js:801; src/pipelines/index.ts	Pipelines replicate a publication only to PostgreSQL or HTTP (src/pipelines/index.ts:22): add analytics destinations (BigQuery, Iceberg/analytics bucket) and per-table lag/metrics
+55	Backups	Done	#/backups backups.js:28	
+56	Point in time recovery	Partial	#/backups pitr.js:67 recover prepares a data directory	PITR recovery only prepares a data directory; switching over is manual (start Postgres, copy volume, repoint DATABASE_URL, docs/backups.md:155): add one-click restore in place or into a new database that Bauta starts/attaches
+57	Migrations	Done	#/database/~migrations (apply, rollback)	
+58	View your schemas	Done	#/database/~schema erd() database.js:605	
+59	View and create functions	Done	#/database/~functions	
+60	View and create triggers	Done	#/database/~triggers	
+61	View and create enumerated types	Done	#/database/~types (New enum, add/rename/remove value)	
+62	View your extensions	Done	#/database/~extensions	
+63	View and create indexes	Done	#/database/~indexes (New index)	
+64	View and create RLS policies	Done	#/database/~policies	
+65	View your roles	Done	#/database/~roles	
+66	View your backups	Done	#/backups	
+67	View your migrations	Done	#/database/~migrations	
+68	Schema Visualizer	Done	#/database/~schema ERD + DBML/Mermaid export	
+69	Enumerated Types	Done	#/database/~types	
+70	Indexes	Done	#/database/~indexes	
+71	Publications	Done	#/database/~publications (New publication, Add table)	
+72	Column Privileges	Done	database-more.js:1166 column privileges grant/revoke (Roles tab); GET /admin/v1/database/column-privileges	
+73	Settings	Done	#/database/~settings database-more.js:525 GUC editor per db/role	
+74	View policies	Done	#/database/~policies?schema=&q= database-more.js:260	
+75	Database settings	Done	#/database/~settings	
+76	Database password	Partial	database-more.js:646; src/schema/database-depth.ts:510 refuses own role	Passwords of other login roles can be reset, but the main connection role (DATABASE_URL) cannot: add rotate-own-password that runs ALTER ROLE, updates the stored connection string and reconnects the pool
+77	Reset database password	Partial	POST /admin/v1/database/roles/:name/password (not own role)	Same as 76: reset of the primary database password from Studio
+78	Connection pooling	Partial	database-more.js:552 pool stat; DATABASE_POOLER_URL shown in Connect (src/admin/connect.ts:37)	No bundled pooler and no UI to tune it: ship/configure a pooler (PgBouncer/Supavisor-like) and expose pool size, mode and max client connections as editable settings (DB_POOL_MAX is env-only)
+79	SSL configuration	Partial	database.js:2200 tlsCard shows TLS status	SSL is display-only: add a toggle to enforce TLS (DATABASE_REQUIRE_TLS is env-only, not in settings catalog) and a CA certificate download
+80	Network restrictions	Done	#/settings/~network NETWORK_ALLOWLIST src/settings/catalog.ts:530; enforced src/server.ts:458	
+81	Banned IPs	Done	#/security block/unblock IPs security.js:19,180; /sentinel/v1/blocks (HTTP edge; Postgres itself is user-run)	
+82	Scheduled backups	Done	#/backups	
+83	Point in time	Partial	pitr.js:67	Same as 56: in-place point-in-time restore
+84	Create Index	Done	#/database/~indexes New index (no ?new deep link)	
+85	Create Database Function	Done	#/database/~functions New function	
+86	Create Enumerated Type	Done	#/database/~types New enum	
+87	Create Database Trigger	Done	#/database/~triggers New trigger	
+88	Create Database Role	Done	#/database/~roles New role	
+89	Create RLS Policy	Done	#/database/~policies New policy	
+90	Auth RLS Initialization Plan	Done	src/schema/lints.ts:229 auth_rls_initplan	
+91	RLS references user metadata	Done	src/schema/lints.ts:68 rls_references_user_metadata	
+92	SSL not enforced	Done	src/schema/lints.ts:204 ssl_not_enforced	
+93	No network restrictions	Done	src/schema/lints.ts:212 network_restrictions_unset	
+94	PITR not enabled	Done	src/sentinel/auditor.ts:380 pitr-off finding	
+95	PITR archiving may be broken	Done	src/sentinel/auditor.ts:349 pitr-not-streaming -> issues inbox	
+96	Database not usable	Done	src/observability/health.ts:117 overview health card; alert kind database_unavailable	
+97	Database extensions page	Done	#/database/~extensions	
+98	Database	Done	#/database main.js:43	
+99	Database / Backups / Restore to new project	Done	backups.js:78 Restore into a new database	
+100	Database / Tables / [id]	Done	#/database/~schema?table=schema.name database.js:603	
+101	Database / Publications / [id]	Done	#/database/~publications	
+102	Database / Pipelines / [pipelineId]	Done	#/integrations/pipelines/<id> main.js:68	
+103	Database / Pipelines / New	Done	#/integrations/pipelines new	
+104	Database / Triggers / Data	Done	#/database/~triggers	
+105	Database / Triggers / Event	Done	#/database/~event-triggers database-more.js:395	
+106	Users	Done	#/auth studio/app/pages/auth.js:19 (list, search, create, invite, ban, delete, sessions)	
+107	Providers	Done	#/auth/~settings (src/settings/catalog.ts:691 providerDefs, 19 providers + email/phone/SAML/web3)	
+108	Providers (Third Party)	Done	#/auth/~settings (src/settings/catalog.ts:479 AUTH_THIRD_PARTY_ISSUERS; listed auth-security.js:230)	
+109	Sessions	Done	#/auth/~settings (src/settings/catalog.ts:274-292 timebox, inactivity, single session)	
+110	Rate Limits	Partial	#/auth/~settings (src/settings/catalog.ts:162,229 email/SMS send interval only)	Configurable per-endpoint auth rate limits are missing: token refreshes, OTP/link verifications, anonymous sign-ins, sign-ups and sign-ins per IP, Web3 sign-ins (per 5 min/hour). Today only email/SMS send interval plus one global SENTINEL_RATE_LIMIT_PER_MIN (env).
+111	Email Templates	Partial	#/auth/~templates auth-security.js:287; PUT /admin/v1/auth/email-templates/:kind	Template editor works for all 13 kinds (src/auth/hooks.ts:19) but the Studio labels map (auth-security.js:290) only names 5, so the reauthentication and 7 security-notice chips render with no text and the Reset dialog says "undefined"; add labels for all EMAIL_KINDS and show notice_variables for notice templates.
+112	SMTP Settings	Done	#/auth/~settings (src/settings/catalog.ts:146 SMTP_URL, MAIL_FROM; POST /admin/v1/settings/test-email)	
+113	Multi Factor Authentication (MFA)	Done	#/auth/~settings (src/settings/catalog.ts:333-348 TOTP, max factors, phone MFA)	
+114	SMS multi-factor authentication	Done	#/auth/~settings (src/settings/catalog.ts:348 AUTH_MFA_PHONE_ENABLED; src/auth/mfa.ts:216)	
+115	URL Configuration	Done	#/auth/~settings (src/settings/catalog.ts:129-137 SITE_URL, AUTH_REDIRECT_URLS)	
+116	Attack Protection	Done	#/auth/~settings (src/settings/catalog.ts:300-330 password rules, HIBP, CAPTCHA)	
+117	Auth Hooks	Done	#/auth/~settings (src/settings/catalog.ts:421-471 7 hooks + signing secret; status card auth-security.js:255)	
+118	Auth Performance Settings	Cloud-only	n/a	Supabase tunes the separate GoTrue server connection share by compute size. Self-hosted: auth runs in-process on the shared pool DB_POOL_MAX (src/config.ts:1006, env only).
+119	Overview	Done	#/observability/~auth observability.js:881 (sign-ups, failed sign-ins, DAU/MAU, by method/provider)	
+120	OAuth Apps	Done	#/auth/~oauth-apps auth-apps.js:70; /auth/v1/admin/oauth/clients	
+121	Emails	Partial	#/auth/~templates auth-security.js:287	Template editor works for all 13 kinds (src/auth/hooks.ts:19) but the Studio labels map (auth-security.js:290) only names 5, so the reauthentication and 7 security-notice chips render with no text and the Reset dialog says "undefined"; add labels for all EMAIL_KINDS and show notice_variables for notice templates.
+122	Passkeys	Done	#/auth/~settings (src/settings/catalog.ts:404-413 passkey RP id/name/origins; user passkeys auth.js:447)	
+123	OAuth Server	Done	#/auth/~settings (src/settings/catalog.ts:371-386 OAuth 2.1 server; src/auth/oauth-server.ts)	
+124	Multi-Factor	Done	#/auth/~settings (src/settings/catalog.ts:333-348)	
+125	Audit Logs	Partial	auth.* events in request logs (src/observability/telemetry.ts:86) via #/observability/~logs	No auth audit trail: sign-in/sign-up/token rows carry no user id (telemetry.ts:272 uses only the bearer claims, null on sign-in) and live only for log retention. Build an auth.audit_log_entries-style table (actor, action, ip, user agent) written by auth routes, an Audit logs tab under Authentication and an Activity section on the user page.
+126	Performance	Cloud-only	n/a	Same as Auth Performance Settings; self-hosted equivalent is DB_POOL_MAX env.
+127	Auth Users	Done	#/auth auth.js:19	
+128	Auth	Done	#/auth auth.js:19	
+129	Auth requests	Done	#/observability/~auth observability.js:881	
+130	Create Auth User	Done	auth.js:77 Create user dialog -> POST /auth/v1/admin/users	
+131	Create Auth Hook (SMS)	Done	#/auth/~settings (src/settings/catalog.ts:421-471 AUTH_HOOK_* (schema.function or https URL)	
+132	Create Auth Hook (Email)	Done	#/auth/~settings (src/settings/catalog.ts:421-471 AUTH_HOOK_* (schema.function or https URL)	
+133	Create Auth Hook (Custom Access Token)	Done	#/auth/~settings (src/settings/catalog.ts:421-471 AUTH_HOOK_* (schema.function or https URL)	
+134	Create Auth Hook (MFA Verification Attempt)	Done	#/auth/~settings (src/settings/catalog.ts:421-471 AUTH_HOOK_* (schema.function or https URL)	
+135	Create Auth Hook (Password Verification Attempt)	Done	#/auth/~settings (src/settings/catalog.ts:421-471 AUTH_HOOK_* (schema.function or https URL)	
+136	Create Auth Hook (Before User Created)	Done	#/auth/~settings (src/settings/catalog.ts:421-471 AUTH_HOOK_* (schema.function or https URL)	
+137	Create OAuth App	Done	auth-apps.js:102 POST /auth/v1/admin/oauth/clients	
+138	Anonymous Sign-Ins Allowed	Done	src/schema/lints.ts:188 auth_anonymous_policies	
+139	Auth OTP Long Expiry	Done	src/schema/lints.ts:760 auth_otp_long_expiry	
+140	Auth OTP Short Length	Done	src/config.ts:1077 AUTH_OTP_LENGTH min 6 enforced, so a short OTP cannot be configured	
+141	Auth Absolute Connection Management Strategy	Cloud-only	n/a	GoTrue absolute vs percentage connection strategy is a hosted compute concern; self-hosted uses DB_POOL_MAX.
+142	Minimum password length not set or inadequate	Partial	#/auth/~settings (src/settings/catalog.ts:300 AUTH_PASSWORD_MIN_LENGTH min 6, default 8)	No advisor lint warns when the minimum password length is set below 8; add auth_password_min_length to src/schema/lints.ts linking to Attack protection.
+143	Leaked Password Protection Disabled	Done	src/schema/lints.ts:751 auth_leaked_password_protection	
+144	Insufficient MFA Options	Done	src/schema/lints.ts:769 auth_insufficient_mfa_options	
+145	Password Policy Missing	Partial	#/auth/~settings (src/settings/catalog.ts:309 AUTH_PASSWORD_REQUIRED_CHARACTERS)	No advisor lint flags an empty password policy (required characters none); add auth_password_policy_missing lint.
+146	No Backup Admin Detected	Done	src/schema/lints.ts:722 no_backup_admin	
+147	Auth / Templates / [templateId]	Partial	#/auth/~templates?kind=<kind> auth-security.js:289	Template editor works for all 13 kinds (src/auth/hooks.ts:19) but the Studio labels map (auth-security.js:290) only names 5, so the reauthentication and 7 security-notice chips render with no text and the Reset dialog says "undefined"; add labels for all EMAIL_KINDS and show notice_variables for notice templates.
+148	Email (sign-in provider)	Done	#/auth/~settings (src/settings/catalog.ts:100-181 sign-ups, confirm email, OTP)	
+149	Phone (sign-in provider)	Done	#/auth/~settings (src/settings/catalog.ts:192-247 Twilio/Vonage/webhook SMS)	
+150	Apple (sign-in provider)	Done	src/auth/providers.ts apple; Studio section auth.providers.apple	
+151	Azure (sign-in provider)	Done	src/auth/providers.ts azure; Studio section auth.providers.azure	
+152	Bitbucket (sign-in provider)	Done	src/auth/providers.ts bitbucket; Studio section auth.providers.bitbucket	
+153	Discord (sign-in provider)	Done	src/auth/providers.ts discord; Studio section auth.providers.discord	
+154	Facebook (sign-in provider)	Done	src/auth/providers.ts facebook; Studio section auth.providers.facebook	
+155	Figma (sign-in provider)	Done	src/auth/providers.ts figma; Studio section auth.providers.figma	
+156	GitHub (sign-in provider)	Done	src/auth/providers.ts github; Studio section auth.providers.github	
+157	GitLab (sign-in provider)	Done	src/auth/providers.ts gitlab; Studio section auth.providers.gitlab	
+158	Google (sign-in provider)	Done	src/auth/providers.ts google; Studio section auth.providers.google	
+159	Kakao (sign-in provider)	Done	src/auth/providers.ts kakao; Studio section auth.providers.kakao	
+160	KeyCloak (sign-in provider)	Done	src/auth/providers.ts keycloak; Studio section auth.providers.keycloak	
+161	LinkedIn (OIDC) (sign-in provider)	Done	src/auth/providers.ts linkedin; Studio section auth.providers.linkedin	
+162	Notion (sign-in provider)	Done	src/auth/providers.ts notion; Studio section auth.providers.notion	
+163	Twitch (sign-in provider)	Done	src/auth/providers.ts twitch; Studio section auth.providers.twitch	
+164	Twitter (Deprecated) (sign-in provider)	Missing	src/auth/providers.ts:361 twitter is OAuth 2.0 only	Twitter OAuth 1.0a provider not implemented (deprecated in Supabase; low priority).
+165	X / Twitter (OAuth 2.0) (sign-in provider)	Done	src/auth/providers.ts twitter; Studio section auth.providers.twitter	
+166	Slack (Deprecated) (sign-in provider)	Missing	src/auth/providers.ts:164 slack is OIDC only	Legacy Slack OAuth (non-OIDC) provider not implemented (deprecated in Supabase; low priority).
+167	Slack (OIDC) (sign-in provider)	Done	src/auth/providers.ts slack; Studio section auth.providers.slack	
+168	Spotify (sign-in provider)	Done	src/auth/providers.ts spotify; Studio section auth.providers.spotify	
+169	WorkOS (sign-in provider)	Done	src/auth/providers.ts workos; Studio section auth.providers.workos	
+170	Zoom (sign-in provider)	Done	src/auth/providers.ts zoom; Studio section auth.providers.zoom	
+171	SAML 2.0 (sign-in provider)	Done	#/auth/~sso auth-apps.js:316; src/auth/sso.ts	
+172	Web3 Wallet (sign-in provider)	Done	#/auth/~settings (src/settings/catalog.ts:400 Ethereum/Solana; src/auth/web3.ts)	
+173	Add hook: Before User Created hook	Done	#/auth/~settings (src/settings/catalog.ts:421-471 AUTH_HOOK_*)	
+174	Add hook: Customize Access Token (JWT) Claims hook	Done	#/auth/~settings (src/settings/catalog.ts:421-471 AUTH_HOOK_*)	
+175	Add hook: MFA Verification Attempt hook	Done	#/auth/~settings (src/settings/catalog.ts:421-471 AUTH_HOOK_*)	
+176	Add hook: Password Verification Attempt hook	Done	#/auth/~settings (src/settings/catalog.ts:421-471 AUTH_HOOK_*)	
+177	Add hook: Send Email hook	Done	#/auth/~settings (src/settings/catalog.ts:421-471 AUTH_HOOK_*)	
+178	Add hook: Send SMS hook	Done	#/auth/~settings (src/settings/catalog.ts:421-471 AUTH_HOOK_*)	
+179	Storage	Done	#/storage storage.js:156	
+180	Storage settings	Done	#/settings/~storage (catalog.ts:539-573 upload limits, S3, transforms)	
+181	Storage requests	Done	#/storage/~usage, #/storage/~logs storage-admin.js:56,303	
+182	Create Storage Bucket (Files)	Done	storage.js:201 New bucket	
+183	Create Storage Bucket (Analytics)	Done	storage-platform.js:456 POST /admin/v1/storage/analytics-buckets; src/storage/iceberg.ts	
+184	Create Storage Bucket (Vectors)	Done	storage-platform.js:33 CreateVectorBucket; src/storage/vectors.ts	
+185	Storage / Signing keys	Done	#/storage/~s3 storage-platform.js:678 /admin/v1/storage/signing-keys	
+186	Storage / S3	Done	#/storage/~s3 storage-admin.js s3Page, /admin/v1/storage/s3-keys	
+187	Storage / Vectors	Done	#/storage/~vectors storage-platform.js:33	
+188	Storage / Vectors / Buckets / [bucketId]	Done	storage-platform.js:152 vectorBucketPage	
+189	Storage / Files / Settings	Done	#/settings/~storage	
+190	Storage / Files / Policies	Partial	#/database/~policies database-more.js:84 (all schemas incl storage.objects)	No storage-specific policy UI: Storage has no Policies tab, and templates (database-more.js:35) are row-owner based; add bucket-grouped policies view for storage.objects with templates (public read of a bucket, per-user folder via storage.foldername(name), authenticated upload) per operation.
+191	Storage / Files / Buckets / [bucketId]	Done	#/storage/<bucket> storage.js:317	
+192	Storage / Analytics	Done	#/storage/~analytics storage-platform.js:456	
+193	Storage / Analytics / Buckets / [bucketId]	Done	storage-platform.js:530 analyticsBucketPage	
+194	Overview	Done	#/functions/<name> functions.js:284, metrics card functions.js:542	
+195	Invocations	Partial	functions.js:507 Recent invocations	Per-function page shows only the latest 30 rows (functions.js:404; API src/functions/routes.ts:293 has only limit, no time range/status/search/paging). Full history needs SQL in Log queries. Add a filterable invocations/log view (time range, status, search, pagination) per function.
+196	Logs	Partial	functions.js:507; function_logs in Log queries (log-sql.ts:24)	Per-function page shows only the latest 30 rows (functions.js:404; API src/functions/routes.ts:293 has only limit, no time range/status/search/paging). Full history needs SQL in Log queries. Add a filterable invocations/log view (time range, status, search, pagination) per function.
+197	Code	Done	functions.js:299 editor + Deploy, versions functions.js:890	
+198	Settings	Done	functions.js:351 Settings dialog	
+199	Edge Functions	Done	#/functions functions.js:26	
+200	Functions	Done	#/functions functions.js:26	
+201	Secrets	Done	functions.js:172 Secrets (versioned, rollback)	
+202	Go to Edge Functions secrets	Done	functions.js:172	
+203	Create Edge Function via Editor	Done	functions.js:104 New function from template	
+204	Create Edge Function via CLI	Done	bauta functions new/deploy (src/cli/index.ts:91); hint functions.js:1281	
+205	Create Edge Function Secret	Done	functions.js:82 PUT /admin/v1/function-secrets/:name	
+206	Functions / [functionSlug]	Done	#/functions/<name> functions.js:284	
+207	Functions / [functionSlug] / Code	Done	functions.js:299	
+208	Functions / [functionSlug] / Logs	Partial	functions.js:507	Per-function page shows only the latest 30 rows (functions.js:404; API src/functions/routes.ts:293 has only limit, no time range/status/search/paging). Full history needs SQL in Log queries. Add a filterable invocations/log view (time range, status, search, pagination) per function.
+209	Functions / [functionSlug] / Invocations	Partial	functions.js:507	Per-function page shows only the latest 30 rows (functions.js:404; API src/functions/routes.ts:293 has only limit, no time range/status/search/paging). Full history needs SQL in Log queries. Add a filterable invocations/log view (time range, status, search, pagination) per function.
+210	Functions / [functionSlug] / Details	Done	functions.js:351	
+211	Template: Simple Hello World	Done	function-templates.js hello-world	
+212	Template: Supabase Database Access	Done	function-templates.js database-access	
+213	Template: Supabase Storage Upload	Done	function-templates.js storage-upload	
+214	Template: Node Built-in API Example	Done	function-templates.js node-builtins	
+215	Template: Express Server	Done	function-templates.js router (Hono) equivalent of Express	
+216	Template: Stream text with AI SDK	Done	function-templates.js stream-text-ai	
+217	Template: Generate recipes with AI SDK	Done	function-templates.js generate-recipes-ai	
+218	Template: Stripe Webhook Example	Done	function-templates.js stripe-webhook	
+219	Template: Send Emails	Done	function-templates.js send-email	
+220	Template: Image Transformation	Done	function-templates.js image-transform	
+221	Template: WebSocket Server Example	Partial	runtime supports WebSockets (src/functions/runtime.ts:37) but no template	Add a WebSocket server template (Deno.upgradeWebSocket echo/chat) to function-templates.js.
+222	Inspector	Done	#/realtime/inspector realtime-inspector.js:342 join, listen, send	
+223	Policies	Partial	#/database/~policies covers realtime.messages generically	Realtime has no Policies tab (realtime-inspector.js:14 tabs: Overview, Inspector); add one listing realtime.messages policies with templates using realtime.topic() and extension (broadcast/presence) for read/write.
+224	Settings	Partial	#/settings/~realtime catalog.ts:583-612 connection/channel/buffer limits	Missing: toggle to allow only private channels (no public channels), events-per-second and presence-events-per-second limits, max payload size (hardcoded 4096, src/realtime/channels.ts:54).
+225	Realtime	Done	#/realtime/inspector	
+226	Realtime requests	Done	#/observability/~realtime observability.js:1225	
+227	Realtime authorization checks are slow	Partial	alert metric realtime_authz_p95 (src/observability/alerts.ts:43)	No advisor finding: user must create an alert rule. Add a performance advisor (src/schema/lints.ts) that flags slow realtime.messages policy checks (p95 authz time) and links to the policies.
+228	Realtime concurrent clients are close to the limit	Partial	alert metric realtime_connections_percent (src/observability/alerts.ts:42)	No advisor finding when concurrent clients near REALTIME_MAX_CONNECTIONS; add a performance advisor linking to Realtime settings.
+229	Check settings	Done	#/advisors/~rules advisors.js:rulesView; PUT /admin/v1/advisors/rules/:kind	
+230	Health Advisor	Done	#/advisors/~health advisors.js findingsView + /admin/v1/health checks	
+231	Security Advisor	Done	#/advisors/~security advisors.js	
+232	Performance Advisor	Done	#/advisors/~performance advisors.js	
+233	Settings	Done	#/advisors/~rules advisors.js:rulesView; PUT /admin/v1/advisors/rules/:kind	
+234	Advisors	Done	main.js:72 #/advisors	
+235	Advisors / Rules	Done	#/advisors/~rules (security/performance/health sections)	
+236	Advisors / Rules / Performance	Done	#/advisors/~rules Performance rules section	
+237	Security Advisor tab: Errors	Done	advisors.js LEVELS filter ?level=error|warn|info with counts	
+238	Performance Advisor tab: Errors	Done	advisors.js LEVELS filter ?level=error|warn|info with counts	
+239	Security Advisor tab: Warnings	Done	advisors.js LEVELS filter ?level=error|warn|info with counts	
+240	Performance Advisor tab: Warnings	Done	advisors.js LEVELS filter ?level=error|warn|info with counts	
+241	Security Advisor tab: Info	Done	advisors.js LEVELS filter ?level=error|warn|info with counts	
+242	Performance Advisor tab: Info	Done	advisors.js LEVELS filter ?level=error|warn|info with counts	
+243	Rule: Unindexed foreign keys	Done	src/schema/lints.ts rule unindexed_foreign_key; #/advisors/~security|performance	
+244	Rule: Exposed Auth Users	Done	src/schema/lints.ts rule auth_users_exposed; #/advisors/~security|performance	
+245	Rule: Auth RLS Initialization Plan	Done	src/schema/lints.ts rule auth_rls_initplan; #/advisors/~security|performance	
+246	Rule: No Primary Key	Done	src/schema/lints.ts rule no_primary_key; #/advisors/~security|performance	
+247	Rule: Unused Index	Done	src/schema/lints.ts rule unused_index; #/advisors/~security|performance	
+248	Rule: Multiple Permissive Policies	Done	src/schema/lints.ts rule multiple_permissive_policies; #/advisors/~security|performance	
+249	Rule: Policy Exists RLS Disabled	Done	src/schema/lints.ts rule policy_exists_rls_disabled; #/advisors/~security|performance	
+250	Rule: RLS Enabled No Policy	Done	src/schema/lints.ts rule rls_no_policies; #/advisors/~security|performance	
+251	Rule: Duplicate Index	Done	src/schema/lints.ts rule duplicate_index; #/advisors/~security|performance	
+252	Rule: Security Definer View	Done	src/schema/lints.ts rule security_definer_view; #/advisors/~security|performance	
+253	Rule: Function Search Path Mutable	Done	src/schema/lints.ts rule function_search_path_mutable + definer_search_path; #/advisors/~security|performance	
+254	Rule: Anonymous Sign-Ins Allowed	Done	src/schema/lints.ts rule auth_anonymous_policies (lints.ts:498); #/advisors/~security|performance	
+255	Rule: RLS Disabled in Public	Done	src/schema/lints.ts rule rls_disabled; #/advisors/~security|performance	
+256	Rule: Extension in Public	Done	src/schema/lints.ts rule extension_in_public; #/advisors/~security|performance	
+257	Rule: Auth OTP Long Expiry	Done	src/schema/lints.ts rule auth_otp_long_expiry; #/advisors/~security|performance	
+258	Rule: Auth OTP Short Length	Done	src/config.ts:1077 AUTH_OTP_LENGTH floor 6 (short OTP cannot be configured)	
+259	Rule: Auth Absolute Connection Management Strategy	Cloud-only	Supabase compute-size pooling for GoTrue; Bauta auth shares the server pool	
+260	Rule: RLS references user metadata	Done	src/schema/lints.ts rule rls_references_user_metadata; #/advisors/~security|performance	
+261	Rule: Materialized View in API	Done	src/schema/lints.ts rule materialized_view_in_api; #/advisors/~security|performance	
+262	Rule: Foreign Table in API	Done	src/schema/lints.ts rule foreign_table_in_api; #/advisors/~security|performance	
+263	Rule: Unsupported reg types	Done	src/schema/lints.ts rule unsupported_reg_types; #/advisors/~security|performance	
+264	Rule: SSL not enforced	Done	src/schema/lints.ts rule ssl_not_enforced (lints.ts:735); #/advisors/~security|performance	
+265	Rule: No network restrictions	Done	src/schema/lints.ts rule network_restrictions_unset; #/advisors/~security|performance	
+266	Rule: Minimum password length not set or inadequate	Partial	src/config.ts:1068 AUTH_PASSWORD_MIN_LENGTH 6-72, no lint	Advisor rule flagging AUTH_PASSWORD_MIN_LENGTH below 8
+267	Rule: PITR not enabled	Done	src/sentinel/auditor.ts:383 pitr-off finding shown in #/security (Sentinel audit)	
+268	Rule: PITR archiving may be broken	Done	src/sentinel/auditor.ts:349 pitr-not-streaming/pitr-no-base/drill-failed	
+269	Rule: Leaked Password Protection Disabled	Done	src/schema/lints.ts rule auth_leaked_password_protection; #/advisors/~security|performance	
+270	Rule: Insufficient MFA Options	Done	src/schema/lints.ts rule auth_insufficient_mfa_options; #/advisors/~security|performance	
+271	Rule: Password Policy Missing	Partial	src/config.ts:1069 AUTH_PASSWORD_REQUIRED_CHARACTERS (default none), no lint	Advisor rule when required characters = none (password policy missing)
+272	Rule: Leaked Service Key Detected	Partial	src/context.ts:81 secret key refused from browsers (secret_key_in_browser)	No finding raised when a secret/service key is seen in a browser or other leak; add advisor/Sentinel rule counting secret_key_in_browser rejections and prompting rotation
+273	Rule: No Backup Admin Detected	Done	src/schema/lints.ts rule no_backup_admin; #/advisors/~security|performance	
+274	Rule: Postgres version has security patches available	Partial	src/sentinel/auditor.ts:214 pg-version only flags major <14	Check server minor version against latest patch release of its major and raise a finding when security patches are available
+275	Rule: Sensitive Columns Exposed	Done	src/schema/lints.ts rule sensitive_columns_exposed; #/advisors/~security|performance	
+276	Rule: RLS Policy Always True	Done	src/schema/lints.ts rule rls_policy_always_true (non-SELECT, like Supabase); #/advisors/~security|performance	
+277	Rule: Public Bucket Allows Listing	Done	src/schema/lints.ts rule public_bucket_allows_listing; #/advisors/~security|performance	
+278	Rule: Public Can See Object in GraphQL Schema	Done	src/schema/lints.ts rule graphql_anon_table_exposed; #/advisors/~security|performance	
+279	Rule: Signed-In Users Can See Object in GraphQL Schema	Partial	lints.ts graphql_anon_table_exposed covers anon only	Add graphql_authenticated_table_exposed rule (has_table_privilege authenticated) for signed-in users
+280	Rule: Public Can Execute SECURITY DEFINER Function	Done	src/schema/lints.ts rule security_definer_function_executable (anon); #/advisors/~security|performance	
+281	Rule: Signed-In Users Can Execute SECURITY DEFINER Function	Done	src/schema/lints.ts rule security_definer_function_executable (authenticated); #/advisors/~security|performance	
+282	Rule: Database process is down	Done	src/observability/health.ts:140 database not answering -> fail	
+283	Rule: Database not usable	Done	src/observability/health.ts:118-135 recovery/read-only/xid wraparound	
+284	Rule: Database connection limit reached	Done	health.ts:176 db-connections; lint connections_near_limit	
+285	Rule: Data API error rate is persistently high	Partial	health.ts:63 only overall error-rate; alerts.ts error_rate kind with service param (user must create)	Built-in health rule for persistent rest/api error rate (per-service error rate check shown in Health advisor without configuring an alert)
+286	Rule: Auth error rate is persistently high	Partial	health.ts:63 only overall error-rate; alerts.ts error_rate kind with service param (user must create)	Built-in health rule for persistent auth error rate (per-service error rate check shown in Health advisor without configuring an alert)
+287	Rule: Storage error rate is persistently high	Partial	health.ts:63 only overall error-rate; alerts.ts error_rate kind with service param (user must create)	Built-in health rule for persistent storage error rate (per-service error rate check shown in Health advisor without configuring an alert)
+288	Rule: Edge Function error rate is persistently high	Partial	health.ts:63 only overall error-rate; alerts.ts error_rate kind with service param (user must create)	Built-in health rule for persistent functions error rate (per-service error rate check shown in Health advisor without configuring an alert)
+289	Rule: Infrastructure alerts firing	Done	health.ts:52 incidents check -> #/observability/~alerts	
+290	Rule: Realtime authorization checks are slow	Partial	observability.js:1226 realtime_authz_p95_ms chart; alerts.ts realtime_authz_p95 kind	Built-in health rule that flags slow realtime authorization without a user-created alert
+291	Rule: Realtime Postgres Changes volume increased sharply	Partial	realtime metrics: no postgres_changes event series	Metric for Postgres Changes events per minute and a spike-detection health rule (vs baseline)
+292	Rule: Realtime concurrent clients are close to the limit	Partial	realtime_connections_percent chart + alert kind	Built-in health rule when realtime connections near the limit (no alert setup needed)
+293	Health issues	Partial	advisors.js issuesPage filters by source only (advisor/alert/sentinel)	Category filter on #/issues (category=health) grouping issues by health/security/performance
+294	Security issues	Partial	advisors.js issuesPage filters by source only (advisor/alert/sentinel)	Category filter on #/issues (category=security) grouping issues by health/security/performance
+295	Performance issues	Partial	advisors.js issuesPage filters by source only (advisor/alert/sentinel)	Category filter on #/issues (category=performance) grouping issues by health/security/performance
+296	Issues	Done	main.js:74 #/issues advisors.js:issuesPage; /admin/v1/issues	
+297	Issues / [id]	Partial	issues link out to #/advisors/~type?key= (focused finding) or #/security/~incidents/:id	Issue detail page (#/issues/:id) with history (first/last seen, occurrences, resolution) for every source
+298	Query Performance	Done	#/database/~performance database-more.js:performanceTab (sort, reset, explain)	
+299	API Gateway	Done	#/observability/~api observability.js:772 services (latency, routes)	
+300	Database Connections	Done	#/observability/~database connections chart, running now, blocked	
+301	Database	Done	#/observability/~database observability.js:978	
+302	Data API	Done	#/observability/~api?service=api	
+303	Auth	Done	#/observability/~auth observability.js:881	
+304	Edge Functions	Done	#/observability/~functions observability.js:1134	
+305	Storage	Done	#/observability/~api?service=storage	
+306	Realtime	Done	#/observability/~realtime observability.js:1200	
+307	Observability	Cloud-only	Supabase log warehouse; self-hosted equivalent: SQL over logs (#/observability/~query) and log drains	
+308	Create Custom Report	Done	#/observability/~reports observability-more.js:315 new report + charts	
+309	Database connection limit reached	Done	#/observability/~database connections chart, running now, blocked	
+310	Realtime Postgres Changes volume increased sharply	Partial	#/observability/~realtime has no postgres_changes series	Postgres Changes volume chart and spike highlight on realtime observability
+311	Observability / Auth	Done	#/observability/~auth observability.js:881	
+312	Observability / Database	Done	#/observability/~database observability.js:978	
+313	Observability / [id]	Done	observability-more.js:422 reportView (saved custom report by id)	
+314	Observability / Edge functions	Done	#/observability/~functions observability.js:1134	
+315	Observability / Api overview	Done	#/observability/~api observability.js:772 services (latency, routes)	
+316	Observability / Postgrest	Done	#/observability/~api?service=api	
+317	Observability / Query performance	Done	#/database/~performance database-more.js:performanceTab (sort, reset, explain)	
+318	Observability / Storage	Done	#/observability/~api?service=storage	
+319	Time range: Last 10 minutes	Done	observability.js:39 RANGES 10m	
+320	Time range: Last 30 minutes	Done	observability.js:39 RANGES 30m	
+321	Time range: Last 60 minutes	Done	observability.js:39 RANGES 1h	
+322	Time range: Last 3 hours	Done	observability.js:39 RANGES 3h	
+323	Time range: Last 24 hours	Done	observability.js:39 RANGES 24h	
+324	Time range: Last 7 days	Done	observability.js:39 RANGES 7d	
+325	Time range: Last 14 days	Done	observability.js:39 RANGES 14d	
+326	Time range: Last 28 days	Done	observability.js:39 RANGES 30d (28d equivalent) + custom range	
+327	Edge Functions region filter: Tokyo	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
+328	Edge Functions region filter: Seoul	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
+329	Edge Functions region filter: Mumbai	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
+330	Edge Functions region filter: Singapore	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
+331	Edge Functions region filter: Sydney	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
+332	Edge Functions region filter: Canada Central	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
+333	Edge Functions region filter: N. Virginia	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
+334	Edge Functions region filter: N. California	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
+335	Edge Functions region filter: Oregon	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
+336	Edge Functions region filter: Frankfurt	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
+337	Edge Functions region filter: Ireland	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
+338	Edge Functions region filter: London	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
+339	Edge Functions region filter: Paris	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
+340	Edge Functions region filter: São Paulo	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
+341	Reports	Done	#/observability/~reports	
+342	API Reports	Done	#/observability/~api observability.js:772 services (latency, routes)	
+343	Storage Reports	Done	#/observability/~api?service=storage	
+344	Database Reports	Done	#/observability/~database observability.js:978	
+345	Query Performance Reports	Done	#/database/~performance database-more.js:performanceTab (sort, reset, explain)	
+346	API Gateway	Done	#/observability/~logs observability.js:372 service=api (all requests)	
+347	Postgres	Done	#/observability/~logs observability.js:372 service=postgres; src/observability/pglogs.ts	
+348	PostgREST	Done	#/observability/~logs observability.js:372 service=api	
+349	Dedicated Pooler	Cloud-only	managed pooler; Bauta uses an external PgBouncer (DATABASE_POOLER_URL), no log ingestion	
+350	Auth	Done	#/observability/~logs observability.js:372 service=auth	
+351	Storage	Done	#/observability/~logs observability.js:372 service=storage	
+352	Realtime	Done	#/observability/~logs observability.js:372 service=realtime	
+353	Edge Functions	Done	#/observability/~logs observability.js:372 service=functions	
+354	Cron	Done	database-more.js:830 cron job runs history; cron_runs log view	
+355	Pipelines	Partial	integrations.js:959 pipeline page shows only last_error and lag	Pipeline event log (start/stop, batches, errors, retries) stored and shown per pipeline / in logs explorer
+356	Multigres	Cloud-only	Supabase Multigres sharding service; no self-hosted equivalent	
+357	Postgres Version Upgrade	Partial	src/ops/upgrade.ts rehearsed Bauta upgrades (CLI output); no Postgres major upgrade	Postgres major-version upgrade flow with its logs viewable in Studio
+358	Logs Explorer	Done	#/observability/~query observability-more.js:91 SQL over logs	
+359	Postgres Logs	Done	#/observability/~logs observability.js:372 service=postgres; src/observability/pglogs.ts	
+360	PostgREST Logs	Done	#/observability/~logs observability.js:372 service=api	
+361	Pooler Logs	Cloud-only	managed pooler; Bauta uses an external PgBouncer (DATABASE_POOLER_URL), no log ingestion	
+362	Auth Logs	Done	#/observability/~logs observability.js:372 service=auth	
+363	Storage Logs	Done	#/observability/~logs observability.js:372 service=storage	
+364	Realtime Logs	Done	#/observability/~logs observability.js:372 service=realtime	
+365	Go to logs	Done	#/observability/~logs observability.js:372 service=auth	
+366	Logs	Done	#/observability/~logs (and #/logs audit log)	
+367	Logs page	Done	#/observability/~logs (and #/logs audit log)	
+368	Database process is down	Done	health.ts:129 database check links #/observability/~logs?service=postgres	
+369	Data API error rate is persistently high	Done	health error-rate links #/observability/~logs?level=error; service filter	
+370	Auth error rate is persistently high	Done	health error-rate links #/observability/~logs?level=error; service filter	
+371	Storage error rate is persistently high	Done	health error-rate links #/observability/~logs?level=error; service filter	
+372	Edge Function error rate is persistently high	Done	health error-rate links #/observability/~logs?level=error; service filter	
+373	Logs / Replication logs	Partial	replicas.js shows status/lag/last_error only	Replication log stream (replica/slot events, errors) in logs explorer
+374	Logs / Cron logs	Done	database-more.js:830 cron job runs history; cron_runs log view	
+375	Logs / Explorer / Templates	Done	observability-more.js:286 template list; /admin/v1/logs/templates	
+376	Query template: Recent Errors	Done	src/observability/log-sql.ts LOG_TEMPLATES Recent errors	
+377	Query template: Commits	Partial	postgres_logs view exists, no template	Template listing COMMIT statements from postgres_logs (needs statement logging)
+378	Query template: Commits By User	Partial	postgres_logs view exists, no template	Template counting commits grouped by database role
+379	Query template: Metadata IP	Done	src/observability/log-sql.ts LOG_TEMPLATES Top client addresses	
+380	Query template: Requests by Geography	Missing	no GeoIP on request logs	GeoIP country lookup on request logs plus a Requests by Geography template
+381	Query template: Slow Response Time	Done	src/observability/log-sql.ts LOG_TEMPLATES Slowest routes	
+382	Query template: 500 Request Codes	Done	src/observability/log-sql.ts LOG_TEMPLATES Status codes / Recent errors	
+383	Query template: Top Paths	Done	src/observability/log-sql.ts LOG_TEMPLATES Most requested paths	
+384	Query template: REST Requests	Done	logs explorer service=api; api_logs view	
+385	Query template: Errors	Done	src/observability/log-sql.ts LOG_TEMPLATES Recent errors / Errors by service	
+386	Query template: Error Count by User	Partial	logs have user_id; no template	Template: error count grouped by user_id
+387	Query template: Auth Endpoint Events	Done	src/observability/log-sql.ts LOG_TEMPLATES Failed sign-ins, Sign-ups; auth_logs view	
+388	Query template: Auth Audit Logs	Done	auth_logs view; #/logs audit log	
+389	Query template: Storage Object Requests	Done	src/observability/log-sql.ts LOG_TEMPLATES Most downloaded files	
+390	Query template: Storage Egress Requests	Done	src/observability/log-sql.ts LOG_TEMPLATES Egress by path	
+391	Query template: Storage Top Cache Misses	Partial	src/storage/logs.ts records cache hits for image renders only	Template and data for storage cache misses (object/CDN cache status per request)
+392	Wrappers	Done	#/integrations wrappers card + #/integrations/wrappers (studio/app/pages/integrations.js:60,188; /admin/v1/wrappers)	
+393	Integrations	Done	#/integrations catalog (integrations.js:60, main.js:59)	
+394	API settings	Partial	#/settings/~api: CORS_ORIGINS, API_SCHEMAS, API_AGGREGATES, GraphQL/MCP toggles (src/settings/catalog.ts:489-524)	No max-rows cap for REST responses, no extra search_path setting, no switch to turn the Data API off entirely
+395	Data API	Done	#/api shows project URL, keys, client snippet (studio/app/pages/api.js:217)	
+396	Vault	Done	#/database/~vault (database.js TABS; /admin/v1/vault)	
+397	Project API Docs	Done	#/api/~docs generated per table/view/RPC, JS+curl, OpenAPI link (api.js:320-505)	
+398	Auth Docs	Missing	API docs nav has only Introduction/Tables/Functions (api.js:494-500); one sign-in snippet in connect.js:147	Auth section in #/api/~docs: sign up, password/OTP/magic link, OAuth, sign out, session/refresh, MFA snippets with the project URL and key
+399	User Management Docs	Missing	No user-management docs page in Studio (api.js:494-500)	User management docs: admin create/list/update/delete user, invite, generate link, ban, with secret-key snippets
+400	GraphQL Docs	Done	#/api/~graphql with schema explorer (api.js:520-690)	
+401	Data API settings	Partial	#/settings/~api (settings.js:22, catalog.ts:489-524)	Same as 394: no max-rows, no extra search_path, no Data API on/off
+402	Overview	Done	#/api project URL and keys (api.js:217)	
+403	GraphiQL	Done	#/api/~graphql query editor, variables, act-as-user, introspection explorer (api.js:666-690)	
+404	API Gateway	Done	#/api project URL; REST served at /rest/v1 (api.js:217)	
+405	Set up Warehouse	Partial	Pipelines #/integrations/pipelines (integrations.js:801) and analytics buckets #/storage/~analytics	Pipelines only send to postgres or http (src/pipelines/index.ts:892) though the card at integrations.js:34 claims analytics buckets; add an Iceberg/analytics-bucket destination with schema mapping
+406	Integrations / [id]	Done	Integration detail routes: integrations/wrappers/:id, integrations/pipelines/:id (main.js:61,68); built-ins link to own pages	
+407	Integrations / [id] / [pageId]	Done	Sub-pages per integration via their own routes (main.js:60-68, database ~cron/~queues/~vault)	
+408	Integrations / [id] / [pageId] / [childId]	Done	Nested pages: wrapper -> foreign tables / remote tables (integrations.js:322-690)	
+409	Queues (integration)	Done	#/database/~queues (pgmq; /admin/v1/queues)	
+410	Cron (integration)	Done	#/database/~cron (/admin/v1/database/cron, runs history)	
+411	Vault (integration)	Done	#/database/~vault (/admin/v1/vault)	
+412	Database Webhooks (integration)	Done	#/webhooks (webhooks.js, signed+retried)	
+413	Data API (integration)	Done	#/api (api.js)	
+414	Warehouse (integration)	Partial	Pipelines (integrations.js:801) + analytics buckets (storage-platform.js)	No pipeline destination into an analytics bucket/Iceberg warehouse (pipelines/index.ts:892 accepts only postgres|http)
+415	GraphQL (integration)	Done	#/api/~graphql (api.js:666)	
+416	Stripe Sync Engine (integration)	Missing	Only a Stripe webhook function template (function-templates.js:200)	Stripe Sync Engine: install a stripe schema, backfill Stripe objects and keep them synced from Stripe webhooks
+417	Stripe Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+418	Firebase Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+419	S3 Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+420	S3 Vectors Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+421	ClickHouse Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+422	BigQuery Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+423	Airtable Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+424	Logflare Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+425	Auth0 Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+426	Cognito Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+427	Microsoft SQL Server Wrapper (integration)	Done	Guided sqlserver kind via tds_fdw (src/schema/wrappers.ts:90-110), available when extension installed	
+428	Redis Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+429	Paddle Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+430	Snowflake Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+431	Iceberg Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+432	Cal.com Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+433	Calendly Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+434	Clerk Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+435	Notion Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+436	Slack Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+437	Cloudflare D1 Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+438	HubSpot Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+439	Orb Wrapper (integration)	Partial	Generic path only: integrations.js wrappersPage lists any installed FDW as other:<fdw> (src/schema/wrappers.ts:305) with free-form options	No guided wrapper kind (only postgres/mysql/sqlserver/oracle/sqlite/files in src/schema/wrappers.ts); user must install Supabase Wrappers extension on the DB server by hand and type raw server/table options; add a catalog entry with typed fields, credential handling via vault and table presets
+440	Api	Done	#/api (main.js:77, api.js)	
+441	Branches	Partial	#/branches (branches.js:66; /admin/v1/branches create/diff/sync/reset/merge)	Branches copy only the database; Edge Functions, function secrets and project settings are not branched or merged
+442	Merge requests	Done	#/branches/merge-requests (branches.js:100; PUT/DELETE /admin/v1/branches/:name/review)	
+443	Branching	Partial	#/branches (branches.js:66)	Same as 441: functions/secrets/settings not part of a branch
+444	Branch management	Partial	#/branches/:name sync, reset, delete, connect (branches.js:135-260)	Same as 441: functions/secrets/settings not part of a branch
+445	Merge	Done	Branch page merge with diff and merge migration (branches.js:208,365; /admin/v1/branches/:name/merge)	
+446	Add-ons	Cloud-only	Hosted add-ons; no self-hosted equivalent needed	
+447	Infrastructure	Cloud-only	Hosted compute/disk; self-hosted: Overview Infrastructure card (overview.js:249)	
+448	Compute size	Cloud-only	Hosted compute size	
+449	Read replicas	Done	#/database/~replicas register standbys, health/lag, API reads routed (replicas.js; /admin/v1/replicas)	
+450	Advanced disk	Cloud-only	Hosted disk provisioning	
+451	Dedicated IPv4 address	Cloud-only	Hosted IPv4 add-on	
+452	General settings	Partial	#/settings has API/Network/Storage/Realtime/Logs/AI tabs (settings.js:22) but no General tab	General tab: project name and ID shown/renamed, restart server or database button, danger zone
+453	Code configuration	Partial	Settings show Environment/Changed source; SETTINGS_EDITABLE=false locks to env (settings.js:140-190); /admin/v1/settings GET/PATCH only	Export current settings as a config file and apply one (config as code), with a diff of code vs live
+454	Project webhooks	Done	#/api/~events project event webhooks, test, rotate secret, deliveries (api.js:693-947; /admin/v1/project-webhooks)	
+455	Project Integrations	Partial	CLI bauta ci github --preview-branches writes a workflow (src/cli/ci.ts:25)	Studio page to connect a GitHub repo (deploy migrations on merge, branch per PR) and show its status
+456	Custom domains	Cloud-only	Self-hosted runs on whatever domain the operator points at it (SITE_URL setting)	
+457	Project availability	Missing	No restart endpoint or button (settings only flag Restart pending, settings.js:159)	Restart button: graceful restart of the Bauta server(s) and optionally the database, showing pending-restart settings
+458	Pause project	Cloud-only	Hosted pausing	
+459	Transfer project	Cloud-only	Hosted transfer between orgs	
+460	Delete project	Cloud-only	Self-hosted: remove the deployment; no reset/wipe in Studio	
+461	Log drains	Done	#/observability/~drains http/datadog/loki/otlp/s3 (observability.js:1746; /admin/v1/log-drains)	
+462	General	Partial	No General tab in #/settings (settings.js:22)	Same as 452: project name/ID, restart
+463	API Keys	Done	#/api publishable/secret keys, create, revoke, last used (api.js:80-300; /admin/v1/api-keys)	
+464	Integrations	Partial	CLI ci github only (src/cli/ci.ts:25)	Same as 455: GitHub connection page in Studio (Vercel is hosted marketplace)
+465	Webhooks	Done	#/api/~events (api.js:693)	
+466	Dashboard	Done	#/settings/~ai (AI model, AI_ALLOW_DATA) and #/account (settings.js:22, account.js)	
+467	API Keys Settings	Done	#/api keys (api.js:80)	
+468	API settings	Done	#/api keys and #/settings/~api link (api.js:263)	
+469	PrivateLink connection	Cloud-only	AWS PrivateLink is hosted-only; self-hosted: NETWORK_ALLOWLIST (#/settings/~network)	
+470	See API keys in Project Settings	Done	#/api (api.js:80)	
+471	Go to API Keys	Done	#/api (api.js:80)	
+472	Project Settings	Done	#/settings/~logs LOG_REQUESTS/LOG_IPS/LOG_RETENTION_DAYS (catalog.ts:622-626)	
+473	Leaked Service Key Detected	Partial	Secret keys refused from browser origins with secret_key_in_browser (src/context.ts:80-85); revoke in #/api	No leaked-key detection or alert: surface browser-use attempts as an incident/advisor finding with a rotate prompt, optional secret-scanning feed
+474	Infrastructure alerts firing	Done	#/observability alerts rules/incidents (/admin/v1/alerts/*)	
+475	JWT Signing Keys	Done	Auth signing keys create/activate/revoke (auth-security.js:44-170; /admin/v1/auth/signing-keys)	
+476	Settings	Done	#/settings (main.js:83, settings.js)	
+477	Settings / Api	Partial	#/settings/~api (settings.js:22)	Same as 394: max rows, search_path, Data API on/off
+478	Settings / Infrastructure / Replica / [replicaId]	Done	#/database/~replicas per-replica check/edit (replicas.js; /admin/v1/replicas/:name/check)	
+479	Settings / Jwt / Legacy	Partial	Shared-secret (HS256) mode shown in auth-security.js:133-170	No view or rotation of the legacy JWT secret in Studio (BAUTA_JWT_SECRET env only); add reveal + rotate with grace period
+480	Settings / Billing / Usage	Cloud-only	Hosted billing usage; self-hosted equivalent #/observability/~usage (observability.js:37)	
+481	Settings / Api keys / Legacy	Done	#/api Legacy JWT keys card + API_LEGACY_KEYS_ENABLED toggle (api.js:245-265, catalog.ts:512)	
+482	Settings / Webhooks / [endpointId]	Done	Event webhook deliveries dialog + redeliver (api.js:763-830)	
+483	Overview	Done	#/observability overview (observability.js; /admin/v1/observability/overview)	
+484	Project Overview	Done	#/overview health, security, config, infrastructure, activity (overview.js)	
+485	Explorer	Done	SQL editor, notebooks, assistant (sql.js, notebooks.js, assistant.js)	
+486	Secrets	Done	Function secrets with versions/rollback (functions.js:28-240; /admin/v1/function-secrets)	
+487	Connection string	Done	#/connect (connect.js; /admin/v1/connect)	
+488	Switch project	Cloud-only	One project per installation; no switcher needed	
+489	Compute	Done	#/functions (functions.js) - assuming Compute is the functions/compute area	
+490	Explorer / Query / [id]	Done	Saved snippets linkable via #/sql?snippet=id (sql.js:716; /admin/v1/sql/snippets)	
+491	Explorer / Chat / [id]	Partial	Assistant chats kept only in sessionStorage (assistant.js:24-40)	Save assistant chats server-side, list past chats and open one by id/link
+492	Explorer / Notebook / [id]	Done	#/notebooks/:id (main.js:66, notebooks.js; /admin/v1/notebooks/:id)	
+493	Compute / [name]	Done	#/functions/:name (main.js:55, functions.js)	
+494	General	Cloud-only	Org name/delete: hosted multi-tenant; single install has no orgs	
+495	Security	Partial	Members list shows two-factor status, reset MFA (access.js:240; /admin/v1/members/:id/reset-mfa); ADMIN_REQUIRE_MFA env (config.ts)	Studio security policy page: require MFA for members toggle (not just env), see who lacks MFA, session/idle policies
+496	SSO	Partial	Member SSO via OIDC configured by ADMIN_SSO_* env (src/admin/member-sso.ts:44-90); sign-in button	Studio page to configure member SSO (provider, domains, auto-join role) and test it, instead of env only
+497	OAuth Apps	Partial	MCP OAuth dynamic client registration and per-user connected apps (/admin/v1/oauth/register, account.js:135)	Admin page to register and manage OAuth apps (client id/secret, redirect URIs, scopes) that act on the admin API, and list/revoke all grants
+498	Private Apps	Done	Scoped, expiring access tokens for automation (access.js:427; /admin/v1/tokens)	
+499	Webhooks	Done	#/api/~events project event webhooks (api.js:693)	
+500	Audit Logs	Done	studio/app/pages/logs.js:7,86 (#/logs filters actor/action/date, pagination, export)	
+501	Audit Log Drains	Partial	src/context.ts:160 audit->project webhooks; src/observability/drains.ts ships unified log only	Audit events are not a drain source: add the audit log as a source for log drains (Datadog/OTLP/Loki/S3/HTTP) with per-drain filter; today only signed HTTP event webhooks receive audited actions
+502	Legal Documents	Cloud-only	-	Vendor legal docs (DPA, SOC2, TIA); not applicable self-hosted
+503	Projects	Cloud-only	one project per instance; #/overview, #/branches	Org project list is hosted multi-project; self-hosted equivalent is one instance per project plus branches
+504	Team	Done	studio/app/pages/access.js:230 (invite, roles, remove, reset MFA); /admin/v1/members	
+505	Integrations	Partial	src/cli/ci.ts (bauta ci github|gitlab); no GitHub connection in Studio	No GitHub/GitLab repository connection in Studio (link repo, auto preview branch per PR, deploy migrations on merge, status checks); only CLI-generated CI workflow files
+506	Usage	Cloud-only	studio/app/pages/observability.js:1911 (#/observability/~usage, /admin/v1/usage)	Org quota usage is hosted; self-hosted usage view exists
+507	Billing	Cloud-only	-	
+508	Organization settings	Partial	#/settings (settings.js:21 tabs api/network/storage/realtime/logs/ai); no general tab	No General settings: instance/project display name (shown in Studio header/emails), and a single place for org-level policy (e.g. require MFA/SSO for members, AI data-sharing opt-in is only under Settings->AI)
+509	Organization Webhooks	Done	studio/app/pages/api.js:693 (#/api/~events); /admin/v1/project-webhooks	
+510	Subscription	Cloud-only	studio/app/pages/licence.js (self-hosted licence/entitlements)	Plan management is hosted; licence page is the self-hosted equivalent
+511	Review usage	Cloud-only	observability.js:1911 usage tab	
+512	Review billing	Cloud-only	-	
+513	Resolve billing issues	Cloud-only	-	
+514	Configure organization	Partial	#/settings; #/access	Same as 508: no General page with editable instance/project name and org-wide member policy
+515	Apps	Partial	src/openapi.ts:2595 /admin/v1/oauth/register (dynamic MCP clients only); account.js:135	No Studio UI to register/manage OAuth apps (client id/secret, redirect URIs, scopes) that act on the admin API for members; only dynamic MCP client registration and a per-user connected-apps list
+516	Audit	Done	studio/app/pages/logs.js (#/logs)	
+517	Documents	Cloud-only	-	
+518	Webhooks / [endpointId]	Done	studio/app/pages/api.js:772-911 deliveries, redeliver, test, rotate secret	
+519	Preferences	Partial	studio/app/pages/account.js:96 (name/email read-only); main.js:175 theme prefs	Members cannot edit their own profile (display name, email change with verification); no preferences section on the account page (theme only in shell menu, no analytics/telemetry opt-out, no keyboard-shortcut prefs); /admin/v1/me has GET only
+520	Security	Done	studio/app/pages/account.js:67,118,162 (password, MFA, recovery codes, sessions)	
+521	Access Tokens	Done	studio/app/pages/access.js:93,121,427 (create scoped/expiring, revoke)	
+522	OAuth Apps	Partial	studio/app/pages/account.js:135 (connected AI apps, revoke)	Authorized apps list exists for MCP only; no way to publish/register your own OAuth app against the admin API (see 515)
+523	Audit Logs	Partial	logs.js requires audit:read; no /me audit route	Personal audit view: members without audit:read cannot see their own actions (sign-ins, token creation); add GET /admin/v1/me/audit and an Account tab
+524	Account	Done	main.js:86 #/account -> account.js	
+525	Account / Tokens / Scoped	Done	studio/app/pages/access.js:80-93 per-permission scopes + expiry	
+526	New	Cloud-only	src/cli/index.ts:209,371 (bauta init, bauta deploy init)	Hosted project creation (region/compute); self-hosted equivalent is bauta init / deploy init
+527	Support / New	Cloud-only	observability.js:1916 support bundle download	Support tickets are hosted; self-hosted equivalent is the support bundle
+528	Support / Link	Cloud-only	-	
+529	Support / Csat	Cloud-only	-	
+530	Pay outstanding invoices	Cloud-only	-	
+531	Integrations	Done	main.js:59-68 #/integrations (wrappers, pipelines)	
+532	Back to sign in	Done	studio/app/pages/signin.js:160-245	
+533	Sign out and clear cookies	Done	studio/app/main.js:220-236 signOut (server session ended, local SQL drafts cleared)	
+534	Use recovery code instead	Done	studio/app/pages/signin.js:294	
+535	Verify email	Done	signin.js:388 invite accept (emailed one-time link proves address); members.ts reset by email	
+536	Forgot password	Done	signin.js:160; /admin/v1/session/reset	
+537	Sign in mfa	Done	signin.js:294; /admin/v1/session/mfa	
+538	Reset password	Done	signin.js:232; /admin/v1/session/reset/complete	
+539	Forgot password mfa	Done	src/admin/members.ts:311 (MFA still required after reset)	
+540	Sign in partner	Cloud-only	-	Marketplace partner (Vercel/AWS) sign-in
+541	Sign up	Done	invite-only: signin.js:388 #/accept; src/cli/deploy.ts:203 invite-owner	
+542	Sign in sso	Done	signin.js:150; src/admin/member-sso.ts; /admin/v1/session/sso	
+543	Sign in recovery code	Done	signin.js:294	
+544	Sign in	Done	signin.js; /admin/v1/session	
+545	Cli / Login	Partial	src/cli/index.ts:500 bauta link --token (paste token)	No browser-based CLI login: bauta login should open Studio, let the signed-in member approve, and hand a scoped token back (device/loopback flow) instead of copying a token from Access
+546	Partners / Stripe / Projects / Login	Cloud-only	-	
+547	Organizations	Cloud-only	-	Multi-org list is hosted
+548	Connect > Direct: URI	Done	studio/app/pages/connect.js:1070,1093 connection methods (URI)	
+549	Connect > Direct: PSQL	Done	studio/app/pages/connect.js:845	
+550	Connect > Direct: Golang	Done	studio/app/pages/connect.js:699	
+551	Connect > Direct: JDBC	Done	studio/app/pages/connect.js:733	
+552	Connect > Direct: .NET	Done	studio/app/pages/connect.js:756	
+553	Connect > Direct: Node.js	Done	studio/app/pages/connect.js:674 (pg)	
+554	Connect > Direct: PHP	Done	studio/app/pages/connect.js:774	
+555	Connect > Direct: Python	Done	studio/app/pages/connect.js:685 (psycopg)	
+556	Connect > Direct: SQLAlchemy	Done	studio/app/pages/connect.js:829	
+557	Connect > Framework: Next.js	Done	studio/app/pages/connect.js:41,222	
+558	Connect > Framework: React Router	Done	studio/app/pages/connect.js:307	
+559	Connect > Framework: React	Done	studio/app/pages/connect.js:65	
+560	Connect > Framework: Nuxt	Done	studio/app/pages/connect.js:372	
+561	Connect > Framework: Vue.JS	Done	studio/app/pages/connect.js:89	
+562	Connect > Framework: SvelteKit	Done	studio/app/pages/connect.js:113	
+563	Connect > Framework: Solid.js	Done	studio/app/pages/connect.js:424	
+564	Connect > Framework: Astro	Done	studio/app/pages/connect.js:405	
+565	Connect > Framework: Refine	Done	studio/app/pages/connect.js:477	
+566	Connect > Framework: TanStack Start	Done	studio/app/pages/connect.js:447	
+567	Connect > Framework: Flask (Python)	Done	studio/app/pages/connect.js:502	
+568	Connect > Framework: .NET	Partial	studio/app/pages/connect.js:521 raw HttpClient; no C# client in clients/	No C#/.NET client library (auth sessions/refresh, realtime, storage); snippet is hand-rolled REST over HttpClient
+569	Connect > Framework: App Router	Done	studio/app/pages/connect.js:41,222 (SSR signed-in users)	
+570	Connect > Framework: Pages Router	Done	studio/app/pages/connect.js:280	
+571	Connect > Framework: Vite	Done	studio/app/pages/connect.js:65 React (Vite)	
+572	Connect > Framework: Create React App	Done	studio/app/pages/connect.js:348	
+573	Connect > Framework: ASP.NET Core & Blazor	Partial	studio/app/pages/connect.js:521	Same as 568: no C# SDK; auth/realtime/storage must be hand-written
+574	Connect > Framework: Unity	Partial	studio/app/pages/connect.js:643 UnityWebRequest REST only	Same as 568: no C# SDK usable from Unity (auth, realtime)
+575	Connect > Mobile: Expo React Native	Done	studio/app/pages/connect.js:553	
+576	Connect > Mobile: Flutter	Done	studio/app/pages/connect.js:150; clients/dart	
+577	Connect > Mobile: Ionic React	Done	studio/app/pages/connect.js:583	
+578	Connect > Mobile: Swift	Done	studio/app/pages/connect.js:180; clients/swift	
+579	Connect > Mobile: Android Kotlin	Done	studio/app/pages/connect.js:167; clients/kotlin	
+580	Connect > Mobile: Ionic Angular	Done	studio/app/pages/connect.js:612	
+581	Connect > ORM: Prisma	Done	studio/app/pages/connect.js:794	
+582	Connect > ORM: Drizzle	Done	studio/app/pages/connect.js:812	
+583	Connect > MCP: Antigravity	Done	studio/app/pages/connect.js:1030 (mcp-remote bridge config)	
+584	Connect > MCP: ChatGPT	Partial	src/mcp/oauth.ts:96-105 OAuth works; studio/app/pages/connect.js:927 no ChatGPT entry	Server supports OAuth sign-in for ChatGPT, but Connect has no ChatGPT entry: add steps (Settings > Connectors > add custom connector with {api}/mcp, OAuth, consent at #/mcp-consent)
+585	Connect > MCP: Claude Code	Done	studio/app/pages/connect.js:929	
+586	Connect > MCP: Claude.ai	Partial	src/mcp/oauth.ts:8 OAuth works; no Claude.ai entry (studio/app/pages/connect.js:1027 is Claude Desktop via mcp-remote)	Add a Claude.ai entry: custom connector with {api}/mcp URL and OAuth (no token), consent at #/mcp-consent
+587	Connect > MCP: Codex	Done	studio/app/pages/connect.js:973	
+588	Connect > MCP: Cursor	Done	studio/app/pages/connect.js:934	
+589	Connect > MCP: Devin Desktop	Done	studio/app/pages/connect.js:1031 (mcp-remote bridge)	
+590	Connect > MCP: Factory	Done	studio/app/pages/connect.js:1029	
+591	Connect > MCP: Gemini CLI	Done	studio/app/pages/connect.js:980	
+592	Connect > MCP: GitHub Copilot	Done	studio/app/pages/connect.js:959	
+593	Connect > MCP: Goose	Done	studio/app/pages/connect.js:1012	
+594	Connect > MCP: Grok	Done	studio/app/pages/connect.js:1033	
+595	Connect > MCP: Kimi Code	Done	studio/app/pages/connect.js:1032	
+596	Connect > MCP: Kiro	Done	studio/app/pages/connect.js:1028	
+597	Connect > MCP: OpenCode	Done	studio/app/pages/connect.js:989	
+598	Connect > MCP: VS Code	Done	studio/app/pages/connect.js:945	
+599	Connect > MCP: Warp	Done	studio/app/pages/connect.js:1034	
+600	Connect > MCP: fx	Partial	studio/app/pages/connect.js:1056 generic Other clients only	No fx-specific config snippet; only the generic URL/header or mcp-remote instructions
+601	Connect > MCP: omp	Partial	studio/app/pages/connect.js:1056 generic Other clients only	No omp-specific config snippet; only the generic URL/header or mcp-remote instructions
+602	Connect > Connection method: Direct connection	Done	studio/app/pages/connect.js:1070; src/admin/connect.ts:65	
+603	Connect > Connection method: Transaction pooler	Partial	studio/app/pages/connect.js:1075; src/config.ts:1124 DATABASE_POOLER_URL; docker-compose.yml has no pooler	No bundled pooler: the tab shows a URL only if the operator runs their own PgBouncer; ship a pooler service (PgBouncer/Supavisor) in docker-compose/deploy init and wire DATABASE_POOLER_URL by default
+604	Connect > Connection method: Session pooler	Partial	studio/app/pages/connect.js:1080; src/config.ts:1126 DATABASE_POOLER_SESSION_URL	Same as 603: no bundled session-mode pooler; shows "not set up" by default

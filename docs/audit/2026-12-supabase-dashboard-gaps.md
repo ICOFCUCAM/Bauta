@@ -33,3 +33,26 @@ We compared every clickable item in an empty Supabase dashboard (604 items, take
 | 8     | Platform: vector and analytics buckets, storage signing keys, realtime inspector, WebSocket functions, per-function charts, integrations and foreign data wrappers, pipelines, read replicas, deeper branching, notebooks              |   ~70 |
 
 Progress is recorded in the release notes as each batch lands.
+
+## Recheck after the eight batches (18 December 2026)
+
+All 604 items were classified again against the code (not the docs), with the evidence for each. The full list, one item per line with its verdict, evidence and what is missing, is in [2026-12-supabase-dashboard-recheck.tsv](2026-12-supabase-dashboard-recheck.tsv).
+
+| Area                                                                           | Items |    Done | Partial | Missing | Cloud-only |
+| ------------------------------------------------------------------------------ | ----: | ------: | ------: | ------: | ---------: |
+| Table Editor, SQL Editor, Database                                             |   105 |      90 |      12 |       3 |          0 |
+| Authentication, Storage, Edge Functions, Realtime                              |   123 |     101 |      17 |       2 |          3 |
+| Advisors, Issues, Observability, Reports, Logs                                 |   163 |     119 |      24 |       1 |         19 |
+| Integrations, API, Branches, Settings, Organization, Account, Sign-in, Connect |   213 |     120 |      59 |       4 |         30 |
+| **Total** (before the batches: 179 / 197 / 174 / 54)                           |   604 | **430** | **112** |  **10** |     **52** |
+
+What remains, grouped:
+
+1. **Defects found by the recheck.** The email templates page names only 5 of the 13 template kinds (the others show blank chips). The Integrations card says pipelines can copy to an analytics bucket, which they can't.
+2. **Table editor beyond `public`.** Browsing and editing rows in other schemas, and a column grid (types, defaults, keys, foreign keys) when creating a table.
+3. **Advisors and health.** Password length and password policy checks; GraphQL exposure to signed-in users; Postgres patch releases; a finding when a secret key is used from a browser; built-in per-service error-rate and Realtime health rules; Issues filtered by category, with a page per issue.
+4. **Authentication, Storage, Realtime, Functions.** An auth audit trail; per-endpoint auth rate limits; Policies tabs in Storage and Realtime with templates; Realtime private-only, events-per-second and payload-size settings; filterable invocation and log history per function; templates for the MFA and password verification hooks, a WebSocket function, and dbdev.
+5. **Operations settings.** A General settings tab (project name, restart); rotating the main database password; enforcing TLS and downloading the CA; a bundled connection pooler; Data API max rows and an off switch; rotating the legacy JWT secret; exporting settings as a file and diffing them; one-click point-in-time restore.
+6. **Team access.** Requiring MFA and configuring member SSO in Studio; registering OAuth apps; each member's own audit log and profile; `bauta login`; the audit log as a log drain source; saved assistant chats.
+7. **Docs, Connect and logs.** Auth and user-management API docs in Studio; Claude.ai and ChatGPT connector steps; log templates (commits, errors by user, requests by country, storage cache misses); event logs for pipelines and replicas.
+8. **Larger pieces, some needing a decision.** Guided setup for 22 third-party wrappers (they need Supabase's `wrappers` extension on the database server); a Stripe sync engine; Iceberg and BigQuery pipeline destinations (new dependencies); branching functions and settings with the database; a GitHub app; a C# client library; Postgres major-version upgrades; the deprecated Twitter and Slack sign-ins (not planned).
