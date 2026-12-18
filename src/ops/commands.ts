@@ -12,6 +12,8 @@ import { diagnoseEnv, type Check } from './diagnostics.js';
  *   node dist/index.js restore-backup <id>   replace the database with a backup, exactly (last-resort rollback)
  *   node dist/index.js copy-storage <fs|s3> <fs|s3>  copy every stored file between backends (design 05)
  *   node dist/index.js rotate-jwt-secret [--dry-run|--status]  re-seal stored secrets after changing BAUTA_JWT_SECRET
+ *   node dist/index.js pg-upgrade --to <url> [--check] [--keep-writable]  copy everything to a newer PostgreSQL server
+ *   node dist/index.js pg-upgrade --data-dir <dir> --new-data-dir <dir> [--link|--clone] [--check]  pg_upgrade in place
  *   node dist/index.js licence <status|installation-id|activate <file|->|deactivate>  the Bauta licence, offline
  */
 export async function runServerCommand(
@@ -170,8 +172,11 @@ export async function runServerCommand(
     if (command === 'rotate-jwt-secret') {
       return await rotateJwtSecretCommand(cfg, db, args, out, err);
     }
+    if (command === 'pg-upgrade') {
+      return await pgUpgradeCommand(cfg, args, out, err);
+    }
     err(
-      `Unknown command: ${command}. Commands: migrate, check, invite-owner <email>, restore-backup <id>, copy-storage <from> <to>, rotate-jwt-secret [--dry-run|--status], licence, version.`,
+      `Unknown command: ${command}. Commands: migrate, check, invite-owner <email>, restore-backup <id>, copy-storage <from> <to>, rotate-jwt-secret [--dry-run|--status], pg-upgrade, licence, version.`,
     );
     return 2;
   } catch (e) {
@@ -217,6 +222,103 @@ export function printChecks(checks: Check[], out: (s: string) => void) {
   const fails = checks.filter((c) => c.status === 'fail').length;
   const warns = checks.filter((c) => c.status === 'warn').length;
   out(`\n${fails} failed, ${warns} warnings, ${checks.length - fails - warns} passed`);
+}
+
+const PG_UPGRADE_USAGE = [
+  'Usage:',
+  '  pg-upgrade --to <postgres://… newer, empty server> [--check] [--keep-writable]',
+  '      Copy roles, the database and its branches to the newer server, then compare every table.',
+  '  pg-upgrade --data-dir <old cluster> --new-data-dir <new cluster> [--old-bin <dir>] [--new-bin <dir>]',
+  '             [--link | --clone] [--locale <locale>] [--check]',
+  '      pg_upgrade in place, with PostgreSQL stopped. Run it as the user that owns the data directory.',
+].join('\n');
+
+async function pgUpgradeCommand(
+  cfg: Config,
+  args: string[],
+  out: (s: string) => void,
+  err: (s: string) => void,
+): Promise<number> {
+  const { PgUpgrader, PgUpgradeError } = await import('./pg-upgrade.js');
+  const opt = (name: string) => {
+    const i = args.indexOf(name);
+    return i >= 0 ? args[i + 1] : undefined;
+  };
+  const flag = (name: string) => args.includes(name);
+  const known = new Set([
+    '--to',
+    '--check',
+    '--keep-writable',
+    '--data-dir',
+    '--new-data-dir',
+    '--old-bin',
+    '--new-bin',
+    '--link',
+    '--clone',
+    '--locale',
+  ]);
+  if (args.some((a) => a.startsWith('--') && !known.has(a)) || (!opt('--to') && !opt('--data-dir'))) {
+    err(PG_UPGRADE_USAGE);
+    return 2;
+  }
+  const up = new PgUpgrader(cfg);
+  const level = { ok: '✓', info: '·', warn: '!', block: '✗' } as const;
+  try {
+    const to = opt('--to');
+    if (to) {
+      const { checks } = await up.check(to);
+      for (const c of checks) out(`  ${level[c.level]} ${c.title}${c.detail ? `\n      ${c.detail}` : ''}`);
+      if (checks.some((c) => c.level === 'block')) {
+        err('The upgrade cannot start (✗ above).');
+        return 1;
+      }
+      if (flag('--check')) {
+        out('Ready. Run again without --check to copy.');
+        return 0;
+      }
+      const job = await up.startCopy({ targetUrl: to, readOnly: !flag('--keep-writable'), by: 'cli' });
+      let from = 0;
+      for (;;) {
+        const log = await up.logOf(job.id, from);
+        if (log.text) out(log.text.trimEnd());
+        from = log.next;
+        const now = await up.get(job.id);
+        if (now.status !== 'running' && from >= log.size) {
+          for (const w of now.warnings) out(`! ${w}`);
+          return now.status === 'succeeded' ? 0 : 1;
+        }
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+    const dataDir = opt('--data-dir')!;
+    const newDataDir = opt('--new-data-dir');
+    if (!newDataDir) {
+      err(PG_UPGRADE_USAGE);
+      return 2;
+    }
+    const { readFile } = await import('node:fs/promises');
+    const oldMajor = (await readFile(`${dataDir}/PG_VERSION`, 'utf8').catch(() => '')).trim();
+    const servers = await up.installedServers();
+    const newest = servers.filter((v) => v.pg_upgrade).at(-1);
+    const job = await up.inPlace({
+      oldDataDir: dataDir,
+      newDataDir,
+      oldBinDir: opt('--old-bin') ?? `/usr/lib/postgresql/${oldMajor}/bin`,
+      newBinDir: opt('--new-bin') ?? newest?.bin ?? '',
+      mode: flag('--link') ? 'link' : flag('--clone') ? 'clone' : 'copy',
+      check: flag('--check'),
+      locale: opt('--locale'),
+      by: 'cli',
+      print: out,
+    });
+    return job.status === 'succeeded' ? 0 : 1;
+  } catch (e) {
+    if (e instanceof PgUpgradeError) {
+      err(e.message);
+      return 1;
+    }
+    throw e;
+  }
 }
 
 const ROTATE_USAGE = 'Usage: rotate-jwt-secret [--dry-run] [--grace-days <1-90>] [--force] | --status';

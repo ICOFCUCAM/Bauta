@@ -355,7 +355,7 @@ n	title	verdict	evidence	missing
 354	Cron	Done	database-more.js:830 cron job runs history; cron_runs log view	
 355	Pipelines	Done	Batch 9 theme 7: pipeline events in the unified log (service pipelines: started/stopped, status, every batch with changes and duration, copies, table errors, each retry, paused/resumed/resync) next to the per-pipeline log; Pipeline events and Pipeline throughput templates; pipeline_logs view (src/pipelines/index.ts event())	
 356	Multigres	Cloud-only	Supabase Multigres sharding service; no self-hosted equivalent	
-357	Postgres Version Upgrade	Partial	src/ops/upgrade.ts rehearsed Bauta upgrades (CLI output); no Postgres major upgrade	Postgres major-version upgrade flow with its logs viewable in Studio
+357	Postgres Version Upgrade	Done	studio/app/pages/pg-upgrade.js (Project settings → Database → Postgres version: version, client tools, jobs, Upgrade… dialog with checks and a streamed log, cancel, make writable); src/ops/pg-upgrade.ts copies roles, the database and every branch database to a newer server with the old ones read-only, compares every table and sequence and runs ANALYZE, and runs pg_upgrade in place (bauta pg-upgrade); /admin/v1/database/upgrade API, audited; image ships PostgreSQL 16 and 17 servers	
 358	Logs Explorer	Done	#/observability/~query observability-more.js:91 SQL over logs	
 359	Postgres Logs	Done	#/observability/~logs observability.js:372 service=postgres; src/observability/pglogs.ts	
 360	PostgREST Logs	Done	#/observability/~logs observability.js:372 service=api	

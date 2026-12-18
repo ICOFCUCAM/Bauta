@@ -3701,3 +3701,55 @@ dialog.dialog:has(.token-create) {
     align-items: flex-start;
   }
 }
+
+/* Postgres major upgrades (theme 8I): checks and the live log. */
+.check-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.check-list li {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 8px;
+  align-items: start;
+}
+.check-mark {
+  font-weight: 700;
+  text-align: center;
+}
+.check-ok .check-mark {
+  color: var(--good);
+}
+.check-warn .check-mark {
+  color: var(--warn);
+}
+.check-block .check-mark {
+  color: var(--bad);
+}
+.check-info .check-mark {
+  color: var(--muted);
+}
+.upgrade-log {
+  max-height: 320px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin: 0;
+}
+.upgrade-log:empty::before {
+  content: 'Waiting for the log…';
+  color: var(--muted);
+}
+dialog.dialog:has(.upgrade-follow),
+dialog.dialog:has(.upgrade-form) {
+  width: min(760px, calc(100vw - 24px));
+}

@@ -21,6 +21,8 @@ import { authRoutes } from './auth/routes.js';
 import { mfaRoutes, registerPreviousSecret } from './auth/mfa.js';
 import { Pooler } from './pooler/index.js';
 import { poolerRoutes } from './pooler/routes.js';
+import { PgUpgrader } from './ops/pg-upgrade.js';
+import { pgUpgradeRoutes } from './ops/pg-upgrade-routes.js';
 import { oauthRoutes } from './auth/oauth.js';
 import { ApiKeyStore } from './admin/api-keys.js';
 import { ProjectWebhooks, projectWebhookRoutes } from './admin/project-webhooks.js';
@@ -752,6 +754,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const pooler = new Pooler(cfg, db, telemetry);
   ctx.pooler = pooler;
   poolerRoutes(app, ctx);
+  // Postgres major upgrades (theme 8I): a run interrupted by a restart is closed and undone first.
+  const pgUpgrader = new PgUpgrader(cfg, (m) =>
+    telemetry.log({ service: 'system', event: 'database.upgrade', message: m }),
+  );
+  void pgUpgrader.recover().catch(() => {});
+  pgUpgradeRoutes(app, ctx, pgUpgrader);
   pipelineRoutes(app, ctx, pipelines);
   const replicas = new ReplicaSet(ctx);
   replicaRoutes(app, ctx, replicas);

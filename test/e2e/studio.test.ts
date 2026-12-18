@@ -2344,6 +2344,48 @@ const CONTRAST_SCRIPT = `(() => {
   return out;
 })()`;
 
+test(
+  'postgres major upgrade: check, copy to a newer server, follow the log',
+  { skip: !process.env.TEST_UPGRADE_TARGET_URL },
+  async () => {
+    const target = new URL(process.env.TEST_UPGRADE_TARGET_URL!);
+    target.pathname = '/bauta_up_studio';
+    const admin = new pg.Client({ connectionString: process.env.TEST_UPGRADE_TARGET_URL });
+    await admin.connect();
+    const leftover = await admin.query<{ datname: string }>(
+      `SELECT datname FROM pg_database WHERE datname = 'bauta_up_studio' OR datname LIKE 'bauta_test_studio%'`,
+    );
+    for (const { datname } of leftover.rows) await admin.query(`DROP DATABASE "${datname}" WITH (FORCE)`);
+    await admin.query('CREATE DATABASE bauta_up_studio');
+    await admin.end();
+    // The copy needs client tools at least as new as the target.
+    const bin = s.ctx.cfg.backups.pgBinDir;
+    s.ctx.cfg.backups.pgBinDir = process.env.TEST_UPGRADE_BIN_DIR ?? '/usr/lib/postgresql/17/bin';
+    try {
+      await go('settings/~database');
+      const card = page.locator('[data-card="pg-version"]');
+      await card.getByRole('button', { name: 'Upgrade…' }).click();
+      const dlg = page.locator('dialog[open]');
+      await dlg.locator('input[name=target_url]').fill(target.toString());
+      await dlg.getByRole('button', { name: 'Check' }).click();
+      await dlg.locator('.check-list').waitFor();
+      await dlg.getByRole('button', { name: 'Start upgrade' }).and(page.locator(':enabled')).waitFor();
+      await shot('settings-database-pg-upgrade-check');
+      // Writable during the copy, so the tests after this one are not affected.
+      await dlg.locator('input[name=read_only]').uncheck();
+      await dlg.getByRole('button', { name: 'Start upgrade' }).click();
+      const log = page.locator('pre[data-upgrade-log]');
+      await page.locator('dialog[open] [data-status="succeeded"]').waitFor({ timeout: 120_000 });
+      await log.getByText('all equal').first().waitFor();
+      await shot('settings-database-pg-upgrade-log');
+      await page.locator('dialog[open]').getByRole('button', { name: 'Done' }).click();
+      await card.locator('[data-status="succeeded"]').first().waitFor();
+    } finally {
+      s.ctx.cfg.backups.pgBinDir = bin;
+    }
+  },
+);
+
 test('text contrast is at least 4.5:1 (WCAG AA), in light and dark themes', async () => {
   // Signs in again after earlier tests signed out.
   await page.goto(`${base}/studio/`);

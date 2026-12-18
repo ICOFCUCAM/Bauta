@@ -4371,6 +4371,62 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('OK'), ...errors(404) },
         }),
       },
+      '/admin/v1/database/upgrade': {
+        get: op(
+          'Database',
+          'Postgres major upgrades: the server version, the client tools, installed servers and every upgrade job',
+          SERVICE,
+          { responses: { 200: ok('{server, client_tools_major, installed_servers, databases, running, jobs}') } },
+        ),
+        post: op(
+          'Database',
+          'Start a copy to a new, empty server running a newer Postgres: roles, this database and every branch database, compared table by table (202; follow GET /admin/v1/database/upgrade/{id})',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              required: ['target_url'],
+              properties: {
+                target_url: { type: 'string', description: 'postgres:// URL of the new server, as a superuser' },
+                read_only: {
+                  type: 'boolean',
+                  default: true,
+                  description: 'Make the old databases read-only during the copy',
+                },
+              },
+            }),
+            responses: { 202: ok('The job'), ...errors(400, 409, 422) },
+          },
+        ),
+      },
+      '/admin/v1/database/upgrade/check': {
+        post: op('Database', 'Check a new server before an upgrade; nothing is changed', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['target_url'],
+            properties: { target_url: { type: 'string' } },
+          }),
+          responses: { 200: ok('{checks, ready}'), ...errors(400) },
+        }),
+      },
+      '/admin/v1/database/upgrade/{id}': {
+        get: op('Database', 'One upgrade job and its log from a byte offset', SERVICE, {
+          parameters: [path('id', 'Upgrade id'), query('from', 'Byte offset in the log (the previous log.next)')],
+          responses: { 200: ok('{job, log: {text, next, size}}'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/database/upgrade/{id}/cancel': {
+        post: op('Database', 'Stop a running upgrade; the old databases become writable again', SERVICE, {
+          parameters: [path('id', 'Upgrade id')],
+          responses: { 200: ok('The job'), ...errors(404, 409) },
+        }),
+      },
+      '/admin/v1/database/upgrade/{id}/release': {
+        post: op('Database', 'Make the old databases writable again after a finished upgrade', SERVICE, {
+          parameters: [path('id', 'Upgrade id')],
+          responses: { 200: ok('OK'), ...errors(404, 409) },
+        }),
+      },
       '/admin/v1/api-keys/{id}/rotate': {
         post: op('Access', 'Replace a secret or publishable key with a new one (the old one stops at once)', SERVICE, {
           parameters: [path('id', 'Key id')],

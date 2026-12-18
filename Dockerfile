@@ -16,16 +16,19 @@ LABEL org.opencontainers.image.title="Bauta" \
       org.opencontainers.image.description="Self-defending backend platform on PostgreSQL" \
       org.opencontainers.image.licenses="Apache-2.0"
 WORKDIR /app
-# PostgreSQL 17 client tools for backups (pg_dump must be at least as new as the server; 17 covers 14-17).
+# PostgreSQL 17 client tools for backups and upgrades (pg_dump must be at least as new as the
+# server; 17 covers 14-17), and the PostgreSQL 16 and 17 servers for in-place major upgrades
+# (`pg-upgrade --data-dir`, which needs both versions' binaries; no cluster is created or run here).
 # From the PostgreSQL project's own repository; Debian's are too old.
 # ffmpeg: video thumbnails and media metadata (local files only, time-limited; see src/images/video.ts).
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl \
-  && install -d /usr/share/postgresql-common/pgdg \
+  && install -d /usr/share/postgresql-common/pgdg /etc/postgresql-common \
   && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
   && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
+  && echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.conf \
   && apt-get update \
-  && apt-get install -y --no-install-recommends postgresql-client-17 ffmpeg \
+  && apt-get install -y --no-install-recommends postgresql-client-17 postgresql-16 postgresql-17 ffmpeg \
   && apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production \
     STORAGE_DIR=/data/storage \

@@ -8,6 +8,7 @@ import { api } from '../api.js';
 import { confirmDialog, copyText, dialog, formDialog, h, replace, stat, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { download } from './database.js';
+import { pgVersionCard } from './pg-upgrade.js';
 
 /**
  * @typedef {{ name: string | null; installation_id: string; version: string; env: string; servers: number;
@@ -285,11 +286,12 @@ function reviewDialog(values, diff) {
 /** The cards under the Database settings form: encryption, the certificate and the password. */
 export async function databaseCards() {
   /** @type {any} */
-  const [t, p] = await Promise.all([
+  const [t, p, v] = await Promise.all([
     api.get('/admin/v1/database/tls').catch(() => null),
     api.get('/admin/v1/database/pooler').catch(() => null),
+    api.can('backups:read') ? pgVersionCard().catch(() => null) : Promise.resolve(null),
   ]);
-  return [poolerCard(p), tlsCard(t), passwordCard()];
+  return [v, poolerCard(p), tlsCard(t), passwordCard()];
 }
 
 /** The built-in connection pooler: its ports and, per pool, clients and server connections. @param {any} p */

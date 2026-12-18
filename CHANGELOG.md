@@ -16,6 +16,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Postgres major upgrades.** Project settings → Database → Postgres version shows the server and client-tool versions and every upgrade with its log ([docs](docs/database.md#postgres-major-upgrades)).
+  - **Copy to a newer server:** a check first (reachable, newer, empty, extensions, encoding, tools, roles, slots), then roles, this database and every branch database are copied with the old ones read-only, every table's rows and every sequence compared, and statistics rebuilt. The log streams into Studio; cancel at any time. A failed, cancelled or interrupted copy makes the old databases writable again.
+  - **In place:** `bauta pg-upgrade --data-dir --new-data-dir` runs `initdb`, `pg_upgrade --check` and `pg_upgrade` (copy, `--link` or `--clone`). The image now includes the PostgreSQL 16 and 17 servers.
+  - `bauta pg-upgrade --to <url>` does the copy from the command line, and the API is under `/admin/v1/database/upgrade` (`backups:restore`, audited).
 - **Access tokens on your account.** Your account → Access tokens lists your tokens, shown masked with their last four characters, with a filter and links to the API and CLI docs.
   - **Two steps to make one:** Configure, then Review. Expiry is 7 days (recommended), 30 to 365 days, an exact date, or never (owners only, and flagged by the advisors).
   - **Scoped or full access.** A scoped token starts with no access; you set each permission group to None, Read or Write, or tick single permissions. Full access follows the member's role and is marked as legacy, with a notice you can dismiss.

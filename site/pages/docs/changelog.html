@@ -189,6 +189,12 @@
 </ul>
 <h3 id="added">Added</h3>
 <ul>
+<li><p><strong>Postgres major upgrades.</strong> Project settings → Database → Postgres version shows the server and client-tool versions and every upgrade with its log (<a href="/docs/database#postgres-major-upgrades">docs</a>).</p>
+<ul>
+<li><strong>Copy to a newer server:</strong> a check first (reachable, newer, empty, extensions, encoding, tools, roles, slots), then roles, this database and every branch database are copied with the old ones read-only, every table's rows and every sequence compared, and statistics rebuilt. The log streams into Studio; cancel at any time. A failed, cancelled or interrupted copy makes the old databases writable again.</li>
+<li><strong>In place:</strong> <code>bauta pg-upgrade --data-dir --new-data-dir</code> runs <code>initdb</code>, <code>pg_upgrade --check</code> and <code>pg_upgrade</code> (copy, <code>--link</code> or <code>--clone</code>). The image now includes the PostgreSQL 16 and 17 servers.</li>
+<li><code>bauta pg-upgrade --to &lt;url&gt;</code> does the copy from the command line, and the API is under <code>/admin/v1/database/upgrade</code> (<code>backups:restore</code>, audited).</li>
+</ul></li>
 <li><p><strong>Access tokens on your account.</strong> Your account → Access tokens lists your tokens, shown masked with their last four characters, with a filter and links to the API and CLI docs.</p>
 <ul>
 <li><strong>Two steps to make one:</strong> Configure, then Review. Expiry is 7 days (recommended), 30 to 365 days, an exact date, or never (owners only, and flagged by the advisors).</li>

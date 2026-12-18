@@ -387,6 +387,57 @@ GRANT EXECUTE ON FUNCTION bauta.pooler_auth(text) TO bauta_app;  -- the role in 
 
 Benchmark on one machine: 20 `pgbench -M prepared` clients through 5 database connections ran 1,900 TPC-B transactions per second with no failures, and 50 read-only clients ran 12,900. A pgbench thread that prepares while its other clients hold transactions open can stall when clients outnumber connections; give pgbench one thread per client (`-j` = `-c`).
 
+## Postgres major upgrades
+
+Project settings → Database → **Postgres version** shows the server version, its size, the version of the client tools Bauta uses (`PG_BIN_DIR`) and every past upgrade with its log. There are two ways to move to a newer major version.
+
+### Copy to a new server (recommended)
+
+Start a new, empty server running the newer version, then choose **Upgrade…**, enter its URL as a superuser and choose **Check**. Nothing is changed by a check. It refuses to go on when:
+
+- the new server can't be reached, is the same server, or is not newer;
+- the client tools are older than either server;
+- the new server already has tables;
+- the URL's role can't create roles and databases;
+- an extension in use is not available there;
+- the encodings differ.
+
+It warns about:
+
+- a different collation (indexes on text are rebuilt anyway);
+- a source role that is not a superuser, so role passwords are not copied;
+- replication slots and subscriptions, which are not copied.
+
+**Start upgrade** then:
+
+1. makes this database and every branch database read-only, ending other sessions (recommended; you can turn it off);
+2. copies the roles (`pg_dumpall --globals-only`);
+3. copies each database with `pg_dump | pg_restore`, creating branch databases first;
+4. counts the rows in every table and compares every sequence on both sides;
+5. runs `ANALYZE` on the new server.
+
+The log streams into the dialog as it runs, and **Cancel upgrade** stops it. Afterwards the old databases stay read-only, so nothing is written to the wrong server. Point `DATABASE_URL` at the new server and restart. If you stay on the old server instead, **Make writable** (`POST /admin/v1/database/upgrade/{id}/release`) undoes the read-only setting. A failed or cancelled copy makes them writable again by itself, and so does a server restart in the middle of a copy.
+
+The same is available from the command line:
+
+```bash
+bauta pg-upgrade --to postgres://postgres:…@db-17:5432/postgres --check
+```
+
+```bash
+bauta pg-upgrade --to postgres://postgres:…@db-17:5432/postgres
+```
+
+Add `--keep-writable` to skip the read-only step. The API is `POST /admin/v1/database/upgrade/check`, `POST /admin/v1/database/upgrade {"target_url", "read_only"}` (202) and `GET /admin/v1/database/upgrade/{id}?from=<offset>` for the job and the next part of its log. Starting, cancelling and releasing are in the audit log. The permission is `backups:restore`, and reading is `backups:read`.
+
+With Docker Compose, add a second service from the newer image next to `db` (for example `postgres:17-alpine` with its own volume and `POSTGRES_PASSWORD`), run `docker compose up -d db-17`, and use `postgres://postgres:<password>@db-17:5432/postgres` as the new server. The Bauta image ships the PostgreSQL 17 client tools. When the copy has succeeded, change `DATABASE_URL` (or the `db` service's image and volume) and run `docker compose up -d`.
+
+### In place with pg_upgrade
+
+`bauta pg-upgrade --data-dir <old> --new-data-dir <new>` runs `pg_upgrade` on a stopped cluster. Run it as the data directory's owner on the machine with the files. It runs `initdb` for the new directory when it is empty (`--locale`, default `C.UTF-8`), then `pg_upgrade --check`, then the upgrade. `--old-bin` defaults to the server matching the old directory's `PG_VERSION` and `--new-bin` to the newest server under `/usr/lib/postgresql`. `--link` or `--clone` avoid copying the files, and `--check` stops after the check. The Bauta image includes the PostgreSQL 16 and 17 servers for this.
+
+pg_upgrade keeps the files as they are, so the old and new servers must use the same locale and C library. The `postgres:*-alpine` images use musl and the Bauta image uses glibc (Debian), which sort text differently. Indexes on text from an alpine volume are wrong under Debian binaries. Use the copy for an alpine volume, or run `REINDEX DATABASE` on every database after an in-place upgrade between them.
+
 ## Connection encryption
 
 Database → Connections shows whether Bauta's own connection is encrypted (protocol and cipher), whether the server has `ssl` on, and how many client connections don't use TLS (`GET /admin/v1/database/tls`). Choose TLS in `DATABASE_URL` with `sslmode=verify-full` and `sslrootcert`, and set `DATABASE_REQUIRE_TLS=true` so the server refuses to start over an unencrypted connection. The posture audit flags an unencrypted connection to a database on another machine (high in production).

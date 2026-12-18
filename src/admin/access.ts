@@ -245,6 +245,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/migrations/rollback') return 'sql:write';
   // Database tools (design 08). Reading the schema and its statistics is project:read; who is
   // connected and what they run, sql:read; anything that runs SQL or changes the database, sql:write.
+  // Postgres major upgrades (theme 8I): reading the state is backups:read; starting or releasing one, backups:restore.
+  if (route.startsWith('/admin/v1/database/upgrade')) return read ? 'backups:read' : 'backups:restore';
   if (route === '/admin/v1/database/check' || route === '/admin/v1/database/diff') return 'project:read';
   if (route === '/admin/v1/database/connections') return 'sql:read';
   // AI assistants (design 10): they read the schema and run read-only queries; the policies mode
