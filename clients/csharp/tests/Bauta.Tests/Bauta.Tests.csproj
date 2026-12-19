@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Runs against a real Bauta server: `dotnet run` (no test framework needed). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <!-- dotnet run -p:BautaTarget=netstandard2.1 runs the tests against the build Unity uses. -->
+  <ItemGroup Condition="'$(BautaTarget)' == ''">
+    <ProjectReference Include="../../src/Bauta/Bauta.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(BautaTarget)' != ''">
+    <ProjectReference Include="../../src/Bauta/Bauta.csproj" SetTargetFramework="TargetFramework=$(BautaTarget)" />
+  </ItemGroup>
+
+</Project>

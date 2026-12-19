@@ -39,6 +39,7 @@ function DOC_PAGES(): Record<string, string> {
     '/docs/client-dart',
     '/docs/client-kotlin',
     '/docs/client-swift',
+    '/docs/client-csharp',
     '/docs/database',
     '/docs/login-providers',
     '/docs/phone-and-passkeys',

@@ -42,7 +42,7 @@ Unlike other backend platforms, it treats **attack detection as a core feature**
 - **Storage:** public and private buckets, size and type limits, signed download _and upload_ URLs, move and copy, per-object caching, and **on-the-fly image resizing and conversion** (WebP/AVIF), with location data stripped.
 - **Edge Functions:** Supabase-style `Deno.serve` functions in a locked-down sandbox. They have no file, environment or direct network access, and outbound calls are SSRF-checked and logged.
 - **Database webhooks:** signed, retried, SSRF-proof HTTP calls on row changes.
-- **Official clients** for TypeScript/JavaScript (`@bauta/client`), [Python](clients/python/README.md), [Dart/Flutter](clients/dart/README.md), [Kotlin/Android](clients/kotlin/README.md) and [Swift](clients/swift/README.md).
+- **Official clients** for TypeScript/JavaScript (`@bauta/client`), [Python](clients/python/README.md), [Dart/Flutter](clients/dart/README.md), [Kotlin/Android](clients/kotlin/README.md), [Swift](clients/swift/README.md) and [C#/.NET](clients/csharp/README.md) (ASP.NET Core, Blazor and Unity).
 - **Migrations:** versioned and checksummed, including your project's own.
 
 See the [feature-by-feature comparison with Supabase](docs/supabase-comparison.md), including what isn't built yet.
@@ -144,6 +144,7 @@ Typed and dependency-free, with automatic token refresh and realtime reconnectio
 | [Dart/Flutter client](clients/dart/README.md)      | `bauta` for Flutter (iOS, Android, web, desktop) and Dart servers                                         |
 | [Kotlin/Android client](clients/kotlin/README.md)  | `bauta-kotlin` for Android and the JVM, with coroutines                                                   |
 | [Swift client](clients/swift/README.md)            | Swift package for iOS, macOS, tvOS, watchOS and Linux                                                     |
+| [C#/.NET client](clients/csharp/README.md)         | `Bauta` for .NET 8+ (ASP.NET Core, Blazor, MAUI) and .NET Standard 2.1 (Unity)                            |
 | [Configuration](docs/configuration.md)             | All environment variables                                                                                 |
 | [CLI](docs/cli.md)                                 | `bauta init/start`, migrations with dry runs and drift checks, functions, secrets, linking to a server    |
 | [Releasing](docs/releasing.md)                     | Versioning, the npm and container release, one-time npm setup                                             |

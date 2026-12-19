@@ -1368,6 +1368,7 @@ const DOC_GROUPS = [
       ['client-dart', 'Dart and Flutter client', 'clients/dart/README.md'],
       ['client-kotlin', 'Kotlin client', 'clients/kotlin/README.md'],
       ['client-swift', 'Swift client', 'clients/swift/README.md'],
+      ['client-csharp', 'C# and .NET client', 'clients/csharp/README.md'],
     ],
   ],
   [

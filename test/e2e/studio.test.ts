@@ -892,6 +892,14 @@ test('galleries: SQL templates and quickstarts, function starters, connect targe
   await page.waitForSelector('pre.code:has-text("JDBC_URL=jdbc:postgresql://")');
   await go('connect?target=golang');
   await page.waitForSelector('pre.code:has-text("pgxpool.New")');
+  // The C# client: plain .NET, ASP.NET Core & Blazor, and Unity.
+  await go('connect?target=csharp');
+  await page.waitForSelector('pre.code:has-text("new BautaClient(")');
+  await shot('connect-csharp');
+  await go('connect?target=aspnet');
+  await page.waitForSelector('pre.code:has-text("WithAccessToken(token)")');
+  await go('connect?target=unity');
+  await page.waitForSelector('pre.code:has-text("netstandard2.1")');
   await go('connect?target=expo');
   await page.waitForSelector('pre.code:has-text("EXPO_PUBLIC_BAUTA_URL")');
   await page.getByRole('tab', { name: /Session pooler/ }).click();

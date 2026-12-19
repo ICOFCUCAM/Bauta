@@ -206,6 +206,30 @@ db = create_client(os.environ["BAUTA_URL"], os.environ["BAUTA_ANON_KEY"])
 
 todos = db.table("todos").select("id,title").order("id", desc=True).limit(10).execute().data`,
   },
+  csharp: {
+    label: '.NET (C#)',
+    group: 'Languages',
+    install:
+      'dotnet add reference stopalava/clients/csharp/src/Bauta/Bauta.csproj   # the Bauta client (not on NuGet yet)',
+    envFile: 'appsettings.json or environment variables',
+    env: (u, k) => `BAUTA_URL=${u}\nBAUTA_ANON_KEY=${k}`,
+    lang: 'csharp',
+    code: `using Bauta;
+
+var db = new BautaClient(Environment.GetEnvironmentVariable("BAUTA_URL")!, Environment.GetEnvironmentVariable("BAUTA_ANON_KEY")!);
+await db.Auth.SignInWithPasswordAsync(email: "ada@example.com", password: "...");
+
+List<Todo> todos = await db.From("todos").Select("id,title").Order("id", ascending: false).Limit(10).GetAsync<Todo>();
+
+// Live changes, Broadcast and Presence over one WebSocket
+await db.Realtime.SubscribeAsync("todos", c => Console.WriteLine(c.Event + " " + c.RecordAs<Todo>()?.Title));
+
+public sealed class Todo
+{
+    public long Id { get; set; }
+    public string Title { get; set; } = "";
+}`,
+  },
   javascript: {
     label: 'JavaScript / TypeScript',
     group: 'Languages',
@@ -521,34 +545,39 @@ def todos():
   aspnet: {
     label: 'ASP.NET Core & Blazor (C#)',
     group: 'Frameworks',
-    install: 'dotnet new webapp   # no extra package: the API is plain HTTP + JSON',
+    install:
+      'dotnet add reference stopalava/clients/csharp/src/Bauta/Bauta.csproj   # the Bauta client (not on NuGet yet)',
     envFile: 'appsettings.json',
     env: (u, k) => `{\n  "Bauta": { "Url": "${u}", "AnonKey": "${k}" }\n}`,
     lang: 'csharp',
-    code: `// Program.cs: a typed HttpClient for the REST API
-builder.Services.AddHttpClient("bauta", (sp, http) =>
+    code: `// Program.cs: one shared client
+using Bauta;
+
+builder.Services.AddSingleton(new BautaClient(builder.Configuration["Bauta:Url"]!, builder.Configuration["Bauta:AnonKey"]!));
+
+// An API endpoint that queries as the calling user (row-level security applies)
+app.MapGet("/todos", async (HttpContext http, BautaClient bauta) =>
 {
-    var cfg = sp.GetRequiredService<IConfiguration>().GetSection("Bauta");
-    http.BaseAddress = new Uri(cfg["Url"] + "/rest/v1/");
-    http.DefaultRequestHeaders.Add("apikey", cfg["AnonKey"]);
-    http.DefaultRequestHeaders.Authorization = new("Bearer", cfg["AnonKey"]);
+    var token = http.Request.Headers.Authorization.ToString().Replace("Bearer ", "");
+    using var db = bauta.WithAccessToken(token);
+    return await db.From("todos").Select("id,title").GetAsync<Todo>();
 });
 
-// Pages/Todos.razor (Blazor) or any service
-@inject IHttpClientFactory Factory
+// Pages/Todos.razor (Blazor): sign-in, the session and live updates come from the client
+@inject BautaClient Db
 @code {
-    record Todo(long Id, string Title);
     List<Todo> todos = new();
     protected override async Task OnInitializedAsync()
     {
-        var http = Factory.CreateClient("bauta");
-        todos = await http.GetFromJsonAsync<List<Todo>>("todos?select=id,title&order=id.desc") ?? new();
+        todos = await Db.From("todos").Select("id,title").Order("id", ascending: false).GetAsync<Todo>();
+        await Db.Realtime.SubscribeAsync("todos", c => InvokeAsync(() =>
+        {
+            todos.Insert(0, c.RecordAs<Todo>()!);
+            StateHasChanged();
+        }), "INSERT");
     }
 }
-<ul>@foreach (var t in todos) { <li>@t.Title</li> }</ul>
-
-// Signed-in users: POST {Url}/auth/v1/token?grant_type=password with {"email","password"},
-// then send their access_token as the Bearer token instead of the anon key.`,
+<ul>@foreach (var t in todos) { <li>@t.Title</li> }</ul>`,
   },
   expo: {
     label: 'Expo (React Native)',
@@ -643,31 +672,34 @@ export class HomePage {
   unity: {
     label: 'Unity (C#)',
     group: 'Mobile',
-    install: 'Nothing to install: UnityWebRequest and JsonUtility are built in',
+    install:
+      'dotnet publish stopalava/clients/csharp/src/Bauta -c Release -f netstandard2.1 -o unity-plugins   # then copy the DLLs into Assets/Plugins (see the C# client README)',
     envFile: 'BautaConfig.cs',
     env: (u, k) =>
       `public static class BautaConfig {\n  public const string Url = "${u}";\n  public const string AnonKey = "${k}";\n}`,
     lang: 'csharp',
-    code: `using System.Collections;
+    code: `using Bauta;
 using UnityEngine;
-using UnityEngine.Networking;
 
-[System.Serializable] public class Todo { public long id; public string title; }
-[System.Serializable] class TodoList { public Todo[] items; }
+public class Todo { public long Id { get; set; } public string Title { get; set; } = ""; }
 
 public class Todos : MonoBehaviour
 {
-    IEnumerator Start()
+    static readonly BautaClient Db = new BautaClient(BautaConfig.Url, BautaConfig.AnonKey);
+
+    async void Start()
     {
-        var req = UnityWebRequest.Get(BautaConfig.Url + "/rest/v1/todos?select=id,title");
-        req.SetRequestHeader("apikey", BautaConfig.AnonKey);
-        req.SetRequestHeader("Authorization", "Bearer " + BautaConfig.AnonKey);
-        yield return req.SendWebRequest();
-        if (req.result != UnityWebRequest.Result.Success) { Debug.LogError(req.error); yield break; }
-        // JsonUtility can't read a bare array, so wrap it.
-        var list = JsonUtility.FromJson<TodoList>("{\\"items\\":" + req.downloadHandler.text + "}");
-        foreach (var t in list.items) Debug.Log(t.title);
+        if (await Db.Auth.GetSessionAsync() == null) await Db.Auth.SignInAnonymouslyAsync();
+        foreach (var t in await Db.From("todos").Select("id,title").GetAsync<Todo>()) Debug.Log(t.Title);
+
+        // Registered on the main thread, so the callback may touch GameObjects.
+        await Db.Realtime.SubscribeAsync("todos", c => Debug.Log("New: " + c.RecordAs<Todo>()?.Title), "INSERT");
+        var room = Db.Channel("room:lobby");
+        room.OnBroadcast("move", m => Debug.Log(m.Payload));
+        await room.SubscribeAsync();
     }
+
+    void OnApplicationQuit() => Db.Dispose();
 }`,
   },
   pg_node: {

@@ -566,13 +566,13 @@ n	title	verdict	evidence	missing
 565	Connect > Framework: Refine	Done	studio/app/pages/connect.js:477	
 566	Connect > Framework: TanStack Start	Done	studio/app/pages/connect.js:447	
 567	Connect > Framework: Flask (Python)	Done	studio/app/pages/connect.js:502	
-568	Connect > Framework: .NET	Partial	studio/app/pages/connect.js:521 raw HttpClient; no C# client in clients/	No C#/.NET client library (auth sessions/refresh, realtime, storage); snippet is hand-rolled REST over HttpClient
+568	Connect > Framework: .NET	Done	clients/csharp (Bauta for .NET 8+ and .NET Standard 2.1): queries with typed rows, auth with refresh, session storage, OTP, OAuth PKCE, ID tokens, MFA, admin; storage with transforms and streams; Edge Functions with IAsyncEnumerable streaming; realtime changes, Broadcast and Presence with reconnect; Connect > .NET (C#) snippet uses it; 11 tests against a real server on both builds	
 569	Connect > Framework: App Router	Done	studio/app/pages/connect.js:41,222 (SSR signed-in users)	
 570	Connect > Framework: Pages Router	Done	studio/app/pages/connect.js:280	
 571	Connect > Framework: Vite	Done	studio/app/pages/connect.js:65 React (Vite)	
 572	Connect > Framework: Create React App	Done	studio/app/pages/connect.js:348	
-573	Connect > Framework: ASP.NET Core & Blazor	Partial	studio/app/pages/connect.js:521	Same as 568: no C# SDK; auth/realtime/storage must be hand-written
-574	Connect > Framework: Unity	Partial	studio/app/pages/connect.js:643 UnityWebRequest REST only	Same as 568: no C# SDK usable from Unity (auth, realtime)
+573	Connect > Framework: ASP.NET Core & Blazor	Done	studio/app/pages/connect.js aspnet: the C# client as a singleton, WithAccessToken queries as the caller of an ASP.NET Core endpoint (tested), Blazor component with live updates; clients/csharp/README.md ASP.NET Core (JwtBearer with the JWKS) and Blazor WebAssembly session storage; README samples compile	
+574	Connect > Framework: Unity	Done	studio/app/pages/connect.js unity: the C# client's .NET Standard 2.1 build (dotnet publish into Assets/Plugins), auth, queries, realtime and Broadcast; callbacks run on the registering SynchronizationContext (Unity main thread, tested with a custom context); IL2CPP link.xml and the WebGL limit documented; tests pass on the netstandard2.1 build under .NET 8, not run inside the Unity editor	
 575	Connect > Mobile: Expo React Native	Done	studio/app/pages/connect.js:553	
 576	Connect > Mobile: Flutter	Done	studio/app/pages/connect.js:150; clients/dart	
 577	Connect > Mobile: Ionic React	Done	studio/app/pages/connect.js:583	

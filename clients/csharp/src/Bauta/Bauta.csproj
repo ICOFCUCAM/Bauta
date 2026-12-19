@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- netstandard2.1 runs on Unity 2021.2+, Xamarin and Mono; net8.0 on .NET 8+ (ASP.NET Core, Blazor, MAUI). -->
+    <TargetFrameworks>net8.0;netstandard2.1</TargetFrameworks>
+    <!-- C# 9: the newest language version Unity compiles. -->
+    <LangVersion>9.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Some methods document only their less obvious parameters. -->
+    <NoWarn>$(NoWarn);CS1573</NoWarn>
+    <RootNamespace>Bauta</RootNamespace>
+    <AssemblyName>Bauta</AssemblyName>
+    <PackageId>Bauta</PackageId>
+    <Version>0.10.0</Version>
+    <Authors>Bauta contributors</Authors>
+    <Description>The C# client for Bauta: database queries, auth, storage, realtime and Edge Functions, for .NET, ASP.NET Core, Blazor and Unity.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/ICOFCUCAM/stopalava</RepositoryUrl>
+    <PackageTags>bauta;postgres;rest;realtime;auth;storage;unity;blazor</PackageTags>
+  </PropertyGroup>
+
+  <!-- System.Text.Json is part of .NET 8; netstandard2.1 gets the same library as a package. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="../../LICENSE" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+</Project>

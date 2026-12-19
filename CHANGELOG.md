@@ -16,6 +16,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **A C# and .NET client** in `clients/csharp` ([docs](clients/csharp/README.md)): one library for .NET 8+ (ASP.NET Core, Blazor, MAUI) and .NET Standard 2.1 (Unity 2021.2+). It uses only HttpClient, ClientWebSocket and System.Text.Json.
+  - **Database:** filters, ordering, ranges, counts, single rows, upsert, CSV, schemas and RPC, with typed rows (`UserId` ↔ `user_id`).
+  - **Auth:** password, codes, anonymous, ID tokens, OAuth with PKCE, MFA and admin, with automatic refresh, pluggable session storage and state-change listeners.
+  - **Storage:** transforms, signed and streamed uploads and downloads. **Edge Functions:** streamed output as `IAsyncEnumerable`.
+  - **Realtime:** row changes, Broadcast and Presence over one WebSocket that reconnects, rejoins and tracks again by itself.
+  - **For Unity and UI apps,** callbacks run on the thread that registered them. **For ASP.NET Core,** `WithAccessToken` queries as the user who called the endpoint.
+  - Project settings → Connect gains **.NET (C#)**, and its ASP.NET Core & Blazor and Unity snippets now use the client.
 - **Postgres major upgrades.** Project settings → Database → Postgres version shows the server and client-tool versions and every upgrade with its log ([docs](docs/database.md#postgres-major-upgrades)).
   - **Copy to a newer server:** a check first (reachable, newer, empty, extensions, encoding, tools, roles, slots), then roles, this database and every branch database are copied with the old ones read-only, every table's rows and every sequence compared, and statistics rebuilt. The log streams into Studio; cancel at any time. A failed, cancelled or interrupted copy makes the old databases writable again.
   - **In place:** `bauta pg-upgrade --data-dir --new-data-dir` runs `initdb`, `pg_upgrade --check` and `pg_upgrade` (copy, `--link` or `--clone`). The image now includes the PostgreSQL 16 and 17 servers.

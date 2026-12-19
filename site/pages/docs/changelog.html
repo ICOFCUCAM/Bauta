@@ -97,6 +97,7 @@
                 <li><a href="/docs/client-dart">Dart and Flutter client</a></li>
                 <li><a href="/docs/client-kotlin">Kotlin client</a></li>
                 <li><a href="/docs/client-swift">Swift client</a></li>
+                <li><a href="/docs/client-csharp">C# and .NET client</a></li>
               </ul>
             </li>
             <li>
@@ -189,6 +190,15 @@
 </ul>
 <h3 id="added">Added</h3>
 <ul>
+<li><p><strong>A C# and .NET client</strong> in <code>clients/csharp</code> (<a href="/docs/client-csharp">docs</a>): one library for .NET 8+ (ASP.NET Core, Blazor, MAUI) and .NET Standard 2.1 (Unity 2021.2+). It uses only HttpClient, ClientWebSocket and System.Text.Json.</p>
+<ul>
+<li><strong>Database:</strong> filters, ordering, ranges, counts, single rows, upsert, CSV, schemas and RPC, with typed rows (<code>UserId</code> ↔ <code>user_id</code>).</li>
+<li><strong>Auth:</strong> password, codes, anonymous, ID tokens, OAuth with PKCE, MFA and admin, with automatic refresh, pluggable session storage and state-change listeners.</li>
+<li><strong>Storage:</strong> transforms, signed and streamed uploads and downloads. <strong>Edge Functions:</strong> streamed output as <code>IAsyncEnumerable</code>.</li>
+<li><strong>Realtime:</strong> row changes, Broadcast and Presence over one WebSocket that reconnects, rejoins and tracks again by itself.</li>
+<li><strong>For Unity and UI apps,</strong> callbacks run on the thread that registered them. <strong>For ASP.NET Core,</strong> <code>WithAccessToken</code> queries as the user who called the endpoint.</li>
+<li>Project settings → Connect gains <strong>.NET (C#)</strong>, and its ASP.NET Core &amp; Blazor and Unity snippets now use the client.</li>
+</ul></li>
 <li><p><strong>Postgres major upgrades.</strong> Project settings → Database → Postgres version shows the server and client-tool versions and every upgrade with its log (<a href="/docs/database#postgres-major-upgrades">docs</a>).</p>
 <ul>
 <li><strong>Copy to a newer server:</strong> a check first (reachable, newer, empty, extensions, encoding, tools, roles, slots), then roles, this database and every branch database are copied with the old ones read-only, every table's rows and every sequence compared, and statistics rebuilt. The log streams into Studio; cancel at any time. A failed, cancelled or interrupted copy makes the old databases writable again.</li>

@@ -97,6 +97,7 @@
                 <li><a href="/docs/client-dart">Dart and Flutter client</a></li>
                 <li><a href="/docs/client-kotlin">Kotlin client</a></li>
                 <li><a href="/docs/client-swift">Swift client</a></li>
+                <li><a href="/docs/client-csharp">C# and .NET client</a></li>
               </ul>
             </li>
             <li>
@@ -710,7 +711,7 @@
 <p><code>/admin/v1/overview</code>, <code>/admin/v1/schema</code>, <code>/admin/v1/sql</code>, <code>/admin/v1/keys</code>, plus the auth, storage, functions, webhook and Sentinel admin APIs. Anything Studio does can be scripted.</p>
 <hr />
 <h2 id="9-client-libraries">9. Client libraries</h2>
-<p>All five clients cover database queries (filters, ordering, paging, counts, single rows, upsert, RPC), auth with automatic token refresh, storage including image transforms, realtime (table changes, broadcast, presence, automatic reconnection) and Edge Functions. Each one is tested in CI against a real Bauta server.</p>
+<p>All six clients cover database queries (filters, ordering, paging, counts, single rows, upsert, RPC), auth with automatic token refresh, storage including image transforms, realtime (table changes, broadcast, presence, automatic reconnection) and Edge Functions. Each one is tested in CI against a real Bauta server.</p>
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Client</th><th>Package / location</th><th>Platforms</th><th>Notes</th></tr></thead>
 <tbody>
@@ -719,6 +720,7 @@
 <tr><td><strong>Dart / Flutter</strong></td><td><code>bauta</code>, <code>clients/dart</code></td><td>Flutter on iOS, Android, web and desktop; Dart servers</td><td>Pure Dart. Password, OTP, OAuth with PKCE via deep links, native ID tokens, anonymous, MFA, admin. <code>SessionStorage</code> interface (e.g. for <code>flutter_secure_storage</code>). Streamed function output. Errors throw <code>BautaException</code>.</td></tr>
 <tr><td><strong>Kotlin / Android</strong></td><td><code>io.github.icofcucam:bauta-kotlin</code>, <code>clients/kotlin</code></td><td>Android API 26+, any JVM 17+</td><td>OkHttp, coroutines (<code>suspend</code> everywhere) and kotlinx.serialization with typed decoding. Password, OTP, OAuth with PKCE in a Custom Tab, Google ID tokens via Credential Manager, anonymous, MFA, admin. Auth events as a Flow. Streamed function output as a Flow.</td></tr>
 <tr><td><strong>Swift</strong></td><td>Swift package, <code>clients/swift</code> (root <code>Package.swift</code>)</td><td>iOS 15+, macOS 12+, tvOS 15+, watchOS 8+, Linux</td><td>No dependencies beyond Foundation; <code>async</code>/<code>await</code> and <code>Codable</code>. Password, OTP, Sign in with Apple ID tokens, OAuth with PKCE via <code>ASWebAuthenticationSession</code>, anonymous, MFA, admin. Keychain-friendly <code>SessionStorage</code>. Streamed function output. Realtime on Linux needs a libcurl with WebSocket support.</td></tr>
+<tr><td><strong>C# / .NET</strong></td><td><code>Bauta</code>, <code>clients/csharp</code> (<strong>not yet on NuGet</strong>)</td><td>.NET 8+ (ASP.NET Core, Blazor, MAUI); .NET Standard 2.1 (Unity 2021.2+, Mono)</td><td>HttpClient, ClientWebSocket and System.Text.Json; <code>async</code> with cancellation everywhere. Typed rows (PascalCase ↔ snake_case). Password, OTP, anonymous, ID tokens, OAuth with PKCE, MFA, admin. <code>WithAccessToken</code> queries as the caller of an ASP.NET Core endpoint. Realtime callbacks run on the registering SynchronizationContext (Unity main thread). Streamed function output as <code>IAsyncEnumerable</code>.</td></tr>
 </tbody>
 </table></div>
 <p>Passkey sign-in is only built into the JavaScript client. Mobile apps using the other clients can sign in with passwords, codes, OAuth or ID tokens.</p>
@@ -832,7 +834,7 @@
 <li>typecheck, lint, format check, unit tests, client build and <code>npm audit</code> (high severity)</li>
 <li>integration tests with coverage against <strong>PostgreSQL 14, 16 and 17</strong></li>
 <li>Studio browser tests in Chromium (screenshots uploaded on failure)</li>
-<li>Python (ruff, mypy, pytest), Dart (analyze, format, test), Kotlin (Gradle on Java 21) and Swift (Linux and macOS) client tests</li>
+<li>Python (ruff, mypy, pytest), Dart (analyze, format, test), Kotlin (Gradle on Java 21), Swift (Linux and macOS) and C# (.NET 8, both builds) client tests</li>
 <li>Docker image build</li>
 </ul>
 <p>Also: CodeQL scanning (<code>codeql.yml</code>), Dependabot, and a release workflow (<code>release.yml</code>) that publishes multi-architecture images (amd64 and arm64) to GitHub Container Registry for <code>v*.*.*</code> tags.</p>

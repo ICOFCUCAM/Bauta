@@ -11,6 +11,8 @@ export default tseslint.config(
       'packages/*/dist/',
       'clients/python/.venv/',
       'clients/kotlin/build/',
+      'clients/csharp/**/bin/',
+      'clients/csharp/**/obj/',
     ],
   },
   js.configs.recommended,
