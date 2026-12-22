@@ -206,6 +206,8 @@ Each has an editable template in Authentication → Email templates (`<event>_no
 
 The send-email hook receives them too. Sending never delays or fails the change itself.
 
+The new sign-in email (`new_sign_in_notification`, with `{{ .IP }}`, `{{ .Device }}` and `{{ .Reasons }}`) is sent by `AUTH_SIGNIN_RISK_ACTION`, not by this list. See [devices and sign-in risk](security.md#devices-and-sign-in-risk).
+
 ## Verification hooks
 
 | Setting                                   | Called                      | Can                                                        |

@@ -164,9 +164,10 @@ export async function authPage() {
 /** @param {string[]} params */
 export async function userPage(params) {
   const id = params[0];
-  const [u, sessions] = await Promise.all([
+  const [u, sessions, devices] = await Promise.all([
     api.get(`/auth/v1/admin/users/${encodeURIComponent(id)}`),
     api.get(`/auth/v1/admin/users/${encodeURIComponent(id)}/sessions`).catch(() => []),
+    api.get(`/auth/v1/admin/users/${encodeURIComponent(id)}/devices`).catch(() => []),
   ]);
   const banned = u.banned_until && new Date(u.banned_until) > new Date();
 
@@ -484,6 +485,7 @@ export async function userPage(params) {
       ),
     ),
     sessionsCard(id, sessions, act),
+    devicesCard(id, devices, act),
     activityCard(id),
   );
 }
@@ -511,6 +513,81 @@ export function describeDevice(ua) {
             ? 'Linux'
             : null;
   return os ? `${browser} on ${os}` : browser;
+}
+
+/**
+ * The devices a user signed in from (device trust): when first and last seen, from where, and how
+ * many sessions each holds. Signing a device out ends those sessions and forgets the device.
+ * @param {string} id @param {any[]} devices @param {(fn: () => Promise<unknown>, msg: string) => () => Promise<void>} act
+ */
+function devicesCard(id, devices, act) {
+  return h(
+    'section',
+    { class: 'card' },
+    h('h2', null, 'Devices ', h('span', { class: 'badge' }, String(devices.length))),
+    devices.length === 0
+      ? h('p', { class: 'muted' }, 'No devices on record.')
+      : h(
+          'div',
+          { class: 'grid-wrap' },
+          h(
+            'table',
+            { class: 'grid' },
+            h(
+              'thead',
+              null,
+              h(
+                'tr',
+                null,
+                ['Device', 'Last IP address', 'First seen', 'Last seen', 'Sessions', ''].map((x) => h('th', null, x)),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              devices.map((d) =>
+                h(
+                  'tr',
+                  null,
+                  h(
+                    'td',
+                    { title: d.user_agent ?? '' },
+                    describeDevice(d.user_agent),
+                    ' ',
+                    d.identified
+                      ? h('span', { class: 'badge good', title: 'The app sent a device id' }, 'identified')
+                      : h('span', { class: 'badge', title: 'Told apart by its user agent only' }, 'by user agent'),
+                  ),
+                  h('td', null, d.ip ? h('code', null, d.ip) : '—'),
+                  h('td', null, when(d.first_seen_at)),
+                  h('td', null, when(d.last_seen_at)),
+                  h('td', null, String(d.sessions)),
+                  h(
+                    'td',
+                    { class: 'row-actions' },
+                    h(
+                      'button',
+                      {
+                        class: 'danger-ghost small',
+                        onclick: act(
+                          () => api.del(`/auth/v1/admin/users/${encodeURIComponent(id)}/devices/${d.id}`),
+                          'Device signed out',
+                        ),
+                      },
+                      'Sign out device',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+    h(
+      'p',
+      { class: 'fine' },
+      'Signing a device out ends all its sessions and forgets it: the next sign-in from it counts as a new device.',
+    ),
+  );
 }
 
 /**
