@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import websocket from '@fastify/websocket';
 import { vaultSettings, type Config } from './config.js';
-import { Database } from './db/index.js';
+import { apiLoginProblem, Database } from './db/index.js';
 import { Jwt } from './auth/jwt.js';
 import { SchemaCache } from './rest/schema.js';
 import { Sentinel } from './sentinel/index.js';
@@ -253,6 +253,17 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   if (found.moved) app.log.warn(`database failover: the primary is ${found.primary}, not DATABASE_URL's server`);
   for (const h of found.stale) app.log.error(`database failover: ${h} is an old primary; rebuild it as a standby`);
   const db = new Database(cfg.databaseUrl, cfg.dbPoolMax, vaultSettings(cfg));
+  if (cfg.databaseApiUrl) {
+    // The API login role connects to the same server as DATABASE_URL (after a failover, too).
+    const api = new URL(cfg.databaseApiUrl);
+    api.host = new URL(cfg.databaseUrl).host;
+    db.useApiLogin(api.toString(), cfg.dbPoolMax);
+    const problem = await apiLoginProblem(db);
+    if (problem) {
+      await db.close();
+      throw new Error(`DATABASE_API_URL: ${problem}`);
+    }
+  }
   // DATABASE_REQUIRE_TLS (design 12): never run over an unencrypted database connection. Checked
   // before the migrations for the environment, and again once Studio's stored settings are in.
   const requireTls = async () => {

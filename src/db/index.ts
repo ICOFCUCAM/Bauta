@@ -47,6 +47,8 @@ export class Database {
   followsBranch = false;
   private connectionString: string;
   private plain?: pg.Pool;
+  /** The API login role's pool (DATABASE_API_URL): anon and authenticated requests run on it. */
+  private api?: pg.Pool;
 
   /** Observability hook: called after every query with its duration (design 07). */
   onQuery?: (sql: string, ms: number, error?: unknown) => void;
@@ -100,7 +102,16 @@ export class Database {
   ): Promise<T> {
     const role: Role = ['anon', 'authenticated', 'service_role'].includes(claims.role) ? claims.role : 'anon';
     const owner = OWNER.get(claims);
-    const client = owner === 'read' ? await this.connectWithoutSecrets() : await this.pool.connect();
+    // anon and authenticated requests use the API login role when there is one: a role that owns
+    // nothing and can only become anon or authenticated. SQL that escapes the request's role (an
+    // injected set_config('role', …) or RESET ROLE in a function) then lands in a role without
+    // rights, not in the project owner. Branch-scoped requests are administrators'.
+    const api = !owner && role !== 'service_role' && !this.branchActive() ? this.api : undefined;
+    const client = api
+      ? await api.connect()
+      : owner === 'read'
+        ? await this.connectWithoutSecrets()
+        : await this.pool.connect();
     try {
       await client.query(opts.readOnly || owner === 'read' ? 'BEGIN READ ONLY' : 'BEGIN');
       if (!owner) {
@@ -185,6 +196,17 @@ export class Database {
     this.own = new pg.Pool({ ...opts, connectionString: url });
     this.own.on('error', () => {});
     this.plain = undefined;
+    if (this.api) {
+      // The API login role follows to the same server; its own user and password stay.
+      const apiOpts = (this.api as unknown as { options: pg.PoolConfig }).options;
+      const next = new URL(String(apiOpts.connectionString));
+      const to = new URL(url);
+      next.host = to.host;
+      const oldApi = this.api;
+      this.api = new pg.Pool({ ...apiOpts, connectionString: next.toString() });
+      this.api.on('error', () => {});
+      void oldApi.end().catch(() => {});
+    }
     void old.end().catch(() => {});
     void oldPlain?.end().catch(() => {});
   }
@@ -203,7 +225,30 @@ export class Database {
     return this.plain.connect();
   }
 
+  private branchActive() {
+    const b = this.followsBranch ? branchContext.getStore() : undefined;
+    return !!b && b.db !== this;
+  }
+
+  /** Run anon and authenticated requests as the API login role at `url` (DATABASE_API_URL). */
+  useApiLogin(url: string, max: number) {
+    const opts = (this.own as unknown as { options: pg.PoolConfig }).options;
+    this.api = new pg.Pool({
+      connectionString: url,
+      max,
+      application_name: 'bauta-api',
+      ...(opts.options ? { options: opts.options } : {}),
+    });
+    this.api.on('error', () => {});
+  }
+
+  /** The API login role's pool, if there is one (for start-up checks). */
+  get apiPool(): pg.Pool | undefined {
+    return this.api;
+  }
+
   async close() {
+    await this.api?.end();
     await this.plain?.end();
     return this.own.end();
   }
@@ -212,4 +257,45 @@ export class Database {
 /** Quote a SQL identifier. Callers must still validate identifiers against the schema. */
 export function ident(name: string): string {
   return '"' + name.replace(/"/g, '""') + '"';
+}
+
+/**
+ * Why the API login role (DATABASE_API_URL) is unsafe to use, or null if it's fine. It must be a
+ * member of anon and authenticated, and nothing more: no superuser, BYPASSRLS or CREATEROLE, no
+ * membership in service_role, the project owner or any role that bypasses row level security, and
+ * no objects of its own.
+ */
+export async function apiLoginProblem(db: Database): Promise<string | null> {
+  const pool = db.apiPool;
+  if (!pool) return null;
+  const owner = (await db.query<{ u: string }>('SELECT current_user AS u')).rows[0].u;
+  let c: pg.PoolClient;
+  try {
+    c = await pool.connect();
+  } catch (e) {
+    return `can't connect (${(e as Error).message})`;
+  }
+  try {
+    const r = await c.query<{ me: string; bad: string[]; owns: number; missing: string[] }>(
+      `SELECT current_user AS me,
+              ARRAY(SELECT x.rolname::text FROM pg_roles x
+                     WHERE (x.rolsuper OR x.rolbypassrls OR x.rolcreaterole OR x.rolname IN ('service_role', $1))
+                       AND pg_has_role(current_user, x.oid, 'MEMBER') ORDER BY 1) AS bad,
+              (SELECT count(*)::int FROM pg_class WHERE relowner = (SELECT oid FROM pg_roles WHERE rolname = current_user))
+                + (SELECT count(*)::int FROM pg_namespace WHERE nspowner = (SELECT oid FROM pg_roles WHERE rolname = current_user))
+                + (SELECT count(*)::int FROM pg_proc WHERE proowner = (SELECT oid FROM pg_roles WHERE rolname = current_user)) AS owns,
+              ARRAY(SELECT r::text FROM unnest(ARRAY['anon', 'authenticated']) AS r
+                     WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r)
+                        OR NOT pg_has_role(current_user, r, 'MEMBER')) AS missing`,
+      [owner],
+    );
+    const { me, bad, owns, missing } = r.rows[0];
+    if (me === owner) return 'it logs in as the same role as DATABASE_URL';
+    if (bad.length) return `${me} can become ${bad.join(', ')}; it must only be a member of anon and authenticated`;
+    if (owns) return `${me} owns ${owns} database object(s); the API login role must own nothing`;
+    if (missing.length) return `${me} is not a member of ${missing.join(' and ')} (GRANT anon, authenticated TO ${me})`;
+    return null;
+  } finally {
+    c.release();
+  }
 }

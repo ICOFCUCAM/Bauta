@@ -254,6 +254,11 @@ bauta upgrade --rollback --restore-data   # ...and restore its safety backup</co
 <pre class="code"><code class="language-bash">psql &quot;$SUPERUSER_URL&quot; -v owner=bauta -v password=&quot;'&lt;strong password&gt;'&quot; -v db=app \
      -f scripts/bootstrap-roles.sql</code></pre>
 <p>Then point <code>DATABASE_URL</code> at the new role, for example <code>postgres://bauta:…@db:5432/app?sslmode=require</code>. If the roles are missing, startup fails with a message pointing back to this step.</p>
+<h3 id="the-api-login-role">The API login role</h3>
+<p>Signed-in and anonymous requests should log in as a second role that owns nothing. Then SQL injected into one of your functions can't take a request back to the owner (see <a href="/docs/security#tenant-isolation">tenant isolation</a>). <code>bauta deploy init</code> and <code>bauta deploy add-project</code> create it as <code>bauta_api</code> and set <code>DATABASE_API_URL</code>. On an existing database, run this once as a superuser:</p>
+<pre class="code"><code class="language-sql">CREATE ROLE bauta_api LOGIN NOINHERIT PASSWORD '&lt;strong password&gt;';
+GRANT anon, authenticated TO bauta_api;</code></pre>
+<p>Then set <code>DATABASE_API_URL=postgres://bauta_api:…@db:5432/app</code> (same server and database as <code>DATABASE_URL</code>) and restart. Bauta refuses to start if the role can do more than become <code>anon</code> or <code>authenticated</code>.</p>
 <h2 id="your-own-schema">Your own schema</h2>
 <p>Put your migrations in a directory, named <code>NNNN_description.sql</code>, and set <code>MIGRATIONS_DIR</code>. They run after Bauta's core migrations, each in a transaction, and are recorded with a checksum:</p>
 <pre class="code"><code>migrations-app/

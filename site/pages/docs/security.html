@@ -151,6 +151,7 @@
               <li><a href="#rotating-the-jwt-secret">Rotating the JWT secret</a></li>
               <li><a href="#configuration-drift-and-retention">Configuration drift and retention</a></li>
               <li><a href="#operating-sentinel">Operating Sentinel</a></li>
+              <li><a href="#tenant-isolation">Tenant isolation</a></li>
               <li><a href="#known-limitations">Known limitations</a></li>
               <li><a href="#reporting-vulnerabilities">Reporting vulnerabilities</a></li>
             </ol>
@@ -190,6 +191,8 @@
 <tr><td>Stolen admin passwords and shared dashboard credentials</td><td>Team members sign in individually with scrypt-hashed passwords and TOTP (required for owners and admins in production; single-use codes, attempt limits). Sessions are hashed, end after 1 hour idle or 12 hours by default (both configurable), and are revocable. Account and IP lockout. Owner safeguards. Role changes take effect at once, including on the member's tokens. See <a href="/docs/access">access.md</a>.</td></tr>
 <tr><td>Webhook spoofing</td><td>HMAC-SHA256 signatures with timestamps</td></tr>
 <tr><td>Signed upload URLs abused for other paths</td><td>Upload tokens are bound to a single bucket and path, and permission is checked against RLS when signing</td></tr>
+<tr><td>SQL injected into your own functions escaping the request's role</td><td>Signed-in and anonymous requests log in as an API role that owns nothing and can only become <code>anon</code> or <code>authenticated</code> (<code>DATABASE_API_URL</code>), so an injected <code>set_config('role', …)</code> or <code>RESET ROLE</code> reaches nothing. The advisor flags API functions that build SQL from strings. See <a href="#tenant-isolation">tenant isolation</a>.</td></tr>
+<tr><td>Views and functions that run with the owner's rights and skip RLS</td><td>Advisor errors for such views, for API roles that can become a role that bypasses RLS, and for tables owned by an API role. <strong>Force RLS</strong> (Database → Policies) binds the owner to the policies too.</td></tr>
 </tbody>
 </table></div>
 <h2 id="sentinel-detection-layers">Sentinel detection layers</h2>
@@ -259,6 +262,25 @@
 <li><strong>History.</strong> Every scheduled audit is kept with its score (100, minus 25 per critical, 10 per high, 4 per medium, 1 per low finding) for 400 days, with what changed since the previous one.</li>
 <li><strong>Feed health.</strong> The signed rule feed reports ok, stale (no successful check for three intervals) or failing, and the audit says so.</li>
 <li><strong>Exports.</strong> Security events export as JSON lines or CSV for forensic tools; every export is audited.</li>
+</ul>
+<h2 id="tenant-isolation">Tenant isolation</h2>
+<p>Row level security is the wall between your users. Bauta checks it from the attacker's side: an integration suite (<code>test/integration/tenant-isolation.test.ts</code>) signs in two users and has one try to read, change or delete the other's data through every path. It runs as a non-superuser owner, like a real deployment. The paths it tries:</p>
+<ul>
+<li><strong>REST:</strong> filters, <code>or</code>, exact counts, <code>HEAD</code>, CSV, aggregates, embedding through foreign keys, upserts, <code>PUT</code>, and reassigning a row's owner.</li>
+<li><strong>RPC:</strong> functions called with the caller's rights, and function names and arguments that try to be SQL.</li>
+<li><strong>Other entry points:</strong> GraphQL queries and mutations, profiles naming Bauta's own schemas, forged roles, <code>alg: none</code> and wrongly signed tokens, the branch header, and storage downloads, listing, signing, overwriting, moving, copying and deleting.</li>
+</ul>
+<p>Three things can still undo a policy, and each has a defence:</p>
+<ol>
+<li><strong>SQL injected into a function you wrote.</strong> If a function builds SQL from its arguments (<code>EXECUTE '…' || arg</code>), a caller can add <code>SELECT set_config('role', 'none', true)</code>. That turns the request back into the role it logged in as. With one login for everything, that role is the project owner, and every table is open to the caller. So signed-in and anonymous requests log in as <code>bauta_api</code> instead (<code>DATABASE_API_URL</code>). It owns nothing and can only become <code>anon</code> or <code>authenticated</code>; an escape reaches a role that can't read any table. Bauta refuses to start if the role can do more: superuser, <code>BYPASSRLS</code>, <code>CREATEROLE</code>, membership in <code>service_role</code> or the owner, or objects of its own. <code>service_role</code> requests and Bauta's own work still use <code>DATABASE_URL</code>. The advisor reports API-callable functions that build SQL from strings (<code>dynamic_sql_in_api_function</code>). Pass values with <code>EXECUTE … USING</code>, and names with <code>format('%I')</code>.</li>
+<li><strong>Views and <code>SECURITY DEFINER</code> functions.</strong> They run with their owner's rights, and a table's owner skips its policies. The advisor reports both kinds. Set <code>security_invoker</code> on views. <strong>Force RLS</strong> on a table (Database → Policies, or <code>ALTER TABLE … FORCE ROW LEVEL SECURITY</code>) binds the owner too. The owner is a member of <code>authenticated</code>, so the same policies then apply, with the caller's claims.</li>
+<li><strong>Roles.</strong> The advisor reports <code>anon</code> or <code>authenticated</code> when they can become a superuser or a role with <code>BYPASSRLS</code> (<code>api_role_bypasses_rls</code>), and tables owned by them (<code>table_owned_by_api_role</code>): a table's owner is exempt from its policies.</li>
+</ol>
+<p>Limits:</p>
+<ul>
+<li>Requests answered by a read replica, and requests inside a Studio branch, log in as their own database's owner. Only administrators use branches.</li>
+<li>The vault key is a setting of every Bauta connection, <code>bauta_api</code>'s included, so a function you write can read it. On its own it decrypts nothing: only the owner and <code>service_role</code> can read the encrypted secrets.</li>
+<li>Under the default storage policy, folder names carry no rights. Users own the files they upload, wherever they put them, so one user can create a file under another user's id. To make a folder belong to its user, use the folder template in Storage → <strong>Policies</strong> (<code>(storage.foldername(name))[1] = auth.uid()::text</code>).</li>
 </ul>
 <h2 id="known-limitations">Known limitations</h2>
 <ul>

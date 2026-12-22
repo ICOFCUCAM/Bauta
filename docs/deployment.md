@@ -130,6 +130,17 @@ psql "$SUPERUSER_URL" -v owner=bauta -v password="'<strong password>'" -v db=app
 
 Then point `DATABASE_URL` at the new role, for example `postgres://bauta:…@db:5432/app?sslmode=require`. If the roles are missing, startup fails with a message pointing back to this step.
 
+### The API login role
+
+Signed-in and anonymous requests should log in as a second role that owns nothing. Then SQL injected into one of your functions can't take a request back to the owner (see [tenant isolation](security.md#tenant-isolation)). `bauta deploy init` and `bauta deploy add-project` create it as `bauta_api` and set `DATABASE_API_URL`. On an existing database, run this once as a superuser:
+
+```sql
+CREATE ROLE bauta_api LOGIN NOINHERIT PASSWORD '<strong password>';
+GRANT anon, authenticated TO bauta_api;
+```
+
+Then set `DATABASE_API_URL=postgres://bauta_api:…@db:5432/app` (same server and database as `DATABASE_URL`) and restart. Bauta refuses to start if the role can do more than become `anon` or `authenticated`.
+
 ## Your own schema
 
 Put your migrations in a directory, named `NNNN_description.sql`, and set `MIGRATIONS_DIR`. They run after Bauta's core migrations, each in a transaction, and are recorded with a checksum:

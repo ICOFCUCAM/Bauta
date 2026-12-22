@@ -338,9 +338,10 @@ export function buildGraphqlSchema(cache: SchemaCache): GraphQLSchema {
             }
             for (const { field, fk } of toOne.get(t.name) ?? []) {
               const ref = byName.get(fk.refTable)!;
-              const nullable = fk.columns.some((col) => t.columns.get(col)?.nullable !== false);
+              // Always nullable, even for a NOT NULL foreign key: row-level security can hide the
+              // referenced row from this caller, and one hidden parent must not fail the whole query.
               f[field] = {
-                type: nullable ? nodeType(ref) : new GraphQLNonNull(nodeType(ref)),
+                type: nodeType(ref),
                 resolve: (row, _a, ctx) => lookupOne(ctx, ref, fk, row),
               };
             }

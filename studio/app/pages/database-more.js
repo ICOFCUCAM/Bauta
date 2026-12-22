@@ -349,6 +349,21 @@ export async function policiesTab() {
                 },
                 t.rls ? 'Disable RLS' : 'Enable RLS',
               ),
+              t.rls
+                ? h(
+                    'button',
+                    {
+                      class: 'ghost small',
+                      title: 'Forced row level security also applies to the table’s owner',
+                      onclick: () =>
+                        change(
+                          `${t.force_rls ? 'Stop forcing' : 'Force'} RLS on ${key}`,
+                          `ALTER TABLE ${sqlName(t.schema, t.name)} ${t.force_rls ? 'NO FORCE' : 'FORCE'} ROW LEVEL SECURITY;`,
+                        ),
+                    },
+                    t.force_rls ? 'Unforce RLS' : 'Force RLS',
+                  )
+                : null,
               h('button', { class: 'ghost small', onclick: () => testAs(key) }, 'Test as a role'),
               h('button', { class: 'secondary small', onclick: () => newPolicy(tables, key) }, icon('plus'), ' Policy'),
             ),

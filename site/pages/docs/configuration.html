@@ -173,6 +173,7 @@
 <tr><td><code>HOST</code></td><td><code>0.0.0.0</code></td><td></td></tr>
 <tr><td><code>LOG_LEVEL</code></td><td><code>info</code></td><td><code>fatal</code> <code>error</code> <code>warn</code> <code>info</code> <code>debug</code> <code>trace</code> <code>silent</code></td></tr>
 <tr><td><code>DATABASE_URL</code></td><td><code>postgres://postgres@127.0.0.1:5432/postgres</code></td><td>Use a non-superuser owner role in production</td></tr>
+<tr><td><code>DATABASE_API_URL</code></td><td></td><td>The login role signed-in and anonymous requests use: one that owns nothing and can only become <code>anon</code> and <code>authenticated</code> (<code>deploy init</code> creates <code>bauta_api</code>). Same server and database as <code>DATABASE_URL</code>; it follows a failover. See <a href="/docs/deployment#the-api-login-role">the API login role</a></td></tr>
 <tr><td><code>DB_POOL_MAX</code></td><td><code>20</code></td><td>Maximum database connections per instance (Project settings → Database; the advisor warns when all servers can exceed <code>max_connections</code>)</td></tr>
 <tr><td><code>SQL_CRON_ENABLED</code></td><td><code>true</code></td><td>Run SQL cron jobs (Database → Cron) on this instance</td></tr>
 <tr><td><code>PIPELINES_ENABLED</code></td><td><code>true</code></td><td>Run pipelines (Integrations → Pipelines) on this instance; with several, each pipeline runs on one of them</td></tr>

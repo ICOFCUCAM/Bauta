@@ -190,6 +190,13 @@
 </ul>
 <h3 id="added">Added</h3>
 <ul>
+<li><p><strong>Tenant isolation hardening.</strong></p>
+<ul>
+<li><strong>A second login role for API requests.</strong> Signed-in and anonymous requests log in as <code>bauta_api</code> (<code>DATABASE_API_URL</code>), which owns nothing and can only become <code>anon</code> or <code>authenticated</code>. SQL injected into one of your functions (<code>set_config('role', …)</code>) used to reach the project owner, and every table; now it reaches a role that can read nothing. New deployments create the role; existing ones can add it with two SQL statements. Bauta refuses to start if the role can do more. See <a href="/docs/security#tenant-isolation">tenant isolation</a>.</li>
+<li><strong>Advisor checks</strong> for API roles that can become a superuser or a role with <code>BYPASSRLS</code>, for tables owned by an API role, and for API-callable functions that build SQL from strings.</li>
+<li><strong>Force RLS</strong> button in Database → Policies.</li>
+<li><strong>A cross-tenant attack suite</strong> that tries every API path to reach another user's rows and files.</li>
+</ul></li>
 <li><p><strong>Database failover.</strong> <code>bauta deploy add-standby</code> adds a streaming standby, on the same server or a second one over a private network. Bauta always uses the primary on the newest timeline, so every server follows a failover and none goes back to an old primary. Database → Failover offers a planned switchover that loses nothing and a promotion for when the primary is down. Automatic failover is opt-in (<code>DATABASE_FAILOVER_AUTO</code>) and only promotes a standby that has lost the primary too. New deployments grant Bauta's role what failover needs. See <a href="/docs/database#failover">failover</a>.</p></li>
 <li><p><strong>Several projects on one server.</strong> <code>bauta deploy add-project &lt;name&gt; --domain …</code> adds a project with its own PostgreSQL, Bauta, secrets, backups and memory limits behind one shared Caddy; <code>bauta deploy projects</code> lists them. A <code>deploy init</code> server takes more projects the same way. Each project folder works with <code>bauta upgrade</code>, <code>link</code> and <code>doctor</code> as before. See <a href="/docs/deployment#several-projects-on-one-server">several projects on one server</a>.</p></li>
 <li><p><strong>Move users from Supabase.</strong> Authentication → <strong>Import</strong> in Studio, <code>bauta auth import-supabase</code> and <code>POST /admin/v1/auth/imports</code> read a Supabase project's <code>auth</code> schema and copy its users with their ids, passwords, login provider links, verified TOTP and phone MFA, and (optionally) signed-in sessions. Supabase's bcrypt password hashes are checked as they are and replaced with scrypt at each user's first sign-in, so nobody has to reset a password. A dry run reports what would happen and every conflict; runs can be repeated. See <a href="/docs/supabase-comparison#moving-users">moving users</a>.</p></li>
@@ -294,6 +301,7 @@
 </ul>
 <h3 id="fixed">Fixed</h3>
 <ul>
+<li>GraphQL: a to-one relationship is now nullable, even over a <code>NOT NULL</code> foreign key. Row level security can hide the related row, which used to fail the whole query.</li>
 <li>Two Sentinel signatures (<code>xss-handler</code> and <code>ssti</code>) were slow on input crafted from repeated <code>&lt;</code> or <code>{</code> characters: 1 MiB took a second. They now look for the event or template keyword first, and match the same attacks in a few milliseconds.</li>
 <li>The email templates page names all thirteen emails, and shows the variables security notices use.</li>
 <li>The Integrations page no longer says pipelines copy to analytics buckets: they copy to PostgreSQL or an HTTPS endpoint.</li>

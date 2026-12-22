@@ -49,6 +49,11 @@ export interface Config {
   host: string;
   logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
   databaseUrl: string;
+  /**
+   * DATABASE_API_URL: the login role anon and authenticated requests connect as. It owns nothing
+   * and can only become anon or authenticated, so SQL that escapes a request's role gains nothing.
+   */
+  databaseApiUrl?: string;
   dbPoolMax: number;
   /** Run SQL cron jobs (bauta.cron_jobs) on this server. */
   sqlCronEnabled: boolean;
@@ -639,6 +644,18 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   } catch {
     problems.push('DATABASE_URL is not a valid URL');
   }
+  const databaseApiUrl = opt('DATABASE_API_URL');
+  if (databaseApiUrl) {
+    try {
+      const u = new URL(databaseApiUrl);
+      if (u.protocol !== 'postgres:' && u.protocol !== 'postgresql:')
+        problems.push('DATABASE_API_URL must be a postgres:// URL');
+      else if (!u.username || u.username === new URL(databaseUrl).username)
+        problems.push('DATABASE_API_URL must log in as its own role, not DATABASE_URL’s');
+    } catch {
+      problems.push('DATABASE_API_URL is not a valid URL');
+    }
+  }
 
   const jwtSecretRaw = opt('BAUTA_JWT_SECRET');
   const jwtSecret = jwtSecretRaw ?? randomBytes(48).toString('base64url');
@@ -1176,6 +1193,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     host: str('HOST', '0.0.0.0'),
     logLevel: oneOf('LOG_LEVEL', 'info', ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const),
     databaseUrl,
+    databaseApiUrl,
     dbPoolMax: int('DB_POOL_MAX', 20, 1, 1000),
     sqlCronEnabled: bool('SQL_CRON_ENABLED', true),
     pipelinesEnabled: bool('PIPELINES_ENABLED', true),

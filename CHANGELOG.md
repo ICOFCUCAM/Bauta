@@ -16,6 +16,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Tenant isolation hardening.**
+  - **A second login role for API requests.** Signed-in and anonymous requests log in as `bauta_api` (`DATABASE_API_URL`), which owns nothing and can only become `anon` or `authenticated`. SQL injected into one of your functions (`set_config('role', …)`) used to reach the project owner, and every table; now it reaches a role that can read nothing. New deployments create the role; existing ones can add it with two SQL statements. Bauta refuses to start if the role can do more. See [tenant isolation](docs/security.md#tenant-isolation).
+  - **Advisor checks** for API roles that can become a superuser or a role with `BYPASSRLS`, for tables owned by an API role, and for API-callable functions that build SQL from strings.
+  - **Force RLS** button in Database → Policies.
+  - **A cross-tenant attack suite** that tries every API path to reach another user's rows and files.
 - **Database failover.** `bauta deploy add-standby` adds a streaming standby, on the same server or a second one over a private network. Bauta always uses the primary on the newest timeline, so every server follows a failover and none goes back to an old primary. Database → Failover offers a planned switchover that loses nothing and a promotion for when the primary is down. Automatic failover is opt-in (`DATABASE_FAILOVER_AUTO`) and only promotes a standby that has lost the primary too. New deployments grant Bauta's role what failover needs. See [failover](docs/database.md#failover).
 - **Several projects on one server.** `bauta deploy add-project <name> --domain …` adds a project with its own PostgreSQL, Bauta, secrets, backups and memory limits behind one shared Caddy; `bauta deploy projects` lists them. A `deploy init` server takes more projects the same way. Each project folder works with `bauta upgrade`, `link` and `doctor` as before. See [several projects on one server](docs/deployment.md#several-projects-on-one-server).
 - **Move users from Supabase.** Authentication → **Import** in Studio, `bauta auth import-supabase` and `POST /admin/v1/auth/imports` read a Supabase project's `auth` schema and copy its users with their ids, passwords, login provider links, verified TOTP and phone MFA, and (optionally) signed-in sessions. Supabase's bcrypt password hashes are checked as they are and replaced with scrypt at each user's first sign-in, so nobody has to reset a password. A dry run reports what would happen and every conflict; runs can be repeated. See [moving users](docs/supabase-comparison.md#moving-users).
@@ -115,6 +120,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- GraphQL: a to-one relationship is now nullable, even over a `NOT NULL` foreign key. Row level security can hide the related row, which used to fail the whole query.
 - Two Sentinel signatures (`xss-handler` and `ssti`) were slow on input crafted from repeated `<` or `{` characters: 1 MiB took a second. They now look for the event or template keyword first, and match the same attacks in a few milliseconds.
 - The email templates page names all thirteen emails, and shows the variables security notices use.
 - The Integrations page no longer says pipelines copy to analytics buckets: they copy to PostgreSQL or an HTTPS endpoint.

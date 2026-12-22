@@ -104,6 +104,30 @@ export const RULES: Rule[] = [
     'Views run with their owner’s rights unless security_invoker is set, so row level security of the tables underneath is bypassed for callers.',
   ),
   r(
+    'api_role_bypasses_rls',
+    'security',
+    'security',
+    'error',
+    'API role bypasses row level security',
+    'anon or authenticated can become a superuser or a role with BYPASSRLS, so every policy is skipped for API requests.',
+  ),
+  r(
+    'table_owned_by_api_role',
+    'security',
+    'security',
+    'error',
+    'Table owned by an API role',
+    'A table’s owner is exempt from its row level security. When anon or authenticated own a table, their requests skip its policies.',
+  ),
+  r(
+    'dynamic_sql_in_api_function',
+    'security',
+    'security',
+    'warn',
+    'API function builds SQL from strings',
+    "EXECUTE with concatenated or %s-formatted text lets a caller inject statements, such as set_config('role', …), that leave the request’s role behind.",
+  ),
+  r(
     'definer_search_path',
     'security',
     'security',
@@ -569,10 +593,53 @@ export async function batch3Lints(q: Query, add: Add, check: Check, userNs: stri
           category: 'security',
           level: 'error',
           title: `View ${v.view} runs with its owner's rights and bypasses row level security`,
-          detail: 'Set security_invoker so the caller’s policies apply to the tables underneath.',
+          detail:
+            'Set security_invoker so the caller’s policies apply to the tables underneath. Forcing row level security on those tables also stops the owner from skipping them.',
           sql: `ALTER VIEW ${v.view} SET (security_invoker = true);`,
         });
     }
+  });
+
+  await check('roles that skip row level security', async () => {
+    // API requests run as anon or authenticated. If either can become a superuser, a BYPASSRLS
+    // role or a table's owner (by membership), row level security no longer protects that table.
+    for (const r of await q<{ role: string; via: string }>(
+      `SELECT a.rolname AS role, x.rolname AS via
+         FROM pg_roles a JOIN pg_roles x ON (x.rolsuper OR x.rolbypassrls) AND pg_has_role(a.oid, x.oid, 'MEMBER')
+        WHERE a.rolname IN ('anon', 'authenticated') ORDER BY 1, 2`,
+    ))
+      add({
+        kind: 'api_role_bypasses_rls',
+        object: r.role,
+        category: 'security',
+        level: 'error',
+        title:
+          r.role === r.via
+            ? `API role ${r.role} bypasses row level security`
+            : `API role ${r.role} can become ${r.via}, which bypasses row level security`,
+        detail: 'Requests run as this role, so every policy is skipped for them.',
+        sql:
+          r.role === r.via
+            ? `ALTER ROLE ${r.role} NOSUPERUSER NOBYPASSRLS;`
+            : `REVOKE ${JSON.stringify(r.via)} FROM ${r.role};`,
+      });
+    for (const t of await q<{ tbl: string; owner: string; via: string }>(
+      `SELECT format('%I.%I', n.nspname, c.relname) AS tbl, o.rolname AS owner, a.rolname AS via
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_roles o ON o.oid = c.relowner
+         JOIN pg_roles a ON a.rolname IN ('anon', 'authenticated') AND pg_has_role(a.oid, o.oid, 'MEMBER')
+        WHERE c.relkind IN ('r', 'p') AND c.relrowsecurity AND NOT c.relforcerowsecurity AND ${userNs} AND ${exposed('c')}
+        ORDER BY 1, 3`,
+    ))
+      add({
+        kind: 'table_owned_by_api_role',
+        object: t.tbl,
+        category: 'security',
+        level: 'error',
+        title: `Table ${t.tbl} is owned by ${t.owner}, so ${t.via} requests skip its policies`,
+        detail:
+          'A table’s owner is exempt from its row level security. Give the table to the project owner, or force row level security on it.',
+        sql: `ALTER TABLE ${t.tbl} OWNER TO CURRENT_USER;`,
+      });
   });
 
   await check('relations without RLS support', async () => {
@@ -601,12 +668,16 @@ export async function batch3Lints(q: Query, add: Add, check: Check, userNs: stri
       anon: boolean;
       auth: boolean;
       callable: boolean;
+      dynamic: boolean;
     }>(
       `SELECT format('%I.%I(%s)', n.nspname, p.proname, pg_get_function_identity_arguments(p.oid)) AS fn,
               p.prosecdef AS definer, coalesce(p.proconfig::text LIKE '%search_path=%', false) AS pinned,
               has_function_privilege('anon', p.oid, 'EXECUTE') AS anon,
               has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth,
-              (n.nspname = ANY($1) AND p.prorettype <> 'trigger'::regtype) AS callable
+              (n.nspname = ANY($1) AND p.prorettype <> 'trigger'::regtype) AS callable,
+              -- Dynamic SQL built from strings: EXECUTE with || or format('%s').
+              (p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
+                AND p.prosrc ~* '\\mexecute\\M' AND (p.prosrc ~ '\\|\\|' OR p.prosrc ~* 'format\\s*\\([^)]*%s')) AS dynamic
          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE ${userNs} AND p.prokind IN ('f', 'p')
           AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')`,
@@ -633,6 +704,16 @@ export async function batch3Lints(q: Query, add: Add, check: Check, userNs: stri
           detail:
             'It runs with its owner’s rights through /rest/v1/rpc. Revoke EXECUTE from the API roles, or check the caller inside it.',
           sql: `REVOKE EXECUTE ON FUNCTION ${f.fn} FROM PUBLIC, anon, authenticated;`,
+        });
+      if (f.dynamic && f.callable && (f.anon || f.auth))
+        add({
+          kind: 'dynamic_sql_in_api_function',
+          object: f.fn,
+          category: 'security',
+          level: 'warn',
+          title: `Function ${f.fn} builds SQL from strings and can be called through the API`,
+          detail:
+            "If an argument reaches that SQL unquoted, a caller can inject statements, including RESET ROLE, which leaves the row level security of the request behind. Pass values with EXECUTE … USING, and names with format('%I').",
         });
     }
   });
