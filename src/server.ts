@@ -80,6 +80,8 @@ import { VectorStore, vectorRoutes } from './storage/vectors.js';
 import { IcebergCatalog, icebergRoutes } from './storage/iceberg.js';
 import { CdnPurger, LifecycleRunner, ReplicationWorker, replicaBackend } from './storage/workers.js';
 import { StorageLog } from './storage/logs.js';
+import { DownloadLog } from './storage/downloads.js';
+import { Quarantine } from './storage/quarantine.js';
 import { Importer } from './storage/import.js';
 import { guardedFetch } from './storage/outbound.js';
 import { redact, Telemetry } from './observability/telemetry.js';
@@ -152,6 +154,7 @@ export interface Server {
   replication: ReplicationWorker | null;
   cdn: CdnPurger;
   storageLog: StorageLog;
+  downloads: DownloadLog;
   importer: Importer;
   telemetry: Telemetry;
   sampler: MetricsSampler;
@@ -380,6 +383,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     }),
   );
   if (cfg.sentinel.enabled) storage.inspector = uploadInspector;
+  // SENTINEL_UPLOAD_QUARANTINE: refused files are kept for review (read on each refusal).
+  const quarantine = new Quarantine(db, storage);
+  storage.quarantine = quarantine;
+  // Download records (buckets with download_log) and Sentinel's mass-download events.
+  const downloads = new DownloadLog(db, cfg, sentinel, warn);
+  storage.downloads = downloads;
   const uploads = new UploadStore(db, storage, () => cfg.storage.maxResumableBytes);
   const replicaStore = replicaBackend(cfg);
   const replication = replicaStore ? new ReplicationWorker(db, objectStore, replicaStore, app.log) : null;
@@ -818,7 +827,16 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   vectorRoutes(app, ctx, vectors);
   const iceberg = new IcebergCatalog(ctx, storage);
   icebergRoutes(app, ctx, iceberg);
-  storageAdminRoutes(app, ctx, { engine: storage, lifecycle, replication, cdn, importer, media });
+  storageAdminRoutes(app, ctx, {
+    engine: storage,
+    lifecycle,
+    replication,
+    cdn,
+    importer,
+    media,
+    quarantine,
+    downloads,
+  });
   // Before sentinelRoutes: /sentinel/v1/events/export must win over any later pattern.
   securityOperationsRoutes(app, ctx);
   sentinelRoutes(app, ctx);
@@ -997,6 +1015,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   // Always started: STORAGE_ACCESS_LOG can be turned on in Studio, and the flush and clean-up
   // timers must run then (an empty buffer costs nothing).
   storageLog.start();
+  downloads.start();
 
   return {
     app,
@@ -1020,6 +1039,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     replication,
     cdn,
     storageLog,
+    downloads,
     importer,
     telemetry,
     sampler,
@@ -1045,6 +1065,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       replication?.stop();
       cdn.stop();
       await storageLog.stop();
+      await downloads.stop();
       auditor.stop();
       backups.stop();
       licences.stop();

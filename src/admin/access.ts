@@ -20,6 +20,7 @@ export const PERMISSIONS = [
   'users:impersonate',
   'storage:read',
   'storage:write',
+  'storage:quarantine',
   'functions:read',
   'functions:write',
   'functions:secrets',
@@ -51,6 +52,7 @@ export const PERMISSION_INFO: Record<Permission, string> = {
   'users:impersonate': 'Act as a user for a limited time (read-only by default; every use is audited)',
   'storage:read': 'List and download all files',
   'storage:write': 'Upload, move and delete files; manage buckets',
+  'storage:quarantine': 'Review quarantined uploads (metadata only), release them into their bucket or delete them',
   'functions:read': 'View Edge Functions, settings, logs and schedules',
   'functions:write': 'Deploy, configure, invoke and delete Edge Functions',
   'functions:secrets': 'View names of and change project secrets',
@@ -106,6 +108,7 @@ export const PERMISSION_GROUPS: { id: string; label: string; description: string
       'users:impersonate',
       'storage:read',
       'storage:write',
+      'storage:quarantine',
       'realtime:broadcast',
     ],
   },
@@ -154,6 +157,7 @@ export const ROLES = {
     'project:read',
     'security:read',
     'security:write',
+    'storage:quarantine',
     'audit:read',
     'users:read',
     'backups:read',
@@ -380,6 +384,9 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Vector buckets (gap batch 8): Get, List and Query only read.
   if (route.startsWith('/storage/v1/vector/'))
     return /\/(Get|List|Query)\w+$/.test(route) ? 'storage:read' : 'storage:write';
+  // The quarantine holds what Sentinel refused; download records name users and IP addresses.
+  if (route.startsWith('/admin/v1/storage/quarantine')) return 'storage:quarantine';
+  if (route === '/admin/v1/storage/downloads') return 'logs:read';
   if (route.startsWith('/admin/v1/storage/')) return rw('storage:read', 'storage:write');
   if (route === '/storage/v1/object/list/:bucket') return 'storage:read';
   if (route.startsWith('/storage/v1/object/sign/') || route.startsWith('/storage/v1/render/image/sign/'))

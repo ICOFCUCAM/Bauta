@@ -21,6 +21,7 @@ import {
   type StorageEngine,
 } from './engine.js';
 import { bucketTag, objectTag } from './workers.js';
+import type { DownloadVia } from './downloads.js';
 
 /** Thrown to roll back a permission probe transaction. */
 class ProbeDone extends Error {}
@@ -73,6 +74,7 @@ export function bucketSettings(b: Record<string, unknown>): Record<string, unkno
   if (has('transform_presets_only')) out.transform_presets_only = b.transform_presets_only === true;
   if (has('replicate')) out.replicate = b.replicate === true;
   if (has('encrypted')) out.encrypted = b.encrypted === true;
+  if (has('download_log')) out.download_log = b.download_log === true;
   if (has('cache_control')) out.cache_control = validateCacheControl(b.cache_control);
   if (has('cors_origins')) {
     const o = strings('cors_origins');
@@ -192,6 +194,7 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
         if (e.code === '23514') throw new ApiError(400, 'Invalid bucket settings', 'invalid');
         throw e;
       });
+    engine.downloads?.forget(id);
     await audit(ctx, req, admin, 'bucket.update', id, settings);
     return r.rows[0];
   });
@@ -320,7 +323,7 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
     req: FastifyRequest,
     reply: FastifyReply,
     obj: ObjectRow,
-    opts: { cacheable?: boolean; bucket?: BucketRow } = {},
+    opts: { cacheable?: boolean; bucket?: BucketRow; via?: DownloadVia; claims?: Claims } = {},
   ) {
     const etag = `"${obj.sha256}"`;
     const size = Number(obj.size);
@@ -361,6 +364,16 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
     // HEAD: answered by the GET handler; Fastify sends the headers and drops the body.
     const body = await engine.open(obj, range ?? undefined);
     if (!body) throw new ApiError(404, 'The object’s contents are missing from storage', 'not_found');
+    if (opts.via && req.method === 'GET')
+      engine.downloads?.observe({
+        bucket: obj.bucket_id,
+        name: obj.name,
+        objectId: obj.id,
+        claims: opts.claims,
+        ip: req.ip,
+        via: opts.via,
+        bytes: range ? range.end - range.start + 1 : size,
+      });
     if (range) {
       return reply
         .code(206)
@@ -381,7 +394,7 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
       [bucket, name],
     );
     if (!rows[0]) throw new ApiError(404, 'Object not found', 'not_found');
-    return serve(req, reply, rows[0], { cacheable: true, bucket: rows[0].b });
+    return serve(req, reply, rows[0], { cacheable: true, bucket: rows[0].b, via: 'public' });
   };
   app.get('/storage/v1/object/public/:bucket/*', publicObject);
 
@@ -464,7 +477,7 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
       name,
     ]);
     if (!rows[0]) throw new ApiError(404, 'Object not found', 'not_found');
-    return serve(req, reply, rows[0]);
+    return serve(req, reply, rows[0], { via: 'signed' });
   };
   app.get('/storage/v1/object/sign/:bucket/*', signedObject);
 
@@ -480,7 +493,7 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
           .rows,
     );
     if (!rows[0]) throw new ApiError(404, 'Object not found', 'not_found');
-    return serve(req, reply, rows[0]);
+    return serve(req, reply, rows[0], { via: 'api', claims });
   };
   app.get('/storage/v1/object/authenticated/:bucket/*', ownObject);
   app.get('/storage/v1/object/:bucket/*', ownObject);

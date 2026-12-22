@@ -10,6 +10,7 @@ import type { ObjectBackend } from './backends.js';
 import { decryptRange, encrypt, Keyring, KmsKeys, LocalKeys, type KeyProvider } from './crypto.js';
 import { UploadRejected, type UploadInspector, type UploadScan } from '../sentinel/uploads.js';
 import { QUARANTINE_BUCKET, quarantinable, type Quarantine } from './quarantine.js';
+import type { DownloadLog } from './downloads.js';
 
 /**
  * The storage engine (design 06): the one path every write and delete takes, whether it comes from
@@ -56,6 +57,7 @@ export interface BucketRow {
   cache_control: string | null;
   transform_presets_only: boolean;
   replicate: boolean;
+  download_log: boolean;
   encrypted: boolean;
 }
 
@@ -197,6 +199,8 @@ export class StorageEngine {
   inspector?: UploadInspector;
   /** Where refused files are kept when SENTINEL_UPLOAD_QUARANTINE is on; set by the server. */
   quarantine?: Quarantine;
+  /** Download records and mass-download detection; set by the server. */
+  downloads?: DownloadLog;
 
   /**
    * Store contents under a new id; returns their size and checksums. With `scan`, every chunk
