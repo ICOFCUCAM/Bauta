@@ -413,6 +413,10 @@ export interface AuthConfig {
   auditLog: boolean;
   /** Days auth.audit_log_entries rows are kept (0 = forever). */
   auditLogRetentionDays: number;
+  /** Signed-in users may download their own data (GET /auth/v1/user/export). */
+  selfExport: boolean;
+  /** Hours between a user's self-service exports. */
+  selfExportIntervalHours: number;
   /** Optional SQL function (schema.name) that can rewrite access token claims. */
   accessTokenHook?: string;
   oauth: Record<string, OAuthProviderConfig>;
@@ -1271,6 +1275,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       },
       auditLog: bool('AUTH_AUDIT_LOG', true),
       auditLogRetentionDays: int('AUTH_AUDIT_LOG_RETENTION_DAYS', 90, 0, 3650),
+      selfExport: bool('AUTH_SELF_EXPORT', false),
+      selfExportIntervalHours: int('AUTH_SELF_EXPORT_INTERVAL_HOURS', 24, 1, 8760),
       accessTokenHook,
       oauth,
       sms,
