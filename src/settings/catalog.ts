@@ -479,7 +479,7 @@ const base: SettingDef[] = [
     key: 'AUTH_HOOK_CUSTOM_ACCESS_TOKEN',
     section: 'auth.hooks',
     label: 'Custom access token',
-    help: 'schema.function: add claims to every access token.',
+    help: 'schema.function or https:// URL: add or change claims in every access token.',
     type: 'string',
     placeholder: 'public.custom_access_token_hook',
   },

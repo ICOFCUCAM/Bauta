@@ -75,10 +75,48 @@ async function findingsView(type) {
   const q = query();
   const level = q.get('level') ?? '';
   const focus = q.get('key');
-  const [r, health] = await Promise.all([
-    api.get(`/admin/v1/advisors?type=${type}`),
+  const [found, health] = await Promise.all([
+    api
+      .get(`/admin/v1/advisors?type=${type}`)
+      .catch((/** @type {any} */ e) => (type === 'health' ? { failed: e } : Promise.reject(e))),
     type === 'health' && api.can('metrics:read') ? api.get('/admin/v1/health').catch(() => null) : null,
   ]);
+  // Findings live in the database: when it doesn't answer, the Health tab says so instead of failing.
+  if (found.failed) {
+    const ready = await fetch('/health/ready')
+      .then((x) => x.json())
+      .catch(() => null);
+    return h(
+      'div',
+      { class: 'stack' },
+      h(
+        'div',
+        { class: 'callout bad', role: 'alert', 'data-part': 'database-down' },
+        h('strong', null, 'The database is not answering. '),
+        ready?.checks
+          ? `Readiness: ${Object.entries(ready.checks)
+              .map(([k, v]) => `${k} ${v ? 'ok' : 'failing'}`)
+              .join(', ')}. `
+          : '',
+        'Findings cannot be loaded until it is back. ',
+        h('a', { href: '#/observability/~logs?service=postgres' }, 'Database logs'),
+      ),
+      health?.checks
+        ? h(
+            'ul',
+            { class: 'findings' },
+            health.checks.map((/** @type {any} */ c) =>
+              h(
+                'li',
+                { class: ['finding', c.status === 'fail' ? 'error' : c.status === 'warn' ? 'warn' : 'ok'] },
+                h('strong', null, c.title),
+              ),
+            ),
+          )
+        : null,
+    );
+  }
+  const r = found;
   const counts = r.counts[type];
   const all = /** @type {any[]} */ (r.findings);
   const open = all.filter((f) => !f.resolved_at && !f.dismissed_at && (!level || f.level === level));

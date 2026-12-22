@@ -233,6 +233,7 @@ export interface PoolerStats {
   clients: number;
   auth_failures: number;
   refused: number;
+  bans: ReturnType<Pooler['bans']>;
   pools: {
     id: string;
     user: string;
@@ -406,10 +407,14 @@ export class Pooler {
           wire.write(message('v', Buffer.concat([int32(0), int32(options.length), ...options.map(cstr)])));
         }
       }
-      if (!this.allowed.empty && !this.allowed.allows(ip))
+      if (!this.allowed.empty && !this.allowed.allows(ip)) {
+        this.refusal(ip, 'network_restricted', 'Address not in NETWORK_ALLOWLIST');
         return fatal({ code: '28000', message: 'Your network address is not allowed to reach this project' });
-      if (this.cfg.pooler.requireTls && !secured)
+      }
+      if (this.cfg.pooler.requireTls && !secured) {
+        this.refusal(ip, 'tls_required', 'Plain-text connection refused (POOLER_REQUIRE_TLS)');
         return fatal({ code: '28000', message: 'The connection pooler requires TLS: connect with sslmode=require' });
+      }
       const params = startup.params;
       const user = params.get('user');
       if (!user) return fatal({ code: '28000', message: 'no user name given' });
@@ -419,10 +424,13 @@ export class Pooler {
           message: 'Replication connections are not supported through the pooler: connect to the database directly',
         });
       const blocked = this.failures.get(ip)?.blockedUntil;
-      if (blocked && blocked > Date.now())
+      if (blocked && blocked > Date.now()) {
+        this.refusal(ip, 'banned', 'Address banned after repeated failed logins');
         return fatal({ code: '28000', message: 'Too many failed logins from this address: try again later' });
+      }
       if (this.clients.size >= this.cfg.pooler.maxClients) {
         this.refused++;
+        this.refusal(ip, 'too_many_clients', `POOLER_MAX_CLIENT_CONN (${this.cfg.pooler.maxClients}) reached`);
         return fatal({
           code: '53300',
           message: `Too many client connections to the pooler (POOLER_MAX_CLIENT_CONN = ${this.cfg.pooler.maxClients})`,
@@ -444,6 +452,13 @@ export class Pooler {
       this.clients.set(client.pid, client);
       pool.clients.add(client);
       wire.onClose = () => this.clientGone(client!);
+      this.log?.log({
+        service: 'pooler',
+        level: 'info',
+        event: 'pooler.client_connected',
+        message: `Client connected as ${user} to ${database} (${mode} mode${client.tls ? ', TLS' : ''})`,
+        data: { ip, user, database, mode, tls: client.tls, pid: client.pid },
+      });
 
       // Session mode: the client keeps one server connection; transaction mode learns the
       // server's parameters once per pool.
@@ -712,6 +727,20 @@ export class Pooler {
   private clientGone(c: ClientConn) {
     if (c.closed) return;
     c.closed = true;
+    if (this.clients.has(c.pid))
+      this.log?.log({
+        service: 'pooler',
+        level: 'info',
+        event: 'pooler.client_disconnected',
+        message: `Client ${c.pool?.user ?? ''} disconnected after ${Math.round((Date.now() - c.connectedAt) / 1000)}s`,
+        data: {
+          ip: c.ip,
+          user: c.pool?.user,
+          database: c.pool?.database,
+          pid: c.pid,
+          seconds: Math.round((Date.now() - c.connectedAt) / 1000),
+        },
+      });
     this.clients.delete(c.pid);
     c.pool?.clients.delete(c);
     if (c.pool) {
@@ -779,6 +808,7 @@ export class Pooler {
     } catch (e) {
       raw.destroy();
       pool.stats.serverErrors++;
+      this.serverError(pool, `could not reach the database: ${(e as Error).message}`);
       throw new PoolerError({
         code: '08006',
         message: `The pooler could not reach the database: ${(e as Error).message}`,
@@ -827,6 +857,10 @@ export class Pooler {
     } catch (e) {
       wire.destroy();
       pool.stats.serverErrors++;
+      this.serverError(
+        pool,
+        `could not log in to the database: ${e instanceof PoolerError ? e.pg.message : (e as Error).message}`,
+      );
       if (e instanceof PoolerError) throw e;
       throw new PoolerError({
         code: '08006',
@@ -1058,7 +1092,47 @@ export class Pooler {
     if (!pool) return false;
     for (const s of [...pool.idle]) this.destroyServer(s);
     for (const s of pool.all) if (!s.client) this.destroyServer(s);
+    this.log?.log({
+      service: 'pooler',
+      level: 'info',
+      event: 'pooler.reconnect',
+      message: `Pool ${pool.user}@${pool.database} (${pool.mode}) recycled: idle server connections closed`,
+      data: { pool: id, user: pool.user, database: pool.database },
+    });
     return true;
+  }
+
+  /** Addresses that failed to log in recently, and those banned for it (Supabase's "Banned IPs"). */
+  bans(): { ip: string; failures: number; since: string; banned_until: string | null }[] {
+    const now = Date.now();
+    return [...this.failures]
+      .filter(([, f]) => now - f.since < 900_000 || (f.blockedUntil ?? 0) > now)
+      .map(([ip, f]) => ({
+        ip,
+        failures: f.n,
+        since: new Date(f.since).toISOString(),
+        banned_until: f.blockedUntil && f.blockedUntil > now ? new Date(f.blockedUntil).toISOString() : null,
+      }))
+      .sort((a, b) => Number(!!b.banned_until) - Number(!!a.banned_until) || b.failures - a.failures);
+  }
+
+  /** Lifts a ban (and forgets the failures) for one address; true if there was one. */
+  unban(ip: string): boolean {
+    return this.failures.delete(ip);
+  }
+
+  private refusal(ip: string, reason: string, message: string) {
+    this.log?.log({ service: 'pooler', level: 'warn', event: 'pooler.refused', message, data: { ip, reason } });
+  }
+
+  private serverError(pool: Pool, message: string) {
+    this.log?.log({
+      service: 'pooler',
+      level: 'error',
+      event: 'pooler.server_error',
+      message: `Pool ${pool.user}@${pool.database}: ${message}`,
+      data: { user: pool.user, database: pool.database, mode: pool.mode },
+    });
   }
 
   private idOf(p: Pool) {
@@ -1081,6 +1155,7 @@ export class Pooler {
       clients: this.clients.size,
       auth_failures: this.authFailures,
       refused: this.refused,
+      bans: this.bans(),
       pools: [...this.pools.values()].map((pool) => {
         const active = [...pool.all].filter((s) => s.client).length;
         return {

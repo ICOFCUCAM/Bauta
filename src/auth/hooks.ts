@@ -57,6 +57,7 @@ export class AuthHooks {
   get configured() {
     const h = this.cfg.hooks;
     return {
+      custom_access_token: !!this.cfg.accessTokenHook,
       before_user_created: !!h.beforeUserCreated,
       before_user_login: !!h.beforeUserLogin,
       send_email: !!h.sendEmail,
@@ -140,6 +141,16 @@ export class AuthHooks {
         valid,
       }),
     );
+  }
+
+  /**
+   * Custom access token: receives {user_id, claims, authentication_method} and returns {claims}.
+   * A SQL function or an https:// endpoint (signed like every other hook).
+   */
+  async customAccessToken(event: Record<string, unknown>): Promise<unknown> {
+    const target = this.cfg.accessTokenHook;
+    if (!target) return null;
+    return this.call(target, 'custom-access-token', event);
   }
 
   private async call(target: string, name: string, event: Record<string, unknown>): Promise<unknown> {

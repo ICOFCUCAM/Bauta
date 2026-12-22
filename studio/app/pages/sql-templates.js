@@ -292,13 +292,24 @@ from pg_statio_user_tables;`,
     kind: 'template',
     group: 'Inspect',
     title: 'Large objects',
-    description: 'Large objects stored with lo_import, with their owner and size.',
-    sql: `select m.oid, pg_get_userbyid(m.lomowner) as owner,
-       pg_size_pretty(sum(octet_length(l.data))) as size
-from pg_largeobject_metadata m
-left join pg_largeobject l on l.loid = m.oid
-group by m.oid, m.lomowner
-order by sum(octet_length(l.data)) desc nulls last;`,
+    description:
+      'The largest objects in the database (tables, indexes, TOAST and materialized views), then any lo_import large objects.',
+    sql: `select n.nspname as schema, c.relname as name,
+       case c.relkind when 'r' then 'table' when 'p' then 'partitioned table' when 'i' then 'index'
+                      when 'I' then 'partitioned index' when 't' then 'TOAST' when 'm' then 'materialized view'
+                      else c.relkind::text end as kind,
+       pg_size_pretty(pg_relation_size(c.oid)) as size
+from pg_class c
+join pg_namespace n on n.oid = c.relnamespace
+where c.relkind in ('r', 'p', 'i', 'I', 't', 'm')
+order by pg_relation_size(c.oid) desc
+limit 50;
+
+-- Large objects stored with lo_import (pg_largeobject_metadata is readable by every role).
+select pg_get_userbyid(lomowner) as owner, count(*) as large_objects
+from pg_largeobject_metadata
+group by lomowner
+order by 2 desc;`,
   },
   {
     id: 'replication-status',
@@ -607,6 +618,8 @@ create policy "Update own todos" on public.todos for update to authenticated
   using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 create policy "Delete own todos" on public.todos for delete to authenticated
   using ((select auth.uid()) = user_id);
+-- The API reaches a table only with a grant; the policies above then pick the rows.
+grant select, insert, update, delete on public.todos to authenticated;
 
 select realtime.enable('public.todos');`,
   },
@@ -632,6 +645,8 @@ create policy "People insert their own profile" on public.profiles for insert to
   with check ((select auth.uid()) = id);
 create policy "People update their own profile" on public.profiles for update to authenticated
   using ((select auth.uid()) = id);
+grant select on public.profiles to anon, authenticated;
+grant insert, update on public.profiles to authenticated;
 
 -- Create a profile row whenever someone signs up.
 create or replace function public.handle_new_user()
@@ -710,14 +725,17 @@ alter table public.channels enable row level security;
 alter table public.channel_members enable row level security;
 alter table public.messages enable row level security;
 
-create policy "Members see their channels" on public.channels for select to authenticated
-  using (public.is_member(id));
+create policy "Members and creators see their channels" on public.channels for select to authenticated
+  using (public.is_member(id) or created_by = (select auth.uid()));
 create policy "Anyone signed in creates channels" on public.channels for insert to authenticated
   with check (created_by = (select auth.uid()));
 create policy "Members see who else is in" on public.channel_members for select to authenticated
   using (public.is_member(channel_id));
-create policy "Creators add themselves as owner" on public.channel_members for insert to authenticated
-  with check (user_id = (select auth.uid()) and exists (
+create policy "Channel creators add members" on public.channel_members for insert to authenticated
+  with check (exists (
+    select 1 from public.channels c where c.id = channel_id and c.created_by = (select auth.uid())));
+create policy "Members leave, creators remove" on public.channel_members for delete to authenticated
+  using (user_id = (select auth.uid()) or exists (
     select 1 from public.channels c where c.id = channel_id and c.created_by = (select auth.uid())));
 create policy "Members read messages" on public.messages for select to authenticated
   using (public.is_member(channel_id));
@@ -725,6 +743,9 @@ create policy "Members post as themselves" on public.messages for insert to auth
   with check (user_id = (select auth.uid()) and public.is_member(channel_id));
 create policy "Authors delete their messages" on public.messages for delete to authenticated
   using (user_id = (select auth.uid()));
+
+grant select, insert on public.channels to authenticated;
+grant select, insert, delete on public.channel_members, public.messages to authenticated;
 
 select realtime.enable('public.messages');`,
   },
@@ -788,6 +809,9 @@ alter table public.subscriptions enable row level security;
 create policy "People read their own subscription" on public.subscriptions for select to authenticated
   using ((select auth.uid()) = user_id);
 
+grant select on public.products, public.prices to anon, authenticated;
+grant select on public.subscriptions to authenticated;
+
 -- Next: create the "Stripe webhook" Edge Function and write events into these tables
 -- with the service key.`,
   },
@@ -796,7 +820,8 @@ create policy "People read their own subscription" on public.subscriptions for s
     kind: 'quickstart',
     group: 'Quickstarts',
     title: 'NextAuth (Auth.js) schema',
-    description: 'The tables the Auth.js database adapter expects, in their own schema that the API does not expose.',
+    description:
+      'The tables the Auth.js adapter expects, in their own schema that only the service key can reach. Add next_auth to API_SCHEMAS so the adapter can use it.',
     sql: `create schema if not exists next_auth;
 revoke all on schema next_auth from public, anon, authenticated;
 
@@ -850,7 +875,12 @@ as $$
     nullif(current_setting('request.jwt.claim.sub', true), ''),
     (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')
   )::uuid
-$$;`,
+$$;
+
+-- The adapter connects with the service key: only service_role reaches this schema.
+-- Then add next_auth to API_SCHEMAS (Project settings → Data API) so the API serves it.
+grant usage on schema next_auth to service_role;
+grant all on all tables in schema next_auth to service_role;`,
   },
   {
     id: 'qs-vector-search',
@@ -871,6 +901,7 @@ create table public.documents (
 );
 alter table public.documents enable row level security;
 create policy "Documents are readable when signed in" on public.documents for select to authenticated using (true);
+grant select on public.documents to authenticated;
 
 create index documents_embedding_idx on public.documents
   using hnsw (embedding extensions.vector_cosine_ops);
@@ -910,6 +941,7 @@ create table public.documents (
   embedding extensions.vector(1536)
 );
 alter table public.documents enable row level security;
+-- No policies: LangChain writes and searches with the service key, so the documents stay private.
 
 create or replace function public.match_documents(
   query_embedding extensions.vector(1536),
@@ -947,6 +979,7 @@ $$;`,
 );
 alter table public.colors enable row level security;
 create policy "Colors are public" on public.colors for select to anon, authenticated using (true);
+grant select on public.colors to anon, authenticated;
 
 insert into public.colors (name, hex) values
   ('black', '#000000'), ('white', '#ffffff'), ('red', '#ff0000'), ('lime', '#00ff00'),
@@ -966,7 +999,8 @@ insert into public.colors (name, hex) values
   name text not null
 );
 alter table public.instruments enable row level security;
-create policy "Instruments are public" on public.instruments for select to anon using (true);
+create policy "Instruments are public" on public.instruments for select to anon, authenticated using (true);
+grant select on public.instruments to anon, authenticated;
 
 insert into public.instruments (name) values ('violin'), ('viola'), ('cello');`,
   },

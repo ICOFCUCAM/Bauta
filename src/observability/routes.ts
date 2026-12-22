@@ -24,7 +24,7 @@ import { LEVELS } from './telemetry.js';
 
 const SERVICES = ['api', 'auth', 'storage', 'realtime', 'functions', 'admin', 'security', 'webhooks', 'system'];
 /** Every service that writes to the unified log, for drain filters. */
-const LOG_SERVICES = [...SERVICES, 'postgres', 'pipelines', 'replicas'];
+const LOG_SERVICES = [...SERVICES, 'postgres', 'pipelines', 'replicas', 'pooler', 'custom'];
 const uuid = (raw: unknown, what = 'id') => {
   const v = String(raw);
   if (!/^[0-9a-f-]{36}$/.test(v)) throw new ApiError(400, `Invalid ${what}`);

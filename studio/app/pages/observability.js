@@ -367,8 +367,12 @@ const SERVICES = [
   'webhooks',
   'pipelines',
   'replicas',
+  'pooler',
+  'custom',
   'system',
 ];
+/** Services that answer HTTP requests: the API & services dashboard charts their requests. */
+const HTTP_SERVICES = ['api', 'auth', 'storage', 'realtime', 'functions', 'admin', 'security', 'webhooks', 'system'];
 const TOP_BY = ['path', 'route', 'ip', 'user_id', 'status', 'event', 'service', 'user_agent', 'role', 'method'];
 
 async function logs() {
@@ -791,7 +795,7 @@ async function services() {
           'aria-label': 'Service',
           onchange: (/** @type {any} */ e) => (location.hash = tabLink('api', { range, service: e.target.value })),
         },
-        SERVICES.map((s) => h('option', { value: s, selected: s === service }, s)),
+        HTTP_SERVICES.map((s) => h('option', { value: s, selected: s === service }, s)),
       ),
     ),
     rangePicker('api', range),

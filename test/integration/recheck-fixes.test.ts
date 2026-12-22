@@ -1,0 +1,330 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer as createHttp } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { createHmac } from 'node:crypto';
+import { decodeJwt } from 'jose';
+import type { Server } from '../../src/server.js';
+import { freshServer, newIp } from './helpers.js';
+// @ts-expect-error Studio module (plain JS, no declarations)
+import { SQL_TEMPLATES } from '../../studio/app/pages/sql-templates.js';
+
+/** Gaps found by the December recheck of the 604 Supabase dashboard items, and their fixes. */
+const DB = 'bauta_test_recheck_fixes';
+let s: Server;
+let anon: string;
+let service: string;
+
+before(async () => {
+  s = await freshServer(DB, { AUTH_EMAIL_CONFIRM: 'false', AUTH_EMAIL_RATE_LIMIT: '0' });
+  anon = await s.ctx.jwt.anonKey;
+  service = await s.ctx.jwt.serviceKey;
+});
+
+after(async () => {
+  await s.close();
+  delete process.env.AUTH_EMAIL_CONFIRM;
+  delete process.env.AUTH_EMAIL_RATE_LIMIT;
+});
+
+const sql = async (query: string) =>
+  (
+    await s.app.inject({ method: 'POST', url: '/admin/v1/sql', headers: { apikey: service }, payload: { query } })
+  ).json();
+const signUp = async (email: string) => {
+  const r = await s.app.inject({
+    method: 'POST',
+    url: '/auth/v1/signup',
+    headers: { apikey: anon },
+    payload: { email, password: 'recheck passphrase 1' },
+    remoteAddress: newIp(),
+  });
+  assert.equal(r.statusCode, 200, r.body);
+  return { token: r.json().access_token as string, id: r.json().user.id as string };
+};
+const rest = (method: string, url: string, token?: string, payload?: unknown, headers: Record<string, string> = {}) =>
+  s.app.inject({
+    method: method as 'GET',
+    url,
+    headers: { apikey: anon, ...(token && { authorization: `Bearer ${token}` }), ...headers },
+    ...(payload !== undefined && { payload: payload as object }),
+    remoteAddress: newIp(),
+  });
+
+test('the SQL editor runs CREATE/DROP INDEX CONCURRENTLY and VACUUM, which cannot run in a transaction', async () => {
+  await sql('create table public.big (id int primary key, v text)');
+  const made = await sql('create index concurrently big_v_idx on public.big (v)');
+  assert.equal(made.error, undefined, JSON.stringify(made.error));
+  assert.equal(made.transaction, false);
+  const idx = await sql(`select indexname from pg_indexes where tablename = 'big' and indexname = 'big_v_idx'`);
+  assert.deepEqual(idx.results[0].rows, [['big_v_idx']]);
+  assert.equal((await sql('vacuum (analyze) public.big')).error, undefined);
+  assert.equal((await sql('drop index concurrently public.big_v_idx')).error, undefined);
+
+  // Several statements: each runs on its own; a failure says which ones already ran.
+  const mixed = await sql(
+    'create index concurrently big_a on public.big (v); create index concurrently big_a on public.big (v);',
+  );
+  assert.match(mixed.error.message, /already exists/);
+  assert.match(mixed.error.detail, /Statements 1 to 1 ran/);
+  // Ordinary SQL still runs in one transaction: a failure undoes everything.
+  const tx = await sql('create table public.t1 (id int); select 1/0;');
+  assert.ok(tx.error);
+  assert.equal((await sql(`select to_regclass('public.t1')::text`)).results[0].rows[0][0], null);
+});
+
+test('every SQL quickstart runs, and the app can use it through the API as its policies intend', async () => {
+  const quickstarts = (SQL_TEMPLATES as { id: string; kind: string; sql: string }[]).filter(
+    (t) => t.kind === 'quickstart',
+  );
+  assert.ok(quickstarts.length >= 9);
+  for (const q of quickstarts) {
+    // The two vector templates both create public.documents: run them one after the other.
+    if (q.id === 'qs-langchain') await sql('drop function public.match_documents; drop table public.documents');
+    const r = await sql(q.sql);
+    assert.equal(r.error, undefined, `${q.id}: ${JSON.stringify(r.error)}`);
+  }
+
+  // Public tables are readable without signing in.
+  for (const t of ['colors', 'instruments', 'products', 'prices', 'profiles']) {
+    const r = await rest('GET', `/rest/v1/${t}?select=*`);
+    assert.equal(r.statusCode, 200, `${t}: ${r.body}`);
+  }
+  assert.equal((await rest('GET', '/rest/v1/colors?name=eq.navy&select=hex')).json()[0].hex, '#000080');
+
+  const ann = await signUp('ann.qs@example.com');
+  const bob = await signUp('bob.qs@example.com');
+
+  // User management: a profile was created at sign-up, and its owner can update it.
+  const prof = await rest('PATCH', `/rest/v1/profiles?id=eq.${ann.id}`, ann.token, { username: 'ann' });
+  assert.equal(prof.statusCode, 204, prof.body);
+  assert.equal((await rest('GET', `/rest/v1/profiles?id=eq.${ann.id}&select=username`)).json()[0].username, 'ann');
+
+  // Todos: each person sees only their own.
+  assert.equal((await rest('POST', '/rest/v1/todos', ann.token, { task: 'write tests' })).statusCode, 201);
+  assert.equal((await rest('GET', '/rest/v1/todos?select=task', ann.token)).json().length, 1);
+  assert.equal((await rest('GET', '/rest/v1/todos?select=task', bob.token)).json().length, 0);
+
+  // Chat: the creator makes a channel, joins it, adds someone, and both talk; others see nothing.
+  const ch = await rest(
+    'POST',
+    '/rest/v1/channels',
+    ann.token,
+    { slug: 'general' },
+    { prefer: 'return=representation' },
+  );
+  assert.equal(ch.statusCode, 201, ch.body);
+  const channel = ch.json()[0].id;
+  const join = await rest('POST', '/rest/v1/channel_members', ann.token, {
+    channel_id: channel,
+    user_id: ann.id,
+    role: 'owner',
+  });
+  assert.equal(join.statusCode, 201, join.body);
+  assert.equal(
+    (await rest('POST', '/rest/v1/messages', bob.token, { channel_id: channel, message: 'hi' })).statusCode,
+    403,
+    'not a member yet',
+  );
+  assert.equal(
+    (await rest('POST', '/rest/v1/channel_members', ann.token, { channel_id: channel, user_id: bob.id })).statusCode,
+    201,
+  );
+  assert.equal(
+    (await rest('POST', '/rest/v1/messages', bob.token, { channel_id: channel, message: 'hi' })).statusCode,
+    201,
+  );
+  assert.equal((await rest('GET', '/rest/v1/messages?select=message', ann.token)).json().length, 1);
+  const carl = await signUp('carl.qs@example.com');
+  assert.equal((await rest('GET', '/rest/v1/messages?select=message', carl.token)).json().length, 0);
+  assert.equal((await rest('GET', '/rest/v1/channels?select=slug', carl.token)).json().length, 0);
+
+  // Stripe: people read their own subscription only.
+  await sql(`insert into public.products (id, name) values ('prod_1', 'Pro');
+             insert into public.prices (id, product_id, currency) values ('price_1', 'prod_1', 'usd');
+             insert into public.subscriptions (id, user_id, status, price_id) values ('sub_1', '${ann.id}', 'active', 'price_1');`);
+  assert.equal((await rest('GET', '/rest/v1/subscriptions?select=id', ann.token)).json().length, 1);
+  assert.equal((await rest('GET', '/rest/v1/subscriptions?select=id', bob.token)).json().length, 0);
+
+  // Auth.js: only the service key reaches next_auth.
+  const grants = await sql(
+    `select has_table_privilege('service_role', 'next_auth.users', 'insert'),
+            has_table_privilege('anon', 'next_auth.users', 'select'),
+            has_schema_privilege('authenticated', 'next_auth', 'usage')`,
+  );
+  assert.deepEqual(grants.results[0].rows[0], [true, false, false]);
+
+  // Vector search (LangChain variant last): signed-in users search through the function.
+  const doc = await sql(`insert into public.documents (content, embedding)
+                         values ('hello', array_fill(0.1, array[1536])::extensions.vector) returning id`);
+  assert.equal(doc.error, undefined, JSON.stringify(doc.error));
+});
+
+test('the custom access token hook can be an HTTPS endpoint, signed like the other HTTP hooks', async () => {
+  const secret = 'recheck-hook-secret-0123456789';
+  const seen: { sigOk: boolean; event: { user_id: string; authentication_method: string } }[] = [];
+  let reject = false;
+  const hook = createHttp((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      const h = req.headers as Record<string, string>;
+      const sig = createHmac('sha256', secret)
+        .update(`${h['webhook-id']}.${h['webhook-timestamp']}.${body}`)
+        .digest('base64');
+      const event = JSON.parse(body);
+      seen.push({ sigOk: h['webhook-signature'] === `v1,${sig}`, event });
+      res.setHeader('content-type', 'application/json');
+      if (reject) return res.end(JSON.stringify({ error: { http_code: 403, message: 'Account suspended' } }));
+      // Adds a claim, and tries to change a protected one (ignored).
+      res.end(JSON.stringify({ claims: { ...event.claims, plan: 'pro', role: 'service_role' } }));
+    });
+  });
+  await new Promise<void>((ok) => hook.listen(0, '127.0.0.1', ok));
+  const auth = s.ctx.cfg.auth;
+  auth.accessTokenHook = `http://127.0.0.1:${(hook.address() as AddressInfo).port}/hook`;
+  auth.hooks.secret = secret;
+  try {
+    const u = await signUp('hooked@example.com');
+    const claims = decodeJwt(u.token);
+    assert.equal(claims.plan, 'pro');
+    assert.equal(claims.role, 'authenticated', 'protected claims are kept');
+    assert.equal(seen.length, 1);
+    assert.ok(seen[0].sigOk, 'the request is signed with AUTH_HOOK_SECRET');
+    assert.equal(seen[0].event.user_id, u.id);
+
+    const st = await s.app.inject({ method: 'GET', url: '/admin/v1/auth/security', headers: { apikey: service } });
+    assert.equal(st.json().hooks.custom_access_token, true);
+
+    reject = true;
+    const r = await s.app.inject({
+      method: 'POST',
+      url: '/auth/v1/token?grant_type=password',
+      headers: { apikey: anon },
+      payload: { email: 'hooked@example.com', password: 'recheck passphrase 1' },
+      remoteAddress: newIp(),
+    });
+    assert.equal(r.statusCode, 403, r.body);
+    assert.match(r.body, /Account suspended/);
+  } finally {
+    auth.accessTokenHook = undefined;
+    hook.close();
+  }
+});
+
+test('the logs warehouse: apps send their own events, then query them with SQL', async () => {
+  const send = (payload: unknown) =>
+    s.app.inject({
+      method: 'POST',
+      url: '/admin/v1/logs/events',
+      headers: { apikey: service },
+      payload: payload as object,
+    });
+  const ok = await send({
+    collection: 'checkout',
+    events: [
+      { event: 'order.paid', message: 'Order 1 paid', data: { order: 1, amount: 25 } },
+      { event: 'order.paid', message: 'Order 2 paid', data: { order: 2, amount: 40 } },
+      { event: 'order.failed', level: 'warn', message: 'Card declined', data: { order: 3 } },
+    ],
+  });
+  assert.equal(ok.statusCode, 202, ok.body);
+  assert.equal(ok.json().accepted, 3);
+  assert.equal((await send({ collection: 'Bad Name', events: [{}] })).statusCode, 400);
+  assert.equal((await send({ collection: 'x', events: [{ level: 'fatal' }] })).statusCode, 400);
+  assert.equal((await send({ collection: 'x', events: [{ at: '2001-01-01' }] })).statusCode, 400);
+  assert.equal((await send({ collection: 'x', events: Array(1001).fill({}) })).statusCode, 413);
+  // Sending needs the service key (or an admin token with Project write).
+  const anonSend = await s.app.inject({
+    method: 'POST',
+    url: '/admin/v1/logs/events',
+    headers: { apikey: anon },
+    payload: { collection: 'x', events: [{}] },
+  });
+  assert.equal(anonSend.statusCode, 403);
+
+  await s.ctx.telemetry!.flush();
+  const q = await s.app.inject({
+    method: 'POST',
+    url: '/admin/v1/logs/sql',
+    headers: { apikey: service },
+    payload: {
+      sql: `select event, count(*)::int as n, sum((data->>'amount')::int)::int as amount
+              from custom_logs where collection = 'checkout' group by 1 order by 1`,
+      range: '1h',
+    },
+  });
+  assert.equal(q.statusCode, 200, q.body);
+  assert.deepEqual(q.json().rows, [
+    { event: 'order.failed', n: 1, amount: null },
+    { event: 'order.paid', n: 2, amount: 65 },
+  ]);
+  const t = await s.app.inject({ method: 'GET', url: '/admin/v1/logs/templates', headers: { apikey: service } });
+  for (const v of ['pooler_logs', 'custom_logs', 'auth_audit']) assert.ok(t.json().views.includes(v), v);
+  // Every log template runs.
+  for (const tpl of t.json().templates as { id: string; sql: string }[]) {
+    const r = await s.app.inject({
+      method: 'POST',
+      url: '/admin/v1/logs/sql',
+      headers: { apikey: service },
+      payload: { sql: tpl.sql, range: '1h' },
+    });
+    assert.equal(r.statusCode, 200, `${tpl.id}: ${r.body}`);
+  }
+});
+
+test('lints: plain-text pooler clients, and a public bucket listed through a broad anon policy', async () => {
+  const { analyze } = await import('../../src/schema/advisor.js');
+  const cfg = s.ctx.cfg;
+  const before = { ...cfg.pooler };
+  Object.assign(cfg.pooler, { port: 6543, host: '0.0.0.0', requireTls: false, tlsCert: undefined, tlsKey: undefined });
+  const setup = await sql(`insert into storage.buckets (id, public) values ('pics', true);
+             create policy "anyone reads" on storage.objects for select to anon using (true);`);
+  assert.equal(setup.error, undefined, JSON.stringify(setup.error));
+  try {
+    const found = await analyze(s.ctx.db, { cfg });
+    const tls = found.find((f) => f.kind === 'ssl_not_enforced' && f.object === 'pooler');
+    assert.match(tls?.title ?? '', /pooler listens on the network without TLS/);
+    assert.ok(found.some((f) => f.kind === 'public_bucket_allows_listing' && f.object === 'pics'));
+    cfg.pooler.requireTls = true;
+    assert.ok(!(await analyze(s.ctx.db, { cfg })).some((f) => f.object === 'pooler'));
+  } finally {
+    Object.assign(cfg.pooler, before);
+    await sql(`drop policy "anyone reads" on storage.objects`);
+  }
+});
+
+test('health: error rates are re-checked every minute, and the report survives a database outage', async () => {
+  // Three 5-minute windows of mostly failing Data API requests.
+  await sql(`insert into bauta.request_stats (minute, service, route, method, status_class, count, buckets)
+             select date_trunc('minute', now()) - make_interval(mins => m), 'api', '/rest/v1/x', 'GET', 5, 50, '{}'
+               from generate_series(0, 14) m`);
+  const live = await s.advisor.runLive();
+  assert.ok(live);
+  const open = await sql(
+    `select kind from bauta.advisor_findings where kind = 'api_error_rate_high' and resolved_at is null`,
+  );
+  assert.equal(open.results[0].rows.length, 1);
+  // Recovery resolves it on the next pass, without touching other findings.
+  await sql(`delete from bauta.request_stats where route = '/rest/v1/x'`);
+  await s.advisor.runLive();
+  const after = await sql(
+    `select resolved_at is not null from bauta.advisor_findings where kind = 'api_error_rate_high'`,
+  );
+  assert.deepEqual(after.results[0].rows, [[true]]);
+
+  const { healthReport } = await import('../../src/observability/health.js');
+  const dead = {
+    query: async () => {
+      throw new Error('connect ECONNREFUSED 127.0.0.1:5432');
+    },
+  };
+  const r = await healthReport(dead as never, {
+    findings: () => [],
+    backups: () => ({ enabled: false }),
+    diagnostics: async () => [],
+  });
+  const db = r.checks.find((c) => c.id === 'database');
+  assert.equal(db?.status, 'fail');
+  assert.match(db?.title ?? '', /not answering: connect ECONNREFUSED/);
+});

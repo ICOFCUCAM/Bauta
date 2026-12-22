@@ -6,6 +6,7 @@ import { metricSeries, parseRange, type Range } from './analytics.js';
 import { logQuery, type LogFilter } from './explorer.js';
 import { LOG_TEMPLATES, LOG_VIEWS, runLogSql } from './log-sql.js';
 import type { PgLogCollector } from './pglogs.js';
+import { LEVELS } from './telemetry.js';
 
 /**
  * Logs and reports (gap batch 5): SQL over logs with templates and saved queries, the top values
@@ -84,6 +85,55 @@ export function logsRoutes(app: FastifyInstance, ctx: Ctx, collector: PgLogColle
       limit: Number(b.limit) || 1000,
       allowUnrestricted: can(req, 'sql:read'),
     });
+  });
+
+  // The logs warehouse: apps send their own events, then query them with SQL (view custom_logs).
+  app.post('/admin/v1/logs/events', async (req, reply) => {
+    await requireService(ctx, req);
+    const b = (req.body ?? {}) as { collection?: unknown; events?: unknown };
+    const collection = String(b.collection ?? '');
+    if (!/^[a-z][a-z0-9_]{0,39}$/.test(collection))
+      throw new ApiError(400, 'collection must be 1-40 lowercase letters, digits or underscores', 'invalid_collection');
+    const list = Array.isArray(b.events) ? b.events : b.events && typeof b.events === 'object' ? [b.events] : [];
+    if (!list.length) throw new ApiError(400, 'events must be an event or a list of events', 'invalid_events');
+    if (list.length > 1000) throw new ApiError(413, 'At most 1000 events per request', 'too_many_events');
+    if (!ctx.telemetry) throw new ApiError(503, 'Logging is off', 'logs_off');
+    const now = Date.now();
+    const rows = list.map((raw, i) => {
+      const e = (raw && typeof raw === 'object' ? raw : { message: String(raw) }) as Record<string, unknown>;
+      const level = e.level === undefined ? 'info' : String(e.level);
+      if (!LEVELS.includes(level as never))
+        throw new ApiError(400, `events[${i}].level must be one of ${LEVELS.join(', ')}`, 'invalid_events');
+      const event = e.event === undefined ? collection : String(e.event);
+      if (!/^[A-Za-z0-9_.:-]{1,80}$/.test(event))
+        throw new ApiError(400, `events[${i}].event must be 1-80 letters, digits or . _ : -`, 'invalid_events');
+      let at: Date | undefined;
+      if (e.at !== undefined) {
+        at = new Date(String(e.at));
+        // Within the log retention and not in the future (a few minutes of clock skew allowed).
+        if (Number.isNaN(at.getTime()) || at.getTime() > now + 300_000 || at.getTime() < now - 30 * 86_400_000)
+          throw new ApiError(400, `events[${i}].at must be a time in the last 30 days`, 'invalid_events');
+      }
+      const data = e.data === undefined ? {} : e.data;
+      if (!data || typeof data !== 'object' || Array.isArray(data))
+        throw new ApiError(400, `events[${i}].data must be an object`, 'invalid_events');
+      if (JSON.stringify(data).length > 32_768)
+        throw new ApiError(413, `events[${i}].data is over 32 KiB`, 'invalid_events');
+      const message = e.message === undefined ? '' : String(e.message).slice(0, 10_000);
+      return { at, level, event, message, data: { ...(data as object), collection } };
+    });
+    for (const r of rows)
+      ctx.telemetry.log({
+        service: 'custom',
+        level: r.level as never,
+        event: r.event,
+        message: r.message,
+        data: r.data,
+        ...(r.at && { at: r.at }),
+        ip: req.ip,
+      });
+    reply.code(202);
+    return { accepted: rows.length, collection, view: 'custom_logs' };
   });
 
   app.get('/admin/v1/logs/templates', async (req) => {

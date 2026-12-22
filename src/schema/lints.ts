@@ -702,7 +702,9 @@ export async function batch3Lints(q: Query, add: Add, check: Check, userNs: stri
          FROM storage.buckets b JOIN pg_policy p ON p.polrelid = 'storage.objects'::regclass
         WHERE b.public AND p.polcmd IN ('r', '*')
           AND (p.polroles = '{0}' OR p.polroles && ARRAY(SELECT oid FROM pg_roles WHERE rolname = 'anon'))
-          AND pg_get_expr(p.polqual, p.polrelid) LIKE '%' || quote_literal(b.id) || '%'`,
+          AND (pg_get_expr(p.polqual, p.polrelid) LIKE '%' || quote_literal(b.id) || '%'
+               -- A policy that never mentions bucket_id (USING (true), say) lets anyone list every bucket.
+               OR p.polqual IS NULL OR pg_get_expr(p.polqual, p.polrelid) NOT LIKE '%bucket_id%')`,
     ))
       add({
         kind: 'public_bucket_allows_listing',
@@ -745,6 +747,27 @@ export async function batch3Lints(q: Query, add: Add, check: Check, userNs: stri
         detail: 'Turn ssl on in PostgreSQL, add sslmode=verify-full to DATABASE_URL and set DATABASE_REQUIRE_TLS=true.',
       });
   });
+
+  // Apps that connect through the built-in pooler: their passwords and data cross the network too.
+  if (cfg && (cfg.pooler.port !== undefined || cfg.pooler.sessionPort !== undefined)) {
+    const p = cfg.pooler;
+    const local = /^(127\.|localhost$|::1$)/.test(p.host);
+    if (!local && !p.requireTls)
+      add({
+        kind: 'ssl_not_enforced',
+        object: 'pooler',
+        category: 'configuration',
+        level: cfg.env === 'production' ? 'warn' : 'info',
+        title:
+          p.tlsCert && p.tlsKey
+            ? 'The connection pooler accepts clients without TLS'
+            : 'The connection pooler listens on the network without TLS',
+        detail:
+          p.tlsCert && p.tlsKey
+            ? 'Set POOLER_REQUIRE_TLS=true so every client must connect with sslmode=require or stricter.'
+            : 'Set POOLER_TLS_CERT and POOLER_TLS_KEY, then POOLER_REQUIRE_TLS=true, so client passwords and data are encrypted.',
+      });
+  }
 
   if (cfg) {
     const a = cfg.auth;

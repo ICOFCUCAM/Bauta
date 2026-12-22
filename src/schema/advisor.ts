@@ -2,7 +2,7 @@ import type { Database } from '../db/index.js';
 import type { Config } from '../config.js';
 import { performanceAdvisor } from '../observability/health.js';
 import { batch3Lints } from './lints.js';
-import { batch9Lints } from './health-lints.js';
+import { batch9Lints, LIVE_CHECKS, LIVE_KINDS } from './health-lints.js';
 
 /**
  * The database advisor (design 09): performance, schema, configuration and security findings, each
@@ -37,7 +37,10 @@ const bytes = (n: number) =>
       : `${Math.round(n / 1024)} kB`;
 
 /** Every check, now. Each check is independent: one failing (permissions, version) skips only itself. */
-export async function analyze(db: Database, opts: { poolMax?: number; cfg?: Config } = {}): Promise<Finding[]> {
+export async function analyze(
+  db: Database,
+  opts: { poolMax?: number; cfg?: Config; live?: boolean } = {},
+): Promise<Finding[]> {
   const out: Finding[] = [];
   const add = (f: Omit<Finding, 'key'> & { key?: string }) =>
     out.push({ ...f, key: f.key ?? `${f.kind}:${f.object ?? ''}` });
@@ -57,6 +60,12 @@ export async function analyze(db: Database, opts: { poolMax?: number; cfg?: Conf
       });
     }
   };
+
+  if (opts.live) {
+    // Only the checks of what is happening now (error rates, realtime), for the one-minute pass.
+    await batch9Lints(q, add, (name, fn) => (LIVE_CHECKS.has(name) ? check(name, fn) : Promise.resolve()), opts.cfg);
+    return applyRules(q, out);
+  }
 
   // ---------------------------------------------------------------------------- performance
   await check('performance', async () => {
@@ -352,7 +361,13 @@ export async function analyze(db: Database, opts: { poolMax?: number; cfg?: Conf
   // Security and performance lints (gap batch 3).
   await batch3Lints(q, add, check, USER_NS, opts.cfg);
   await batch9Lints(q, add, check, opts.cfg);
+  return applyRules(q, out);
+}
 
+async function applyRules(
+  q: <T = Record<string, unknown>>(sql: string, values?: unknown[]) => Promise<T[]>,
+  out: Finding[],
+): Promise<Finding[]> {
   // Rules an administrator turned off or gave another level (bauta.advisor_rules).
   let rules = new Map<string, { enabled: boolean; level: Finding['level'] | null }>();
   try {
@@ -395,14 +410,76 @@ export class Advisor {
     },
   ) {}
 
+  private liveTimer?: NodeJS.Timeout;
+
   start() {
     if (this.opts.intervalMs <= 0) return;
     this.timer = setInterval(() => void this.run().catch(() => {}), this.opts.intervalMs);
     this.timer.unref();
+    // Error rates and realtime health change by the minute: an outage between hourly runs must show.
+    this.liveTimer = setInterval(() => void this.runLive().catch(() => {}), 60_000);
+    this.liveTimer.unref();
   }
 
   stop() {
     clearInterval(this.timer);
+    clearInterval(this.liveTimer);
+  }
+
+  /**
+   * The live health rules only: opens findings for what is failing now and resolves those that
+   * recovered, without touching the other findings. Undefined when another server holds the lock.
+   */
+  async runLive(): Promise<{ findings: number; new: number; resolved: number } | undefined> {
+    const c = await this.db.pool.connect();
+    try {
+      if (!(await c.query('SELECT pg_try_advisory_lock($1) AS ok', [LOCK])).rows[0].ok) return undefined;
+      try {
+        const findings = (await analyze(this.db, { cfg: this.opts.cfg, live: true })).filter((f) =>
+          LIVE_KINDS.includes(f.kind),
+        );
+        const before = new Set(
+          (
+            await c.query<{ key: string }>(
+              `SELECT key FROM bauta.advisor_findings WHERE resolved_at IS NULL AND kind = ANY($1)`,
+              [LIVE_KINDS],
+            )
+          ).rows.map((r) => r.key),
+        );
+        await c.query('BEGIN');
+        const fresh: Finding[] = [];
+        for (const f of findings) {
+          await c.query(
+            `INSERT INTO bauta.advisor_findings (key, kind, category, level, title, detail, sql, object)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT (key) DO UPDATE SET level = EXCLUDED.level, title = EXCLUDED.title, detail = EXCLUDED.detail,
+               last_seen = now(),
+               first_seen = CASE WHEN advisor_findings.resolved_at IS NOT NULL THEN now() ELSE advisor_findings.first_seen END,
+               resolved_at = NULL`,
+            [f.key, f.kind, f.category, f.level, f.title, f.detail ?? null, f.sql ?? null, f.object ?? null],
+          );
+          if (!before.has(f.key)) fresh.push(f);
+        }
+        const resolved =
+          (
+            await c.query(
+              `UPDATE bauta.advisor_findings SET resolved_at = now()
+                WHERE resolved_at IS NULL AND kind = ANY($1) AND NOT (key = ANY($2))`,
+              [LIVE_KINDS, findings.map((f) => f.key)],
+            )
+          ).rowCount ?? 0;
+        await c.query('COMMIT');
+        if (fresh.length) this.opts.onNew?.(fresh);
+        return { findings: findings.length, new: fresh.length, resolved };
+      } catch (e) {
+        await c.query('ROLLBACK').catch(() => {});
+        throw e;
+      } finally {
+        await c.query('SELECT pg_advisory_unlock($1)', [LOCK]).catch(() => {});
+      }
+    } finally {
+      c.release();
+    }
   }
 
   /** One run. Returns undefined when another server holds the lock. */

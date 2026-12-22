@@ -151,22 +151,28 @@ export class SessionService {
     };
   }
 
+  /** Runs the custom access token hook (set by the server: a SQL function or an https:// endpoint). */
+  accessTokenHook?: (event: Record<string, unknown>) => Promise<unknown>;
+
   /**
-   * Custom access token hook: a SQL function `(event jsonb) returns jsonb` that
-   * receives {user_id, claims, authentication_method} and returns {claims}.
+   * Custom access token hook: a SQL function `(event jsonb) returns jsonb`, or an https://
+   * endpoint, that receives {user_id, claims, authentication_method} and returns {claims}.
    * It may add claims (e.g. a tenant or plan) but can't change protected ones.
    */
   private async applyHook(user: UserRow, claims: Record<string, unknown>, method: string) {
     const hook = this.cfg.auth.accessTokenHook;
     if (!hook) return claims;
-    const [schema, fn] = hook.split('.');
+    const event = { user_id: user.id, claims, authentication_method: method };
     let result: unknown;
-    try {
-      const event = { user_id: user.id, claims, authentication_method: method };
-      const r = await this.db.query(`SELECT "${schema}"."${fn}"($1::jsonb) AS out`, [JSON.stringify(event)]);
-      result = r.rows[0]?.out;
-    } catch (e) {
-      throw new ApiError(500, `Access token hook failed: ${(e as Error).message}`, 'hook_failed');
+    if (this.accessTokenHook) result = await this.accessTokenHook(event);
+    else {
+      const [schema, fn] = hook.split('.');
+      try {
+        const r = await this.db.query(`SELECT "${schema}"."${fn}"($1::jsonb) AS out`, [JSON.stringify(event)]);
+        result = r.rows[0]?.out;
+      } catch (e) {
+        throw new ApiError(500, `Access token hook failed: ${(e as Error).message}`, 'hook_failed');
+      }
     }
     const out = (result as { claims?: unknown } | null)?.claims;
     if (!out || typeof out !== 'object' || Array.isArray(out)) {

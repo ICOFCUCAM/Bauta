@@ -700,10 +700,6 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   for (const s of extraSearchPath)
     if (!/^[a-z_][a-z0-9_]*$/.test(s))
       problems.push(`API_EXTRA_SEARCH_PATH: "${s}" is not a valid schema name (lowercase)`);
-  const accessTokenHook = opt('AUTH_HOOK_CUSTOM_ACCESS_TOKEN');
-  if (accessTokenHook && !/^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/.test(accessTokenHook)) {
-    problems.push('AUTH_HOOK_CUSTOM_ACCESS_TOKEN must be schema.function_name (lowercase)');
-  }
   // Auth hooks: schema.function or an https:// endpoint (http:// only outside production).
   const hookTarget = (name: string) => {
     const v = opt(name);
@@ -713,6 +709,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     if (!sqlOk && !httpOk) problems.push(`${name} must be schema.function_name or an https:// URL`);
     return v;
   };
+  const accessTokenHook = hookTarget('AUTH_HOOK_CUSTOM_ACCESS_TOKEN');
   const hooks = {
     beforeUserCreated: hookTarget('AUTH_HOOK_BEFORE_USER_CREATED'),
     beforeUserLogin: hookTarget('AUTH_HOOK_BEFORE_USER_LOGIN'),
@@ -724,6 +721,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   };
   if (
     [
+      accessTokenHook,
       hooks.beforeUserCreated,
       hooks.beforeUserLogin,
       hooks.sendEmail,

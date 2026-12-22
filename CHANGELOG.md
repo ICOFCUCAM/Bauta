@@ -16,6 +16,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Fixes from a recheck of the 604 Supabase dashboard items** ([gaps](docs/audit/2026-12-supabase-dashboard-gaps.md)):
+  - **The SQL editor runs `CREATE INDEX CONCURRENTLY`, `DROP INDEX CONCURRENTLY`, `REINDEX CONCURRENTLY` and `VACUUM`,** which PostgreSQL refuses inside a transaction: such SQL runs one statement at a time. Studio's index forms, whose default is CONCURRENTLY, failed before.
+  - **The SQL quickstarts work from apps:** each grants the API roles access to its tables (before, client calls got 403), and in the chat quickstart a channel's creator can now join and add members.
+  - **The custom access token hook can be an HTTPS endpoint,** signed like the other HTTP hooks, and is on the Authentication → Hooks card.
+  - **Banned IPs:** the pooler card lists addresses blocked after failed logins, with Unban. The pooler logs client connections, refusals, database errors and reconnects; `pooler` is a Logs explorer and log drain service, with a `pooler_logs` view.
+  - **Send your own events into the logs** (`POST /admin/v1/logs/events`) and query them with SQL (`custom_logs`). Auth audit logs are readable with SQL too (`auth_audit`).
+  - **Health rules run every minute,** and when the Health tab opens, so an outage between hourly runs shows and clears. The health report and the Health tab say the database is down instead of failing.
+  - The advisor flags a pooler that accepts clients without TLS, and a public bucket listed through an anonymous policy that doesn't mention `bucket_id`.
+  - The Large objects SQL template lists the largest tables, indexes and materialized views (it read `pg_largeobject`, which needs a superuser). The API & services dashboard no longer offers services without request charts, which returned 400.
+
 - **Sentinel checks uploaded files on every write path:** the Storage API, signed upload URLs, resumable (TUS) and S3 uploads, and imports ([docs](docs/security.md#sentinel-detection-layers)).
   - **Content checks** (`SENTINEL_UPLOAD_CHECKS`, `block` by default) refuse programs disguised as images, documents or pages, and pages disguised as images, with 422 `content_rejected`. SVGs containing script are flagged.
   - **Optional ClamAV scan** (`SENTINEL_CLAMAV`): files stream to `clamd` as they are written, and malware is refused with 422 `malware_detected` before it is committed. `SENTINEL_CLAMAV_ON_ERROR` decides what happens when the scan can't run.

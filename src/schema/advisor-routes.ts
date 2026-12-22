@@ -19,6 +19,8 @@ export function advisorRoutes(app: FastifyInstance, ctx: Ctx, advisor?: Advisor)
     const { type, level } = req.query as { type?: string; level?: string };
     if (type && !TYPES.includes(type as AdvisorType))
       throw new ApiError(400, 'type is security, performance or health');
+    // The Health tab shows what is failing now: re-check the live rules first (a few quick queries).
+    if (type === 'health' && advisor) await advisor.runLive().catch(() => undefined);
     let last = (await q(`SELECT * FROM bauta.advisor_runs ORDER BY id DESC LIMIT 1`))[0];
     if (!last && advisor) {
       await advisor.run();

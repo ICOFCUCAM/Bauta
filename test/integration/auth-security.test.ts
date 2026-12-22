@@ -402,6 +402,7 @@ test('the security overview reports signing, issuers and hooks without secrets',
   assert.equal(r.signing.mode, 'shared_secret');
   assert.deepEqual(r.third_party_issuers, [{ issuer: 'https://idp.example.com', audience: 'bauta-app' }]);
   assert.deepEqual(r.hooks, {
+    custom_access_token: false,
     before_user_created: true,
     before_user_login: true,
     send_email: false,

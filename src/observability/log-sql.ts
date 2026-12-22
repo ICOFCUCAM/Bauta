@@ -6,7 +6,8 @@ import { splitStatements, stripComments } from '../schema/risk.js';
 /**
  * SQL over logs (gap batch 5): one read-only SELECT over the views in bauta_logs (logs, api_logs,
  * auth_logs, storage_logs, realtime_logs, postgres_logs, security_logs, webhook_logs, admin_logs,
- * function_logs, requests, metrics, spans, cron_runs, pipeline_logs, replica_logs, storage_access). It runs as bauta_log_reader, a role that can
+ * function_logs, requests, metrics, spans, cron_runs, pipeline_logs, replica_logs, pooler_logs, custom_logs,
+ * auth_audit, storage_access). It runs as bauta_log_reader, a role that can
  * read those views and nothing else of Bauta's, in a READ ONLY transaction with a timeout.
  * `:since` and `:until` stand for the chosen time range.
  */
@@ -28,6 +29,9 @@ export const LOG_VIEWS = [
   'cron_runs',
   'pipeline_logs',
   'replica_logs',
+  'pooler_logs',
+  'custom_logs',
+  'auth_audit',
   'storage_access',
 ];
 
@@ -387,6 +391,53 @@ union all
 select at, 'postgres', level, event, message
 from postgres_logs
 where event = 'postgres.replication' and at between :since and :until
+order by at desc
+limit 200`,
+  },
+  {
+    id: 'pooler-events',
+    title: 'Pooler events',
+    description:
+      'Connection pooler logins that failed, refused connections (bans, TLS, network restrictions, too many clients), wait timeouts and database errors, by pool.',
+    sql: `select coalesce(data->>'user', '') || '@' || coalesce(data->>'database', '') as pool, event, level,
+       count(*) as events, count(distinct data->>'ip') as addresses, max(at) as last
+from pooler_logs
+where event <> 'pooler.client_connected' and event <> 'pooler.client_disconnected'
+  and at between :since and :until
+group by 1, 2, 3
+order by events desc`,
+  },
+  {
+    id: 'pooler-clients',
+    title: 'Pooler clients',
+    description: 'Client connections through the pooler by role, database and address, with how long they stayed.',
+    sql: `select data->>'user' as role, data->>'database' as database, data->>'ip' as ip,
+       count(*) filter (where event = 'pooler.client_connected') as connects,
+       round(avg((data->>'seconds')::numeric) filter (where event = 'pooler.client_disconnected')) as avg_seconds
+from pooler_logs
+where event in ('pooler.client_connected', 'pooler.client_disconnected') and at between :since and :until
+group by 1, 2, 3
+order by connects desc
+limit 100`,
+  },
+  {
+    id: 'custom-events',
+    title: 'Your own events',
+    description: 'Events your apps sent to POST /admin/v1/logs/events, by collection and event.',
+    chart: 'bar',
+    sql: `select collection, event, count(*) as events, max(at) as last
+from custom_logs
+where at between :since and :until
+group by 1, 2
+order by events desc`,
+  },
+  {
+    id: 'auth-audit',
+    title: 'Auth audit logs',
+    description: 'Sign-ins, sign-ups, token refreshes and account changes from the auth audit trail.',
+    sql: `select at, action, actor, log_type, ip
+from auth_audit
+where at between :since and :until
 order by at desc
 limit 200`,
   },

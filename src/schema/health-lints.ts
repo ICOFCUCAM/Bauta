@@ -24,6 +24,18 @@ export const OLDEST_SUPPORTED_MAJOR = 15;
 /** Per-service error rate: share of 5xx answers, checked in three 5-minute windows. */
 const ERROR_RATE = 0.05;
 const MIN_REQUESTS = 20;
+/** Checks of what is happening right now: the advisor re-runs them every minute (Advisor.runLive). */
+export const LIVE_CHECKS = new Set(['service error rates', 'realtime health']);
+export const LIVE_KINDS = [
+  'api_error_rate_high',
+  'auth_error_rate_high',
+  'storage_error_rate_high',
+  'functions_error_rate_high',
+  'realtime_authz_slow',
+  'realtime_changes_spike',
+  'realtime_clients_near_limit',
+];
+
 const SERVICES: [string, string, string][] = [
   ['api', 'Data API', 'api_error_rate_high'],
   ['auth', 'Auth', 'auth_error_rate_high'],
@@ -265,7 +277,7 @@ export async function batch9Lints(q: Query, add: Add, check: Check, cfg?: Config
         category: 'performance',
         level: 'warn',
         title: `${label}: ${Math.round((errors / total) * 100)}% of requests failed in the last 15 minutes`,
-        detail: `${errors} of ${total} requests answered with a 5xx status, in every 5-minute window. Logs → ${label}, status 5xx, shows the errors.`,
+        detail: `${errors} of ${total} requests answered with a 5xx status, in every 5-minute window. Observability → Logs (#/observability/~logs?service=${service}&level=error) shows the errors.`,
       });
     }
   });

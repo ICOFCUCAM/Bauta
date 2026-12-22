@@ -52,9 +52,18 @@ PostgreSQL needs `logging_collector = on`; `stderr`, `csvlog` and `jsonlog` file
 
 ### SQL over logs
 
-Observability → Log queries (`POST /admin/v1/logs/sql` with `sql` and a time range) runs one read-only `SELECT` over the log views in the `bauta_logs` schema: `logs`, `api_logs`, `auth_logs`, `storage_logs`, `realtime_logs`, `postgres_logs`, `security_logs`, `webhook_logs`, `admin_logs`, `function_logs`, `requests` (per-minute statistics), `metrics`, `spans`, `cron_runs`, `pipeline_logs`, `replica_logs` and `storage_access` (the storage access log, with its cache column). `:since` and `:until` stand for the chosen range. Queries run as the `bauta_log_reader` role, which can read those views and nothing else, for 15 seconds at most, and return up to 10,000 rows; an administrator with `sql:read` can also read other tables (for example to join with `auth.users`). A result with a label and a number is also drawn as a chart.
+Observability → Log queries (`POST /admin/v1/logs/sql` with `sql` and a time range) runs one read-only `SELECT` over the log views in the `bauta_logs` schema: `logs`, `api_logs`, `auth_logs`, `storage_logs`, `realtime_logs`, `postgres_logs`, `security_logs`, `webhook_logs`, `admin_logs`, `function_logs`, `requests` (per-minute statistics), `metrics`, `spans`, `cron_runs`, `pipeline_logs`, `replica_logs`, `pooler_logs` (the connection pooler), `custom_logs` (your own events, below), `auth_audit` (the auth audit trail) and `storage_access` (the storage access log, with its cache column). `:since` and `:until` stand for the chosen range. Queries run as the `bauta_log_reader` role, which can read those views and nothing else, for 15 seconds at most, and return up to 10,000 rows; an administrator with `sql:read` can also read other tables (for example to join with `auth.users`). A result with a label and a number is also drawn as a chart.
 
-27 **templates** cover common questions (recent errors, errors by service, requests per hour, slowest routes, status codes, top paths and IPs, egress, failed sign-ins, sign-ups per day, downloads, function errors and durations, Postgres errors, slow queries, commits, commits by user, statements by command, error count by user, requests by geography, storage top cache misses, pipeline events and throughput, replication events, security events, realtime errors, failed cron runs; `GET /admin/v1/logs/templates`), and queries can be **saved** under a name (`/admin/v1/logs/queries`).
+31 **templates** cover common questions (pooler events and clients, your own events, auth audit logs, recent errors, errors by service, requests per hour, slowest routes, status codes, top paths and IPs, egress, failed sign-ins, sign-ups per day, downloads, function errors and durations, Postgres errors, slow queries, commits, commits by user, statements by command, error count by user, requests by geography, storage top cache misses, pipeline events and throughput, replication events, security events, realtime errors, failed cron runs; `GET /admin/v1/logs/templates`), and queries can be **saved** under a name (`/admin/v1/logs/queries`).
+
+### Your own events
+
+Apps can send their own events into the logs and query them like the rest (the logs warehouse): `POST /admin/v1/logs/events` with a `collection` (lowercase letters, digits and `_`) and `events`, one or a list of up to 1,000, each with an optional `event` name, `level` (`debug`, `info`, `warn`, `error`), `message`, `data` (an object of up to 32 KiB) and `at` (a time in the last 30 days). They answer 202 and appear in the `custom_logs` view, with a `collection` column, and in the Logs explorer as service `custom`. Sending needs the service key or an admin token with Project write (`alerts:write`).
+
+```bash
+curl -X POST "$BAUTA_URL/admin/v1/logs/events" -H "apikey: $SERVICE_KEY" -H 'content-type: application/json' \
+  -d '{"collection":"checkout","events":[{"event":"order.paid","data":{"order":1,"amount":25}}]}'
+```
 
 ## Reports
 

@@ -41,38 +41,56 @@ export async function healthReport(db: Database, inputs: HealthInputs) {
   const checks: HealthCheck[] = [];
   const add = (c: HealthCheck) => checks.push(c);
 
-  const incidents = (
-    await db.query(
-      `SELECT rule_name, severity, started_at, message FROM bauta.alert_incidents WHERE resolved_at IS NULL ORDER BY started_at`,
-    )
-  ).rows;
-  add(
-    incidents.length
-      ? {
-          id: 'incidents',
-          status: incidents.some((i) => i.severity === 'critical') ? 'fail' : 'warn',
-          title: `${incidents.length} alert${incidents.length === 1 ? '' : 's'} firing`,
-          detail: incidents.map((i) => i.message).join('; '),
-          link: '#/observability/~alerts',
-        }
-      : { id: 'incidents', status: 'ok', title: 'No alerts firing' },
+  // Checks that read Bauta's own tables are skipped when the database doesn't answer: the
+  // database check below then reports that, instead of the whole report failing.
+  const safely = async <T>(fn: () => Promise<T>): Promise<T | undefined> => {
+    try {
+      return await fn();
+    } catch {
+      return undefined;
+    }
+  };
+  const incidents = await safely(
+    async () =>
+      (
+        await db.query(
+          `SELECT rule_name, severity, started_at, message FROM bauta.alert_incidents WHERE resolved_at IS NULL ORDER BY started_at`,
+        )
+      ).rows,
   );
+  if (incidents)
+    add(
+      incidents.length
+        ? {
+            id: 'incidents',
+            status: incidents.some((i) => i.severity === 'critical') ? 'fail' : 'warn',
+            title: `${incidents.length} alert${incidents.length === 1 ? '' : 's'} firing`,
+            detail: incidents.map((i) => i.message).join('; '),
+            link: '#/observability/~alerts',
+          }
+        : { id: 'incidents', status: 'ok', title: 'No alerts firing' },
+    );
 
-  const er = await errorRate(db, 15);
-  add({
-    id: 'error-rate',
-    status: er.total < 20 ? 'ok' : er.rate > 0.05 ? 'fail' : er.rate > 0.01 ? 'warn' : 'ok',
-    title: er.total
-      ? `Server errors: ${(er.rate * 100).toFixed(2)}% of ${er.total} requests (15 min)`
-      : 'No traffic in the last 15 minutes',
-    link: '#/observability/~logs?level=error',
-  });
+  const er = await safely(() => errorRate(db, 15));
+  if (er)
+    add({
+      id: 'error-rate',
+      status: er.total < 20 ? 'ok' : er.rate > 0.05 ? 'fail' : er.rate > 0.01 ? 'warn' : 'ok',
+      title: er.total
+        ? `Server errors: ${(er.rate * 100).toFixed(2)}% of ${er.total} requests (15 min)`
+        : 'No traffic in the last 15 minutes',
+      link: '#/observability/~logs?level=error',
+    });
 
-  const lat = (
-    await db.query<{ buckets: string[] }>(
-      `SELECT buckets FROM bauta.request_stats WHERE minute > now() - interval '15 minutes' AND service <> 'admin'`,
-    )
-  ).rows;
+  const lat =
+    (await safely(
+      async () =>
+        (
+          await db.query<{ buckets: string[] }>(
+            `SELECT buckets FROM bauta.request_stats WHERE minute > now() - interval '15 minutes' AND service <> 'admin'`,
+          )
+        ).rows,
+    )) ?? [];
   const sum: number[] = [];
   for (const r of lat) r.buckets.forEach((v, i) => (sum[i] = (sum[i] ?? 0) + Number(v)));
   const p95 = percentile(sum, 0.95);
@@ -156,13 +174,13 @@ export async function healthReport(db: Database, inputs: HealthInputs) {
 
   const metric = async (name: string, agg: 'min' | 'max') =>
     (
-      await db.query(
+      await db.query<{ v: number | null }>(
         `SELECT ${agg}(value) AS v FROM (SELECT DISTINCT ON (node, labels) value FROM bauta.metric_points
            WHERE name = $1 AND at > now() - interval '5 minutes' ORDER BY node, labels, at DESC) x`,
         [name],
       )
-    ).rows[0].v as number | null;
-  const disk = await metric('disk_free_percent', 'min');
+    ).rows[0].v;
+  const disk = (await safely(() => metric('disk_free_percent', 'min'))) ?? null;
   if (disk !== null)
     add({
       id: 'disk',
@@ -170,7 +188,7 @@ export async function healthReport(db: Database, inputs: HealthInputs) {
       title: `Lowest free disk space: ${Math.round(disk)}%`,
       link: '#/observability/~infrastructure',
     });
-  const conns = await metric('db_connections_percent', 'max');
+  const conns = (await safely(() => metric('db_connections_percent', 'max'))) ?? null;
   if (conns !== null)
     add({
       id: 'db-connections',
@@ -179,11 +197,14 @@ export async function healthReport(db: Database, inputs: HealthInputs) {
       link: '#/observability/~database',
     });
   const down = Number(
-    (
-      await db.query(
-        `SELECT count(*) AS n FROM sentinel.nodes WHERE last_seen < now() - interval '2 minutes' AND last_seen > now() - interval '1 hour'`,
-      )
-    ).rows[0].n,
+    (await safely(
+      async () =>
+        (
+          await db.query(
+            `SELECT count(*) AS n FROM sentinel.nodes WHERE last_seen < now() - interval '2 minutes' AND last_seen > now() - interval '1 hour'`,
+          )
+        ).rows[0].n,
+    )) ?? 0,
   );
   if (down)
     add({
@@ -192,27 +213,30 @@ export async function healthReport(db: Database, inputs: HealthInputs) {
       title: `${down} server${down === 1 ? '' : 's'} stopped reporting in the last hour`,
       link: '#/observability/~infrastructure',
     });
-  const dead = Number(
-    (
-      await db.query(
-        `SELECT count(*) AS n FROM bauta.webhook_deliveries WHERE status = 'dead' AND created_at > now() - interval '24 hours'`,
-      )
-    ).rows[0].n,
+  const dead = await safely(async () =>
+    Number(
+      (
+        await db.query(
+          `SELECT count(*) AS n FROM bauta.webhook_deliveries WHERE status = 'dead' AND created_at > now() - interval '24 hours'`,
+        )
+      ).rows[0].n,
+    ),
   );
-  add({
-    id: 'webhooks',
-    status: dead ? 'warn' : 'ok',
-    title: dead ? `${dead} webhook deliveries gave up (24 h)` : 'Webhook deliveries are succeeding',
-    link: '#/observability/~webhooks',
-  });
+  if (dead !== undefined)
+    add({
+      id: 'webhooks',
+      status: dead ? 'warn' : 'ok',
+      title: dead ? `${dead} webhook deliveries gave up (24 h)` : 'Webhook deliveries are succeeding',
+      link: '#/observability/~webhooks',
+    });
 
   const score = Math.max(0, 100 - checks.reduce((n, c) => n + PENALTY[c.status], 0));
   return {
     score,
     grade: score >= 90 ? 'healthy' : score >= 70 ? 'attention' : 'unhealthy',
     checks,
-    incidents,
-    advice: await healthAdvisor(db),
+    incidents: incidents ?? [],
+    advice: (await safely(() => healthAdvisor(db))) ?? [],
   };
 }
 

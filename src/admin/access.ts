@@ -64,7 +64,7 @@ export const PERMISSION_INFO: Record<Permission, string> = {
   'backups:restore': 'Restore backups and prepare recoveries',
   'metrics:read': 'Metrics and dashboards (Prometheus, analytics, health, usage)',
   'logs:read': 'Search and export logs and traces (they include user ids and IP addresses)',
-  'alerts:write': 'Manage alert rules, alert channels and log drains',
+  'alerts:write': 'Manage alert rules, alert channels and log drains; send your own events into the logs',
   'realtime:broadcast': 'Send server-side broadcasts',
   'access:manage': 'Create and revoke access tokens; manage members',
   'licence:manage': 'Activate, renew and remove the Bauta licence',
@@ -382,6 +382,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route.startsWith('/webhooks/v1/')) return rw('webhooks:read', 'webhooks:write');
   if (route === '/metrics') return 'metrics:read';
   // Observability (design 07).
+  // Sending your own events into the logs (the logs warehouse) writes: Project write.
+  if (route === '/admin/v1/logs/events' && !read) return 'alerts:write';
   if (route.startsWith('/admin/v1/logs') || route.startsWith('/admin/v1/traces')) return 'logs:read';
   // Custom reports: charts of metrics (blocks that query logs also need logs:read, checked per block).
   if (route.startsWith('/admin/v1/reports')) return rw('metrics:read', 'alerts:write');

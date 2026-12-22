@@ -397,7 +397,78 @@ function poolerCard(p) {
                   ),
                 )
               : h('p', { class: 'muted' }, 'No client has connected through the pooler since the server started.'),
+            bansView(p.bans ?? []),
           ],
+  );
+}
+
+/** Banned IPs: addresses with recent failed pooler logins; 20 in 5 minutes bans one for 15 minutes. @param {any[]} bans */
+function bansView(bans) {
+  const unban = async (/** @type {string} */ ip) => {
+    try {
+      await api.del(`/admin/v1/database/pooler/bans/${encodeURIComponent(ip)}`);
+      toast(`${ip} can connect again`);
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  return h(
+    'div',
+    { class: 'stack', 'data-part': 'banned-ips' },
+    h('h3', null, 'Banned IPs'),
+    h(
+      'p',
+      { class: 'muted' },
+      'Addresses that failed to log in through the pooler. After 20 failures in 5 minutes an address is banned for 15 minutes. Each server keeps its own list. ',
+      h('a', { href: '#/observability/~logs?service=pooler' }, 'Pooler logs'),
+    ),
+    bans.length
+      ? h(
+          'div',
+          { class: 'grid-wrap' },
+          h(
+            'table',
+            { class: 'grid', 'aria-label': 'Banned IPs' },
+            h(
+              'thead',
+              null,
+              h(
+                'tr',
+                null,
+                ['Address', 'Failed logins', 'First failure', 'Status', ''].map((c) => h('th', { scope: 'col' }, c)),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              bans.map((/** @type {any} */ b) =>
+                h(
+                  'tr',
+                  null,
+                  h('td', null, h('code', null, b.ip)),
+                  h('td', null, String(b.failures)),
+                  h('td', null, new Date(b.since).toLocaleString()),
+                  h(
+                    'td',
+                    { class: b.banned_until ? 'warn' : '' },
+                    b.banned_until ? `Banned until ${new Date(b.banned_until).toLocaleTimeString()}` : 'Watching',
+                  ),
+                  h(
+                    'td',
+                    null,
+                    h(
+                      'button',
+                      { class: 'secondary small', onclick: () => void unban(b.ip) },
+                      b.banned_until ? 'Unban' : 'Clear',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )
+      : h('p', { class: 'muted' }, 'No address is banned.'),
   );
 }
 

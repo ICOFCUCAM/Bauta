@@ -262,6 +262,7 @@ async function securityPage() {
         h(
           'table',
           { class: 'kv' },
+          h('tr', null, h('th', null, 'Custom access token'), h('td', null, yes(hooks.custom_access_token))),
           h('tr', null, h('th', null, 'Before user created'), h('td', null, yes(hooks.before_user_created))),
           h('tr', null, h('th', null, 'Before user login'), h('td', null, yes(hooks.before_user_login))),
           h('tr', null, h('th', null, 'Send email'), h('td', null, yes(hooks.send_email))),

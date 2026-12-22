@@ -460,6 +460,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const retention = new Retention(db, cfg.retention, warn);
   const sessionService = new SessionService(db, jwt, cfg);
   sessionService.beforeLogin = (user, method, ip) => hooks.beforeUserLogin(publicUser(user), method, ip);
+  sessionService.accessTokenHook = (event) => hooks.customAccessToken(event);
   const mailer = new Mailer({ transport: cfg.auth.mailTransport, from: cfg.auth.mailFrom }, app.log);
   const auth = {
     sessions: sessionService,

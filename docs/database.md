@@ -383,7 +383,9 @@ GRANT EXECUTE ON FUNCTION bauta.pooler_auth(text) TO bauta_app;  -- the role in 
 
 **TLS.** With `POOLER_TLS_CERT` and `POOLER_TLS_KEY` (PEM files) clients can connect with `sslmode=require` or `verify-full`; `POOLER_REQUIRE_TLS=true` refuses the rest. The pooler's own connections to PostgreSQL follow `sslmode` in `DATABASE_URL`.
 
-**Watching it.** Project settings → Database shows each pool: clients (active and waiting), database connections (busy and idle), transactions, average wait and timeouts, and **Reconnect** closes a pool's idle connections. The same is `GET /admin/v1/database/pooler`; failed logins and wait timeouts are in the logs (service `pooler`).
+**Watching it.** Project settings → Database shows each pool: clients (active and waiting), database connections (busy and idle), transactions, average wait and timeouts, and **Reconnect** closes a pool's idle connections. The same is `GET /admin/v1/database/pooler`; the pooler logs each client connecting and leaving, failed logins, refused connections (banned address, TLS required, network restrictions, too many clients), wait timeouts, database errors and reconnects (service `pooler`, view `pooler_logs` in SQL over logs, and the Pooler events and Pooler clients templates).
+
+**Banned IPs.** The same card lists addresses with recent failed logins and those banned for it, with **Unban** (`GET /admin/v1/database/pooler/bans`, `DELETE /admin/v1/database/pooler/bans/{ip}`; audited). Each server keeps its own list. The advisor warns when the pooler listens on the network without requiring TLS (`ssl_not_enforced`).
 
 Benchmark on one machine: 20 `pgbench -M prepared` clients through 5 database connections ran 1,900 TPC-B transactions per second with no failures, and 50 read-only clients ran 12,900. A pgbench thread that prepares while its other clients hold transactions open can stall when clients outnumber connections; give pgbench one thread per client (`-j` = `-c`).
 

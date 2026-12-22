@@ -334,3 +334,53 @@ test('TLS: clients can encrypt, and POOLER_REQUIRE_TLS refuses those that do not
     await p.stop();
   }
 });
+
+test('Banned IPs: 20 failed logins ban the address, Studio lists it, and an unban lets it back in', async () => {
+  for (let i = 0; i < 20; i++) {
+    const c = new pg.Client(opts(tx, { password: 'wrong' }));
+    c.on('error', () => {});
+    await c.connect().catch(() => {});
+  }
+  const list = await s.app.inject({
+    method: 'GET',
+    url: '/admin/v1/database/pooler/bans',
+    headers: { apikey: service },
+  });
+  const ban = list.json().bans.find((b: { ip: string }) => b.ip === '127.0.0.1');
+  assert.ok(ban?.banned_until, list.body);
+  assert.ok(ban.failures >= 20);
+  // Banned: even the right password is refused.
+  const c = new pg.Client(opts(tx));
+  c.on('error', () => {});
+  await assert.rejects(c.connect(), /Too many failed logins/);
+
+  const un = await s.app.inject({
+    method: 'DELETE',
+    url: '/admin/v1/database/pooler/bans/127.0.0.1',
+    headers: { apikey: service },
+  });
+  assert.equal(un.statusCode, 200, un.body);
+  const again = await connect(tx);
+  assert.equal((await again.query('SELECT 1 AS one')).rows[0].one, 1);
+  await again.end();
+  const gone = await s.app.inject({
+    method: 'DELETE',
+    url: '/admin/v1/database/pooler/bans/127.0.0.1',
+    headers: { apikey: service },
+  });
+  assert.equal(gone.statusCode, 404);
+
+  // The pooler's connection lifecycle and refusals are in the logs, readable with SQL (pooler_logs).
+  await new Promise((r) => setTimeout(r, 100));
+  await s.ctx.telemetry!.flush();
+  const r = await s.app.inject({
+    method: 'POST',
+    url: '/admin/v1/logs/sql',
+    headers: { apikey: service },
+    payload: { sql: `select event, count(*)::int as n from pooler_logs group by 1`, range: '1h' },
+  });
+  assert.equal(r.statusCode, 200, r.body);
+  const events = Object.fromEntries((r.json().rows as { event: string; n: number }[]).map((x) => [x.event, x.n]));
+  for (const e of ['pooler.client_connected', 'pooler.client_disconnected', 'pooler.auth_failed', 'pooler.refused'])
+    assert.ok(events[e] > 0, `${e}: ${JSON.stringify(events)}`);
+});

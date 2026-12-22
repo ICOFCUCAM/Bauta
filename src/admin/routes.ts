@@ -12,6 +12,7 @@ import {
   type AdminActor,
 } from './access.js';
 import { ApiError } from '../rest/query.js';
+import { needsNoTransaction, splitStatements } from '../schema/risk.js';
 import { leakItems, raiseLeak } from './secret-scanning.js';
 import { hiddenSchema, readOnlySchema, studioSchemas } from '../rest/studio-schemas.js';
 import { VERSION } from '../version.js';
@@ -229,6 +230,57 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
     // vault (whose API needs functions:secrets).
     const client = readOnly ? await db.connectWithoutSecrets() : await db.pool.connect();
     const started = performance.now();
+    // CREATE/DROP INDEX CONCURRENTLY, REINDEX CONCURRENTLY, VACUUM...: PostgreSQL refuses them in
+    // a transaction block, so each statement runs on its own (statements before a failing one stay done).
+    if (!readOnly && needsNoTransaction(query)) {
+      const statements = splitStatements(query).filter((st) => st.trim());
+      const done: { command: string; rowCount: number | null; fields: { name: string }[]; rows: unknown[][] }[] = [];
+      try {
+        // Index builds take as long as the table is big: allow 10 minutes per statement.
+        await client.query(`SET statement_timeout = '10min'`);
+        for (const [i, text] of statements.entries()) {
+          try {
+            done.push((await client.query({ text, rowMode: 'array' } as never)) as never);
+          } catch (e) {
+            const err = e as { message: string; code?: string; position?: string; hint?: string; detail?: string };
+            await audit(ctx, req, admin, 'sql.error', null, { query: query.slice(0, 2000), read_only: false });
+            if (i > 0) await schema.load();
+            return {
+              error: {
+                message: err.message,
+                code: err.code,
+                position: err.position,
+                hint: err.hint,
+                detail:
+                  [
+                    err.detail,
+                    i > 0 ? `Statements 1 to ${i} ran and stay done: this SQL runs without a transaction.` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ') || undefined,
+              },
+              duration_ms: Math.round(performance.now() - started),
+            };
+          }
+        }
+        if (DDL.test(query)) await schema.load();
+        await audit(ctx, req, admin, 'sql.execute', null, { query: query.slice(0, 2000), read_only: false });
+        return {
+          duration_ms: Math.round(performance.now() - started),
+          transaction: false,
+          results: done.map((r) => ({
+            command: r.command,
+            row_count: r.rowCount,
+            columns: (r.fields ?? []).map((f) => f.name),
+            rows: (r.rows ?? []).slice(0, MAX_ROWS),
+            truncated: (r.rows?.length ?? 0) > MAX_ROWS,
+          })),
+        };
+      } finally {
+        await client.query('RESET statement_timeout').catch(() => {});
+        client.release();
+      }
+    }
     try {
       await client.query(readOnly ? 'BEGIN READ ONLY' : 'BEGIN');
       await client.query(`SET LOCAL statement_timeout = '30s'`);
