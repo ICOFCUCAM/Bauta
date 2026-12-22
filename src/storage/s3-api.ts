@@ -560,6 +560,15 @@ export function s3Routes(app: FastifyInstance, ctx: Ctx, engine: StorageEngine, 
     if (head) return reply.code(200).header('Content-Length', size).send();
     const stream = await engine.open(r, range ?? undefined);
     if (!stream) throw new S3ApiError(500, 'InternalError', 'The object’s contents are missing from storage');
+    engine.downloads?.observe({
+      bucket: r.bucket_id,
+      name: r.name,
+      objectId: r.id,
+      claims: caller.claims,
+      ip: req.ip,
+      via: 's3',
+      bytes: range ? range.end - range.start + 1 : size,
+    });
     if (range)
       return reply
         .code(206)

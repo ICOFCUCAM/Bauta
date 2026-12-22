@@ -10,10 +10,13 @@ import { searchLog, snapshotUsage, storageAnalytics } from './logs.js';
 import { bucketId, objectName } from './routes.js';
 import { S3_PREFIX } from './s3-api.js';
 import type { CdnPurger, LifecycleRule, LifecycleRunner, ReplicationWorker } from './workers.js';
+import type { Quarantine } from './quarantine.js';
+import type { DownloadLog } from './downloads.js';
 
 /**
  * Storage administration (Studio): settings and health of the storage platform, analytics, the
- * request log, lifecycle rules, replication, CDN purges, imports, and the access policy debugger.
+ * request log, download records, the upload quarantine, lifecycle rules, replication, CDN purges,
+ * imports, and the access policy debugger.
  */
 export function storageAdminRoutes(
   app: FastifyInstance,
@@ -25,10 +28,12 @@ export function storageAdminRoutes(
     cdn: CdnPurger;
     importer: Importer;
     media: MediaTools;
+    quarantine: Quarantine;
+    downloads: DownloadLog;
   },
 ) {
   const { db, cfg } = ctx;
-  const { engine, lifecycle, replication, cdn, importer, media } = deps;
+  const { engine, lifecycle, replication, cdn, importer, media, quarantine, downloads } = deps;
 
   app.get('/admin/v1/storage/settings', async (req) => {
     await requireService(ctx, req);
@@ -47,6 +52,8 @@ export function storageAdminRoutes(
       replication: replication ? await replication.status() : null,
       cdn: await cdn.status(),
       access_log: { enabled: s.accessLog, retention_days: s.logRetentionDays },
+      download_records: { retention_days: s.downloadRetentionDays },
+      quarantine: { enabled: cfg.sentinel.enabled && cfg.sentinel.uploads.quarantine },
       lifecycle_interval_sec: s.lifecycleIntervalSec,
       video: { ffmpeg: await media.isAvailable() },
     };
@@ -105,6 +112,65 @@ export function storageAdminRoutes(
       .type('text/csv; charset=utf-8')
       .header('Content-Disposition', 'attachment; filename="storage-log.csv"')
       .send(csv);
+  });
+
+  // Download records (buckets with download_log) ------------------------------------------
+
+  app.get('/admin/v1/storage/downloads', async (req) => {
+    await requireService(ctx, req);
+    const q = req.query as Record<string, string | undefined>;
+    return downloads.search({
+      ...q,
+      limit: q.limit ? Number(q.limit) : undefined,
+      before_id: q.before_id ? Number(q.before_id) : undefined,
+    });
+  });
+
+  // Upload quarantine (SENTINEL_UPLOAD_QUARANTINE) ------------------------------------------
+  // Metadata only: the contents of a quarantined file are never served, not even to admins.
+
+  app.get('/admin/v1/storage/quarantine', async (req) => {
+    await requireService(ctx, req);
+    const q = req.query as Record<string, string | undefined>;
+    return quarantine.list({
+      bucket: q.bucket ? bucketId(q.bucket) : undefined,
+      kind: q.kind || undefined,
+      limit: q.limit ? Number(q.limit) : undefined,
+    });
+  });
+
+  app.get('/admin/v1/storage/quarantine/:id', async (req) => {
+    await requireService(ctx, req);
+    return quarantine.get((req.params as { id: string }).id);
+  });
+
+  app.post('/admin/v1/storage/quarantine/:id/release', async (req) => {
+    const admin = await requireService(ctx, req);
+    const id = (req.params as { id: string }).id;
+    const b = (req.body ?? {}) as { name?: unknown; upsert?: unknown };
+    const q = await quarantine.get(id);
+    const name = b.name === undefined || b.name === '' ? undefined : objectName(b.name);
+    const row = await quarantine.release(id, { name, upsert: b.upsert === true });
+    await audit(ctx, req, admin, 'storage.quarantine_release', `${row.bucket_id}/${row.name}`, {
+      id,
+      kind: q.kind,
+      reason: q.reason,
+      sha256: q.sha256,
+      uploaded_as: q.name,
+    });
+    return row;
+  });
+
+  app.delete('/admin/v1/storage/quarantine/:id', async (req, reply) => {
+    const admin = await requireService(ctx, req);
+    const q = await quarantine.remove((req.params as { id: string }).id);
+    await audit(ctx, req, admin, 'storage.quarantine_delete', `${q.bucket_id}/${q.name}`, {
+      id: q.id,
+      kind: q.kind,
+      reason: q.reason,
+      sha256: q.sha256,
+    });
+    return reply.code(204).send();
   });
 
   // Lifecycle rules -----------------------------------------------------------------------

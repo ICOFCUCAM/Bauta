@@ -137,6 +137,8 @@ export interface Config {
     /** Storage request log and analytics. */
     accessLog: boolean;
     logRetentionDays: number;
+    /** How long download records (buckets with download_log) are kept. */
+    downloadRetentionDays: number;
     /** A second object store every change is copied to (buckets with replicate = true). */
     replica: S3Target | { backend: 'fs'; dir: string } | null;
     cdn: {
@@ -350,7 +352,12 @@ export interface Config {
       clamavTimeoutMs: number;
       clamavMaxBytes: number;
       clamavOnError: 'allow' | 'reject';
+      /** Keep refused files (malware, disguised content) in quarantine for review instead of discarding them. */
+      quarantine: boolean;
     };
+    /** A user who downloads this many objects within massDownloadWindowSec raises mass_download (0: off). */
+    massDownloadThreshold: number;
+    massDownloadWindowSec: number;
     /** IPs never rate-limited or blocked (e.g. your monitoring). */
     allowlist: string[];
     /** Where counters are shared between servers: postgres (default), redis, or memory (one server). */
@@ -1258,6 +1265,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       encryption,
       accessLog: bool('STORAGE_ACCESS_LOG', true),
       logRetentionDays: int('STORAGE_LOG_RETENTION_DAYS', 30, 1, 3650),
+      downloadRetentionDays: int('STORAGE_DOWNLOAD_RETENTION_DAYS', 90, 1, 3650),
       replica,
       cdn,
       s3Api: bool('STORAGE_S3_API', true),
@@ -1512,7 +1520,10 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
           'SENTINEL_CLAMAV_ON_ERROR',
           byProfile('allow', { enterprise: 'reject', 'high-risk': 'reject' }),
         ) as 'allow' | 'reject',
+        quarantine: bool('SENTINEL_UPLOAD_QUARANTINE', false),
       },
+      massDownloadThreshold: int('SENTINEL_MASS_DOWNLOAD_THRESHOLD', 500, 0),
+      massDownloadWindowSec: int('SENTINEL_MASS_DOWNLOAD_WINDOW', 300, 10, 86_400),
       allowlist,
       store: sentinelStore as 'postgres' | 'redis' | 'memory',
       redisUrl: opt('REDIS_URL'),

@@ -288,6 +288,7 @@ export function openApiSpec(): Record<string, unknown> {
               transform_presets_only: { type: 'boolean' },
               replicate: { type: 'boolean' },
               encrypted: { type: 'boolean' },
+              download_log: { type: 'boolean' },
             },
           }),
           responses: { 200: ok('Bucket'), ...errors(400, 403, 404) },
@@ -1948,6 +1949,37 @@ export function openApiSpec(): Record<string, unknown> {
       },
       '/admin/v1/storage/logs.csv': {
         get: op('Admin', 'The filtered storage request log as CSV', SERVICE, { responses: { 200: ok('CSV') } }),
+      },
+      '/admin/v1/storage/downloads': {
+        get: op('Admin', 'Search download records (buckets with download_log)', SERVICE, {
+          parameters: ['bucket', 'name', 'user_id', 'ip', 'via', 'since', 'until', 'limit', 'before_id'].map((q) =>
+            query(q, `Filter: ${q}`),
+          ),
+          responses: { 200: ok('Downloads, newest first') },
+        }),
+      },
+      '/admin/v1/storage/quarantine': {
+        get: op('Admin', 'Files kept in quarantine (SENTINEL_UPLOAD_QUARANTINE)', SERVICE, {
+          parameters: ['bucket', 'kind', 'limit'].map((q) => query(q, `Filter: ${q}`)),
+          responses: { 200: ok('Quarantined files, newest first') },
+        }),
+      },
+      '/admin/v1/storage/quarantine/{id}': {
+        get: op('Admin', 'A quarantined file’s metadata (its contents are never served)', SERVICE, {
+          parameters: [path('id', 'Quarantine id')],
+          responses: { 200: ok('The file’s metadata'), ...errors(404) },
+        }),
+        delete: op('Admin', 'Delete a quarantined file', SERVICE, {
+          parameters: [path('id', 'Quarantine id')],
+          responses: { 204: ok('Deleted'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/storage/quarantine/{id}/release': {
+        post: op('Admin', 'Store a quarantined file in its bucket after all', SERVICE, {
+          parameters: [path('id', 'Quarantine id')],
+          requestBody: body({ type: 'object', properties: { name: { type: 'string' }, upsert: { type: 'boolean' } } }),
+          responses: { 200: ok('The stored object'), ...errors(400, 404, 409) },
+        }),
       },
       '/admin/v1/storage/lifecycle': {
         get: op('Admin', 'Lifecycle rules', SERVICE, { responses: { 200: ok('Rules') } }),

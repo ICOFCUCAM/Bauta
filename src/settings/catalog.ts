@@ -938,6 +938,16 @@ const base: SettingDef[] = [
     max: 3650,
     unit: 'days',
   },
+  {
+    key: 'STORAGE_DOWNLOAD_RETENTION_DAYS',
+    section: 'storage',
+    label: 'Download record retention',
+    help: 'How long downloads from buckets with download records are kept.',
+    type: 'int',
+    min: 1,
+    max: 3650,
+    unit: 'days',
+  },
   // ---------------------------------------------------------------- realtime
   {
     key: 'REALTIME_MAX_CONNECTIONS',
@@ -1345,6 +1355,7 @@ const PATHS: Record<string, string> = {
   IMAGE_TRANSFORMS_ENABLED: 'images.enabled',
   STORAGE_ACCESS_LOG: 'storage.accessLog',
   STORAGE_LOG_RETENTION_DAYS: 'storage.logRetentionDays',
+  STORAGE_DOWNLOAD_RETENTION_DAYS: 'storage.downloadRetentionDays',
   REALTIME_MAX_CONNECTIONS: 'realtime.maxConnections',
   REALTIME_MAX_CONNECTIONS_PER_IP: 'realtime.maxConnectionsPerIp',
   REALTIME_MAX_CONNECTIONS_PER_USER: 'realtime.maxConnectionsPerUser',

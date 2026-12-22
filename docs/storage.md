@@ -279,6 +279,25 @@ Every request under `/storage/v1` is logged (`storage.access_log`): time, operat
 - Storage → **Logs** (`GET /admin/v1/storage/logs`): filter by bucket, file, operation, status (`404` or `4xx`), user, IP, request id and time; export as CSV.
 - Storage → **Usage** (`GET /admin/v1/storage/analytics?days=…&bucket=…`): requests, bandwidth and errors per day, stored size over time (snapshotted daily), cache hit rate, usage against quotas per bucket, the largest users, and the slowest operations.
 
+## Download records
+
+A bucket with `download_log: true` (bucket settings → **Record downloads**, or `PUT /storage/v1/bucket/:id`) records every download of one of its files: the time, bucket and file, the user id and role, how it was downloaded (`api`, `signed` URL, `public` URL or `s3`), the bytes sent (for a range request, the range) and the IP address. HEAD requests and `304 Not Modified` answers are not downloads. Records are written in batches to `bauta.storage_downloads`, which no API role can read, and kept `STORAGE_DOWNLOAD_RETENTION_DAYS` (90).
+
+Storage → **Downloads** (`GET /admin/v1/storage/downloads`) lists them newest first, filtered by bucket, file name, user id, IP, how and time. It needs the `logs:read` permission: records name users and IP addresses.
+
+In every bucket, recorded or not, Sentinel counts each user's downloads (each IP's, for downloads without a user). When one reaches `SENTINEL_MASS_DOWNLOAD_THRESHOLD` (500) within `SENTINEL_MASS_DOWNLOAD_WINDOW` seconds (300), it records a `mass_download` security event, once per window, with the user id and the count. Downloads with the service key (Studio, backups, your server code) are not counted. `SENTINEL_MASS_DOWNLOAD_THRESHOLD=0` turns this off.
+
+## Quarantine
+
+Sentinel refuses a file that contains malware (with `SENTINEL_CLAMAV`) or whose content contradicts its type ([uploaded files](security.md#sentinel-detection-layers)). By default the refused file is deleted. With `SENTINEL_UPLOAD_QUARANTINE=true` it is kept in quarantine instead:
+
+- The uploader gets the same 422 answer (`malware_detected` or `content_rejected`), saying the file is kept for review. Nothing is added to the bucket.
+- The whole file is kept, as stored (encrypted when the bucket encrypts), in a reserved area of the object store, with a record in `bauta.storage_quarantine`: bucket and name, owner, uploader, size, type, SHA-256, the finding (ClamAV signature or detected content), IP and time. No API role can read either; the Storage API never serves a quarantined file. The quarantine is logged in the audit log (`storage.quarantine`).
+- Storage → **Quarantine** lists the files. **Details** shows the metadata; the contents are never served, not even to administrators. **Release** stores the file in its bucket after all (under its name or another), as its uploader's file, without the checks that refused it; the bucket's other rules (size, types, quota, encryption, versioning) still apply. **Delete** removes it for good. Both are logged in the audit log (`storage.quarantine_release`, `storage.quarantine_delete`).
+- API: `GET /admin/v1/storage/quarantine` (filters `bucket`, `kind`), `GET /admin/v1/storage/quarantine/:id`, `POST /admin/v1/storage/quarantine/:id/release` (`{ "name": "…", "upsert": false }`) and `DELETE /admin/v1/storage/quarantine/:id`. They need the `storage:quarantine` permission, which `owner`, `admin` and `security` have.
+
+A scan that could not run (ClamAV down, a timeout, a file over `SENTINEL_CLAMAV_MAX_BYTES`) is not a finding: `SENTINEL_CLAMAV_ON_ERROR` still decides, and nothing is quarantined.
+
 ## Policies
 
 Storage → **Policies** groups the row level security policies on `storage.objects` by the bucket their `bucket_id = '…'` condition names, with the ones that name no bucket under "Every bucket" and those on other storage tables after them. Each bucket gets policies from templates — anyone can download, signed-in users can download or upload, users manage files in a folder named after their user id (`(storage.foldername(name))[1] = auth.uid()::text`), users replace or delete files they uploaded (`owner`), signed-in users upload images only — and every change shows its SQL before it runs. Public buckets serve downloads by URL without a policy; uploads, changes and listing still need one.

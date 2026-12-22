@@ -10,6 +10,9 @@ import net from 'node:net';
  *    sandboxed downloads.
  *  - An optional virus scan streams the file to ClamAV (clamd) as it is written. Nothing is stored
  *    until the scan says the file is clean.
+ *
+ * A refused file is discarded, or, with SENTINEL_UPLOAD_QUARANTINE, kept in quarantine for an
+ * administrator to review (the storage engine moves it there; see src/storage/quarantine.ts).
  */
 
 export type UploadChecks = 'block' | 'detect' | 'off';
@@ -23,6 +26,8 @@ export interface UploadConfig {
   clamavMaxBytes: number;
   /** What to do when the scan can't run (ClamAV down, timeout, file too large). */
   clamavOnError: 'allow' | 'reject';
+  /** Keep refused files in quarantine instead of discarding them. */
+  quarantine: boolean;
 }
 
 export interface UploadContext {
@@ -45,6 +50,8 @@ export class UploadRejected extends Error {
   constructor(
     message: string,
     readonly code: 'content_rejected' | 'malware_detected' | 'scan_unavailable',
+    /** What Sentinel found (for the quarantine record). */
+    readonly finding?: UploadFinding,
   ) {
     super(message);
   }
@@ -289,6 +296,8 @@ export class UploadInspector {
     let head = Buffer.alloc(0);
     let judged = !checks;
     let total = 0;
+    // In quarantine mode a refusal waits until the whole file is through, so all of it is kept.
+    let refused: UploadRejected | null = null;
 
     const verdict = () => {
       judged = true;
@@ -298,7 +307,11 @@ export class UploadInspector {
         this.rejected++;
         this.report(ctx, f);
         av?.abort();
-        throw new UploadRejected(`File rejected by Bauta Sentinel: ${f.reason}`, 'content_rejected');
+        av = null;
+        const e = new UploadRejected(`File rejected by Bauta Sentinel: ${f.reason}`, 'content_rejected', f);
+        if (!this.cfg.quarantine) throw e;
+        refused = e;
+        return;
       }
       this.report(ctx, f.kind === 'upload_blocked' ? { ...f, kind: 'upload_flagged' } : f);
     };
@@ -328,6 +341,7 @@ export class UploadInspector {
       },
       finish: async () => {
         if (!judged) verdict();
+        if (refused) throw refused;
         if (avSkipped) return unavailable(avSkipped);
         if (!av) return;
         const r = await av.finish();
@@ -335,15 +349,17 @@ export class UploadInspector {
         if (r.clean) return;
         if (r.signature) {
           this.rejected++;
-          this.report(ctx, {
+          const f: UploadFinding = {
             kind: 'malware_detected',
             severity: 5,
             reason: `ClamAV found ${r.signature}`,
             signature: r.signature,
-          });
+          };
+          this.report(ctx, f);
           throw new UploadRejected(
             `File rejected by Bauta Sentinel: malware detected (${r.signature})`,
             'malware_detected',
+            f,
           );
         }
         unavailable(r.error ?? 'virus scan failed');

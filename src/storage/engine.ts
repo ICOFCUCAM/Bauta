@@ -9,6 +9,8 @@ import { ApiError } from '../rest/query.js';
 import type { ObjectBackend } from './backends.js';
 import { decryptRange, encrypt, Keyring, KmsKeys, LocalKeys, type KeyProvider } from './crypto.js';
 import { UploadRejected, type UploadInspector, type UploadScan } from '../sentinel/uploads.js';
+import { QUARANTINE_BUCKET, quarantinable, type Quarantine } from './quarantine.js';
+import type { DownloadLog } from './downloads.js';
 
 /**
  * The storage engine (design 06): the one path every write and delete takes, whether it comes from
@@ -55,6 +57,7 @@ export interface BucketRow {
   cache_control: string | null;
   transform_presets_only: boolean;
   replicate: boolean;
+  download_log: boolean;
   encrypted: boolean;
 }
 
@@ -194,11 +197,15 @@ export class StorageEngine {
 
   /** Sentinel's upload checks (content type and virus scan); set by the server. */
   inspector?: UploadInspector;
+  /** Where refused files are kept when SENTINEL_UPLOAD_QUARANTINE is on; set by the server. */
+  quarantine?: Quarantine;
+  /** Download records and mass-download detection; set by the server. */
+  downloads?: DownloadLog;
 
   /**
    * Store contents under a new id; returns their size and checksums. With `scan`, every chunk
    * goes through Sentinel's upload checks as it is written, and a refused file is deleted
-   * before anything refers to it.
+   * before anything refers to it, or moved to quarantine (`keep`, with quarantine on).
    */
   private async storeContents(
     b: BucketRow,
@@ -207,6 +214,7 @@ export class StorageEngine {
     mime: string,
     limit: number,
     scan: UploadScan | null,
+    keep?: (e: UploadRejected, c: { size: number; sha256: string; encryption: string | null }) => Promise<void>,
   ) {
     const sha = createHash('sha256');
     const md5 = createHash('md5');
@@ -224,14 +232,31 @@ export class StorageEngine {
       }
     })();
     let encryption: string | null = null;
+    let quarantined = false;
+    /** Move a refused file into quarantine (`put` stores it there); a failure leaves it refused. */
+    const toQuarantine = async (e: unknown, put: () => Promise<void>) => {
+      if (!keep || !(e instanceof UploadRejected) || !quarantinable(e)) return;
+      try {
+        await put();
+        await keep(e, { size, sha256: sha.digest('hex'), encryption });
+        quarantined = true;
+      } catch (err) {
+        await this.store.delete(QUARANTINE_BUCKET, id).catch(() => {});
+        this.log.warn({ err, bucket: b.id }, 'a refused file could not be quarantined');
+      }
+    };
     try {
       encryption = this.encrypts(b) ? this.keys!.activeRef : null;
       const stored = encryption ? encrypt(counted, this.keys!) : counted;
       if (Buffer.isBuffer(body) && !encryption) {
         for await (const _ of counted) void _; // hash and check it
         // The whole file is in memory: get the verdict before writing anything.
-        await scan?.finish();
+        const s = scan;
         scan = null;
+        await s?.finish().catch(async (e) => {
+          await toQuarantine(e, () => this.store.put(QUARANTINE_BUCKET, id, body, mime));
+          throw e;
+        });
         await this.store.put(b.id, id, body, mime);
       } else {
         await this.store.putStream(b.id, id, stored, encryption ? 'application/octet-stream' : mime);
@@ -239,6 +264,7 @@ export class StorageEngine {
           const s = scan;
           scan = null;
           await s.finish().catch(async (e) => {
+            await toQuarantine(e, () => this.store.copy(b.id, id, QUARANTINE_BUCKET, id));
             await this.store.delete(b.id, id).catch(() => {});
             throw e;
           });
@@ -246,7 +272,12 @@ export class StorageEngine {
       }
     } catch (e) {
       scan?.abort();
-      if (e instanceof UploadRejected) throw new ApiError(422, e.message, e.code);
+      if (e instanceof UploadRejected)
+        throw new ApiError(
+          422,
+          quarantined ? `${e.message}. The file is kept in quarantine for an administrator to review.` : e.message,
+          e.code,
+        );
       throw e;
     }
     return { size, sha256: sha.digest('hex'), md5: md5.digest('hex'), encryption };
@@ -269,7 +300,22 @@ export class StorageEngine {
           input.size ?? (Buffer.isBuffer(input.body) ? input.body.length : undefined),
         ) ?? null)
       : null;
-    const c = await this.storeContents(b, id, input.body, input.mime, limit, scan);
+    const keep =
+      scan && this.quarantine && this.inspector?.cfg.quarantine
+        ? (e: UploadRejected, c: { size: number; sha256: string; encryption: string | null }) =>
+            this.quarantine!.keep({
+              id,
+              bucket: b.id,
+              name: input.name,
+              mime: input.mime,
+              ...c,
+              owner: input.owner !== undefined ? input.owner : ((input.claims.sub as string | undefined) ?? null),
+              uploader: (input.claims.actor as string | undefined) ?? input.claims.sub ?? input.claims.role ?? null,
+              ip: input.inspect?.ip,
+              rejection: e,
+            })
+        : undefined;
+    const c = await this.storeContents(b, id, input.body, input.mime, limit, scan, keep);
     if (c.size === 0) {
       await this.store.delete(b.id, id);
       throw new ApiError(400, 'Empty upload', 'empty');
