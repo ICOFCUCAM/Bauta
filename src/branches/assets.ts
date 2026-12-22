@@ -90,7 +90,7 @@ export class BranchAssets {
         hash: sha([
           r.source,
           ...FN_SETTINGS.map((k) => r[k] ?? null),
-          ...(FN_LIMITS.some((k) => r[k] != null) ? FN_LIMITS.map((k) => r[k] ?? null) : []),
+          ...(FN_LIMITS.some((k) => r[k] !== null && r[k] !== undefined) ? FN_LIMITS.map((k) => r[k] ?? null) : []),
         ]),
         row: r,
       });

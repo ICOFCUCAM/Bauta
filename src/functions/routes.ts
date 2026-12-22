@@ -77,7 +77,13 @@ export function parseFunctionDeploy(name: string, b: Record<string, unknown>, ex
     service_key: b.service_key === undefined ? (existing?.service_key ?? false) : b.service_key === true,
     warm_instances: int(b.warm_instances, existing?.warm_instances ?? 0, 0, 10, 'warm_instances'),
     cpu_ms: optInt(b.cpu_ms, existing?.cpu_ms ?? null, 10, 150_000, 'cpu_ms'),
-    cpu_ms_per_minute: optInt(b.cpu_ms_per_minute, existing?.cpu_ms_per_minute ?? null, 0, 3_600_000, 'cpu_ms_per_minute'),
+    cpu_ms_per_minute: optInt(
+      b.cpu_ms_per_minute,
+      existing?.cpu_ms_per_minute ?? null,
+      0,
+      3_600_000,
+      'cpu_ms_per_minute',
+    ),
     lockfile: typeof b.lockfile === 'string' ? b.lockfile : null,
   };
 }

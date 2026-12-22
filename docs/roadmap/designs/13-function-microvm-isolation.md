@@ -28,13 +28,13 @@ A minimal virtual machine monitor (KVM) that boots a small Linux guest per micro
 
 ## Comparison
 
-|                          | Today (process + Deno permissions) | gVisor                     | Firecracker                    |
-| ------------------------ | ---------------------------------- | -------------------------- | ------------------------------ |
-| Kernel boundary          | shared host kernel                 | user-space kernel          | separate guest kernel (KVM)    |
-| Extra start-up           | –                                  | ~50–150 ms                 | ~125 ms (ms from a snapshot)   |
-| Extra memory per run     | –                                  | ~15–30 MB                  | guest memory, 64 MB or more    |
-| Host requirements        | none                               | seccomp, user namespaces   | `/dev/kvm`                     |
-| New things to ship       | –                                  | `runsc` binary, OCI bundle | VMM, guest kernel, rootfs, agent |
+|                      | Today (process + Deno permissions) | gVisor                     | Firecracker                      |
+| -------------------- | ---------------------------------- | -------------------------- | -------------------------------- |
+| Kernel boundary      | shared host kernel                 | user-space kernel          | separate guest kernel (KVM)      |
+| Extra start-up       | –                                  | ~50–150 ms                 | ~125 ms (ms from a snapshot)     |
+| Extra memory per run | –                                  | ~15–30 MB                  | guest memory, 64 MB or more      |
+| Host requirements    | none                               | seccomp, user namespaces   | `/dev/kvm`                       |
+| New things to ship   | –                                  | `runsc` binary, OCI bundle | VMM, guest kernel, rootfs, agent |
 
 ## Recommendation
 

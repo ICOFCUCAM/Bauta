@@ -152,6 +152,8 @@
               <li><a href="#websockets">WebSockets</a></li>
               <li><a href="#scheduled-runs">Scheduled runs</a></li>
               <li><a href="#security-model">Security model</a></li>
+              <li><a href="#outbound-policy">Outbound policy</a></li>
+              <li><a href="#cpu-limits">CPU limits</a></li>
               <li><a href="#dependencies-are-locked">Dependencies are locked</a></li>
               <li><a href="#previews-and-tests">Previews and tests</a></li>
               <li><a href="#secrets">Secrets</a></li>
@@ -178,7 +180,10 @@
 <tr><td><code>verify_jwt</code></td><td><code>true</code></td><td>Require the anon key, the service key, or a user's access token. Set it to <code>false</code> for public endpoints such as incoming webhooks from Stripe or GitHub, and verify those requests' signatures inside the function.</td></tr>
 <tr><td><code>timeout_ms</code></td><td><code>10000</code></td><td>100 ms – 150 s, covering the whole request including a streamed response. The process is killed when the time runs out.</td></tr>
 <tr><td><code>memory_mb</code></td><td><code>128</code></td><td>32 – 1024 MB heap</td></tr>
-<tr><td><code>allowed_hosts</code></td><td>any public host</td><td>Restrict outbound <code>fetch</code> to specific hosts, e.g. <code>[&quot;api.stripe.com&quot;, &quot;*.sendgrid.net&quot;]</code></td></tr>
+<tr><td><code>egress</code></td><td><code>default</code></td><td>Outbound policy: <code>default</code> (the project default, see <a href="#outbound-policy">Outbound policy</a>), <code>none</code> (only this project's API) or <code>allow_list</code> (only <code>allowed_hosts</code>)</td></tr>
+<tr><td><code>allowed_hosts</code></td><td><code>null</code></td><td>The hosts an <code>allow_list</code> function may call, e.g. <code>[&quot;api.stripe.com&quot;, &quot;*.sendgrid.net&quot;]</code>. <code>null</code> is the project default and <code>[]</code> is the same as <code>egress: &quot;none&quot;</code>.</td></tr>
+<tr><td><code>cpu_ms</code></td><td><code>null</code></td><td>CPU time one invocation may use, 10 – 150000 ms. <code>null</code> uses <code>FUNCTIONS_CPU_MS</code> (default 2000). See <a href="#cpu-limits">CPU limits</a>.</td></tr>
+<tr><td><code>cpu_ms_per_minute</code></td><td><code>null</code></td><td>CPU time all of the function's invocations may use per minute on one server, 0 – 3600000 ms. <code>null</code> uses <code>FUNCTIONS_CPU_MS_PER_MINUTE</code> (default 0, no budget); <code>0</code> turns the budget off for this function.</td></tr>
 <tr><td><code>warm_instances</code></td><td><code>0</code></td><td>0 – 10 processes kept started and loaded while the function is in use. See <a href="#warm-instances">Warm instances</a>.</td></tr>
 <tr><td><code>service_key</code></td><td><code>false</code></td><td>Inject <code>BAUTA_SERVICE_ROLE_KEY</code>. It bypasses RLS, so enable it only for functions that need admin access.</td></tr>
 </tbody>
@@ -255,8 +260,30 @@
 </tbody>
 </table></div>
 <p>The test suite deploys a function that tries 15 of these escapes and requires every one to fail (<code>test/integration/functions.test.ts</code>).</p>
-<p><strong>Limits:</strong> at most 50 outbound requests and 20 MB of outbound traffic (request and response bodies together) per invocation, request bodies up to 2 MB, response bodies up to 50 MB, and <code>FUNCTIONS_MAX_CONCURRENCY</code> (default 8) simultaneous invocations per server, with excess requests queued.</p>
-<p><strong>Outbound default.</strong> A function without <code>allowed_hosts</code> may call any public host only when <code>FUNCTIONS_DEFAULT_OUTBOUND=any</code>, the default outside production. In production (and with any <code>SECURITY_PROFILE</code> other than <code>standard</code>) the default is <code>none</code>: list the hosts a function needs, or it can reach only this project's own API.</p>
+<p><strong>Limits:</strong> CPU time per invocation (see <a href="#cpu-limits">CPU limits</a>), at most 50 outbound requests and 20 MB of outbound traffic (request and response bodies together) per invocation, request bodies up to 2 MB, response bodies up to 50 MB, and <code>FUNCTIONS_MAX_CONCURRENCY</code> (default 8) simultaneous invocations per server, with excess requests queued.</p>
+<h2 id="outbound-policy">Outbound policy</h2>
+<p>Each function has an explicit outbound policy (<code>egress</code>), set on deploy, shown and edited in Studio under the function's <strong>Settings</strong>, shown in the functions list, and recorded with every version, so a rollback restores it:</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th><code>egress</code></th><th>The function may call</th></tr></thead>
+<tbody>
+<tr><td><code>default</code></td><td>What <code>FUNCTIONS_DEFAULT_OUTBOUND</code> allows: any public host (<code>any</code>) or only this project's API (<code>none</code>)</td></tr>
+<tr><td><code>none</code></td><td>Only this project's own API</td></tr>
+<tr><td><code>allow_list</code></td><td>Only the hosts in <code>allowed_hosts</code> (exact names, or <code>*.example.com</code> for subdomains), and this project's API</td></tr>
+</tbody>
+</table></div>
+<pre class="code"><code class="language-bash">curl -X PUT http://localhost:8000/admin/v1/functions/payments \
+  -H &quot;apikey: $SERVICE_ROLE_KEY&quot; -H 'content-type: application/json' \
+  -d '{&quot;source&quot;: &quot;…&quot;, &quot;egress&quot;: &quot;allow_list&quot;, &quot;allowed_hosts&quot;: [&quot;api.stripe.com&quot;]}'</code></pre>
+<p>The policy is stored as <code>allowed_hosts</code>: <code>null</code> for <code>default</code>, <code>[]</code> for <code>none</code>, and the list for <code>allow_list</code>. Deploys that only send <code>allowed_hosts</code> keep working. Whatever the policy, private, loopback, link-local and metadata addresses stay blocked (unless <code>WEBHOOK_ALLOW_PRIVATE_NETWORKS</code> is on). A blocked call fails inside the function with the reason, and appears in the invocation log and as a Sentinel <code>function_egress_blocked</code> event. <code>test/integration/function-limits.test.ts</code> deploys functions under each policy and checks that they can't reach a host they aren't allowed.</p>
+<p><code>FUNCTIONS_DEFAULT_OUTBOUND</code> is <code>any</code> by default outside production. In production (and with any <code>SECURITY_PROFILE</code> other than <code>standard</code>) it is <code>none</code>, so a <code>default</code> function can reach only this project's own API until you give it an allow-list.</p>
+<h2 id="cpu-limits">CPU limits</h2>
+<p><code>timeout_ms</code> limits how long a request may take. <code>cpu_ms</code> limits how much processor time it may use, so a function that spins in a loop is stopped long before its timeout, and can't hold a CPU core for the whole of it.</p>
+<ul>
+<li><strong>Per invocation.</strong> The function's process is measured every 50 ms (user and system time of all its threads, from <code>/proc/&lt;pid&gt;/stat</code>). Counting starts when the request is handed to the function, so loading the code doesn't count (that is bounded by <code>timeout_ms</code>). A run that goes over <code>cpu_ms</code> (by default <code>FUNCTIONS_CPU_MS</code>, 2000 ms) is killed: the caller gets <code>546</code> with <code>{&quot;code&quot;: &quot;function_cpu_limit&quot;, &quot;message&quot;: &quot;CPU time limit exceeded: used 2010 ms of 2000 ms&quot;}</code>, or the stream is cut off if the response had started. A WebSocket's process counts for the whole connection.</li>
+<li><strong>Per function per minute (optional).</strong> With <code>cpu_ms_per_minute</code> (or <code>FUNCTIONS_CPU_MS_PER_MINUTE</code>) set, the CPU time of all the function's invocations is added up in one-minute windows. When it goes over, the runs in progress are stopped with <code>546</code> (&quot;CPU budget exceeded&quot;), and new calls get <code>429 function_cpu_quota_exceeded</code> with <code>Retry-After</code> until the minute is over. Each server counts its own usage, so with several servers the budget applies on each.</li>
+<li><strong>What you see.</strong> Every invocation is logged with its <code>cpu_ms</code>. The function's page in Studio shows the CPU time of each invocation, total and 95th-percentile CPU time, a CPU chart, how many runs were stopped at the limit, and the CPU used in the current minute against the budget. <code>GET /admin/v1/functions/&lt;name&gt;/stats</code> returns the same totals (<code>cpu_ms</code>, <code>p95_cpu_ms</code>, <code>cpu_limited</code>), and <code>GET /admin/v1/functions/&lt;name&gt;</code> returns <code>effective_cpu_ms</code>, <code>effective_cpu_ms_per_minute</code> and <code>cpu_used_this_minute_ms</code>. Each stopped run raises a Sentinel <code>function_cpu_limit</code> event with the function, the limit and the CPU time used.</li>
+</ul>
+<p>CPU time is read from <code>/proc</code>, so it is measured and enforced on Linux, which is what the Docker image and every supported deployment run. On other systems (such as a macOS development machine) <code>cpu_ms</code> is recorded as empty and only <code>timeout_ms</code> applies.</p>
 <h2 id="dependencies-are-locked">Dependencies are locked</h2>
 <p>At deploy, dependencies (<code>npm:</code>, <code>jsr:</code>, URL imports) are resolved and recorded in a Deno lockfile with their integrity hashes. Every other server, and every rollback, installs exactly those versions, and a package whose content doesn't match fails the deploy (<code>422 function_integrity_mismatch</code>), so a compromised or republished package can't slip in. Send your own <code>deno.lock</code> with the deploy (<code>lockfile</code>) to pin what you tested locally. <code>GET /admin/v1/functions/&lt;name&gt;/dependencies</code> lists them; Studio shows them on the function's page.</p>
 <h2 id="previews-and-tests">Previews and tests</h2>
@@ -283,6 +310,8 @@
 <li>A WebSocket connection to a function lasts at most 15 minutes.</li>
 <li>One file per function. Use <code>npm:</code>/<code>jsr:</code> packages for shared code.</li>
 <li>Schedules use UTC and have one-minute resolution.</li>
+<li>Each function runs as its own operating-system process inside Deno's permission sandbox, on the server's kernel. There is no virtual machine per function, so the isolation is that of a process, not of a separate kernel.</li>
+<li>CPU limits are enforced on Linux only.</li>
 </ul>
           </div>
         </article>

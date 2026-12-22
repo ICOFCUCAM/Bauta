@@ -3219,7 +3219,7 @@ export function openApiSpec(): Record<string, unknown> {
               responses: {
                 200: ok("The function's response"),
                 ...errors(401, 404),
-                429: ok("The function has used its per-minute CPU budget on this server (see Retry-After)"),
+                429: ok('The function has used its per-minute CPU budget on this server (see Retry-After)'),
                 502: ok('Function crashed'),
                 504: ok('Timed out'),
                 546: ok('Stopped at its CPU time limit (cpu_ms)'),
@@ -3281,7 +3281,8 @@ export function openApiSpec(): Record<string, unknown> {
                 type: ['integer', 'null'],
                 minimum: 0,
                 maximum: 3600000,
-                description: 'CPU time per minute across invocations on one server; null: FUNCTIONS_CPU_MS_PER_MINUTE, 0: none',
+                description:
+                  'CPU time per minute across invocations on one server; null: FUNCTIONS_CPU_MS_PER_MINUTE, 0: none',
               },
               service_key: { type: 'boolean', description: 'Inject BAUTA_SERVICE_ROLE_KEY' },
               warm_instances: {

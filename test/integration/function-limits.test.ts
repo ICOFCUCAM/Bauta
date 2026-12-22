@@ -152,7 +152,11 @@ test('egress "none": the function cannot reach any outside host, only this proje
 });
 
 test('egress "allow_list": listed hosts work, every other host is blocked', async () => {
-  const ok = await deploy('listed', { source: fetcher(`${up}/data`), egress: 'allow_list', allowed_hosts: ['127.0.0.1'] });
+  const ok = await deploy('listed', {
+    source: fetcher(`${up}/data`),
+    egress: 'allow_list',
+    allowed_hosts: ['127.0.0.1'],
+  });
   assert.equal(ok.statusCode, 200, ok.body);
   assert.equal(ok.json().egress, 'allow_list');
   const r = await call('listed');
@@ -199,7 +203,12 @@ test('egress "default" follows FUNCTIONS_DEFAULT_OUTBOUND; versions record the p
   }
 
   // v2 denies everything, with CPU limits.
-  const v2 = await deploy('policy', { source: fetcher(`${up}/data`), egress: 'none', cpu_ms: 500, cpu_ms_per_minute: 0 });
+  const v2 = await deploy('policy', {
+    source: fetcher(`${up}/data`),
+    egress: 'none',
+    cpu_ms: 500,
+    cpu_ms_per_minute: 0,
+  });
   assert.equal(v2.json().version, 2);
   assert.equal((await call('policy')).statusCode, 599);
   const versions = (await get('/admin/v1/functions/policy/versions')).json();
