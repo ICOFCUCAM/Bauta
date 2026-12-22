@@ -79,7 +79,13 @@ async function seed(email: string) {
 }
 
 const mapping = [
-  { table_schema: 'public', table_name: 'posts', column_name: 'author', action: 'anonymise', anonymise_columns: ['body'] },
+  {
+    table_schema: 'public',
+    table_name: 'posts',
+    column_name: 'author',
+    action: 'anonymise',
+    anonymise_columns: ['body'],
+  },
   { table_schema: 'public', table_name: 'comments', column_name: 'user_ref', action: 'delete' },
   { table_schema: 'public', table_name: 'orders', column_name: 'customer', action: 'set_null' },
 ];
@@ -135,7 +141,10 @@ test('export: the user, their auth records, files and rows, without secrets', as
   assert.equal(rows('posts').length, 2);
   assert.equal(rows('comments')[0].body, 'nice');
   assert.equal(rows('orders')[0].address, '1 Main St');
-  assert.deepEqual(doc.storage.objects.map((o: any) => `${o.bucket}/${o.name}`).sort(), ['docs/export.me/note.txt', 'history/export.me/cv.txt']);
+  assert.deepEqual(doc.storage.objects.map((o: any) => `${o.bucket}/${o.name}`).sort(), [
+    'docs/export.me/note.txt',
+    'history/export.me/cv.txt',
+  ]);
   assert.equal(doc.storage.versions.length, 1, 'the replaced version of cv.txt');
 
   const tar = await call('GET', `/admin/v1/auth/users/${u.id}/export?files=true`, service);
@@ -147,9 +156,10 @@ test('export: the user, their auth records, files and rows, without secrets', as
   assert.equal(JSON.parse(files['export.json']).user.id, u.id);
   assert.equal(files['files/docs/export.me/note.txt'], 'private note');
   assert.equal(files['files/history/export.me/cv.txt'], 'version two');
-  const audited = await s.ctx.db.query(`SELECT detail FROM bauta.audit_log WHERE action = 'user.export' AND target = $1`, [
-    u.id,
-  ]);
+  const audited = await s.ctx.db.query(
+    `SELECT detail FROM bauta.audit_log WHERE action = 'user.export' AND target = $1`,
+    [u.id],
+  );
   assert.equal(audited.rowCount, 2);
   assert.equal((await call('GET', `/admin/v1/auth/users/not-a-user/export`, service)).statusCode, 404);
 });
@@ -195,13 +205,10 @@ test('erasure: dry run, fingerprint and typed confirmation, then one transaction
   const q = async (sql: string, p: unknown[] = []) => (await s.ctx.db.query(sql, p)).rows;
   assert.equal((await q(`SELECT 1 FROM auth.users WHERE id = $1`, [u.id])).length, 0);
   assert.equal((await q(`SELECT 1 FROM public.profiles WHERE id = $1`, [u.id])).length, 0);
-  assert.deepEqual(
-    await q(`SELECT author, title, body FROM public.posts WHERE author IS NULL ORDER BY id`),
-    [
-      { author: null, title: 'Hello', body: '[erased]' },
-      { author: null, title: 'Again', body: '[erased]' },
-    ],
-  );
+  assert.deepEqual(await q(`SELECT author, title, body FROM public.posts WHERE author IS NULL ORDER BY id`), [
+    { author: null, title: 'Hello', body: '[erased]' },
+    { author: null, title: 'Again', body: '[erased]' },
+  ]);
   assert.equal((await q(`SELECT 1 FROM public.comments WHERE user_ref = $1`, [u.id])).length, 0);
   assert.deepEqual(await q(`SELECT customer, address FROM public.orders WHERE customer IS NULL`), [
     { customer: null, address: '1 Main St' },
@@ -261,7 +268,8 @@ test('erasure is blocked by files under compliance retention, and nothing change
 test('access tokens need every permission the export or erasure touches', async () => {
   const u = await seed('perm.check@example.com');
   const token = async (scopes: string[]) =>
-    (await call('POST', '/admin/v1/tokens', service, { name: `ds-${scopes.join('-')}`, scopes })).json().token as string;
+    (await call('POST', '/admin/v1/tokens', service, { name: `ds-${scopes.join('-')}`, scopes })).json()
+      .token as string;
   const reader = await token(['data:read']);
   assert.equal((await call('GET', `/admin/v1/auth/users/${u.id}/export`, reader)).statusCode, 200);
   const files = await call('GET', `/admin/v1/auth/users/${u.id}/export?files=true`, reader);

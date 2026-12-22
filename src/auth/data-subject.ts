@@ -101,7 +101,10 @@ export async function targets(db: Queryable): Promise<Target[]> {
     )
   ).rows;
   const key = (s: string, t: string, c: string) => JSON.stringify([s, t, c]);
-  const all = new Map<string, { schema: string; table: string; column: string; deltype?: string; map?: ColumnMapping }>();
+  const all = new Map<
+    string,
+    { schema: string; table: string; column: string; deltype?: string; map?: ColumnMapping }
+  >();
   for (const f of fks) all.set(key(f.schema, f.table, f.column), { ...f });
   for (const m of maps) {
     const k = key(m.table_schema, m.table_name, m.column_name);
@@ -503,10 +506,11 @@ export class DataSubjects {
         logType: 'team',
         traits: { erasure_id: erasureId },
       });
-      await c.query(
-        `INSERT INTO bauta.erasures (id, status, summary, created_by) VALUES ($1, 'done', $2, $3)`,
-        [erasureId, summary, createdBy],
-      );
+      await c.query(`INSERT INTO bauta.erasures (id, status, summary, created_by) VALUES ($1, 'done', $2, $3)`, [
+        erasureId,
+        summary,
+        createdBy,
+      ]);
       await c.query('COMMIT');
     } catch (e) {
       await c.query('ROLLBACK').catch(() => {});
@@ -621,7 +625,8 @@ export function dataSubjectRoutes(app: FastifyInstance, ctx: Ctx, storage: Stora
         return m[k] as string;
       };
       const action = m.action as ColumnAction;
-      if (!ACTIONS.includes(action)) throw new ApiError(400, `columns[${i}].action must be one of ${ACTIONS.join(', ')}`);
+      if (!ACTIONS.includes(action))
+        throw new ApiError(400, `columns[${i}].action must be one of ${ACTIONS.join(', ')}`);
       const anon = m.anonymise_columns ?? [];
       if (!Array.isArray(anon) || anon.some((a) => typeof a !== 'string' || !a || a.length > 63))
         throw new ApiError(400, `columns[${i}].anonymise_columns must be a list of column names`);

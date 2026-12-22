@@ -366,7 +366,10 @@ export class StorageEngine {
    */
   async discard(bucketId: string, id: string, name: string): Promise<void> {
     await this.store.delete(bucketId, id);
-    await rm(path.join(path.resolve(this.cfg.storageDir), '.transforms', bucketId, id), { recursive: true, force: true });
+    await rm(path.join(path.resolve(this.cfg.storageDir), '.transforms', bucketId, id), {
+      recursive: true,
+      force: true,
+    });
     const b = (await this.db.query<BucketRow>(`SELECT * FROM storage.buckets WHERE id = $1`, [bucketId])).rows[0];
     if (b) await this.emit({ bucket: b, name, deleted: id });
   }

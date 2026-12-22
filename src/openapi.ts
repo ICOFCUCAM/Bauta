@@ -522,6 +522,11 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 204: ok('Revoked'), ...errors(404) },
         }),
       },
+      '/auth/v1/user/export': {
+        get: op('Auth', "Download the signed-in user's own data (AUTH_SELF_EXPORT; rate-limited)", USER, {
+          responses: { 200: ok('Export'), ...errors(401, 404, 429) },
+        }),
+      },
       '/auth/v1/user/identities/{id}': {
         delete: op('Auth', 'Unlink an OAuth identity (at least one sign-in method must remain)', USER, {
           parameters: [path('id', 'Identity id')],
@@ -3582,6 +3587,70 @@ export function openApiSpec(): Record<string, unknown> {
       },
       '/auth/v1/.well-known/jwks.json': {
         get: op('Auth', 'Public keys that verify access tokens (JWKS)', NONE, { responses: { 200: ok('JWK set') } }),
+      },
+      '/admin/v1/auth/users/{id}/export': {
+        get: op(
+          'Auth admin',
+          'Everything Bauta holds about one user: JSON, or a tar archive with their files',
+          SERVICE,
+          {
+            parameters: [
+              path('id', 'User id'),
+              {
+                name: 'files',
+                in: 'query',
+                schema: { type: 'string', enum: ['true'] },
+                description: 'Archive with files',
+              },
+            ],
+            responses: { 200: ok('Export'), ...errors(403, 404) },
+          },
+        ),
+      },
+      '/admin/v1/auth/users/{id}/erase': {
+        post: op(
+          'Auth admin',
+          'Plan (dry_run) or run the erasure of a user, with the plan fingerprint and typed confirmation',
+          SERVICE,
+          {
+            parameters: [path('id', 'User id')],
+            requestBody: body(
+              {
+                type: 'object',
+                properties: {
+                  dry_run: { type: 'boolean' },
+                  fingerprint: { type: 'string' },
+                  confirm: { type: 'string' },
+                },
+              },
+              false,
+            ),
+            responses: { 200: ok('Plan or erasure result'), ...errors(400, 403, 404, 409) },
+          },
+        ),
+      },
+      '/admin/v1/auth/erasures': {
+        get: op('Auth admin', 'Past erasures: erasure id and counts only', SERVICE, {
+          responses: { 200: ok('Erasures') },
+        }),
+      },
+      '/admin/v1/auth/data-subject/columns': {
+        get: op(
+          'Auth admin',
+          'Columns that hold a user id: foreign keys to auth.users and the saved mapping',
+          SERVICE,
+          {
+            responses: { 200: ok('Columns') },
+          },
+        ),
+        put: op('Auth admin', 'Replace the mapping of columns that hold a user id', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['columns'],
+            properties: { columns: { type: 'array', items: { type: 'object' } } },
+          }),
+          responses: { 200: ok('Columns'), ...errors(400) },
+        }),
       },
       '/admin/v1/auth/security': {
         get: op('Auth admin', 'Signing mode, trusted issuers, hooks and CAPTCHA status', SERVICE, {
