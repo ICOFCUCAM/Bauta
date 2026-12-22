@@ -63,7 +63,8 @@ function print(io: Io, doc: GatesDocument, url: string) {
     if (g.fix) io.out(`      Fix: ${g.fix}`);
   }
   const s = doc.summary;
-  const verdict = doc.result === 'pass' ? green('ready') : doc.result === 'fail' ? red('not ready') : yellow(doc.result);
+  const verdict =
+    doc.result === 'pass' ? green('ready') : doc.result === 'fail' ? red('not ready') : yellow(doc.result);
   io.out(`\n${bold(verdict)}: ${s.pass} passed, ${s.fail} failed, ${s.warn} warnings, ${s.unknown} unknown`);
 }
 

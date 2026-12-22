@@ -341,6 +341,7 @@ bauta functions deploy --remote</code></pre>
 <tr><td><code>deploy add-project &lt;name&gt; --domain d [--site-url u] [--email e] [--memory 1g] [--db-memory 1g] [--pitr] [--dir deploy]</code></td><td>Another project on the same server: its own PostgreSQL, Bauta, secrets and backups, behind the shared Caddy. See <a href="/docs/deployment#several-projects-on-one-server">several projects on one server</a>.</td></tr>
 <tr><td><code>deploy add-standby [--dir deploy] [--primary-ip a --standby-ip b]</code></td><td>A standby database Bauta can fail over to, on the same server or a second one. See <a href="/docs/database#failover">failover</a>.</td></tr>
 <tr><td><code>deploy projects [--dir deploy]</code></td><td>The projects in a deployment, with their domains, versions and memory limits.</td></tr>
+<tr><td><code>gates [--remote] [--json] [--accept id,…] [--strict]</code></td><td>Deployment security gates: whether the installation is ready for production, as text or a stable JSON document. Exit code 1 when a gate fails (<code>--strict</code>: when any gate is not pass). See <a href="/docs/security#deployment-security-gates">deployment security gates</a>.</td></tr>
 <tr><td><code>doctor [--remote]</code> / <code>doctor --env-file f</code></td><td>Diagnose an installation, or check settings offline</td></tr>
 <tr><td><code>upgrade --to X.Y.Z [--dir deploy] [--force]</code></td><td>Backup, rehearsal on a copy, switch, automatic rollback</td></tr>
 <tr><td><code>upgrade --rollback [--restore-data]</code></td><td>Undo the last upgrade</td></tr>

@@ -75,11 +75,7 @@ const gate = (id: string, title: string, status: GateStatus, evidence: string[],
 export async function runGates(ctx: Ctx, opts: { accept?: string[] } = {}): Promise<GatesDocument> {
   const checks: [string, string, () => Promise<Gate>][] = [
     ['database-role', 'Bauta logs in to the database as a non-superuser role', () => databaseRole(ctx)],
-    [
-      'database-network-exposure',
-      'The database is not reachable from the internet',
-      () => networkExposure(ctx),
-    ],
+    ['database-network-exposure', 'The database is not reachable from the internet', () => networkExposure(ctx)],
     ['rls-advisor', 'No security errors from the advisor (row level security)', () => rlsAdvisor(ctx)],
     ['secrets-in-logs', 'No secrets in recent logs or in configuration dumps', () => secretsInLogs(ctx)],
     ['tls', 'The public URL is served over valid HTTPS', () => publicTls(ctx)],
@@ -96,7 +92,13 @@ export async function runGates(ctx: Ctx, opts: { accept?: string[] } = {}): Prom
       try {
         g = await fn();
       } catch (e) {
-        g = gate(id, title, 'unknown', [`The check could not run: ${(e as Error).message}`], 'Run it again; check the server log.');
+        g = gate(
+          id,
+          title,
+          'unknown',
+          [`The check could not run: ${(e as Error).message}`],
+          'Run it again; check the server log.',
+        );
       }
       g.title = title;
       if (accept.has(id) && g.status !== 'pass') {
@@ -154,7 +156,9 @@ export function isPrivateAddress(a: string): boolean {
   const v = isIP(a);
   if (v === 4) {
     const [x, y] = a.split('.').map(Number);
-    return x === 10 || x === 127 || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168) || (x === 169 && y === 254);
+    return (
+      x === 10 || x === 127 || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168) || (x === 169 && y === 254)
+    );
   }
   if (v === 6) {
     const s = a.toLowerCase();
@@ -209,9 +213,7 @@ async function networkExposure(ctx: Ctx): Promise<Gate> {
     .map((x) => x.trim())
     .filter(Boolean);
   const ev = [`listen_addresses = '${s.listen}'.`];
-  ev.push(
-    s.addr ? `Bauta reaches PostgreSQL at ${s.addr}:${s.port}.` : 'Bauta reaches PostgreSQL over a Unix socket.',
-  );
+  ev.push(s.addr ? `Bauta reaches PostgreSQL at ${s.addr}:${s.port}.` : 'Bauta reaches PostgreSQL over a Unix socket.');
   const fix =
     'Keep port 5432 on a private network: do not publish it (no ports: mapping in docker-compose.yml, or bind it to a private address), firewall it, and limit pg_hba.conf host lines to private ranges. If public access is intended, accept this gate (accept=database-network-exposure).';
   if (listen.every((a) => LOOPBACK_NAMES.has(a)))
@@ -240,7 +242,8 @@ async function networkExposure(ctx: Ctx): Promise<Gate> {
     ev.push(
       `pg_hba.conf accepts TCP connections from any address (line${wide.length > 1 ? 's' : ''} ${wide.map((r) => r.line_number).join(', ')}).`,
     );
-    if (addrPublic) return gate('database-network-exposure', '', 'fail', [...ev, `${s.addr} is a public address.`], fix);
+    if (addrPublic)
+      return gate('database-network-exposure', '', 'fail', [...ev, `${s.addr} is a public address.`], fix);
     ev.push('Only a firewall or the container network keeps it private; Bauta cannot see those.');
     return gate('database-network-exposure', '', 'warn', ev, fix);
   }
@@ -305,8 +308,7 @@ export function configuredSecrets(cfg: unknown): string[] {
       for (const m of v.matchAll(/\b[a-z][a-z0-9+.-]*:\/\/[^:/@\s]+:([^@\s]+)@/gi))
         if (m[1].length >= 8) out.add(decodeURIComponent(m[1]));
     } else if (Array.isArray(v)) v.forEach((x) => walk(x, key));
-    else if (v && typeof v === 'object')
-      for (const [k, x] of Object.entries(v as Record<string, unknown>)) walk(x, k);
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v as Record<string, unknown>)) walk(x, k);
   };
   walk(cfg, '');
   return [...out];
@@ -340,11 +342,7 @@ async function secretsInLogs(ctx: Ctx): Promise<Gate> {
     ev.push(`Scanned ${n} ${table} row${n === 1 ? '' : 's'} from the last 24 hours.`);
     for (const r of found) record(`${table}#${r.id}`, r.t);
   };
-  await scan(
-    'bauta.logs',
-    `concat_ws(' ', path, message, user_agent, data::text)`,
-    'at',
-  );
+  await scan('bauta.logs', `concat_ws(' ', path, message, user_agent, data::text)`, 'at');
   await scan('bauta.function_logs', `concat_ws(' ', path, error, logs::text)`, 'at');
   // What an operator shares: the support bundle's configuration and the diagnostics.
   const bundle = JSON.stringify(sanitize(ctx.cfg));
@@ -400,7 +398,10 @@ export function checkTls(url: string, timeoutMs = 8000): Promise<TlsResult> {
       resolve(
         unreachable.includes(e.code ?? '')
           ? { status: 'unknown', evidence: [`Could not reach ${host}:${port}: ${e.code}.`] }
-          : { status: 'fail', evidence: [`TLS to ${host}:${port} failed: ${e.code ? `${e.code}: ` : ''}${e.message}.`] },
+          : {
+              status: 'fail',
+              evidence: [`TLS to ${host}:${port} failed: ${e.code ? `${e.code}: ` : ''}${e.message}.`],
+            },
       );
     });
   });
@@ -502,10 +503,13 @@ async function weakCredentials(ctx: Ctx): Promise<Gate> {
   if (!roles) ev.push('Database role passwords are not readable by this role (pg_authid needs a superuser).');
   else {
     const common = roles.filter((r) => r.common).map((r) => r.rolname);
-    if (common.length) problems.push(`Database role${common.length > 1 ? 's' : ''} ${common.join(', ')} use a default password.`);
+    if (common.length)
+      problems.push(`Database role${common.length > 1 ? 's' : ''} ${common.join(', ')} use a default password.`);
     const md5 = roles.filter((r) => r.md5 && !r.common).map((r) => r.rolname);
     if (md5.length) ev.push(`Roles with MD5 password hashes (prefer SCRAM): ${md5.join(', ')}.`);
-    ev.push(`Checked ${roles.length} login role${roles.length === 1 ? '' : 's'} against common passwords (MD5 hashes only; SCRAM hashes cannot be tested).`);
+    ev.push(
+      `Checked ${roles.length} login role${roles.length === 1 ? '' : 's'} against common passwords (MD5 hashes only; SCRAM hashes cannot be tested).`,
+    );
   }
   const hba = await readHba(ctx);
   if (hba) {
@@ -531,8 +535,11 @@ async function weakCredentials(ctx: Ctx): Promise<Gate> {
         weakMembers.push(m.email);
         break;
       }
-  if (weakMembers.length) problems.push(`Studio owner/admin accounts with a common password: ${weakMembers.join(', ')}.`);
-  ev.push(`Checked ${members.length} Studio owner/admin account${members.length === 1 ? '' : 's'} against common passwords; Studio has no built-in account.`);
+  if (weakMembers.length)
+    problems.push(`Studio owner/admin accounts with a common password: ${weakMembers.join(', ')}.`);
+  ev.push(
+    `Checked ${members.length} Studio owner/admin account${members.length === 1 ? '' : 's'} against common passwords; Studio has no built-in account.`,
+  );
   return gate(
     'weak-credentials',
     '',
@@ -546,14 +553,16 @@ async function weakCredentials(ctx: Ctx): Promise<Gate> {
 
 async function backupsGate(ctx: Ctx): Promise<Gate> {
   const bk = ctx.cfg.backups;
-  const fix = 'Set BACKUP_SCHEDULE (e.g. @daily) and BACKUP_DIR, give the database role CREATEDB so backups are test-restored, take a backup and check that its verification passes (Studio → Backups).';
+  const fix =
+    'Set BACKUP_SCHEDULE (e.g. @daily) and BACKUP_DIR, give the database role CREATEDB so backups are test-restored, take a backup and check that its verification passes (Studio → Backups).';
   if (!bk.enabled || !bk.schedule)
     return gate('backups', '', 'fail', ['Scheduled backups are off (BACKUP_SCHEDULE).'], fix);
   const ev = [`Backups run on the schedule ${bk.schedule} into ${bk.dir}.`];
   ev.push(bk.s3 ? 'Off-site copies are configured (BACKUP_S3_*).' : 'No off-site copy is configured (BACKUP_S3_*).');
   ev.push(bk.encryptionKey ? 'Backups are encrypted.' : 'Backups are not encrypted (BACKUP_ENCRYPTION_KEY).');
   const service = ctx.auditor.backups;
-  if (!service) return gate('backups', '', 'unknown', [...ev, 'The backup service is not running on this server.'], fix);
+  if (!service)
+    return gate('backups', '', 'unknown', [...ev, 'The backup service is not running on this server.'], fix);
   await service.refreshStats();
   const s = service.stats;
   if (!s.lastSuccessAt) return gate('backups', '', 'fail', [...ev, 'No backup has completed yet.'], fix);
@@ -582,7 +591,8 @@ async function sentinelGate(ctx: Ctx): Promise<Gate> {
   const ev = [`Sentinel is enabled with ${rules} rules loaded.`];
   if (!rules) return gate('sentinel', '', 'fail', [...ev, 'No rules are loaded.'], fix);
   const a = ctx.auditor;
-  if (!a.lastRunAt) return gate('sentinel', '', 'warn', [...ev, 'The posture audit has not run yet on this server.'], fix);
+  if (!a.lastRunAt)
+    return gate('sentinel', '', 'warn', [...ev, 'The posture audit has not run yet on this server.'], fix);
   const age = (Date.now() - a.lastRunAt.getTime()) / 1000;
   const c = levelCounts(a.lastFindings);
   ev.push(
@@ -595,7 +605,13 @@ async function sentinelGate(ctx: Ctx): Promise<Gate> {
       'sentinel',
       '',
       'warn',
-      [...ev, `Critical: ${a.lastFindings.filter((f) => f.level === 'critical').map((f) => f.id).join(', ')}.`],
+      [
+        ...ev,
+        `Critical: ${a.lastFindings
+          .filter((f) => f.level === 'critical')
+          .map((f) => f.id)
+          .join(', ')}.`,
+      ],
       'Fix the critical findings in Studio → Security → Posture.',
     );
   return gate('sentinel', '', 'pass', ev);
@@ -621,7 +637,13 @@ async function apiLoginRole(ctx: Ctx): Promise<Gate> {
     }
   })();
   return problem
-    ? gate('api-login-role', '', 'fail', [`DATABASE_API_URL (${user}): ${problem}.`], 'Fix the role as the evidence says; the server also refuses to start with it.')
+    ? gate(
+        'api-login-role',
+        '',
+        'fail',
+        [`DATABASE_API_URL (${user}): ${problem}.`],
+        'Fix the role as the evidence says; the server also refuses to start with it.',
+      )
     : gate('api-login-role', '', 'pass', [
         `DATABASE_API_URL logs in as ${user}: a member of anon and authenticated only, owning nothing.`,
       ]);
@@ -638,7 +660,14 @@ async function auditLogAppendOnly(ctx: Ctx): Promise<Gate> {
        FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
       WHERE t.tgrelid = to_regclass('bauta.audit_log') AND t.tgname = 'audit_log_immutable'`,
   );
-  if (!t) return gate('audit-log-append-only', '', 'fail', ['The trigger audit_log_immutable on bauta.audit_log is missing.'], fix);
+  if (!t)
+    return gate(
+      'audit-log-append-only',
+      '',
+      'fail',
+      ['The trigger audit_log_immutable on bauta.audit_log is missing.'],
+      fix,
+    );
   const ev: string[] = [];
   const problems: string[] = [];
   if (t.enabled === 'D') problems.push('The trigger audit_log_immutable is disabled.');

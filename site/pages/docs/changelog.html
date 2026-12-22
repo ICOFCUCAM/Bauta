@@ -190,6 +190,7 @@
 </ul>
 <h3 id="added">Added</h3>
 <ul>
+<li><p><strong>Deployment security gates.</strong> <code>bauta gates</code> and <code>GET /admin/v1/gates</code> answer &quot;is this installation ready for production?&quot; as a stable JSON document for deployment tools: ten gates (non-superuser database role, database network exposure, advisor security errors, secrets in recent logs and configuration dumps, HTTPS certificate, default or weak credentials, backups with a passing restore test, Sentinel, the API login role, the append-only audit log), each pass, fail, warn or unknown, with its evidence and fix. The exit code is 1 when a gate fails. See <a href="/docs/security#deployment-security-gates">deployment security gates</a>.</p></li>
 <li><p><strong>Tenant isolation hardening.</strong></p>
 <ul>
 <li><strong>A second login role for API requests.</strong> Signed-in and anonymous requests log in as <code>bauta_api</code> (<code>DATABASE_API_URL</code>), which owns nothing and can only become <code>anon</code> or <code>authenticated</code>. SQL injected into one of your functions (<code>set_config('role', …)</code>) used to reach the project owner, and every table; now it reaches a role that can read nothing. New deployments create the role; existing ones can add it with two SQL statements. Bauta refuses to start if the role can do more. See <a href="/docs/security#tenant-isolation">tenant isolation</a>.</li>

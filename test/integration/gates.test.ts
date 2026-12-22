@@ -54,7 +54,11 @@ test('the document has a schema version, every gate, and honest results for a te
   assert.equal(byId(d, 'api-login-role').status, 'fail');
   assert.equal(d.result, 'fail');
   // The test cluster listens on localhost only.
-  assert.equal(byId(d, 'database-network-exposure').status, 'pass', byId(d, 'database-network-exposure').evidence.join(' '));
+  assert.equal(
+    byId(d, 'database-network-exposure').status,
+    'pass',
+    byId(d, 'database-network-exposure').evidence.join(' '),
+  );
   assert.equal(byId(d, 'audit-log-append-only').status, 'pass');
   assert.equal(byId(d, 'rls-advisor').status, 'pass', byId(d, 'rls-advisor').evidence.join(' '));
   assert.equal(byId(d, 'secrets-in-logs').status, 'pass', byId(d, 'secrets-in-logs').evidence.join(' '));
@@ -110,7 +114,9 @@ test('accept=<id> turns a result into an accepted pass and keeps what was found'
 test('the API login role gate passes for a role that can only become anon and authenticated', async () => {
   const su = new pg.Client({ connectionString: process.env.DATABASE_URL });
   await su.connect();
-  await su.query(`DROP ROLE IF EXISTS gate_api; CREATE ROLE gate_api LOGIN NOINHERIT; GRANT anon, authenticated TO gate_api`);
+  await su.query(
+    `DROP ROLE IF EXISTS gate_api; CREATE ROLE gate_api LOGIN NOINHERIT; GRANT anon, authenticated TO gate_api`,
+  );
   await su.end();
   const url = new URL(process.env.DATABASE_URL!);
   url.username = 'gate_api';
@@ -185,8 +191,21 @@ test('checkTls: an untrusted certificate fails, an unreachable host is unknown',
     try {
       execFileSync(
         'openssl',
-        ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost',
-          '-keyout', path.join(dir, 'k.pem'), '-out', path.join(dir, 'c.pem')],
+        [
+          'req',
+          '-x509',
+          '-newkey',
+          'rsa:2048',
+          '-nodes',
+          '-days',
+          '2',
+          '-subj',
+          '/CN=localhost',
+          '-keyout',
+          path.join(dir, 'k.pem'),
+          '-out',
+          path.join(dir, 'c.pem'),
+        ],
         { stdio: 'ignore' },
       );
     } catch {
