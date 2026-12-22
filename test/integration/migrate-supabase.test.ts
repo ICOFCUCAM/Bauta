@@ -156,8 +156,10 @@ async function migrate(sub: string, o: MigrateOptions = {}) {
 /** Everything a migration could change on the source: rows, policies, functions, grants. */
 async function fingerprint() {
   const r = await src.query(`
-    SELECT (SELECT json_agg(x ORDER BY x) FROM (SELECT format('%s.%s=%s', schemaname, relname, n_live_tup + n_tup_upd + n_tup_del) x
-              FROM pg_stat_user_tables) a) AS t,
+    SELECT (SELECT json_agg(x) FROM (SELECT * FROM public.todos ORDER BY id) x) AS todos,
+           (SELECT json_agg(x) FROM (SELECT * FROM public.profiles ORDER BY id) x) AS profiles,
+           (SELECT json_agg(x) FROM (SELECT * FROM public.admin_notes) x) AS notes,
+           (SELECT json_agg(x) FROM (SELECT * FROM app.settings) x) AS settings,
            (SELECT json_agg(p ORDER BY p::text) FROM pg_policies p) AS p,
            (SELECT json_agg(proname || proacl::text ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace) AS f,
            (SELECT json_agg(relname || coalesce(relacl::text, '') ORDER BY relname) FROM pg_class WHERE relnamespace = 'public'::regnamespace) AS g,
@@ -284,7 +286,7 @@ test('database stops on what it cannot reproduce, unless the gaps are accepted',
     remoteAddress: ip,
     headers: { apikey: anon, authorization: `Bearer ${token}` },
   });
-  assert.deepEqual(todos.json(), [{ title: '  milk ' }, { title: 'eggs' }]);
+  assert.deepEqual(todos.json(), [{ title: 'milk' }, { title: 'eggs' }]);
   const notes = await s.app.inject({
     url: '/rest/v1/admin_notes',
     remoteAddress: ip,

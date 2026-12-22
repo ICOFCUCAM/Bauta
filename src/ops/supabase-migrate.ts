@@ -775,7 +775,7 @@ export async function copyDatabase(
     ...[...new Set(exts.map((e) => e.schema))].map((s) => `CREATE SCHEMA IF NOT EXISTS ${q(s)};`),
     ...exts.map((e) => `CREATE EXTENSION IF NOT EXISTS ${q(e.name)} WITH SCHEMA ${q(e.schema)};`),
     ...inv.schemas.map((s) => `CREATE SCHEMA IF NOT EXISTS ${q(s)};`),
-    `\\i ${restoreSql.replace(/'/g, "''")}`,
+    `\\i '${restoreSql.replace(/'/g, "''")}'`,
     `SET search_path = '';`,
     // Grants: the API roles' (and the source's own roles') privileges on each object are set to
     // the source's, on Bauta's side too (Bauta's default privileges included).
