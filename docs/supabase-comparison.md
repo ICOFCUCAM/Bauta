@@ -128,11 +128,48 @@ This page compares Bauta with Supabase's open-source stack, feature by feature. 
 
 ## Moving from Supabase
 
+There are two ways: step by step with `bauta migrate` (below), which copies the database itself, or by hand:
+
 1. Run `npx bauta compat path/to/your-app` in your Supabase project. It lists the Supabase features the code and migrations use, and says how each works on Bauta (and what to change).
 2. Copy `supabase/migrations` into `bauta/migrations` (renamed `NNNN_description.sql`), and `supabase/functions` into `bauta/functions`.
 3. Move the users: Authentication → **Import** in Studio, or `bauta auth import-supabase` (below).
 4. Move the files: Storage → **Imports** → Supabase ([storage.md](storage.md#importing-and-migrating-from-supabase)).
 5. Point `@supabase/supabase-js` at Bauta's URL and anon key, or switch to `@bauta/client`. Supabase's own client is tested against every Bauta release: auth, the query builder, RPC, schemas, storage, auth admin, realtime broadcast and database changes (`test/integration/supabase-compat.test.ts`).
+
+### A guided migration: `bauta migrate`
+
+`bauta migrate` moves a Supabase project in steps, from its Postgres connection string (Supabase → **Connect** → **Session pooler**, in `SUPABASE_DB_URL` or `--source`) into a Bauta project's database (`--target-db`, `BAUTA_DATABASE_URL`, or the local stack's). Every session it opens on Supabase is read-only, so no step can change the Supabase project. The plan, a state file and the dump are kept in `--dir` (default `supabase-migration/`).
+
+| Step               | What it does                                                                                                                                                                                                                                                                                                                                  |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `migrate inspect`  | Lists the app's schemas (every schema except Supabase's own: `auth`, `storage`, `extensions`, `realtime`, `graphql`, `vault`, ...), tables with row counts and RLS, policies, functions, triggers, grants, extensions (and which ones Bauta can't host), storage buckets with file counts and sizes, and the number of users.                 |
+| `migrate plan`     | Writes `plan.json` and `plan.txt`: the ordered steps and the blockers, checked against the Bauta database. Exits with 1 when there are blockers.                                                                                                                                                                                              |
+| `migrate auth`     | Runs the [user import](#moving-users) (`--sessions`, `--dry-run`). It comes first when your tables reference `auth.users`.                                                                                                                                                                                                                    |
+| `migrate database` | Copies the app's schemas with their data, functions, triggers, views, sequences, RLS settings, policies and grants, in one transaction: an error anywhere writes nothing. Extensions the app uses are created in the same schema as on Supabase. `--dry-run` rehearses the whole restore and rolls it back.                                   |
+| `migrate storage`  | Creates the buckets with their settings (public, size limit, allowed types), recreates the storage policies, then copies the files through Supabase's S3 endpoint (`--s3-endpoint`, `--s3-access-key-id`, `SUPABASE_S3_SECRET_ACCESS_KEY`), giving each file its owner, content type and cache setting from Supabase. Run it again to resume. |
+| `migrate validate` | Compares rows per table, RLS settings, policies, function definitions, triggers, grants, bucket settings, file counts and sizes, and users; prints the differences and exits with 1 if there are any.                                                                                                                                         |
+| `migrate cutover`  | A checklist: the final delta (what changed on Supabase since the copy), then the URL, keys, public file URLs, OAuth callback URLs and connection strings to switch in the app. It changes nothing.                                                                                                                                            |
+
+**Policies and grants are reproduced, or the copy stops.** Policies and grants are recreated one by one from Supabase's catalogs; the API roles' (`anon`, `authenticated`, `service_role`, and any custom role granted to) privileges on each copied object are set to match Supabase's. When one can't be reproduced, because it names a role Bauta doesn't have or reads a Supabase-only column such as `auth.users.raw_app_meta_data`, nothing is written and the step lists it. `--allow-gaps` copies everything else and lists what was left out; a table whose policy was left out keeps RLS enabled, so it is closed rather than open. Triggers on Supabase's own tables (such as an `on_auth_user_created` trigger on `auth.users`) are gaps too: Bauta's `auth.users` has other columns, so recreate what they do for Bauta's `auth.users` columns, or in your own code.
+
+**Storage policies.** A new Bauta project has default storage policies (owners manage their files, public buckets are readable) that a Supabase project doesn't have. The storage step stops while they are there: `--replace-storage-policies` drops them so the policies match Supabase's, `--keep-target-policies` keeps them. Storage policies that use Supabase-only columns (`owner_id`, `metadata`) are gaps, as above.
+
+**Blockers that no flag skips:** an extension the app uses that Bauta's PostgreSQL doesn't have, tables that already exist in the Bauta database, and tables that reference `auth.users` while the users aren't copied yet. The plan also warns that `SECURITY DEFINER` functions are owned by the role that runs the copy, and that `ALTER DEFAULT PRIVILEGES` settings are not copied.
+
+**Not copied:** Supabase's own schemas (Bauta has its own auth, storage and realtime), Supabase Vault secrets and `pgsodium` keys, `pg_cron` jobs, database webhooks (`supabase_functions`), and Edge Functions (`bauta compat` and `bauta functions deploy`). The database copy is not incremental: rows written on Supabase after it show in `validate` and `cutover`; stop writes before the final copy. Users and files can be copied again: rows and files already there are skipped.
+
+```bash
+export SUPABASE_DB_URL='postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres'
+bauta migrate inspect
+bauta migrate plan
+bauta migrate auth
+bauta migrate database --dry-run && bauta migrate database
+SUPABASE_S3_SECRET_ACCESS_KEY=… bauta migrate storage --s3-endpoint https://<ref>.supabase.co/storage/v1/s3 --s3-access-key-id … --replace-storage-policies
+bauta migrate validate
+bauta migrate cutover
+```
+
+The whole flow is tested against a database laid out like a Supabase project (`test/integration/migrate-supabase.test.ts`), not against a live Supabase project.
 
 ### Moving users
 

@@ -32,7 +32,8 @@ import { branchCommand } from './branches.js';
 import { compatCommand } from './compat.js';
 import { ciInit, templatesList } from './ci.js';
 import { bold, CliError, consoleIo, dim, green, red, yellow, type Io } from './out.js';
-import { findProject, readLink, readToken, saveToken, writeLink } from './project.js';
+import { findProject, localDatabaseUrl, readLink, readToken, saveToken, writeLink } from './project.js';
+import { migrateCommand } from './migrate.js';
 import { login } from './login.js';
 import { apiRequest, resolveTarget } from './target.js';
 import { copy, createBucket, deleteBucket, listBuckets, listFiles, remove as removeFiles } from './storage.js';
@@ -77,6 +78,14 @@ ${bold('Templates and CI')}
 
 ${bold('Moving from Supabase')}
   compat [dir] [--json]          Which Supabase features a project uses, and how each works here
+  migrate inspect                What a Supabase project holds (--source postgres://… or SUPABASE_DB_URL)
+  migrate plan                   The ordered steps and blockers, written to --dir (supabase-migration)
+  migrate auth [--sessions]      Users, passwords, identities and MFA (auth import-supabase)
+  migrate database [--dry-run] [--allow-gaps]   App schemas, data, functions, RLS policies, grants
+  migrate storage [--s3-endpoint u --s3-access-key-id k]   Buckets, storage policies, files (resumes)
+  migrate validate               Compare rows, policies, functions, grants, files; non-zero on a difference
+  migrate cutover                The final delta and the URLs and keys to switch (changes nothing)
+                                 (--target-db: the Bauta database; default the local stack's)
 
 ${bold('Users and auth')}
   users list [search] [--json]   Users, with their status and last sign-in
@@ -210,6 +219,14 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         'as-preview': { type: 'boolean' },
         'skip-tests': { type: 'boolean' },
         anchor: { type: 'string' },
+        source: { type: 'string' },
+        'target-db': { type: 'string' },
+        'allow-gaps': { type: 'boolean' },
+        's3-endpoint': { type: 'string' },
+        's3-region': { type: 'string' },
+        's3-access-key-id': { type: 'string' },
+        'replace-storage-policies': { type: 'boolean' },
+        'keep-target-policies': { type: 'boolean' },
       },
     });
   } catch (e) {
@@ -312,6 +329,37 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         if (r.findings.some((f) => f.rule.status === 'unsupported')) return 1;
         break;
       }
+      case 'migrate':
+        return await migrateCommand(
+          io,
+          {
+            target,
+            targetDb: async () => {
+              const url = o['target-db'] ?? process.env.BAUTA_DATABASE_URL;
+              if (url) return url;
+              if (remote)
+                throw new CliError(
+                  'The Bauta database is needed: --target-db postgres://… or BAUTA_DATABASE_URL',
+                  'Studio → Connect shows the connection string.',
+                );
+              return localDatabaseUrl(await project()).url;
+            },
+          },
+          sub,
+          {
+            source: o.source,
+            dir: o.dir,
+            json: o.json,
+            allowGaps: o['allow-gaps'],
+            dryRun: o['dry-run'],
+            sessions: o.sessions,
+            s3Endpoint: o['s3-endpoint'],
+            s3Region: o['s3-region'],
+            s3AccessKeyId: o['s3-access-key-id'],
+            replaceStoragePolicies: o['replace-storage-policies'],
+            keepTargetPolicies: o['keep-target-policies'],
+          },
+        );
       case 'auth':
         if (sub === 'status' || sub === undefined) await authStatus(io, await target());
         else if (sub === 'import-supabase')

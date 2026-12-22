@@ -104,6 +104,8 @@ bauta ci gitlab                                   # .gitlab-ci.yml
 bauta compat ../my-supabase-app                   # which Supabase features it uses, and how each works here
 SUPABASE_DB_URL='postgresql://…' bauta auth import-supabase --dry-run   # what moving its users would do
 SUPABASE_DB_URL='postgresql://…' bauta auth import-supabase --sessions  # move them, signed-in sessions too
+SUPABASE_DB_URL='postgresql://…' bauta migrate inspect       # a whole project: inspect, then plan, auth,
+bauta migrate plan                                           # database, storage, validate and cutover
 ```
 
 - **Project templates** come with row level security, indexed foreign keys and seed data:
@@ -123,6 +125,19 @@ SUPABASE_DB_URL='postgresql://…' bauta auth import-supabase --sessions  # move
   They read `BAUTA_URL` and `BAUTA_TOKEN` from CI secrets.
 
 - **`compat`** exits with 1 when the project uses something Bauta doesn't support, so it can gate a migration plan.
+- **`migrate`** moves a Supabase project step by step; Supabase is only read. See [a guided migration](supabase-comparison.md#a-guided-migration-bauta-migrate).
+
+  | Command                                                                                                                        | What it does                                                                              |
+  | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+  | `migrate inspect [--json]`                                                                                                     | Schemas, tables and rows, RLS policies, functions, triggers, extensions, buckets, users   |
+  | `migrate plan [--dir d]`                                                                                                       | The ordered plan and its blockers, in `d/plan.json` and `d/plan.txt`; exits 1 on blockers |
+  | `migrate auth [--sessions] [--dry-run]`                                                                                        | The user import (`auth import-supabase`)                                                  |
+  | `migrate database [--dry-run] [--allow-gaps]`                                                                                  | App schemas with data, functions, policies and grants, in one transaction                 |
+  | `migrate storage [--s3-endpoint u --s3-access-key-id k] [--replace-storage-policies \| --keep-target-policies] [--allow-gaps]` | Buckets, storage policies and files (secret in `SUPABASE_S3_SECRET_ACCESS_KEY`); resumes  |
+  | `migrate validate [--json]`                                                                                                    | Compares the two; exits 1 on a difference                                                 |
+  | `migrate cutover`                                                                                                              | The final delta and what to switch in the app; changes nothing                            |
+
+  The source is `--source` or `SUPABASE_DB_URL`; the Bauta database is `--target-db`, `BAUTA_DATABASE_URL` or the local stack's.
 
 ## Users and auth
 
