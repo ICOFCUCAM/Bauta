@@ -134,6 +134,7 @@ When a token calls an Edge Function (for example from Studio's test panel), the 
 | `data:read` / `data:write`                           | REST API on every table, bypassing RLS (the table editor)                                                                                         |
 | `users:read` / `users:write`                         | List and view / create, change, ban and delete users                                                                                              |
 | `storage:read` / `storage:write`                     | List and download / upload, move, delete files and manage buckets                                                                                 |
+| `storage:quarantine`                                 | Quarantined uploads: list and inspect their metadata, release them into their bucket or delete them                                               |
 | `functions:read` / `functions:write`                 | View / deploy, configure, invoke and delete Edge Functions                                                                                        |
 | `functions:secrets`                                  | Project secrets for Edge Functions                                                                                                                |
 | `webhooks:read` / `webhooks:write`                   | Database webhooks                                                                                                                                 |
@@ -141,7 +142,7 @@ When a token calls an Edge Function (for example from Studio's test panel), the 
 | `audit:read`                                         | The admin audit log                                                                                                                               |
 | `backups:read` / `backups:write` / `backups:restore` | View / take, test and delete backups, restore points and drills / restore and recover                                                             |
 | `metrics:read`                                       | Prometheus metrics; observability dashboards, health, usage, alert rules (read)                                                                   |
-| `logs:read`                                          | Search and export logs and traces (they contain user ids and IP addresses)                                                                        |
+| `logs:read`                                          | Search and export logs and traces, and storage download records (they contain user ids and IP addresses)                                          |
 | `alerts:write`                                       | Alert rules, alert channels and log drains                                                                                                        |
 | `realtime:broadcast`                                 | Server-side broadcasts                                                                                                                            |
 | `access:manage`                                      | Access tokens                                                                                                                                     |
@@ -156,7 +157,7 @@ Roles are ready-made sets of permissions.
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `owner`, `admin` | everything                                                                                                                                                                                             |
 | `developer`      | `project:read`, SQL, data, `users:read`, storage, functions (with secrets), webhooks, `security:read`, `backups:read`, `audit:read`, `metrics:read`, `logs:read`, `alerts:write`, `realtime:broadcast` |
-| `security`       | `project:read`, security, `audit:read`, `users:read`, `backups:read`, `metrics:read`, `logs:read`, `alerts:write`                                                                                      |
+| `security`       | `project:read`, security, `storage:quarantine`, `audit:read`, `users:read`, `backups:read`, `metrics:read`, `logs:read`, `alerts:write`                                                                |
 | `read_only`      | every `:read` permission                                                                                                                                                                               |
 | `billing`        | `project:read`, `metrics:read`                                                                                                                                                                         |
 
