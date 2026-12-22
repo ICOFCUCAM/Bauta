@@ -129,6 +129,62 @@ Limits:
 - The vault key is a setting of every Bauta connection, `bauta_api`'s included, so a function you write can read it. On its own it decrypts nothing: only the owner and `service_role` can read the encrypted secrets.
 - Under the default storage policy, folder names carry no rights. Users own the files they upload, wherever they put them, so one user can create a file under another user's id. To make a folder belong to its user, use the folder template in Storage → **Policies** (`(storage.foldername(name))[1] = auth.uid()::text`).
 
+## Deployment security gates
+
+`bauta gates` answers one question for a person or a deployment tool: is this installation ready for production? It asks the server (`GET /admin/v1/gates`, permission `security:read`), prints each gate with its evidence and fix, and exits with 1 when a gate fails. `--strict` exits with 1 when any gate is not `pass`. `--json` prints the document below.
+
+```bash
+# From a deployment tool: no project folder needed.
+BAUTA_URL=https://api.example.com BAUTA_TOKEN=stp_pat_… bauta gates --remote --json
+```
+
+| Gate                        | Passes when                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `database-role`             | Bauta logs in to PostgreSQL (`DATABASE_URL`) as a role that is not a superuser.                                                                                                                                                                                                                                                                                                                                                                                   |
+| `database-network-exposure` | PostgreSQL listens only on loopback, or `pg_hba.conf` only accepts TCP connections from loopback and private addresses. It fails when Bauta reaches the database at a public address and nothing restricts who may connect; it warns when `pg_hba.conf` accepts any address (only a firewall or the container network keeps it private). When the role can't read `pg_hba_file_rules` (only superusers can) and the address is private, it says `unknown`.        |
+| `rls-advisor`               | The security advisor has no errors (for example a table the API can reach with row level security off). Rule levels changed in Advisors → Rules apply.                                                                                                                                                                                                                                                                                                            |
+| `secrets-in-logs`           | No JWT, Bauta access token (`stp_pat_`), secret API key (`bauta_secret_`), private key, AWS access key, password in a URL, `password=`/`secret:`-style value, or configured secret value (JWT secret, vault key, database and S3 passwords…) appears in the last 24 hours of `bauta.logs` and `bauta.function_logs` (up to 20,000 rows each), and the support bundle's configuration dump redacts every configured secret. The evidence names rows, never values. |
+| `tls`                       | `API_EXTERNAL_URL` is `https://` and presents a certificate that verifies and is valid for 14 more days (warn below that). The server checks it; with an `https://` target, `bauta gates` also checks it from your machine, and that view decides. A database connection over the network without TLS is a warning.                                                                                                                                               |
+| `weak-credentials`          | The JWT secret is set and random-looking; the passwords in `DATABASE_URL` and `DATABASE_API_URL` are not defaults, not the user name, and 16+ random-looking characters; no login role has an MD5 hash of a common password (checked when the role can read `pg_authid`); `pg_hba.conf` has no `trust` line for remote addresses (when readable); no active Studio owner or admin uses a common password.                                                         |
+| `backups`                   | `BACKUP_SCHEDULE` is set, a backup has completed, and the latest restore test passed. A skipped test (no `CREATEDB`) fails. With `@daily`, a newest backup older than 48 hours is a warning.                                                                                                                                                                                                                                                                      |
+| `sentinel`                  | Sentinel is enabled with rules loaded and its posture audit has run within two audit intervals. Critical posture findings are a warning.                                                                                                                                                                                                                                                                                                                          |
+| `api-login-role`            | `DATABASE_API_URL` is set and its role is only a member of `anon` and `authenticated` and owns nothing (see [tenant isolation](#tenant-isolation)).                                                                                                                                                                                                                                                                                                               |
+| `audit-log-append-only`     | The trigger `audit_log_immutable` on `bauta.audit_log` exists, is enabled, covers `UPDATE`, `DELETE` and `TRUNCATE`, and its function raises an error. A database superuser can still drop it.                                                                                                                                                                                                                                                                    |
+
+A gate that could not run, or can't tell from where it runs, is `unknown`: never a guess at `pass`. When a result is intended (a database reachable from a known office network, say), accept it: `bauta gates --accept database-network-exposure` (or `?accept=database-network-exposure`). An accepted gate reports `pass` with `accepted: true`, its `original_status`, and a line in its evidence.
+
+### The JSON document (schema version 1)
+
+```json
+{
+  "schema_version": 1,
+  "kind": "bauta.gates",
+  "bauta_version": "0.18.0",
+  "checked_at": "2026-12-22T10:00:00.000Z",
+  "environment": "production",
+  "url": "https://api.example.com",
+  "result": "fail",
+  "summary": { "pass": 8, "fail": 1, "warn": 1, "unknown": 0 },
+  "gates": [
+    {
+      "id": "backups",
+      "title": "Backups are scheduled and the latest restore test passed",
+      "status": "fail",
+      "evidence": ["Backups run on the schedule @daily into /backups.", "No backup has been test-restored."],
+      "fix": "Set BACKUP_SCHEDULE (e.g. @daily) and BACKUP_DIR, …"
+    }
+  ]
+}
+```
+
+The contract:
+
+- `status` and `result` are one of `pass`, `fail`, `warn`, `unknown`. `result` is `fail` if any gate fails, else `warn` if any warns, else `unknown` if any is unknown, else `pass`.
+- `gates` always lists every gate, in the order of the table above; ids never change meaning.
+- `evidence` is a list of sentences for people: show it, don't parse it. `fix` is `null` exactly when `status` is `pass`.
+- New gates and new fields may be added in the same schema version; decide on `id` and `status`, and ignore what you don't know. Removing or changing a field raises `schema_version`.
+- `bauta gates` exits with 0 unless a gate fails (1; `--strict`: unless every gate passes). Errors reaching the server also exit with 1, with no document.
+
 ## Known limitations
 
 - Sentinel reduces risk; it is not a guarantee. Strict RLS policies remain your primary control. Act on the audit's findings.
