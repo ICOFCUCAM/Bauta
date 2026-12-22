@@ -146,7 +146,11 @@ async function migrate(sub: string, o: MigrateOptions = {}) {
   const io = { out: (l: string) => lines.push(l), err: (l: string) => lines.push(l) };
   const code = await migrateCommand(
     io,
-    { target: async () => t, targetDb: async () => targetDb, sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 50))) },
+    {
+      target: async () => t,
+      targetDb: async () => targetDb,
+      sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 50))),
+    },
     sub,
     { source: srcUrl, dir, ...o },
   );
@@ -177,19 +181,29 @@ test('inspect reports the app, its policies, extensions, storage and users', asy
   assert.equal(r.code, 0, r.text);
   const inv = JSON.parse(r.text.slice(0, r.text.lastIndexOf('}') + 1));
   assert.deepEqual(inv.schemas, ['app', 'public']);
-  const rows = Object.fromEntries(inv.tables.map((x: { schema: string; name: string; rows: number }) => [`${x.schema}.${x.name}`, x.rows]));
+  const rows = Object.fromEntries(
+    inv.tables.map((x: { schema: string; name: string; rows: number }) => [`${x.schema}.${x.name}`, x.rows]),
+  );
   assert.deepEqual(rows, { 'app.settings': 1, 'public.admin_notes': 1, 'public.profiles': 2, 'public.todos': 3 });
   assert.equal(inv.policies.length, 4);
-  assert.deepEqual(inv.internal_triggers.map((x: { name: string }) => x.name), ['on_auth_user_created']);
+  assert.deepEqual(
+    inv.internal_triggers.map((x: { name: string }) => x.name),
+    ['on_auth_user_created'],
+  );
   assert.deepEqual(inv.auth_references, ['public.profiles', 'public.todos']);
-  const ext = Object.fromEntries(inv.extension_actions.map((e: { name: string; action: string }) => [e.name, e.action]));
+  const ext = Object.fromEntries(
+    inv.extension_actions.map((e: { name: string; action: string }) => [e.name, e.action]),
+  );
   // uuid-ossp is used by a column default: created on Bauta in `extensions`. pgcrypto is unused here.
   assert.equal(ext['uuid-ossp'], 'create');
   assert.equal(ext.plpgsql, 'skip');
-  assert.deepEqual(inv.storage.buckets.map((b: { id: string; objects: number; bytes: number }) => [b.id, b.objects, b.bytes]), [
-    ['avatars', 3, 15],
-    ['docs', 0, 0],
-  ]);
+  assert.deepEqual(
+    inv.storage.buckets.map((b: { id: string; objects: number; bytes: number }) => [b.id, b.objects, b.bytes]),
+    [
+      ['avatars', 3, 15],
+      ['docs', 0, 0],
+    ],
+  );
   assert.equal(inv.storage.policies.length, 2);
   assert.equal(inv.auth.users, 2);
 
@@ -202,7 +216,10 @@ test('plan writes the ordered steps and lists the blockers', async () => {
   const r = await migrate('plan');
   assert.equal(r.code, 1, 'blockers make plan exit non-zero');
   const plan = JSON.parse(await readFile(path.join(dir, 'plan.json'), 'utf8'));
-  assert.deepEqual(plan.steps.map((x: { step: string }) => x.step), ['auth', 'database', 'storage', 'validate', 'cutover']);
+  assert.deepEqual(
+    plan.steps.map((x: { step: string }) => x.step),
+    ['auth', 'database', 'storage', 'validate', 'cutover'],
+  );
   const codes = plan.blockers.map((b: { code: string }) => b.code).sort();
   assert.deepEqual(codes, ['target_storage_policies', 'trigger_gap', 'users_first']);
   const text = await readFile(path.join(dir, 'plan.txt'), 'utf8');
@@ -243,21 +260,25 @@ test('database stops on what it cannot reproduce, unless the gaps are accepted',
   assert.match(r.text, /2 item\(s\) not reproduced on Bauta \(accepted with --allow-gaps\)/);
   assert.match(r.text, /Copied 4 table\(s\) and 7 row\(s\)/);
   const pol = await tgt(`SELECT tablename, policyname FROM pg_policies WHERE schemaname = 'public' ORDER BY 1, 2`);
-  assert.deepEqual(pol.map((p) => `${p.tablename}: ${p.policyname}`), [
-    'profiles: own profile',
-    'profiles: profiles are public',
-    'todos: own todos',
-  ]);
+  assert.deepEqual(
+    pol.map((p) => `${p.tablename}: ${p.policyname}`),
+    ['profiles: own profile', 'profiles: profiles are public', 'todos: own todos'],
+  );
   // RLS stays on for the table whose policy wasn't reproduced: stricter, never weaker.
-  assert.equal((await tgt(`SELECT relrowsecurity FROM pg_class WHERE oid = 'public.admin_notes'::regclass`))[0].relrowsecurity, true);
-  const priv = (await tgt(`
+  assert.equal(
+    (await tgt(`SELECT relrowsecurity FROM pg_class WHERE oid = 'public.admin_notes'::regclass`))[0].relrowsecurity,
+    true,
+  );
+  const priv = (
+    await tgt(`
     SELECT has_table_privilege('anon', 'public.admin_notes', 'SELECT') AS anon_notes,
            has_table_privilege('authenticated', 'public.admin_notes', 'SELECT') AS auth_notes,
            has_function_privilege('anon', 'public.todo_count()', 'EXECUTE') AS anon_count,
            has_function_privilege('authenticated', 'public.todo_count()', 'EXECUTE') AS auth_count,
            has_table_privilege('authenticated', 'app.settings', 'SELECT') AS auth_settings,
            has_table_privilege('authenticated', 'app.settings', 'INSERT') AS auth_settings_write,
-           (SELECT count(*)::int FROM pg_trigger WHERE tgname = 'todos_trim') AS trig`))[0];
+           (SELECT count(*)::int FROM pg_trigger WHERE tgname = 'todos_trim') AS trig`)
+  )[0];
   assert.deepEqual(priv, {
     anon_notes: false,
     auth_notes: true,
@@ -302,8 +323,15 @@ test('storage: Bauta policies the source lacks and unreproducible policies stop 
   const r2 = await migrate('storage', { replaceStoragePolicies: true });
   assert.equal(r2.code, 1);
   assert.match(r2.text, /owner uploads: .*owner_id/);
-  assert.equal((await tgt(`SELECT count(*)::int AS n FROM storage.buckets WHERE id = 'avatars'`))[0].n, 0, 'nothing written');
-  assert.equal((await tgt(`SELECT count(*)::int AS n FROM pg_policies WHERE policyname = 'objects_owner_all'`))[0].n, 1);
+  assert.equal(
+    (await tgt(`SELECT count(*)::int AS n FROM storage.buckets WHERE id = 'avatars'`))[0].n,
+    0,
+    'nothing written',
+  );
+  assert.equal(
+    (await tgt(`SELECT count(*)::int AS n FROM pg_policies WHERE policyname = 'objects_owner_all'`))[0].n,
+    1,
+  );
 });
 
 test('storage copies buckets, policies and files, and resumes', async () => {
@@ -316,7 +344,10 @@ test('storage copies buckets, policies and files, and resumes', async () => {
     { id: 'docs', public: true, file_size_limit: null, allowed_mime_types: null },
   ]);
   const pol = await tgt(`SELECT policyname FROM pg_policies WHERE schemaname = 'storage' ORDER BY 1`);
-  assert.deepEqual(pol.map((p) => p.policyname), ['own folder']);
+  assert.deepEqual(
+    pol.map((p) => p.policyname),
+    ['own folder'],
+  );
 
   const keys = {
     replaceStoragePolicies: true,
@@ -337,7 +368,9 @@ test('storage copies buckets, policies and files, and resumes', async () => {
   const r = await migrate('storage', keys);
   assert.equal(r.code, 0, r.text);
   assert.match(r.text, /avatars: 2 copied, 1 already there, 0 failed; 3 file\(s\) given their owner and type/);
-  const objs = await tgt(`SELECT name, owner::text, mime_type, cache_control, size::int FROM storage.objects ORDER BY name`);
+  const objs = await tgt(
+    `SELECT name, owner::text, mime_type, cache_control, size::int FROM storage.objects ORDER BY name`,
+  );
   assert.deepEqual(objs, [
     { name: `${ALICE}/me.png`, owner: ALICE, mime_type: 'image/png', cache_control: 'max-age=3600', size: 8 },
     { name: `${BOB}/b.txt`, owner: BOB, mime_type: 'text/plain', cache_control: null, size: 2 },

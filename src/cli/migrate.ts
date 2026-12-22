@@ -114,7 +114,11 @@ export async function migrateCommand(io: Io, deps: MigrateDeps, sub: string | un
       });
       if (o.json) io.out(JSON.stringify(r, null, 2));
       if (r.gaps.length) {
-        io.out(yellow(`${r.gaps.length} item(s) not reproduced on Bauta${o.allowGaps ? ' (accepted with --allow-gaps)' : ''}:`));
+        io.out(
+          yellow(
+            `${r.gaps.length} item(s) not reproduced on Bauta${o.allowGaps ? ' (accepted with --allow-gaps)' : ''}:`,
+          ),
+        );
         for (const g of r.gaps) io.out(`  ${g.kind} ${g.name}: ${dim(g.reason)}`);
       }
       if (r.status === 'copied') {
@@ -166,7 +170,13 @@ interface StorageJob {
   progress: { files: number; skipped: number; failed: number; errors: string[] };
 }
 
-async function storageStep(io: Io, deps: MigrateDeps, o: MigrateOptions, dir: string, sleep: (ms: number) => Promise<void>) {
+async function storageStep(
+  io: Io,
+  deps: MigrateDeps,
+  o: MigrateOptions,
+  dir: string,
+  sleep: (ms: number) => Promise<void>,
+) {
   const src = sourceOf(o);
   const { inv, facts } = await planFor(o, deps);
   if (!inv.storage.present) {
@@ -263,7 +273,12 @@ function printInventory(io: Io, inv: Inventory, facts?: TargetFacts) {
   io.out(`App schemas: ${inv.schemas.join(', ') || 'none'}`);
   io.out('');
   for (const l of table(
-    inv.tables.map((t) => [`${t.schema}.${t.name}`, String(t.rows), t.rls ? (t.force_rls ? 'forced' : 'on') : red('off'), String(inv.policies.filter((p) => p.schema === t.schema && p.table === t.name).length)]),
+    inv.tables.map((t) => [
+      `${t.schema}.${t.name}`,
+      String(t.rows),
+      t.rls ? (t.force_rls ? 'forced' : 'on') : red('off'),
+      String(inv.policies.filter((p) => p.schema === t.schema && p.table === t.name).length),
+    ]),
     ['Table', 'Rows', 'RLS', 'Policies'],
   ))
     io.out(l);
@@ -272,12 +287,17 @@ function printInventory(io: Io, inv: Inventory, facts?: TargetFacts) {
     `${inv.functions.length} function(s), ${inv.triggers.length} trigger(s), ${inv.views} view(s), ${inv.sequences} sequence(s), ${inv.grants.length} grant(s)`,
   );
   for (const t of inv.internal_triggers)
-    io.out(yellow(`Trigger ${t.name} on ${t.schema}.${t.table} calls ${t.function}(): not copied (Bauta has its own ${t.schema})`));
+    io.out(
+      yellow(
+        `Trigger ${t.name} on ${t.schema}.${t.table} calls ${t.function}(): not copied (Bauta has its own ${t.schema})`,
+      ),
+    );
   io.out('');
   for (const l of table(
     extensionActions(inv, facts).map((e) => {
       const ext = inv.extensions.find((x) => x.name === e.name)!;
-      const flag = e.action === 'missing' ? red("can't host") : e.action === 'skip' ? dim('not copied') : green(e.action);
+      const flag =
+        e.action === 'missing' ? red("can't host") : e.action === 'skip' ? dim('not copied') : green(e.action);
       return [e.name, ext.version, e.schema, String(ext.used_by), flag, dim(e.note)];
     }),
     ['Extension', 'Version', 'Schema', 'Used by', 'Bauta', ''],
@@ -351,12 +371,18 @@ async function cutover(io: Io, deps: MigrateDeps, o: MigrateOptions) {
   const bad = r.checks.filter((c) => !c.ok);
   if (!bad.length) io.out(green('   Everything matches: no delta left.'));
   else {
-    for (const c of bad.slice(0, 50)) io.out(`   ${yellow('≠')} ${c.area} ${c.name}: Supabase ${c.source}, Bauta ${c.target}`);
-    if (bad.some((c) => c.area === 'auth')) io.out('   Users: run `bauta migrate auth` again (users already copied are skipped).');
+    for (const c of bad.slice(0, 50))
+      io.out(`   ${yellow('≠')} ${c.area} ${c.name}: Supabase ${c.source}, Bauta ${c.target}`);
+    if (bad.some((c) => c.area === 'auth'))
+      io.out('   Users: run `bauta migrate auth` again (users already copied are skipped).');
     if (bad.some((c) => c.area === 'files' || c.area === 'bytes'))
-      io.out('   Files: delete the bucket entries in state.json and run `bauta migrate storage` again (copied files are skipped).');
+      io.out(
+        '   Files: delete the bucket entries in state.json and run `bauta migrate storage` again (copied files are skipped).',
+      );
     if (bad.some((c) => c.area === 'rows'))
-      io.out('   Rows: the database copy is not incremental; copy the changed rows yourself or repeat the copy into a fresh Bauta database.');
+      io.out(
+        '   Rows: the database copy is not incremental; copy the changed rows yourself or repeat the copy into a fresh Bauta database.',
+      );
   }
   io.out('');
   io.out(bold('2. Switch your app'));

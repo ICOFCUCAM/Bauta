@@ -356,12 +356,14 @@ export async function inspect(sourceUrl: string): Promise<Inventory> {
     const schemas = await appSchemas(c);
     const version = (await c.query(`SELECT current_setting('server_version') AS v`)).rows[0].v as string;
     const trig = await triggers(c, schemas);
-    const counts = (await c.query(
-      `SELECT count(*) FILTER (WHERE c.relkind IN ('v', 'm'))::int AS views, count(*) FILTER (WHERE c.relkind = 'S')::int AS sequences,
+    const counts = (
+      await c.query(
+        `SELECT count(*) FILTER (WHERE c.relkind IN ('v', 'm'))::int AS views, count(*) FILTER (WHERE c.relkind = 'S')::int AS sequences,
               (SELECT count(*)::int FROM pg_default_acl d JOIN pg_namespace n ON n.oid = d.defaclnamespace WHERE n.nspname = ANY($1)) AS defacl
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ANY($1)`,
-      [schemas],
-    )).rows[0];
+        [schemas],
+      )
+    ).rows[0];
     const authRefs = await c.query<{ t: string }>(
       `SELECT DISTINCT format('%I.%I', n.nspname, c.relname) AS t
          FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -479,7 +481,11 @@ export async function targetFacts(targetUrl: string, sourceUrl: string, inv: Inv
 
 const policyRoles = (p: PolicyInfo) => p.roles.filter((r) => r !== 'public');
 const fmtSize = (n: number) =>
-  n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(2)} GB`;
+  n < 1024 ** 2
+    ? `${(n / 1024).toFixed(1)} KB`
+    : n < 1024 ** 3
+      ? `${(n / 1024 ** 2).toFixed(1)} MB`
+      : `${(n / 1024 ** 3).toFixed(2)} GB`;
 export const policyLabel = (p: PolicyInfo) => `${p.schema}.${p.table}: ${p.name}`;
 export const grantLabel = (g: GrantInfo) =>
   `${g.privilege}${g.column ? ` (${g.column})` : ''} on ${g.kind === 'column' ? 'table' : g.kind} ${g.object} to ${g.grantee}`;
@@ -504,7 +510,8 @@ export function gaps(inv: Inventory, facts: TargetFacts) {
   const out: { kind: 'policy' | 'grant' | 'trigger'; name: string; reason: string }[] = [];
   for (const p of inv.policies) {
     const missing = policyRoles(p).filter((r) => !roles.has(r));
-    if (missing.length) out.push({ kind: 'policy', name: policyLabel(p), reason: `role ${missing.join(', ')} does not exist on Bauta` });
+    if (missing.length)
+      out.push({ kind: 'policy', name: policyLabel(p), reason: `role ${missing.join(', ')} does not exist on Bauta` });
   }
   for (const g of inv.grants)
     if (g.grantee !== 'PUBLIC' && !roles.has(g.grantee))
@@ -520,10 +527,12 @@ export function gaps(inv: Inventory, facts: TargetFacts) {
 
 export function extensionActions(inv: Inventory, facts?: TargetFacts): Plan['extensions'] {
   return inv.extensions.map((e) => {
-    if (PLATFORM_EXTENSIONS[e.name]) return { name: e.name, schema: e.schema, action: 'skip', note: PLATFORM_EXTENSIONS[e.name] };
+    if (PLATFORM_EXTENSIONS[e.name])
+      return { name: e.name, schema: e.schema, action: 'skip', note: PLATFORM_EXTENSIONS[e.name] };
     if (!facts) return { name: e.name, schema: e.schema, action: 'create', note: 'not checked against Bauta yet' };
     const here = facts.extensions.find((x) => x.name === e.name);
-    if (here && here.schema === e.schema) return { name: e.name, schema: e.schema, action: 'present', note: 'installed on Bauta' };
+    if (here && here.schema === e.schema)
+      return { name: e.name, schema: e.schema, action: 'present', note: 'installed on Bauta' };
     if (here)
       return {
         name: e.name,
@@ -565,7 +574,12 @@ export function buildPlan(inv: Inventory, facts: TargetFacts): Plan {
       message: `${inv.auth_references.join(', ')} reference auth.users, and ${facts.missing_users} Supabase user(s) are not on Bauta yet: run \`bauta migrate auth\` first`,
     });
   for (const g of gaps(inv, facts))
-    blockers.push({ step: 'database', code: `${g.kind}_gap`, message: `${g.name}: ${g.reason}`, override: '--allow-gaps' });
+    blockers.push({
+      step: 'database',
+      code: `${g.kind}_gap`,
+      message: `${g.name}: ${g.reason}`,
+      override: '--allow-gaps',
+    });
   for (const b of inv.storage.buckets.filter((x) => !BUCKET_ID.test(x.id)))
     blockers.push({
       step: 'storage',
@@ -596,7 +610,9 @@ export function buildPlan(inv: Inventory, facts: TargetFacts): Plan {
     {
       step: 'auth',
       command: 'bauta migrate auth [--sessions]',
-      summary: inv.auth.present ? `Import ${inv.auth.users} user(s) with passwords, identities and MFA` : 'No auth schema on the source',
+      summary: inv.auth.present
+        ? `Import ${inv.auth.users} user(s) with passwords, identities and MFA`
+        : 'No auth schema on the source',
       details: [
         `${inv.auth.identities} login identities; ${inv.auth.deleted_users} deleted user(s) skipped`,
         inv.auth_references.length
@@ -644,13 +660,17 @@ export function buildPlan(inv: Inventory, facts: TargetFacts): Plan {
 }
 
 export function planText(p: Plan): string {
-  const l: string[] = [`Migration plan: Supabase ${p.source.host}/${p.source.database} (PostgreSQL ${p.source.version}) → Bauta`, ''];
+  const l: string[] = [
+    `Migration plan: Supabase ${p.source.host}/${p.source.database} (PostgreSQL ${p.source.version}) → Bauta`,
+    '',
+  ];
   p.steps.forEach((s, i) => {
     l.push(`${i + 1}. ${s.step}: ${s.summary}`, `   $ ${s.command}`);
     for (const d of s.details) l.push(`   - ${d}`);
   });
   l.push('', p.blockers.length ? `Blockers (${p.blockers.length}):` : 'Blockers: none');
-  for (const b of p.blockers) l.push(`  [${b.step}] ${b.message}${b.override ? ` (to continue anyway: ${b.override})` : ''}`);
+  for (const b of p.blockers)
+    l.push(`  [${b.step}] ${b.message}${b.override ? ` (to continue anyway: ${b.override})` : ''}`);
   if (p.warnings.length) l.push('', 'Warnings:', ...p.warnings.map((w) => `  ${w}`));
   return l.join('\n') + '\n';
 }
@@ -659,7 +679,11 @@ export function planText(p: Plan): string {
 
 const tool = (name: string) => (process.env.PG_BIN_DIR ? path.join(process.env.PG_BIN_DIR, name) : name);
 
-function exec(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promise<{ code: number; stdout: string; stderr: string }> {
+function exec(
+  cmd: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     const c = spawn(tool(cmd), args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
@@ -743,7 +767,15 @@ export async function copyDatabase(
   log(`Dumping ${inv.schemas.join(', ')} from the source (read-only)`);
   const d = await exec(
     'pg_dump',
-    ['--format=custom', '--no-owner', '--no-subscriptions', '--no-tablespaces', '-f', dump, ...inv.schemas.flatMap((s) => ['-n', s])],
+    [
+      '--format=custom',
+      '--no-owner',
+      '--no-subscriptions',
+      '--no-tablespaces',
+      '-f',
+      dump,
+      ...inv.schemas.flatMap((s) => ['-n', s]),
+    ],
     srcEnv,
   );
   if (d.code !== 0) return { ...result, error: `pg_dump failed: ${lastLine(d.stderr)}` };
@@ -904,7 +936,11 @@ export async function setupStorage(
       if (here && samePolicy(here, p)) continue; // copied by an earlier run
       const missing = policyRoles(p).filter((r) => !roles.has(r));
       if (missing.length) {
-        out.gaps.push({ kind: 'policy', name: policyLabel(p), reason: `role ${missing.join(', ')} does not exist on Bauta` });
+        out.gaps.push({
+          kind: 'policy',
+          name: policyLabel(p),
+          reason: `role ${missing.join(', ')} does not exist on Bauta`,
+        });
         continue;
       }
       await t.query('SAVEPOINT p');
@@ -948,7 +984,7 @@ export async function copyObjectMetadata(sourceUrl: string, targetUrl: string, b
       )
     ).rowCount;
     let n = 0;
-    for (let after = ''; ; ) {
+    for (let after = ''; ;) {
       const r = await s.query<{ name: string; owner: string | null; mime: string | null; cache: string | null }>(
         `SELECT name, ${hasOwnerId ? `coalesce(owner::text, owner_id)` : 'owner::text'} AS owner,
                 metadata->>'mimetype' AS mime, metadata->>'cacheControl' AS cache
@@ -1010,7 +1046,12 @@ export async function validate(sourceUrl: string, targetUrl: string): Promise<{ 
       const am = new Map(a.map((x) => [key(x), def(x)]));
       const bm = new Map(b.map((x) => [key(x), def(x)]));
       for (const k of new Set([...am.keys(), ...bm.keys()]))
-        add(area, k, am.has(k) ? 'present' : undefined, bm.has(k) ? (am.get(k) === bm.get(k) ? 'present' : 'differs') : undefined);
+        add(
+          area,
+          k,
+          am.has(k) ? 'present' : undefined,
+          bm.has(k) ? (am.get(k) === bm.get(k) ? 'present' : 'differs') : undefined,
+        );
     };
     const pdef = (p: PolicyInfo) => JSON.stringify([p.cmd, p.permissive, p.roles, norm(p.qual), norm(p.with_check)]);
     setCheck('policy', await policies(s, schemas), await policies(t, schemas), policyLabel, pdef);
@@ -1030,7 +1071,9 @@ export async function validate(sourceUrl: string, targetUrl: string): Promise<{ 
       (x) => `${x.schema}.${x.table}: ${x.name}`,
       (x) => x.definition,
     );
-    const tRoles = new Set((await t.query<{ rolname: string }>(`SELECT rolname FROM pg_roles`)).rows.map((r) => r.rolname));
+    const tRoles = new Set(
+      (await t.query<{ rolname: string }>(`SELECT rolname FROM pg_roles`)).rows.map((r) => r.rolname),
+    );
     const sg = await grants(s, schemas);
     const managed = new Set([...API_ROLES, ...sg.map((g) => g.grantee)]);
     const relevant = (g: GrantInfo) => managed.has(g.grantee) && !(g.kind === 'schema' && g.grantee === 'PUBLIC');
@@ -1065,7 +1108,8 @@ export async function validate(sourceUrl: string, targetUrl: string): Promise<{ 
       const ids = (await s.query<{ id: string }>(`SELECT id::text FROM auth.users WHERE deleted_at IS NULL`)).rows.map(
         (r) => r.id,
       );
-      const here = (await t.query(`SELECT count(*)::int AS n FROM auth.users WHERE id = ANY($1::uuid[])`, [ids])).rows[0].n;
+      const here = (await t.query(`SELECT count(*)::int AS n FROM auth.users WHERE id = ANY($1::uuid[])`, [ids]))
+        .rows[0].n;
       add('auth', 'users (by id)', ids.length, here);
     }
     return { ok: checks.every((c) => c.ok), checks };

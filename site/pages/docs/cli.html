@@ -244,7 +244,9 @@ bauta ci github --preview-branches               # .github/workflows/bauta.yml
 bauta ci gitlab                                   # .gitlab-ci.yml
 bauta compat ../my-supabase-app                   # which Supabase features it uses, and how each works here
 SUPABASE_DB_URL='postgresql://…' bauta auth import-supabase --dry-run   # what moving its users would do
-SUPABASE_DB_URL='postgresql://…' bauta auth import-supabase --sessions  # move them, signed-in sessions too</code></pre>
+SUPABASE_DB_URL='postgresql://…' bauta auth import-supabase --sessions  # move them, signed-in sessions too
+SUPABASE_DB_URL='postgresql://…' bauta migrate inspect       # a whole project: inspect, then plan, auth,
+bauta migrate plan                                           # database, storage, validate and cutover</code></pre>
 <ul>
 <li><p><strong>Project templates</strong> come with row level security, indexed foreign keys and seed data:</p>
 <ul>
@@ -263,6 +265,20 @@ SUPABASE_DB_URL='postgresql://…' bauta auth import-supabase --sessions  # move
 </ul>
 <p>They read <code>BAUTA_URL</code> and <code>BAUTA_TOKEN</code> from CI secrets.</p></li>
 <li><p><strong><code>compat</code></strong> exits with 1 when the project uses something Bauta doesn't support, so it can gate a migration plan.</p></li>
+<li><p><strong><code>migrate</code></strong> moves a Supabase project step by step; Supabase is only read. See <a href="/docs/supabase-comparison#a-guided-migration-bauta-migrate">a guided migration</a>.</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Command</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>migrate inspect [--json]</code></td><td>Schemas, tables and rows, RLS policies, functions, triggers, extensions, buckets, users</td></tr>
+<tr><td><code>migrate plan [--dir d]</code></td><td>The ordered plan and its blockers, in <code>d/plan.json</code> and <code>d/plan.txt</code>; exits 1 on blockers</td></tr>
+<tr><td><code>migrate auth [--sessions] [--dry-run]</code></td><td>The user import (<code>auth import-supabase</code>)</td></tr>
+<tr><td><code>migrate database [--dry-run] [--allow-gaps]</code></td><td>App schemas with data, functions, policies and grants, in one transaction</td></tr>
+<tr><td><code>migrate storage [--s3-endpoint u --s3-access-key-id k] [--replace-storage-policies | --keep-target-policies] [--allow-gaps]</code></td><td>Buckets, storage policies and files (secret in <code>SUPABASE_S3_SECRET_ACCESS_KEY</code>); resumes</td></tr>
+<tr><td><code>migrate validate [--json]</code></td><td>Compares the two; exits 1 on a difference</td></tr>
+<tr><td><code>migrate cutover</code></td><td>The final delta and what to switch in the app; changes nothing</td></tr>
+</tbody>
+</table></div>
+<p>The source is <code>--source</code> or <code>SUPABASE_DB_URL</code>; the Bauta database is <code>--target-db</code>, <code>BAUTA_DATABASE_URL</code> or the local stack's.</p></li>
 </ul>
 <h2 id="users-and-auth">Users and auth</h2>
 <pre class="code"><code class="language-bash">bauta users list                     # users, status, last sign-in (search: users list ada)
