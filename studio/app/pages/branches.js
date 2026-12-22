@@ -310,7 +310,16 @@ export async function branchPage(params) {
     try {
       const d = await api.get(`${base}/functions/${encodeURIComponent(fn)}/diff`);
       const lines = lineDiff((d.main?.source ?? '').replace(/\n$/, ''), (d.branch?.source ?? '').replace(/\n$/, ''));
-      const settingKeys = ['verify_jwt', 'timeout_ms', 'memory_mb', 'allowed_hosts', 'service_key', 'warm_instances'];
+      const settingKeys = [
+        'verify_jwt',
+        'timeout_ms',
+        'memory_mb',
+        'allowed_hosts',
+        'service_key',
+        'warm_instances',
+        'cpu_ms',
+        'cpu_ms_per_minute',
+      ];
       const settingRows = settingKeys
         .filter((k) => JSON.stringify(d.main?.[k]) !== JSON.stringify(d.branch?.[k]))
         .map((k) => [code(k), JSON.stringify(d.main?.[k] ?? null), JSON.stringify(d.branch?.[k] ?? null)]);

@@ -23,14 +23,17 @@ curl -X PUT http://localhost:8000/admin/v1/functions/hello \
   -d '{"source": "Deno.serve(() => new Response(\"hi\"))"}'
 ```
 
-| Setting          | Default         |                                                                                                                                                                                                                     |
-| ---------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `verify_jwt`     | `true`          | Require the anon key, the service key, or a user's access token. Set it to `false` for public endpoints such as incoming webhooks from Stripe or GitHub, and verify those requests' signatures inside the function. |
-| `timeout_ms`     | `10000`         | 100 ms – 150 s, covering the whole request including a streamed response. The process is killed when the time runs out.                                                                                             |
-| `memory_mb`      | `128`           | 32 – 1024 MB heap                                                                                                                                                                                                   |
-| `allowed_hosts`  | any public host | Restrict outbound `fetch` to specific hosts, e.g. `["api.stripe.com", "*.sendgrid.net"]`                                                                                                                            |
-| `warm_instances` | `0`             | 0 – 10 processes kept started and loaded while the function is in use. See [Warm instances](#warm-instances).                                                                                                       |
-| `service_key`    | `false`         | Inject `BAUTA_SERVICE_ROLE_KEY`. It bypasses RLS, so enable it only for functions that need admin access.                                                                                                           |
+| Setting             | Default   |                                                                                                                                                                                                                     |
+| ------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verify_jwt`        | `true`    | Require the anon key, the service key, or a user's access token. Set it to `false` for public endpoints such as incoming webhooks from Stripe or GitHub, and verify those requests' signatures inside the function. |
+| `timeout_ms`        | `10000`   | 100 ms – 150 s, covering the whole request including a streamed response. The process is killed when the time runs out.                                                                                             |
+| `memory_mb`         | `128`     | 32 – 1024 MB heap                                                                                                                                                                                                   |
+| `egress`            | `default` | Outbound policy: `default` (the project default, see [Outbound policy](#outbound-policy)), `none` (only this project's API) or `allow_list` (only `allowed_hosts`)                                                  |
+| `allowed_hosts`     | `null`    | The hosts an `allow_list` function may call, e.g. `["api.stripe.com", "*.sendgrid.net"]`. `null` is the project default and `[]` is the same as `egress: "none"`.                                                   |
+| `cpu_ms`            | `null`    | CPU time one invocation may use, 10 – 150000 ms. `null` uses `FUNCTIONS_CPU_MS` (default 2000). See [CPU limits](#cpu-limits).                                                                                      |
+| `cpu_ms_per_minute` | `null`    | CPU time all of the function's invocations may use per minute on one server, 0 – 3600000 ms. `null` uses `FUNCTIONS_CPU_MS_PER_MINUTE` (default 0, no budget); `0` turns the budget off for this function.          |
+| `warm_instances`    | `0`       | 0 – 10 processes kept started and loaded while the function is in use. See [Warm instances](#warm-instances).                                                                                                       |
+| `service_key`       | `false`   | Inject `BAUTA_SERVICE_ROLE_KEY`. It bypasses RLS, so enable it only for functions that need admin access.                                                                                                           |
 
 Dependencies come from `npm:` and `jsr:` specifiers or the allowed registries (`FUNCTIONS_IMPORT_HOSTS`: jsr.io, deno.land, esm.sh and cdn.jsdelivr.net by default). They're **downloaded at deploy time**, and a deploy fails if the code doesn't parse or a dependency can't be fetched.
 
@@ -131,9 +134,37 @@ Every invocation runs in **its own Deno process with no permissions**, which is 
 
 The test suite deploys a function that tries 15 of these escapes and requires every one to fail (`test/integration/functions.test.ts`).
 
-**Limits:** at most 50 outbound requests and 20 MB of outbound traffic (request and response bodies together) per invocation, request bodies up to 2 MB, response bodies up to 50 MB, and `FUNCTIONS_MAX_CONCURRENCY` (default 8) simultaneous invocations per server, with excess requests queued.
+**Limits:** CPU time per invocation (see [CPU limits](#cpu-limits)), at most 50 outbound requests and 20 MB of outbound traffic (request and response bodies together) per invocation, request bodies up to 2 MB, response bodies up to 50 MB, and `FUNCTIONS_MAX_CONCURRENCY` (default 8) simultaneous invocations per server, with excess requests queued.
 
-**Outbound default.** A function without `allowed_hosts` may call any public host only when `FUNCTIONS_DEFAULT_OUTBOUND=any`, the default outside production. In production (and with any `SECURITY_PROFILE` other than `standard`) the default is `none`: list the hosts a function needs, or it can reach only this project's own API.
+## Outbound policy
+
+Each function has an explicit outbound policy (`egress`), set on deploy, shown and edited in Studio under the function's **Settings**, shown in the functions list, and recorded with every version, so a rollback restores it:
+
+| `egress`     | The function may call                                                                                      |
+| ------------ | ---------------------------------------------------------------------------------------------------------- |
+| `default`    | What `FUNCTIONS_DEFAULT_OUTBOUND` allows: any public host (`any`) or only this project's API (`none`)      |
+| `none`       | Only this project's own API                                                                                |
+| `allow_list` | Only the hosts in `allowed_hosts` (exact names, or `*.example.com` for subdomains), and this project's API |
+
+```bash
+curl -X PUT http://localhost:8000/admin/v1/functions/payments \
+  -H "apikey: $SERVICE_ROLE_KEY" -H 'content-type: application/json' \
+  -d '{"source": "…", "egress": "allow_list", "allowed_hosts": ["api.stripe.com"]}'
+```
+
+The policy is stored as `allowed_hosts`: `null` for `default`, `[]` for `none`, and the list for `allow_list`. Deploys that only send `allowed_hosts` keep working. Whatever the policy, private, loopback, link-local and metadata addresses stay blocked (unless `WEBHOOK_ALLOW_PRIVATE_NETWORKS` is on). A blocked call fails inside the function with the reason, and appears in the invocation log and as a Sentinel `function_egress_blocked` event. `test/integration/function-limits.test.ts` deploys functions under each policy and checks that they can't reach a host they aren't allowed.
+
+`FUNCTIONS_DEFAULT_OUTBOUND` is `any` by default outside production. In production (and with any `SECURITY_PROFILE` other than `standard`) it is `none`, so a `default` function can reach only this project's own API until you give it an allow-list.
+
+## CPU limits
+
+`timeout_ms` limits how long a request may take. `cpu_ms` limits how much processor time it may use, so a function that spins in a loop is stopped long before its timeout, and can't hold a CPU core for the whole of it.
+
+- **Per invocation.** The function's process is measured every 50 ms (user and system time of all its threads, from `/proc/<pid>/stat`). Counting starts when the request is handed to the function, so loading the code doesn't count (that is bounded by `timeout_ms`). A run that goes over `cpu_ms` (by default `FUNCTIONS_CPU_MS`, 2000 ms) is killed: the caller gets `546` with `{"code": "function_cpu_limit", "message": "CPU time limit exceeded: used 2010 ms of 2000 ms"}`, or the stream is cut off if the response had started. A WebSocket's process counts for the whole connection.
+- **Per function per minute (optional).** With `cpu_ms_per_minute` (or `FUNCTIONS_CPU_MS_PER_MINUTE`) set, the CPU time of all the function's invocations is added up in one-minute windows. When it goes over, the runs in progress are stopped with `546` ("CPU budget exceeded"), and new calls get `429 function_cpu_quota_exceeded` with `Retry-After` until the minute is over. Each server counts its own usage, so with several servers the budget applies on each.
+- **What you see.** Every invocation is logged with its `cpu_ms`. The function's page in Studio shows the CPU time of each invocation, total and 95th-percentile CPU time, a CPU chart, how many runs were stopped at the limit, and the CPU used in the current minute against the budget. `GET /admin/v1/functions/<name>/stats` returns the same totals (`cpu_ms`, `p95_cpu_ms`, `cpu_limited`), and `GET /admin/v1/functions/<name>` returns `effective_cpu_ms`, `effective_cpu_ms_per_minute` and `cpu_used_this_minute_ms`. Each stopped run raises a Sentinel `function_cpu_limit` event with the function, the limit and the CPU time used.
+
+CPU time is read from `/proc`, so it is measured and enforced on Linux, which is what the Docker image and every supported deployment run. On other systems (such as a macOS development machine) `cpu_ms` is recorded as empty and only `timeout_ms` applies.
 
 ## Dependencies are locked
 
@@ -170,3 +201,5 @@ Each function's page in Studio also charts its invocations, errors, 95th-percent
 - A WebSocket connection to a function lasts at most 15 minutes.
 - One file per function. Use `npm:`/`jsr:` packages for shared code.
 - Schedules use UTC and have one-minute resolution.
+- Each function runs as its own operating-system process inside Deno's permission sandbox, on the server's kernel. There is no virtual machine per function, so the isolation is that of a process, not of a separate kernel.
+- CPU limits are enforced on Linux only.

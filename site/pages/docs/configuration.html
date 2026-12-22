@@ -467,6 +467,8 @@
 <tr><td><code>FUNCTIONS_SCHEDULER_ENABLED</code></td><td><code>true</code></td><td>Run scheduled functions on this server. Safe on every server: each run is claimed by exactly one.</td></tr>
 <tr><td><code>FUNCTIONS_IMPORT_HOSTS</code></td><td><code>jsr.io,deno.land,esm.sh,cdn.jsdelivr.net</code></td><td>Hosts functions may import modules from at deploy time (<code>npm:</code> is always allowed)</td></tr>
 <tr><td><code>FUNCTIONS_DEFAULT_OUTBOUND</code></td><td><code>none</code> in production or with a non-standard profile, else <code>any</code></td><td>What a function without <code>allowed_hosts</code> may call. <code>none</code>: only this project's own API. <code>any</code> is refused in production with the <code>enterprise</code> and <code>high-risk</code> profiles.</td></tr>
+<tr><td><code>FUNCTIONS_CPU_MS</code></td><td><code>2000</code></td><td>CPU time one invocation may use (10–150000 ms) unless the function sets <code>cpu_ms</code>. Over it, the run is stopped (546). Linux only.</td></tr>
+<tr><td><code>FUNCTIONS_CPU_MS_PER_MINUTE</code></td><td><code>0</code></td><td>CPU time per minute for each function on one server (0 = no budget) unless it sets <code>cpu_ms_per_minute</code>. Over it, calls get 429.</td></tr>
 <tr><td><code>DENO_PATH</code></td><td>bundled</td><td>Use a specific Deno binary instead of the one from the <code>deno</code> npm package</td></tr>
 </tbody>
 </table></div>

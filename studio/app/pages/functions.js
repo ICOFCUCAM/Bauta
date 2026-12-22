@@ -22,6 +22,16 @@ import { refresh, reportError } from '../main.js';
 
 import { FUNCTION_TEMPLATES } from './function-templates.js';
 
+/**
+ * A function's outbound policy in words.
+ * @param {{ egress: string, allowed_hosts: string[] | null, default_outbound: string }} f
+ */
+function egressLabel(f) {
+  if (f.egress === 'none') return 'none (only this project’s API)';
+  if (f.egress === 'allow_list') return (f.allowed_hosts ?? []).join(', ');
+  return `project default (${f.default_outbound === 'none' ? 'none' : 'any public host'})`;
+}
+
 export async function functionsPage() {
   const [{ available, functions }, secrets] = await Promise.all([
     api.get('/admin/v1/functions'),
@@ -157,9 +167,9 @@ export async function functionsPage() {
                   h(
                     'td',
                     null,
-                    `${f.timeout_ms / 1000}s · ${f.memory_mb} MB${f.warm_instances ? ` · ${f.warm_now}/${f.warm_instances} warm` : ''}`,
+                    `${f.timeout_ms / 1000}s · ${f.memory_mb} MB · ${f.effective_cpu_ms} ms CPU${f.warm_instances ? ` · ${f.warm_now}/${f.warm_instances} warm` : ''}`,
                   ),
-                  h('td', null, f.allowed_hosts ? f.allowed_hosts.join(', ') : 'any public host'),
+                  h('td', null, egressLabel(f)),
                   h('td', null, when(f.updated_at)),
                 ),
               ),
@@ -307,66 +317,98 @@ export async function functionPage(params) {
   };
 
   const settings = async () => {
-    const v = await formDialog('Function settings', [
+    const v = await formDialog(
+      'Function settings',
+      [
+        {
+          name: 'verify_jwt',
+          label: 'Require an API key or user token to invoke',
+          type: 'checkbox',
+          value: fn.verify_jwt,
+        },
+        {
+          name: 'timeout',
+          label: 'Timeout (seconds, max 150; includes streaming the response)',
+          type: 'number',
+          value: fn.timeout_ms / 1000,
+        },
+        { name: 'memory', label: 'Memory (MB, 32–1024)', type: 'number', value: fn.memory_mb },
+        {
+          name: 'warm',
+          label: 'Warm instances (0–10): processes kept ready for faster starts while the function is in use',
+          type: 'number',
+          value: fn.warm_instances ?? 0,
+        },
+        {
+          name: 'cpu',
+          label: 'CPU time per invocation (ms, 10–150000; empty = server default)',
+          type: 'number',
+          value: fn.cpu_ms ?? '',
+          placeholder: String(fn.effective_cpu_ms),
+          hint: 'A run that uses more CPU time than this is stopped (546).',
+        },
+        {
+          name: 'cpu_minute',
+          label: 'CPU time per minute across invocations (ms; 0 = no budget; empty = server default)',
+          type: 'number',
+          value: fn.cpu_ms_per_minute ?? '',
+          placeholder: String(fn.effective_cpu_ms_per_minute),
+          hint: 'Counted per server. Once spent, calls get 429 until the minute is over.',
+        },
+        {
+          name: 'egress',
+          label: 'Outbound policy',
+          type: 'select',
+          options: ['default', 'none', 'allow_list'],
+          value: fn.egress,
+          hint: `default: the project default (${fn.default_outbound === 'none' ? 'no outside hosts' : 'any public host'}) · none: only this project’s API · allow_list: only the hosts below`,
+        },
+        {
+          name: 'hosts',
+          label: 'Allowed hosts, for allow_list (comma-separated)',
+          value: (fn.allowed_hosts ?? []).join(', '),
+          placeholder: 'api.stripe.com, *.example.com',
+        },
+        {
+          name: 'service_key',
+          label: 'Give this function the service_role key (bypasses RLS: only if needed)',
+          type: 'checkbox',
+          value: fn.service_key,
+        },
+      ],
+      'Save',
       {
-        name: 'verify_jwt',
-        label: 'Require an API key or user token to invoke',
-        type: 'checkbox',
-        value: fn.verify_jwt,
+        validate: (/** @type {Record<string, any>} */ x) =>
+          x.egress === 'allow_list' && !x.hosts.trim() ? 'List at least one host for allow_list' : undefined,
       },
-      {
-        name: 'timeout',
-        label: 'Timeout (seconds, max 150; includes streaming the response)',
-        type: 'number',
-        value: fn.timeout_ms / 1000,
-      },
-      { name: 'memory', label: 'Memory (MB, 32–1024)', type: 'number', value: fn.memory_mb },
-      {
-        name: 'warm',
-        label: 'Warm instances (0–10): processes kept ready for faster starts while the function is in use',
-        type: 'number',
-        value: fn.warm_instances ?? 0,
-      },
-      {
-        name: 'hosts',
-        label: 'Allowed outbound hosts (comma-separated; empty = any public host)',
-        value: (fn.allowed_hosts ?? []).join(', '),
-        placeholder: 'api.stripe.com, *.example.com',
-      },
-      {
-        name: 'service_key',
-        label: 'Give this function the service_role key (bypasses RLS: only if needed)',
-        type: 'checkbox',
-        value: fn.service_key,
-      },
-    ]);
+    );
     if (!v) return;
     const hosts = v.hosts
       .split(',')
       .map((/** @type {string} */ s) => s.trim())
       .filter(Boolean);
+    const optional = (/** @type {string} */ x) => (String(x).trim() === '' ? null : Number(x));
+    const changes = {
+      verify_jwt: v.verify_jwt,
+      timeout_ms: Math.round(Number(v.timeout) * 1000),
+      memory_mb: Number(v.memory),
+      warm_instances: Number(v.warm || 0),
+      cpu_ms: optional(v.cpu),
+      cpu_ms_per_minute: optional(v.cpu_minute),
+      egress: v.egress,
+      allowed_hosts: v.egress === 'allow_list' ? hosts : v.egress === 'none' ? [] : null,
+      service_key: v.service_key,
+    };
     try {
       // The deployed code, not the editor's draft: saving settings must not deploy unsaved edits.
       const draft = editor.value !== fn.source;
-      await api.put(`/admin/v1/functions/${encodeURIComponent(name)}`, {
+      const saved = await api.put(`/admin/v1/functions/${encodeURIComponent(name)}`, {
         source: fn.source,
-        verify_jwt: v.verify_jwt,
-        timeout_ms: Math.round(Number(v.timeout) * 1000),
-        memory_mb: Number(v.memory),
-        warm_instances: Number(v.warm || 0),
-        allowed_hosts: hosts.length ? hosts : null,
-        service_key: v.service_key,
+        ...changes,
       });
       if (draft) {
         // Keep the draft in the editor (re-rendering the page would discard it).
-        Object.assign(fn, {
-          verify_jwt: v.verify_jwt,
-          timeout_ms: Math.round(Number(v.timeout) * 1000),
-          memory_mb: Number(v.memory),
-          warm_instances: Number(v.warm || 0),
-          allowed_hosts: hosts.length ? hosts : null,
-          service_key: v.service_key,
-        });
+        Object.assign(fn, saved);
         toast('Settings saved; your undeployed edits are still in the editor');
       } else {
         toast('Settings saved');
@@ -465,6 +507,11 @@ export async function functionPage(params) {
         ' · ',
         fn.verify_jwt ? 'key required' : 'public',
         fn.service_key ? ' · has service key' : '',
+        ` · outbound: ${egressLabel(fn)}`,
+        ` · CPU ${fn.effective_cpu_ms} ms per run`,
+        fn.effective_cpu_ms_per_minute
+          ? `, ${fn.cpu_used_this_minute_ms} of ${fn.effective_cpu_ms_per_minute} ms used this minute`
+          : '',
       ),
     ),
     h(
@@ -664,6 +711,9 @@ function metricsCard(name) {
           stat('95th percentile', ms(t.p95_ms)),
           stat('Cold starts', count(t.cold_starts)),
           stat('WebSocket sessions', count(t.websockets)),
+          stat('CPU time', ms(t.cpu_ms)),
+          stat('CPU, 95th percentile', ms(t.p95_cpu_ms)),
+          stat('Stopped at CPU limit', count(t.cpu_limited), t.cpu_limited ? 'bad' : undefined),
         ),
         t.invocations === 0
           ? empty('No invocations in this period.')
@@ -674,6 +724,7 @@ function metricsCard(name) {
               chart('Errors', 'errors', count),
               chart('Duration, 95th percentile', 'p95_ms', (n) => `${Math.round(n)} ms`),
               chart('Cold starts', 'cold_starts', count),
+              chart('CPU time', 'cpu_ms', (n) => `${Math.round(n)} ms`),
             ),
         r.statuses.length
           ? h(
@@ -951,7 +1002,7 @@ function logEntry(l) {
       'summary',
       null,
       h('span', { class: ['badge', l.status >= 500 ? 'bad' : l.status >= 400 ? 'warn' : 'good'] }, String(l.status)),
-      ` ${l.method} ${l.path} · ${l.duration_ms} ms · ${when(l.at)}`,
+      ` ${l.method} ${l.path} · ${l.duration_ms} ms${l.cpu_ms === null || l.cpu_ms === undefined ? '' : ` (${l.cpu_ms} ms CPU)`} · ${when(l.at)}`,
       l.trigger === 'schedule' ? [' ', h('span', { class: 'badge' }, 'scheduled')] : null,
       blocked.length ? h('span', { class: 'badge bad' }, `${blocked.length} blocked fetch`) : null,
     ),
@@ -997,7 +1048,7 @@ function versionsCard(name) {
               h(
                 'tr',
                 null,
-                ['Version', 'Deployed', 'Size', 'Timeout', 'Outbound', ''].map((x) => h('th', null, x)),
+                ['Version', 'Deployed', 'Size', 'Limits', 'Outbound', ''].map((x) => h('th', null, x)),
               ),
             ),
             h(
@@ -1015,12 +1066,18 @@ function versionsCard(name) {
                   ),
                   h('td', null, when(v.deployed_at)),
                   h('td', { class: 'num' }, bytes(v.bytes)),
-                  h('td', null, `${v.settings.timeout_ms / 1000}s`),
+                  h(
+                    'td',
+                    null,
+                    `${v.settings.timeout_ms / 1000}s${v.settings.cpu_ms ? ` · ${v.settings.cpu_ms} ms CPU` : ''}`,
+                  ),
                   h(
                     'td',
                     null,
                     v.settings.allowed_hosts
-                      ? v.settings.allowed_hosts.join(', ')
+                      ? v.settings.allowed_hosts.length
+                        ? v.settings.allowed_hosts.join(', ')
+                        : 'none'
                       : h('span', { class: 'muted' }, 'default'),
                   ),
                   h(

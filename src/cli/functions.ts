@@ -8,7 +8,17 @@ import type { Target } from './target.js';
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 /** Settings a function.json may set; they are sent with the code on deploy. */
-const SETTINGS = ['verify_jwt', 'timeout_ms', 'memory_mb', 'allowed_hosts', 'service_key', 'warm_instances'];
+const SETTINGS = [
+  'verify_jwt',
+  'timeout_ms',
+  'memory_mb',
+  'allowed_hosts',
+  'egress',
+  'service_key',
+  'warm_instances',
+  'cpu_ms',
+  'cpu_ms_per_minute',
+];
 
 async function localFunctions(p: Project): Promise<string[]> {
   if (!existsSync(p.functionsDir)) return [];

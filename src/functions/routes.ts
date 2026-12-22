@@ -8,8 +8,10 @@ import { ApiError } from '../rest/query.js';
 import { parseRange } from '../observability/analytics.js';
 import { nextRun, parseCron } from './cron.js';
 import {
+  CPU_LIMIT_STATUS,
   FunctionRuntime,
   WS_MAX_MESSAGE,
+  egressPolicy,
   type FunctionRow,
   type FunctionSocket,
   type InvokeOutcome,
@@ -49,6 +51,21 @@ export function parseFunctionDeploy(name: string, b: Record<string, unknown>, ex
     }
     allowed = b.allowed_hosts as string[];
   }
+  // The outbound policy, explicit: the project default, none (only this project's API), or an allow-list.
+  let allowedHosts = b.allowed_hosts === undefined ? (existing?.allowed_hosts ?? null) : allowed;
+  if (b.egress !== undefined) {
+    if (b.egress === 'default' || b.egress === 'none') {
+      if (allowed?.length)
+        throw new ApiError(400, `allowed_hosts must be empty with egress "${b.egress}"`, 'invalid_egress');
+      allowedHosts = b.egress === 'none' ? [] : null;
+    } else if (b.egress === 'allow_list') {
+      if (!allowed?.length)
+        throw new ApiError(400, 'egress "allow_list" needs at least one host in allowed_hosts', 'invalid_egress');
+      allowedHosts = allowed;
+    } else throw new ApiError(400, 'egress must be default, none or allow_list', 'invalid_egress');
+  }
+  const optInt = (v: unknown, def: number | null, min: number, max: number, field: string) =>
+    v === null ? null : int(v, def as number, min, max, field);
   return {
     name,
     source: b.source,
@@ -56,9 +73,17 @@ export function parseFunctionDeploy(name: string, b: Record<string, unknown>, ex
     verify_jwt: b.verify_jwt === undefined ? (existing?.verify_jwt ?? true) : b.verify_jwt !== false,
     timeout_ms: int(b.timeout_ms, existing?.timeout_ms ?? 10_000, 100, 150_000, 'timeout_ms'),
     memory_mb: int(b.memory_mb, existing?.memory_mb ?? 128, 32, 1024, 'memory_mb'),
-    allowed_hosts: b.allowed_hosts === undefined ? (existing?.allowed_hosts ?? null) : allowed,
+    allowed_hosts: allowedHosts,
     service_key: b.service_key === undefined ? (existing?.service_key ?? false) : b.service_key === true,
     warm_instances: int(b.warm_instances, existing?.warm_instances ?? 0, 0, 10, 'warm_instances'),
+    cpu_ms: optInt(b.cpu_ms, existing?.cpu_ms ?? null, 10, 150_000, 'cpu_ms'),
+    cpu_ms_per_minute: optInt(
+      b.cpu_ms_per_minute,
+      existing?.cpu_ms_per_minute ?? null,
+      0,
+      3_600_000,
+      'cpu_ms_per_minute',
+    ),
     lockfile: typeof b.lockfile === 'string' ? b.lockfile : null,
   };
 }
@@ -89,7 +114,18 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
   const publicFn = (f: FunctionRow & Record<string, unknown>, withSource = false) => {
     const { source, lockfile, ...rest } = f;
     const dependencies = FunctionRuntime.dependencies(lockfile).length;
-    return withSource ? { ...f, dependencies } : { ...rest, size: Buffer.byteLength(source), dependencies };
+    const limits = {
+      egress: egressPolicy(f.allowed_hosts),
+      /** What the project default allows (FUNCTIONS_DEFAULT_OUTBOUND): any public host, or none. */
+      default_outbound: ctx.cfg.functions.defaultOutbound,
+      // What applies now: the function's own limit or the server default.
+      effective_cpu_ms: f.cpu_ms ?? ctx.cfg.functions.cpuMs,
+      effective_cpu_ms_per_minute: f.cpu_ms_per_minute ?? ctx.cfg.functions.cpuMsPerMinute,
+      cpu_used_this_minute_ms: runtime.cpuStats()[f.name]?.used_ms ?? 0,
+    };
+    return withSource
+      ? { ...f, dependencies, ...limits }
+      : { ...rest, size: Buffer.byteLength(source), dependencies, ...limits };
   };
 
   // ------------------------------------------------------------------ admin
@@ -184,11 +220,13 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     // Fails the deploy on syntax errors, unavailable imports, or dependencies that don't match a lockfile.
     const lockfile = await runtime.prepare(fn);
     const { rows } = await db.query(
-      `INSERT INTO bauta.functions (name, source, hash, verify_jwt, timeout_ms, memory_mb, allowed_hosts, service_key, warm_instances, lockfile)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      `INSERT INTO bauta.functions (name, source, hash, verify_jwt, timeout_ms, memory_mb, allowed_hosts, service_key, warm_instances,
+                                    lockfile, cpu_ms, cpu_ms_per_minute)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        ON CONFLICT (name) DO UPDATE SET source = EXCLUDED.source, hash = EXCLUDED.hash, verify_jwt = EXCLUDED.verify_jwt,
          timeout_ms = EXCLUDED.timeout_ms, memory_mb = EXCLUDED.memory_mb, allowed_hosts = EXCLUDED.allowed_hosts,
          service_key = EXCLUDED.service_key, warm_instances = EXCLUDED.warm_instances, lockfile = EXCLUDED.lockfile,
+         cpu_ms = EXCLUDED.cpu_ms, cpu_ms_per_minute = EXCLUDED.cpu_ms_per_minute,
          version = bauta.functions.version + 1, updated_at = now()
        RETURNING *`,
       [
@@ -202,6 +240,8 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
         fn.service_key,
         fn.warm_instances,
         lockfile,
+        fn.cpu_ms,
+        fn.cpu_ms_per_minute,
       ],
     );
     runtime.evict(name);
@@ -210,6 +250,9 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
       hash: fn.hash,
       service_key: fn.service_key,
       allowed_hosts: fn.allowed_hosts,
+      egress: egressPolicy(fn.allowed_hosts),
+      cpu_ms: fn.cpu_ms,
+      cpu_ms_per_minute: fn.cpu_ms_per_minute,
       warm_instances: fn.warm_instances,
       dependencies: FunctionRuntime.dependencies(lockfile).length,
     });
@@ -241,7 +284,10 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
                 count(*) FILTER (WHERE status = 101)::int AS websockets,
                 round(percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms) FILTER (WHERE status <> 101)::numeric, 1) AS p50_ms,
                 round(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) FILTER (WHERE status <> 101)::numeric, 1) AS p95_ms,
-                max(duration_ms) FILTER (WHERE status <> 101) AS max_ms
+                max(duration_ms) FILTER (WHERE status <> 101) AS max_ms,
+                coalesce(sum(cpu_ms), 0)::bigint AS cpu_ms,
+                round(percentile_cont(0.95) WITHIN GROUP (ORDER BY cpu_ms) FILTER (WHERE status <> 101)::numeric, 1) AS p95_cpu_ms,
+                count(*) FILTER (WHERE status = ${CPU_LIMIT_STATUS} OR error LIKE 'CPU %')::int AS cpu_limited
            FROM bauta.function_logs WHERE function = $1 AND at >= $2 AND at < $3`,
         [name, r.from, r.to],
       ),
@@ -249,7 +295,8 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
         `SELECT to_timestamp(floor(extract(epoch FROM at) / $4) * $4) AS t, count(*)::int AS invocations,
                 count(*) FILTER (WHERE status >= 500 OR error IS NOT NULL)::int AS errors,
                 count(*) FILTER (WHERE cold_start)::int AS cold_starts,
-                round(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) FILTER (WHERE status <> 101)::numeric, 1) AS p95_ms
+                round(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) FILTER (WHERE status <> 101)::numeric, 1) AS p95_ms,
+                coalesce(sum(cpu_ms), 0)::bigint AS cpu_ms
            FROM bauta.function_logs WHERE function = $1 AND at >= $2 AND at < $3 GROUP BY 1 ORDER BY 1`,
         [name, r.from, r.to, r.step],
       ),
@@ -271,6 +318,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
         errors: x?.errors ?? 0,
         cold_starts: x?.cold_starts ?? 0,
         p95_ms: x?.p95_ms === null || x?.p95_ms === undefined ? null : Number(x.p95_ms),
+        cpu_ms: Number(x?.cpu_ms ?? 0),
       });
     }
     const t = totals.rows[0];
@@ -280,6 +328,8 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
         ...t,
         p50_ms: t.p50_ms === null ? null : Number(t.p50_ms),
         p95_ms: t.p95_ms === null ? null : Number(t.p95_ms),
+        cpu_ms: Number(t.cpu_ms),
+        p95_cpu_ms: t.p95_cpu_ms === null ? null : Number(t.p95_cpu_ms),
       },
       series: points,
       statuses: statuses.rows,
@@ -926,6 +976,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
         version: fn.version,
         trigger: entry.trigger,
         cold_start: !o.warm,
+        cpu_ms: o.cpuMs,
         logs: o.logs.length,
         egress: o.egress.length,
       },
@@ -950,8 +1001,8 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     void db
       .query(
         `INSERT INTO bauta.function_logs
-           (function, version, method, path, status, duration_ms, logs, egress, error, request_id, trigger, cold_start, trace_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+           (function, version, method, path, status, duration_ms, logs, egress, error, request_id, trigger, cold_start, trace_id, cpu_ms)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
         [
           fn.name,
           fn.version,
@@ -966,6 +1017,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
           entry.trigger,
           !o.warm,
           entry.trace?.traceId ?? null,
+          o.cpuMs,
         ],
       )
       .catch((e) => ctx.log.warn({ err: e }, 'failed to write function log'));
@@ -1036,6 +1088,8 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
       for (let i = headers.length - 1; i >= 0; i--) if (headers[i][0] === 'traceparent') headers.splice(i, 1);
       headers.push(['traceparent', traceparent]);
     }
+    const wait = runtime.cpuQuotaWait(fn);
+    if (wait) reply.header('retry-after', String(wait)); // invoke() refuses it with 429
     const started = performance.now();
     const body = Buffer.isBuffer(req.body) ? req.body : undefined;
     const result = await runtime.invoke(
@@ -1065,7 +1119,12 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
       return;
     }
     if (result.error) {
-      return reply.code(result.status).send({ error: 'function_error', message: result.error, request_id: req.id });
+      return reply.code(result.status).send({
+        error: 'function_error',
+        ...(result.status === CPU_LIMIT_STATUS && { code: 'function_cpu_limit' }),
+        message: result.error,
+        request_id: req.id,
+      });
     }
     for (const [k, v] of result.headers) if (!RESPONSE_HEADER_BLOCKLIST.has(k.toLowerCase())) reply.header(k, v);
     reply.header('x-bauta-function-version', fn === live ? String(fn.version) : 'preview');
