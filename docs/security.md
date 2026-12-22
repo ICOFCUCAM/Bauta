@@ -99,6 +99,16 @@ Publishable and secret API keys (`bauta_publishable_…`, `bauta_secret_…`) ar
 - **Drift.** Approve the security settings as a baseline; the posture audit then raises a high finding naming every setting that changed. Approvals are in the audit log, and the settings never include secrets.
 - **Retention.** Security events and webhook delivery history are pruned on a schedule; security events can be archived first. The audit log is never pruned.
 
+## Tamper-evident audit log
+
+The audit log (`bauta.audit_log`) is append-only: a trigger refuses updates, deletes and `TRUNCATE`. Someone with owner or superuser access to the database can still switch that trigger off, so every entry is also hash-chained to the one before it. A changed, removed or reordered entry then breaks the chain.
+
+- **How each hash is made.** A trigger computes it as the entry is written, so every way of writing an entry is covered. `prev_hash` is the previous entry's hash (64 zeros for the first). `hash` is the SHA-256, in lowercase hex, of `prev_hash`, then `|`, then these fields joined with `|`: `id`, `at` (UTC, `YYYY-MM-DDTHH:MI:SS.USZ`), `actor`, `action`, `target`, `ip`, `request_id` and `detail` (its PostgreSQL `jsonb` text). Each field is written as its length in UTF-8 bytes, `:`, then the text; a missing field is `~`. A writer can't choose its own hashes.
+- **Concurrent writers.** Adding an entry locks the chain head (`bauta.audit_chain_head`), so writers line up instead of forking the chain. Chain order is id order: an id taken before waiting for the lock is replaced by a newer one. In a `REPEATABLE READ` or `SERIALIZABLE` transaction, two concurrent audit writes end in a serialization failure (retry it) rather than a fork. A transaction that writes an entry holds the lock until it commits.
+- **Existing entries.** Migration 0056 chains the entries already in the log, oldest first.
+- **Verifying.** `GET /sentinel/v1/audit-log/verify` recomputes every hash in Bauta's own code, not in the database, so a replaced trigger or function can't vouch for itself. It reports the first entry that doesn't fit and why: changed, an entry before it removed, the first entries removed, or the newest entries removed (the chain head names an entry that is gone). The same check is `bauta audit verify` (exit code 1 if the chain is broken) and the **Verify chain** button on Studio's **Audit log** page. All need `audit:read`.
+- **Anchors.** Someone with owner access could rebuild the whole chain after a change, which is consistent again. Keep anchors outside the database to catch this: the newest entry's id and hash, shown on Studio's Audit log page, at `GET /sentinel/v1/audit-log/chain` and printed by `bauta audit verify`. Every entry sent by an [audit log drain](observability.md#log-drains) carries its `prev_hash` and `hash`, and so do exports, so the drain's destination holds a copy of every anchor. Check an anchor with `bauta audit verify --anchor <id>:<hash>` (or `anchor_id` and `anchor_hash` on the verify endpoint): it fails if that entry's hash changed.
+
 ## Operating Sentinel
 
 - **Rule stages.** Put a new or noisy rule in `observe` mode: its matches are logged (`waf_observe`) and never block. Enforce it when the logs look right, switch it `off`, or roll it back to its previous stage. Before enforcing, run it over recorded traffic with the simulator.

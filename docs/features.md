@@ -506,7 +506,7 @@ Source: `src/sentinel/index.ts` (runtime), `rules.ts` (rule engine), `auditor.ts
 
 - **SMS pumping**, **passkey cloning** and **OIDC token replay** all raise Sentinel events (`sms_pumping`, `passkey`, `oidc`) with threat-report advice.
 - Security events: `GET /sentinel/v1/events`, filterable by IP, kind and minimum severity.
-- **Append-only admin audit log** (`bauta.audit_log`, `GET /sentinel/v1/audit-log`): user, bucket, block, rule, feed, function and SQL actions, with actor, IP and request id. A database trigger prevents edits and deletes.
+- **Append-only admin audit log** (`bauta.audit_log`, `GET /sentinel/v1/audit-log`): user, bucket, block, rule, feed, function and SQL actions, with actor, IP and request id. A database trigger prevents edits and deletes, and every entry is SHA-256 hash-chained to the one before it; `GET /sentinel/v1/audit-log/verify` and `bauta audit verify` find the first changed or removed entry.
 - Credentials (`Authorization`, `apikey`, cookies, token query parameters) are removed from logs.
 - Security headers on every response: `nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, and `Cache-Control: no-store` by default.
 

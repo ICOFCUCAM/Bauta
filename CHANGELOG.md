@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Tamper-evident audit log.** Every audit log entry is hash-chained to the one before it (SHA-256, computed by a database trigger, with concurrent writers serialized), and existing entries are chained by migration 0056. `GET /sentinel/v1/audit-log/verify`, `bauta audit verify` and Studio's Audit log page recompute the chain and name the first entry that was changed or removed. The newest hash is an anchor to keep elsewhere: it is shown in Studio, at `/sentinel/v1/audit-log/chain`, and every entry sent by an audit log drain or export carries its hash; `--anchor id:hash` checks one. See [tamper-evident audit log](docs/security.md#tamper-evident-audit-log).
 - **Tenant isolation hardening.**
   - **A second login role for API requests.** Signed-in and anonymous requests log in as `bauta_api` (`DATABASE_API_URL`), which owns nothing and can only become `anon` or `authenticated`. SQL injected into one of your functions (`set_config('role', …)`) used to reach the project owner, and every table; now it reaches a role that can read nothing. New deployments create the role; existing ones can add it with two SQL statements. Bauta refuses to start if the role can do more. See [tenant isolation](docs/security.md#tenant-isolation).
   - **Advisor checks** for API roles that can become a superuser or a role with `BYPASSRLS`, for tables owned by an API role, and for API-callable functions that build SQL from strings.

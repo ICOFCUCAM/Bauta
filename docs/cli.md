@@ -232,6 +232,7 @@ bauta functions deploy --remote
 | `doctor [--remote]` / `doctor --env-file f`                                                                              | Diagnose an installation, or check settings offline                                                                                                                                              |
 | `upgrade --to X.Y.Z [--dir deploy] [--force]`                                                                            | Backup, rehearsal on a copy, switch, automatic rollback                                                                                                                                          |
 | `upgrade --rollback [--restore-data]`                                                                                    | Undo the last upgrade                                                                                                                                                                            |
+| `audit verify [--anchor id:hash] [--json]` | Recompute the audit log's hash chain and name the first entry that was changed or removed; with `--anchor`, also check an id and hash kept elsewhere. Prints the newest entry as an anchor. Exits with `1` if the chain is broken. Needs `audit:read`. See [tamper-evident audit log](security.md#tamper-evident-audit-log). |
 
 ## Other commands
 
