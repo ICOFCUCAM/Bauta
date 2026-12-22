@@ -3727,6 +3727,134 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Columns'), ...errors(400) },
         }),
       },
+      '/auth/v1/devices': {
+        get: op('Auth', "The signed-in user's devices: first and last seen, IP address, user agent", USER, {
+          responses: { 200: ok('Devices'), ...errors(401) },
+        }),
+      },
+      '/auth/v1/devices/{id}': {
+        delete: op('Auth', 'Sign a device out: its sessions end', USER, {
+          parameters: [path('id', 'Device id')],
+          responses: { 200: ok('Signed out'), ...errors(401, 404) },
+        }),
+      },
+      '/auth/v1/admin/users/{id}/devices': {
+        get: op('Auth admin', "A user's devices", SERVICE, {
+          parameters: [path('id', 'User id')],
+          responses: { 200: ok('Devices'), ...errors(404) },
+        }),
+      },
+      '/auth/v1/admin/users/{id}/devices/{did}': {
+        delete: op('Auth admin', "Sign one of a user's devices out", SERVICE, {
+          parameters: [path('id', 'User id'), path('did', 'Device id')],
+          responses: { 200: ok('Signed out'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/auth/imports': {
+        get: op('Auth admin', 'Imports of users from Supabase, newest first', SERVICE, {
+          responses: { 200: ok('Imports') },
+        }),
+        post: op(
+          'Auth admin',
+          "Copy users from a Supabase project's auth schema (or report what would happen)",
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              required: ['database_url'],
+              properties: {
+                type: { type: 'string', enum: ['supabase'] },
+                database_url: { type: 'string', description: "The Supabase project's Postgres connection string" },
+                sessions: { type: 'boolean', description: 'Also copy signed-in sessions' },
+                dry_run: {
+                  type: 'boolean',
+                  description: 'Report what would happen and every conflict; change nothing',
+                },
+              },
+            }),
+            responses: { 200: ok('Dry-run report'), 202: ok('Import started'), ...errors(400, 409) },
+          },
+        ),
+      },
+      '/admin/v1/auth/imports/{id}': {
+        get: op('Auth admin', 'One import: progress, counts and conflicts', SERVICE, {
+          parameters: [path('id', 'Import id')],
+          responses: { 200: ok('Import'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/api-keys/legacy/service-role': {
+        post: op('Admin', 'Reveal the legacy service-role key (owners signed in with two-factor only)', SERVICE, {
+          responses: { 200: ok('Key'), ...errors(403) },
+        }),
+      },
+      '/admin/v1/gates': {
+        get: op(
+          'Admin',
+          'Deployment security gates as a JSON document (kind "bauta.gates", schema_version 1)',
+          SERVICE,
+          {
+            parameters: [
+              query('accept', 'Gate ids whose result is intended; they count as passing', {
+                type: 'array',
+                items: { type: 'string' },
+              }),
+            ],
+            responses: { 200: ok('Gates') },
+          },
+        ),
+      },
+      '/admin/v1/database/pooler/bans': {
+        get: op('Admin', 'Addresses the connection pooler has banned after failed logins', SERVICE, {
+          responses: { 200: ok('Bans') },
+        }),
+      },
+      '/admin/v1/database/pooler/bans/{ip}': {
+        delete: op('Admin', 'Lift a pooler ban', SERVICE, {
+          parameters: [path('ip', 'Banned address')],
+          responses: { 200: ok('Unbanned'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/database/failover': {
+        get: op('Admin', 'Primary, standbys, replication lag and failover history', SERVICE, {
+          responses: { 200: ok('Failover status') },
+        }),
+        post: op('Admin', 'Switch over to a standby (no data lost) or promote one when the primary is down', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['target', 'mode', 'confirm'],
+            properties: {
+              target: { type: 'string', description: 'The standby to promote' },
+              mode: { type: 'string', enum: ['switchover', 'promote'] },
+              confirm: { type: 'string', description: 'Repeat the target' },
+            },
+          }),
+          responses: { 200: ok('Done'), ...errors(400, 409) },
+        }),
+      },
+      '/admin/v1/project/domain/check': {
+        post: op('Admin', "Check a domain's DNS records and whether HTTPS at it reaches this installation", SERVICE, {
+          requestBody: body({ type: 'object', required: ['domain'], properties: { domain: { type: 'string' } } }),
+          responses: { 200: ok('Result'), ...errors(400) },
+        }),
+      },
+      '/admin/v1/logs/events': {
+        post: op('Admin', 'Write your own events (up to 1000) into a log collection', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['collection', 'events'],
+            properties: {
+              collection: { type: 'string', pattern: '^[a-z][a-z0-9_]{0,39}$' },
+              events: { oneOf: [{ type: 'object' }, { type: 'array', items: { type: 'object' } }] },
+            },
+          }),
+          responses: { 200: ok('Written'), 503: ok('Logging is off'), ...errors(400, 413) },
+        }),
+      },
+      '/.well-known/bauta-instance': {
+        get: op('Admin', "This installation's public marker, used by the domain check", [], {
+          responses: { 200: ok('Marker') },
+        }),
+      },
       '/admin/v1/auth/security': {
         get: op('Auth admin', 'Signing mode, trusted issuers, hooks and CAPTCHA status', SERVICE, {
           responses: { 200: ok('Overview') },
