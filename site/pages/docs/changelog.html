@@ -190,6 +190,7 @@
 </ul>
 <h3 id="added">Added</h3>
 <ul>
+<li><p><strong>Tamper-evident audit log.</strong> Every audit log entry is hash-chained to the one before it (SHA-256, computed by a database trigger, with concurrent writers serialized), and existing entries are chained by migration 0056. <code>GET /sentinel/v1/audit-log/verify</code>, <code>bauta audit verify</code> and Studio's Audit log page recompute the chain and name the first entry that was changed or removed. The newest hash is an anchor to keep elsewhere: it is shown in Studio, at <code>/sentinel/v1/audit-log/chain</code>, and every entry sent by an audit log drain or export carries its hash; <code>--anchor id:hash</code> checks one. See <a href="/docs/security#tamper-evident-audit-log">tamper-evident audit log</a>.</p></li>
 <li><p><strong>Tenant isolation hardening.</strong></p>
 <ul>
 <li><strong>A second login role for API requests.</strong> Signed-in and anonymous requests log in as <code>bauta_api</code> (<code>DATABASE_API_URL</code>), which owns nothing and can only become <code>anon</code> or <code>authenticated</code>. SQL injected into one of your functions (<code>set_config('role', …)</code>) used to reach the project owner, and every table; now it reaches a role that can read nothing. New deployments create the role; existing ones can add it with two SQL statements. Bauta refuses to start if the role can do more. See <a href="/docs/security#tenant-isolation">tenant isolation</a>.</li>

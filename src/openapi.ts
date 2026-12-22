@@ -2589,13 +2589,18 @@ export function openApiSpec(): Record<string, unknown> {
         }),
       },
       '/sentinel/v1/audit-log/verify': {
-        get: op('Sentinel', 'Recompute the audit log hash chain and report the first entry that does not fit', SERVICE, {
-          parameters: [
-            query('anchor_id', 'An entry id kept outside the database'),
-            query('anchor_hash', 'The hash recorded for that entry'),
-          ],
-          responses: { 200: ok('ok, checked, last, head, broken, anchor'), ...errors(400, 403) },
-        }),
+        get: op(
+          'Sentinel',
+          'Recompute the audit log hash chain and report the first entry that does not fit',
+          SERVICE,
+          {
+            parameters: [
+              query('anchor_id', 'An entry id kept outside the database'),
+              query('anchor_hash', 'The hash recorded for that entry'),
+            ],
+            responses: { 200: ok('ok, checked, last, head, broken, anchor'), ...errors(400, 403) },
+          },
+        ),
       },
       '/sentinel/v1/audit-log/export': {
         get: op('Sentinel', 'Download audit log entries as CSV or JSON lines (up to 50,000)', SERVICE, {

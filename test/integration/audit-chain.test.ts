@@ -79,9 +79,10 @@ test('concurrent writers line up: the chain never forks and ids follow chain ord
     await b.query('BEGIN');
     const early = (await b.query(`SELECT nextval(pg_get_serial_sequence('bauta.audit_log', 'id'))`)).rows[0];
     await a.query(`INSERT INTO bauta.audit_log (actor, action) VALUES ('a', 'chain.tx')`);
-    const pending = b.query(`INSERT INTO bauta.audit_log (id, actor, action) VALUES ($1, 'b', 'chain.tx') RETURNING id`, [
-      early.nextval,
-    ]);
+    const pending = b.query(
+      `INSERT INTO bauta.audit_log (id, actor, action) VALUES ($1, 'b', 'chain.tx') RETURNING id`,
+      [early.nextval],
+    );
     await new Promise((r) => setTimeout(r, 100));
     await a.query('COMMIT');
     const got = (await pending).rows[0];
@@ -106,12 +107,16 @@ test('verification finds a changed entry, a removed entry and removed newest ent
   // An anchor kept elsewhere matches, and a wrong one is reported.
   const good = (await call(`/sentinel/v1/audit-log/verify?anchor_id=${anchor.id}&anchor_hash=${anchor.hash}`)).json();
   assert.equal(good.anchor.ok, true);
-  const wrong = (await call(`/sentinel/v1/audit-log/verify?anchor_id=${anchor.id}&anchor_hash=${'a'.repeat(64)}`)).json();
+  const wrong = (
+    await call(`/sentinel/v1/audit-log/verify?anchor_id=${anchor.id}&anchor_hash=${'a'.repeat(64)}`)
+  ).json();
   assert.equal(wrong.ok, false);
   assert.equal(wrong.anchor.ok, false);
   assert.equal((await call('/sentinel/v1/audit-log/verify?anchor_id=x&anchor_hash=y')).statusCode, 400);
 
-  const ids = (await s.ctx.db.query(`SELECT id::text FROM bauta.audit_log ORDER BY audit_log.id`)).rows.map((r) => r.id);
+  const ids = (await s.ctx.db.query(`SELECT id::text FROM bauta.audit_log ORDER BY audit_log.id`)).rows.map(
+    (r) => r.id,
+  );
   const victim = ids[3];
   await tamper(`UPDATE bauta.audit_log SET detail = '{"i": 999}' WHERE id = ${victim}`);
   let r = (await call('/sentinel/v1/audit-log/verify')).json();

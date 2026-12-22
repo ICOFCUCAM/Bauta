@@ -649,7 +649,7 @@
 <ul>
 <li><strong>SMS pumping</strong>, <strong>passkey cloning</strong> and <strong>OIDC token replay</strong> all raise Sentinel events (<code>sms_pumping</code>, <code>passkey</code>, <code>oidc</code>) with threat-report advice.</li>
 <li>Security events: <code>GET /sentinel/v1/events</code>, filterable by IP, kind and minimum severity.</li>
-<li><strong>Append-only admin audit log</strong> (<code>bauta.audit_log</code>, <code>GET /sentinel/v1/audit-log</code>): user, bucket, block, rule, feed, function and SQL actions, with actor, IP and request id. A database trigger prevents edits and deletes.</li>
+<li><strong>Append-only admin audit log</strong> (<code>bauta.audit_log</code>, <code>GET /sentinel/v1/audit-log</code>): user, bucket, block, rule, feed, function and SQL actions, with actor, IP and request id. A database trigger prevents edits and deletes, and every entry is SHA-256 hash-chained to the one before it; <code>GET /sentinel/v1/audit-log/verify</code> and <code>bauta audit verify</code> find the first changed or removed entry.</li>
 <li>Credentials (<code>Authorization</code>, <code>apikey</code>, cookies, token query parameters) are removed from logs.</li>
 <li>Security headers on every response: <code>nosniff</code>, <code>Referrer-Policy: no-referrer</code>, <code>X-Frame-Options: DENY</code>, and <code>Cache-Control: no-store</code> by default.</li>
 </ul>
