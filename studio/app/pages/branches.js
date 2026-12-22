@@ -441,6 +441,7 @@ export async function branchPage(params) {
     if (!(await confirmDialog(`Delete the branch ${name} and its database?`))) return;
     try {
       await api.del(base);
+      if (api.branch === name) api.setBranch(null);
       toast(`${name} deleted`);
       go('#/branches');
     } catch (e) {
@@ -466,30 +467,50 @@ export async function branchPage(params) {
     h('p', null, h('a', { href: '#/branches' }, '← Branches')),
     pageHeader(
       name,
-      write
-        ? [
-            h('button', { class: 'secondary', onclick: () => void sync() }, icon('refresh'), 'Sync from main'),
-            h(
-              'button',
-              { class: 'secondary', onclick: () => void review() },
-              b.review_state === 'open' ? 'Edit merge request' : 'Open merge request',
-            ),
-            h(
-              'button',
-              {
-                onclick: () => void merge(),
-                disabled: (!diff.migration && !assets.branch_changes.length) || diff.conflicts.length > 0,
-              },
-              'Merge into main',
-            ),
-            h('button', { class: 'ghost', onclick: () => void reset() }, 'Reset'),
-            h(
-              'button',
-              { class: 'danger-ghost', 'aria-label': `Delete ${name}`, onclick: () => void remove() },
-              icon('trash'),
-            ),
-          ]
-        : null,
+      [
+        b.merged_at
+          ? null
+          : api.branch === name
+            ? h('button', { class: 'secondary', onclick: () => api.setBranch(null) }, 'Back to main')
+            : h(
+                'button',
+                {
+                  class: 'secondary',
+                  title: 'Switch the SQL editor, Table editor and Database pages to this branch',
+                  onclick: () => {
+                    api.setBranch(name);
+                    location.hash = '#/tables';
+                  },
+                },
+                icon('branch'),
+                'Work on this branch',
+              ),
+      ].concat(
+        write
+          ? [
+              h('button', { class: 'secondary', onclick: () => void sync() }, icon('refresh'), 'Sync from main'),
+              h(
+                'button',
+                { class: 'secondary', onclick: () => void review() },
+                b.review_state === 'open' ? 'Edit merge request' : 'Open merge request',
+              ),
+              h(
+                'button',
+                {
+                  onclick: () => void merge(),
+                  disabled: (!diff.migration && !assets.branch_changes.length) || diff.conflicts.length > 0,
+                },
+                'Merge into main',
+              ),
+              h('button', { class: 'ghost', onclick: () => void reset() }, 'Reset'),
+              h(
+                'button',
+                { class: 'danger-ghost', 'aria-label': `Delete ${name}`, onclick: () => void remove() },
+                icon('trash'),
+              ),
+            ]
+          : [],
+      ),
       `${b.with_data ? 'Schema and app data' : 'Schema'} copied ${when(b.reset_at ?? b.created_at)}${b.expires_at ? ` · expires ${when(b.expires_at)}` : ''}`,
     ),
     h(

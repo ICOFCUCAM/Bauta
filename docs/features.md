@@ -707,4 +707,3 @@ The item-by-item comparison with Supabase's dashboard is in [the gap analysis](a
 
 - **Hosting.** There is no multi-project hosting: you run one Bauta instance per project.
 - **Studio sign-in.** Studio members sign in with a password (and TOTP) or OpenID Connect single sign-on, not SAML or passkeys. SAML single sign-on is for your app's users.
-- **Branches.** A branch is a separate database (with its own functions, secrets and settings); Studio manages one project at a time, so there is no branch switcher in the sidebar.

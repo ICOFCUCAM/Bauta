@@ -364,6 +364,52 @@ function shell() {
     h('span', { 'data-project-meta': '' }, h('span', { class: 'env-dot' }), 'Bauta'),
   );
 
+  // The branch switcher: the SQL editor, the table editor and the Database pages work on the
+  // chosen branch's database; everything else stays on main.
+  const branchSelect = /** @type {HTMLSelectElement} */ (
+    h(
+      'select',
+      {
+        'aria-label': 'Branch',
+        onchange: () => {
+          api.setBranch(branchSelect.value);
+          toast(api.branch ? `Working on branch ${api.branch}` : 'Back on main');
+        },
+      },
+      h('option', { value: 'main' }, 'main'),
+    )
+  );
+  const branchBox = canSee('project:read')
+    ? h(
+        'div',
+        { class: 'side-branch', title: 'The database the SQL editor, Table editor and Database pages work on' },
+        icon('branch'),
+        branchSelect,
+        h(
+          'a',
+          { href: '#/branches', class: 'small', title: 'Manage branches', 'aria-label': 'Manage branches' },
+          'Manage',
+        ),
+      )
+    : null;
+  const loadBranches = () =>
+    api
+      .get('/admin/v1/branches')
+      .then((/** @type {{ name: string; merged_at: string | null }[]} */ list) => {
+        const names = list.filter((b) => !b.merged_at).map((b) => b.name);
+        if (api.branch && !list.some((b) => b.name === api.branch)) {
+          api.setBranch(null);
+          return;
+        }
+        if (api.branch && !names.includes(api.branch)) names.unshift(api.branch);
+        replace(branchSelect, [
+          h('option', { value: 'main' }, 'main'),
+          ...names.map((n) => h('option', { value: n }, n)),
+        ]);
+        branchSelect.value = api.branch ?? 'main';
+      })
+      .catch(() => {});
+
   const menu = h(
     'div',
     { class: 'menu', role: 'menu', hidden: true },
@@ -452,6 +498,7 @@ function shell() {
       ),
     ),
     project,
+    branchBox,
     h('div', { class: 'side-scroll' }, groups),
     h(
       'div',
@@ -560,12 +607,12 @@ function shell() {
         const meta = nav.querySelector('[data-project-meta]');
         if (meta) replace(meta, h('span', { class: ['env-dot', o.env] }), `${o.env} · v${o.version}`);
         // Maintenance mode: a strip above every page, so nobody forgets the project is paused.
-        topbar.querySelector('[data-part="paused"]')?.remove();
+        topbar.parentElement?.querySelector('[data-part="paused"]')?.remove();
         if (o.paused)
-          topbar.prepend(
+          topbar.before(
             h(
               'div',
-              { class: 'callout warn', 'data-part': 'paused' },
+              { class: 'callout warn app-strip', 'data-part': 'paused' },
               'This project is paused: apps get 503 from the API, Auth, Storage, Realtime and Functions. ',
               h('a', { href: '#/settings/~general' }, 'Resume it in Settings → General'),
             ),
@@ -580,6 +627,31 @@ function shell() {
         document.title = document.title.replace(/· .*$/, `· ${projectName ?? 'Bauta Studio'}`);
       })
       .catch(() => {});
+  // On a branch: a strip above every page saying which pages follow it.
+  const showBranch = () => {
+    topbar.parentElement?.querySelector('[data-part="branch"]')?.remove();
+    if (!api.branch) return;
+    topbar.before(
+      h(
+        'div',
+        { class: 'callout info app-strip', 'data-part': 'branch' },
+        h('strong', null, `Branch ${api.branch}: `),
+        'the SQL editor, Table editor and Database pages work on this branch. Auth, Storage, Functions and settings stay on main. ',
+        h('a', { href: `#/branches/${encodeURIComponent(api.branch)}` }, 'Review and merge'),
+        h('button', { type: 'button', class: 'secondary small', onclick: () => api.setBranch(null) }, 'Back to main'),
+      ),
+    );
+  };
+  showBranch();
+  if (onBranchChanged) document.removeEventListener('bauta:branch-changed', onBranchChanged);
+  onBranchChanged = () => {
+    showBranch();
+    branchSelect.value = api.branch ?? 'main';
+    if (branchBox) void loadBranches();
+    route();
+  };
+  document.addEventListener('bauta:branch-changed', onBranchChanged);
+  if (branchBox) void loadBranches();
   if (canSee('project:read')) {
     loadProject();
     // A saved project name shows in the sidebar and the browser tab without a reload.
@@ -594,6 +666,8 @@ function shell() {
 let projectName = null;
 /** Reloads the project block after a settings save (one listener per signed-in shell). @type {(() => void) | null} */
 let onSettingsSaved = null;
+/** Redraws the page after the branch switcher changes (one listener per signed-in shell). @type {(() => void) | null} */
+let onBranchChanged = null;
 
 /** @param {string} path @param {RegExpExecArray | null} m @param {string} nav */
 function renderCrumbs(path, m, nav) {

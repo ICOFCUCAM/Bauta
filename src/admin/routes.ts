@@ -1,3 +1,4 @@
+import { branchSchema } from '../branches/scope.js';
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
 import { applyMigrations, checksumOf, MigrationError, MIGRATION_NAME_RE } from '../db/migrate.js';
@@ -26,7 +27,9 @@ const DDL = /^\s*(create|alter|drop|comment|grant|revoke|truncate)\b/im;
  * with the permission the route policy (src/admin/access.ts) assigns to it.
  */
 export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
-  const { db, schema, sentinel } = ctx;
+  const { db, sentinel } = ctx;
+  /** The schema cache: the branch's inside a request on a branch (Studio's branch switcher). */
+  const schemaNow = () => branchSchema() ?? ctx.schema;
 
   app.get('/admin/v1/overview', async (req) => {
     await requireService(ctx, req);
@@ -56,7 +59,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
       paused: ctx.cfg.maintenance,
       support_url: ctx.cfg.supportUrl ?? null,
       database: dbInfo,
-      counts: { ...counts, tables: [...schema.tables.values()].filter((t) => t.kind === 'table').length },
+      counts: { ...counts, tables: [...schemaNow().tables.values()].filter((t) => t.kind === 'table').length },
       security: {
         events_24h: events.total_24h,
         serious_events_24h: events.serious_24h,
@@ -185,15 +188,15 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
    */
   app.get('/admin/v1/schema', async (req) => {
     await requireService(ctx, req);
-    await schema.load();
-    const want = String((req.query as { schema?: string }).schema ?? '').trim() || schema.name;
-    const exposed = schema.exposedNames;
+    await schemaNow().load();
+    const want = String((req.query as { schema?: string }).schema ?? '').trim() || schemaNow().name;
+    const exposed = schemaNow().exposedNames;
     if (!exposed.includes(want)) {
       if (hiddenSchema(want)) throw new ApiError(404, `No schema ${want}`, 'unknown_schema');
       if (!(req.adminActor ?? SERVICE_KEY_ACTOR).permissions.has('sql:read'))
         throw new ApiError(403, 'Schemas outside the API need the sql:read permission', 'insufficient_permission');
     }
-    const cache = await schema.studioProfile(want);
+    const cache = await schemaNow().studioProfile(want);
     if (!cache) throw new ApiError(404, `No schema ${want}`, 'unknown_schema');
     const [meta, policies, schemas] = await Promise.all([
       db.query(
@@ -267,7 +270,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
           } catch (e) {
             const err = e as { message: string; code?: string; position?: string; hint?: string; detail?: string };
             await audit(ctx, req, admin, 'sql.error', null, { query: query.slice(0, 2000), read_only: false });
-            if (i > 0) await schema.load();
+            if (i > 0) await schemaNow().load();
             return {
               error: {
                 message: err.message,
@@ -286,7 +289,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
             };
           }
         }
-        if (DDL.test(query)) await schema.load();
+        if (DDL.test(query)) await schemaNow().load();
         await audit(ctx, req, admin, 'sql.execute', null, { query: query.slice(0, 2000), read_only: false });
         return {
           duration_ms: Math.round(performance.now() - started),
@@ -335,7 +338,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
         fields: { name: string; dataTypeID: number }[];
         rows: unknown[][];
       }[];
-      if (!readOnly && DDL.test(query)) await schema.load(); // keep the REST API in sync with DDL
+      if (!readOnly && DDL.test(query)) await schemaNow().load(); // keep the REST API in sync with DDL
       await audit(ctx, req, admin, 'sql.execute', null, { query: query.slice(0, 2000), read_only: readOnly });
       return {
         duration_ms: Math.round(performance.now() - started),
@@ -568,7 +571,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
         recordOnly,
       });
       if (r.applied.length) {
-        await schema.load();
+        await schemaNow().load();
         await audit(ctx, req, admin, 'migration.apply', null, {
           applied: r.applied.map((a) => a.name),
           ...(recordOnly.size ? { recorded_only: [...recordOnly] } : {}),

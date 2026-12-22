@@ -53,9 +53,10 @@ All 604 items were classified again against the code (not the docs), with the ev
 - **Defects closed.** The SQL editor runs `CREATE INDEX CONCURRENTLY`, `VACUUM` and other statements that cannot run in a transaction. The SQL quickstarts grant the API roles, so apps can use their tables. New tables get grants for the Data API roles. The custom access token hook can be an HTTPS endpoint. The health report keeps working when the database is down. Fix texts name the right Studio pages. Removing an enum value also converts array columns and defaults. The database password can be typed. `#/integrations/pipelines/new` opens the New pipeline dialog. The Connect install commands use the repository (the clients are not on package registries), Flutter gets a real secure session store, the pooler advice no longer contradicts itself, and Connect hands out a publishable key once one exists. Three advisor rules now show the level they report at, and the health report's lists are longer.
 - **New, to match Supabase.** Secure email change, confirmed from both addresses (`AUTH_SECURE_EMAIL_CHANGE`). Switching the email provider off (`AUTH_EMAIL_ENABLED`). Test phone numbers with fixed codes (`AUTH_SMS_TEST_OTP`). Pooler logs, banned IPs and unbanning. A logs warehouse for your own events. Error rates re-checked every minute. Connections by role and application, and pooler metrics.
 - **Cloud-only items that now have a self-hosted feature.** `DB_POOL_MAX` as a setting, with a connection-budget rule (118, 126, 141, 259). Pausing the project (458) and a guided decommission (460). Documents and support on the Licence page, with your own support contact (502, 517, 527). Pooler logs (349, 361). The logs warehouse (307). Usage, licence and infrastructure pages (447, 480, 494, 506, 510, 511, 526).
-- **Partial.** Branches (441, 443, 444): each branch is its own database, with its own functions, secrets and settings, but Studio has no branch switcher in the sidebar.
 
 The totals are now **566 Done, 3 Partial, 2 Missing, 33 Cloud-only**.
+
+**Branch switcher (22 December 2026).** Items 441, 443 and 444 are now Done: the Studio sidebar has a branch switcher, and the SQL editor, Table editor, Database pages and migrations follow it. The totals are now **569 Done, 0 Partial, 2 Missing, 33 Cloud-only**.
 
 What remained after the recheck, grouped:
 

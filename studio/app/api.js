@@ -12,6 +12,8 @@ export class ApiError extends Error {
 }
 
 const KEY = 'bauta.studio.key';
+/** The requests the server runs on the selected branch (src/branches/scope.ts lists them). */
+const BRANCHED = /^\/(rest\/v1\/|admin\/v1\/(sql$|schema$|migrations|database\/))/;
 
 export const api = {
   /** @type {string | null} */
@@ -53,6 +55,32 @@ export const api = {
    * @type {{ id: string; token: string; email: string; userId: string; expiresAt: number; readOnly: boolean } | null}
    */
   impersonation: null,
+
+  /**
+   * The branch Studio works on (the sidebar's branch switcher), null for main. Sent as
+   * x-bauta-branch with the requests the server runs on a branch: the SQL editor, the table
+   * editor, the Database pages and migrations. Kept per tab, like the key.
+   * @type {string | null}
+   */
+  branch: (() => {
+    try {
+      return sessionStorage.getItem(`${KEY}.branch`);
+    } catch {
+      return null;
+    }
+  })(),
+
+  /** @param {string | null} name */
+  setBranch(name) {
+    this.branch = name && name !== 'main' ? name : null;
+    try {
+      if (this.branch) sessionStorage.setItem(`${KEY}.branch`, this.branch);
+      else sessionStorage.removeItem(`${KEY}.branch`);
+    } catch {
+      /* private mode */
+    }
+    document.dispatchEvent(new Event('bauta:branch-changed'));
+  },
 
   /** @param {typeof api.impersonation} imp */
   setImpersonation(imp) {
@@ -101,6 +129,9 @@ export const api = {
     const headers = opts.anonymous ? { ...opts.headers } : { apikey: this.key ?? '', ...opts.headers };
     const imp = opts.anonymous ? null : this.acting();
     if (imp && /^\/(rest|storage|graphql)\/v1\//.test(path)) headers.authorization = `Bearer ${imp.token}`;
+    // On a branch: only administrators' requests follow it (not while acting as a user).
+    const onBranch = !opts.anonymous && !imp && this.branch && BRANCHED.test(path);
+    if (onBranch) headers['x-bauta-branch'] = /** @type {string} */ (this.branch);
     let body = opts.raw;
     if (opts.body !== undefined) {
       headers['content-type'] = 'application/json';
@@ -124,6 +155,8 @@ export const api = {
         /* not JSON */
       }
       const p = /** @type {any} */ (payload);
+      // The branch is gone (deleted, or merged and cleaned up): back to main.
+      if (onBranch && p.error === 'branch_not_found') this.setBranch(null);
       throw new ApiError(
         p.message ?? res.statusText,
         res.status,

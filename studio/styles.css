@@ -476,6 +476,23 @@ kbd {
   gap: 2px;
   flex: none;
 }
+.side-branch {
+  margin: 0 10px 4px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex: none;
+  color: var(--side-muted);
+}
+.side-branch select {
+  flex: 1;
+  min-width: 0;
+  font: 500 12px/1.3 var(--mono);
+  padding: 4px 6px;
+}
+.side-branch a {
+  font-size: 12px;
+}
 .side-project strong {
   font-size: 13px;
   font-weight: 600;
@@ -713,6 +730,7 @@ kbd {
 .nav-collapsed .side-head .brand span:not(.logo),
 .nav-collapsed .brand-tag,
 .nav-collapsed .side-project,
+.nav-collapsed .side-branch,
 .nav-collapsed .side-group > button,
 .nav-collapsed a.nav-link > span,
 .nav-collapsed .nav-badge,
@@ -737,6 +755,16 @@ kbd {
   min-width: 0;
   display: flex;
   flex-direction: column;
+}
+.app-strip {
+  margin: 0;
+  border-radius: 0;
+  border-width: 0 0 1px;
+  padding: 8px 24px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
 }
 .topbar {
   position: sticky;

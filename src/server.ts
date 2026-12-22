@@ -21,6 +21,7 @@ import { ApiError } from './rest/query.js';
 import { authRoutes } from './auth/routes.js';
 import { mfaRoutes, registerPreviousSecret } from './auth/mfa.js';
 import { Pooler } from './pooler/index.js';
+import { BranchScopes, branchSwitcher } from './branches/scope.js';
 import { poolerRoutes } from './pooler/routes.js';
 import { PgUpgrader } from './ops/pg-upgrade.js';
 import { pgUpgradeRoutes } from './ops/pg-upgrade-routes.js';
@@ -714,6 +715,31 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   web3Grant(ctx);
   ssoRoutes(app, ctx);
   webhookRoutes(app, ctx, cfg.webhooks.allowPrivateNetworks);
+  const branches = new Branches(db, {
+    databaseUrl: cfg.databaseUrl,
+    pgBinDir: cfg.backups.pgBinDir,
+    max: cfg.branches.max,
+    defaultHours: cfg.branches.defaultHours,
+    log: warn,
+  });
+  // Studio's branch switcher: the database routes follow x-bauta-branch for administrators.
+  db.followsBranch = true;
+  const branchScopes = new BranchScopes(branches, (database) => {
+    const u = new URL(cfg.databaseUrl);
+    u.pathname = `/${database}`;
+    const bdb = new Database(u.toString(), 4, vaultSettings(cfg));
+    const bschema = new SchemaCache(bdb, [cfg.apiSchemas[0]]);
+    bschema.addProfiles(cfg.apiSchemas.slice(1));
+    return { db: bdb, schema: bschema };
+  });
+  branches.onReplaced = (name) => branchScopes.forget(name);
+  branchSwitcher(app, branchScopes, async (req) => {
+    try {
+      return (await claimsFor(ctx, req)).role === 'service_role';
+    } catch {
+      return false;
+    }
+  });
   adminRoutes(app, ctx);
   settingsRoutes(app, ctx, settings, coordinator);
   backupRoutes(app, ctx, backups, pitr);
@@ -814,13 +840,6 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   aiRoutes(app, ctx, new Assistant(db, cfg.ai));
   mcpRoutes(app, ctx);
   graphqlRoutes(app, ctx);
-  const branches = new Branches(db, {
-    databaseUrl: cfg.databaseUrl,
-    pgBinDir: cfg.backups.pgBinDir,
-    max: cfg.branches.max,
-    defaultHours: cfg.branches.defaultHours,
-    log: warn,
-  });
   branches.assets = new BranchAssets(db, cfg, functions, settings);
   branchRoutes(app, ctx, branches);
   const github = new GitHubConnection(ctx, branches);
@@ -973,6 +992,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       alerts.stop();
       advisor.stop();
       branches.stop();
+      await branchScopes.close();
       drains.stop();
       await lifecycle.stop();
       replication?.stop();

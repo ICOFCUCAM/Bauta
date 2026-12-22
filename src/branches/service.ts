@@ -43,6 +43,8 @@ export class Branches {
   private timer?: NodeJS.Timeout;
   /** Edge Functions, function secrets and settings carried by each branch (set by the server). */
   assets?: BranchAssets;
+  /** Called when a branch's database is dropped or replaced (Studio's switcher closes its connections). */
+  onReplaced?: (name: string) => Promise<void> | void;
 
   constructor(
     private db: Database,
@@ -237,6 +239,7 @@ export class Branches {
    */
   async reset(name: string) {
     const b = await this.get(name);
+    await this.onReplaced?.(name);
     await this.withAdmin((c) => c.query(`DROP DATABASE IF EXISTS "${b.database.replace(/"/g, '')}" WITH (FORCE)`));
     await this.populate(b.database, b.with_data, (base, assets) =>
       this.db.query(
@@ -302,6 +305,7 @@ export class Branches {
               assets_base = $3, assets_branch_base = NULL WHERE name = $1`,
       [name, JSON.stringify(mainNow), assetsBase && JSON.stringify(assetsBase)],
     );
+    await this.onReplaced?.(name);
     return {
       synced: name,
       applied: [
@@ -356,6 +360,7 @@ export class Branches {
 
   async remove(name: string) {
     const b = await this.get(name);
+    await this.onReplaced?.(name);
     await this.withAdmin((c) => c.query(`DROP DATABASE IF EXISTS "${b.database.replace(/"/g, '')}" WITH (FORCE)`));
     await this.db.query(`DELETE FROM bauta.branches WHERE name = $1`, [name]);
   }

@@ -286,6 +286,13 @@ A branch is a separate database on the same server, holding a copy of the schema
 - **Connecting:** each branch's page shows its connection URI, a `psql` command and `.env` lines (without the password), for an ORM, psql or a second Bauta server; `GET /admin/v1/branches/:name/connect` returns the same.
 - **Requirements:** `pg_dump` and `psql` (`PG_BIN_DIR`), and a role allowed to create databases.
 
+**Work on a branch in Studio:** pick the branch in the sidebar's branch switcher (or press _Work on this branch_ on its page). A strip above every page names the branch until you go back to main.
+
+- **What follows the switcher:** the SQL editor, the Table editor (rows, structure and policies), the Database pages (schema, functions, triggers, indexes, views, types, policies, extensions, comments, query performance, maintenance) and migrations.
+- **What stays on main:** Auth, Storage, Edge Functions, Realtime, logs, settings, SQL snippets and the audit log. Work done on a branch is audited on main, with the branch's name in the entry. A branch's own functions, secrets and settings are changed on its page.
+- **Over the API:** administrators send `x-bauta-branch: <name>` with those requests (`/admin/v1/sql`, `/admin/v1/schema`, `/admin/v1/database/*`, `/admin/v1/migrations`, `/rest/v1/*`); the answer carries the same header. Anyone else naming a branch gets 403 `branch_not_allowed`, so a branch's data never reaches app users. An unknown or deleted branch gives 404 `branch_not_found`, and Studio goes back to main.
+- Each branch gets a small pool of its own (4 connections), opened on first use and closed when the branch is reset, synced or deleted.
+
 **Compare and merge:**
 
 - `bauta branch diff feature-x` lists what changed on the branch since it was created, what changed on main meanwhile, and the **conflicts**: objects changed on both sides. Identical changes on both sides are not conflicts.

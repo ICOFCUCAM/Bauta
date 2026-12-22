@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import pg from 'pg';
 import { coreMigrationsDir, migrate, type AppliedMigration, type MigrationSource } from './migrate.js';
 
@@ -23,8 +24,27 @@ export function runAsOwner(claims: Claims, mode: 'read' | 'write'): Claims {
 }
 export const ownerMode = (claims: Claims) => OWNER.get(claims);
 
+/**
+ * The branch a request works on (Studio's branch switcher). Only requests to the routes that
+ * follow the switcher run inside it, and only for administrators; there, the main Database's
+ * queries go to the branch's database instead. Writes that belong to the project (the audit log,
+ * telemetry) leave it with onMain().
+ */
+export interface BranchContext {
+  name: string;
+  db: Database;
+  /** The branch's schema cache (a SchemaCache; typed loosely to keep this module dependency-free). */
+  schema: unknown;
+}
+export const branchContext = new AsyncLocalStorage<BranchContext>();
+export const currentBranch = () => branchContext.getStore();
+/** Run `fn` on the main database, even inside a branch-scoped request. */
+export const onMain = <T>(fn: () => T): T => branchContext.exit(fn);
+
 export class Database {
-  readonly pool: pg.Pool;
+  private own: pg.Pool;
+  /** The main database: inside a branch-scoped request its queries go to the branch (set by the server). */
+  followsBranch = false;
   private connectionString: string;
   private plain?: pg.Pool;
 
@@ -46,14 +66,20 @@ export class Database {
     const options = Object.entries(settings)
       .map(([k, v]) => `-c ${k}=${v.replace(/[\\ ]/g, (m) => `\\${m}`)}`)
       .join(' ');
-    this.pool = new pg.Pool({
+    this.own = new pg.Pool({
       ...(poolConfig ?? { connectionString }),
       max,
       application_name: 'bauta',
       ...(options ? { options } : {}),
     });
     // An idle client losing its connection must not crash the process.
-    this.pool.on('error', () => {});
+    this.own.on('error', () => {});
+  }
+
+  /** The pool queries use: the branch's inside a branch-scoped request, else this database's. */
+  get pool(): pg.Pool {
+    const b = this.followsBranch ? branchContext.getStore() : undefined;
+    return b && b.db !== this ? b.db.pool : this.own;
   }
 
   /** Apply core migrations, then the project's own migrations from `appDir` if given. */
@@ -142,12 +168,14 @@ export class Database {
    */
   setConnectionString(url: string) {
     this.connectionString = url;
-    const opts = (this.pool as unknown as { options: pg.PoolConfig }).options;
+    const opts = (this.own as unknown as { options: pg.PoolConfig }).options;
     if (opts.connectionString !== undefined) opts.connectionString = url;
     if (this.plain) (this.plain as unknown as { options: pg.PoolConfig }).options.connectionString = url;
   }
 
   connectWithoutSecrets(): Promise<pg.PoolClient> {
+    const b = this.followsBranch ? branchContext.getStore() : undefined;
+    if (b && b.db !== this) return b.db.connectWithoutSecrets();
     if (!this.plain) {
       this.plain = new pg.Pool({
         connectionString: this.connectionString,
@@ -161,7 +189,7 @@ export class Database {
 
   async close() {
     await this.plain?.end();
-    return this.pool.end();
+    return this.own.end();
   }
 }
 

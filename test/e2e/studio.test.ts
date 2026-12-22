@@ -1992,7 +1992,25 @@ test('branches: create, fall behind main, sync, open a merge request, connect', 
     await go('branches/merge-requests');
     await page.waitForSelector('td a:has-text("Add tags")');
     await page.waitForSelector('.badge:text-is("open")');
+
+    // The branch switcher: the table editor works on the branch until we go back to main.
+    await go('branches/e2e-feature');
+    await page.getByRole('button', { name: 'Work on this branch' }).click();
+    await page.waitForSelector('[data-part="branch"]:has-text("Branch e2e-feature")');
+    assert.equal(await page.getByLabel('Branch', { exact: true }).inputValue(), 'e2e-feature');
+    await page.waitForSelector('.tx-list a:has-text("e2e_tags")');
+    await shot('branch-switcher');
+    await page.locator('[data-part="branch"]').getByRole('button', { name: 'Back to main' }).click();
+    await page.waitForSelector('[data-part="branch"]', { state: 'detached' });
+    await page.waitForSelector('.tx-list a:has-text("e2e_from_main")');
+    assert.equal(await page.locator('.tx-list a', { hasText: 'e2e_tags' }).count(), 0);
+    // And back again from the sidebar.
+    await page.getByLabel('Branch', { exact: true }).selectOption('e2e-feature');
+    await page.waitForSelector('.tx-list a:has-text("e2e_tags")');
+    await page.getByLabel('Branch', { exact: true }).selectOption('main');
+    await page.waitForSelector('[data-part="branch"]', { state: 'detached' });
   } finally {
+    await page.evaluate(() => sessionStorage.removeItem('bauta.studio.key.branch')).catch(() => {});
     await s.branches.remove('e2e-feature').catch(() => {});
     await s.ctx.db.query(`DROP TABLE IF EXISTS public.e2e_from_main`);
   }

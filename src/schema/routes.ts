@@ -1,3 +1,4 @@
+import { branchSchema } from '../branches/scope.js';
 import type pg from 'pg';
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
@@ -596,7 +597,7 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
     if (PLATFORM_SCHEMAS.includes(schema))
       throw new ApiError(403, 'Platform schemas are managed by Bauta', 'platform_schema');
     await db.query(`COMMENT ON ${target} IS ${comment === null ? 'NULL' : ql(comment)}`);
-    await ctx.schema.load();
+    await (branchSchema() ?? ctx.schema).load();
     await audit(ctx, req, admin, 'database.comment', target, { comment });
     return { target, comment };
   });
@@ -702,7 +703,7 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
     } finally {
       c.release();
     }
-    await ctx.schema.load();
+    await (branchSchema() ?? ctx.schema).load();
     await audit(ctx, req, admin, 'migration.rollback', last.name);
     return { rolled_back: last.name, duration_ms: Math.round(performance.now() - started) };
   });

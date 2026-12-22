@@ -1,7 +1,7 @@
 import { claimsForActor, isAdminToken, type AccessService } from './admin/access.js';
 import type { FastifyBaseLogger, FastifyRequest } from 'fastify';
 import type { Config } from './config.js';
-import type { Claims, Database } from './db/index.js';
+import { currentBranch, onMain, type Claims, type Database } from './db/index.js';
 import type { Jwt } from './auth/jwt.js';
 import type { SchemaCache } from './rest/schema.js';
 import type { Sentinel } from './sentinel/index.js';
@@ -176,6 +176,20 @@ export async function audit(
   action: string,
   target: string | null,
   detail: Record<string, unknown> = {},
+): Promise<void> {
+  // The audit log is the project's, also for work done on a branch (Studio's branch switcher).
+  const branch = currentBranch()?.name;
+  if (branch) detail = { ...detail, branch };
+  return onMain(() => auditOnMain(ctx, req, claims, action, target, detail));
+}
+
+async function auditOnMain(
+  ctx: Ctx,
+  req: FastifyRequest,
+  claims: Claims,
+  action: string,
+  target: string | null,
+  detail: Record<string, unknown>,
 ): Promise<void> {
   try {
     await ctx.db.query(

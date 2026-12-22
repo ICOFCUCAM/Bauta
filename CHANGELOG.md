@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **A branch switcher in Studio's sidebar.** Pick a branch and the SQL editor, Table editor, Database pages and migrations work on that branch's database, with a strip above every page naming it; Auth, Storage, Functions, settings and the audit log stay on main. Branch pages gain _Work on this branch_. Over the API, administrators send `x-bauta-branch`; anyone else naming a branch is refused ([database.md](docs/database.md#branches)).
 - **Fixes from a recheck of the 604 Supabase dashboard items** ([gaps](docs/audit/2026-12-supabase-dashboard-gaps.md)):
   - **The SQL editor runs `CREATE INDEX CONCURRENTLY`, `DROP INDEX CONCURRENTLY`, `REINDEX CONCURRENTLY` and `VACUUM`,** which PostgreSQL refuses inside a transaction: such SQL runs one statement at a time. Studio's index forms, whose default is CONCURRENTLY, failed before.
   - **The SQL quickstarts work from apps:** each grants the API roles access to its tables (before, client calls got 403), and in the chat quickstart a channel's creator can now join and add members.

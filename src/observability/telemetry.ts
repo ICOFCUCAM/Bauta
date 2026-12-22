@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { Database } from '../db/index.js';
+import { onMain, type Database } from '../db/index.js';
 
 /**
  * Telemetry (design 07): the unified log, per-minute request rollups, and request traces.
@@ -194,7 +194,7 @@ export class Telemetry {
     if (!this.cfg.logIps) row.ip = null;
     this.buffer.push(row);
     for (const l of this.listeners) l(row);
-    if (this.buffer.length >= 500) void this.flush();
+    if (this.buffer.length >= 500) void onMain(() => this.flush());
   }
 
   // ------------------------------------------------------------------ traces

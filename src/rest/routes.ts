@@ -1,3 +1,4 @@
+import { branchSchema } from '../branches/scope.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { claimsFor as resolveClaims, requireService, type Ctx } from '../context.js';
 import { ident, ownerMode, runAsOwner } from '../db/index.js';
@@ -78,7 +79,9 @@ export function parseRange(header: string | string[] | undefined): { offset: num
 }
 
 export function restRoutes(app: FastifyInstance, ctx: Ctx) {
-  const { db, schema } = ctx;
+  const { db } = ctx;
+  /** The schema cache: the branch's inside a request on a branch (Studio's branch switcher). */
+  const schemaNow = () => branchSchema() ?? ctx.schema;
   const aggregates = ctx.cfg.apiAggregates;
 
   /**
@@ -104,12 +107,12 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
    */
   function profile(req: FastifyRequest, reply: FastifyReply, write: boolean): SchemaCache {
     const name = profileName(req, write);
-    if (!name) return schema;
-    const cache = schema.profiles.get(name);
+    if (!name) return schemaNow();
+    const cache = schemaNow().profiles.get(name);
     if (!cache)
       throw new ApiError(
         406,
-        `The schema must be one of the following: ${[...schema.profiles.keys()].join(', ')}`,
+        `The schema must be one of the following: ${[...schemaNow().profiles.keys()].join(', ')}`,
         'unknown_schema',
       );
     reply.header('Content-Profile', name);
@@ -135,11 +138,11 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     claims: Claims,
   ): Promise<[SchemaCache, Claims]> {
     const name = profileName(req, write);
-    if (!name || schema.profiles.has(name)) return [profile(req, reply, write), claims];
+    if (!name || schemaNow().profiles.has(name)) return [profile(req, reply, write), claims];
     const unknown = () =>
       new ApiError(
         406,
-        `The schema must be one of the following: ${[...schema.profiles.keys()].join(', ')}`,
+        `The schema must be one of the following: ${[...schemaNow().profiles.keys()].join(', ')}`,
         'unknown_schema',
       );
     if (claims.role !== 'service_role' || hiddenSchema(name)) throw unknown();
@@ -152,7 +155,7 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
       );
     if (write && readOnlySchema(name))
       throw new ApiError(403, `The ${name} schema is managed by Bauta and is read-only here`, 'read_only_schema');
-    const cache = await schema.studioProfile(name);
+    const cache = await schemaNow().studioProfile(name);
     if (!cache) throw unknown();
     reply.header('Content-Profile', name);
     return [cache, runAsOwner(claims, write ? 'write' : 'read')];
@@ -167,29 +170,29 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
   // OpenAPI-ish description of what is exposed (service role only — avoids handing attackers a map).
   app.get('/rest/v1/', async (req) => {
     await requireService(ctx, req);
-    await schema.load();
+    await schemaNow().load();
     return {
-      tables: [...schema.tables.values()].map((t) => ({
+      tables: [...schemaNow().tables.values()].map((t) => ({
         name: t.name,
         kind: t.kind,
         primary_key: t.primaryKey,
         columns: [...t.columns.values()],
       })),
-      functions: [...schema.functions.values()],
+      functions: [...schemaNow().functions.values()],
     };
   });
 
   // TypeScript types for the exposed schema (like `supabase gen types typescript`).
   app.get('/rest/v1/_types', async (req, reply) => {
     await requireService(ctx, req);
-    await schema.load();
-    return reply.type('text/plain; charset=utf-8').send(generateTypes(schema));
+    await schemaNow().load();
+    return reply.type('text/plain; charset=utf-8').send(generateTypes(schemaNow()));
   });
 
   app.post('/rest/v1/_reload', async (req) => {
     await requireService(ctx, req);
-    await schema.load();
-    return { tables: schema.tables.size, functions: schema.functions.size };
+    await schemaNow().load();
+    return { tables: schemaNow().tables.size, functions: schemaNow().functions.size };
   });
 
   /** Run a read plan; `count` adds an exact total computed with the same filters. */

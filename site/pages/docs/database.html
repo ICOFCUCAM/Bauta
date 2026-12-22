@@ -417,6 +417,13 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_customer_idx ON public.orders (cu
 <li><strong>Connecting:</strong> each branch's page shows its connection URI, a <code>psql</code> command and <code>.env</code> lines (without the password), for an ORM, psql or a second Bauta server; <code>GET /admin/v1/branches/:name/connect</code> returns the same.</li>
 <li><strong>Requirements:</strong> <code>pg_dump</code> and <code>psql</code> (<code>PG_BIN_DIR</code>), and a role allowed to create databases.</li>
 </ul>
+<p><strong>Work on a branch in Studio:</strong> pick the branch in the sidebar's branch switcher (or press <em>Work on this branch</em> on its page). A strip above every page names the branch until you go back to main.</p>
+<ul>
+<li><strong>What follows the switcher:</strong> the SQL editor, the Table editor (rows, structure and policies), the Database pages (schema, functions, triggers, indexes, views, types, policies, extensions, comments, query performance, maintenance) and migrations.</li>
+<li><strong>What stays on main:</strong> Auth, Storage, Edge Functions, Realtime, logs, settings, SQL snippets and the audit log. Work done on a branch is audited on main, with the branch's name in the entry. A branch's own functions, secrets and settings are changed on its page.</li>
+<li><strong>Over the API:</strong> administrators send <code>x-bauta-branch: &lt;name&gt;</code> with those requests (<code>/admin/v1/sql</code>, <code>/admin/v1/schema</code>, <code>/admin/v1/database/*</code>, <code>/admin/v1/migrations</code>, <code>/rest/v1/*</code>); the answer carries the same header. Anyone else naming a branch gets 403 <code>branch_not_allowed</code>, so a branch's data never reaches app users. An unknown or deleted branch gives 404 <code>branch_not_found</code>, and Studio goes back to main.</li>
+<li>Each branch gets a small pool of its own (4 connections), opened on first use and closed when the branch is reset, synced or deleted.</li>
+</ul>
 <p><strong>Compare and merge:</strong></p>
 <ul>
 <li><code>bauta branch diff feature-x</code> lists what changed on the branch since it was created, what changed on main meanwhile, and the <strong>conflicts</strong>: objects changed on both sides. Identical changes on both sides are not conflicts.</li>
