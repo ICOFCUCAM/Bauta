@@ -128,6 +128,8 @@ ${bold('Operations')}
   deploy projects [--dir deploy] The projects on this server
   deploy add-standby [--dir deploy] [--primary-ip a --standby-ip b]
                                  A standby database Bauta can fail over to (same server, or a second one)
+  deploy add-app-server --app-ip a [--primary-ip b] [--port 8000] [--dir deploy]
+                                 Another server running Bauta on the same database; Caddy balances over both
   upgrade --to X.Y.Z [--dir deploy]   Backup, rehearsal on a copy, switch, automatic rollback
   upgrade --rollback [--restore-data] Undo the last upgrade (and restore its safety backup)
 
@@ -191,6 +193,8 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         pitr: { type: 'boolean' },
         memory: { type: 'string' },
         'primary-ip': { type: 'string' },
+        'app-ip': { type: 'string' },
+        port: { type: 'string' },
         'standby-ip': { type: 'string' },
         'db-memory': { type: 'string' },
         version: { type: 'string' },
@@ -419,6 +423,16 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
           await addStandby(io, { dir: o.dir ?? 'deploy', primaryIp: o['primary-ip'], standbyIp: o['standby-ip'] });
           break;
         }
+        if (sub === 'add-app-server') {
+          const { addAppServer } = await import('./deploy-app-server.js');
+          await addAppServer(io, {
+            dir: o.dir ?? 'deploy',
+            appIp: o['app-ip'],
+            primaryIp: o['primary-ip'],
+            port: o.port,
+          });
+          break;
+        }
         if (sub === 'projects') {
           const { projectsCommand } = await import('./deploy-projects.js');
           await projectsCommand(io, o.dir ?? 'deploy');
@@ -426,7 +440,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         }
         if (sub !== 'init')
           throw usage(
-            'deploy init --domain api.example.com [--email you@example.com] [--pitr] [--yes] | add-project <name> --domain d | projects | add-standby',
+            'deploy init --domain api.example.com [--email you@example.com] [--pitr] [--yes] | add-project <name> --domain d | projects | add-standby | add-app-server --app-ip a',
           );
         const { deployInit } = await import('./deploy.js');
         await deployInit(io, {

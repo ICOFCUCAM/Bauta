@@ -157,6 +157,7 @@
               <li><a href="#kubernetes-probes">Kubernetes probes</a></li>
               <li><a href="#observability">Observability</a></li>
               <li><a href="#scaling-out">Scaling out</a></li>
+              <li><a href="#a-second-app-server">A second app server</a></li>
               <li><a href="#pausing-and-decommissioning">Pausing and decommissioning</a></li>
               <li><a href="#backups">Backups</a></li>
             </ol>
@@ -295,7 +296,7 @@ terminationGracePeriodSeconds: 30 # greater than SHUTDOWN_TIMEOUT (default 20)</
 <p>Example alerts: <code>rate(bauta_sentinel_events_total{kind=&quot;ip_blocked&quot;}[5m]) &gt; 0</code> (active attack) and <code>bauta_db_pool_waiting &gt; 5</code> (pool exhausted).</p></li>
 </ul>
 <h2 id="scaling-out">Scaling out</h2>
-<p>Several instances can run behind a load balancer.</p>
+<p>Several instances can run behind a load balancer. With Docker, <code>bauta deploy add-app-server</code> sets one up: see <a href="#a-second-app-server">a second app server</a>.</p>
 <ul>
 <li><strong>Migrations</strong> are serialized with an advisory lock.</li>
 <li><strong>Sentinel's limits are shared.</strong> Rate limits, auth limits, password-guess lockouts, reputation and scan detection count requests on every server, so they mean the same with one server or twenty. By default the counters are shared through Postgres, with one small query per server per second (<code>SENTINEL_SYNC_MS</code>). For large deployments, <code>SENTINEL_STORE=redis</code> with <code>REDIS_URL</code> moves them to Redis.</li>
@@ -303,6 +304,29 @@ terminationGracePeriodSeconds: 30 # greater than SHUTDOWN_TIMEOUT (default 20)</
 <li><strong>Connections:</strong> every instance holds two <code>LISTEN</code> connections, one for realtime and one for coordination.</li>
 <li><strong>Monitoring:</strong> Studio's Security page and <code>/sentinel/v1/report</code> list the servers seen in the last minute. The posture audit warns when counters aren't shared or syncing fails. See design 03.</li>
 </ul>
+<h2 id="a-second-app-server">A second app server</h2>
+<p>Database failover (<code>bauta deploy add-standby</code>) keeps the data safe when the database's server fails; a second app server keeps the API answering when Bauta's server fails. <code>bauta deploy add-app-server</code> prepares a folder for another server that runs Bauta against the same database, and makes Caddy on the first server balance requests over both:</p>
+<pre class="code"><code class="language-bash">npx bauta deploy add-app-server --app-ip 10.0.0.3 --primary-ip 10.0.0.2   # the two servers' private IPs</code></pre>
+<p>Before it does anything, stored files must be in an S3-compatible bucket (<code>STORAGE_BACKEND=s3</code>): files on the first server's disk (<code>STORAGE_DIR</code>) can't be read by a second server, so the command refuses and says how to move them (<code>node dist/index.js copy-storage fs s3</code>, see <a href="/docs/configuration#files-in-an-s3-compatible-bucket">configuration.md</a>). It also refuses a storage replica on the local disk (<code>STORAGE_REPLICA_BACKEND=fs</code>) and a standby that only the first server can reach (<code>db-standby</code> on the same server); a standby on another server (<code>add-standby --primary-ip a --standby-ip b</code>) works, and both app servers fail over to it.</p>
+<p>What it changes:</p>
+<ul>
+<li><strong>The database</strong> is published on the first server's private IP only (<code>10.0.0.2:5432</code>; already done if a standby is on another server), and <code>initdb/02-app-server-&lt;ip&gt;.sh</code> adds a <code>pg_hba.conf</code> rule for Bauta's two roles from the new server. Run it once on the existing database (the command prints how); a new database volume runs it by itself.</li>
+<li><strong>Caddy</strong> sends requests to whichever server has the fewest connections (<code>least_conn</code>). It checks <code>/health/live</code> on each server every 5 seconds, and a request that can't reach a server is retried on another for up to 10 seconds, which then skips that server for 30 seconds. Realtime clients reconnect to the other server if theirs stops. Backup and point-in-time recovery requests (<code>/admin/v1/backups…</code>) go to the first server while it is up, where their files are.</li>
+<li><strong><code>app-server-&lt;ip&gt;/</code></strong> is the folder to copy to the new server: Bauta only (the same image, read-only, no capabilities), published on its private IP (<code>--port</code>, default 8000), and a copy of <code>bauta.env</code> with the same secrets, the database at the first server's private IP, and backups and point-in-time recovery off (<code>BACKUP_ENABLED=false</code>, <code>PITR_ENABLED=false</code>). They keep running on the first server.</li>
+<li><strong>Sentinel's limits</strong> are shared: <code>SENTINEL_STORE=memory</code> becomes <code>postgres</code> on both servers (<code>redis</code> is kept).</li>
+</ul>
+<p>Then: start the database (<code>docker compose up -d db</code>), run the <code>pg_hba.conf</code> script, start the new server (<code>docker compose up -d</code> in its folder), and reload Caddy (<code>docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile</code>). Run the command again with another <code>--app-ip</code> for a third server. For a project on a shared server (<code>--dir deploy/projects/&lt;name&gt;</code>), its site in <code>sites/&lt;name&gt;.Caddyfile</code> is changed; give each project's app server its own <code>--port</code>.</p>
+<p>Keep port 5432 on the first server and the app port on the second reachable only over the private network: traffic between the servers isn't encrypted, and the second server trusts <code>X-Forwarded-For</code> (<code>TRUST_PROXY=true</code>) because only Caddy should reach it.</p>
+<p>What already works across servers, with nothing to set:</p>
+<ul>
+<li><strong>Studio sessions, API sessions and keys</strong> are in the database; revocations reach every server at once over <code>LISTEN</code>/<code>NOTIFY</code>.</li>
+<li><strong>Realtime</strong> delivers database changes, broadcasts and presence to clients on every server (<code>LISTEN</code>/<code>NOTIFY</code>).</li>
+<li><strong>Edge Functions</strong> are deployed to the database; each server installs them from there.</li>
+<li><strong>Resumable and multipart uploads</strong> keep their parts in the bucket, so each part may go to a different server.</li>
+<li><strong>Jobs that must run once</strong> run once. Scheduled backups and restore tests, point-in-time recovery (WAL streaming and base backups), the advisor, alerts, log drains, the PostgreSQL log collector, storage lifecycle rules and data pipelines each take an advisory lock; scheduled functions, SQL cron jobs and webhook deliveries are claimed row by row (<code>FOR UPDATE SKIP LOCKED</code>). The rest (the hourly retention and housekeeping deletes, branch expiry and the recorded posture audit) run on a <strong>leader</strong>: the server holding an advisory lock on its own database connection. If it stops or loses the database, the lock is released and another server takes over within 10 seconds.</li>
+<li><strong>Database failover</strong> runs on every app server: each must follow a new primary on its own connections. Automatic promotion stays safe with two servers, because a standby is only promoted once it has lost the primary too, and a standby already promoted by the other server counts as done.</li>
+</ul>
+<p><strong>Upgrades:</strong> run <code>bauta upgrade</code> on the first server (it migrates the database), then set the same <code>BAUTA_VERSION</code> in the new server's <code>.env</code> and run <code>docker compose up -d</code> there. <strong>Settings:</strong> keep <code>bauta.env</code> the same on every server; settings saved in Studio are in the database and apply everywhere.</p>
 <h2 id="pausing-and-decommissioning">Pausing and decommissioning</h2>
 <p><strong>Pause the project</strong> in Studio → Settings → General (or <code>MAINTENANCE_MODE=true</code>): the Data API, Auth, Storage, Realtime, Edge Functions and GraphQL answer <code>503 project_paused</code> to apps and signed-in users, while Studio, the service key, secret keys, admin tokens and health checks keep working. Nothing is stopped or deleted, and a strip on every Studio page says the project is paused.</p>
 <p><strong>Decommissioning</strong> is yours to finish, where the data lives: Studio never drops the database. Pause the project, take a backup and download it, export the settings (Settings → General → Export settings), then stop the servers and drop the database and storage bucket.</p>

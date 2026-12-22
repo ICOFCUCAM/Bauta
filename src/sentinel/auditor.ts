@@ -54,6 +54,11 @@ export class Auditor {
   /** Set by the server: drift from the approved security settings (design 11). */
   drift?: DriftDetector;
   private timer?: NodeJS.Timeout;
+  /**
+   * Set by the server: with several servers, only the leader records the scheduled audit in the
+   * history (src/coordination.ts); the others still audit, so their own findings stay current.
+   */
+  runsHere: () => boolean = () => true;
 
   constructor(
     private db: Database,
@@ -79,7 +84,7 @@ export class Auditor {
 
   start() {
     const run = () =>
-      this.runAndRecord()
+      (this.runsHere() ? this.runAndRecord() : this.audit().then((findings) => ({ findings })))
         .then(({ findings: f }) => {
           const serious = f.filter((x) => x.level === 'critical' || x.level === 'high');
           if (serious.length)

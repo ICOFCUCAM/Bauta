@@ -193,13 +193,45 @@ On `SIGTERM`, Bauta stops background jobs and accepting connections, closes real
 
 ## Scaling out
 
-Several instances can run behind a load balancer.
+Several instances can run behind a load balancer. With Docker, `bauta deploy add-app-server` sets one up: see [a second app server](#a-second-app-server).
 
 - **Migrations** are serialized with an advisory lock.
 - **Sentinel's limits are shared.** Rate limits, auth limits, password-guess lockouts, reputation and scan detection count requests on every server, so they mean the same with one server or twenty. By default the counters are shared through Postgres, with one small query per server per second (`SENTINEL_SYNC_MS`). For large deployments, `SENTINEL_STORE=redis` with `REDIS_URL` moves them to Redis.
 - **Changes apply everywhere within a second:** IP blocks and unblocks, custom rules, revoked access tokens and ended sessions. They travel over Postgres `LISTEN`/`NOTIFY`.
 - **Connections:** every instance holds two `LISTEN` connections, one for realtime and one for coordination.
 - **Monitoring:** Studio's Security page and `/sentinel/v1/report` list the servers seen in the last minute. The posture audit warns when counters aren't shared or syncing fails. See [design 03](roadmap/designs/03-distributed-coordination.md).
+
+## A second app server
+
+Database failover (`bauta deploy add-standby`) keeps the data safe when the database's server fails; a second app server keeps the API answering when Bauta's server fails. `bauta deploy add-app-server` prepares a folder for another server that runs Bauta against the same database, and makes Caddy on the first server balance requests over both:
+
+```bash
+npx bauta deploy add-app-server --app-ip 10.0.0.3 --primary-ip 10.0.0.2   # the two servers' private IPs
+```
+
+Before it does anything, stored files must be in an S3-compatible bucket (`STORAGE_BACKEND=s3`): files on the first server's disk (`STORAGE_DIR`) can't be read by a second server, so the command refuses and says how to move them (`node dist/index.js copy-storage fs s3`, see [configuration.md](configuration.md#files-in-an-s3-compatible-bucket)). It also refuses a storage replica on the local disk (`STORAGE_REPLICA_BACKEND=fs`) and a standby that only the first server can reach (`db-standby` on the same server); a standby on another server (`add-standby --primary-ip a --standby-ip b`) works, and both app servers fail over to it.
+
+What it changes:
+
+- **The database** is published on the first server's private IP only (`10.0.0.2:5432`; already done if a standby is on another server), and `initdb/02-app-server-<ip>.sh` adds a `pg_hba.conf` rule for Bauta's two roles from the new server. Run it once on the existing database (the command prints how); a new database volume runs it by itself.
+- **Caddy** sends requests to whichever server has the fewest connections (`least_conn`). It checks `/health/live` on each server every 5 seconds, and a request that can't reach a server is retried on another for up to 10 seconds, which then skips that server for 30 seconds. Realtime clients reconnect to the other server if theirs stops. Backup and point-in-time recovery requests (`/admin/v1/backups…`) go to the first server while it is up, where their files are.
+- **`app-server-<ip>/`** is the folder to copy to the new server: Bauta only (the same image, read-only, no capabilities), published on its private IP (`--port`, default 8000), and a copy of `bauta.env` with the same secrets, the database at the first server's private IP, and backups and point-in-time recovery off (`BACKUP_ENABLED=false`, `PITR_ENABLED=false`). They keep running on the first server.
+- **Sentinel's limits** are shared: `SENTINEL_STORE=memory` becomes `postgres` on both servers (`redis` is kept).
+
+Then: start the database (`docker compose up -d db`), run the `pg_hba.conf` script, start the new server (`docker compose up -d` in its folder), and reload Caddy (`docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`). Run the command again with another `--app-ip` for a third server. For a project on a shared server (`--dir deploy/projects/<name>`), its site in `sites/<name>.Caddyfile` is changed; give each project's app server its own `--port`.
+
+Keep port 5432 on the first server and the app port on the second reachable only over the private network: traffic between the servers isn't encrypted, and the second server trusts `X-Forwarded-For` (`TRUST_PROXY=true`) because only Caddy should reach it.
+
+What already works across servers, with nothing to set:
+
+- **Studio sessions, API sessions and keys** are in the database; revocations reach every server at once over `LISTEN`/`NOTIFY`.
+- **Realtime** delivers database changes, broadcasts and presence to clients on every server (`LISTEN`/`NOTIFY`).
+- **Edge Functions** are deployed to the database; each server installs them from there.
+- **Resumable and multipart uploads** keep their parts in the bucket, so each part may go to a different server.
+- **Jobs that must run once** run once. Scheduled backups and restore tests, point-in-time recovery (WAL streaming and base backups), the advisor, alerts, log drains, the PostgreSQL log collector, storage lifecycle rules and data pipelines each take an advisory lock; scheduled functions, SQL cron jobs and webhook deliveries are claimed row by row (`FOR UPDATE SKIP LOCKED`). The rest (the hourly retention and housekeeping deletes, branch expiry and the recorded posture audit) run on a **leader**: the server holding an advisory lock on its own database connection. If it stops or loses the database, the lock is released and another server takes over within 10 seconds.
+- **Database failover** runs on every app server: each must follow a new primary on its own connections. Automatic promotion stays safe with two servers, because a standby is only promoted once it has lost the primary too, and a standby already promoted by the other server counts as done.
+
+**Upgrades:** run `bauta upgrade` on the first server (it migrates the database), then set the same `BAUTA_VERSION` in the new server's `.env` and run `docker compose up -d` there. **Settings:** keep `bauta.env` the same on every server; settings saved in Studio are in the database and apply everywhere.
 
 ## Pausing and decommissioning
 

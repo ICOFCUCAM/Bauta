@@ -36,6 +36,8 @@ const BATCH = 5000;
 
 export class Retention {
   private timer?: NodeJS.Timeout;
+  /** Set by the server: with several servers, only the leader runs the hourly pass (src/coordination.ts). */
+  runsHere: () => boolean = () => true;
   last: { at: Date; deleted: Record<string, number>; archived: string[]; error: string | null } | null = null;
   private policies: Policy[];
 
@@ -66,9 +68,10 @@ export class Retention {
 
   start() {
     // First pass shortly after start, then hourly.
-    const first = setTimeout(() => void this.run().catch(() => {}), 60_000);
+    const scheduled = () => void (this.runsHere() ? this.run() : Promise.resolve()).catch(() => {});
+    const first = setTimeout(scheduled, 60_000);
     first.unref();
-    this.timer = setInterval(() => void this.run().catch(() => {}), 3_600_000);
+    this.timer = setInterval(scheduled, 3_600_000);
     this.timer.unref();
   }
 

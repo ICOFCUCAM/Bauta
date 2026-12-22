@@ -154,3 +154,84 @@ export class Coordinator {
     await this.listener?.end().catch(() => {});
   }
 }
+
+/** Advisory lock key held by the leader for as long as it runs ("LEAD"). */
+export const LEADER_LOCK = 0x4c454144;
+
+/**
+ * Leader election for the jobs that must run on one server only, when several Bauta servers share
+ * a database (`bauta deploy add-app-server`): the hourly retention and housekeeping deletes, branch
+ * expiry and the recorded posture audit. The leader holds a session-level advisory lock on its own
+ * connection; if that server stops or loses the database, the lock is released and another server
+ * takes over within `intervalMs`. Jobs that coordinate on their own (backups, point-in-time recovery,
+ * the advisor, scheduled functions and SQL cron, webhooks, alerts) don't need it.
+ */
+export class Leader {
+  private client?: pg.Client;
+  private timer?: NodeJS.Timeout;
+  private stopped = false;
+  private trying = false;
+  /** When this server became the leader, or null while it isn't. */
+  since: string | null = null;
+
+  constructor(
+    /** Read on each attempt, so the leader follows a database failover. */
+    private databaseUrl: () => string,
+    private log: (msg: string) => void,
+  ) {}
+
+  get isLeader() {
+    return this.client !== undefined;
+  }
+
+  async start(intervalMs = 10_000) {
+    await this.tryLead();
+    this.timer = setInterval(() => void this.tryLead(), intervalMs);
+    this.timer.unref();
+  }
+
+  /** Take the lock if nobody holds it. Returns whether this server leads. */
+  async tryLead(): Promise<boolean> {
+    if (this.client || this.stopped || this.trying) return this.isLeader;
+    this.trying = true;
+    const c = new pg.Client({ connectionString: this.databaseUrl(), application_name: 'bauta-leader' });
+    c.on('error', () => {});
+    try {
+      await c.connect();
+      if (!(await c.query(`SELECT pg_try_advisory_lock($1) AS ok`, [LEADER_LOCK])).rows[0].ok) {
+        await c.end().catch(() => {});
+        return false;
+      }
+    } catch {
+      await c.end().catch(() => {});
+      return false;
+    } finally {
+      this.trying = false;
+    }
+    if (this.stopped) {
+      await c.end().catch(() => {});
+      return false;
+    }
+    c.on('end', () => {
+      // Lost the connection, and with it the lock: another server may take over.
+      if (this.client === c) {
+        this.client = undefined;
+        this.since = null;
+        if (!this.stopped) this.log('leader: lost the database connection; another server may take over');
+      }
+    });
+    this.client = c;
+    this.since = new Date().toISOString();
+    this.log('leader: this server runs the once-only jobs (retention, branch expiry, posture audit)');
+    return true;
+  }
+
+  async stop() {
+    this.stopped = true;
+    if (this.timer) clearInterval(this.timer);
+    const c = this.client;
+    this.client = undefined;
+    this.since = null;
+    await c?.end().catch(() => {});
+  }
+}

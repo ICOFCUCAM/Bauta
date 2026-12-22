@@ -106,6 +106,8 @@ export class StorageLog {
   private timer?: NodeJS.Timeout;
   private maintenance?: NodeJS.Timeout;
   private flushing?: Promise<void>;
+  /** Set by the server: with several servers, only the leader runs the hourly clean-up (src/coordination.ts). */
+  runsHere: () => boolean = () => true;
 
   constructor(
     private db: Database,
@@ -118,7 +120,10 @@ export class StorageLog {
     this.timer = setInterval(() => void this.flush(), 2000);
     this.timer.unref();
     // Hourly: drop old rows and take today's usage snapshot.
-    const tick = () => void this.housekeeping().catch((e) => this.warn(`storage log housekeeping: ${e.message}`));
+    const tick = () =>
+      void (this.runsHere() ? this.housekeeping() : Promise.resolve()).catch((e) =>
+        this.warn(`storage log housekeeping: ${e.message}`),
+      );
     this.maintenance = setInterval(tick, 3600_000);
     this.maintenance.unref();
     setTimeout(tick, 5000).unref();
