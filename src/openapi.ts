@@ -3219,8 +3219,10 @@ export function openApiSpec(): Record<string, unknown> {
               responses: {
                 200: ok("The function's response"),
                 ...errors(401, 404),
+                429: ok("The function has used its per-minute CPU budget on this server (see Retry-After)"),
                 502: ok('Function crashed'),
                 504: ok('Timed out'),
+                546: ok('Stopped at its CPU time limit (cpu_ms)'),
               },
             }),
           ]),
