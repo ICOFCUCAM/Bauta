@@ -624,7 +624,8 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   opalavaEnforcer.register(app);
   sessionService.mfaRequired = (id) => opalavaEnforcer.mfaRequired(id);
   coordinator.on((m) => {
-    if (m.type === 'opalava') void opalavaEnforcer.load().catch((e) => warn(`opalava: reload failed: ${(e as Error).message}`));
+    if (m.type === 'opalava')
+      void opalavaEnforcer.load().catch((e) => warn(`opalava: reload failed: ${(e as Error).message}`));
   });
 
   // After Sentinel's checks (IP blocks, rate limits, URL rules), so that preflight requests and the

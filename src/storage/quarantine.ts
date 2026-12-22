@@ -27,7 +27,7 @@ export interface QuarantineRow {
   mime_type: string;
   sha256: string;
   encryption: string | null;
-  kind: 'malware_detected' | 'content_rejected';
+  kind: 'malware_detected' | 'content_rejected' | 'opalava_decision';
   reason: string;
   signature: string | null;
   detected: string | null;

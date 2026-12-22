@@ -309,7 +309,11 @@ test('events keep only what the protocol allows', () => {
     'GET /storage/v1/object/*',
   );
   assert.equal(routeTemplate('POST', '/auth/v1/token?grant_type=password'), 'POST /auth/v1/token');
-  assert.equal(routeTemplate('GET', `/auth/v1/admin/users/${randomUUID()}`), 'GET /auth/v1/admin/users/:param');
+  for (let i = 0; i < 5000; i++)
+    assert.equal(routeTemplate('GET', `/auth/v1/admin/users/${randomUUID()}`), 'GET /auth/v1/admin/users/:param');
+  assert.equal(routeTemplate('GET', '/rest/v1/orders/deadbeefcafe'), 'GET /rest/v1/orders/:param');
+  assert.equal(routeTemplate('POST', '/auth/v1/factors/abc12/verify'), 'POST /auth/v1/factors/:param/verify');
+  assert.equal(routeTemplate('GET', '/auth/v1/oauth2/authorize'), 'GET /auth/v1/oauth2/authorize');
   const e = cleanEvent({
     id: randomUUID(),
     at: new Date().toISOString(),

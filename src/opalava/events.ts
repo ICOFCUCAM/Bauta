@@ -117,6 +117,13 @@ const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIO
  * segment that could be data (ids, numbers, file and object names, anything unusual). Storage
  * paths keep only the operation, since everything after it names a bucket and a file.
  */
+/**
+ * A path segment kept as it is: letters, `_` and `-`, with at most one digit at the end (`v1`,
+ * `oauth2`). Anything else, and anything that reads as hex (ids, hashes, UUIDs), could be data.
+ */
+const word = (s: string) =>
+  /^[A-Za-z][A-Za-z_-]{0,38}\d?$/.test(s) && !(s.replace(/-/g, '').length >= 8 && /^[0-9a-f-]+$/i.test(s));
+
 export function routeTemplate(method: string | null | undefined, rawPath: string | null | undefined) {
   const m = String(method ?? '').toUpperCase();
   if (!METHODS.has(m) || !rawPath || !rawPath.startsWith('/')) return undefined;
@@ -129,7 +136,7 @@ export function routeTemplate(method: string | null | undefined, rawPath: string
       if (i + 1 < segs.length) out.push('*');
       break;
     }
-    out.push(/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(s) && !/\d{4,}/.test(s) ? s : ':param');
+    out.push(word(s) ? s : ':param');
   }
   const route = `${m} /${out.join('/')}`;
   return ROUTE.test(route) ? route : undefined;

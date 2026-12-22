@@ -103,9 +103,10 @@ export class SessionService {
     // verified factor to step up with (without one there is nothing to ask for).
     if (!stepUp && aal !== 'aal2' && !opts.clientId && this.mfaRequired?.(user.id)) {
       const n = (
-        await client.query(`SELECT count(*)::int AS n FROM auth.mfa_factors WHERE user_id = $1 AND status = 'verified'`, [
-          user.id,
-        ])
+        await client.query(
+          `SELECT count(*)::int AS n FROM auth.mfa_factors WHERE user_id = $1 AND status = 'verified'`,
+          [user.id],
+        )
       ).rows[0].n as number;
       stepUp = n > 0;
     }

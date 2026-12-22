@@ -436,7 +436,14 @@ async function quarantinePage() {
           { class: 'kv' },
           [
             ['Refused because', r.reason],
-            ['Finding', r.kind === 'malware_detected' ? `malware (${r.signature})` : `content (${r.detected})`],
+            [
+              'Finding',
+              r.kind === 'malware_detected'
+                ? `malware (${r.signature})`
+                : r.kind === 'opalava_decision'
+                  ? `OPALAVA decision (${r.reason ?? 'no reason given'})`
+                  : `content (${r.detected})`,
+            ],
             ['Uploaded as', `${r.bucket_id}/${r.name}`],
             ['Type', r.mime_type],
             ['Size', bytes(Number(r.size))],
@@ -530,7 +537,7 @@ async function quarantinePage() {
                     h(
                       'span',
                       { class: ['badge', r.kind === 'malware_detected' ? 'bad' : 'warn'] },
-                      r.signature ?? r.detected ?? r.kind,
+                      r.kind === 'opalava_decision' ? 'OPALAVA decision' : (r.signature ?? r.detected ?? r.kind),
                     ),
                   ),
                   h('td', null, bytes(Number(r.size))),
