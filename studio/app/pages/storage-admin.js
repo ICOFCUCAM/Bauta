@@ -527,7 +527,11 @@ async function quarantinePage() {
                   h(
                     'td',
                     null,
-                    h('span', { class: ['badge', r.kind === 'malware_detected' ? 'bad' : 'warn'] }, r.signature ?? r.detected ?? r.kind),
+                    h(
+                      'span',
+                      { class: ['badge', r.kind === 'malware_detected' ? 'bad' : 'warn'] },
+                      r.signature ?? r.detected ?? r.kind,
+                    ),
                   ),
                   h('td', null, bytes(Number(r.size))),
                   h('td', null, r.uploader ?? '—'),

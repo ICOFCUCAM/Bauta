@@ -265,6 +265,7 @@
 <tr><td><code>data:read</code> / <code>data:write</code></td><td>REST API on every table, bypassing RLS (the table editor)</td></tr>
 <tr><td><code>users:read</code> / <code>users:write</code></td><td>List and view / create, change, ban and delete users</td></tr>
 <tr><td><code>storage:read</code> / <code>storage:write</code></td><td>List and download / upload, move, delete files and manage buckets</td></tr>
+<tr><td><code>storage:quarantine</code></td><td>Quarantined uploads: list and inspect their metadata, release them into their bucket or delete them</td></tr>
 <tr><td><code>functions:read</code> / <code>functions:write</code></td><td>View / deploy, configure, invoke and delete Edge Functions</td></tr>
 <tr><td><code>functions:secrets</code></td><td>Project secrets for Edge Functions</td></tr>
 <tr><td><code>webhooks:read</code> / <code>webhooks:write</code></td><td>Database webhooks</td></tr>
@@ -272,7 +273,7 @@
 <tr><td><code>audit:read</code></td><td>The admin audit log</td></tr>
 <tr><td><code>backups:read</code> / <code>backups:write</code> / <code>backups:restore</code></td><td>View / take, test and delete backups, restore points and drills / restore and recover</td></tr>
 <tr><td><code>metrics:read</code></td><td>Prometheus metrics; observability dashboards, health, usage, alert rules (read)</td></tr>
-<tr><td><code>logs:read</code></td><td>Search and export logs and traces (they contain user ids and IP addresses)</td></tr>
+<tr><td><code>logs:read</code></td><td>Search and export logs and traces, and storage download records (they contain user ids and IP addresses)</td></tr>
 <tr><td><code>alerts:write</code></td><td>Alert rules, alert channels and log drains</td></tr>
 <tr><td><code>realtime:broadcast</code></td><td>Server-side broadcasts</td></tr>
 <tr><td><code>access:manage</code></td><td>Access tokens</td></tr>
@@ -286,7 +287,7 @@
 <tbody>
 <tr><td><code>owner</code>, <code>admin</code></td><td>everything</td></tr>
 <tr><td><code>developer</code></td><td><code>project:read</code>, SQL, data, <code>users:read</code>, storage, functions (with secrets), webhooks, <code>security:read</code>, <code>backups:read</code>, <code>audit:read</code>, <code>metrics:read</code>, <code>logs:read</code>, <code>alerts:write</code>, <code>realtime:broadcast</code></td></tr>
-<tr><td><code>security</code></td><td><code>project:read</code>, security, <code>audit:read</code>, <code>users:read</code>, <code>backups:read</code>, <code>metrics:read</code>, <code>logs:read</code>, <code>alerts:write</code></td></tr>
+<tr><td><code>security</code></td><td><code>project:read</code>, security, <code>storage:quarantine</code>, <code>audit:read</code>, <code>users:read</code>, <code>backups:read</code>, <code>metrics:read</code>, <code>logs:read</code>, <code>alerts:write</code></td></tr>
 <tr><td><code>read_only</code></td><td>every <code>:read</code> permission</td></tr>
 <tr><td><code>billing</code></td><td><code>project:read</code>, <code>metrics:read</code></td></tr>
 </tbody>

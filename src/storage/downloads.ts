@@ -72,8 +72,11 @@ export class DownloadLog {
     const f = this.flags.get(bucket);
     if (f && Date.now() - f.at < FLAG_TTL_MS) return f.on;
     const on =
-      (await this.db.query<{ download_log: boolean }>(`SELECT download_log FROM storage.buckets WHERE id = $1`, [bucket]))
-        .rows[0]?.download_log === true;
+      (
+        await this.db.query<{ download_log: boolean }>(`SELECT download_log FROM storage.buckets WHERE id = $1`, [
+          bucket,
+        ])
+      ).rows[0]?.download_log === true;
     if (this.flags.size > 10_000) this.flags.clear();
     this.flags.set(bucket, { on, at: Date.now() });
     return on;

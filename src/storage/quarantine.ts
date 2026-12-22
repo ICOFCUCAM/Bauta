@@ -119,7 +119,12 @@ export class Quarantine {
    */
   async release(id: string, opts: { name?: string; upsert?: boolean } = {}): Promise<ObjectRow> {
     const q = await this.get(id);
-    const body = await this.engine.open({ bucket_id: QUARANTINE_BUCKET, id: q.id, size: q.size, encryption: q.encryption });
+    const body = await this.engine.open({
+      bucket_id: QUARANTINE_BUCKET,
+      id: q.id,
+      size: q.size,
+      encryption: q.encryption,
+    });
     if (!body) throw new ApiError(500, 'The quarantined file’s contents are missing from storage', 'not_found');
     const row = await this.engine.write({
       claims: { role: 'service_role' },

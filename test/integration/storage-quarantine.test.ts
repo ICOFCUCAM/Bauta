@@ -146,7 +146,10 @@ test('quarantine on: malware and disguised content are kept where no API user ca
     // Nothing in the bucket; the uploader, other users and the API roles can't reach it.
     const { rowCount } = await s.ctx.db.query(`SELECT 1 FROM storage.objects WHERE bucket_id = 'inbox'`);
     assert.equal(rowCount, 0);
-    assert.equal((await s.app.inject({ url: '/storage/v1/object/inbox/q/virus.txt', headers: alice.headers })).statusCode, 404);
+    assert.equal(
+      (await s.app.inject({ url: '/storage/v1/object/inbox/q/virus.txt', headers: alice.headers })).statusCode,
+      404,
+    );
     for (const role of ['anon', 'authenticated', 'service_role']) {
       await assert.rejects(
         s.ctx.db.query(`SET ROLE ${role}; SELECT * FROM bauta.storage_quarantine; RESET ROLE`),
@@ -294,15 +297,17 @@ test('mass download: one user reaching the threshold within the window raises on
   cfg.massDownloadThreshold = 5;
   cfg.massDownloadWindowSec = 60;
   try {
-    for (let i = 0; i < 6; i++) assert.equal((await up('inbox', `m/${i}.txt`, `file ${i}`, 'text/plain', bob)).statusCode, 200);
+    for (let i = 0; i < 6; i++)
+      assert.equal((await up('inbox', `m/${i}.txt`, `file ${i}`, 'text/plain', bob)).statusCode, 200);
     const ip = newIp();
     for (let i = 0; i < 4; i++)
       await s.app.inject({ url: `/storage/v1/object/inbox/m/${i}.txt`, headers: bob.headers, remoteAddress: ip });
     const events = async () => {
       await s.ctx.sentinel.flush();
-      return (
-        await s.app.inject({ url: `/sentinel/v1/events?ip=${ip}`, headers: { apikey: service } })
-      ).json() as { kind: string; detail: Record<string, unknown> }[];
+      return (await s.app.inject({ url: `/sentinel/v1/events?ip=${ip}`, headers: { apikey: service } })).json() as {
+        kind: string;
+        detail: Record<string, unknown>;
+      }[];
     };
     assert.ok(!(await events()).some((e) => e.kind === 'mass_download'), 'below the threshold');
     for (let i = 4; i < 6; i++)
@@ -313,7 +318,11 @@ test('mass download: one user reaching the threshold within the window raises on
     assert.equal(mass[0].detail.downloads, 5);
     // The service role (Studio, backups, server code) is not counted.
     for (let i = 0; i < 6; i++)
-      await s.app.inject({ url: `/storage/v1/object/inbox/m/${i}.txt`, headers: { apikey: service }, remoteAddress: ip });
+      await s.app.inject({
+        url: `/storage/v1/object/inbox/m/${i}.txt`,
+        headers: { apikey: service },
+        remoteAddress: ip,
+      });
     assert.equal((await events()).filter((e) => e.kind === 'mass_download').length, 1);
   } finally {
     cfg.massDownloadThreshold = 500;

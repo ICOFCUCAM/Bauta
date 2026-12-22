@@ -190,6 +190,11 @@
 </ul>
 <h3 id="added">Added</h3>
 <ul>
+<li><p><strong>Storage quarantine and download records.</strong></p>
+<ul>
+<li><strong>Quarantine</strong> (<code>SENTINEL_UPLOAD_QUARANTINE=true</code>, off by default): files Sentinel refuses for malware or for content that contradicts their type are kept where no API user can read them, instead of being deleted. Storage → <strong>Quarantine</strong> shows their metadata and releases a file into its bucket or deletes it; the new <code>storage:quarantine</code> permission guards it, and every step is in the audit log. See <a href="/docs/storage#quarantine">quarantine</a>.</li>
+<li><strong>Download records</strong>: buckets can record every download (user, file, bytes, how, IP, time), kept <code>STORAGE_DOWNLOAD_RETENTION_DAYS</code>, in Storage → <strong>Downloads</strong>. Sentinel logs <code>mass_download</code> when one user downloads <code>SENTINEL_MASS_DOWNLOAD_THRESHOLD</code> files within <code>SENTINEL_MASS_DOWNLOAD_WINDOW</code> seconds. See <a href="/docs/storage#download-records">download records</a>.</li>
+</ul></li>
 <li><p><strong>Tenant isolation hardening.</strong></p>
 <ul>
 <li><strong>A second login role for API requests.</strong> Signed-in and anonymous requests log in as <code>bauta_api</code> (<code>DATABASE_API_URL</code>), which owns nothing and can only become <code>anon</code> or <code>authenticated</code>. SQL injected into one of your functions (<code>set_config('role', …)</code>) used to reach the project owner, and every table; now it reaches a role that can read nothing. New deployments create the role; existing ones can add it with two SQL statements. Bauta refuses to start if the role can do more. See <a href="/docs/security#tenant-isolation">tenant isolation</a>.</li>
