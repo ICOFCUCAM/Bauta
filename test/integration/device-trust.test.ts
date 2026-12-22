@@ -112,7 +112,10 @@ test('a new device and network is risky: Sentinel records it and, with notify, t
     });
     const userId = up.json().user.id as string;
     // Same device, another address in the same network: nothing to report.
-    assert.equal((await signIn('risk@example.com', { device: 'laptop-0000-1111', ip: '198.51.100.9' })).statusCode, 200);
+    assert.equal(
+      (await signIn('risk@example.com', { device: 'laptop-0000-1111', ip: '198.51.100.9' })).statusCode,
+      200,
+    );
     assert.deepEqual(await riskEvents(userId), []);
 
     const phone = await signIn('risk@example.com', {
@@ -146,7 +149,11 @@ test('failed attempts before a sign-in are a signal; the new sign-in template ca
   try {
     const tpl = await call('PUT', '/admin/v1/auth/email-templates/new_sign_in_notification', {
       admin: true,
-      payload: { subject: 'Was it you?', html: '<p>{{ .Reasons }} from {{ .IP }}</p>', text_body: '{{ .Reasons }} from {{ .IP }}' },
+      payload: {
+        subject: 'Was it you?',
+        html: '<p>{{ .Reasons }} from {{ .IP }}</p>',
+        text_body: '{{ .Reasons }} from {{ .IP }}',
+      },
     });
     assert.equal(tpl.statusCode, 200, tpl.body);
     const up = await call('POST', '/auth/v1/signup', {
@@ -155,12 +162,19 @@ test('failed attempts before a sign-in are a signal; the new sign-in template ca
       ip: '192.0.2.50',
     });
     for (let i = 0; i < 3; i++)
-      assert.equal((await signIn('fails@example.com', { device: 'desk-4444-5555', ip: '192.0.2.50' }, 'wrong one')).statusCode, 400);
+      assert.equal(
+        (await signIn('fails@example.com', { device: 'desk-4444-5555', ip: '192.0.2.50' }, 'wrong one')).statusCode,
+        400,
+      );
     assert.equal((await signIn('fails@example.com', { device: 'desk-4444-5555', ip: '192.0.2.50' })).statusCode, 200);
     const ev = await riskEvents(up.json().user.id);
     assert.deepEqual(ev.at(-1)?.signals, ['recent_failures']);
     await settle();
-    assert.ok(mails('fails@example.com').some((m) => m.subject === 'Was it you?' && m.text === 'after failed sign-in attempts from 192.0.2.50'));
+    assert.ok(
+      mails('fails@example.com').some(
+        (m) => m.subject === 'Was it you?' && m.text === 'after failed sign-in attempts from 192.0.2.50',
+      ),
+    );
     // The failures were judged once: the next sign-in is clean.
     assert.equal((await signIn('fails@example.com', { device: 'desk-4444-5555', ip: '192.0.2.50' })).statusCode, 200);
     assert.equal((await riskEvents(up.json().user.id)).length, 1);
@@ -178,7 +192,10 @@ test('with mfa, a risky sign-in of a user with a factor works only on the MFA en
   s.ctx.cfg.auth.devices.riskAction = 'mfa';
   try {
     const home = { device: 'home-6666-7777', ip: '192.0.2.70' };
-    const up = await call('POST', '/auth/v1/signup', { ...home, payload: { email: 'step@example.com', password: PASSWORD } });
+    const up = await call('POST', '/auth/v1/signup', {
+      ...home,
+      payload: { email: 'step@example.com', password: PASSWORD },
+    });
     const token = up.json().access_token as string;
     const enroll = await call('POST', '/auth/v1/factors', { token, payload: { factor_type: 'totp' } });
     assert.equal(enroll.statusCode, 200, enroll.body);

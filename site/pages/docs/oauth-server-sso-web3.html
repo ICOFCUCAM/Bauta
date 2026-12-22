@@ -343,6 +343,7 @@ location.href = url;</code></pre>
 <li><code>{{ .Email }}</code>, <code>{{ .OldEmail }}</code>, <code>{{ .Phone }}</code> (masked), <code>{{ .Provider }}</code> and <code>{{ .FactorType }}</code>.</li>
 </ul>
 <p>The send-email hook receives them too. Sending never delays or fails the change itself.</p>
+<p>The new sign-in email (<code>new_sign_in_notification</code>, with <code>{{ .IP }}</code>, <code>{{ .Device }}</code> and <code>{{ .Reasons }}</code>) is sent by <code>AUTH_SIGNIN_RISK_ACTION</code>, not by this list. See <a href="/docs/security#devices-and-sign-in-risk">devices and sign-in risk</a>.</p>
 <h2 id="verification-hooks">Verification hooks</h2>
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Setting</th><th>Called</th><th>Can</th></tr></thead>

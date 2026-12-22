@@ -87,11 +87,11 @@ Each sign-in records the device it came from in `auth.devices`: first and last s
 
 A new sign-in is **risky** when one of `AUTH_SIGNIN_RISK_SIGNALS` applies:
 
-| Signal            | When                                                                                                         |
-| ----------------- | ------------------------------------------------------------------------------------------------------------ |
-| `new_device`      | The device isn't one the user has signed in from                                                             |
-| `new_network`     | The IP address is outside every network (/24 for IPv4, /48 for IPv6) the user's devices were seen on           |
-| `recent_failures` | At least `AUTH_SIGNIN_RISK_FAILURES` sign-ins to the account failed in the last hour (password or code)        |
+| Signal            | When                                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------- |
+| `new_device`      | The device isn't one the user has signed in from                                                        |
+| `new_network`     | The IP address is outside every network (/24 for IPv4, /48 for IPv6) the user's devices were seen on    |
+| `recent_failures` | At least `AUTH_SIGNIN_RISK_FAILURES` sign-ins to the account failed in the last hour (password or code) |
 
 Device and network signals need a device on record, so the first sign-in after sign-up or after an upgrade is never risky. There is no location check: Bauta ships no GeoIP database. Sessions issued to OAuth apps and anonymous users are not judged.
 

@@ -148,6 +148,7 @@
               <li><a href="#what-bauta-protects-against">What Bauta protects against</a></li>
               <li><a href="#sentinel-detection-layers">Sentinel detection layers</a></li>
               <li><a href="#sessions-and-tokens">Sessions and tokens</a></li>
+              <li><a href="#devices-and-sign-in-risk">Devices and sign-in risk</a></li>
               <li><a href="#rotating-the-jwt-secret">Rotating the JWT secret</a></li>
               <li><a href="#configuration-drift-and-retention">Configuration drift and retention</a></li>
               <li><a href="#operating-sentinel">Operating Sentinel</a></li>
@@ -236,6 +237,24 @@
 <li><strong>Asymmetric signing keys.</strong> Create an ES256 or RS256 key and access tokens are signed with it instead of the shared secret. Public keys are published at <code>/auth/v1/.well-known/jwks.json</code>, so other services verify tokens without a secret. Private keys are encrypted at rest with a key derived from <code>BAUTA_JWT_SECRET</code>.</li>
 <li><strong>Rotation without sign-outs.</strong> Create a standby key (published at once), use it for signing, and revoke the previous key once its tokens have expired. Revoking a key stops every token it signed.</li>
 <li><strong>Third-party tokens</strong> (<code>AUTH_THIRD_PARTY_ISSUERS</code>) are verified against the issuer's JWKS and always get the <code>authenticated</code> role, whatever they claim, so an outside provider can never grant <code>service_role</code>.</li>
+</ul>
+<h2 id="devices-and-sign-in-risk">Devices and sign-in risk</h2>
+<p>Each sign-in records the device it came from in <code>auth.devices</code>: first and last seen, the last IP address and user agent, and the IP networks it was used on. A device is recognised by the identifier the app sends in <code>X-Device-Id</code>, or by its user agent when the app sends none (shown as &quot;by user agent&quot;). The table holds only an HMAC of that value, keyed from <code>BAUTA_JWT_SECRET</code> (the previous secret is still recognised during a rotation), so it can't be matched against other systems. Each session records its device. Users list and sign out their devices with <code>GET</code>/<code>DELETE /auth/v1/devices</code>; admins do it in Studio under Authentication → a user → Devices. Signing a device out ends all its sessions at once and forgets it.</p>
+<p>A new sign-in is <strong>risky</strong> when one of <code>AUTH_SIGNIN_RISK_SIGNALS</code> applies:</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Signal</th><th>When</th></tr></thead>
+<tbody>
+<tr><td><code>new_device</code></td><td>The device isn't one the user has signed in from</td></tr>
+<tr><td><code>new_network</code></td><td>The IP address is outside every network (/24 for IPv4, /48 for IPv6) the user's devices were seen on</td></tr>
+<tr><td><code>recent_failures</code></td><td>At least <code>AUTH_SIGNIN_RISK_FAILURES</code> sign-ins to the account failed in the last hour (password or code)</td></tr>
+</tbody>
+</table></div>
+<p>Device and network signals need a device on record, so the first sign-in after sign-up or after an upgrade is never risky. There is no location check: Bauta ships no GeoIP database. Sessions issued to OAuth apps and anonymous users are not judged.</p>
+<p>A risky sign-in is always recorded: a Sentinel <code>risky_sign_in</code> event, an <code>auth.risky_sign_in</code> telemetry event, and a <code>risky_sign_in</code> entry in the auth audit trail. <code>AUTH_SIGNIN_RISK_ACTION</code> decides what else happens:</p>
+<ul>
+<li><code>none</code> (default): nothing else.</li>
+<li><code>notify</code>: the user gets the <strong>new sign-in</strong> email (template <code>new_sign_in_notification</code> in Authentication → Email templates, with <code>{{ .IP }}</code>, <code>{{ .Device }}</code> and <code>{{ .Reasons }}</code>).</li>
+<li><code>mfa</code>: a user with a verified factor must pass MFA before the session works. Its tokens carry <code>step_up_required: true</code> and are refused with <code>403 mfa_step_up_required</code> everywhere except the MFA endpoints, <code>GET /auth/v1/user</code> and sign-out, including after a refresh, until the session reaches <code>aal2</code>. Users without a factor get the email instead. A passkey sign-in is already <code>aal2</code>.</li>
 </ul>
 <h2 id="rotating-the-jwt-secret">Rotating the JWT secret</h2>
 <p><code>BAUTA_JWT_SECRET</code> signs the legacy API keys and HS256 user tokens, and it is the root of the keys that seal stored secrets (MFA and team TOTP secrets, auth signing keys, function secrets, S3 keys, webhook, drain, alert, replica and pipeline credentials; through <code>VAULT_KEY</code>, when that is not set, secret settings, the vault and the Stripe and GitHub connections). Changing it alone would make all of those unreadable, so a rotation has a grace period:</p>

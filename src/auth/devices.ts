@@ -190,8 +190,7 @@ export class DeviceTrust {
       ...userActor(user),
       traits: { signals, outcome: action, ...(deviceId && { device_id: deviceId }) },
     });
-    if (action === 'notify')
-      this.deps.notices.send(user, 'new_sign_in', { ip, userAgent: ua, reasons: signals }, true);
+    if (action === 'notify') this.deps.notices.send(user, 'new_sign_in', { ip, userAgent: ua, reasons: signals }, true);
     return { deviceId, isNew, stepUp: action === 'mfa' };
   }
 

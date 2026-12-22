@@ -267,8 +267,9 @@
 <ul>
 <li>Access tokens are HS256 JWTs, pinned to the <code>bauta</code> issuer. <code>alg: none</code> and RS/ES tokens are rejected. Lifetime: <code>ACCESS_TOKEN_TTL</code> (default 1 hour, 60 s to 24 h).</li>
 <li>Refresh tokens last <code>REFRESH_TOKEN_TTL</code> (default 30 days) and rotate on every use. <strong>Reusing an old refresh token revokes the whole session</strong> and raises a Sentinel <code>token_reuse</code> event.</li>
-<li>Claims include <code>sub</code>, <code>role</code>, <code>session_id</code>, <code>aal</code>, <code>amr</code> (sign-in methods used), <code>is_anonymous</code>, and <code>phone</code> when set.</li>
+<li>Claims include <code>sub</code>, <code>role</code>, <code>session_id</code>, <code>aal</code>, <code>amr</code> (sign-in methods used), <code>is_anonymous</code>, <code>phone</code> when set, and <code>device_id</code> when devices are recorded (<code>new_device</code> and <code>step_up_required</code> on the sign-ins they apply to).</li>
 <li>Users can list their sessions (<code>GET /sessions</code>), revoke one (<code>DELETE /sessions/{id}</code>), and sign out with <code>scope=local</code>, <code>global</code> or <code>others</code>.</li>
+<li>Devices: each sign-in records its device, recognised by the app's <code>X-Device-Id</code> header or, without one, its user agent (only an HMAC is stored). Users list and sign out devices (<code>GET</code>/<code>DELETE /devices</code>), admins in Studio. A sign-in from a new device, a new IP network or after failed attempts is recorded in Sentinel and can email the user or require MFA (<code>AUTH_SIGNIN_RISK_ACTION</code>). See <a href="/docs/security#devices-and-sign-in-risk">devices and sign-in risk</a>.</li>
 <li>Signed-in users can read and update themselves (<code>GET</code>/<code>PUT /user</code>): metadata, email, phone or password. Email and phone changes take effect only after confirmation.</li>
 </ul>
 <h3 id="multi-factor-authentication-totp">Multi-factor authentication (TOTP)</h3>
