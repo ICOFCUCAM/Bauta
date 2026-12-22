@@ -2,6 +2,8 @@
 
 Status: proposal, nothing built. Internal note: `scripts/site-pages.mjs` publishes only the files in `DOC_GROUPS`, and nothing under `docs/roadmap/` is listed.
 
+The exact wire format is [`docs/protocols/bauta-opalava-1.md`](../../protocols/bauta-opalava-1.md), with test vectors beside it. Field names below are illustrative; the protocol file is authoritative.
+
 ## The rule
 
 Bauta and OPALAVA are separate products in separate repositories (`ICOFCUCAM/stopalava`, now `ICOFCUCAM/Bauta`, and `ICOFCUCAM/Opalava`). They share **no code, no package, no database, no secret and no network trust**. The only thing they share is a written, versioned protocol with test vectors. Either product works fully without the other, and compromising one must not hand over the other.

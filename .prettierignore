@@ -13,3 +13,4 @@ clients/swift/.build/
 site/pages/
 clients/csharp/**/bin/
 clients/csharp/**/obj/
+docs/protocols/

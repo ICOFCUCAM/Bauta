@@ -1,0 +1,1025 @@
+{
+  "protocol": "bauta-opalava/1",
+  "note": "Test vectors for docs/protocols/bauta-opalava-1.md. The keys are test keys: production builds must not accept them.",
+  "keys": {
+    "bauta": {
+      "seed": "4261757461207465737420736565642030303030303030303030303030303031",
+      "keyId": "test-bauta-1",
+      "publicKey": "MCowBQYDK2VwAyEAMIzJeU+QsGefTPtELvbWVKN3MI03jymEOWnTUP4LEd0=",
+      "fingerprint": "3ecc84d05fccba0febf1d85a10ff5192b391cf5fbe3508f18ef924058d030c83"
+    },
+    "opalava": {
+      "seed": "4f50414c415641207465737420736565642030303030303030303030303030ff",
+      "keyId": "test-opalava-1",
+      "publicKey": "MCowBQYDK2VwAyEA4flqIjXCmVnopd+qkIE7qCdvjHPjFh0yBjOkGyU1TmM=",
+      "fingerprint": "5b7a4f5d1ab3420a9274a53a55ebbdbb9beada534dc9b85679cd995263e7bf23"
+    },
+    "other": {
+      "seed": "6f7468657220746573742073656564203030303030303030303030303030303f",
+      "keyId": "test-other-1",
+      "publicKey": "MCowBQYDK2VwAyEAT2WrO+AW4/+L5tQhvny9DkyTalekHrocG2uCO8ETmcs=",
+      "fingerprint": "057e6682b1baf69ff4efd08b8ae121a0df7ad717bcc5aabfe3835b51fbe1d362"
+    }
+  },
+  "canonical": [
+    {
+      "name": "keys sorted, nested",
+      "input": "{\"b\":1,\"a\":{\"d\":[3,2,1],\"c\":\"x\"}}",
+      "expected": "{\"a\":{\"c\":\"x\",\"d\":[3,2,1]},\"b\":1}"
+    },
+    {
+      "name": "unicode keys sort by UTF-16 code units",
+      "input": "{\"é\":1,\"z\":2,\"Z\":3,\"😀\":4,\"a\":5}",
+      "expected": "{\"Z\":3,\"a\":5,\"z\":2,\"é\":1,\"😀\":4}"
+    },
+    {
+      "name": "string escaping",
+      "input": "{\"s\":\"quote \\\" backslash \\\\ newline \\n tab \\t é 😀\"}",
+      "expected": "{\"s\":\"quote \\\" backslash \\\\ newline \\n tab \\t é 😀\"}"
+    },
+    {
+      "name": "null and booleans",
+      "input": "{\"n\":null,\"t\":true,\"f\":false}",
+      "expected": "{\"f\":false,\"n\":null,\"t\":true}"
+    },
+    {
+      "name": "empty object and array",
+      "input": "{\"o\":{},\"a\":[]}",
+      "expected": "{\"a\":[],\"o\":{}}"
+    },
+    {
+      "name": "negative and large safe integers",
+      "input": "{\"a\":-9007199254740991,\"b\":9007199254740991,\"c\":0}",
+      "expected": "{\"a\":-9007199254740991,\"b\":9007199254740991,\"c\":0}"
+    },
+    {
+      "name": "fraction refused",
+      "input": "{\"a\":1.5}",
+      "expected": "error"
+    },
+    {
+      "name": "unsafe integer refused",
+      "input": "{\"a\":9007199254740992}",
+      "expected": "error"
+    },
+    {
+      "name": "prototype key refused",
+      "input": "{\"__proto__\":{\"x\":1}}",
+      "expected": "error"
+    },
+    {
+      "name": "constructor key refused",
+      "input": "{\"constructor\":1}",
+      "expected": "error"
+    }
+  ],
+  "messages": {
+    "enroll": {
+      "message": {
+        "payload": {
+          "protocol": "bauta-opalava/1",
+          "kind": "enroll",
+          "installationId": "",
+          "keyId": "test-bauta-1",
+          "enrollmentToken": "oet_test_7Q2b4mVwX9cR1sLk0pZ8yH3nE6tJ5uA",
+          "publicKey": "MCowBQYDK2VwAyEAMIzJeU+QsGefTPtELvbWVKN3MI03jymEOWnTUP4LEd0=",
+          "name": "Example production",
+          "bautaVersion": "0.9.0"
+        },
+        "signature": "naORFkeoLbb9_hsYMOex-N_m7MShfqMIx-eFkKeHivnJoOk9KoYNhjWkSxTbjkynEGA3NNGENj4OwPxqIe_eAA"
+      },
+      "canonical": "{\"bautaVersion\":\"0.9.0\",\"enrollmentToken\":\"oet_test_7Q2b4mVwX9cR1sLk0pZ8yH3nE6tJ5uA\",\"installationId\":\"\",\"keyId\":\"test-bauta-1\",\"kind\":\"enroll\",\"name\":\"Example production\",\"protocol\":\"bauta-opalava/1\",\"publicKey\":\"MCowBQYDK2VwAyEAMIzJeU+QsGefTPtELvbWVKN3MI03jymEOWnTUP4LEd0=\"}",
+      "signer": "bauta"
+    },
+    "events": {
+      "message": {
+        "payload": {
+          "protocol": "bauta-opalava/1",
+          "kind": "events",
+          "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+          "keyId": "test-bauta-1",
+          "sequence": 42,
+          "sentAt": "2026-12-22T10:00:00.000Z",
+          "dropped": 0,
+          "auditHead": {
+            "id": 1234,
+            "hash": "9f2b9f2b9f2b9f2b9f2b9f2b9f2b9f2b9f2b9f2b9f2b9f2b9f2b9f2b9f2b9f2b"
+          },
+          "events": [
+            {
+              "id": "1c3e5a7b-0000-4000-8000-000000000001",
+              "at": "2026-12-22T09:59:58.120Z",
+              "type": "auth.sign_in_failed",
+              "severity": "low",
+              "ip": "203.0.113.7",
+              "userRef": "u_4097889236a2af26c293033feb964c4c",
+              "route": "POST /auth/v1/token",
+              "status": 400,
+              "count": 5
+            },
+            {
+              "id": "1c3e5a7b-0000-4000-8000-000000000002",
+              "at": "2026-12-22T09:59:59.004Z",
+              "type": "sentinel.blocked",
+              "severity": "medium",
+              "ip": "203.0.113.7",
+              "route": "POST /auth/v1/token",
+              "status": 403,
+              "detail": {
+                "rule": "credential_stuffing",
+                "blocked": true
+              }
+            },
+            {
+              "id": "1c3e5a7b-0000-4000-8000-000000000003",
+              "at": "2026-12-22T09:59:59.500Z",
+              "type": "decision.applied",
+              "severity": "info",
+              "detail": {
+                "decisionId": "7a0c0000-0000-4000-8000-000000000001"
+              }
+            }
+          ]
+        },
+        "signature": "VAWAdwZCnmVGYENhhdh4FF12GinzdUmvD5mVnJf0tMSrpeYrwa3ydC44Feb2jKNTy5PM1rWP2KHbEvY-eUHXCg"
+      },
+      "canonical": "{\"auditHead\":{\"hash\":\"9f2b9f2b9f2b9f2b9f2b9f2b9f2b9f2b9f2b9f2b9f2b9f2b9f2b9f2b9f2b9f2b\",\"id\":1234},\"dropped\":0,\"events\":[{\"at\":\"2026-12-22T09:59:58.120Z\",\"count\":5,\"id\":\"1c3e5a7b-0000-4000-8000-000000000001\",\"ip\":\"203.0.113.7\",\"route\":\"POST /auth/v1/token\",\"severity\":\"low\",\"status\":400,\"type\":\"auth.sign_in_failed\",\"userRef\":\"u_4097889236a2af26c293033feb964c4c\"},{\"at\":\"2026-12-22T09:59:59.004Z\",\"detail\":{\"blocked\":true,\"rule\":\"credential_stuffing\"},\"id\":\"1c3e5a7b-0000-4000-8000-000000000002\",\"ip\":\"203.0.113.7\",\"route\":\"POST /auth/v1/token\",\"severity\":\"medium\",\"status\":403,\"type\":\"sentinel.blocked\"},{\"at\":\"2026-12-22T09:59:59.500Z\",\"detail\":{\"decisionId\":\"7a0c0000-0000-4000-8000-000000000001\"},\"id\":\"1c3e5a7b-0000-4000-8000-000000000003\",\"severity\":\"info\",\"type\":\"decision.applied\"}],\"installationId\":\"6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10\",\"keyId\":\"test-bauta-1\",\"kind\":\"events\",\"protocol\":\"bauta-opalava/1\",\"sentAt\":\"2026-12-22T10:00:00.000Z\",\"sequence\":42}",
+      "signer": "bauta"
+    },
+    "heartbeat": {
+      "message": {
+        "payload": {
+          "protocol": "bauta-opalava/1",
+          "kind": "events",
+          "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+          "keyId": "test-bauta-1",
+          "sequence": 43,
+          "sentAt": "2026-12-22T10:05:00.000Z",
+          "dropped": 3,
+          "auditHead": null,
+          "events": []
+        },
+        "signature": "RH7cWfG5tvKJ_yFhCDA7fposwwMp3DnRZ56zr8f5-5TuW-vi7Tb7LghOSq8vYWSK8OP6KyNuTNmjeJLKOGl2BA"
+      },
+      "canonical": "{\"auditHead\":null,\"dropped\":3,\"events\":[],\"installationId\":\"6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10\",\"keyId\":\"test-bauta-1\",\"kind\":\"events\",\"protocol\":\"bauta-opalava/1\",\"sentAt\":\"2026-12-22T10:05:00.000Z\",\"sequence\":43}",
+      "signer": "bauta"
+    }
+  },
+  "decisions": {
+    "checkAt": "2026-12-22T12:00:00.000Z",
+    "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+    "lastSequence": 10,
+    "seenDecisionIds": [
+      "7a0c0000-0000-4000-8000-0000000000aa"
+    ],
+    "pinnedKeys": [
+      "test-opalava-1"
+    ],
+    "cases": [
+      {
+        "name": "block one address for 2 hours",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000001",
+            "sequence": 11,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "203.0.113.7"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "U-VhQdVIve0o1qvGG0n9vZY7JXDAxZ7nCp-9ILQHreHbibXWPqLJ_81EhPs6_3VZbp1t-WSrrCmGEdjx-pVjCA"
+        },
+        "expected": "valid"
+      },
+      {
+        "name": "block a /24 for 24 hours exactly",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000002",
+            "sequence": 12,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-23T11:59:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "198.51.100.0/24"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "BHNNJFw7FLwcVLCvZk0q8eetvBqYrAZhWWFFgDXRqGXQEF04-ES4tEazRUA7UH2aDnQopOdpx8sddL4psvQuBw"
+        },
+        "expected": "valid"
+      },
+      {
+        "name": "block an IPv6 /48",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000003",
+            "sequence": 13,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "2001:db8:1234::/48"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "8WTlMSdBojgvx9TCfNJ829ik70I59PS9QtKPOhd70-K1AOpxn3lAyEbje5WjNAkq5UzBdynAUKoK_mGN9LRDCA"
+        },
+        "expected": "valid"
+      },
+      {
+        "name": "rate limit a route",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000004",
+            "sequence": 14,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "rate_limit",
+            "scope": {
+              "target": "route",
+              "value": "POST /auth/v1/token",
+              "perMinute": 30
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "1g24-zhaefUUsp_VKhrv8zhtFazqvp4L2L1ws4tra3wNZ9MNKAxGWOtR6cMHjx1-MvtwTfHB6VD3aimxRviECQ"
+        },
+        "expected": "valid"
+      },
+      {
+        "name": "rate limit a user",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000005",
+            "sequence": 15,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "rate_limit",
+            "scope": {
+              "target": "user",
+              "value": "u_4097889236a2af26c293033feb964c4c",
+              "perMinute": 10
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "AfmygOJL693egtGVbqtGBa_gy7FtYns7BysMvzhEhVtM03xYiI1bYamLrDnYoWmx4sIjEeqxyHgVu6AKUgz6AQ"
+        },
+        "expected": "valid"
+      },
+      {
+        "name": "revoke a session",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000006",
+            "sequence": 16,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T12:59:00.000Z",
+            "action": "revoke_session",
+            "scope": {
+              "sessionId": "3d2c1b0a-0000-4000-8000-000000000123"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "pNb8Dm4BvRJTJB9dWMsLocvHDoAnMFAIzKDCG-aWEaCjM-p8Ejjteo0aQpdgRIzGJuvhOYbLpTZHJPNh7eIXDA"
+        },
+        "expected": "valid"
+      },
+      {
+        "name": "revoke all sessions of a user",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000007",
+            "sequence": 17,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T12:30:00.000Z",
+            "action": "revoke_user_sessions",
+            "scope": {
+              "userRef": "u_4097889236a2af26c293033feb964c4c"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "g_1_w_Dk8dL-_EjPheNuyYbJO8yPUmLklsIDyZBixYOGAEtSVk_xS1IHJKbYoX0W3JZWQUr_kX34aCWyEW-UAQ"
+        },
+        "expected": "valid"
+      },
+      {
+        "name": "require MFA for 7 days",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000008",
+            "sequence": 18,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-29T11:59:00.000Z",
+            "action": "require_mfa",
+            "scope": {
+              "userRef": "u_4097889236a2af26c293033feb964c4c"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "cncM_lzEHH9MhgKaRMTaTXYi3Ip02AzbyYrUsxIbKTn8ooV4xC4vJ5fPYgsjjSvELGighE_tpa1c0g2qs0vvDA"
+        },
+        "expected": "valid"
+      },
+      {
+        "name": "suspend exports",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000009",
+            "sequence": 19,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "suspend_export",
+            "scope": {},
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "cZCd3caBe8INH5q3N8ZLs9kRruJw_ajRO-4lRN13GOqxyYn8VsXx4kbj-lNvQr8gLisaju-GMNijwZxu6_rVAA"
+        },
+        "expected": "valid"
+      },
+      {
+        "name": "quarantine an object",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000010",
+            "sequence": 20,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "quarantine_object",
+            "scope": {
+              "bucket": "uploads",
+              "name": "invoices/2026/12/q.pdf"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "2NTsSvQbTZOqJFCX_-L05vRnxjKPKqgtAdrKr275vxDVe2opPVCsnqqHKBir0h_SAvFmOx7NPdmQ7ivHab0mCw"
+        },
+        "expected": "valid"
+      },
+      {
+        "name": "recommendation without caseRef",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000011",
+            "sequence": 21,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "recommend",
+            "scope": {},
+            "reason": "Turn on MFA for all Studio admins"
+          },
+          "signature": "98srvdvciOai-IekRKbZNCTnQM_3bRmhszZ7cb03hlQAJR2P9F_WVPcZx2IjomkEAjQS87KRKSt6cr-D3wrCDw"
+        },
+        "expected": "valid"
+      },
+      {
+        "name": "withdraw an earlier decision",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000012",
+            "sequence": 22,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T12:59:00.000Z",
+            "action": "withdraw",
+            "scope": {
+              "decisionId": "7a0c0000-0000-4000-8000-000000000001"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "U7qh4_xJ0FYblq2YO1b67EM1904DmCYV-ir7Ipxq5ubz06zjngma2o7W7NBjJK6ftt2590-HR1ggfuIm6mJEAw"
+        },
+        "expected": "valid"
+      },
+      {
+        "name": "announce a new OPALAVA key",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000013",
+            "sequence": 23,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "announce_key",
+            "scope": {
+              "keyId": "test-other-1",
+              "publicKey": "MCowBQYDK2VwAyEAT2WrO+AW4/+L5tQhvny9DkyTalekHrocG2uCO8ETmcs="
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "21TfoOxJLb7uUGeJzOh5jm-4ZXXJfqX4EcCrL2bwcy1cKXLL4lfdgfEdESdAkVOFoAfjXtQ33dt5qMhXg9EyCQ"
+        },
+        "expected": "valid"
+      },
+      {
+        "name": "not yet valid but within 5 minutes",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000014",
+            "sequence": 24,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T12:04:00.000Z",
+            "expiresAt": "2026-12-22T13:00:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "203.0.113.7"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "B8Jdc-0jJL2s3GFs7NqBB4oS2dvGy63j24jw3OsMKVjGTOTUXiBH9oBjG9WxJ_jmsnc8GooZaQ5WuYz4RCUmDg"
+        },
+        "expected": "valid"
+      },
+      {
+        "name": "wrong protocol",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/2",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000015",
+            "sequence": 25,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "203.0.113.7"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "KEWY1HP8Dpxkh7RPfd2bfOKqFdDKumtmv-Pi9R4_hEIPWVzCc9F_3PW_7adjhWBDb4jafkz6N0VnADnTc9GeCQ"
+        },
+        "expected": "protocol_mismatch"
+      },
+      {
+        "name": "wrong kind",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "events",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000016",
+            "sequence": 26,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "203.0.113.7"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "n6sibU6nzmoT-cKxON_D3694_2myu7RTEwp6z7chhkvJEqgnRDoWrxkWEOzCzoowpFAUd8qQL7ERgNkf7I8oDw"
+        },
+        "expected": "protocol_mismatch"
+      },
+      {
+        "name": "signed by an unpinned key id",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-other-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000017",
+            "sequence": 27,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "203.0.113.7"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "UHF5DFKF6Lz0xq9Uyp_es9_W-Y6iKfwOxvtePwtwCEi8oWjKbEvRy7hL2YOHt9-dbONJ1eqKhI6fO8sAr295Bw"
+        },
+        "expected": "unknown_key"
+      },
+      {
+        "name": "signed by another key under the pinned key id",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000018",
+            "sequence": 28,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "203.0.113.7"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "G1P10v7uwyDKvV_XPEuMit_gvNSVJJ6L00q4Ba0uB6GjekD4nlvkGsafU33unm8EibY2Q63NE6JtKFAQQV26AQ"
+        },
+        "expected": "bad_signature"
+      },
+      {
+        "name": "payload changed after signing",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000019",
+            "sequence": 29,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "0.0.0.0/0"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "jPWU0zWGQ_1tZikH_IfXlOXp5QW1sF39GM4DVmUvISweyOrEmRW6-Hr3J_sPB1d8dpRDOu40rLigIW8i--K5AA"
+        },
+        "expected": "bad_signature"
+      },
+      {
+        "name": "another installation",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "0d9e2c41-7a55-4b9e-8f3c-1a2b3c4d5e6f",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000020",
+            "sequence": 30,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "203.0.113.7"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "m8DtYxGKCZo65GcWlYhJO78d6qTeeCltnKZSfCqwP_OP4KCZDJt5SmSiHz9nWV9cOrwSDHhPXkPILrnXYXyOAg"
+        },
+        "expected": "wrong_installation"
+      },
+      {
+        "name": "decision id already received",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-0000000000aa",
+            "sequence": 31,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "203.0.113.7"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "8rLGfT2360bQpgtEi8C3qQZCgjBF8KUl0HZ2AL1paKa1U1Vt0zIQuSXgzWvrkLrxOxoQeRIePwNIUbIvySqyDA"
+        },
+        "expected": "replayed"
+      },
+      {
+        "name": "sequence not after the last one",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000022",
+            "sequence": 10,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "203.0.113.7"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "7jJJBGAvqtmI8dqla89rHdzEwxgCJ_5-QrSabEfZJesFikLpw-E1Q-O9eSxLqWg7Pm4JPiuPpVVk_U6pNc0yBg"
+        },
+        "expected": "sequence_regressed"
+      },
+      {
+        "name": "unknown action run_sql",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000023",
+            "sequence": 33,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "run_sql",
+            "scope": {
+              "sql": "select 1"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "A5D_hlmMoYQJb3NWaaXxnJoMlRtLwyfce2RX4OcUeITa23lvxjZDIYgtpNGrdPvqEmXvQgCoYIGjATsdWrxPBQ"
+        },
+        "expected": "unknown_action"
+      },
+      {
+        "name": "unknown action grant_role",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000024",
+            "sequence": 34,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "grant_role",
+            "scope": {
+              "role": "service_role"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "c4i1W6ZB9kmTExJ-XD2TWSO49LvrXDsfPDgAqTDeSVFRMj4NoSVAmDBc5vkrllCI_9fv_WS8Yeg9PIRQowNWDg"
+        },
+        "expected": "unknown_action"
+      },
+      {
+        "name": "block a /16 (too wide)",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000025",
+            "sequence": 35,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "203.0.0.0/16"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "2WnuSzMzVwe4YKPsyrUqyntdIiPTJhaBNgFKsSdLuqE_t4KZhuo4W_LqmMV7KP1Fy3hU9NgdbsuQilz1RF6PBg"
+        },
+        "expected": "bad_scope"
+      },
+      {
+        "name": "block everything",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000026",
+            "sequence": 36,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "0.0.0.0/0"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "okOHvkIw_lXnCC8Pupx_BJA3jf5tJ2uh9139rLPLk5XrnlGXGSjlpeGC9zWoLtidKGYxPYYlH3ntb4swrY4FBw"
+        },
+        "expected": "bad_scope"
+      },
+      {
+        "name": "block an IPv6 /32 (too wide)",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000027",
+            "sequence": 37,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "2001:db8::/32"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "_6VpG3uVIrplWCGu1FlS0rfPsZEQXbNLUgkRM7F5DWA4_iLkltBDXe74vdckxsvSVTXRzSQj_iVtKKkMO3jhAw"
+        },
+        "expected": "bad_scope"
+      },
+      {
+        "name": "scope with an extra field",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000028",
+            "sequence": 38,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "203.0.113.7",
+              "note": "x"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "-EYZa3e0z3M8RVipneG_oMYgZPRA1JUcVGCOvMbAcxLujrqVXpK2U0r_HEzUv9N2vQui03mzH2xhPpuqJuBZCg"
+        },
+        "expected": "bad_scope"
+      },
+      {
+        "name": "rate limit of zero",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000029",
+            "sequence": 39,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "rate_limit",
+            "scope": {
+              "target": "ip",
+              "value": "203.0.113.7",
+              "perMinute": 0
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "yMIVWOhkeFyEf7lCWCt7jBRSjzDGuZYGtLqzsnL4WljODdBFTCdwwWZIo_HMxXHHilrDJgAewOKKGi3BUoBiDw"
+        },
+        "expected": "bad_scope"
+      },
+      {
+        "name": "user ref that is an email",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000030",
+            "sequence": 40,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-22T13:59:00.000Z",
+            "action": "require_mfa",
+            "scope": {
+              "userRef": "someone@example.com"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "BDCGdUtqm0HuVZyRsoij1Mj_zB4puL1UEJ_q8SWjcPojgOUPTYkJ7SMRqPv8NHJtq8bUHrZvXqESnqskg_PxDQ"
+        },
+        "expected": "bad_scope"
+      },
+      {
+        "name": "block for 25 hours",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000031",
+            "sequence": 41,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-23T12:59:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "203.0.113.7"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "-gOiKJHfp359ReN7uNYeR3ILTn7guM9OA7qNNmRAeaAF3shx9wjhsn-thJM57vBG6GADOW47IcazfYsj-N9mDA"
+        },
+        "expected": "lifetime_exceeds_ceiling"
+      },
+      {
+        "name": "require MFA for 8 days",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000032",
+            "sequence": 42,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T11:59:00.000Z",
+            "expiresAt": "2026-12-30T11:59:00.000Z",
+            "action": "require_mfa",
+            "scope": {
+              "userRef": "u_4097889236a2af26c293033feb964c4c"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "VSaRbZSOQYEv4Sr8vdbtL61G1_jW9BiTVBp-6UNcpDheua7hSkNlPHL_U7oiZ3liwA51Rr_3-5DQq5vOXgEmDg"
+        },
+        "expected": "lifetime_exceeds_ceiling"
+      },
+      {
+        "name": "notBefore after expiresAt",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000033",
+            "sequence": 43,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T14:00:00.000Z",
+            "expiresAt": "2026-12-22T13:00:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "203.0.113.7"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "jqlvdzbripEt2Ffz1lIx83nM2AeqjAGBKH1ddP_Fd_cqoByhftb2LzrA018y4SSogHM7bmkRk0cldQuVlrmODA"
+        },
+        "expected": "lifetime_exceeds_ceiling"
+      },
+      {
+        "name": "expired",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000034",
+            "sequence": 44,
+            "issuedAt": "2026-12-22T08:00:00.000Z",
+            "notBefore": "2026-12-22T08:00:00.000Z",
+            "expiresAt": "2026-12-22T10:00:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "203.0.113.7"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "7YYCtHfNFEzWc-LfaltHubpyxSRWH8oWBIcGlMTys7BXya-A4MJs_Z8MMf870Qzx6rIcM_kkB4HWi3YcqAsjAQ"
+        },
+        "expected": "expired"
+      },
+      {
+        "name": "more than 5 minutes in the future",
+        "message": {
+          "payload": {
+            "protocol": "bauta-opalava/1",
+            "kind": "decision",
+            "installationId": "6b1f8a52-3c1d-4e8a-9a51-2f0e7c3b9d10",
+            "keyId": "test-opalava-1",
+            "decisionId": "7a0c0000-0000-4000-8000-000000000035",
+            "sequence": 45,
+            "issuedAt": "2026-12-22T11:59:00.000Z",
+            "notBefore": "2026-12-22T12:30:00.000Z",
+            "expiresAt": "2026-12-22T13:30:00.000Z",
+            "action": "block_ip",
+            "scope": {
+              "cidr": "203.0.113.7"
+            },
+            "reason": "Credential stuffing from this address (case OPA-1042)",
+            "caseRef": "OPA-1042"
+          },
+          "signature": "3bBU8vnDPNFChUgzIAYkhdu-BDv6VSFveti2hD6i5bu1Ir6HFxJsfmZujFo-X_Ntc6RAAVbetFlIeUw6a9z2Dg"
+        },
+        "expected": "not_yet_valid"
+      }
+    ]
+  }
+}

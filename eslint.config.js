@@ -13,6 +13,8 @@ export default tseslint.config(
       'clients/kotlin/build/',
       'clients/csharp/**/bin/',
       'clients/csharp/**/obj/',
+      // Shared byte-for-byte with the OPALAVA repository; see docs/protocols/bauta-opalava-1.md.
+      'docs/protocols/',
     ],
   },
   js.configs.recommended,
