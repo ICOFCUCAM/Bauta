@@ -610,4 +610,19 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
       checks,
     };
   });
+
+  // ------------------------------------------------------------------ deployment security gates (bauta gates)
+
+  app.get('/admin/v1/gates', async (req) => {
+    await requireService(ctx, req);
+    const { runGates } = await import('../ops/gates.js');
+    const { accept } = req.query as { accept?: string | string[] };
+    return runGates(ctx, {
+      accept: [accept ?? []]
+        .flat()
+        .flatMap((a) => a.split(','))
+        .map((a) => a.trim())
+        .filter(Boolean),
+    });
+  });
 }
