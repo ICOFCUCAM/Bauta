@@ -127,6 +127,10 @@ import { LicenceService } from './licensing/service.js';
 import { licenceRoutes } from './licensing/routes.js';
 import { projectRoutes } from './admin/project.js';
 import { openApiSpec } from './openapi.js';
+import { Enforcer } from './opalava/enforce.js';
+import { OpalavaConnector } from './opalava/connector.js';
+import { opalavaRoutes } from './opalava/routes.js';
+import { runGates } from './ops/gates.js';
 import { VERSION } from './version.js';
 
 export { VERSION };
@@ -167,6 +171,8 @@ export interface Server {
   licences: LicenceService;
   /** With several servers: the one that runs the once-only jobs (src/coordination.ts). */
   leader: Leader;
+  /** The OPALAVA connector (off until an owner connects). */
+  opalava: OpalavaConnector;
   close(): Promise<void>;
 }
 
@@ -606,6 +612,20 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   });
 
   sentinel.register(app);
+  // Restrictions from OPALAVA decisions (address blocks, rate limits, suspended exports): held in
+  // memory on every server, nothing to check while there are none.
+  const opalavaEnforcer = new Enforcer(db, counters, warn);
+  opalavaEnforcer.userOf = async (req) => {
+    const h = req.headers.authorization;
+    if (typeof h !== 'string' || !/^bearer\s+/i.test(h)) return undefined;
+    const c = await jwt.verify(h.replace(/^bearer\s+/i, '').trim(), { allowStepUp: true });
+    return c.role === 'authenticated' && typeof c.sub === 'string' ? c.sub : undefined;
+  };
+  opalavaEnforcer.register(app);
+  sessionService.mfaRequired = (id) => opalavaEnforcer.mfaRequired(id);
+  coordinator.on((m) => {
+    if (m.type === 'opalava') void opalavaEnforcer.load().catch((e) => warn(`opalava: reload failed: ${(e as Error).message}`));
+  });
 
   // After Sentinel's checks (IP blocks, rate limits, URL rules), so that preflight requests and the
   // per-bucket CORS lookup (a database query) are not a way around them.
@@ -922,6 +942,15 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   authImportRoutes(app, ctx);
   dataSubjectRoutes(app, ctx, storage);
   securityConfigRoutes(app, ctx, drift, retention);
+  const opalava = new OpalavaConnector(ctx, {
+    enforcer: opalavaEnforcer,
+    coordinator,
+    fetch: guardedFetch(cfg.webhooks.allowPrivateNetworks, cfg.env === 'production'),
+    storage,
+    quarantine,
+  });
+  opalava.posture = () => runGates(ctx);
+  opalavaRoutes(app, ctx, opalava);
   await app.register(async (scope) => realtime.register(scope));
 
   // Metrics, alerts, drains, health.
@@ -1014,7 +1043,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   branches.runsHere = leads;
   storageLog.runsHere = leads;
   auditor.runsHere = leads;
+  opalava.runsHere = leads;
   await leader.start();
+  await opalavaEnforcer.start();
+  opalava.start();
   telemetry.start();
   sampler.start();
   alerts.start();
@@ -1073,8 +1105,11 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     branches,
     licences,
     leader,
+    opalava,
     async close() {
       clearInterval(housekeeping);
+      await opalava.stop();
+      opalavaEnforcer.stop();
       await leader.stop();
       await pooler.stop();
       revokedSessions.stop();

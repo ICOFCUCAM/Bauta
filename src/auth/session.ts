@@ -62,6 +62,8 @@ export class SessionService {
   beforeLogin?: (user: UserRow, method: string, ip: string | undefined) => Promise<void>;
   /** Device trust and sign-in risk; set by the server. */
   devices?: DeviceTrust;
+  /** Must this user's sessions pass MFA (an OPALAVA require_mfa decision)? Set by the server. */
+  mfaRequired?: (userId: string) => boolean;
 
   constructor(
     private db: Database,
@@ -96,6 +98,16 @@ export class SessionService {
       const d = await this.devices.signIn(client, user, opts.req, opts.method, aal);
       ({ deviceId, stepUp } = d);
       newDevice = d.isNew;
+    }
+    // require_mfa (OPALAVA): a new sign-in or a refresh below aal2 must step up, when the user has a
+    // verified factor to step up with (without one there is nothing to ask for).
+    if (!stepUp && aal !== 'aal2' && !opts.clientId && this.mfaRequired?.(user.id)) {
+      const n = (
+        await client.query(`SELECT count(*)::int AS n FROM auth.mfa_factors WHERE user_id = $1 AND status = 'verified'`, [
+          user.id,
+        ])
+      ).rows[0].n as number;
+      stepUp = n > 0;
     }
 
     const refresh = randomBytes(32).toString('base64url');

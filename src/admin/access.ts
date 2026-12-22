@@ -304,6 +304,9 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
     route === '/admin/v1/settings/test-sso'
   )
     return rw('security:read', 'security:write');
+  // The OPALAVA connector: security staff look and act on decisions; owners (checked by the
+  // handlers) connect, confirm fingerprints, disconnect and choose what applies automatically.
+  if (route === '/admin/v1/opalava' || route.startsWith('/admin/v1/opalava/')) return rw('security:read', 'security:write');
   if (route.startsWith('/admin/v1/security/configuration') || route.startsWith('/admin/v1/retention'))
     return rw('security:read', 'security:write');
   if (route === '/admin/v1/auth/security' || route.startsWith('/admin/v1/auth/signing-keys'))
