@@ -127,6 +127,11 @@ ${bold('Remote project')}
   unlink
   whoami                         The credential in use and its permissions
   audit verify [--anchor id:hash] [--json]   Check the audit log's hash chain (and a kept anchor)
+  opalava connect <url> <enrollment-token> [--name n]   Connect to OPALAVA (shows both fingerprints)
+  opalava status [--json]        The OPALAVA connection: keys, last batch and poll, spool, decisions
+  opalava confirm [<keyId> <fingerprint>]   Confirm an OPALAVA key after comparing its fingerprint
+  opalava rotate-key             Replace Bauta's signing key for OPALAVA
+  opalava disconnect --yes       Disconnect and lift every restriction OPALAVA caused
 
 ${bold('Operations')}
   doctor [--remote] [--env-file f]  Diagnose an installation: database, migrations, security, disks, tools
@@ -571,6 +576,11 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
       }
       case 'audit':
         return await auditCommand(io, await target(), sub, { anchor: o.anchor, json: o.json });
+      case 'opalava': {
+        const { opalavaCommand } = await import('./opalava.js');
+        await opalavaCommand(io, await target(), sub, rest, { name: o.name, json: o.json, yes: o.yes });
+        break;
+      }
       case 'gates': {
         const { envTarget, gatesCommand } = await import('./gates.js');
         return await gatesCommand(io, (remote && envTarget()) || (await target()), {

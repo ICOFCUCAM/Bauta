@@ -288,8 +288,7 @@ export class OpalavaConnector {
         return r;
       },
       save: async () => {
-        if (!seen.size)
-          return;
+        if (!seen.size) return;
         await this.db.query(
           `INSERT INTO bauta.opalava_user_refs (user_ref, user_id)
            SELECT r, u FROM unnest($1::text[], $2::uuid[]) AS x(r, u) WHERE EXISTS (SELECT 1 FROM auth.users WHERE id = u)
@@ -391,7 +390,11 @@ export class OpalavaConnector {
     }
     if (r.status !== 201) {
       const code = typeof r.json?.error === 'string' ? r.json.error.slice(0, 60) : `http_${r.status}`;
-      throw new ApiError(r.status === 401 ? 400 : 502, `OPALAVA refused the enrollment (${code})`, 'opalava_enroll_failed');
+      throw new ApiError(
+        r.status === 401 ? 400 : 502,
+        `OPALAVA refused the enrollment (${code})`,
+        'opalava_enroll_failed',
+      );
     }
     const b = r.json ?? {};
     const mine = fingerprint(kp.publicKey);
@@ -399,15 +402,23 @@ export class OpalavaConnector {
       throw new ApiError(502, `OPALAVA's enrollment answer is not usable: ${why}`, 'opalava_enroll_failed');
     };
     if (typeof b.installationId !== 'string' || !UUID.test(b.installationId)) fail('installationId');
-    if (typeof b.credential !== 'string' || b.credential.length < 32 || b.credential.length > 1024 || !/^[\x21-\x7e]+$/.test(b.credential))
+    if (
+      typeof b.credential !== 'string' ||
+      b.credential.length < 32 ||
+      b.credential.length > 1024 ||
+      !/^[\x21-\x7e]+$/.test(b.credential)
+    )
       fail('credential');
-    const returned = String(b.bautaKeyFingerprint ?? '').replace(/\s+/g, '').toLowerCase();
+    const returned = String(b.bautaKeyFingerprint ?? '')
+      .replace(/\s+/g, '')
+      .toLowerCase();
     if (returned !== mine && returned !== mine.slice(0, 32)) fail('it shows another fingerprint for Bauta’s key');
     const keys = Array.isArray(b.opalavaKeys) ? b.opalavaKeys.slice(0, 20) : [];
     if (!keys.length) fail('no OPALAVA keys');
     const pinned: { keyId: string; publicKey: string; fp: string }[] = [];
     for (const k of keys as { keyId?: unknown; publicKey?: unknown }[]) {
-      if (typeof k?.keyId !== 'string' || !KEY_ID.test(k.keyId) || !parsePublicKey(k.publicKey)) fail('a malformed key');
+      if (typeof k?.keyId !== 'string' || !KEY_ID.test(k.keyId) || !parsePublicKey(k.publicKey))
+        fail('a malformed key');
       const fp = fingerprint(k.publicKey as string);
       if (this.production && TEST_KEY_FINGERPRINTS.has(fp))
         fail('it sent a protocol test key, which a production build refuses');
@@ -475,9 +486,15 @@ export class OpalavaConnector {
     for (const k of keys as { keyId?: unknown; fingerprint?: unknown }[]) {
       const row = typeof k?.keyId === 'string' ? known.get(k.keyId) : undefined;
       if (!row) throw new ApiError(404, `No OPALAVA key ${String(k?.keyId)}`, 'opalava_key_not_found');
-      const fp = String(k.fingerprint ?? '').replace(/\s+/g, '').toLowerCase();
+      const fp = String(k.fingerprint ?? '')
+        .replace(/\s+/g, '')
+        .toLowerCase();
       if (fp.length < 32 || !row.fingerprint.startsWith(fp))
-        throw new ApiError(400, `The fingerprint for ${row.key_id} does not match: do not confirm it`, 'fingerprint_mismatch');
+        throw new ApiError(
+          400,
+          `The fingerprint for ${row.key_id} does not match: do not confirm it`,
+          'fingerprint_mismatch',
+        );
       if (this.production && TEST_KEY_FINGERPRINTS.has(row.fingerprint))
         throw new ApiError(400, 'A production build refuses the protocol test keys', 'test_key_refused');
       confirmed.push(row.key_id);
@@ -566,9 +583,12 @@ export class OpalavaConnector {
       throw new ApiError(502, `OPALAVA could not be reached: ${(e as Error).message}`, 'opalava_unreachable');
     }
     if (r.status === 401) await this.revoked('source_token_invalid');
-    if (r.status !== 200) throw new ApiError(502, `OPALAVA refused the new key (HTTP ${r.status})`, 'opalava_rotate_failed');
+    if (r.status !== 200)
+      throw new ApiError(502, `OPALAVA refused the new key (HTTP ${r.status})`, 'opalava_rotate_failed');
     const fp = fingerprint(kp.publicKey);
-    const shown = String(r.json?.bautaKeyFingerprint ?? '').replace(/\s+/g, '').toLowerCase();
+    const shown = String(r.json?.bautaKeyFingerprint ?? '')
+      .replace(/\s+/g, '')
+      .toLowerCase();
     // A batch waiting to be accepted is signed again with the new key (OPALAVA accepts only it now).
     let pending = conn.pending_batch;
     const priv = privateKeyFromDer(kp.privateDer);
@@ -738,7 +758,10 @@ export class OpalavaConnector {
       await this.db.query(
         `UPDATE bauta.opalava_connection SET pending_batch = NULL, pending_ids = NULL, dropped = dropped + $1,
                 last_batch_error = $2`,
-        [batch.payload.events.length + batch.payload.dropped, `invalid_batch: ${String(r.json?.message ?? r.json?.error ?? '')}`.slice(0, 300)],
+        [
+          batch.payload.events.length + batch.payload.dropped,
+          `invalid_batch: ${String(r.json?.message ?? r.json?.error ?? '')}`.slice(0, 300),
+        ],
       );
       return;
     }
@@ -831,11 +854,16 @@ export class OpalavaConnector {
       }
     }
     const m = msg as SignedMessage<DecisionPayload>;
-    const d = m && typeof m === 'object' && m.payload && typeof m.payload === 'object' ? m.payload : ({} as DecisionPayload);
+    const d =
+      m && typeof m === 'object' && m.payload && typeof m.payload === 'object' ? m.payload : ({} as DecisionPayload);
     const authentic = !UNAUTHENTIC.includes(result) && result !== 'replayed' && result !== 'sequence_regressed';
     if (authentic) {
-      await this.db.query(`INSERT INTO bauta.opalava_seen (decision_id) VALUES ($1) ON CONFLICT DO NOTHING`, [d.decisionId]);
-      await this.db.query(`UPDATE bauta.opalava_connection SET last_sequence = greatest(last_sequence, $1)`, [d.sequence]);
+      await this.db.query(`INSERT INTO bauta.opalava_seen (decision_id) VALUES ($1) ON CONFLICT DO NOTHING`, [
+        d.decisionId,
+      ]);
+      await this.db.query(`UPDATE bauta.opalava_connection SET last_sequence = greatest(last_sequence, $1)`, [
+        d.sequence,
+      ]);
     }
     const status: DecisionRow['status'] = held
       ? 'held'
@@ -896,7 +924,8 @@ export class OpalavaConnector {
 
   /** A valid decision: applied now if its class is automatic, otherwise it waits in the inbox. */
   private async accept(row: DecisionRow, conn: ConnRow) {
-    if (row.action !== 'recommend' && conn.auto_apply.includes(row.action!)) await this.apply(row, 'opalava (automatic)');
+    if (row.action !== 'recommend' && conn.auto_apply.includes(row.action!))
+      await this.apply(row, 'opalava (automatic)');
   }
 
   /** Check decisions kept as held or waiting again: valid ones go on, others are rejected. */
@@ -1018,14 +1047,19 @@ export class OpalavaConnector {
       await this.feedback('decision.expired', row);
       throw new ApiError(409, 'This decision has expired', 'decision_expired');
     }
-    if (result !== 'valid') throw new ApiError(409, `This decision no longer checks out (${result})`, 'decision_invalid');
+    if (result !== 'valid')
+      throw new ApiError(409, `This decision no longer checks out (${result})`, 'decision_invalid');
     return this.view(await this.apply(row, by));
   }
 
   async dismiss(id: string, by: string, note?: unknown) {
     const row = await this.row(id);
     if (!['inbox', 'waiting', 'held'].includes(row.status))
-      throw new ApiError(409, `This decision is ${row.status}: only waiting decisions can be dismissed`, 'decision_not_in_inbox');
+      throw new ApiError(
+        409,
+        `This decision is ${row.status}: only waiting decisions can be dismissed`,
+        'decision_not_in_inbox',
+      );
     const up = await this.setStatus(row, 'dismissed', typeof note === 'string' ? note.slice(0, 500) : null, by);
     await this.feedback('decision.dismissed', row);
     await this.audit('opalava.decision.dismissed', row.decision_id, { action: row.action, by });
@@ -1069,7 +1103,12 @@ export class OpalavaConnector {
         [row.id, e.message.slice(0, 500), by],
       );
       await this.feedback('decision.rejected', row, 'local_policy');
-      await this.audit('opalava.decision.rejected', row.decision_id, { action, code: 'local_policy', why: e.message, by });
+      await this.audit('opalava.decision.rejected', row.decision_id, {
+        action,
+        code: 'local_policy',
+        why: e.message,
+        by,
+      });
       return rows[0];
     }
   }
@@ -1110,7 +1149,10 @@ export class OpalavaConnector {
         linklocal: ['169.254.0.0/16', 'fe80::/10'],
         uniquelocal: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7'],
       };
-      add(tp.flatMap((e) => named[e] ?? [e]), 'a trusted proxy (TRUST_PROXY)');
+      add(
+        tp.flatMap((e) => named[e] ?? [e]),
+        'a trusted proxy (TRUST_PROXY)',
+      );
     }
     add(this.ctx.cfg.sentinel.allowlist, 'SENTINEL_ALLOWLIST');
     add(this.ctx.cfg.networkAllowlist, 'NETWORK_ALLOWLIST');
@@ -1118,7 +1160,10 @@ export class OpalavaConnector {
     const tokens = await this.db
       .query(`SELECT DISTINCT unnest(allowed_cidrs) AS c FROM bauta.access_tokens`)
       .catch(() => ({ rows: [] as { c: string }[] }));
-    add(tokens.rows.map((r) => r.c), 'an access token’s allowed addresses');
+    add(
+      tokens.rows.map((r) => r.c),
+      'an access token’s allowed addresses',
+    );
     return out;
   }
 
@@ -1169,7 +1214,8 @@ export class OpalavaConnector {
           await this.checkAddress(String(s.value));
           return { target: 'ip', value: s.value, perMinute };
         }
-        if (s.target === 'user') return { target: 'user', value: await this.userFor(String(s.value)), userRef: s.value, perMinute };
+        if (s.target === 'user')
+          return { target: 'user', value: await this.userFor(String(s.value)), userRef: s.value, perMinute };
         const path = String(s.value).split(' ')[1] ?? '';
         if (/^\/(admin|studio|health|sentinel|\.well-known)(\/|$)/.test(path) || path === '/openapi.json')
           throw new LocalPolicy('administration and health routes are never limited by a decision');
@@ -1248,7 +1294,17 @@ export class OpalavaConnector {
         `INSERT INTO bauta.storage_quarantine
            (id, bucket_id, name, owner, uploader, size, mime_type, sha256, encryption, kind, reason)
          VALUES ($1, $2, $3, $4, NULL, $5, $6, $7, $8, 'opalava_decision', $9)`,
-        [qid, bucket, name, o.owner, o.size, o.mime_type, o.sha256 ?? '', o.encryption, `OPALAVA decision ${decisionId}`],
+        [
+          qid,
+          bucket,
+          name,
+          o.owner,
+          o.size,
+          o.mime_type,
+          o.sha256 ?? '',
+          o.encryption,
+          `OPALAVA decision ${decisionId}`,
+        ],
       );
       await engine.remove({ role: 'service_role', actor: 'opalava' }, bucket, [name]);
     } catch (e) {
@@ -1280,15 +1336,16 @@ export class OpalavaConnector {
 
   private async releaseQuarantine(decisionId: string) {
     const r = (
-      await this.db.query(`SELECT target FROM bauta.opalava_restrictions WHERE decision_id = $1 AND action = 'quarantine_object'`, [
-        decisionId,
-      ])
+      await this.db.query(
+        `SELECT target FROM bauta.opalava_restrictions WHERE decision_id = $1 AND action = 'quarantine_object'`,
+        [decisionId],
+      )
     ).rows[0];
     const qid = r?.target?.quarantineId;
     if (!qid || !this.deps.quarantine) return;
-    await this.deps.quarantine.release(qid, { upsert: false }).catch((e) =>
-      this.ctx.log.warn(`opalava: releasing ${qid} from quarantine failed: ${(e as Error).message}`),
-    );
+    await this.deps.quarantine
+      .release(qid, { upsert: false })
+      .catch((e) => this.ctx.log.warn(`opalava: releasing ${qid} from quarantine failed: ${(e as Error).message}`));
   }
 
   /**
@@ -1308,7 +1365,10 @@ export class OpalavaConnector {
     );
     for (const id of new Set(rows.map((r) => r.decision_id))) {
       const d = (
-        await this.db.query<DecisionRow>(`SELECT * FROM bauta.opalava_decisions WHERE decision_id = $1 AND status = 'applied'`, [id])
+        await this.db.query<DecisionRow>(
+          `SELECT * FROM bauta.opalava_decisions WHERE decision_id = $1 AND status = 'applied'`,
+          [id],
+        )
       ).rows[0];
       if (!d) continue;
       const status = reason === 'expired' ? 'expired' : 'lifted';

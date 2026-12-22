@@ -3796,3 +3796,19 @@ dialog.dialog:has(.upgrade-form) {
 .audit-chain-hash {
   word-break: break-all;
 }
+
+/* Settings → OPALAVA: key fingerprints, compared by eye with OPALAVA's own screen. */
+.fingerprint {
+  display: inline-block;
+  font-size: 1.05rem;
+  letter-spacing: 0.04em;
+  padding: 6px 10px;
+  border-radius: 6px;
+  word-spacing: 0.3em;
+}
+.fingerprint.unconfirmed {
+  outline: 1px dashed currentColor;
+}
+.fingerprint-row {
+  padding: 8px 0;
+}

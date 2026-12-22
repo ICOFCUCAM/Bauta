@@ -1,4 +1,12 @@
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from 'node:crypto';
+import {
+  createHash,
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPairSync,
+  sign,
+  verify,
+  type KeyObject,
+} from 'node:crypto';
 import { isIP } from 'node:net';
 
 /**
@@ -149,8 +157,7 @@ export const ROUTE = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) \/[^?\s]*$/;
 export const KEY_ID = /^[A-Za-z0-9._-]{1,64}$/;
 export const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
-const isPlainObject = (v: unknown): v is Record<string, unknown> =>
-  !!v && typeof v === 'object' && !Array.isArray(v);
+const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const exact = (s: unknown, keys: string[]): s is Record<string, unknown> =>
   isPlainObject(s) && Object.keys(s).length === keys.length && keys.every((k) => k in s);
 
@@ -204,7 +211,12 @@ export function scopeValid(action: Action, s: unknown): boolean {
     case 'withdraw':
       return exact(s, ['decisionId']) && typeof s.decisionId === 'string' && UUID.test(s.decisionId);
     case 'announce_key':
-      return exact(s, ['keyId', 'publicKey']) && typeof s.keyId === 'string' && KEY_ID.test(s.keyId) && typeof s.publicKey === 'string';
+      return (
+        exact(s, ['keyId', 'publicKey']) &&
+        typeof s.keyId === 'string' &&
+        KEY_ID.test(s.keyId) &&
+        typeof s.publicKey === 'string'
+      );
   }
   return false;
 }

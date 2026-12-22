@@ -146,7 +146,8 @@ export class Enforcer {
         if (l.expiresAt <= now) continue;
         let key: string | null = null;
         if (l.target === 'ip' && ip === l.value) key = ip;
-        else if (l.target === 'route' && `${req.method} ${route}` === l.value) key = ip; // per client address
+        else if (l.target === 'route' && `${req.method} ${route}` === l.value)
+          key = ip; // per client address
         else if (l.target === 'user') {
           if (!userLooked) {
             userLooked = true;

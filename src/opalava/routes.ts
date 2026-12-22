@@ -29,7 +29,11 @@ export function opalavaRoutes(app: FastifyInstance, ctx: Ctx, opalava: OpalavaCo
     await requireService(ctx, req);
     requireOwner(req);
     const b = body(req);
-    return opalava.connect({ url: b.url, enrollmentToken: b.enrollment_token ?? b.enrollmentToken, name: b.name }, by(req), req);
+    return opalava.connect(
+      { url: b.url, enrollmentToken: b.enrollment_token ?? b.enrollmentToken, name: b.name },
+      by(req),
+      req,
+    );
   });
 
   app.post('/admin/v1/opalava/confirm', async (req) => {

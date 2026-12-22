@@ -30,6 +30,7 @@ import { apiPage } from './pages/api.js';
 import { functionsPage, functionPage } from './pages/functions.js';
 import { backupsPage } from './pages/backups.js';
 import { licencePage } from './pages/licence.js';
+import { decisionsPage, opalavaPage } from './pages/opalava.js';
 import { accessPage } from './pages/access.js';
 import { accountPage } from './pages/account.js';
 import { cliLoginPage } from './pages/cli-login.js';
@@ -102,6 +103,8 @@ const ROUTES = [
   { pattern: /^settings$/, nav: 'settings', render: projectSettingsPage },
   { pattern: /^settings\/~([a-z]+)$/, nav: 'settings', render: projectSettingsPage },
   { pattern: /^licence$/, nav: 'licence', render: licencePage },
+  { pattern: /^opalava$/, nav: 'opalava', render: opalavaPage },
+  { pattern: /^decisions(?:\/(\d+))?$/, nav: 'decisions', render: decisionsPage },
   { pattern: /^account$/, nav: 'account', render: accountPage },
   { pattern: /^account\/~(tokens|activity|shortcuts)$/, nav: 'account', render: accountPage },
 ];
@@ -150,6 +153,7 @@ export const NAV_GROUPS = [
       ['issues', 'Issues', 'bolt', 'security:read'],
       ['advisors', 'Advisors', 'check', 'metrics:read'],
       ['security', 'Sentinel security', 'shield', 'security:read'],
+      ['decisions', 'Security decisions', 'check', 'security:read'],
       ['observability', 'Observability', 'chart', 'metrics:read'],
       ['backups', 'Backups', 'archive', 'backups:read'],
       ['logs', 'Audit log', 'list', 'audit:read'],
@@ -163,6 +167,7 @@ export const NAV_GROUPS = [
       ['api', 'API', 'key', 'project:read'],
       ['access', 'Access', 'lock', 'access:manage'],
       ['licence', 'Licence', 'shield', 'project:read'],
+      ['opalava', 'OPALAVA', 'link', 'security:read'],
     ],
   },
 ];

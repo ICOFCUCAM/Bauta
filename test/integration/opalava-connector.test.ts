@@ -26,7 +26,10 @@ import { freshServer } from './helpers.js';
 
 const DB = 'bauta_test_opalava_connector';
 const VECTORS = JSON.parse(readFileSync('docs/protocols/bauta-opalava-1.vectors.json', 'utf8'));
-const KEYS = VECTORS.keys as Record<'bauta' | 'opalava' | 'other', { seed: string; keyId: string; publicKey: string; fingerprint: string }>;
+const KEYS = VECTORS.keys as Record<
+  'bauta' | 'opalava' | 'other',
+  { seed: string; keyId: string; publicKey: string; fingerprint: string }
+>;
 const OPALAVA_KEY = privateKeyFromSeed(Buffer.from(KEYS.opalava.seed, 'hex'));
 const OTHER_KEY = privateKeyFromSeed(Buffer.from(KEYS.other.seed, 'hex'));
 const INSTALLATION = VECTORS.decisions.installationId as string;
@@ -227,7 +230,11 @@ async function user(email: string) {
     payload: { email, password: 'opalava passphrase 1' },
   });
   assert.equal(r.statusCode, 200, r.body);
-  return { id: r.json().user.id as string, access: r.json().access_token as string, refresh: r.json().refresh_token as string };
+  return {
+    id: r.json().user.id as string,
+    access: r.json().access_token as string,
+    refresh: r.json().refresh_token as string,
+  };
 }
 
 /** The userRef OPALAVA would see for a user, by making Bauta send an event about them. */
@@ -235,17 +242,29 @@ async function userRefFor(id: string) {
   s.ctx.sentinel.record({ ip: '203.0.113.200', kind: 'token_reuse', severity: 4, detail: { user_id: id } });
   await s.ctx.sentinel.flush();
   await sync();
-  const ev = opa.events().filter((e) => e.type === 'auth.refresh_token_reuse').at(-1)!;
+  const ev = opa
+    .events()
+    .filter((e) => e.type === 'auth.refresh_token_reuse')
+    .at(-1)!;
   return ev.userRef as string;
 }
 
 // ------------------------------------------------------------------------ the shared protocol
 
 test('the protocol files are the ones both repositories share', () => {
-  const hash = (f: string) => createHash('sha256').update(readFileSync(`docs/protocols/${f}`)).digest('hex');
+  const hash = (f: string) =>
+    createHash('sha256')
+      .update(readFileSync(`docs/protocols/${f}`))
+      .digest('hex');
   assert.equal(hash('bauta-opalava-1.md'), '335e78daf643e5df38ad49445658f8189dbf55a1556a870f3754947c42a3faa1');
-  assert.equal(hash('bauta-opalava-1.vectors.json'), '16d045825c235a886c8624541d295e9e33850725533de1fed8694d3a101b440a');
-  assert.equal(hash('bauta-opalava-1.gen-vectors.mjs'), '0fbc518887df1b069f3f05af29631ffce0419f1ea540d43078adc99efa8ddffe');
+  assert.equal(
+    hash('bauta-opalava-1.vectors.json'),
+    '16d045825c235a886c8624541d295e9e33850725533de1fed8694d3a101b440a',
+  );
+  assert.equal(
+    hash('bauta-opalava-1.gen-vectors.mjs'),
+    '0fbc518887df1b069f3f05af29631ffce0419f1ea540d43078adc99efa8ddffe',
+  );
 });
 
 test('every test vector: keys, canonical forms, signed messages and decisions', () => {
@@ -262,7 +281,9 @@ test('every test vector: keys, canonical forms, signed messages and decisions', 
     }
     assert.equal(got, c.expected, c.name);
   }
-  for (const [name, m] of Object.entries(VECTORS.messages as Record<string, { message: SignedMessage; canonical: string; signer: 'bauta' }>)) {
+  for (const [name, m] of Object.entries(
+    VECTORS.messages as Record<string, { message: SignedMessage; canonical: string; signer: 'bauta' }>,
+  )) {
     assert.equal(canonical(m.message.payload), m.canonical, name);
     const signed = signPayload(privateKeyFromSeed(Buffer.from(KEYS[m.signer].seed, 'hex')), m.message.payload);
     assert.equal(signed.signature, m.message.signature, name);
@@ -283,7 +304,10 @@ test('every test vector: keys, canonical forms, signed messages and decisions', 
 });
 
 test('events keep only what the protocol allows', () => {
-  assert.equal(routeTemplate('GET', '/storage/v1/object/invoices/2026/payroll-ada.pdf?token=x'), 'GET /storage/v1/object/*');
+  assert.equal(
+    routeTemplate('GET', '/storage/v1/object/invoices/2026/payroll-ada.pdf?token=x'),
+    'GET /storage/v1/object/*',
+  );
   assert.equal(routeTemplate('POST', '/auth/v1/token?grant_type=password'), 'POST /auth/v1/token');
   assert.equal(routeTemplate('GET', `/auth/v1/admin/users/${randomUUID()}`), 'GET /auth/v1/admin/users/:param');
   const e = cleanEvent({
@@ -308,10 +332,7 @@ test('a production build refuses the test keys', async () => {
     { ...s.ctx, cfg: { ...s.ctx.cfg, env: 'production' } },
     { enforcer: { set() {}, refused: {} } as never, fetch },
   );
-  await assert.rejects(
-    prod.connect({ url: opa.url, enrollmentToken: 'oet_valid_token_2' }, 'test'),
-    /test key/,
-  );
+  await assert.rejects(prod.connect({ url: opa.url, enrollmentToken: 'oet_valid_token_2' }, 'test'), /test key/);
   assert.equal((await status()).connected, false);
   opa.tokens.add('oet_valid_token_2');
 });
@@ -331,7 +352,11 @@ test('enrollment: signed, keys pinned unconfirmed, credential and private key ne
   assert.equal(st.confirmed, false);
   assert.equal(st.bauta_key.fingerprint, fingerprint(opa.bautaKey));
   assert.deepEqual(
-    st.opalava_keys.map((k: { key_id: string; fingerprint: string; confirmed: boolean }) => [k.key_id, k.fingerprint, k.confirmed]),
+    st.opalava_keys.map((k: { key_id: string; fingerprint: string; confirmed: boolean }) => [
+      k.key_id,
+      k.fingerprint,
+      k.confirmed,
+    ]),
     [[KEYS.opalava.keyId, KEYS.opalava.fingerprint, false]],
   );
   assert.match(st.opalava_keys[0].fingerprint_display, /^([0-9a-f]{4} ){7}[0-9a-f]{4}$/);
@@ -339,7 +364,10 @@ test('enrollment: signed, keys pinned unconfirmed, credential and private key ne
   const row = (await s.ctx.db.query(`SELECT * FROM bauta.opalava_connection`)).rows[0];
   assert.ok(!JSON.stringify(row).includes(opa.credential), 'the credential is stored sealed');
   assert.ok(!/PRIVATE KEY|MC4CAQAw/.test(JSON.stringify(row)), 'the private key is stored sealed');
-  assert.equal((await admin('POST', '/admin/v1/opalava/connect', { url: opa.url, enrollment_token: 'x' })).statusCode, 409);
+  assert.equal(
+    (await admin('POST', '/admin/v1/opalava/connect', { url: opa.url, enrollment_token: 'x' })).statusCode,
+    409,
+  );
   const audit = await s.ctx.db.query(`SELECT detail FROM bauta.audit_log WHERE action = 'opalava.connect'`);
   assert.equal(audit.rowCount, 1);
   assert.ok(!JSON.stringify(audit.rows).includes(opa.credential));
@@ -381,10 +409,9 @@ test('no decision is applied, or offered, before the fingerprints are confirmed'
   assert.notEqual((await from('203.0.113.8')).statusCode, 403);
   await sync();
   assert.equal(feedback('decision.applied', d.decisionId).length, 1);
-  const log = await s.ctx.db.query(
-    `SELECT actor, action FROM bauta.audit_log WHERE target = $1 ORDER BY id`,
-    [d.decisionId],
-  );
+  const log = await s.ctx.db.query(`SELECT actor, action FROM bauta.audit_log WHERE target = $1 ORDER BY id`, [
+    d.decisionId,
+  ]);
   assert.deepEqual(
     log.rows.map((r) => `${r.actor} ${r.action}`),
     ['opalava opalava.decision.received', 'opalava opalava.decision.applied'],
@@ -401,7 +428,10 @@ test('nothing applies automatically until the owner opts in; then only that clas
   assert.ok(list.some((d: { decision_id: string }) => d.decision_id === a.decisionId));
   // Applying the first by hand; the class then goes automatic for the next one.
   assert.equal((await admin('POST', `/admin/v1/opalava/decisions/${a.decisionId}/apply`)).statusCode, 200);
-  assert.equal((await admin('PUT', '/admin/v1/opalava/auto-apply', { classes: ['block_ip', 'withdraw'] })).statusCode, 200);
+  assert.equal(
+    (await admin('PUT', '/admin/v1/opalava/auto-apply', { classes: ['block_ip', 'withdraw'] })).statusCode,
+    200,
+  );
   const c = opa.publish({ scope: { cidr: '2001:db8:1234::/48' } });
   await sync();
   assert.equal((await decision(c.decisionId)).status, 'applied');
@@ -421,7 +451,10 @@ test('protected ranges and local caps are refused as local_policy', async () => 
   const priv = opa.publish({ scope: { cidr: '10.1.2.0/24' } });
   const prot = opa.publish({ scope: { cidr: '192.0.2.5' } });
   const loop = opa.publish({ action: 'rate_limit', scope: { target: 'ip', value: '127.0.0.1', perMinute: 5 } });
-  const adm = opa.publish({ action: 'rate_limit', scope: { target: 'route', value: 'POST /admin/v1/sql', perMinute: 5 } });
+  const adm = opa.publish({
+    action: 'rate_limit',
+    scope: { target: 'route', value: 'POST /admin/v1/sql', perMinute: 5 },
+  });
   await sync();
   for (const d of [priv, prot, loop, adm]) {
     const row = await decision(d.decisionId);
@@ -487,10 +520,15 @@ test('expiry lifts a restriction on its own; withdraw lifts one early', async ()
   await sync();
   assert.equal(feedback('decision.expired', soon.decisionId).length, 1);
 
-  const target = (await s.ctx.db.query(`SELECT decision_id FROM bauta.opalava_decisions WHERE scope->>'cidr' = '198.51.100.0/24'`)).rows[0]
-    .decision_id;
+  const target = (
+    await s.ctx.db.query(`SELECT decision_id FROM bauta.opalava_decisions WHERE scope->>'cidr' = '198.51.100.0/24'`)
+  ).rows[0].decision_id;
   assert.equal((await from('198.51.100.9')).statusCode, 403);
-  const w = opa.publish({ action: 'withdraw', scope: { decisionId: target }, expiresAt: new Date(Date.now() + 600_000).toISOString() });
+  const w = opa.publish({
+    action: 'withdraw',
+    scope: { decisionId: target },
+    expiresAt: new Date(Date.now() + 600_000).toISOString(),
+  });
   await sync();
   assert.equal((await decision(w.decisionId)).status, 'applied');
   assert.equal((await decision(target)).status, 'lifted');
@@ -541,14 +579,26 @@ test('the other actions, each with Bauta’s own mechanism', async () => {
 
   // revoke_session: that session ends at once.
   const sid = JSON.parse(Buffer.from(ada.access.split('.')[1], 'base64url').toString()).session_id;
-  await apply({ action: 'revoke_session', scope: { sessionId: sid }, expiresAt: new Date(Date.now() + 1_800_000).toISOString() });
-  const me = await s.app.inject({ method: 'GET', url: '/auth/v1/user', headers: { apikey: anon, authorization: `Bearer ${ada.access}` } });
+  await apply({
+    action: 'revoke_session',
+    scope: { sessionId: sid },
+    expiresAt: new Date(Date.now() + 1_800_000).toISOString(),
+  });
+  const me = await s.app.inject({
+    method: 'GET',
+    url: '/auth/v1/user',
+    headers: { apikey: anon, authorization: `Bearer ${ada.access}` },
+  });
   assert.equal(me.statusCode, 401);
 
   // revoke_user_sessions: every session of the user.
   const bob = await user('bob.opalava@example.com');
   const bobRef = await userRefFor(bob.id);
-  await apply({ action: 'revoke_user_sessions', scope: { userRef: bobRef }, expiresAt: new Date(Date.now() + 1_800_000).toISOString() });
+  await apply({
+    action: 'revoke_user_sessions',
+    scope: { userRef: bobRef },
+    expiresAt: new Date(Date.now() + 1_800_000).toISOString(),
+  });
   const refresh = await s.app.inject({
     method: 'POST',
     url: '/auth/v1/token?grant_type=refresh_token',
@@ -567,10 +617,16 @@ test('the other actions, each with Bauta’s own mechanism', async () => {
   });
   assert.equal(up.statusCode, 200, up.body);
   await apply({ action: 'quarantine_object', scope: { bucket: 'opa-files', name: 'docs/suspicious.bin' } });
-  const gone = await s.app.inject({ method: 'GET', url: '/storage/v1/object/opa-files/docs/suspicious.bin', headers: { apikey: service } });
+  const gone = await s.app.inject({
+    method: 'GET',
+    url: '/storage/v1/object/opa-files/docs/suspicious.bin',
+    headers: { apikey: service },
+  });
   assert.equal(gone.statusCode, 404);
   const q = (await admin('GET', '/admin/v1/storage/quarantine')).json();
-  assert.ok(q.some((x: { kind: string; name: string }) => x.kind === 'opalava_decision' && x.name === 'docs/suspicious.bin'));
+  assert.ok(
+    q.some((x: { kind: string; name: string }) => x.kind === 'opalava_decision' && x.name === 'docs/suspicious.bin'),
+  );
 
   // recommend: shown only.
   const rec = opa.publish({ action: 'recommend', scope: {}, reason: 'Turn on MFA for Studio admins' });
@@ -591,7 +647,9 @@ test('the other actions, each with Bauta’s own mechanism', async () => {
   const byNew = opa.publish({ keyId: KEYS.other.keyId, scope: { cidr: '203.0.113.150' } }, OTHER_KEY);
   await sync();
   assert.equal((await decision(byNew.decisionId)).status, 'held');
-  await admin('POST', '/admin/v1/opalava/confirm', { keys: [{ keyId: KEYS.other.keyId, fingerprint: KEYS.other.fingerprint }] });
+  await admin('POST', '/admin/v1/opalava/confirm', {
+    keys: [{ keyId: KEYS.other.keyId, fingerprint: KEYS.other.fingerprint }],
+  });
   assert.equal((await decision(byNew.decisionId)).status, 'applied');
 });
 
@@ -628,7 +686,13 @@ test('events carry no email, token, body, query string or file name', async () =
     ip: '203.0.113.34',
     kind: 'risky_sign_in',
     severity: 2,
-    detail: { user_id: eve.id, signals: ['new_device'], action: 'notify', method: 'password', email: 'eve.secret.person@example.com' },
+    detail: {
+      user_id: eve.id,
+      signals: ['new_device'],
+      action: 'notify',
+      method: 'password',
+      email: 'eve.secret.person@example.com',
+    },
   });
   await s.ctx.sentinel.flush();
   await admin('DELETE', `/auth/v1/admin/users/${eve.id}`);
@@ -637,7 +701,13 @@ test('events carry no email, token, body, query string or file name', async () =
   const sent = opa.batches.slice(before);
   const text = sent.map((b) => b.raw).join('\n');
   const types = new Set(sent.flatMap((b) => b.payload.events.map((e) => e.type)));
-  for (const t of ['auth.sign_in_failed', 'sentinel.blocked', 'storage.mass_download', 'auth.risky_sign_in', 'admin.action'])
+  for (const t of [
+    'auth.sign_in_failed',
+    'sentinel.blocked',
+    'storage.mass_download',
+    'auth.risky_sign_in',
+    'admin.action',
+  ])
     assert.ok(types.has(t), `${t} sent (${[...types]})`);
   for (const secret of [
     'eve.secret.person',
@@ -664,7 +734,10 @@ test('events carry no email, token, body, query string or file name', async () =
     assert.ok(b.payload.auditHead === null || /^[0-9a-f]{64}$/.test((b.payload.auditHead as { hash: string }).hash));
   }
   const seqs = opa.batches.map((b) => b.payload.sequence);
-  assert.deepEqual(seqs, seqs.map((_, i) => i + 1));
+  assert.deepEqual(
+    seqs,
+    seqs.map((_, i) => i + 1),
+  );
 });
 
 test('409 with expected: skip ahead, or resend under the expected sequence', async () => {
@@ -709,7 +782,8 @@ test('429 and 413 are handled', async () => {
 test('while OPALAVA is unreachable requests are unaffected and the spool stays bounded', async () => {
   opa.mode = 'hang';
   s.ctx.cfg.opalava.spoolMaxRows = 100;
-  for (let i = 0; i < 250; i++) s.ctx.sentinel.record({ ip: `203.0.113.${i % 200}`, kind: 'rate_limited', severity: 2 });
+  for (let i = 0; i < 250; i++)
+    s.ctx.sentinel.record({ ip: `203.0.113.${i % 200}`, kind: 'rate_limited', severity: 2 });
   await s.ctx.sentinel.flush();
   const running = sync();
   const t0 = Date.now();
@@ -724,7 +798,11 @@ test('while OPALAVA is unreachable requests are unaffected and the spool stays b
   const total = (await s.ctx.db.query(`SELECT count(*)::int AS n FROM bauta.opalava_spool`)).rows[0].n;
   assert.ok(total <= 600);
   const st = await status();
-  assert.ok(st.spool.dropped > 0 || (await s.ctx.db.query(`SELECT pending_batch->'payload'->>'dropped' AS d FROM bauta.opalava_connection`)).rows[0].d > 0);
+  assert.ok(
+    st.spool.dropped > 0 ||
+      (await s.ctx.db.query(`SELECT pending_batch->'payload'->>'dropped' AS d FROM bauta.opalava_connection`)).rows[0]
+        .d > 0,
+  );
   assert.match(st.events.last_error, /unreachable/);
   // Back up: the backlog goes out, with the drop count.
   opa.mode = 'up';
@@ -735,7 +813,10 @@ test('while OPALAVA is unreachable requests are unaffected and the spool stays b
     await s.ctx.db.query(`UPDATE bauta.opalava_connection SET retry_after = NULL`);
   }
   const after = opa.batches.slice(before);
-  assert.ok(after.some((b) => b.payload.dropped > 0), 'the drop count is sent');
+  assert.ok(
+    after.some((b) => b.payload.dropped > 0),
+    'the drop count is sent',
+  );
   s.ctx.cfg.opalava.spoolMaxRows = 50_000;
 });
 
@@ -763,7 +844,9 @@ test('disconnecting lifts every OPALAVA restriction, even when OPALAVA is unreac
   assert.ok(r.json().lifted > 0);
   assert.notEqual((await from('203.0.113.7')).statusCode, 403);
   assert.notEqual((await admin('GET', '/admin/v1/settings/export')).statusCode, 423);
-  const left = await s.ctx.db.query(`SELECT count(*)::int AS n FROM bauta.opalava_restrictions WHERE lifted_at IS NULL`);
+  const left = await s.ctx.db.query(
+    `SELECT count(*)::int AS n FROM bauta.opalava_restrictions WHERE lifted_at IS NULL`,
+  );
   assert.equal(left.rows[0].n, 0);
   for (const t of ['opalava_connection', 'opalava_keys', 'opalava_spool', 'opalava_user_refs'])
     assert.equal((await s.ctx.db.query(`SELECT count(*)::int AS n FROM bauta.${t}`)).rows[0].n, 0, t);

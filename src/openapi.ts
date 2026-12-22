@@ -1986,6 +1986,132 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('The stored object'), ...errors(400, 404, 409) },
         }),
       },
+      // ------------------------------------------------------------------ OPALAVA connector
+      '/admin/v1/opalava': {
+        get: op(
+          'Admin',
+          'OPALAVA connection status: keys and fingerprints, last batch and poll, spool, decisions',
+          SERVICE,
+          {
+            responses: { 200: ok('Status ({connected: false} when not connected)') },
+          },
+        ),
+      },
+      '/admin/v1/opalava/connect': {
+        post: op('Admin', 'Connect to OPALAVA with an enrollment token (owners)', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['url', 'enrollment_token'],
+            properties: {
+              url: { type: 'string', description: 'OPALAVA’s address' },
+              enrollment_token: {
+                type: 'string',
+                description: 'One-use token from OPALAVA (a Bauta installation source)',
+              },
+              name: { type: 'string', description: 'How OPALAVA shows this installation' },
+            },
+          }),
+          responses: { 200: ok('Status, with both fingerprints to compare'), ...errors(400, 403, 409, 502) },
+        }),
+      },
+      '/admin/v1/opalava/confirm': {
+        post: op(
+          'Admin',
+          'Confirm OPALAVA key fingerprints after comparing them with OPALAVA’s screen (owners)',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              required: ['keys'],
+              properties: {
+                keys: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    required: ['keyId', 'fingerprint'],
+                    properties: {
+                      keyId: { type: 'string' },
+                      fingerprint: { type: 'string', description: 'At least the first 32 hex characters' },
+                    },
+                  },
+                },
+              },
+            }),
+            responses: { 200: ok('Status'), ...errors(400, 403, 404) },
+          },
+        ),
+      },
+      '/admin/v1/opalava/disconnect': {
+        post: op(
+          'Admin',
+          'Disconnect: tell OPALAVA if it can be reached, forget the credential and keys, lift every OPALAVA restriction (owners)',
+          SERVICE,
+          {
+            responses: { 200: ok('What was lifted'), ...errors(403, 404) },
+          },
+        ),
+      },
+      '/admin/v1/opalava/rotate-key': {
+        post: op('Admin', 'Replace Bauta’s signing key for OPALAVA (owners)', SERVICE, {
+          responses: { 200: ok('The new key id and fingerprint'), ...errors(403, 404, 409, 502) },
+        }),
+      },
+      '/admin/v1/opalava/auto-apply': {
+        put: op(
+          'Admin',
+          'Choose the decision classes Bauta applies without asking (owners; all off by default)',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              required: ['classes'],
+              properties: { classes: { type: 'array', items: { type: 'string' } } },
+            }),
+            responses: { 200: ok('The classes now automatic'), ...errors(400, 403, 404) },
+          },
+        ),
+      },
+      '/admin/v1/opalava/sync': {
+        post: op('Admin', 'Send events and fetch decisions now', SERVICE, { responses: { 200: ok('Status') } }),
+      },
+      '/admin/v1/opalava/spool': {
+        get: op('Admin', 'Events waiting to be sent, by type, and how many were dropped', SERVICE, {
+          responses: { 200: ok('Spool statistics'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/opalava/decisions': {
+        get: op('Admin', 'Security decisions from OPALAVA, newest first', SERVICE, {
+          parameters: [
+            query('status', 'held, waiting, inbox, applied, dismissed, rejected, expired or lifted'),
+            query('limit', 'At most 500', { type: 'integer' }),
+          ],
+          responses: { 200: ok('Decisions') },
+        }),
+      },
+      '/admin/v1/opalava/decisions/{id}': {
+        get: op('Admin', 'A decision, its signed message and the restrictions it caused', SERVICE, {
+          parameters: [path('id', 'Decision id (UUID) or row id')],
+          responses: { 200: ok('The decision'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/opalava/decisions/{id}/apply': {
+        post: op(
+          'Admin',
+          'Apply a decision waiting in the inbox (checked again, then local caps and protections)',
+          SERVICE,
+          {
+            parameters: [path('id', 'Decision id')],
+            responses: { 200: ok('The decision: applied, or rejected with local_policy'), ...errors(400, 404, 409) },
+          },
+        ),
+      },
+      '/admin/v1/opalava/decisions/{id}/dismiss': {
+        post: op('Admin', 'Dismiss a decision without applying it', SERVICE, {
+          parameters: [path('id', 'Decision id')],
+          requestBody: body({ type: 'object', properties: { note: { type: 'string' } } }, false),
+          responses: { 200: ok('The decision'), ...errors(404, 409) },
+        }),
+      },
       '/admin/v1/storage/lifecycle': {
         get: op('Admin', 'Lifecycle rules', SERVICE, { responses: { 200: ok('Rules') } }),
         post: op('Admin', 'Create a lifecycle rule (delete, move, expire_versions after N days)', SERVICE, {
