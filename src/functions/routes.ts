@@ -110,6 +110,8 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     const dependencies = FunctionRuntime.dependencies(lockfile).length;
     const limits = {
       egress: egressPolicy(f.allowed_hosts),
+      /** What the project default allows (FUNCTIONS_DEFAULT_OUTBOUND): any public host, or none. */
+      default_outbound: ctx.cfg.functions.defaultOutbound,
       // What applies now: the function's own limit or the server default.
       effective_cpu_ms: f.cpu_ms ?? ctx.cfg.functions.cpuMs,
       effective_cpu_ms_per_minute: f.cpu_ms_per_minute ?? ctx.cfg.functions.cpuMsPerMinute,
