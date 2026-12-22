@@ -255,6 +255,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route.startsWith('/admin/v1/project-webhooks')) return rw('webhooks:read', 'webhooks:write');
   // Diagnostics describe the infrastructure (hosts, versions, disks): for security and operations staff.
   if (route === '/admin/v1/diagnostics') return 'security:read';
+  // Deployment security gates: the same audience, and they say where the weak spots are.
+  if (route === '/admin/v1/gates') return 'security:read';
   // Applying migrations (even a rolled-back dry run) executes SQL as the owner.
   if (route === '/admin/v1/migrations') return read ? 'project:read' : 'sql:write';
   if (route === '/admin/v1/migrations/rollback') return 'sql:write';

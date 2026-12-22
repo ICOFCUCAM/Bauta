@@ -13,7 +13,7 @@ import { VERSION } from '../version.js';
  * limited to warnings and errors of the last 24 hours.
  */
 
-const SECRET_KEY =
+export const SECRET_KEY =
   /secret|password|passphrase|token|apikey|api_key|privatekey|private_key|credential|encryptionkey|localkeys|key$|keys$|sealed/i;
 
 /** A deep copy of `v` with secrets replaced. */

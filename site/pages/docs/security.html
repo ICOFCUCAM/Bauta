@@ -154,6 +154,7 @@
               <li><a href="#tamper-evident-audit-log">Tamper-evident audit log</a></li>
               <li><a href="#operating-sentinel">Operating Sentinel</a></li>
               <li><a href="#tenant-isolation">Tenant isolation</a></li>
+              <li><a href="#deployment-security-gates">Deployment security gates</a></li>
               <li><a href="#known-limitations">Known limitations</a></li>
               <li><a href="#reporting-vulnerabilities">Reporting vulnerabilities</a></li>
             </ol>
@@ -312,6 +313,54 @@
 <li>Requests answered by a read replica, and requests inside a Studio branch, log in as their own database's owner. Only administrators use branches.</li>
 <li>The vault key is a setting of every Bauta connection, <code>bauta_api</code>'s included, so a function you write can read it. On its own it decrypts nothing: only the owner and <code>service_role</code> can read the encrypted secrets.</li>
 <li>Under the default storage policy, folder names carry no rights. Users own the files they upload, wherever they put them, so one user can create a file under another user's id. To make a folder belong to its user, use the folder template in Storage → <strong>Policies</strong> (<code>(storage.foldername(name))[1] = auth.uid()::text</code>).</li>
+</ul>
+<h2 id="deployment-security-gates">Deployment security gates</h2>
+<p><code>bauta gates</code> answers one question for a person or a deployment tool: is this installation ready for production? It asks the server (<code>GET /admin/v1/gates</code>, permission <code>security:read</code>), prints each gate with its evidence and fix, and exits with 1 when a gate fails. <code>--strict</code> exits with 1 when any gate is not <code>pass</code>. <code>--json</code> prints the document below.</p>
+<pre class="code"><code class="language-bash"># From a deployment tool: no project folder needed.
+BAUTA_URL=https://api.example.com BAUTA_TOKEN=stp_pat_… bauta gates --remote --json</code></pre>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Gate</th><th>Passes when</th></tr></thead>
+<tbody>
+<tr><td><code>database-role</code></td><td>Bauta logs in to PostgreSQL (<code>DATABASE_URL</code>) as a role that is not a superuser.</td></tr>
+<tr><td><code>database-network-exposure</code></td><td>PostgreSQL listens only on loopback, or <code>pg_hba.conf</code> only accepts TCP connections from loopback and private addresses. It fails when Bauta reaches the database at a public address and nothing restricts who may connect; it warns when <code>pg_hba.conf</code> accepts any address (only a firewall or the container network keeps it private). When the role can't read <code>pg_hba_file_rules</code> (only superusers can) and the address is private, it says <code>unknown</code>.</td></tr>
+<tr><td><code>rls-advisor</code></td><td>The security advisor has no errors (for example a table the API can reach with row level security off). Rule levels changed in Advisors → Rules apply.</td></tr>
+<tr><td><code>secrets-in-logs</code></td><td>No JWT, Bauta access token (<code>stp_pat_</code>), secret API key (<code>bauta_secret_</code>), private key, AWS access key, password in a URL, <code>password=</code>/<code>secret:</code>-style value, or configured secret value (JWT secret, vault key, database and S3 passwords…) appears in the last 24 hours of <code>bauta.logs</code> and <code>bauta.function_logs</code> (up to 20,000 rows each), and the support bundle's configuration dump redacts every configured secret. The evidence names rows, never values.</td></tr>
+<tr><td><code>tls</code></td><td><code>API_EXTERNAL_URL</code> is <code>https://</code> and presents a certificate that verifies and is valid for 14 more days (warn below that). The server checks it; with an <code>https://</code> target, <code>bauta gates</code> also checks it from your machine, and that view decides. A database connection over the network without TLS is a warning.</td></tr>
+<tr><td><code>weak-credentials</code></td><td>The JWT secret is set and random-looking; the passwords in <code>DATABASE_URL</code> and <code>DATABASE_API_URL</code> are not defaults, not the user name, and 16+ random-looking characters; no login role has an MD5 hash of a common password (checked when the role can read <code>pg_authid</code>); <code>pg_hba.conf</code> has no <code>trust</code> line for remote addresses (when readable); no active Studio owner or admin uses a common password.</td></tr>
+<tr><td><code>backups</code></td><td><code>BACKUP_SCHEDULE</code> is set, a backup has completed, and the latest restore test passed. A skipped test (no <code>CREATEDB</code>) fails. With <code>@daily</code>, a newest backup older than 48 hours is a warning.</td></tr>
+<tr><td><code>sentinel</code></td><td>Sentinel is enabled with rules loaded and its posture audit has run within two audit intervals. Critical posture findings are a warning.</td></tr>
+<tr><td><code>api-login-role</code></td><td><code>DATABASE_API_URL</code> is set and its role is only a member of <code>anon</code> and <code>authenticated</code> and owns nothing (see <a href="#tenant-isolation">tenant isolation</a>).</td></tr>
+<tr><td><code>audit-log-append-only</code></td><td>The trigger <code>audit_log_immutable</code> on <code>bauta.audit_log</code> exists, is enabled, covers <code>UPDATE</code>, <code>DELETE</code> and <code>TRUNCATE</code>, and its function raises an error. A database superuser can still drop it.</td></tr>
+</tbody>
+</table></div>
+<p>A gate that could not run, or can't tell from where it runs, is <code>unknown</code>: never a guess at <code>pass</code>. When a result is intended (a database reachable from a known office network, say), accept it: <code>bauta gates --accept database-network-exposure</code> (or <code>?accept=database-network-exposure</code>). An accepted gate reports <code>pass</code> with <code>accepted: true</code>, its <code>original_status</code>, and a line in its evidence.</p>
+<h3 id="the-json-document-schema-version-1">The JSON document (schema version 1)</h3>
+<pre class="code"><code class="language-json">{
+  &quot;schema_version&quot;: 1,
+  &quot;kind&quot;: &quot;bauta.gates&quot;,
+  &quot;bauta_version&quot;: &quot;0.18.0&quot;,
+  &quot;checked_at&quot;: &quot;2026-12-22T10:00:00.000Z&quot;,
+  &quot;environment&quot;: &quot;production&quot;,
+  &quot;url&quot;: &quot;https://api.example.com&quot;,
+  &quot;result&quot;: &quot;fail&quot;,
+  &quot;summary&quot;: { &quot;pass&quot;: 8, &quot;fail&quot;: 1, &quot;warn&quot;: 1, &quot;unknown&quot;: 0 },
+  &quot;gates&quot;: [
+    {
+      &quot;id&quot;: &quot;backups&quot;,
+      &quot;title&quot;: &quot;Backups are scheduled and the latest restore test passed&quot;,
+      &quot;status&quot;: &quot;fail&quot;,
+      &quot;evidence&quot;: [&quot;Backups run on the schedule @daily into /backups.&quot;, &quot;No backup has been test-restored.&quot;],
+      &quot;fix&quot;: &quot;Set BACKUP_SCHEDULE (e.g. @daily) and BACKUP_DIR, …&quot;
+    }
+  ]
+}</code></pre>
+<p>The contract:</p>
+<ul>
+<li><code>status</code> and <code>result</code> are one of <code>pass</code>, <code>fail</code>, <code>warn</code>, <code>unknown</code>. <code>result</code> is <code>fail</code> if any gate fails, else <code>warn</code> if any warns, else <code>unknown</code> if any is unknown, else <code>pass</code>.</li>
+<li><code>gates</code> always lists every gate, in the order of the table above; ids never change meaning.</li>
+<li><code>evidence</code> is a list of sentences for people: show it, don't parse it. <code>fix</code> is <code>null</code> exactly when <code>status</code> is <code>pass</code>.</li>
+<li>New gates and new fields may be added in the same schema version; decide on <code>id</code> and <code>status</code>, and ignore what you don't know. Removing or changing a field raises <code>schema_version</code>.</li>
+<li><code>bauta gates</code> exits with 0 unless a gate fails (1; <code>--strict</code>: unless every gate passes). Errors reaching the server also exit with 1, with no document.</li>
 </ul>
 <h2 id="known-limitations">Known limitations</h2>
 <ul>

@@ -217,6 +217,7 @@ ssh you@server 'cd deploy/projects/flyttgo &amp;&amp; docker compose exec bauta 
 <tr><td>On the server, even when Bauta won't start</td><td><code>docker compose run --rm bauta node dist/index.js check</code> (<code>exec</code> needs it running)</td></tr>
 <tr><td>From your machine, against a running server</td><td><code>bauta doctor --remote</code> (after <code>bauta link</code>; the token needs <code>security:read</code>)</td></tr>
 <tr><td>A settings file, before the first start</td><td><code>bauta doctor --env-file deploy/bauta.env</code></td></tr>
+<tr><td>Production readiness, for people and deployment tools</td><td><code>bauta gates --remote [--json]</code> (with <code>BAUTA_URL</code> and <code>BAUTA_TOKEN</code>, no project folder is needed; see <a href="/docs/security#deployment-security-gates">deployment security gates</a>)</td></tr>
 </tbody>
 </table></div>
 <p>Studio shows the same checks, each with its fix, in Observability → <strong>Diagnostics</strong>.</p>

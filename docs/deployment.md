@@ -71,11 +71,12 @@ Settings → General → **Custom domain** walks through it and checks it:
 
 ## Diagnostics
 
-| Where                                       | Command                                                                            |
-| ------------------------------------------- | ---------------------------------------------------------------------------------- |
-| On the server, even when Bauta won't start  | `docker compose run --rm bauta node dist/index.js check` (`exec` needs it running) |
-| From your machine, against a running server | `bauta doctor --remote` (after `bauta link`; the token needs `security:read`)      |
-| A settings file, before the first start     | `bauta doctor --env-file deploy/bauta.env`                                         |
+| Where                                                 | Command                                                                                                                                                                   |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| On the server, even when Bauta won't start            | `docker compose run --rm bauta node dist/index.js check` (`exec` needs it running)                                                                                        |
+| From your machine, against a running server           | `bauta doctor --remote` (after `bauta link`; the token needs `security:read`)                                                                                             |
+| A settings file, before the first start               | `bauta doctor --env-file deploy/bauta.env`                                                                                                                                |
+| Production readiness, for people and deployment tools | `bauta gates --remote [--json]` (with `BAUTA_URL` and `BAUTA_TOKEN`, no project folder is needed; see [deployment security gates](security.md#deployment-security-gates)) |
 
 Studio shows the same checks, each with its fix, in Observability → **Diagnostics**.
 

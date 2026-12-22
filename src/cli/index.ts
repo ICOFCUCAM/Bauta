@@ -131,6 +131,9 @@ ${bold('Remote project')}
 ${bold('Operations')}
   doctor [--remote] [--env-file f]  Diagnose an installation: database, migrations, security, disks, tools
                                  (--env-file: check settings offline, e.g. before the first start)
+  gates [--remote] [--json] [--accept id,…] [--strict]
+                                 Deployment security gates: is this installation production-ready?
+                                 (exit 1 when a gate fails; --strict: when any gate is not pass)
   deploy init --domain d [--email e] [--pitr] [--yes]   A secure production deployment (Docker + HTTPS)
   deploy add-project <name> --domain d [--site-url u] [--memory 1g] [--db-memory 1g] [--pitr] [--dir deploy]
                                  Another project on the same server: its own database and Bauta, one Caddy
@@ -227,6 +230,8 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         's3-access-key-id': { type: 'string' },
         'replace-storage-policies': { type: 'boolean' },
         'keep-target-policies': { type: 'boolean' },
+        accept: { type: 'string', multiple: true },
+        strict: { type: 'boolean' },
       },
     });
   } catch (e) {
@@ -566,6 +571,14 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
       }
       case 'audit':
         return await auditCommand(io, await target(), sub, { anchor: o.anchor, json: o.json });
+      case 'gates': {
+        const { envTarget, gatesCommand } = await import('./gates.js');
+        return await gatesCommand(io, (remote && envTarget()) || (await target()), {
+          json: o.json,
+          accept: o.accept,
+          strict: o.strict,
+        });
+      }
       case 'whoami': {
         const t = await target();
         const me = await t.request<{ kind: string; label: string; permissions: string[] }>('GET', '/admin/v1/me');

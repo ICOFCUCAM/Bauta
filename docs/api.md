@@ -484,9 +484,10 @@ See [functions.md](functions.md) for the programming model and sandbox.
 
 ## Diagnostics
 
-| Method & path               | Description                                                                                                                                   |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /admin/v1/diagnostics` | Installation checks (`security:read`): `{version, checked_at, summary: {fail, warn, ok}, checks: [{id, area, status, title, detail?, fix?}]}` |
+| Method & path                     | Description                                                                                                                                                                                                                                                                            |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /admin/v1/diagnostics`       | Installation checks (`security:read`): `{version, checked_at, summary: {fail, warn, ok}, checks: [{id, area, status, title, detail?, fix?}]}`                                                                                                                                          |
+| `GET /admin/v1/gates?accept=id,…` | Deployment security gates (`security:read`): `{schema_version, kind, bauta_version, checked_at, environment, url, result, summary, gates: [{id, title, status, evidence, fix, accepted?, original_status?}]}`. See [deployment security gates](security.md#deployment-security-gates). |
 
 ## Migrations (`/admin/v1/migrations`)
 
