@@ -164,7 +164,11 @@ export class Jwt {
     }
   }
 
-  async verify(token: string): Promise<Claims> {
+  /**
+   * `allowStepUp`: also accept a session that must still pass MFA after a risky sign-in
+   * (step_up_required); only the MFA endpoints, sign-out and reading the user do.
+   */
+  async verify(token: string, opts: { allowStepUp?: boolean } = {}): Promise<Claims> {
     if (token.startsWith('bauta_publishable_') || token.startsWith('bauta_secret_')) {
       if (!this.apiKeys) throw new ApiError(401, 'Invalid API key', 'invalid_api_key');
       return this.apiKeys.resolve(token);
@@ -190,6 +194,12 @@ export class Jwt {
       );
     // Signed out, banned or deleted since this token was issued.
     if (this.revoked?.has(payload.session_id)) throw new ApiError(401, 'Session has ended', 'session_revoked');
+    if (payload.step_up_required === true && !opts.allowStepUp)
+      throw new ApiError(
+        403,
+        'This sign-in needs MFA verification (aal2) before the session can be used',
+        'mfa_step_up_required',
+      );
     return payload as unknown as Claims;
   }
 

@@ -65,6 +65,12 @@ export const SECTIONS: SettingSection[] = [
     description: 'Emails telling users when their account changes, and checks before sensitive changes.',
   },
   {
+    id: 'auth.devices',
+    title: 'Devices and sign-in risk',
+    description:
+      'The devices each user signs in from, and what happens when a sign-in comes from a new device or network, or after failed attempts.',
+  },
+  {
     id: 'auth.oauthserver',
     title: 'OAuth server',
     description: 'Let other apps sign people in with their account here (OAuth 2.1 and OpenID Connect).',
@@ -451,6 +457,37 @@ const base: SettingDef[] = [
     label: 'Secure password change',
     help: 'Users who signed in more than 24 hours ago confirm a code (reauthenticate) before changing their password.',
     type: 'bool',
+  },
+  // ---------------------------------------------------------------- devices and sign-in risk
+  {
+    key: 'AUTH_DEVICE_TRACKING',
+    section: 'auth.devices',
+    label: 'Record devices',
+    help: 'Each sign-in records the device it came from (by the X-Device-Id header the app sends, or its user agent). Users and admins can list devices and sign them out.',
+    type: 'bool',
+  },
+  {
+    key: 'AUTH_SIGNIN_RISK_SIGNALS',
+    section: 'auth.devices',
+    label: 'Risky when',
+    help: 'new_device, new_network (an IP network the user has not signed in from), recent_failures. One per line.',
+    type: 'list',
+  },
+  {
+    key: 'AUTH_SIGNIN_RISK_ACTION',
+    section: 'auth.devices',
+    label: 'On a risky sign-in',
+    help: 'none records it in Sentinel only; notify emails the user (the new sign-in template); mfa makes users with a verified factor pass MFA (aal2) before the session works, and emails the others.',
+    type: 'enum',
+    options: ['none', 'notify', 'mfa'],
+  },
+  {
+    key: 'AUTH_SIGNIN_RISK_FAILURES',
+    section: 'auth.devices',
+    label: 'Failed attempts that count',
+    help: 'Failed sign-ins for the account in the last hour that make the recent_failures signal.',
+    type: 'int',
+    min: 1,
   },
   // ---------------------------------------------------------------- OAuth server
   {
@@ -1253,6 +1290,10 @@ const PATHS: Record<string, string> = {
   AUTH_MFA_PHONE_ENABLED: 'auth.mfa.phoneEnabled',
   AUTH_SECURITY_NOTIFICATIONS: 'auth.notifications',
   AUTH_SECURE_PASSWORD_CHANGE: 'auth.securePasswordChange',
+  AUTH_DEVICE_TRACKING: 'auth.devices.tracking',
+  AUTH_SIGNIN_RISK_SIGNALS: 'auth.devices.riskSignals',
+  AUTH_SIGNIN_RISK_ACTION: 'auth.devices.riskAction',
+  AUTH_SIGNIN_RISK_FAILURES: 'auth.devices.riskFailures',
   AUTH_OAUTH_SERVER_ENABLED: 'auth.oauthServer.enabled',
   AUTH_OAUTH_SERVER_AUTHORIZATION_PATH: 'auth.oauthServer.authorizationPath',
   AUTH_OAUTH_SERVER_DYNAMIC_REGISTRATION: 'auth.oauthServer.dynamicRegistration',
