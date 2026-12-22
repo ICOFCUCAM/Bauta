@@ -39,6 +39,8 @@ export class DownloadLog {
   private timer?: NodeJS.Timeout;
   private maintenance?: NodeJS.Timeout;
   private flushing?: Promise<void>;
+  /** Downloads whose bucket setting is still being looked up. */
+  private pending = new Set<Promise<void>>();
 
   constructor(
     private db: Database,
@@ -90,7 +92,7 @@ export class DownloadLog {
     const sub = d.claims?.sub && UUID.test(d.claims.sub) ? d.claims.sub : null;
     const role = d.claims?.role ?? null;
     this.countForSentinel(d, sub, role);
-    void this.recorded(d.bucket)
+    const p = this.recorded(d.bucket)
       .then((on) => {
         if (!on) return;
         this.buffer.push({
@@ -106,7 +108,9 @@ export class DownloadLog {
         });
         if (this.buffer.length >= 500) void this.flush();
       })
-      .catch((e) => this.warn(`download record not kept: ${(e as Error).message}`));
+      .catch((e) => this.warn(`download record not kept: ${(e as Error).message}`))
+      .finally(() => this.pending.delete(p));
+    this.pending.add(p);
   }
 
   private countForSentinel(
@@ -136,6 +140,7 @@ export class DownloadLog {
   }
 
   async flush(): Promise<void> {
+    if (this.pending.size) await Promise.all(this.pending);
     if (this.flushing) await this.flushing;
     if (!this.buffer.length) return;
     const rows = this.buffer;
