@@ -112,6 +112,26 @@ test('only administrators may name a branch; unknown branches are refused', { sk
   assert.equal(gone.statusCode, 404);
   assert.equal(gone.json().error, 'branch_not_found');
   assert.equal((await sql('SELECT 1', 'Bad Name')).json().error, 'invalid_branch');
+
+  // Acting as a user: the admin credential travels in apikey and must hold the route's permission.
+  const tok = async (scopes: string[]) => {
+    const t = await call('POST', '/admin/v1/tokens', { payload: { name: `t-${scopes.join('-')}`, scopes } });
+    assert.equal(t.statusCode, 201, t.body);
+    return t.json().token as string;
+  };
+  const asUser = (apikey: string) =>
+    s.app.inject({
+      method: 'GET',
+      url: '/rest/v1/items',
+      headers: { apikey, authorization: `Bearer ${anon}`, 'x-bauta-branch': 'feat' },
+      remoteAddress: newIp(),
+    });
+  const logsOnly = await asUser(await tok(['logs:read']));
+  assert.equal(logsOnly.statusCode, 403, logsOnly.body);
+  assert.equal(logsOnly.json().error, 'branch_not_allowed');
+  const reader = await asUser(await tok(['data:read']));
+  assert.equal(reader.statusCode, 200, reader.body);
+  assert.equal(reader.headers['x-bauta-branch'], 'feat');
 });
 
 test('reset and delete close the branch connections; the switcher reopens or refuses', { skip }, async () => {

@@ -521,7 +521,7 @@ mutation {
 { &quot;type&quot;: &quot;ack&quot;, &quot;id&quot;: &quot;b1&quot; }</code></pre>
 <ul>
 <li><strong>Public channels</strong> can be joined by anyone with the project key.</li>
-<li><strong>Private channels</strong> (<code>config.private: true</code>) are authorized by RLS policies on <code>realtime.messages</code>: SELECT to join, INSERT to send. Use <code>realtime.topic()</code> in policies:</li>
+<li><strong>Private channels</strong> (<code>config.private: true</code>) are authorized by RLS policies on <code>realtime.messages</code>, per <code>extension</code>, as in Supabase: SELECT on <code>'broadcast'</code> rows to receive broadcasts, on <code>'presence'</code> rows to see presence; INSERT on <code>'broadcast'</code> to send, on <code>'presence'</code> to track. Either SELECT lets a client join; a policy that doesn't look at <code>extension</code> covers both. Use <code>realtime.topic()</code> in policies:</li>
 </ul>
 <pre class="code"><code class="language-sql">CREATE POLICY &quot;room members&quot; ON realtime.messages FOR SELECT TO authenticated
   USING (EXISTS (SELECT 1 FROM room_members m WHERE 'room:' || m.room_id = realtime.topic() AND m.user_id = auth.uid()));</code></pre>

@@ -59,7 +59,7 @@ export class MediaTools {
   constructor(
     private ffmpeg: string,
     private tmpDir: string,
-    private maxBytes: number,
+    private maxBytesOf: () => number,
   ) {}
 
   /**
@@ -97,10 +97,10 @@ export class MediaTools {
 
   /** A private temporary copy of the media, removed by `done()`. */
   private async copy(load: () => Promise<Readable | null>, size: number) {
-    if (size > this.maxBytes)
+    if (size > this.maxBytesOf())
       throw new ApiError(
         413,
-        `Media larger than ${Math.round(this.maxBytes / 1048576)} MB can't be processed`,
+        `Media larger than ${Math.round(this.maxBytesOf() / 1048576)} MB can't be processed`,
         'too_large',
       );
     if (!(await this.isAvailable()))

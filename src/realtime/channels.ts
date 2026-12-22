@@ -26,7 +26,14 @@ interface Join {
   self: boolean;
   ack: boolean;
   presenceKey: string;
+  /** May send broadcasts (an INSERT policy on realtime.messages for extension 'broadcast'). */
   canSend: boolean;
+  /** May track presence (an INSERT policy for extension 'presence'). */
+  canTrack: boolean;
+  /** Receives broadcasts (SELECT for 'broadcast'). */
+  readBroadcast: boolean;
+  /** Receives presence (SELECT for 'presence'). */
+  readPresence: boolean;
   /** This connection's presence ref in this channel, when tracking. */
   presenceRef?: string;
 }
@@ -85,46 +92,61 @@ export class Channels {
   // ------------------------------------------------------------------ authorization
 
   /**
-   * Evaluate the caller's RLS policies on realtime.messages for this topic:
-   * SELECT decides whether they may join, INSERT whether they may send.
-   * Runs in a transaction that is always rolled back.
+   * Evaluate the caller's RLS policies on realtime.messages for this topic, as Supabase does, for
+   * each extension: SELECT on 'broadcast' rows lets them receive broadcasts, on 'presence' rows
+   * receive presence; INSERT lets them send broadcasts or track presence. Either SELECT lets them
+   * join. Runs in a transaction that is always rolled back.
    */
-  async authorize(claims: Claims, topic: string): Promise<{ read: boolean; write: boolean }> {
-    if (claims.role === 'service_role') return { read: true, write: true };
+  async authorize(
+    claims: Claims,
+    topic: string,
+  ): Promise<{ read: boolean; write: boolean; presenceRead: boolean; presenceWrite: boolean }> {
+    if (claims.role === 'service_role') return { read: true, write: true, presenceRead: true, presenceWrite: true };
     const started = performance.now();
-    let result = { read: false, write: false };
+    let result = { read: false, write: false, presenceRead: false, presenceWrite: false };
     const client = await this.ctx.db.pool.connect();
     try {
       await client.query('BEGIN');
-      const probe = await client.query(
-        `INSERT INTO realtime.messages (topic, extension, private) VALUES ($1, 'broadcast', true) RETURNING id`,
+      const probes = await client.query<{ id: string; extension: string }>(
+        `INSERT INTO realtime.messages (topic, extension, private)
+         VALUES ($1, 'broadcast', true), ($1, 'presence', true) RETURNING id, extension`,
         [topic],
       );
+      const idOf = (ext: string) => probes.rows.find((r) => r.extension === ext)!.id;
       const role = claims.role === 'authenticated' ? 'authenticated' : 'anon';
       await client.query(`SET LOCAL ROLE ${role}`);
       await client.query(`SELECT set_config('request.jwt.claims', $1, true), set_config('realtime.topic', $2, true)`, [
         JSON.stringify(claims),
         topic,
       ]);
-      const read =
-        (await client.query(`SELECT 1 FROM realtime.messages WHERE id = $1`, [probe.rows[0].id])).rowCount === 1;
-      let write = false;
-      await client.query('SAVEPOINT w');
-      try {
-        await client.query(`INSERT INTO realtime.messages (topic, extension, private) VALUES ($1, 'broadcast', true)`, [
-          topic,
-        ]);
-        write = true;
-      } catch {
-        await client.query('ROLLBACK TO SAVEPOINT w');
-      }
-      result = { read, write };
+      const canRead = async (ext: string) =>
+        (await client.query(`SELECT 1 FROM realtime.messages WHERE id = $1`, [idOf(ext)])).rowCount === 1;
+      const canInsert = async (ext: string) => {
+        await client.query('SAVEPOINT w');
+        try {
+          await client.query(`INSERT INTO realtime.messages (topic, extension, private) VALUES ($1, $2, true)`, [
+            topic,
+            ext,
+          ]);
+          await client.query('RELEASE SAVEPOINT w');
+          return true;
+        } catch {
+          await client.query('ROLLBACK TO SAVEPOINT w');
+          return false;
+        }
+      };
+      result = {
+        read: await canRead('broadcast'),
+        write: await canInsert('broadcast'),
+        presenceRead: await canRead('presence'),
+        presenceWrite: await canInsert('presence'),
+      };
       return result;
     } finally {
       await client.query('ROLLBACK').catch(() => {});
       client.release();
       // How long RLS on realtime.messages takes to decide, for the Realtime dashboard and alerts.
-      recordAuthz(performance.now() - started, result.read);
+      recordAuthz(performance.now() - started, result.read || result.presenceRead);
     }
   }
 
@@ -152,14 +174,20 @@ export class Channels {
       throw new ApiError(403, `Only private channels can be joined: set config.private to true for "${topic}"`);
     }
     let canSend = true;
+    let canTrack = true;
+    let readBroadcast = true;
+    let readPresence = true;
     if (priv) {
       const perms = await this.authorize(conn.claims, topic);
-      if (!perms.read) {
+      if (!perms.read && !perms.presenceRead) {
         this.ctx.sentinel.record({ ip: conn.ip, kind: 'realtime_denied', severity: 2, detail: { topic } });
         debugLog.add({ conn: conn.id, kind: 'join_denied', topic, detail: { private: true, role: conn.claims.role } });
         throw new ApiError(403, `Not authorized to join private channel "${topic}"`);
       }
       canSend = perms.write;
+      canTrack = perms.presenceWrite;
+      readBroadcast = perms.read;
+      readPresence = perms.presenceRead;
     }
     const key = channelKey(topic, priv);
     this.leave(conn, topic);
@@ -170,18 +198,21 @@ export class Channels {
       ack: config.broadcast?.ack === true,
       presenceKey: String(config.presence?.key ?? conn.claims.sub ?? conn.id).slice(0, 255),
       canSend,
+      canTrack,
+      readBroadcast,
+      readPresence,
     };
     conn.joins.set(topic, join);
     if (!this.members.has(key)) this.members.set(key, new Set());
     this.members.get(key)!.add(conn);
-    send(conn.ws, { type: 'presence_state', topic, state: this.state(key) });
+    if (readPresence) send(conn.ws, { type: 'presence_state', topic, state: this.state(key) });
     debugLog.add({
       conn: conn.id,
       kind: 'join',
       topic,
       detail: { private: priv, can_send: canSend, role: conn.claims.role },
     });
-    return { topic, private: priv, can_send: canSend };
+    return { topic, private: priv, can_send: canSend, can_track: canTrack };
   }
 
   leave(conn: ChannelConn, topic: string) {
@@ -220,7 +251,13 @@ export class Channels {
   private requireJoin(conn: ChannelConn, msg: Record<string, any>, kind: 'broadcast' | 'presence'): Join {
     const join = conn.joins.get(String(msg.topic ?? ''));
     if (!join) throw new ApiError(400, 'Join the channel first');
-    if (!join.canSend) throw new ApiError(403, 'Not authorized to send on this channel');
+    if (kind === 'presence' ? !join.canTrack : !join.canSend)
+      throw new ApiError(
+        403,
+        kind === 'presence'
+          ? 'Not authorized to track presence on this channel'
+          : 'Not authorized to send on this channel',
+      );
     if (!this.allow(conn, kind)) {
       this.ctx.sentinel.record({ ip: conn.ip, kind: 'realtime_rate_limited', severity: 2 });
       throw new ApiError(429, 'Too many realtime messages');
@@ -304,6 +341,7 @@ export class Channels {
         const join = conn.joins.get(w.t);
         if (!join) continue;
         if (conn.id === w.c && !join.self) continue;
+        if (!join.readBroadcast) continue;
         send(conn.ws, { type: 'broadcast', topic: w.t, event: w.e, payload: w.p });
       }
     } else if (w.k === 'pj' && w.t && w.r && w.key) {
@@ -338,6 +376,7 @@ export class Channels {
     isUpdate = false,
   ) {
     for (const conn of this.members.get(key) ?? []) {
+      if (conn.joins.get(topic)?.readPresence === false) continue;
       send(conn.ws, { type: 'presence_diff', topic, joins, leaves, ...(isUpdate && { update: true }) });
     }
   }

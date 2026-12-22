@@ -16,6 +16,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Fixes from a third recheck of the 604 Supabase dashboard items** ([gaps](docs/audit/2026-12-supabase-dashboard-gaps.md)):
+  - **Realtime presence policies work.** Private channels are authorized per extension: a policy on `'presence'` rows decides who sees and tracks presence, one on `'broadcast'` rows who receives and sends broadcasts. Studio's presence templates granted nothing before. **Check your policies:** one that limits itself to `extension = 'broadcast'` no longer grants presence, as in Supabase; add a presence policy, or drop the condition, where clients track presence.
+  - **Custom domain** in Settings → General: steps, a DNS and HTTPS check that the domain reaches this installation, and a button that makes it the address apps are given (`CONNECT_API_URL`, now also a setting).
+  - **Observability → Diagnostics** lists every `bauta doctor` check with its fix; the Health tab's diagnostics link opened nothing before.
+  - **Advisor rule "Point-in-time recovery is off".** Rules whose findings take their level from what was found (unindexed foreign keys, sequential scans, dead rows, slow routes, the connection budget, SSL not enforced) default to **By finding**, and a fixed level now applies to every finding.
+  - **Storage settings apply without a restart:** the resumable upload size limit, access log retention, and turning the access log on.
+  - **Branch switcher:** Size and Roles follow the branch, Database tabs that stay on main say so, and acting as a user keeps the branch.
+  - **Fixes:** role edits send only the attributes that changed (non-superusers could not edit roles); a new publication refuses unknown table names instead of publishing every table; role-wide database settings show where they apply and reset there; the built-in pooler's connection strings ask for TLS only when it has a certificate; the Expo install command installs the client from the repository.
 - **A branch switcher in Studio's sidebar.** Pick a branch and the SQL editor, Table editor, Database pages and migrations work on that branch's database, with a strip above every page naming it; Auth, Storage, Functions, settings and the audit log stay on main. Branch pages gain _Work on this branch_. Over the API, administrators send `x-bauta-branch`; anyone else naming a branch is refused ([database.md](docs/database.md#branches)).
 - **Fixes from a recheck of the 604 Supabase dashboard items** ([gaps](docs/audit/2026-12-supabase-dashboard-gaps.md)):
   - **The SQL editor runs `CREATE INDEX CONCURRENTLY`, `DROP INDEX CONCURRENTLY`, `REINDEX CONCURRENTLY` and `VACUUM`,** which PostgreSQL refuses inside a transaction: such SQL runs one statement at a time. Studio's index forms, whose default is CONCURRENTLY, failed before.

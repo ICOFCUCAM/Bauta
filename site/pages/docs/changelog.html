@@ -190,6 +190,16 @@
 </ul>
 <h3 id="added">Added</h3>
 <ul>
+<li><p><strong>Fixes from a third recheck of the 604 Supabase dashboard items</strong> (gaps):</p>
+<ul>
+<li><strong>Realtime presence policies work.</strong> Private channels are authorized per extension: a policy on <code>'presence'</code> rows decides who sees and tracks presence, one on <code>'broadcast'</code> rows who receives and sends broadcasts. Studio's presence templates granted nothing before. <strong>Check your policies:</strong> one that limits itself to <code>extension = 'broadcast'</code> no longer grants presence, as in Supabase; add a presence policy, or drop the condition, where clients track presence.</li>
+<li><strong>Custom domain</strong> in Settings → General: steps, a DNS and HTTPS check that the domain reaches this installation, and a button that makes it the address apps are given (<code>CONNECT_API_URL</code>, now also a setting).</li>
+<li><strong>Observability → Diagnostics</strong> lists every <code>bauta doctor</code> check with its fix; the Health tab's diagnostics link opened nothing before.</li>
+<li><strong>Advisor rule &quot;Point-in-time recovery is off&quot;.</strong> Rules whose findings take their level from what was found (unindexed foreign keys, sequential scans, dead rows, slow routes, the connection budget, SSL not enforced) default to <strong>By finding</strong>, and a fixed level now applies to every finding.</li>
+<li><strong>Storage settings apply without a restart:</strong> the resumable upload size limit, access log retention, and turning the access log on.</li>
+<li><strong>Branch switcher:</strong> Size and Roles follow the branch, Database tabs that stay on main say so, and acting as a user keeps the branch.</li>
+<li><strong>Fixes:</strong> role edits send only the attributes that changed (non-superusers could not edit roles); a new publication refuses unknown table names instead of publishing every table; role-wide database settings show where they apply and reset there; the built-in pooler's connection strings ask for TLS only when it has a certificate; the Expo install command installs the client from the repository.</li>
+</ul></li>
 <li><p><strong>A branch switcher in Studio's sidebar.</strong> Pick a branch and the SQL editor, Table editor, Database pages and migrations work on that branch's database, with a strip above every page naming it; Auth, Storage, Functions, settings and the audit log stay on main. Branch pages gain <em>Work on this branch</em>. Over the API, administrators send <code>x-bauta-branch</code>; anyone else naming a branch is refused (<a href="/docs/database#branches">database.md</a>).</p></li>
 <li><p><strong>Fixes from a recheck of the 604 Supabase dashboard items</strong> (gaps):</p>
 <ul>

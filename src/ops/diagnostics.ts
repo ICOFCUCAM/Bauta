@@ -589,7 +589,7 @@ async function objectStorageChecks(cfg: Config): Promise<Check[]> {
         fix: 'Set BACKUP_ENCRYPTION_KEY to a long random passphrase (and keep a copy somewhere safe).',
       });
   }
-  const media = new MediaTools(cfg.storage.ffmpegPath, '/tmp', 0);
+  const media = new MediaTools(cfg.storage.ffmpegPath, '/tmp', () => 0);
   out.push(
     (await media.isAvailable())
       ? ok('ffmpeg', 'tools', 'ffmpeg is available (video thumbnails and media metadata)')

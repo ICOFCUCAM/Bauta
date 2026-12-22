@@ -103,7 +103,7 @@ test('media jobs are limited; a copy that fails leaves no temporary file behind'
   const { mkdtemp, readdir } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const dir = await mkdtemp(`${tmpdir()}/media-`);
-  const tools = new MediaTools('/nonexistent/ffmpeg', dir, 1e9);
+  const tools = new MediaTools('/nonexistent/ffmpeg', dir, () => 1e9);
   (tools as unknown as { isAvailable: () => Promise<boolean> }).isAvailable = async () => true;
   const streams: InstanceType<typeof PassThrough>[] = [];
   const hang = async () => {

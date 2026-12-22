@@ -197,27 +197,27 @@ It copies every file listed in the database (current files and previous versions
 
 ## Database advisor and Connect
 
-| Variable                             | Default                 | Meaning                                                                                                                                   |
-| ------------------------------------ | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `ADVISOR_INTERVAL_MINUTES`           | `60`                    | How often the advisor's autopilot checks the database (`0`: only when asked)                                                              |
-| `ADVISOR_AUTO_ANALYZE`               | `false`                 | Let the autopilot `ANALYZE` tables that have never been analyzed                                                                          |
-| `CONNECT_API_URL`                    | request's URL           | The API address Studio's Connect page shows                                                                                               |
-| `CONNECT_DATABASE_HOST`              | `DATABASE_URL`'s host   | The database host apps should use (when Bauta reaches it by an internal name)                                                             |
-| `CONNECT_DATABASE_PORT`              | `DATABASE_URL`'s port   | Its port                                                                                                                                  |
-| `DATABASE_POOLER_URL`                |                         | An outside connection pooler (PgBouncer...) in front of PostgreSQL, shown on the Connect page instead of the built-in one                 |
-| `DATABASE_POOLER_MODE`               | `transaction`           | `transaction` or `session`                                                                                                                |
-| `DATABASE_POOLER_SESSION_URL`        | —                       | A second pooler address in session mode (e.g. PgBouncer on another port). Connect then offers direct, transaction and session connections |
-| `POOLER_PORT`                        | —                       | The built-in pooler in transaction mode on this port (e.g. 6543). Unset: off. See [Connection pooler](database.md#connection-pooler)      |
-| `POOLER_SESSION_PORT`                | —                       | The built-in pooler in session mode on this port (e.g. 5433). Unset: off                                                                  |
-| `POOLER_HOST`                        | `HOST`                  | Address the pooler listens on                                                                                                             |
-| `POOLER_PUBLIC_HOST`                 | `CONNECT_DATABASE_HOST` | Host shown in the pooler connection strings                                                                                               |
-| `POOLER_DEFAULT_POOL_SIZE`           | `15`                    | Database connections per role and database, per server                                                                                    |
-| `POOLER_MAX_CLIENT_CONN`             | `200`                   | Clients accepted at once, per server                                                                                                      |
-| `POOLER_QUERY_WAIT_TIMEOUT`          | `120`                   | Seconds a client waits for a free database connection                                                                                     |
-| `POOLER_SERVER_IDLE_TIMEOUT`         | `600`                   | Seconds before an unused database connection closes                                                                                       |
-| `POOLER_SERVER_LIFETIME`             | `3600`                  | Seconds before a database connection is replaced                                                                                          |
-| `POOLER_TLS_CERT` / `POOLER_TLS_KEY` | —                       | PEM certificate and key: clients can use TLS                                                                                              |
-| `POOLER_REQUIRE_TLS`                 | `false`                 | Refuse clients that don't use TLS                                                                                                         |
+| Variable                             | Default                 | Meaning                                                                                                                                        |
+| ------------------------------------ | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ADVISOR_INTERVAL_MINUTES`           | `60`                    | How often the advisor's autopilot checks the database (`0`: only when asked)                                                                   |
+| `ADVISOR_AUTO_ANALYZE`               | `false`                 | Let the autopilot `ANALYZE` tables that have never been analyzed                                                                               |
+| `CONNECT_API_URL`                    | request's URL           | The API address Connect and the client snippets give apps, such as a custom domain (`https://api.example.com`); also set in Settings → General |
+| `CONNECT_DATABASE_HOST`              | `DATABASE_URL`'s host   | The database host apps should use (when Bauta reaches it by an internal name)                                                                  |
+| `CONNECT_DATABASE_PORT`              | `DATABASE_URL`'s port   | Its port                                                                                                                                       |
+| `DATABASE_POOLER_URL`                |                         | An outside connection pooler (PgBouncer...) in front of PostgreSQL, shown on the Connect page instead of the built-in one                      |
+| `DATABASE_POOLER_MODE`               | `transaction`           | `transaction` or `session`                                                                                                                     |
+| `DATABASE_POOLER_SESSION_URL`        | —                       | A second pooler address in session mode (e.g. PgBouncer on another port). Connect then offers direct, transaction and session connections      |
+| `POOLER_PORT`                        | —                       | The built-in pooler in transaction mode on this port (e.g. 6543). Unset: off. See [Connection pooler](database.md#connection-pooler)           |
+| `POOLER_SESSION_PORT`                | —                       | The built-in pooler in session mode on this port (e.g. 5433). Unset: off                                                                       |
+| `POOLER_HOST`                        | `HOST`                  | Address the pooler listens on                                                                                                                  |
+| `POOLER_PUBLIC_HOST`                 | `CONNECT_DATABASE_HOST` | Host shown in the pooler connection strings                                                                                                    |
+| `POOLER_DEFAULT_POOL_SIZE`           | `15`                    | Database connections per role and database, per server                                                                                         |
+| `POOLER_MAX_CLIENT_CONN`             | `200`                   | Clients accepted at once, per server                                                                                                           |
+| `POOLER_QUERY_WAIT_TIMEOUT`          | `120`                   | Seconds a client waits for a free database connection                                                                                          |
+| `POOLER_SERVER_IDLE_TIMEOUT`         | `600`                   | Seconds before an unused database connection closes                                                                                            |
+| `POOLER_SERVER_LIFETIME`             | `3600`                  | Seconds before a database connection is replaced                                                                                               |
+| `POOLER_TLS_CERT` / `POOLER_TLS_KEY` | —                       | PEM certificate and key: clients can use TLS                                                                                                   |
+| `POOLER_REQUIRE_TLS`                 | `false`                 | Refuse clients that don't use TLS                                                                                                              |
 
 ## Observability
 

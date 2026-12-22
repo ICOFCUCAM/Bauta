@@ -610,7 +610,7 @@ app.MapGet("/todos", async (HttpContext http, BautaClient bauta) =>
   expo: {
     label: 'Expo (React Native)',
     group: 'Mobile',
-    install: 'npx expo install @bauta/client @react-native-async-storage/async-storage react-native-url-polyfill',
+    install: `${JS_INSTALL} && npx expo install @react-native-async-storage/async-storage react-native-url-polyfill`,
     envFile: '.env',
     env: (u, k) => `EXPO_PUBLIC_BAUTA_URL=${u}\nEXPO_PUBLIC_BAUTA_ANON_KEY=${k}`,
     lang: 'tsx',

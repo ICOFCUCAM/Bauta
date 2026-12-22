@@ -1303,7 +1303,14 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       extraSearchPath,
     },
     connect: {
-      apiUrl: opt('CONNECT_API_URL'),
+      apiUrl: (() => {
+        const v = opt('CONNECT_API_URL')?.trim().replace(/\/+$/, '');
+        if (v && !/^https?:\/\/[^\s/<>"]+(\/[^\s<>"]*)?$/.test(v)) {
+          problems.push('CONNECT_API_URL must be an http(s) address such as https://api.example.com');
+          return undefined;
+        }
+        return v || undefined;
+      })(),
       databaseHost: opt('CONNECT_DATABASE_HOST'),
       databasePort: opt('CONNECT_DATABASE_PORT'),
       poolerUrl: opt('DATABASE_POOLER_URL'),

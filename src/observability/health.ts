@@ -169,7 +169,7 @@ export async function healthReport(db: Database, inputs: HealthInputs) {
     id: 'diagnostics',
     status: dFail ? 'fail' : dWarn ? 'warn' : 'ok',
     title: dFail || dWarn ? `Diagnostics: ${dFail} failing, ${dWarn} warnings` : 'Diagnostics pass',
-    link: '#/observability/~health',
+    link: '#/observability/~diagnostics',
   });
 
   const metric = async (name: string, agg: 'min' | 'max') =>

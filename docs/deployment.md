@@ -24,6 +24,15 @@ What you get:
 
 CI deploys exactly this (with `--domain localhost`), checks HTTPS and the diagnostics, and runs an upgrade, on every push.
 
+## Custom domain
+
+Settings → General → **Custom domain** walks through it and checks it:
+
+1. Add a DNS record for the domain: an A (and AAAA) record with the server's public address, or a CNAME.
+2. Serve it over HTTPS. After `bauta deploy init`, set `BAUTA_DOMAIN` in the deployment's `.env` and run `docker compose up -d caddy`: Caddy gets the certificate by itself. Behind another proxy, add the domain and its certificate there.
+3. **Check domain** looks up the DNS records and fetches `https://<domain>/.well-known/bauta-instance`, which answers with a hash only this installation gives. When it matches, **Use https://&lt;domain&gt; for apps** sets `CONNECT_API_URL`, the address Connect and the client snippets give apps (no restart).
+4. If users sign in with OAuth, SSO or magic links, update each provider's callback URL and Authentication → Settings → Site URL.
+
 ## Diagnostics
 
 | Where                                       | Command                                                                            |
@@ -31,6 +40,8 @@ CI deploys exactly this (with `--domain localhost`), checks HTTPS and the diagno
 | On the server, even when Bauta won't start  | `docker compose run --rm bauta node dist/index.js check` (`exec` needs it running) |
 | From your machine, against a running server | `bauta doctor --remote` (after `bauta link`; the token needs `security:read`)      |
 | A settings file, before the first start     | `bauta doctor --env-file deploy/bauta.env`                                         |
+
+Studio shows the same checks, each with its fix, in Observability → **Diagnostics**.
 
 It checks the configuration, the database (reachability, version, superuser, roles, `CREATEDB`, PITR readiness, connections, clock skew), migrations, HTTPS, the JWT secret, writable folders and free disk space, `pg_dump`, the Deno runtime, SMTP and Redis. Every failure comes with the exact fix, and the exit code is 1 if anything fails.
 

@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import type { Advisor } from './advisor.js';
-import { RULES, RULE_BY_KIND, typeOf, type AdvisorType } from './lints.js';
+import { RULES, RULE_BY_KIND, SCALED_RULES, typeOf, type AdvisorType } from './lints.js';
 
 /**
  * Advisors (gap batch 3): findings split into Security, Performance and Health with error / warn /
@@ -80,6 +80,9 @@ export function advisorRoutes(app: FastifyInstance, ctx: Ctx, advisor?: Advisor)
       return {
         ...r,
         default_level: r.level,
+        // Scaled rules: each finding's own level unless a fixed one is chosen.
+        scaled: SCALED_RULES.has(r.kind),
+        level_override: o?.level ?? null,
         level: o?.level ?? r.level,
         enabled: o?.enabled ?? true,
         changed: Boolean(o),
@@ -99,7 +102,9 @@ export function advisorRoutes(app: FastifyInstance, ctx: Ctx, advisor?: Advisor)
     const b = (req.body ?? {}) as { enabled?: unknown; level?: unknown };
     const enabled = b.enabled === undefined ? true : b.enabled;
     if (typeof enabled !== 'boolean') throw new ApiError(400, 'enabled must be true or false');
-    const level = b.level === undefined || b.level === null || b.level === rule.level ? null : b.level;
+    // A fixed level equal to the catalogue's is still an override for a scaled rule.
+    const level =
+      b.level === undefined || b.level === null || (b.level === rule.level && !SCALED_RULES.has(kind)) ? null : b.level;
     if (level !== null && !['error', 'warn', 'info'].includes(level as string))
       throw new ApiError(400, 'level must be error, warn or info');
     const who = req.adminActor?.label ?? String(admin.actor ?? admin.sub ?? admin.role);

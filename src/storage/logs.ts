@@ -109,7 +109,8 @@ export class StorageLog {
 
   constructor(
     private db: Database,
-    private retentionDays: number,
+    /** Read on each clean-up: STORAGE_LOG_RETENTION_DAYS applies without a restart. */
+    private retentionDaysOf: () => number,
     private warn: (m: string) => void,
   ) {}
 
@@ -187,7 +188,7 @@ export class StorageLog {
 
   async housekeeping() {
     await this.db.query(`DELETE FROM storage.access_log WHERE at < now() - make_interval(days => $1)`, [
-      this.retentionDays,
+      this.retentionDaysOf(),
     ]);
     await snapshotUsage(this.db);
   }

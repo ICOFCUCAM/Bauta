@@ -31,6 +31,20 @@ const r = (
   description: string,
 ): Rule => ({ kind, type, category, level, title, description });
 
+/**
+ * Rules whose findings take their level from what was found (a table's size, how far over a
+ * budget, production or not): the catalogue level is the usual one, not every finding's. Their
+ * default on the Rules page is "by finding", and any fixed level is an override.
+ */
+export const SCALED_RULES = new Set([
+  'unindexed_foreign_key',
+  'sequential_scans',
+  'dead_rows',
+  'slow_route',
+  'db_connection_budget',
+  'ssl_not_enforced',
+]);
+
 export const RULES: Rule[] = [
   // ------------------------------------------------------------------ security
   r(

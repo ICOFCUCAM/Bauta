@@ -364,7 +364,7 @@ export function databaseDepthRoutes(app: FastifyInstance, ctx: Ctx, cron: SqlCro
         [[...DB_SETTINGS]],
       ),
       q(
-        `SELECT coalesce(r.rolname, '') AS role, s.setconfig AS config
+        `SELECT coalesce(r.rolname, '') AS role, s.setconfig AS config, s.setdatabase = 0 AS everywhere
            FROM pg_db_role_setting s LEFT JOIN pg_roles r ON r.oid = s.setrole
           WHERE s.setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database()) OR (s.setdatabase = 0 AND s.setrole <> 0)`,
       ),
@@ -378,7 +378,12 @@ export function databaseDepthRoutes(app: FastifyInstance, ctx: Ctx, cron: SqlCro
     const database = parse((overrides.find((o) => o.role === '')?.config as string[]) ?? null);
     const byRole = overrides
       .filter((o) => o.role)
-      .map((o) => ({ role: o.role as string, settings: parse(o.config as string[]) }));
+      // scope 'all': set with ALTER ROLE … SET (every database), else for this database only.
+      .map((o) => ({
+        role: o.role as string,
+        scope: o.everywhere ? ('all' as const) : ('database' as const),
+        settings: parse(o.config as string[]),
+      }));
     const me = (
       await q(`SELECT current_user AS u, (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS su`)
     )[0];
@@ -400,18 +405,29 @@ export function databaseDepthRoutes(app: FastifyInstance, ctx: Ctx, cron: SqlCro
   /** Set (or with value null, reset) a setting for the database or for one role in it. */
   app.put('/admin/v1/database/settings', async (req) => {
     const admin = await requireService(ctx, req);
-    const b = (req.body ?? {}) as { name?: unknown; value?: unknown; role?: unknown };
+    const b = (req.body ?? {}) as { name?: unknown; value?: unknown; role?: unknown; scope?: unknown };
     const name = String(b.name ?? '');
-    if (!SETTING_SET.has(name))
+    const resetting = b.value === null || b.value === undefined;
+    // Any setting already set can be reset (the list shows them all); only known ones can be set.
+    // ("all" is not a setting: RESET all would clear every one.)
+    const resettable =
+      resetting && name.toLowerCase() !== 'all' && /^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$/i.test(name);
+    if (!SETTING_SET.has(name) && !resettable)
       throw new ApiError(400, `Settings that can be changed here: ${DB_SETTINGS.join(', ')}`, 'unknown_setting');
     const role = b.role === undefined || b.role === null || b.role === '' ? null : String(b.role);
+    const everywhere = b.scope === 'all';
+    if (everywhere && !role) throw new ApiError(400, "scope 'all' is for a role's own settings");
     if (role && !(await q(`SELECT 1 FROM pg_roles WHERE rolname = $1`, [role])).length)
       throw new ApiError(404, 'Role not found', 'not_found');
     const value = b.value === null || b.value === undefined ? null : String(b.value).trim();
     if (value !== null && (!value || value.length > 1000 || /[\0\n]/.test(value)))
       throw new ApiError(400, 'value must be a single line');
     const dbName = (await q(`SELECT current_database() AS d`))[0].d as string;
-    const target = role ? `ROLE ${qi(role)} IN DATABASE ${qi(dbName)}` : `DATABASE ${qi(dbName)}`;
+    const target = role
+      ? everywhere
+        ? `ROLE ${qi(role)}`
+        : `ROLE ${qi(role)} IN DATABASE ${qi(dbName)}`
+      : `DATABASE ${qi(dbName)}`;
     const setting = name.includes('.') ? qi(name) : name;
     const sql = value === null ? `ALTER ${target} RESET ${setting}` : `ALTER ${target} SET ${setting} = ${ql(value)}`;
     // Check the value first: SET LOCAL in a rolled-back transaction gives PostgreSQL's own message.

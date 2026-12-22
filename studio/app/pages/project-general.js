@@ -27,7 +27,7 @@ const show = (/** @type {any} */ v) =>
 export async function generalCards() {
   /** @type {Project} */
   const p = await api.get('/admin/v1/project');
-  return [identityCard(p), restartCard(p), configFileCard(), pauseCard(p)];
+  return [identityCard(p), domainCard(), restartCard(p), configFileCard(), pauseCard(p)];
 }
 
 /** @param {Project} p */
@@ -69,6 +69,112 @@ function identityCard(p) {
       ),
     ),
     h('p', { class: 'muted' }, 'The installation id identifies this installation in licences and support requests.'),
+  );
+}
+
+/**
+ * Custom domain (item 456): point a domain at this server, check it reaches this installation
+ * over HTTPS, then make it the address apps are given (CONNECT_API_URL).
+ */
+function domainCard() {
+  const input = /** @type {HTMLInputElement} */ (
+    h('input', { type: 'text', placeholder: 'api.example.com', 'aria-label': 'Custom domain', autocomplete: 'off' })
+  );
+  const result = h('div', { 'data-part': 'domain-result' });
+  const yes = (/** @type {boolean} */ ok, /** @type {string} */ text) =>
+    h('li', null, h('span', { class: ['badge', ok ? 'good' : 'bad'] }, ok ? 'yes' : 'no'), ' ', text);
+  const check = async () => {
+    try {
+      const r = await api.post('/admin/v1/project/domain/check', { domain: input.value });
+      const records = [...r.dns.cname.map((/** @type {string} */ c) => `CNAME ${c}`), ...r.dns.a, ...r.dns.aaaa];
+      replace(
+        result,
+        h(
+          'ul',
+          { class: 'checks' },
+          yes(
+            r.resolves,
+            r.resolves ? `DNS: ${records.join(', ')}` : `DNS: ${r.domain} has no A, AAAA or CNAME record yet`,
+          ),
+          yes(
+            r.https.ok,
+            r.https.ok
+              ? `HTTPS answers at https://${r.domain}`
+              : `HTTPS at https://${r.domain}: ${r.https.error ?? `status ${r.https.status}`}`,
+          ),
+          yes(r.active, r.active ? 'It reaches this installation' : 'It does not reach this installation yet'),
+        ),
+        r.in_use
+          ? h('p', { class: 'callout good' }, `Apps are given https://${r.domain}.`)
+          : r.active
+            ? h(
+                'button',
+                {
+                  onclick: async () => {
+                    try {
+                      await api.patch('/admin/v1/settings', { values: { CONNECT_API_URL: `https://${r.domain}` } });
+                      toast(`Apps are now given https://${r.domain}`);
+                      refresh();
+                    } catch (e) {
+                      reportError(e);
+                    }
+                  },
+                },
+                `Use https://${r.domain} for apps`,
+              )
+            : null,
+      );
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  return h(
+    'section',
+    { class: 'card' },
+    h('h2', null, 'Custom domain'),
+    h(
+      'ol',
+      { class: 'steps' },
+      h(
+        'li',
+        null,
+        'Add a DNS record for the domain: an A (and AAAA) record with this server’s public address, or a CNAME to its current name.',
+      ),
+      h(
+        'li',
+        null,
+        'Serve it over HTTPS. With ',
+        h('code', null, 'bauta deploy init'),
+        ', set ',
+        h('code', null, 'BAUTA_DOMAIN'),
+        ' in the deployment’s .env and run ',
+        h('code', null, 'docker compose up -d caddy'),
+        ': Caddy gets the certificate by itself. Behind another proxy or load balancer, add the domain and its certificate there.',
+      ),
+      h(
+        'li',
+        null,
+        'Check it below, then use it: Connect, the snippets and the client setup then give apps this address.',
+      ),
+      h(
+        'li',
+        null,
+        'If users sign in with OAuth, SSO or magic links, update each provider’s callback URL and Authentication → Settings → Site URL.',
+      ),
+    ),
+    h(
+      'form',
+      {
+        class: 'inline',
+        onsubmit: (/** @type {Event} */ e) => {
+          e.preventDefault();
+          void check();
+        },
+      },
+      input,
+      h('button', { type: 'submit', class: 'secondary' }, 'Check domain'),
+    ),
+    result,
   );
 }
 

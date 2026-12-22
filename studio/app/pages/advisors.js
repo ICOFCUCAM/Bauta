@@ -339,14 +339,20 @@ async function rulesView() {
                         'aria-label': `${r.title} level`,
                         onchange: (/** @type {Event} */ e) => {
                           const v = /** @type {HTMLSelectElement} */ (e.target).value;
-                          void save(r.kind, { enabled: true, level: v === r.default_level ? null : v });
+                          void save(r.kind, {
+                            enabled: true,
+                            level: !v || (!r.scaled && v === r.default_level) ? null : v,
+                          });
                         },
                       },
+                      // A scaled rule's findings take their level from what was found (a table's
+                      // size, production or not): that is its default, and a fixed level overrides it.
+                      r.scaled ? h('option', { value: '', selected: !r.level_override }, 'By finding (default)') : null,
                       ['error', 'warn', 'info'].map((l) =>
                         h(
                           'option',
-                          { value: l, selected: l === r.level },
-                          `${LEVEL_LABEL[l]}${l === r.default_level ? ' (default)' : ''}`,
+                          { value: l, selected: r.scaled ? l === r.level_override : l === r.level },
+                          `${LEVEL_LABEL[l]}${!r.scaled && l === r.default_level ? ' (default)' : ''}`,
                         ),
                       ),
                     ),

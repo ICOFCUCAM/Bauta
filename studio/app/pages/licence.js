@@ -259,7 +259,11 @@ function documentsCard(support) {
       doc('SECURITY.md', 'Security policy', 'supported versions, and how to report a vulnerability privately'),
       doc('CODE_OF_CONDUCT.md', 'Code of conduct', 'for contributors'),
       doc('CONTRIBUTING.md', 'Contributing', 'how changes are proposed and reviewed'),
-      doc('clients', 'Client library licences', 'each client in clients/ has its own LICENSE file'),
+      doc(
+        'clients',
+        'Client library licences',
+        'the C#, Dart, Kotlin and Swift clients carry their own LICENSE file; the others fall under the repository’s LICENSE',
+      ),
     ),
     h('h3', null, 'Support'),
     support

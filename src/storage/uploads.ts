@@ -34,7 +34,8 @@ export class UploadStore {
   constructor(
     private db: Database,
     readonly engine: StorageEngine,
-    private maxBytes: number,
+    /** Read on use: STORAGE_MAX_RESUMABLE_BYTES applies without a restart. */
+    private maxBytesOf: () => number,
   ) {}
 
   async create(u: {
@@ -49,8 +50,8 @@ export class UploadStore {
     cacheControl: string | null;
     metadata?: Record<string, string>;
   }): Promise<UploadRow> {
-    if (u.length !== undefined && u.length > this.maxBytes)
-      throw new ApiError(413, `Uploads are limited to ${this.maxBytes} bytes`, 'too_large');
+    if (u.length !== undefined && u.length > this.maxBytesOf())
+      throw new ApiError(413, `Uploads are limited to ${this.maxBytesOf()} bytes`, 'too_large');
     // An id that can't be guessed: it is the upload's address.
     const id = randomBytes(24).toString('hex');
     const r = await this.db.query<UploadRow>(
@@ -150,7 +151,7 @@ export class UploadStore {
         cacheControl: u.cache_control,
         upsert: u.upsert,
         owner: u.owner,
-        maxBytes: this.maxBytes,
+        maxBytes: this.maxBytesOf(),
         inspect: { ip },
       });
     } finally {

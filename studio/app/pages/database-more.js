@@ -606,10 +606,11 @@ export async function dbSettingsTab() {
       ),
       r.roles.length
         ? grid(
-            ['Role', 'Setting', 'Value', ''],
+            ['Role', 'Applies to', 'Setting', 'Value', ''],
             r.roles.flatMap((/** @type {any} */ x) =>
               Object.entries(x.settings).map(([name, value]) => [
                 x.role,
+                x.scope === 'all' ? 'Every database' : 'This database',
                 code(name),
                 String(value),
                 h(
@@ -617,7 +618,11 @@ export async function dbSettingsTab() {
                   {
                     class: 'ghost small',
                     onclick: () =>
-                      act(() => api.put('/admin/v1/database/settings', { name, value: null, role: x.role }), 'Reset'),
+                      act(
+                        () =>
+                          api.put('/admin/v1/database/settings', { name, value: null, role: x.role, scope: x.scope }),
+                        'Reset',
+                      ),
                   },
                   'Reset',
                 ),
@@ -1081,17 +1086,29 @@ export async function editRole(r) {
     'Review SQL',
   );
   if (!v) return;
+  // Only what changed: CREATEDB, CREATEROLE and BYPASSRLS need a superuser (or, on PostgreSQL 16,
+  // those attributes on the role doing it), even when set to what they already are.
+  const flag = (/** @type {string} */ key, /** @type {string} */ word) =>
+    Boolean(v[key]) !== Boolean(r[key]) ? (v[key] ? word : `NO${word}`) : null;
+  const limit = v.connection_limit === '' || v.connection_limit === undefined ? -1 : Number(v.connection_limit);
+  const until = v.valid_until ? String(v.valid_until) : '';
   const attrs = [
-    v.login ? 'LOGIN' : 'NOLOGIN',
-    v.createdb ? 'CREATEDB' : 'NOCREATEDB',
-    v.createrole ? 'CREATEROLE' : 'NOCREATEROLE',
-    v.bypassrls ? 'BYPASSRLS' : 'NOBYPASSRLS',
-    v.inherit ? 'INHERIT' : 'NOINHERIT',
-    `CONNECTION LIMIT ${Number(v.connection_limit) || -1}`,
-    `VALID UNTIL ${v.valid_until ? lit(v.valid_until) : "'infinity'"}`,
-  ];
-  const sql = [`ALTER ROLE ${qi(r.name)} ${attrs.join(' ')};`];
+    flag('login', 'LOGIN'),
+    flag('createdb', 'CREATEDB'),
+    flag('createrole', 'CREATEROLE'),
+    flag('bypassrls', 'BYPASSRLS'),
+    flag('inherit', 'INHERIT'),
+    Number.isFinite(limit) && limit !== Number(r.connection_limit ?? -1) ? `CONNECTION LIMIT ${limit}` : null,
+    until !== (r.valid_until ? String(r.valid_until).slice(0, 10) : '')
+      ? `VALID UNTIL ${until ? lit(until) : "'infinity'"}`
+      : null,
+  ].filter(Boolean);
+  const sql = attrs.length ? [`ALTER ROLE ${qi(r.name)} ${attrs.join(' ')};`] : [];
   if (v.name !== r.name) sql.push(`ALTER ROLE ${qi(r.name)} RENAME TO ${qi(v.name)};`);
+  if (!sql.length) {
+    toast('Nothing changed');
+    return;
+  }
   await change(`Edit ${r.name}`, sql.join('\n'));
 }
 

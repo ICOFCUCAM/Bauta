@@ -35,6 +35,7 @@ const TABS = [
   ['alerts', 'Alerts'],
   ['drains', 'Log drains'],
   ['usage', 'Usage'],
+  ['diagnostics', 'Diagnostics'],
 ];
 const RANGES = ['10m', '30m', '1h', '3h', '6h', '24h', '7d', '14d', '30d'];
 
@@ -180,10 +181,71 @@ export async function observabilityPage(/** @type {string[]} */ params) {
     alerts,
     drains,
     usage,
+    diagnostics,
   });
   const page = pages[section];
   if (!page) return h('div', null, empty('Unknown section.'));
   return page();
+}
+
+// ---------------------------------------------------------------------------- diagnostics
+
+/** The installation checks `bauta doctor` runs (design 04), each with how to fix it. */
+async function diagnostics() {
+  const d = await api.get('/admin/v1/diagnostics');
+  const order = { fail: 0, warn: 1, ok: 2 };
+  const checks = [...d.checks].sort(
+    (a, b) => order[/** @type {'ok'} */ (a.status)] - order[/** @type {'ok'} */ (b.status)],
+  );
+  const tone = { ok: 'good', warn: 'warn', fail: 'bad' };
+  return h(
+    'div',
+    null,
+    pageHeader(
+      'Observability',
+      h('button', { class: 'secondary', onclick: () => refresh() }, icon('refresh'), 'Run again'),
+      'The installation checks `bauta doctor` runs: settings, database, migrations, security, files and tools',
+    ),
+    tabs('diagnostics'),
+    h(
+      'section',
+      { class: 'stats' },
+      stat('Failing', String(d.summary.fail), d.summary.fail ? 'bad' : undefined),
+      stat('Warnings', String(d.summary.warn), d.summary.warn ? 'warn' : undefined),
+      stat('Passing', String(d.summary.ok)),
+      stat('Checked', when(d.checked_at)),
+    ),
+    h(
+      'table',
+      { class: 'grid' },
+      h(
+        'thead',
+        null,
+        h(
+          'tr',
+          null,
+          h('th', null, 'Status'),
+          h('th', null, 'Area'),
+          h('th', null, 'Check'),
+          h('th', null, 'How to fix'),
+        ),
+      ),
+      h(
+        'tbody',
+        null,
+        checks.map((/** @type {any} */ c) =>
+          h(
+            'tr',
+            { 'data-check': c.id },
+            h('td', null, h('span', { class: ['badge', tone[/** @type {'ok'} */ (c.status)]] }, c.status)),
+            h('td', null, c.area),
+            h('td', null, h('strong', null, c.title), c.detail ? h('div', { class: 'muted small' }, c.detail) : null),
+            h('td', null, c.fix ?? h('span', { class: 'muted' }, '—')),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------- overview

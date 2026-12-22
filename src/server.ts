@@ -66,7 +66,7 @@ import { sentinelRoutes } from './sentinel/routes.js';
 import { Realtime } from './realtime/index.js';
 import { Metrics } from './metrics.js';
 import { claimsFor, requireService, type Ctx } from './context.js';
-import { AccessService, adminTokenOf, isAdminToken, policyFor } from './admin/access.js';
+import { AccessService, adminTokenOf, claimsForActor, isAdminToken, policyFor } from './admin/access.js';
 import { MemberService } from './admin/members.js';
 import { createBackend } from './storage/backends.js';
 import { StorageEngine } from './storage/engine.js';
@@ -363,7 +363,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     }),
   );
   if (cfg.sentinel.enabled) storage.inspector = uploadInspector;
-  const uploads = new UploadStore(db, storage, cfg.storage.maxResumableBytes);
+  const uploads = new UploadStore(db, storage, () => cfg.storage.maxResumableBytes);
   const replicaStore = replicaBackend(cfg);
   const replication = replicaStore ? new ReplicationWorker(db, objectStore, replicaStore, app.log) : null;
   if (replicaStore)
@@ -378,11 +378,11 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   storage.onChange((e) => replication?.enqueue(e));
   storage.onChange((e) => cdn.enqueue(e));
   const lifecycle = new LifecycleRunner(db, storage, uploads, cfg.storage.lifecycleIntervalSec, app.log);
-  const storageLog = new StorageLog(db, cfg.storage.logRetentionDays, warn);
+  const storageLog = new StorageLog(db, () => cfg.storage.logRetentionDays, warn);
   const media = new MediaTools(
     cfg.storage.ffmpegPath,
     path.join(path.resolve(cfg.storageDir), '.transforms', '.media-tmp'),
-    Math.min(cfg.storage.maxResumableBytes, 2 * 1024 ** 3),
+    () => Math.min(cfg.storage.maxResumableBytes, 2 * 1024 ** 3),
   );
   const importer = new Importer(
     db,
@@ -733,9 +733,27 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     return { db: bdb, schema: bschema };
   });
   branches.onReplaced = (name) => branchScopes.forget(name);
+  // Administrators may name a branch: by their credentials, or by the apikey Studio sends while
+  // an administrator acts as one of the app's users (the request then runs as that user, on the branch).
   branchSwitcher(app, branchScopes, async (req) => {
     try {
-      return (await claimsFor(ctx, req)).role === 'service_role';
+      if ((await claimsFor(ctx, req)).role === 'service_role') return true;
+    } catch {
+      /* fall through to the apikey */
+    }
+    const key = typeof req.headers.apikey === 'string' ? req.headers.apikey : undefined;
+    if (!key) return false;
+    try {
+      if (isAdminToken(key)) {
+        // The request itself runs as the user, so the preHandler never checked this credential:
+        // it must hold the permission the route needs, as if it had made the request.
+        const actor = await ctx.access.resolve(key, req);
+        const need = req.routeOptions.url ? policyFor(req.method, req.routeOptions.url, req.body) : undefined;
+        if (need === undefined || need === 'deny') return false;
+        if (need !== 'open' && !actor.permissions.has(need)) return false;
+        return claimsForActor(actor).role === 'service_role';
+      }
+      return (await ctx.jwt.verify(key)).role === 'service_role';
     } catch {
       return false;
     }
@@ -775,7 +793,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   projectWebhookRoutes(app, ctx, projectWebhooks);
   restRoutes(app, ctx);
   storageRoutes(app, ctx, storage);
-  tusRoutes(app, ctx, uploads, cfg.storage.maxResumableBytes);
+  tusRoutes(app, ctx, uploads, () => cfg.storage.maxResumableBytes);
   if (cfg.storage.s3Api) s3Routes(app, ctx, storage, uploads);
   s3KeyRoutes(app, ctx);
   storageKeyRoutes(app, ctx, storageKeys);
@@ -949,7 +967,9 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   lifecycle.start();
   replication?.start();
   cdn.start();
-  if (cfg.storage.accessLog) storageLog.start();
+  // Always started: STORAGE_ACCESS_LOG can be turned on in Studio, and the flush and clean-up
+  // timers must run then (an empty buffer costs nothing).
+  storageLog.start();
 
   return {
     app,

@@ -636,7 +636,7 @@ function shell() {
         'div',
         { class: 'callout info app-strip', 'data-part': 'branch' },
         h('strong', null, `Branch ${api.branch}: `),
-        'the SQL editor, Table editor and Database pages work on this branch. Auth, Storage, Functions and settings stay on main. ',
+        'the SQL editor, Table editor and Database pages work on this branch (the few Database tabs that stay on main say so). Auth, Storage, Functions and settings stay on main. ',
         h('a', { href: `#/branches/${encodeURIComponent(api.branch)}` }, 'Review and merge'),
         h('button', { type: 'button', class: 'secondary small', onclick: () => api.setBranch(null) }, 'Back to main'),
       ),

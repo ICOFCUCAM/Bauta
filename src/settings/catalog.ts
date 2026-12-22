@@ -579,6 +579,14 @@ const base: SettingDef[] = [
     type: 'bool',
   },
   {
+    key: 'CONNECT_API_URL',
+    section: 'general',
+    label: 'Public API address',
+    help: 'The https:// address apps use for this project, such as your custom domain. Shown on Connect and in the snippets. Empty: the address Studio is opened at.',
+    type: 'string',
+    placeholder: 'https://api.example.com',
+  },
+  {
     key: 'SUPPORT_URL',
     section: 'general',
     label: 'Support contact',
@@ -1264,6 +1272,7 @@ const PATHS: Record<string, string> = {
   AUTH_THIRD_PARTY_ISSUERS: 'auth.thirdPartyIssuers',
   MAINTENANCE_MODE: 'maintenance',
   SUPPORT_URL: 'supportUrl',
+  CONNECT_API_URL: 'connect.apiUrl',
   PROJECT_NAME: 'projectName',
   ADMIN_REQUIRE_MFA: 'adminRequireMfa',
   ADMIN_SESSION_HOURS: 'adminSessionHours',

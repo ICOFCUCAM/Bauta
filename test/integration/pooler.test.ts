@@ -278,6 +278,8 @@ test('Studio sees the pools, and the Connect page offers both pooler modes', asy
     ['session', String(session)],
   ]);
   assert.equal(conn.json().database.pooler.builtin, true);
+  // Without POOLER_TLS_CERT the pooler refuses TLS: its URLs must not ask for it (libpq would refuse).
+  for (const m of conn.json().database.methods.slice(1)) assert.doesNotMatch(m.url, /sslmode=require/, m.id);
 });
 
 test('TLS: clients can encrypt, and POOLER_REQUIRE_TLS refuses those that do not', async (t) => {

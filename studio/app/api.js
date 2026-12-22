@@ -129,8 +129,8 @@ export const api = {
     const headers = opts.anonymous ? { ...opts.headers } : { apikey: this.key ?? '', ...opts.headers };
     const imp = opts.anonymous ? null : this.acting();
     if (imp && /^\/(rest|storage|graphql)\/v1\//.test(path)) headers.authorization = `Bearer ${imp.token}`;
-    // On a branch: only administrators' requests follow it (not while acting as a user).
-    const onBranch = !opts.anonymous && !imp && this.branch && BRANCHED.test(path);
+    // On a branch: administrators' requests follow it, also while acting as one of the app's users.
+    const onBranch = !opts.anonymous && this.branch && BRANCHED.test(path);
     if (onBranch) headers['x-bauta-branch'] = /** @type {string} */ (this.branch);
     let body = opts.raw;
     if (opts.body !== undefined) {

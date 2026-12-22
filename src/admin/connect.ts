@@ -52,6 +52,9 @@ export function connectRoutes(app: FastifyInstance, ctx: Ctx) {
         ? `postgresql://${poolerHost}:${builtin.session}`
         : undefined
       : cfg.connect.sessionPoolerUrl;
+    // The built-in pooler offers TLS only with its own certificate (POOLER_TLS_CERT); without one,
+    // sslmode=require would make libpq refuse it. An external pooler goes by the database server.
+    const poolerSsl = (builtin ? Boolean(cfg.pooler.tlsCert) : info.server_ssl) ? '?sslmode=require' : '';
     const publishable = ctx.apiKeys
       ? ((await ctx.apiKeys.list()).find((k) => k.kind === 'publishable' && !k.revoked_at && k.value)?.value ??
         undefined)
@@ -81,7 +84,7 @@ export function connectRoutes(app: FastifyInstance, ctx: Ctx) {
         direct: conn(dbHost, String(dbPort), info.server_ssl ? '?sslmode=require' : ''),
         pooler: pooler
           ? {
-              url: conn(pooler.hostname, pooler.port || '6432', info.server_ssl ? '?sslmode=require' : ''),
+              url: conn(pooler.hostname, pooler.port || '6432', poolerSsl),
               mode: poolerMode,
               builtin: Boolean(builtin),
               ...(builtin && {
@@ -98,7 +101,7 @@ export function connectRoutes(app: FastifyInstance, ctx: Ctx) {
             ? [
                 {
                   id: poolerMode,
-                  url: conn(pooler.hostname, pooler.port || '6432', info.server_ssl ? '?sslmode=require' : ''),
+                  url: conn(pooler.hostname, pooler.port || '6432', poolerSsl),
                 },
               ]
             : []),
@@ -106,11 +109,7 @@ export function connectRoutes(app: FastifyInstance, ctx: Ctx) {
             ? [
                 {
                   id: 'session',
-                  url: conn(
-                    new URL(sessionPoolerUrl).hostname,
-                    new URL(sessionPoolerUrl).port || '5432',
-                    info.server_ssl ? '?sslmode=require' : '',
-                  ),
+                  url: conn(new URL(sessionPoolerUrl).hostname, new URL(sessionPoolerUrl).port || '5432', poolerSsl),
                 },
               ]
             : []),

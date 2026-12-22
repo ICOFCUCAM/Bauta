@@ -146,6 +146,7 @@
             <p class="docs-group">On this page</p>
             <ol>
               <li><a href="#the-quick-way-bauta-deploy-init">The quick way: bauta deploy init</a></li>
+              <li><a href="#custom-domain">Custom domain</a></li>
               <li><a href="#diagnostics">Diagnostics</a></li>
               <li><a href="#upgrades">Upgrades</a></li>
               <li><a href="#checklist">Checklist</a></li>
@@ -176,6 +177,14 @@ ssh you@server 'cd deploy &amp;&amp; docker compose exec bauta node dist/index.j
 <li><strong>The first owner</strong> is created with a one-time invitation from <code>invite-owner</code>, so no key needs copying.</li>
 </ul>
 <p>CI deploys exactly this (with <code>--domain localhost</code>), checks HTTPS and the diagnostics, and runs an upgrade, on every push.</p>
+<h2 id="custom-domain">Custom domain</h2>
+<p>Settings → General → <strong>Custom domain</strong> walks through it and checks it:</p>
+<ol>
+<li>Add a DNS record for the domain: an A (and AAAA) record with the server's public address, or a CNAME.</li>
+<li>Serve it over HTTPS. After <code>bauta deploy init</code>, set <code>BAUTA_DOMAIN</code> in the deployment's <code>.env</code> and run <code>docker compose up -d caddy</code>: Caddy gets the certificate by itself. Behind another proxy, add the domain and its certificate there.</li>
+<li><strong>Check domain</strong> looks up the DNS records and fetches <code>https://&lt;domain&gt;/.well-known/bauta-instance</code>, which answers with a hash only this installation gives. When it matches, <strong>Use https://&amp;lt;domain&amp;gt; for apps</strong> sets <code>CONNECT_API_URL</code>, the address Connect and the client snippets give apps (no restart).</li>
+<li>If users sign in with OAuth, SSO or magic links, update each provider's callback URL and Authentication → Settings → Site URL.</li>
+</ol>
 <h2 id="diagnostics">Diagnostics</h2>
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Where</th><th>Command</th></tr></thead>
@@ -185,6 +194,7 @@ ssh you@server 'cd deploy &amp;&amp; docker compose exec bauta node dist/index.j
 <tr><td>A settings file, before the first start</td><td><code>bauta doctor --env-file deploy/bauta.env</code></td></tr>
 </tbody>
 </table></div>
+<p>Studio shows the same checks, each with its fix, in Observability → <strong>Diagnostics</strong>.</p>
 <p>It checks the configuration, the database (reachability, version, superuser, roles, <code>CREATEDB</code>, PITR readiness, connections, clock skew), migrations, HTTPS, the JWT secret, writable folders and free disk space, <code>pg_dump</code>, the Deno runtime, SMTP and Redis. Every failure comes with the exact fix, and the exit code is 1 if anything fails.</p>
 <h2 id="upgrades">Upgrades</h2>
 <p>In the deployment folder:</p>

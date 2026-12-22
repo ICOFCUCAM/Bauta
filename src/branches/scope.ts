@@ -19,7 +19,7 @@ const SCOPED = [
   /^\/admin\/v1\/sql$/,
   /^\/admin\/v1\/schema$/,
   /^\/admin\/v1\/migrations(\/rollback)?$/,
-  /^\/admin\/v1\/database\/(snapshot|check|explain|functions|triggers|indexes|views|types|policies|policies\/test|comment|column-privileges|event-triggers|large-objects|maintenance|query-performance|query-performance\/reset|preview|extensions|schemas|sequences|publications|statistics|export)$/,
+  /^\/admin\/v1\/database\/(snapshot|check|explain|functions|triggers|indexes|views|types|policies|policies\/test|comment|column-privileges|event-triggers|large-objects|maintenance|query-performance|query-performance\/reset|preview|extensions|schemas|sequences|publications|statistics|export|storage|roles|roles\/:name\/privileges)$/,
   /^\/rest\/v1(\/.*)?$/,
 ];
 export const followsBranch = (url: string) => SCOPED.some((r) => r.test(url));

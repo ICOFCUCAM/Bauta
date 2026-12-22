@@ -36,7 +36,8 @@ function parseMetadata(raw: unknown): Record<string, string> {
 
 const httpDate = (d: Date) => d.toUTCString();
 
-export function tusRoutes(app: FastifyInstance, ctx: Ctx, uploads: UploadStore, maxBytes: number) {
+/** The size limit is read per request: STORAGE_MAX_RESUMABLE_BYTES applies without a restart. */
+export function tusRoutes(app: FastifyInstance, ctx: Ctx, uploads: UploadStore, maxBytesOf: () => number) {
   const { db } = ctx;
 
   app.register(async (scope) => {
@@ -46,7 +47,7 @@ export function tusRoutes(app: FastifyInstance, ctx: Ctx, uploads: UploadStore, 
 
     const tus = (reply: FastifyReply) => {
       for (const [k, v] of Object.entries(TUS_HEADERS)) reply.header(k, v);
-      return reply.header('Tus-Max-Size', String(maxBytes)).header('Cache-Control', 'no-store');
+      return reply.header('Tus-Max-Size', String(maxBytesOf())).header('Cache-Control', 'no-store');
     };
 
     const offsetOf = async (u: UploadRow) =>
@@ -107,17 +108,17 @@ export function tusRoutes(app: FastifyInstance, ctx: Ctx, uploads: UploadStore, 
       const length = Number(req.headers['upload-length']);
       if (!Number.isSafeInteger(length) || length <= 0)
         throw new ApiError(400, 'Upload-Length must be a positive number of bytes', 'invalid_length');
-      if (length > maxBytes)
+      if (length > maxBytesOf())
         return tus(reply)
           .code(413)
-          .send({ error: 'too_large', message: `Larger than ${maxBytes} bytes` });
+          .send({ error: 'too_large', message: `Larger than ${maxBytesOf()} bytes` });
       const meta = parseMetadata(req.headers['upload-metadata']);
       const bucket = bucketId(meta.bucketName);
       const name = objectName(meta.objectName);
       const mime = normalizeMime(meta.contentType ?? 'application/octet-stream');
       const upsert = req.headers['x-upsert'] === 'true';
       // Refuse now, not after the whole file has been sent.
-      uploads.engine.checkUpload(await uploads.engine.bucket(bucket), mime, length, maxBytes);
+      uploads.engine.checkUpload(await uploads.engine.bucket(bucket), mime, length, maxBytesOf());
       await probeInsert(db, claims, bucket, name, upsert);
       const u = await uploads.create({
         kind: 'tus',

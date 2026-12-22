@@ -1388,16 +1388,30 @@ async function publicationsTab() {
       'New publication',
       [
         { name: 'name', label: 'Name', required: true },
-        { name: 'tables', label: 'Tables', placeholder: 'public.orders, public.items', hint: 'Empty: all tables' },
+        {
+          name: 'tables',
+          label: 'Tables',
+          placeholder: 'orders, public.items',
+          hint: 'Comma-separated; a name without a schema is in public. Empty: all tables (needs a superuser).',
+        },
         { name: 'ops', label: 'Changes to send', value: 'insert, update, delete' },
       ],
       'Review SQL',
     );
     if (!r) return;
-    const list = String(r.tables)
+    // A bare name means public.<name>; a name that matches no table is refused, never dropped
+    // (an empty list would publish every table).
+    const typed = String(r.tables)
       .split(',')
-      .map((x) => x.trim())
-      .filter((x) => tables.includes(x));
+      .map((x) => x.trim().replace(/"/g, ''))
+      .filter(Boolean)
+      .map((x) => (x.includes('.') ? x : `public.${x}`));
+    const unknown = typed.filter((x) => !tables.includes(x));
+    if (unknown.length) {
+      toast(`No such table: ${unknown.join(', ')}`, 'error');
+      return;
+    }
+    const list = typed;
     const ops = String(r.ops)
       .toLowerCase()
       .split(/[\s,]+/)
@@ -2184,6 +2198,18 @@ const RENDER = /** @type {Record<string, () => Promise<HTMLElement>>} */ ({
   queues: queuesTab,
 });
 
+/** Tabs that show main even on a branch (Studio's branch switcher), and why. */
+const MAIN_ONLY = /** @type {Record<string, string>} */ ({
+  advisor: 'the advisor checks main',
+  replication: 'replication is set up for the server',
+  replicas: 'read replicas follow main',
+  connections: 'connections are listed for the whole server',
+  vault: "the vault's secrets are main's",
+  queues: "queues are main's",
+  cron: 'scheduled jobs run on main',
+  settings: 'these settings are the server’s and main’s',
+});
+
 /** @param {string[]} params */
 export async function databasePage([tab = 'schema']) {
   const active = RENDER[tab] ? tab : 'schema';
@@ -2193,6 +2219,13 @@ export async function databasePage([tab = 'schema']) {
     null,
     pageHeader('Database', null, 'Schema, objects, performance and migrations'),
     tabs(active),
+    api.branch && MAIN_ONLY[active]
+      ? h(
+          'p',
+          { class: 'callout warn', 'data-part': 'main-only' },
+          `This tab shows main, not the branch ${api.branch}: ${MAIN_ONLY[active]}.`,
+        )
+      : null,
     body,
   );
 }

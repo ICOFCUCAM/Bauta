@@ -414,7 +414,7 @@ On the same WebSocket:
 ```
 
 - **Public channels** can be joined by anyone with the project key.
-- **Private channels** (`config.private: true`) are authorized by RLS policies on `realtime.messages`: SELECT to join, INSERT to send. Use `realtime.topic()` in policies:
+- **Private channels** (`config.private: true`) are authorized by RLS policies on `realtime.messages`, per `extension`, as in Supabase: SELECT on `'broadcast'` rows to receive broadcasts, on `'presence'` rows to see presence; INSERT on `'broadcast'` to send, on `'presence'` to track. Either SELECT lets a client join; a policy that doesn't look at `extension` covers both. Use `realtime.topic()` in policies:
 
 ```sql
 CREATE POLICY "room members" ON realtime.messages FOR SELECT TO authenticated

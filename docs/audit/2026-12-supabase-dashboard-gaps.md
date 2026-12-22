@@ -58,6 +58,8 @@ The totals are now **566 Done, 3 Partial, 2 Missing, 33 Cloud-only**.
 
 **Branch switcher (22 December 2026).** Items 441, 443 and 444 are now Done: the Studio sidebar has a branch switcher, and the SQL editor, Table editor, Database pages and migrations follow it. The totals are now **569 Done, 0 Partial, 2 Missing, 33 Cloud-only**.
 
+**Third recheck (22 December 2026).** Four reviewers traced every item from Studio to the server again. They found 16 items that did not work end to end: Roles editing, Publications and role settings (53, 71, 73); Storage settings that needed a restart (180, 189); Realtime presence policies (223); a Health link to a missing page, three advisor rules whose level could not be set, and no PITR rule (230, 243, 259, 264, 267); branch-switcher tabs that showed main (443); custom domains (456, Cloud-only before); the Expo install command (575); and pooler connection strings asking for TLS the pooler does not offer (603, 604). All 16 are fixed. Multigres (356) moved from Cloud-only to Missing: it is open source and could be self-hosted, and Bauta has no sharding layer. The totals are now **570 Done, 0 Partial, 3 Missing, 31 Cloud-only**; the Missing items are Multigres and the two sign-in providers Supabase itself deprecated.
+
 What remained after the recheck, grouped:
 
 1. **Closed in batch 9 — defects found by the recheck.** The email templates page names only 5 of the 13 template kinds (the others show blank chips). The Integrations card says pipelines can copy to an analytics bucket, which they can't.

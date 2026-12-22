@@ -54,6 +54,14 @@ const rule = (
 
 export const BATCH9_RULES: Rule[] = [
   rule(
+    'pitr_disabled',
+    'security',
+    'configuration',
+    'info',
+    'Point-in-time recovery is off',
+    'Scheduled backups can lose the changes made since the last one. Point-in-time recovery streams every change, so the database can be restored to any second. Turn it on in Backups → Point-in-time recovery (PITR_ENABLED; the database role needs REPLICATION), or at your managed PostgreSQL provider.',
+  ),
+  rule(
     'db_connection_budget',
     'performance',
     'configuration',
@@ -200,6 +208,17 @@ export async function batch9Lints(q: Query, add: Add, check: Check, cfg?: Config
           title: `${d.servers} server${d.servers === 1 ? '' : 's'} may open ${budget} database connections; ${usable} are available`,
           detail: `Each server: DB_POOL_MAX ${cfg.dbPoolMax}${pooler ? `, pooler pool size ${pooler} per role and database` : ''} and 3 listeners. max_connections is ${d.max}, ${d.reserved} reserved for superusers. Lower DB_POOL_MAX (Project settings → Database), raise max_connections, or send apps through the pooler.`,
         });
+    });
+  if (cfg && !cfg.backups.pitr.enabled)
+    add({
+      kind: 'pitr_disabled',
+      object: 'backups',
+      category: 'configuration',
+      level: 'info',
+      title: 'Point-in-time recovery is off',
+      detail: cfg.backups.enabled
+        ? 'Scheduled backups are on, but a restore loses what changed since the last one. Backups → Point-in-time recovery (PITR_ENABLED=true; the database role needs REPLICATION), or turn on PITR at your managed PostgreSQL provider.'
+        : 'Scheduled backups and point-in-time recovery are both off. Backups → turn on scheduled backups and point-in-time recovery (PITR_ENABLED=true), or use your managed PostgreSQL provider’s.',
     });
   if (cfg) {
     const p = cfg.auth.password;

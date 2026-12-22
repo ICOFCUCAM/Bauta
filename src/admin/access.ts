@@ -239,6 +239,7 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/overview' || route === '/admin/v1/schema') return read ? 'project:read' : undefined;
   // Settings → General: the project's name and id; restarting the servers is for operations staff.
   if (route === '/admin/v1/project') return read ? 'project:read' : undefined;
+  if (route === '/admin/v1/project/domain/check') return 'security:write';
   if (route === '/admin/v1/restart') return 'security:write';
   // Connecting an app and the first-run checklist: the public key and addresses, no secrets.
   if (route === '/admin/v1/connect' || route === '/admin/v1/getting-started') return read ? 'project:read' : undefined;
@@ -279,6 +280,7 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Auth security (design 11): signing keys and hook configuration are security settings; email
   // templates are part of managing users. The JWKS is public by design: it holds only public keys.
   if (route === '/auth/v1/.well-known/jwks.json') return 'open';
+  if (route === '/.well-known/bauta-instance') return 'open';
   // OAuth server discovery documents (gap batch 6) are public too.
   if (
     route === '/auth/v1/.well-known/openid-configuration' ||

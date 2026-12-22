@@ -27,6 +27,7 @@ const LIVE_ROOTS = [
   'projectName',
   'maintenance',
   'supportUrl',
+  'connect',
   'databaseRequireTls',
   'pooler',
   'adminRequireMfa',
