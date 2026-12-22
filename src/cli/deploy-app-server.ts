@@ -150,9 +150,7 @@ export async function addAppServer(io: Io, o: AddAppServerOptions) {
 
   // Caddy: this deployment's own Caddyfile, or its site in a shared server's ../../sites/.
   const project = path.basename(path.dirname(dir)) === 'projects' ? path.basename(dir) : undefined;
-  const caddyPath = project
-    ? path.join(dir, '..', '..', 'sites', `${project}.Caddyfile`)
-    : path.join(dir, 'Caddyfile');
+  const caddyPath = project ? path.join(dir, '..', '..', 'sites', `${project}.Caddyfile`) : path.join(dir, 'Caddyfile');
   if (!existsSync(caddyPath)) throw new CliError(`${caddyPath} is missing: can't add the server to Caddy`);
   let caddy = await readFile(caddyPath, 'utf8');
   let upstreams: string[];
