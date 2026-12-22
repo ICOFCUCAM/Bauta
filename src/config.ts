@@ -316,6 +316,10 @@ export interface Config {
     schedulerEnabled: boolean;
     /** Outbound access for functions without allowed_hosts: any public host, or none (design 11). */
     defaultOutbound: 'any' | 'none';
+    /** CPU time one invocation may use, for functions without their own cpu_ms. */
+    cpuMs: number;
+    /** CPU time a function's invocations may use per minute on this server (0 = no budget). */
+    cpuMsPerMinute: number;
   };
   sentinel: {
     enabled: boolean;
@@ -1459,6 +1463,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       warmIdleMs: int('FUNCTIONS_WARM_IDLE_SECONDS', 600, 10, 86_400) * 1000,
       schedulerEnabled: bool('FUNCTIONS_SCHEDULER_ENABLED', true),
       defaultOutbound: functionsOutbound,
+      cpuMs: int('FUNCTIONS_CPU_MS', 2000, 10, 150_000),
+      cpuMsPerMinute: int('FUNCTIONS_CPU_MS_PER_MINUTE', 0, 0, 3_600_000),
     },
     sentinel: {
       enabled: bool('SENTINEL_ENABLED', true),

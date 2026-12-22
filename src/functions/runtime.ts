@@ -1,6 +1,6 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import https from 'node:https';
@@ -27,6 +27,17 @@ export interface FunctionRow {
   warm_instances?: number;
   /** Deno lockfile recorded at deploy: dependencies with integrity hashes (design 12). */
   lockfile?: string | null;
+  /** CPU time one invocation may use (null: FUNCTIONS_CPU_MS). */
+  cpu_ms?: number | null;
+  /** CPU time all invocations may use per minute on this server (null: FUNCTIONS_CPU_MS_PER_MINUTE; 0: no budget). */
+  cpu_ms_per_minute?: number | null;
+}
+
+/** Outbound policy, from allowed_hosts: null is the project default, [] denies every outside host. */
+export type EgressPolicy = 'default' | 'none' | 'allow_list';
+
+export function egressPolicy(allowed: string[] | null | undefined): EgressPolicy {
+  return !allowed ? 'default' : allowed.length ? 'allow_list' : 'none';
 }
 
 export interface InvokeRequest {
@@ -59,6 +70,8 @@ export interface InvokeOutcome {
   bytes: number;
   /** Served by a pre-started process. */
   warm: boolean;
+  /** CPU time the process used serving the request (null where it can't be measured). */
+  cpuMs: number | null;
 }
 
 export interface InvokeResponse {
@@ -88,6 +101,10 @@ export const WS_MAX_MESSAGE = 1024 * 1024;
 const MAX_EGRESS_REQUESTS = 50;
 const MAX_EGRESS_BYTES = 20 * 1024 * 1024;
 const EGRESS_TIMEOUT_MS = 15_000;
+/** How often running functions' CPU time is sampled. */
+const CPU_SAMPLE_MS = 50;
+/** HTTP status for a run stopped at its CPU limit (Supabase's WORKER_LIMIT). */
+export const CPU_LIMIT_STATUS = 546;
 const HOP_BY_HOP = new Set([
   'host',
   'connection',
@@ -157,6 +174,9 @@ export class FunctionRuntime {
   private standby = new Map<string, Instance[]>();
   private recent = new Map<string, { at: number; fn: FunctionRow; env: Record<string, string>; key: string }>();
   private reaper?: NodeJS.Timeout;
+  private cpuMonitor?: NodeJS.Timeout;
+  /** CPU used per function in the current one-minute window, on this server. */
+  private cpuWindows = new Map<string, { start: number; used: number }>();
   private stopped = false;
   readonly deno: string | null;
   private codeDir: string;
@@ -203,11 +223,16 @@ export class FunctionRuntime {
     this.gatewayPort = (this.gateway.address() as { port: number }).port;
     this.reaper = setInterval(() => this.reap(), Math.min(30_000, this.opts.warmIdleMs));
     this.reaper.unref();
+    if (cpuMeasurable()) {
+      this.cpuMonitor = setInterval(() => this.sampleCpu(), CPU_SAMPLE_MS);
+      this.cpuMonitor.unref();
+    }
   }
 
   async stop() {
     this.stopped = true;
     clearInterval(this.reaper);
+    clearInterval(this.cpuMonitor);
     for (const i of this.instances) i.kill();
     this.standby.clear();
     await new Promise<void>((resolve) => (this.gateway ? this.gateway.close(() => resolve()) : resolve()));
@@ -364,6 +389,13 @@ export class FunctionRuntime {
     if (!this.deno || this.stopped)
       throw new ApiError(503, 'Edge Functions are unavailable on this server', 'functions_unavailable');
     if (!existsSync(`${this.fileFor(fn)}.ready`)) await this.prepare(fn); // deployed by another instance, same lockfile
+    const wait = this.cpuQuotaWait(fn);
+    if (wait)
+      throw new ApiError(
+        429,
+        `Function "${fn.name}" has used its CPU budget of ${this.perMinuteBudget(fn)} ms for this minute; retry in ${wait} s`,
+        'function_cpu_quota_exceeded',
+      );
     await this.acquire();
     const started = performance.now();
     const key = instanceKey(fn, env);
@@ -389,7 +421,7 @@ export class FunctionRuntime {
       socket.onClose(code, reason);
     };
     const body = new PassThrough();
-    const outcome: InvokeOutcome = { logs: [], egress: inst.inv.egress, durationMs: 0, bytes: 0, warm };
+    const outcome: InvokeOutcome = { logs: [], egress: inst.inv.egress, durationMs: 0, bytes: 0, warm, cpuMs: null };
     let headSettled = false;
     let ended = false;
     let resolveHead!: (h: { status: number; headers: [string, string][] } | null) => void;
@@ -400,8 +432,10 @@ export class FunctionRuntime {
       clearTimeout(timer);
       this.release();
       outcome.durationMs = Math.round(performance.now() - started);
+      outcome.cpuMs = inst.cpuMs;
+      if (inst.cpuExceeded) outcome.error ??= this.cpuError(fn, inst);
       if (!headSettled) {
-        failStatus = timedOut ? 504 : 502;
+        failStatus = inst.cpuExceeded ? CPU_LIMIT_STATUS : timedOut ? 504 : 502;
         outcome.error ??= timedOut ? `Timed out after ${fn.timeout_ms} ms` : inst.exitReason();
         resolveHead(null);
       } else if (!ended) {
@@ -477,6 +511,7 @@ export class FunctionRuntime {
           if (e?.error) outcome.error = e.error;
           ended = true;
           body.end();
+          this.meterCpu(inst); // the last reading, before the process is gone
           inst.kill(); // it exits by itself; this just guarantees nothing lingers
         } else if (kind === 'X' && !headSettled) {
           const x = safeJson(payload) as { logs?: InvokeOutcome['logs']; error?: string } | undefined;
@@ -493,6 +528,8 @@ export class FunctionRuntime {
         if (!ended && !socket) inst.kill();
       });
       const line = { ...request, body: request.body?.length ? request.body.toString('base64') : undefined };
+      // CPU is counted from here: loading the code is bounded by timeout_ms, serving the request by cpu_ms.
+      inst.startMetering(fn.cpu_ms ?? this.ctx.cfg.functions.cpuMs);
       if (request.websocket) inst.write(line);
       else inst.send(line);
     }
@@ -643,6 +680,73 @@ export class FunctionRuntime {
     }
   }
 
+  // ------------------------------------------------------------------ CPU limits
+
+  private perMinuteBudget(fn: FunctionRow) {
+    return fn.cpu_ms_per_minute ?? this.ctx.cfg.functions.cpuMsPerMinute;
+  }
+
+  /** Seconds until a function that has spent its per-minute CPU budget may run again (0: it may run now). */
+  cpuQuotaWait(fn: FunctionRow): number {
+    const budget = this.perMinuteBudget(fn);
+    const w = this.cpuWindows.get(fn.name);
+    if (!budget || !w || Date.now() - w.start >= 60_000 || w.used < budget) return 0;
+    return Math.max(1, Math.ceil((w.start + 60_000 - Date.now()) / 1000));
+  }
+
+  /** CPU used by each function in the current minute (for the admin API). */
+  cpuStats(): Record<string, { used_ms: number; window_started_at: string }> {
+    const out: Record<string, { used_ms: number; window_started_at: string }> = {};
+    for (const [n, w] of this.cpuWindows)
+      if (Date.now() - w.start < 60_000)
+        out[n] = { used_ms: w.used, window_started_at: new Date(w.start).toISOString() };
+    return out;
+  }
+
+  private cpuError(fn: FunctionRow, inst: Instance) {
+    return inst.cpuExceeded === 'minute'
+      ? `CPU budget exceeded: this function used ${this.perMinuteBudget(fn)} ms of CPU time this minute`
+      : `CPU time limit exceeded: used ${inst.cpuMs} ms of ${inst.cpuLimit} ms`;
+  }
+
+  private sampleCpu() {
+    for (const inst of this.instances) this.meterCpu(inst);
+  }
+
+  /** Read one process's CPU time, charge it to its function's minute, and stop it if over a limit. */
+  private meterCpu(inst: Instance) {
+    const delta = inst.readCpu();
+    if (delta === null) return;
+    const fn = inst.inv.fn;
+    const now = Date.now();
+    let w = this.cpuWindows.get(fn.name);
+    if (!w || now - w.start >= 60_000) this.cpuWindows.set(fn.name, (w = { start: now, used: 0 }));
+    w.used += delta;
+    if (inst.cpuExceeded) return;
+    const budget = this.perMinuteBudget(fn);
+    if (inst.cpuMs > inst.cpuLimit) inst.cpuExceeded = 'invocation';
+    else if (budget && w.used > budget) inst.cpuExceeded = 'minute';
+    else return;
+    inst.kill();
+    this.ctx.sentinel.record({
+      ip: '-',
+      kind: 'function_cpu_limit',
+      category: 'resource_abuse',
+      severity: 2,
+      detail: {
+        function: fn.name,
+        version: fn.version,
+        limit: inst.cpuExceeded,
+        cpu_ms: inst.cpuMs,
+        cpu_limit_ms: inst.cpuExceeded === 'minute' ? budget : inst.cpuLimit,
+      },
+    });
+    this.ctx.log.warn(
+      { function: fn.name, cpu_ms: inst.cpuMs, limit: inst.cpuExceeded },
+      'function stopped at its CPU limit',
+    );
+  }
+
   private acquire(): Promise<void> {
     if (this.running < this.opts.maxConcurrency) {
       this.running++;
@@ -693,6 +797,14 @@ export class FunctionRuntime {
           inv,
           record,
           `outbound calls need allowed_hosts on this function (FUNCTIONS_DEFAULT_OUTBOUND=none); ${url.hostname} is not allowed`,
+          deny,
+        );
+      }
+      if (allow && !allow.length) {
+        return this.blocked(
+          inv,
+          record,
+          `this function's outbound policy is none (only this project's API); ${url.hostname} is not allowed`,
           deny,
         );
       }
@@ -811,6 +923,8 @@ function instanceKey(fn: FunctionRow, env: Record<string, string>) {
         fn.version,
         fn.timeout_ms,
         fn.memory_mb,
+        fn.cpu_ms,
+        fn.cpu_ms_per_minute,
         fn.allowed_hosts,
         fn.service_key,
         Object.entries(env).sort(([a], [b]) => (a < b ? -1 : 1)),
@@ -837,6 +951,13 @@ class Instance {
   taken = false;
   isReady = false;
   dead = false;
+  /** CPU time used since the request was sent, and the most it may use. */
+  cpuMs = 0;
+  cpuLimit = Infinity;
+  cpuExceeded?: 'invocation' | 'minute';
+  /** Process CPU time (ms) at the last reading; undefined until metering starts. */
+  private cpuSeen?: number;
+  private cpuBase = 0;
   private stderr = '';
   private pending = '';
   private stdoutBytes = 0;
@@ -910,6 +1031,25 @@ class Instance {
     this.child.stdout!.resume();
   }
 
+  /** Start counting CPU time against `limitMs` (when the request is handed to the function). */
+  startMetering(limitMs: number) {
+    this.cpuLimit = limitMs;
+    const now = processCpuMs(this.child.pid);
+    if (now === null) return;
+    this.cpuBase = this.cpuSeen = now;
+  }
+
+  /** Take a reading: the CPU time used since the last one, or null when not metered (or gone). */
+  readCpu(): number | null {
+    if (this.cpuSeen === undefined || this.dead) return null;
+    const now = processCpuMs(this.child.pid);
+    if (now === null || now < this.cpuSeen) return null;
+    const delta = now - this.cpuSeen;
+    this.cpuSeen = now;
+    this.cpuMs = now - this.cpuBase;
+    return delta;
+  }
+
   kill() {
     if (this.dead) return;
     try {
@@ -937,6 +1077,33 @@ class Instance {
     }
     // Stray output the function printed without a newline: frames are never this long.
     if (this.pending.length > 2 * 1024 * 1024) this.pending = '';
+  }
+}
+
+let clockTicks: number | undefined;
+
+/** CPU time is read from /proc, so it is measured (and limited) on Linux only. */
+function cpuMeasurable() {
+  return process.platform === 'linux' && existsSync('/proc/self/stat');
+}
+
+/** User plus system CPU time of a process, in ms, from /proc/<pid>/stat (all of its threads). */
+function processCpuMs(pid: number | undefined): number | null {
+  if (!pid || !cpuMeasurable()) return null;
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    // Fields after the command name (which may contain spaces) start at field 3; utime is 14, stime 15.
+    const f = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    if (clockTicks === undefined) {
+      try {
+        clockTicks = Number(execFileSync('getconf', ['CLK_TCK'], { encoding: 'utf8' }).trim()) || 100;
+      } catch {
+        clockTicks = 100;
+      }
+    }
+    return Math.round(((Number(f[11]) + Number(f[12])) * 1000) / clockTicks);
+  } catch {
+    return null;
   }
 }
 

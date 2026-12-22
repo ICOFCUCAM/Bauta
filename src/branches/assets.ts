@@ -49,6 +49,8 @@ interface Item {
 const SECRET_RE = /^[A-Z_][A-Z0-9_]{0,62}$/;
 const FN_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 const FN_SETTINGS = ['verify_jwt', 'timeout_ms', 'memory_mb', 'allowed_hosts', 'service_key', 'warm_instances'];
+/** Settings added later: part of a function's fingerprint only when set, so earlier fingerprints still match. */
+const FN_LIMITS = ['cpu_ms', 'cpu_ms_per_minute'];
 const sha = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 32);
 const keyOf = (kind: AssetKind, name: string) => `${kind}:${name}`;
 
@@ -79,13 +81,17 @@ export class BranchAssets {
     const out = new Map<string, Item>();
     const fns = await q.query(
       `SELECT name, source, hash, version, verify_jwt, timeout_ms, memory_mb, allowed_hosts, service_key,
-              warm_instances, lockfile, updated_at FROM bauta.functions ORDER BY name`,
+              warm_instances, lockfile, cpu_ms, cpu_ms_per_minute, updated_at FROM bauta.functions ORDER BY name`,
     );
     for (const r of fns.rows)
       out.set(keyOf('function', r.name), {
         kind: 'function',
         name: r.name,
-        hash: sha([r.source, ...FN_SETTINGS.map((k) => r[k] ?? null)]),
+        hash: sha([
+          r.source,
+          ...FN_SETTINGS.map((k) => r[k] ?? null),
+          ...(FN_LIMITS.some((k) => r[k] != null) ? FN_LIMITS.map((k) => r[k] ?? null) : []),
+        ]),
         row: r,
       });
     const secrets = await q.query(
@@ -151,13 +157,14 @@ export class BranchAssets {
     if (item.kind === 'function')
       await q.query(
         `INSERT INTO bauta.functions (name, source, hash, version, verify_jwt, timeout_ms, memory_mb, allowed_hosts,
-                                      service_key, warm_instances, lockfile)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                                      service_key, warm_instances, lockfile, cpu_ms, cpu_ms_per_minute)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          ON CONFLICT (name) DO UPDATE SET source = EXCLUDED.source, hash = EXCLUDED.hash,
            version = GREATEST(bauta.functions.version + 1, EXCLUDED.version), verify_jwt = EXCLUDED.verify_jwt,
            timeout_ms = EXCLUDED.timeout_ms, memory_mb = EXCLUDED.memory_mb, allowed_hosts = EXCLUDED.allowed_hosts,
            service_key = EXCLUDED.service_key, warm_instances = EXCLUDED.warm_instances,
-           lockfile = EXCLUDED.lockfile, updated_at = now()`,
+           lockfile = EXCLUDED.lockfile, cpu_ms = EXCLUDED.cpu_ms, cpu_ms_per_minute = EXCLUDED.cpu_ms_per_minute,
+           updated_at = now()`,
         [
           r.name,
           r.source,
@@ -170,6 +177,8 @@ export class BranchAssets {
           r.service_key,
           r.warm_instances ?? 0,
           r.lockfile ?? null,
+          r.cpu_ms ?? null,
+          r.cpu_ms_per_minute ?? null,
         ],
       );
     else if (item.kind === 'secret')
@@ -256,7 +265,7 @@ export class BranchAssets {
     return (
       await branch.query(
         `SELECT name, hash, version, verify_jwt, timeout_ms, memory_mb, allowed_hosts, service_key, warm_instances,
-                octet_length(source) AS size, updated_at FROM bauta.functions ORDER BY name`,
+                cpu_ms, cpu_ms_per_minute, octet_length(source) AS size, updated_at FROM bauta.functions ORDER BY name`,
       )
     ).rows;
   }
@@ -270,7 +279,13 @@ export class BranchAssets {
   /** Main's and the branch's version of one function, to compare. */
   async functionDiff(branch: Q, name: string) {
     const pick = (r: Record<string, any> | undefined) =>
-      r ? { source: r.source, version: r.version, ...Object.fromEntries(FN_SETTINGS.map((k) => [k, r[k]])) } : null;
+      r
+        ? {
+            source: r.source,
+            version: r.version,
+            ...Object.fromEntries([...FN_SETTINGS, ...FN_LIMITS].map((k) => [k, r[k] ?? null])),
+          }
+        : null;
     const [m, b] = await Promise.all([
       this.db.query(`SELECT * FROM bauta.functions WHERE name = $1`, [name]),
       branch.query(`SELECT * FROM bauta.functions WHERE name = $1`, [name]),
@@ -287,13 +302,16 @@ export class BranchAssets {
     const fn = parseFunctionDeploy(name, body, existing);
     const lockfile = await this.runtime.prepare(fn);
     const { rows } = await branch.query(
-      `INSERT INTO bauta.functions (name, source, hash, verify_jwt, timeout_ms, memory_mb, allowed_hosts, service_key, warm_instances, lockfile)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      `INSERT INTO bauta.functions (name, source, hash, verify_jwt, timeout_ms, memory_mb, allowed_hosts, service_key, warm_instances,
+                                    lockfile, cpu_ms, cpu_ms_per_minute)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        ON CONFLICT (name) DO UPDATE SET source = EXCLUDED.source, hash = EXCLUDED.hash, verify_jwt = EXCLUDED.verify_jwt,
          timeout_ms = EXCLUDED.timeout_ms, memory_mb = EXCLUDED.memory_mb, allowed_hosts = EXCLUDED.allowed_hosts,
          service_key = EXCLUDED.service_key, warm_instances = EXCLUDED.warm_instances, lockfile = EXCLUDED.lockfile,
+         cpu_ms = EXCLUDED.cpu_ms, cpu_ms_per_minute = EXCLUDED.cpu_ms_per_minute,
          version = bauta.functions.version + 1, updated_at = now()
-       RETURNING name, hash, version, verify_jwt, timeout_ms, memory_mb, allowed_hosts, service_key, warm_instances, updated_at`,
+       RETURNING name, hash, version, verify_jwt, timeout_ms, memory_mb, allowed_hosts, service_key, warm_instances,
+                 cpu_ms, cpu_ms_per_minute, updated_at`,
       [
         fn.name,
         fn.source,
@@ -305,6 +323,8 @@ export class BranchAssets {
         fn.service_key,
         fn.warm_instances,
         lockfile,
+        fn.cpu_ms,
+        fn.cpu_ms_per_minute,
       ],
     );
     return { ...rows[0], created: !existing, dependencies: FunctionRuntime.dependencies(lockfile).length };
