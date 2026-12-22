@@ -1,6 +1,6 @@
 // @ts-check
 import { api } from '../api.js';
-import { empty, h, icon, pageHeader, replace, when } from '../dom.js';
+import { copyText, empty, h, icon, pageHeader, replace, when } from '../dom.js';
 import { reportError } from '../main.js';
 
 /** The filters live in the URL, so a filtered view can be shared or bookmarked. */
@@ -44,14 +44,82 @@ function save(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+/**
+ * The hash chain's state: the newest entry's hash is an anchor to keep outside the database, and
+ * Verify recomputes every hash on the server and names the first entry that doesn't fit.
+ * @param {any} head
+ */
+function chainPanel(head) {
+  const box = h('div', { class: 'callout audit-chain', 'data-part': 'audit-chain' });
+  /** @param {any} head @param {any} [report] */
+  const show = (head, report) => {
+    const anchor = report?.last ?? (head && head.entries ? { id: head.last_id, hash: head.hash } : null);
+    box.className = `callout audit-chain${report ? (report.ok ? ' good' : ' bad') : ''}`;
+    replace(
+      box,
+      h(
+        'div',
+        { class: 'toolbar' },
+        h('strong', null, 'Hash chain'),
+        h(
+          'span',
+          null,
+          report
+            ? report.ok
+              ? `Intact: ${report.checked} entries checked.`
+              : `Broken at entry ${report.broken?.id ?? '?'}: ${report.broken?.reason ?? report.anchor?.reason ?? ''}`
+            : `${head?.entries ?? 0} entries chained. Not verified on this page yet.`,
+        ),
+        h(
+          'button',
+          {
+            class: 'secondary',
+            onclick: async (/** @type {Event} */ e) => {
+              const b = /** @type {HTMLButtonElement} */ (e.currentTarget);
+              b.disabled = true;
+              try {
+                const r = await api.get('/sentinel/v1/audit-log/verify');
+                show(r.head, r);
+              } catch (err) {
+                reportError(err);
+                b.disabled = false;
+              }
+            },
+          },
+          icon('check'),
+          'Verify chain',
+        ),
+      ),
+      anchor
+        ? h(
+            'p',
+            { class: 'fine' },
+            'Anchor (newest entry id and hash; keep a copy elsewhere to prove this history later): ',
+            h('code', { class: 'audit-chain-hash' }, `${anchor.id}:${anchor.hash}`),
+            ' ',
+            h(
+              'button',
+              { class: 'ghost', onclick: () => copyText(`${anchor.id}:${anchor.hash}`, 'Anchor copied') },
+              icon('copy'),
+              'Copy',
+            ),
+          )
+        : null,
+    );
+  };
+  show(head);
+  return box;
+}
+
 export async function logsPage() {
   const params = new URLSearchParams(location.hash.split('?')[1] ?? '');
   /** @type {Record<string, string>} */
   const f = {};
   for (const k of FILTERS) if (params.get(k)) f[k] = /** @type {string} */ (params.get(k));
-  const [entries, facets] = await Promise.all([
+  const [entries, facets, chain] = await Promise.all([
     api.get('/sentinel/v1/audit-log', { limit: PAGE, ...f }),
     api.get('/sentinel/v1/audit-log/facets').catch(() => ({ actions: [], actors: [] })),
+    api.get('/sentinel/v1/audit-log/chain').catch(() => null),
   ]);
 
   const local = (/** @type {string | undefined} */ iso) => {
@@ -134,8 +202,9 @@ export async function logsPage() {
         h('button', { class: 'secondary', onclick: () => download('csv') }, icon('download'), 'Export CSV'),
         h('button', { class: 'secondary', onclick: () => download('json') }, icon('download'), 'Export JSON'),
       ),
-      'Every administrative action. Entries cannot be edited or deleted; exports are recorded too.',
+      'Every administrative action. Entries cannot be edited or deleted, and each one is hash-chained to the one before it; exports are recorded too.',
     ),
+    chain ? chainPanel(chain.head) : null,
     h(
       'form',
       { class: 'toolbar filters', role: 'search', 'aria-label': 'Search the audit log', onsubmit: apply },

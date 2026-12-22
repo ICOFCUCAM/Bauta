@@ -150,6 +150,7 @@
               <li><a href="#sessions-and-tokens">Sessions and tokens</a></li>
               <li><a href="#rotating-the-jwt-secret">Rotating the JWT secret</a></li>
               <li><a href="#configuration-drift-and-retention">Configuration drift and retention</a></li>
+              <li><a href="#tamper-evident-audit-log">Tamper-evident audit log</a></li>
               <li><a href="#operating-sentinel">Operating Sentinel</a></li>
               <li><a href="#tenant-isolation">Tenant isolation</a></li>
               <li><a href="#known-limitations">Known limitations</a></li>
@@ -252,6 +253,15 @@
 <li><strong>Profiles.</strong> <code>SECURITY_PROFILE</code> sets hardened defaults and refuses the weakest settings in production with <code>enterprise</code> and <code>high-risk</code> (<a href="/docs/configuration#security-profiles">configuration.md</a>).</li>
 <li><strong>Drift.</strong> Approve the security settings as a baseline; the posture audit then raises a high finding naming every setting that changed. Approvals are in the audit log, and the settings never include secrets.</li>
 <li><strong>Retention.</strong> Security events and webhook delivery history are pruned on a schedule; security events can be archived first. The audit log is never pruned.</li>
+</ul>
+<h2 id="tamper-evident-audit-log">Tamper-evident audit log</h2>
+<p>The audit log (<code>bauta.audit_log</code>) is append-only: a trigger refuses updates, deletes and <code>TRUNCATE</code>. Someone with owner or superuser access to the database can still switch that trigger off, so every entry is also hash-chained to the one before it. A changed, removed or reordered entry then breaks the chain.</p>
+<ul>
+<li><strong>How each hash is made.</strong> A trigger computes it as the entry is written, so every way of writing an entry is covered. <code>prev_hash</code> is the previous entry's hash (64 zeros for the first). <code>hash</code> is the SHA-256, in lowercase hex, of <code>prev_hash</code>, then <code>|</code>, then these fields joined with <code>|</code>: <code>id</code>, <code>at</code> (UTC, <code>YYYY-MM-DDTHH:MI:SS.USZ</code>), <code>actor</code>, <code>action</code>, <code>target</code>, <code>ip</code>, <code>request_id</code> and <code>detail</code> (its PostgreSQL <code>jsonb</code> text). Each field is written as its length in UTF-8 bytes, <code>:</code>, then the text; a missing field is <code>~</code>. A writer can't choose its own hashes.</li>
+<li><strong>Concurrent writers.</strong> Adding an entry locks the chain head (<code>bauta.audit_chain_head</code>), so writers line up instead of forking the chain. Chain order is id order: an id taken before waiting for the lock is replaced by a newer one. In a <code>REPEATABLE READ</code> or <code>SERIALIZABLE</code> transaction, two concurrent audit writes end in a serialization failure (retry it) rather than a fork. A transaction that writes an entry holds the lock until it commits.</li>
+<li><strong>Existing entries.</strong> Migration 0056 chains the entries already in the log, oldest first.</li>
+<li><strong>Verifying.</strong> <code>GET /sentinel/v1/audit-log/verify</code> recomputes every hash in Bauta's own code, not in the database, so a replaced trigger or function can't vouch for itself. It reports the first entry that doesn't fit and why: changed, an entry before it removed, the first entries removed, or the newest entries removed (the chain head names an entry that is gone). The same check is <code>bauta audit verify</code> (exit code 1 if the chain is broken) and the <strong>Verify chain</strong> button on Studio's <strong>Audit log</strong> page. All need <code>audit:read</code>.</li>
+<li><strong>Anchors.</strong> Someone with owner access could rebuild the whole chain after a change, which is consistent again. Keep anchors outside the database to catch this: the newest entry's id and hash, shown on Studio's Audit log page, at <code>GET /sentinel/v1/audit-log/chain</code> and printed by <code>bauta audit verify</code>. Every entry sent by an <a href="/docs/observability#log-drains">audit log drain</a> carries its <code>prev_hash</code> and <code>hash</code>, and so do exports, so the drain's destination holds a copy of every anchor. Check an anchor with <code>bauta audit verify --anchor &lt;id&gt;:&lt;hash&gt;</code> (or <code>anchor_id</code> and <code>anchor_hash</code> on the verify endpoint): it fails if that entry's hash changed.</li>
 </ul>
 <h2 id="operating-sentinel">Operating Sentinel</h2>
 <ul>

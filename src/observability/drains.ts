@@ -54,7 +54,15 @@ export function auditEntry(r: Record<string, unknown>): Record<string, unknown> 
     request_id: r.request_id ?? null,
     ip: r.ip ?? null,
     message: `${r.actor} ${r.action}${r.target ? ` ${r.target}` : ''}`,
-    data: { actor: r.actor, action: r.action, target: r.target ?? null, detail: r.detail ?? {} },
+    data: {
+      actor: r.actor,
+      action: r.action,
+      target: r.target ?? null,
+      detail: r.detail ?? {},
+      // The entry's place in the audit hash chain: a copy kept here can prove the history later.
+      prev_hash: r.prev_hash ?? null,
+      hash: r.hash ?? null,
+    },
   };
 }
 
@@ -178,7 +186,7 @@ export class DrainShipper {
       const rows = audit
         ? (
             await this.db.query(
-              `SELECT id, at, actor, action, target, ip, request_id, detail FROM bauta.audit_log
+              `SELECT id, at, actor, action, target, ip, request_id, detail, prev_hash, hash FROM bauta.audit_log
                 WHERE id > $1 AND id <= $3
                   AND ($2::text[] IS NULL OR EXISTS (SELECT 1 FROM unnest($2::text[]) p WHERE action LIKE p || '%'))
                 ORDER BY id LIMIT ${BATCH}`,

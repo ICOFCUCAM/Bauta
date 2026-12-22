@@ -246,9 +246,12 @@ curl -X POST https://your-project.example.com/secret-scanning/v1/report \
 <ul>
 <li>In CSV, a cell that starts with <code>= + - @</code> is prefixed with <code>'</code>, so spreadsheets don't run it as a formula.</li>
 <li>Every export is itself recorded as <code>audit_log.export</code>.</li>
+<li>Entries, in lists and exports, include <code>prev_hash</code> and <code>hash</code>, their place in the audit log's <a href="/docs/security#tamper-evident-audit-log">hash chain</a>.</li>
 </ul></li>
+<li><code>GET /sentinel/v1/audit-log/chain</code> returns the chain's newest entry (<code>last_id</code>, <code>hash</code>, <code>entries</code>): an anchor to keep elsewhere.</li>
+<li><code>GET /sentinel/v1/audit-log/verify</code> recomputes the chain and reports the first entry that doesn't fit (<code>ok</code>, <code>checked</code>, <code>last</code>, <code>head</code>, <code>broken</code>). With <code>anchor_id</code> and <code>anchor_hash</code>, it also checks that entry still has that hash (<code>anchor</code>).</li>
 </ul>
-<p>Studio's <strong>Audit log</strong> page has the same filters, keeps them in the URL, pages back through older entries and exports CSV or JSON. All of these need the <code>audit:read</code> permission.</p>
+<p>Studio's <strong>Audit log</strong> page has the same filters, keeps them in the URL, pages back through older entries and exports CSV or JSON. It also shows the chain's newest hash and verifies the chain. All of these need the <code>audit:read</code> permission.</p>
 <h2 id="event-webhooks">Event webhooks</h2>
 <p>Every audited action is also a project event: a member invited, an API key revoked, a backup restored, a setting changed and so on. Event webhooks subscribe to these events.</p>
 <ul>

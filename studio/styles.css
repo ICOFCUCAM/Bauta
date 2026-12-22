@@ -3788,3 +3788,11 @@ dialog.dialog:has(.upgrade-follow),
 dialog.dialog:has(.upgrade-form) {
   width: min(760px, calc(100vw - 24px));
 }
+
+/* Audit log: the hash chain's status and anchor. */
+.audit-chain .toolbar {
+  margin: 0;
+}
+.audit-chain-hash {
+  word-break: break-all;
+}

@@ -344,6 +344,7 @@ bauta functions deploy --remote</code></pre>
 <tr><td><code>doctor [--remote]</code> / <code>doctor --env-file f</code></td><td>Diagnose an installation, or check settings offline</td></tr>
 <tr><td><code>upgrade --to X.Y.Z [--dir deploy] [--force]</code></td><td>Backup, rehearsal on a copy, switch, automatic rollback</td></tr>
 <tr><td><code>upgrade --rollback [--restore-data]</code></td><td>Undo the last upgrade</td></tr>
+<tr><td><code>audit verify [--anchor id:hash] [--json]</code></td><td>Recompute the audit log's hash chain and name the first entry that was changed or removed; with <code>--anchor</code>, also check an id and hash kept elsewhere. Prints the newest entry as an anchor. Exits with <code>1</code> if the chain is broken. Needs <code>audit:read</code>. See <a href="/docs/security#tamper-evident-audit-log">tamper-evident audit log</a>.</td></tr>
 </tbody>
 </table></div>
 <h2 id="other-commands">Other commands</h2>

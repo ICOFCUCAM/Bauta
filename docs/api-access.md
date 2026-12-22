@@ -109,8 +109,11 @@ Other endpoints:
 - `GET /sentinel/v1/audit-log/export?format=csv|json` downloads up to 50,000 matching entries.
   - In CSV, a cell that starts with `= + - @` is prefixed with `'`, so spreadsheets don't run it as a formula.
   - Every export is itself recorded as `audit_log.export`.
+  - Entries, in lists and exports, include `prev_hash` and `hash`, their place in the audit log's [hash chain](security.md#tamper-evident-audit-log).
+- `GET /sentinel/v1/audit-log/chain` returns the chain's newest entry (`last_id`, `hash`, `entries`): an anchor to keep elsewhere.
+- `GET /sentinel/v1/audit-log/verify` recomputes the chain and reports the first entry that doesn't fit (`ok`, `checked`, `last`, `head`, `broken`). With `anchor_id` and `anchor_hash`, it also checks that entry still has that hash (`anchor`).
 
-Studio's **Audit log** page has the same filters, keeps them in the URL, pages back through older entries and exports CSV or JSON. All of these need the `audit:read` permission.
+Studio's **Audit log** page has the same filters, keeps them in the URL, pages back through older entries and exports CSV or JSON. It also shows the chain's newest hash and verifies the chain. All of these need the `audit:read` permission.
 
 ## Event webhooks
 
