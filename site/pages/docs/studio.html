@@ -256,6 +256,7 @@
 <tr><td><strong>API &amp; keys</strong></td><td>Project URL, anon key, client snippet, TypeScript types download, OpenAPI document</td></tr>
 </tbody>
 </table></div>
+<p><strong>User data requests.</strong> On a user's page in Authentication, <strong>Export data</strong> downloads what Bauta holds about them (JSON, or an archive with their files), and <strong>Erase user</strong> shows a dry run of every change, then asks for their email before erasing. Authentication → <strong>Data requests</strong> maps the columns of your tables that hold a user id and lists past erasures (<a href="/docs/security#user-data-export-and-erasure">details</a>).</p>
 <p>New tables are created <strong>with row level security enabled</strong> and an owner-only policy by default. Studio always shows the SQL before it runs. Tables without RLS are flagged in red throughout.</p>
 <p><img src="/site/docs/studio-sql-editor.webp" alt="Studio's SQL editor with a query on the projects table and its two result rows" loading="lazy" decoding="async" /></p>
 <p><img src="/site/docs/studio-security.webp" alt="Studio's security center: recent security events, the firewall tester blocking a SQL injection sample, and the Sentinel rules" loading="lazy" decoding="async" /></p>

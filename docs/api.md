@@ -66,6 +66,7 @@ Redirect targets must be on `SITE_URL` or listed in `AUTH_REDIRECT_URLS`; anythi
 | `GET /devices`                             | user | Devices the user signed in from (`id`, `identified`, `first_seen_at`, `last_seen_at`, `ip`, `user_agent`, `sessions`, `current`)                                                                                                                                        |
 | `DELETE /devices/{id}`                     | user | Sign a device out: ends its sessions at once and forgets it                                                                                                                                                                                                             |
 | `DELETE /user/identities/{id}`             | user | Unlink an OAuth identity (one sign-in method must remain)                                                                                                                                                                                                               |
+| `GET /user/export`                         | user | Download what Bauta holds about you, as JSON; only with `AUTH_SELF_EXPORT=true`, once every `AUTH_SELF_EXPORT_INTERVAL_HOURS`                                                                                                                                           |     |
 
 **Devices and sign-in risk.** An app can send its own long-lived random identifier in the `X-Device-Id` header (8–200 printable characters, e.g. a UUID kept in local storage; with supabase-js, `createClient(url, key, { global: { headers: { 'X-Device-Id': id } } })`). Bauta stores only an HMAC of it. Without the header the device is told apart by its user agent. Access tokens carry `device_id` (the device's record id) and, on the sign-in that first recorded the device, `new_device: true`. A sign-in that must pass MFA first (`AUTH_SIGNIN_RISK_ACTION=mfa`) carries `step_up_required: true`: until the session is verified to `aal2` with `POST /factors/{id}/challenge` and `/verify`, its tokens are refused elsewhere with `403 mfa_step_up_required`, and only `/factors`, `GET /user` and `/logout` accept them. Admins: `GET /admin/users/{id}/devices` and `DELETE /admin/users/{id}/devices/{device_id}` (service key, audited). See [devices and sign-in risk](security.md#devices-and-sign-in-risk).
 
@@ -104,6 +105,15 @@ Require MFA in RLS policies with `auth.aal() = 'aal2'`. A code from a time step 
 | `GET /admin/impersonations` · `POST /admin/impersonations/{id}/end` | Recent impersonations; end one now                                                                                         |
 
 All admin actions are recorded in the audit log.
+
+**User data export and erasure** (these paths are under `/admin/v1`, not `/auth/v1`; [details](security.md#user-data-export-and-erasure)):
+
+| Method & path                                     | Description                                                                                                                                                                                                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /admin/v1/auth/users/{id}/export?files=`     | Everything Bauta holds about the user, as JSON, or with `files=true` a tar archive that also holds their files                                                                                                                                   |
+| `POST /admin/v1/auth/users/{id}/erase`            | `{dry_run: true}` → the plan and its `fingerprint`; then `{fingerprint, confirm: <email>}` erases the user in one transaction                                                                                                                    |
+| `GET` · `PUT /admin/v1/auth/data-subject/columns` | Columns that hold a user id: foreign keys to `auth.users`, and the mapping. `PUT {columns: [{table_schema, table_name, column_name, action, anonymise_columns?}]}` replaces the mapping; `action` is `delete`, `set_null`, `anonymise` or `keep` |
+| `GET /admin/v1/auth/erasures`                     | Past erasures: erasure id, counts and who ran them                                                                                                                                                                                               |
 
 ### Tokens and claims
 

@@ -217,6 +217,7 @@
 <tr><td><code>GET /devices</code></td><td>user</td><td>Devices the user signed in from (<code>id</code>, <code>identified</code>, <code>first_seen_at</code>, <code>last_seen_at</code>, <code>ip</code>, <code>user_agent</code>, <code>sessions</code>, <code>current</code>)</td></tr>
 <tr><td><code>DELETE /devices/{id}</code></td><td>user</td><td>Sign a device out: ends its sessions at once and forgets it</td></tr>
 <tr><td><code>DELETE /user/identities/{id}</code></td><td>user</td><td>Unlink an OAuth identity (one sign-in method must remain)</td></tr>
+<tr><td><code>GET /user/export</code></td><td>user</td><td>Download what Bauta holds about you, as JSON; only with <code>AUTH_SELF_EXPORT=true</code>, once every <code>AUTH_SELF_EXPORT_INTERVAL_HOURS</code></td></tr>
 </tbody>
 </table></div>
 <p><strong>Devices and sign-in risk.</strong> An app can send its own long-lived random identifier in the <code>X-Device-Id</code> header (8–200 printable characters, e.g. a UUID kept in local storage; with supabase-js, <code>createClient(url, key, { global: { headers: { 'X-Device-Id': id } } })</code>). Bauta stores only an HMAC of it. Without the header the device is told apart by its user agent. Access tokens carry <code>device_id</code> (the device's record id) and, on the sign-in that first recorded the device, <code>new_device: true</code>. A sign-in that must pass MFA first (<code>AUTH_SIGNIN_RISK_ACTION=mfa</code>) carries <code>step_up_required: true</code>: until the session is verified to <code>aal2</code> with <code>POST /factors/{id}/challenge</code> and <code>/verify</code>, its tokens are refused elsewhere with <code>403 mfa_step_up_required</code>, and only <code>/factors</code>, <code>GET /user</code> and <code>/logout</code> accept them. Admins: <code>GET /admin/users/{id}/devices</code> and <code>DELETE /admin/users/{id}/devices/{device_id}</code> (service key, audited). See <a href="/docs/security#devices-and-sign-in-risk">devices and sign-in risk</a>.</p>
@@ -254,6 +255,16 @@
 </tbody>
 </table></div>
 <p>All admin actions are recorded in the audit log.</p>
+<p><strong>User data export and erasure</strong> (these paths are under <code>/admin/v1</code>, not <code>/auth/v1</code>; <a href="/docs/security#user-data-export-and-erasure">details</a>):</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Method &amp; path</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td><code>GET /admin/v1/auth/users/{id}/export?files=</code></td><td>Everything Bauta holds about the user, as JSON, or with <code>files=true</code> a tar archive that also holds their files</td></tr>
+<tr><td><code>POST /admin/v1/auth/users/{id}/erase</code></td><td><code>{dry_run: true}</code> → the plan and its <code>fingerprint</code>; then <code>{fingerprint, confirm: &lt;email&gt;}</code> erases the user in one transaction</td></tr>
+<tr><td><code>GET</code> · <code>PUT /admin/v1/auth/data-subject/columns</code></td><td>Columns that hold a user id: foreign keys to <code>auth.users</code>, and the mapping. <code>PUT {columns: [{table_schema, table_name, column_name, action, anonymise_columns?}]}</code> replaces the mapping; <code>action</code> is <code>delete</code>, <code>set_null</code>, <code>anonymise</code> or <code>keep</code></td></tr>
+<tr><td><code>GET /admin/v1/auth/erasures</code></td><td>Past erasures: erasure id, counts and who ran them</td></tr>
+</tbody>
+</table></div>
 <h3 id="tokens-and-claims">Tokens and claims</h3>
 <p>A session is <code>{access_token, token_type, expires_in, expires_at, refresh_token, user}</code>. Access token claims readable in SQL with <code>auth.jwt()</code>:</p>
 <p><code>sub</code>, <code>role</code> (<code>authenticated</code>), <code>email</code>, <code>session_id</code>, <code>aal</code> (<code>aal1</code>/<code>aal2</code>), <code>amr</code> (<code>[{method, timestamp}]</code>), <code>is_anonymous</code>, <code>app_metadata</code> (including <code>provider</code>, <code>providers</code>), and <code>user_metadata</code>. Set <code>AUTH_HOOK_CUSTOM_ACCESS_TOKEN=schema.fn</code> to add claims with a SQL function <code>(event jsonb) returns jsonb</code> that returns <code>{&quot;claims&quot;: {...}}</code>. Protected claims (<code>sub</code>, <code>role</code>, <code>aal</code>, <code>session_id</code> and others) can't be changed by the hook.</p>

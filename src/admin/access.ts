@@ -314,6 +314,13 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/auth/email-templates/frame/:token') return 'open';
   // Login providers: listing and testing them reads configuration and calls the provider; it changes nothing.
   if (route === '/admin/v1/auth/providers' || route === '/admin/v1/auth/providers/:name/test') return 'security:read';
+  // Data-subject requests: an export reads the user's rows in every mapped table, bypassing RLS
+  // (files also need storage:read); erasure changes them (and also needs users:write and
+  // storage:write, checked by the handler). The column mapping decides what erasure changes.
+  if (route === '/admin/v1/auth/users/:id/export') return read ? 'data:read' : undefined;
+  if (route === '/admin/v1/auth/users/:id/erase') return read ? undefined : 'data:write';
+  if (route === '/admin/v1/auth/data-subject/columns') return rw('users:read', 'data:write');
+  if (route === '/admin/v1/auth/erasures') return read ? 'users:read' : undefined;
   // Importing users from Supabase creates users, with their password hashes and sessions.
   if (route.startsWith('/admin/v1/auth/imports')) return rw('users:read', 'users:write');
   if (route.startsWith('/admin/v1/auth/email-templates'))

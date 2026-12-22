@@ -2,6 +2,7 @@
 import { api } from '../api.js';
 import { activityCard } from './auth-audit.js';
 import { authTabs } from './auth-security.js';
+import { eraseUser, exportUser } from './auth-data.js';
 import { confirmDialog, empty, formDialog, h, icon, pageHeader, toast, when, emptyArt } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
@@ -316,6 +317,16 @@ export async function userPage(params) {
               'Unban',
             )
           : h('button', { class: 'warn', onclick: ban }, 'Ban'),
+        api.can('data:read')
+          ? h(
+              'button',
+              { class: 'secondary', 'data-action': 'export-user', onclick: () => exportUser(id) },
+              'Export data',
+            )
+          : null,
+        api.can('data:write') && api.can('users:write') && api.can('storage:write')
+          ? h('button', { class: 'danger', 'data-action': 'erase-user', onclick: () => eraseUser(id) }, 'Erase user')
+          : null,
         h(
           'button',
           {
