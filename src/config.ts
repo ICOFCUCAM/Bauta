@@ -365,6 +365,10 @@ export interface AuthConfig {
   redirectUrls: string[];
   /** Require users to confirm their email before signing in with a password. */
   emailConfirm: boolean;
+  /** The email provider: off refuses email sign-ups, sign-ins, codes and links (AUTH_EMAIL_ENABLED). */
+  emailEnabled: boolean;
+  /** An email change is confirmed from both the current and the new address (AUTH_SECURE_EMAIL_CHANGE). */
+  secureEmailChange: boolean;
   anonymousEnabled: boolean;
   /** smtp(s)://user:pass@host:port, "log" or "memory". */
   mailTransport: string;
@@ -488,6 +492,10 @@ export interface SmsConfig {
   allowedCountries: string[];
   maxPerIpPerHour: number;
   maxPerHour: number;
+  /** Test numbers with fixed codes (AUTH_SMS_TEST_OTP): no SMS is sent to them. */
+  testOtp: Record<string, string>;
+  /** After this time the test numbers stop working (AUTH_SMS_TEST_OTP_VALID_UNTIL); unset: always. */
+  testOtpValidUntil?: number;
 }
 
 export interface PasskeyConfig {
@@ -909,7 +917,23 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     allowedCountries: list('AUTH_SMS_ALLOWED_COUNTRIES', []).map((c) => c.replace(/^\+/, '')),
     maxPerIpPerHour: int('AUTH_SMS_MAX_PER_IP_HOUR', 10, 1, 100_000),
     maxPerHour: int('AUTH_SMS_MAX_PER_HOUR', 200, 1, 10_000_000),
+    testOtp: {},
   };
+  // Test phone numbers: "+15550001111=123456,+15550002222=654321" (like Supabase's test OTPs).
+  for (const entry of list('AUTH_SMS_TEST_OTP', [])) {
+    const [rawPhone, code] = entry.split('=').map((x) => x?.trim() ?? '');
+    const phone = `+${rawPhone.replace(/[\s\-.()]/g, '').replace(/^(\+|00)/, '')}`;
+    if (!/^\+[1-9][0-9]{6,14}$/.test(phone) || !/^\d{6,10}$/.test(code ?? ''))
+      problems.push(`AUTH_SMS_TEST_OTP: "${entry}" must be phone=code, e.g. +15550001111=123456 (6 to 10 digits)`);
+    else sms.testOtp[phone] = code;
+  }
+  const testUntil = opt('AUTH_SMS_TEST_OTP_VALID_UNTIL');
+  if (testUntil) {
+    const t = Date.parse(testUntil);
+    if (Number.isNaN(t))
+      problems.push('AUTH_SMS_TEST_OTP_VALID_UNTIL must be a date and time, e.g. 2027-01-31T00:00:00Z');
+    else sms.testOtpValidUntil = t;
+  }
   if (smsProvider === 'twilio') {
     if (!sms.twilio.accountSid || !sms.twilio.authToken || !(sms.twilio.from || sms.twilio.messagingServiceSid)) {
       problems.push(
@@ -1173,6 +1197,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       externalUrl: externalUrl.replace(/\/+$/, ''),
       redirectUrls: list('AUTH_REDIRECT_URLS', []),
       emailConfirm,
+      emailEnabled: bool('AUTH_EMAIL_ENABLED', true),
+      secureEmailChange: bool('AUTH_SECURE_EMAIL_CHANGE', true),
       anonymousEnabled: bool('AUTH_ANONYMOUS_ENABLED', false),
       mailTransport,
       mailFrom: str('MAIL_FROM', 'Bauta <no-reply@localhost>'),

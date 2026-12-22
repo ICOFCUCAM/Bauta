@@ -7,7 +7,17 @@ import { audit, claimsFor, requireService, requireUser, type Ctx } from '../cont
 import { ApiError } from '../rest/query.js';
 import type { EmailKind } from './hooks.js';
 import { authEmail } from './mailer.js';
-import { safeRedirect, SMS_KINDS, TOKEN_KINDS, type Target, type TokenKind, type TokenRow } from './otp.js';
+import { randomUUID } from 'node:crypto';
+import {
+  safeRedirect,
+  SMS_KINDS,
+  TOKEN_KINDS,
+  type CreateOptions,
+  type Target,
+  type TokenKind,
+  type TokenPurpose,
+  type TokenRow,
+} from './otp.js';
 import { DUMMY_HASH, hashPassword, passwordCheck, verifyPassword } from './password.js';
 import { OAUTH_CLIENT, type AmrEntry } from './session.js';
 import { maskPhone, normPhone } from './sms.js';
@@ -68,9 +78,24 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   }
 
   /** Create a one-time token and email it. */
-  async function sendTokenEmail(c: DbLike, user: UserRow, kind: TokenKind, to: string, redirectTo?: unknown) {
+  async function sendTokenEmail(
+    c: DbLike,
+    user: UserRow,
+    kind: TokenKind,
+    to: string,
+    redirectTo?: unknown,
+    extra: { purpose?: TokenPurpose; create?: CreateOptions; newEmail?: string } = {},
+  ) {
     const redirect = safeRedirect(cfg.auth, redirectTo);
-    const { token, code } = await tokens.create(c, user.id, kind, { email: to }, redirect);
+    const { token, code } = await tokens.create(
+      c,
+      user.id,
+      kind,
+      { email: to },
+      redirect,
+      extra.purpose ?? null,
+      extra.create,
+    );
     // A reauthentication code is typed in by the signed-in user: there's no link to follow.
     const link =
       kind === 'reauthentication'
@@ -84,6 +109,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       TokenHash: token,
       SiteURL: cfg.auth.siteUrl,
       Email: to,
+      ...(extra.newEmail && { NewEmail: extra.newEmail }),
       RedirectTo: redirect,
       ExpiresInMinutes: minutes,
     };
@@ -93,6 +119,35 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     await mailer.send((await hooks.renderTemplate(email, to, vars)) ?? authEmail(kind, to, link, code, minutes));
   }
 
+  /**
+   * Starts an email change: a code to the new address and, with secure email change and a
+   * confirmed current address, one to the current address too. Both must be confirmed (design:
+   * Supabase's "Secure email change"); `c` must be a transaction so the pair is made together.
+   */
+  async function startEmailChange(c: DbLike, user: UserRow, email: string, redirectTo?: unknown) {
+    const both = cfg.auth.secureEmailChange && !!user.email && !!user.email_confirmed_at && user.email !== email;
+    const pairId = both ? randomUUID() : undefined;
+    await sendTokenEmail(c, user, 'email_change', email, redirectTo, { create: { pairId }, newEmail: email });
+    if (both)
+      await sendTokenEmail(c, user, 'email_change', user.email!, redirectTo, {
+        purpose: 'current_email',
+        create: { pairId },
+        newEmail: email,
+      });
+  }
+
+  /** Refuses email sign-ups, sign-ins, codes and links when the email provider is off. */
+  const requireEmailProvider = () => {
+    if (!cfg.auth.emailEnabled) throw new ApiError(422, 'Email logins are disabled', 'email_provider_disabled');
+  };
+
+  /** The fixed code of a test phone number (AUTH_SMS_TEST_OTP), while test numbers are valid. */
+  const testCode = (phone: string) => {
+    const t = cfg.auth.sms;
+    if (t.testOtpValidUntil && Date.now() > t.testOtpValidUntil) return undefined;
+    return t.testOtp[phone];
+  };
+
   /** Create a one-time code and text it, after the SMS-pumping checks. */
   async function sendSmsCode(
     c: DbLike,
@@ -100,8 +155,14 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     kind: TokenKind,
     phone: string,
     req: FastifyRequest,
-    purpose: 'signin' | null = null,
+    purpose: TokenPurpose = null,
   ) {
+    const fixed = testCode(phone);
+    if (fixed) {
+      // A test number: the fixed code works, no SMS is sent and no SMS limit is spent.
+      await tokens.create(c, user.id, kind, { phone }, null, purpose, { code: fixed, noInterval: true });
+      return;
+    }
     const { code } = await tokens.create(c, user.id, kind, { phone }, null, purpose);
     await sms.reserve(db.pool, phone, req.ip, kind);
     await sms.send({ to: phone, body: sms.message(code), code, kind, userId: user.id });
@@ -185,6 +246,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
 
     if (body.phone !== undefined) return phoneSignup(req, body);
 
+    requireEmailProvider();
     const email = normEmail(body.email);
     const problem = await passwordCheck(body.password, email, cfg.auth.password);
     if (problem) throw new ApiError(422, problem, 'weak_password');
@@ -267,6 +329,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
   grants.set('password', async (req, body) => {
     await hooks.verifyCaptcha(req, body, (await claimsFor(ctx, req)).role);
     const byPhone = body.phone !== undefined && body.email === undefined;
+    if (!byPhone) requireEmailProvider();
     const email = byPhone ? normPhone(body.phone) : normEmail(body.email);
     const wait = sentinel.loginLockedFor(req.ip, email);
     if (wait > 0) {
@@ -423,13 +486,34 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         )
       ).rows[0] as UserRow;
     } else if (tok.kind === 'email_change') {
-      const taken = await findUserByEmail(c, tok.email!);
+      let newEmail = tok.email!;
+      if (tok.pair_id) {
+        // Secure email change: the other address must be confirmed too.
+        await c.query(`UPDATE auth.one_time_tokens SET confirmed_at = now() WHERE id = $1`, [tok.id]);
+        const other = (
+          await c.query(
+            `SELECT email, confirmed_at, used_at, expires_at <= now() AS expired FROM auth.one_time_tokens
+              WHERE pair_id = $1 AND id <> $2`,
+            [tok.pair_id, tok.id],
+          )
+        ).rows[0] as { email: string; confirmed_at: Date | null; used_at: Date | null; expired: boolean } | undefined;
+        if (!other || (!other.confirmed_at && (other.used_at || other.expired)))
+          throw new ApiError(
+            403,
+            'The confirmation sent to the other address has expired or was replaced: change the email again',
+            'otp_expired',
+          );
+        if (!other.confirmed_at)
+          return { session: null, pending: true as const, redirect: tok.redirect_to, notice: () => {} };
+        if (tok.purpose === 'current_email') newEmail = other.email;
+      }
+      const taken = await findUserByEmail(c, newEmail);
       if (taken && taken.id !== user.id) throw new ApiError(422, 'Email address already in use', 'email_exists');
       user = (
         await c.query(
           `UPDATE auth.users SET email = $2, email_confirmed_at = now(), is_anonymous = false, updated_at = now()
             WHERE id = $1 RETURNING *`,
-          [user.id, tok.email],
+          [user.id, newEmail],
         )
       ).rows[0] as UserRow;
     } else {
@@ -460,8 +544,16 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         : tok.kind === 'phone_change'
           ? () => ctx.auth.notices.send(user!, 'phone_changed', { phone: user!.phone })
           : () => {};
-    return { session: await sessions.issue(c, user, { method, req }), redirect: tok.redirect_to, notice };
+    return {
+      session: await sessions.issue(c, user, { method, req }),
+      pending: false as const,
+      redirect: tok.redirect_to,
+      notice,
+    };
   }
+
+  const OTHER_HALF =
+    'Confirmation accepted. Confirm the link or code sent to the other email address to finish the change.';
 
   // Code entry (and link tokens posted by apps that intercept the link).
   app.post('/auth/v1/verify', async (req) => {
@@ -498,6 +590,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       return completeVerification(c, tok, req);
     });
     done.notice();
+    if (done.pending) return { msg: OTHER_HALF };
     return done.session;
   });
 
@@ -511,11 +604,11 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     const kinds = VERIFY_KINDS[q.type];
     if (!kinds || !q.token) return fail('invalid_request', 'Missing or invalid token');
     try {
-      const { session, redirect, notice } = await tx(async (c) =>
-        completeVerification(c, await tokens.consumeLink(c, q.token, kinds), req),
-      );
-      notice();
-      const target = safeRedirect(cfg.auth, redirect ?? q.redirect_to);
+      const done = await tx(async (c) => completeVerification(c, await tokens.consumeLink(c, q.token, kinds), req));
+      done.notice();
+      const target = safeRedirect(cfg.auth, done.redirect ?? q.redirect_to);
+      if (done.pending) return reply.redirect(`${target}#${new URLSearchParams({ message: OTHER_HALF })}`, 303);
+      const session = done.session;
       const fragment = new URLSearchParams({
         access_token: session.access_token,
         refresh_token: session.refresh_token,
@@ -537,6 +630,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     const caller = await claimsFor(ctx, req);
     const body = (req.body ?? {}) as Body;
     await hooks.verifyCaptcha(req, body, caller.role);
+    requireEmailProvider();
     const email = normEmail(body.email);
     const user = await findUserByEmail(db, email);
     if (user && !isBanned(user)) {
@@ -573,6 +667,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       });
       return {};
     }
+    requireEmailProvider();
     const email = normEmail(body.email);
     await tx(async (c) => {
       let user = await findUserByEmail(c, email);
@@ -615,22 +710,29 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
       }).catch(swallowRateLimit); // a per-user limit would reveal that the account exists
       return {};
     }
-    const email = normEmail(body.email);
     if (type !== 'signup' && type !== 'email_change') {
       throw new ApiError(400, 'type must be signup, email_change, sms or phone_change');
     }
+    if (type === 'signup') requireEmailProvider();
+    const email = normEmail(body.email);
     if (type === 'signup') {
       const user = await findUserByEmail(db, email);
       if (user && !user.email_confirmed_at)
         await sendTokenEmail(db, user, 'signup', email, body.redirect_to).catch(swallowRateLimit);
     } else {
-      const pending = await db.query(
-        `SELECT user_id FROM auth.one_time_tokens WHERE email = $1 AND kind = 'email_change'
-            AND used_at IS NULL AND expires_at > now() ORDER BY created_at DESC LIMIT 1`,
+      // Either address of a pending change: send the change again (both halves, with secure email change).
+      const pending = await db.query<{ user_id: string; email: string; purpose: TokenPurpose; other: string | null }>(
+        `SELECT t.user_id, t.email, t.purpose,
+                (SELECT o.email FROM auth.one_time_tokens o WHERE o.pair_id = t.pair_id AND o.id <> t.id) AS other
+           FROM auth.one_time_tokens t WHERE t.email = $1 AND t.kind = 'email_change'
+            AND t.used_at IS NULL AND t.expires_at > now() ORDER BY t.created_at DESC LIMIT 1`,
         [email],
       );
-      const user = pending.rows[0] && (await findUserById(db, pending.rows[0].user_id));
-      if (user) await sendTokenEmail(db, user, 'email_change', email, body.redirect_to).catch(swallowRateLimit);
+      const p = pending.rows[0];
+      const user = p && (await findUserById(db, p.user_id));
+      const newEmail = p?.purpose === 'current_email' ? p.other : p?.email;
+      if (user && newEmail)
+        await tx((c) => startEmailChange(c, user, newEmail, body.redirect_to)).catch(swallowRateLimit);
     }
     return {};
   });
@@ -695,7 +797,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
           const taken = await findUserByEmail(cl, email);
           if (taken) throw new ApiError(422, 'Email address already in use', 'email_exists');
           if (cfg.auth.emailConfirm) {
-            await sendTokenEmail(cl, user, 'email_change', email, body.redirect_to);
+            await startEmailChange(cl, user, email, body.redirect_to);
             emailChangeSent = true;
           } else {
             set('email = ?', email);

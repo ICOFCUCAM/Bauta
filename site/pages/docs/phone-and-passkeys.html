@@ -169,6 +169,8 @@ await bauta.auth.signInWithPassword({ phone: '+14155550123', password: '…' });
 await bauta.auth.updateUser({ phone: '+447700900123' });
 await bauta.auth.verifyOtp({ phone: '+447700900123', token: '123456', type: 'phone_change' });</code></pre>
 <p>Numbers must include the country code. Spaces, dashes and brackets are fine (<code>+1 (415) 555-0123</code>). Access tokens carry a <code>phone</code> claim.</p>
+<h3 id="test-phone-numbers">Test phone numbers</h3>
+<p>For app store review and automated tests, <code>AUTH_SMS_TEST_OTP</code> lists numbers with fixed codes: <code>+15550001111=123456,+15550002222=654321</code> (Authentication → Settings → SMS → Test phone numbers). A code requested for one of these numbers is not texted and spends no SMS limit; the fixed code signs in, as often as needed. <code>AUTH_SMS_TEST_OTP_VALID_UNTIL</code> (a date and time) ends them: afterwards they are ordinary numbers again. An SMS provider must still be set.</p>
 <h3 id="protection-against-sms-pumping">Protection against SMS pumping</h3>
 <p>SMS pumping (also called toll fraud) is one of the most common attacks on phone sign-in today. Attackers trigger codes to number ranges they control, often expensive international ones, and take a share of what you pay per message. Bauta defends against it in layers:</p>
 <div class="doc-table" tabindex="0"><table>

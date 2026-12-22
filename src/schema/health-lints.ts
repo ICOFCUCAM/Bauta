@@ -54,12 +54,20 @@ const rule = (
 
 export const BATCH9_RULES: Rule[] = [
   rule(
+    'db_connection_budget',
+    'performance',
+    'configuration',
+    'warn',
+    'Connection pools can exceed max_connections',
+    'Each Bauta server opens up to DB_POOL_MAX database connections, and the built-in pooler up to its pool size per role and database. When they add up to more than max_connections allows, new connections fail at busy times. Lower DB_POOL_MAX, raise max_connections, or send apps through the pooler.',
+  ),
+  rule(
     'auth_password_min_length',
     'security',
     'configuration',
     'warn',
     'Minimum password length below 8',
-    'Short passwords are guessed quickly. Authentication → Settings → Passwords → Minimum length: 8 or more.',
+    'Short passwords are guessed quickly. Authentication → Settings → Attack protection → Minimum password length: 8 or more.',
   ),
   rule(
     'auth_password_policy_missing',
@@ -67,7 +75,7 @@ export const BATCH9_RULES: Rule[] = [
     'configuration',
     'info',
     'Password policy missing',
-    'Passwords need no particular characters, so "aaaaaaaa" is accepted. Require letters and digits, or more, under Authentication → Settings → Passwords.',
+    'Passwords need no particular characters, so "aaaaaaaa" is accepted. Require letters and digits, or more, under Authentication → Settings → Attack protection → Password requirements.',
   ),
   rule(
     'graphql_authenticated_table_exposed',
@@ -168,6 +176,31 @@ export function patchFinding(version: string): Pick<Finding, 'kind' | 'level' | 
 }
 
 export async function batch9Lints(q: Query, add: Add, check: Check, cfg?: Config) {
+  if (cfg)
+    await check('connection budget', async () => {
+      // Supabase's "absolute connection management" advice: fixed pool sizes don't follow the
+      // database's size, so add up what every server may open and compare it with max_connections.
+      const [d] = await q<{ max: number; reserved: number; servers: number }>(
+        `SELECT current_setting('max_connections')::int AS max,
+                current_setting('superuser_reserved_connections')::int AS reserved,
+                greatest(1, (SELECT count(*) FROM sentinel.nodes WHERE last_seen > now() - interval '2 minutes'))::int AS servers`,
+      );
+      if (!d) return;
+      const pooler = cfg.pooler.port !== undefined || cfg.pooler.sessionPort !== undefined ? cfg.pooler.poolSize : 0;
+      // Per server: the API pool, a few listeners (realtime, notifications), and one pooler pool at least.
+      const perServer = cfg.dbPoolMax + 3 + pooler;
+      const budget = perServer * d.servers;
+      const usable = d.max - d.reserved;
+      if (budget > usable * 0.9)
+        add({
+          kind: 'db_connection_budget',
+          object: 'connections',
+          category: 'configuration',
+          level: budget > usable ? 'warn' : 'info',
+          title: `${d.servers} server${d.servers === 1 ? '' : 's'} may open ${budget} database connections; ${usable} are available`,
+          detail: `Each server: DB_POOL_MAX ${cfg.dbPoolMax}${pooler ? `, pooler pool size ${pooler} per role and database` : ''} and 3 listeners. max_connections is ${d.max}, ${d.reserved} reserved for superusers. Lower DB_POOL_MAX (Project settings → Database), raise max_connections, or send apps through the pooler.`,
+        });
+    });
   if (cfg) {
     const p = cfg.auth.password;
     if (p.minLength < 8)
@@ -177,7 +210,8 @@ export async function batch9Lints(q: Query, add: Add, check: Check, cfg?: Config
         category: 'configuration',
         level: 'warn',
         title: `Passwords may be as short as ${p.minLength} characters`,
-        detail: 'Authentication → Settings → Passwords → Minimum length: 8 or more (AUTH_PASSWORD_MIN_LENGTH).',
+        detail:
+          'Authentication → Settings → Attack protection → Minimum password length: 8 or more (AUTH_PASSWORD_MIN_LENGTH).',
       });
     if (p.required === 'none')
       add({
@@ -187,7 +221,7 @@ export async function batch9Lints(q: Query, add: Add, check: Check, cfg?: Config
         level: 'info',
         title: 'Passwords need no particular characters',
         detail:
-          'Authentication → Settings → Passwords → Required characters: letters and digits or more (AUTH_PASSWORD_REQUIRED_CHARACTERS).',
+          'Authentication → Settings → Attack protection → Password requirements: letters and digits or more (AUTH_PASSWORD_REQUIRED_CHARACTERS).',
       });
   }
 
@@ -298,7 +332,7 @@ export async function batch9Lints(q: Query, add: Add, check: Check, cfg?: Config
         level: 'warn',
         title: `Private channel joins wait ${Math.round(authz.v ?? 0)} ms for authorization (95th percentile)`,
         detail:
-          'Database → Policies → realtime.messages: index the columns the policies use, and wrap auth functions in subqueries.',
+          'Realtime → Policies (#/realtime/policies): index the columns the realtime.messages policies use, and wrap auth functions in subqueries.',
       });
 
     const [recent] = await q<{ v: number | null; n: number }>(

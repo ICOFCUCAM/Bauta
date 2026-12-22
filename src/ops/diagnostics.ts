@@ -203,7 +203,7 @@ async function databaseChecks(cfg: Config, prod: boolean): Promise<{ checks: Che
             status: 'warn',
             title: `Few database connections left (${info.conns} of ${info.max_conn} in use)`,
             detail: `Each server needs up to DB_POOL_MAX (${cfg.dbPoolMax}) plus a few for listeners.`,
-            fix: 'Raise max_connections, lower DB_POOL_MAX, or put a pooler such as PgBouncer in front.',
+            fix: 'Raise max_connections, lower DB_POOL_MAX (Project settings → Database), or connect apps through the built-in pooler (POOLER_PORT).',
           },
     );
     const skew = Math.abs(Date.now() / 1000 - info.db_now);

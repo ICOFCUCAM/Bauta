@@ -22,8 +22,21 @@ export interface TokenRow {
   email: string | null;
   phone: string | null;
   redirect_to: string | null;
-  /** 'signin' for codes sent by /otp (sign-in), null otherwise. */
-  purpose: 'signin' | null;
+  /** 'signin' for codes sent by /otp (sign-in), 'current_email' for the current-address half of a secure email change, null otherwise. */
+  purpose: TokenPurpose;
+  /** The two halves of a secure email change share it. */
+  pair_id?: string | null;
+}
+
+export type TokenPurpose = 'signin' | 'current_email' | null;
+
+export interface CreateOptions {
+  /** A fixed code (test phone numbers) instead of a random one. */
+  code?: string;
+  /** The second half of a pair: don't invalidate the first or apply the send interval again. */
+  pairId?: string;
+  /** Skip the per-user send interval (test phone numbers). */
+  noInterval?: boolean;
 }
 
 /**
@@ -41,13 +54,15 @@ export class OneTimeTokens {
     kind: TokenKind,
     target: Target,
     redirectTo?: string | null,
-    purpose: 'signin' | null = null,
+    purpose: TokenPurpose = null,
+    opts: CreateOptions = {},
   ) {
     const sms = target.phone !== undefined;
+    const second = opts.pairId !== undefined && purpose === 'current_email';
     // One request per user and kind at a time (inside the caller's transaction): the interval
     // check below reads, then inserts, and concurrent requests would otherwise all pass it.
     await db.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`otp:${userId}:${kind}`]);
-    const interval = sms ? this.cfg.sms.rateLimitSec : this.cfg.emailRateLimitSec;
+    const interval = opts.noInterval || second ? 0 : sms ? this.cfg.sms.rateLimitSec : this.cfg.emailRateLimitSec;
     if (interval > 0) {
       const recent = await db.query(
         `SELECT 1 FROM auth.one_time_tokens
@@ -62,19 +77,20 @@ export class OneTimeTokens {
         );
       }
     }
-    await db.query(
-      `UPDATE auth.one_time_tokens SET used_at = now() WHERE user_id = $1 AND kind = $2 AND used_at IS NULL`,
-      [userId, kind],
-    );
+    if (!second)
+      await db.query(
+        `UPDATE auth.one_time_tokens SET used_at = now() WHERE user_id = $1 AND kind = $2 AND used_at IS NULL`,
+        [userId, kind],
+      );
     const token = randomBytes(32).toString('base64url');
     // Codes up to 10 digits: two draws keep each within randomInt's 2^48 range.
     const len = this.cfg.otpLength ?? 6;
-    const code = (
-      String(randomInt(0, 100_000)).padStart(5, '0') + String(randomInt(0, 100_000)).padStart(5, '0')
-    ).slice(0, len);
+    const code =
+      opts.code ??
+      (String(randomInt(0, 100_000)).padStart(5, '0') + String(randomInt(0, 100_000)).padStart(5, '0')).slice(0, len);
     await db.query(
-      `INSERT INTO auth.one_time_tokens (user_id, kind, token_hash, code_hash, email, phone, redirect_to, expires_at, purpose)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8), $9)`,
+      `INSERT INTO auth.one_time_tokens (user_id, kind, token_hash, code_hash, email, phone, redirect_to, expires_at, purpose, pair_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8), $9, $10)`,
       [
         userId,
         kind,
@@ -85,6 +101,7 @@ export class OneTimeTokens {
         redirectTo ?? null,
         sms ? this.cfg.sms.otpTtlSec : this.cfg.otpTtlSec,
         purpose,
+        opts.pairId ?? null,
       ],
     );
     return { token, code };
@@ -96,7 +113,7 @@ export class OneTimeTokens {
       `UPDATE auth.one_time_tokens SET used_at = now()
         WHERE token_hash = $1 AND kind = ANY($2) AND used_at IS NULL AND expires_at > now()
           AND NOT kind = ANY('{sms,phone_change}')
-        RETURNING id, user_id, kind, email, phone, redirect_to, purpose`,
+        RETURNING id, user_id, kind, email, phone, redirect_to, purpose, pair_id`,
       [sha256(token), kinds],
     );
     if (!r.rowCount) throw new ApiError(403, 'Email link is invalid or has expired', 'otp_expired');
@@ -111,7 +128,7 @@ export class OneTimeTokens {
   async consumeCode(db: DbLike, target: Target, code: string, kinds: TokenKind[]): Promise<TokenRow> {
     const byPhone = target.phone !== undefined;
     const r = await db.query(
-      `SELECT id, user_id, kind, email, phone, redirect_to, purpose, code_hash, attempts FROM auth.one_time_tokens
+      `SELECT id, user_id, kind, email, phone, redirect_to, purpose, pair_id, code_hash, attempts FROM auth.one_time_tokens
         WHERE ${byPhone ? 'phone' : 'email'} = $1 AND kind = ANY($2) AND used_at IS NULL AND expires_at > now()
         ORDER BY created_at DESC LIMIT 1
         FOR UPDATE`,

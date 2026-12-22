@@ -328,3 +328,168 @@ test('health: error rates are re-checked every minute, and the report survives a
   assert.equal(db?.status, 'fail');
   assert.match(db?.title ?? '', /not answering: connect ECONNREFUSED/);
 });
+
+test('the email provider can be switched off; other sign-in methods keep working', async () => {
+  const u = await signUp('emailoff@example.com');
+  const auth = s.ctx.cfg.auth;
+  auth.emailEnabled = false;
+  auth.anonymousEnabled = true;
+  try {
+    const tries = [
+      ['/auth/v1/signup', { email: 'new.off@example.com', password: 'recheck passphrase 1' }],
+      ['/auth/v1/token?grant_type=password', { email: 'emailoff@example.com', password: 'recheck passphrase 1' }],
+      ['/auth/v1/otp', { email: 'emailoff@example.com' }],
+      ['/auth/v1/recover', { email: 'emailoff@example.com' }],
+      ['/auth/v1/resend', { type: 'signup', email: 'emailoff@example.com' }],
+    ] as const;
+    for (const [url, payload] of tries) {
+      const r = await rest('POST', url, undefined, payload);
+      assert.equal(r.statusCode, 422, `${url}: ${r.body}`);
+      assert.equal(r.json().error_code ?? r.json().code, 'email_provider_disabled', r.body);
+    }
+    // Anonymous sign-in, and the sessions people already have, still work.
+    assert.equal((await rest('POST', '/auth/v1/signup', undefined, {})).statusCode, 200);
+    assert.equal((await rest('GET', '/auth/v1/user', u.token)).statusCode, 200);
+  } finally {
+    auth.emailEnabled = true;
+    auth.anonymousEnabled = false;
+  }
+  assert.equal(
+    (
+      await rest('POST', '/auth/v1/token?grant_type=password', undefined, {
+        email: 'emailoff@example.com',
+        password: 'recheck passphrase 1',
+      })
+    ).statusCode,
+    200,
+  );
+});
+
+test('secure email change: links from both addresses, an expired half, and the setting off', async () => {
+  const auth = s.ctx.cfg.auth;
+  auth.emailConfirm = true;
+  const mails = s.ctx.auth.mailer.outbox;
+  const last = (to: string) => [...mails].reverse().find((m) => m.to === to)!;
+  const link = (to: string) => new URL(/https?:\/\/\S+\/auth\/v1\/verify\?\S+/.exec(last(to).text)![0]);
+  const { hashPassword } = await import('../../src/auth/password.js');
+  const make = async (email: string) => {
+    await s.ctx.db.query(`INSERT INTO auth.users (email, password_hash, email_confirmed_at) VALUES ($1, $2, now())`, [
+      email,
+      await hashPassword('recheck passphrase 1'),
+    ]);
+    const r = await rest('POST', '/auth/v1/token?grant_type=password', undefined, {
+      email,
+      password: 'recheck passphrase 1',
+    });
+    return r.json().access_token as string;
+  };
+  try {
+    // Both links clicked (current address first): the change applies after the second.
+    const t1 = await make('sec.one@example.com');
+    assert.equal((await rest('PUT', '/auth/v1/user', t1, { email: 'sec.one.new@example.com' })).statusCode, 200);
+    const fromOld = link('sec.one@example.com');
+    const first = await s.app.inject({ method: 'GET', url: fromOld.pathname + fromOld.search });
+    assert.equal(first.statusCode, 303);
+    assert.match(first.headers.location as string, /#message=Confirmation\+accepted/);
+    const fromNew = link('sec.one.new@example.com');
+    const second = await s.app.inject({ method: 'GET', url: fromNew.pathname + fromNew.search });
+    assert.match(second.headers.location as string, /#access_token=/);
+    const now = await s.ctx.db.query(`SELECT email FROM auth.users WHERE email LIKE 'sec.one%'`);
+    assert.deepEqual(now.rows, [{ email: 'sec.one.new@example.com' }]);
+
+    // The other half expired: confirming one address is refused, nothing changes.
+    const t2 = await make('sec.two@example.com');
+    await rest('PUT', '/auth/v1/user', t2, { email: 'sec.two.new@example.com' });
+    await s.ctx.db.query(
+      `UPDATE auth.one_time_tokens SET expires_at = now() - interval '1 second' WHERE email = 'sec.two@example.com'`,
+    );
+    const code = /code: (\d{6})/.exec(last('sec.two.new@example.com').text)![1];
+    const r = await rest('POST', '/auth/v1/verify', undefined, {
+      type: 'email_change',
+      email: 'sec.two.new@example.com',
+      token: code,
+    });
+    assert.equal(r.statusCode, 403, r.body);
+    assert.equal((await s.ctx.db.query(`SELECT 1 FROM auth.users WHERE email = 'sec.two@example.com'`)).rowCount, 1);
+
+    // Secure email change off: the new address alone confirms it.
+    auth.secureEmailChange = false;
+    const t3 = await make('sec.three@example.com');
+    const before = mails.length;
+    await rest('PUT', '/auth/v1/user', t3, { email: 'sec.three.new@example.com' });
+    assert.equal(mails.length, before + 1);
+    const c3 = /code: (\d{6})/.exec(last('sec.three.new@example.com').text)![1];
+    const ok = await rest('POST', '/auth/v1/verify', undefined, {
+      type: 'email_change',
+      email: 'sec.three.new@example.com',
+      token: c3,
+    });
+    assert.equal(ok.json().user.email, 'sec.three.new@example.com');
+  } finally {
+    auth.emailConfirm = false;
+    auth.secureEmailChange = true;
+  }
+});
+
+test('test phone numbers: a fixed code signs in, no SMS is sent, and they stop at their end date', async () => {
+  const sms = s.ctx.cfg.auth.sms;
+  const saved = { provider: sms.provider, testOtp: sms.testOtp, until: sms.testOtpValidUntil };
+  sms.provider = 'memory';
+  sms.testOtp = { '+15550001111': '424242' };
+  const outbox = s.ctx.auth.sms.outbox;
+  const sent = outbox.length;
+  try {
+    for (let i = 0; i < 3; i++) {
+      // No per-number interval for a test number: automated tests can sign in again and again.
+      const otp = await rest('POST', '/auth/v1/otp', undefined, { phone: '+1 555 000 1111' });
+      assert.equal(otp.statusCode, 200, otp.body);
+      const v = await rest('POST', '/auth/v1/verify', undefined, {
+        type: 'sms',
+        phone: '+15550001111',
+        token: '424242',
+      });
+      assert.equal(v.statusCode, 200, v.body);
+      assert.equal(v.json().user.phone, '+15550001111');
+    }
+    assert.equal(outbox.length, sent, 'no SMS for a test number');
+    const wrong = await rest('POST', '/auth/v1/otp', undefined, { phone: '+15550001111' });
+    assert.equal(wrong.statusCode, 200);
+    assert.equal(
+      (await rest('POST', '/auth/v1/verify', undefined, { type: 'sms', phone: '+15550001111', token: '111111' }))
+        .statusCode,
+      403,
+    );
+    // After the end date the number is an ordinary one: a random code is texted.
+    sms.testOtpValidUntil = Date.now() - 1000;
+    await s.ctx.db.query(`DELETE FROM auth.one_time_tokens WHERE phone = '+15550001111'`);
+    const real = await rest('POST', '/auth/v1/otp', undefined, { phone: '+15550001111' });
+    assert.equal(real.statusCode, 200, real.body);
+    assert.equal(outbox.length, sent + 1);
+  } finally {
+    Object.assign(sms, { provider: saved.provider, testOtp: saved.testOtp, testOtpValidUntil: saved.until });
+  }
+  const { loadConfig, ConfigError } = await import('../../src/config.js');
+  assert.throws(
+    () => loadConfig({ ...process.env, AUTH_SMS_TEST_OTP: '+15550001111=12' }),
+    (e: unknown) => e instanceof ConfigError && /AUTH_SMS_TEST_OTP/.test(String((e as Error).message)),
+  );
+});
+
+test('connection budget: the advisor warns when the pools can exceed max_connections', async () => {
+  const { analyze } = await import('../../src/schema/advisor.js');
+  const cfg = s.ctx.cfg;
+  const before = cfg.dbPoolMax;
+  try {
+    assert.ok(!(await analyze(s.ctx.db, { cfg })).some((f) => f.kind === 'db_connection_budget'));
+    cfg.dbPoolMax = 1000;
+    const f = (await analyze(s.ctx.db, { cfg })).find((x) => x.kind === 'db_connection_budget');
+    assert.equal(f?.level, 'warn');
+    assert.match(f?.title ?? '', /may open 1003 database connections/);
+  } finally {
+    cfg.dbPoolMax = before;
+  }
+  // DB_POOL_MAX is a setting in Project settings → Database (applies after a restart).
+  const r = await s.app.inject({ method: 'GET', url: '/admin/v1/settings', headers: { apikey: service } });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.ok(JSON.stringify(r.json()).includes('"DB_POOL_MAX"'));
+});

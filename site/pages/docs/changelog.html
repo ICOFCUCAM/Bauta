@@ -199,6 +199,9 @@
 <li><strong>Send your own events into the logs</strong> (<code>POST /admin/v1/logs/events</code>) and query them with SQL (<code>custom_logs</code>). Auth audit logs are readable with SQL too (<code>auth_audit</code>).</li>
 <li><strong>Health rules run every minute,</strong> and when the Health tab opens, so an outage between hourly runs shows and clears. The health report and the Health tab say the database is down instead of failing.</li>
 <li>The advisor flags a pooler that accepts clients without TLS, and a public bucket listed through an anonymous policy that doesn't mention <code>bucket_id</code>.</li>
+<li><strong>Secure email change</strong> (<code>AUTH_SECURE_EMAIL_CHANGE</code>, on by default as in Supabase): a confirmed address is changed only after both the current and the new address confirm.</li>
+<li><strong>The email provider can be switched off</strong> (<code>AUTH_EMAIL_ENABLED</code>), and <strong>test phone numbers</strong> have fixed codes and get no SMS (<code>AUTH_SMS_TEST_OTP</code>, with an optional end date).</li>
+<li><strong><code>DB_POOL_MAX</code> is a setting</strong> in Project settings → Database, and the advisor warns when every server's pools together can exceed <code>max_connections</code> (<code>db_connection_budget</code>). Fix texts now name Attack protection, Realtime → Policies and the built-in pooler.</li>
 <li>The Large objects SQL template lists the largest tables, indexes and materialized views (it read <code>pg_largeobject</code>, which needs a superuser). The API &amp; services dashboard no longer offers services without request charts, which returned 400.</li>
 </ul></li>
 <li><p><strong>Sentinel checks uploaded files on every write path:</strong> the Storage API, signed upload URLs, resumable (TUS) and S3 uploads, and imports (<a href="/docs/security#sentinel-detection-layers">docs</a>).</p>

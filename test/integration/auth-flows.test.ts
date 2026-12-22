@@ -201,7 +201,7 @@ test('redirects are limited to the site and the allow-list', async () => {
   assert.equal(linkOf('zed@example.com').searchParams.get('redirect_to'), 'myapp://callback');
 });
 
-test('email change is confirmed at the new address', async () => {
+test('secure email change: the change is confirmed from both the new and the current address', async () => {
   const signIn = await post('/auth/v1/token?grant_type=password', {
     email: 'uma@example.com',
     password: 'a brand new passphrase',
@@ -216,11 +216,23 @@ test('email change is confirmed at the new address', async () => {
   });
   assert.ok(req.json().email_change_sent_at);
   assert.equal(req.json().email, 'uma@example.com'); // unchanged until confirmed
-  const done = await post('/auth/v1/verify', {
+  assert.match(lastMail('uma@example.com').text, /code: \d{6}/, 'the current address gets a code too');
+  const half = await post('/auth/v1/verify', {
     type: 'email_change',
     email: 'uma.new@example.com',
     token: codeOf('uma.new@example.com'),
   });
+  assert.equal(half.statusCode, 200, half.body);
+  assert.match(half.json().msg, /other email address/);
+  assert.equal(half.json().access_token, undefined);
+  const still = await s.ctx.db.query(`SELECT 1 FROM auth.users WHERE email = 'uma@example.com'`);
+  assert.equal(still.rowCount, 1, 'one confirmation is not enough');
+  const done = await post('/auth/v1/verify', {
+    type: 'email_change',
+    email: 'uma@example.com',
+    token: codeOf('uma@example.com'),
+  });
+  assert.equal(done.statusCode, 200, done.body);
   assert.equal(done.json().user.email, 'uma.new@example.com');
 });
 
@@ -333,12 +345,12 @@ test('resend never revives an abandoned email change; editing a user whose ban e
   // The owner of the typo address asks for a resend: nothing is sent, nothing can be confirmed.
   assert.equal((await post('/auth/v1/resend', { type: 'email_change', email: 'resendr@example.com' })).statusCode, 200);
   assert.equal(s.ctx.auth.mailer.outbox.length, before);
-  // The pending change can still be resent.
+  // The pending change can still be resent: to both addresses (secure email change).
   assert.equal(
     (await post('/auth/v1/resend', { type: 'email_change', email: 'resender2@example.com' })).statusCode,
     200,
   );
-  assert.equal(s.ctx.auth.mailer.outbox.length, before + 1);
+  assert.equal(s.ctx.auth.mailer.outbox.length, before + 2);
 
   // A ban that has expired: an admin's metadata-only edit must not sign the user out.
   await s.ctx.db.query(

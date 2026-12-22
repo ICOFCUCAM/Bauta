@@ -173,7 +173,7 @@
 <tr><td><code>HOST</code></td><td><code>0.0.0.0</code></td><td></td></tr>
 <tr><td><code>LOG_LEVEL</code></td><td><code>info</code></td><td><code>fatal</code> <code>error</code> <code>warn</code> <code>info</code> <code>debug</code> <code>trace</code> <code>silent</code></td></tr>
 <tr><td><code>DATABASE_URL</code></td><td><code>postgres://postgres@127.0.0.1:5432/postgres</code></td><td>Use a non-superuser owner role in production</td></tr>
-<tr><td><code>DB_POOL_MAX</code></td><td><code>20</code></td><td>Maximum database connections per instance</td></tr>
+<tr><td><code>DB_POOL_MAX</code></td><td><code>20</code></td><td>Maximum database connections per instance (Project settings → Database; the advisor warns when all servers can exceed <code>max_connections</code>)</td></tr>
 <tr><td><code>SQL_CRON_ENABLED</code></td><td><code>true</code></td><td>Run SQL cron jobs (Database → Cron) on this instance</td></tr>
 <tr><td><code>PIPELINES_ENABLED</code></td><td><code>true</code></td><td>Run pipelines (Integrations → Pipelines) on this instance; with several, each pipeline runs on one of them</td></tr>
 <tr><td><code>READ_REPLICAS_ENABLED</code></td><td><code>true</code></td><td>Check the read replicas registered under Database → Read replicas and send REST reads to the healthy ones</td></tr>
@@ -204,6 +204,8 @@
 <tr><td><code>API_EXTERNAL_URL</code></td><td><code>http://localhost:$PORT</code></td><td>Public URL of this server. Used in email links and as the OAuth callback (<code>$API_EXTERNAL_URL/auth/v1/callback</code>).</td></tr>
 <tr><td><code>AUTH_REDIRECT_URLS</code></td><td>—</td><td>Extra allowed redirect targets, comma-separated. A trailing <code>*</code> matches by prefix, so end such entries with <code>/</code> (e.g. <code>https://preview.example.com/*</code>). Deep links like <code>myapp://callback</code> are allowed when listed.</td></tr>
 <tr><td><code>AUTH_EMAIL_CONFIRM</code></td><td><code>false</code></td><td>Require email confirmation before password sign-in. Recommended in production; also makes OAuth account linking by email possible.</td></tr>
+<tr><td><code>AUTH_EMAIL_ENABLED</code></td><td><code>true</code></td><td>The email provider. <code>false</code> refuses email sign-ups, sign-ins, codes, magic links and recovery (<code>email_provider_disabled</code>); other providers keep working.</td></tr>
+<tr><td><code>AUTH_SECURE_EMAIL_CHANGE</code></td><td><code>true</code></td><td>A changed email is confirmed from both the current and the new address. <code>false</code>: the new address only.</td></tr>
 <tr><td><code>AUTH_ANONYMOUS_ENABLED</code></td><td><code>false</code></td><td>Allow anonymous sign-in</td></tr>
 <tr><td><code>AUTH_SIGNUP_ENABLED</code></td><td><code>true</code></td><td>Allow new users to sign up. Off: only administrators create users</td></tr>
 <tr><td><code>AUTH_PASSWORD_MIN_LENGTH</code></td><td><code>8</code></td><td>Minimum password length (6–72)</td></tr>
@@ -242,12 +244,14 @@
 <tr><td><code>AUTH_SMS_OTP_TTL</code></td><td><code>300</code></td><td>Lifetime of SMS codes, in seconds</td></tr>
 <tr><td><code>AUTH_SMS_RATE_LIMIT</code></td><td><code>60</code></td><td>Minimum seconds between codes to one number</td></tr>
 <tr><td><code>AUTH_SMS_ALLOWED_COUNTRIES</code></td><td>any</td><td>Country calling codes SMS may go to, e.g. <code>1,44,49</code>. Recommended against SMS pumping.</td></tr>
+<tr><td><code>AUTH_SMS_TEST_OTP</code></td><td>—</td><td>Test numbers with fixed codes, <code>+15550001111=123456,...</code>: nothing is texted to them and the code signs in.</td></tr>
+<tr><td><code>AUTH_SMS_TEST_OTP_VALID_UNTIL</code></td><td>—</td><td>Date and time after which the test numbers stop working.</td></tr>
 <tr><td><code>AUTH_SMS_MAX_PER_IP_HOUR</code></td><td><code>10</code></td><td>SMS per IP per hour</td></tr>
 <tr><td><code>AUTH_SMS_MAX_PER_HOUR</code></td><td><code>200</code></td><td>SMS per hour in total: a ceiling on your SMS bill during an attack</td></tr>
 <tr><td><code>AUTH_PASSKEY_RP_ID</code></td><td><code>SITE_URL</code> host</td><td>Domain passkeys are bound to</td></tr>
 <tr><td><code>AUTH_PASSKEY_RP_NAME</code></td><td><code>SITE_URL</code> host</td><td>Name shown in passkey prompts</td></tr>
 <tr><td><code>AUTH_PASSKEY_ORIGINS</code></td><td><code>SITE_URL</code> origin</td><td>Comma-separated origins allowed to use passkeys (https, or http://localhost)</td></tr>
-<tr><td><code>AUTH_HOOK_CUSTOM_ACCESS_TOKEN</code></td><td>—</td><td><code>schema.function</code> that can add claims to access tokens</td></tr>
+<tr><td><code>AUTH_HOOK_CUSTOM_ACCESS_TOKEN</code></td><td>—</td><td><code>schema.function</code> or <code>https://</code> endpoint that can add claims to access tokens</td></tr>
 <tr><td><code>AUTH_HOOK_BEFORE_USER_CREATED</code></td><td>—</td><td><code>schema.function</code> or an <code>https://</code> URL called before an account is created (sign-up, code sign-up, OAuth). It can reject.</td></tr>
 <tr><td><code>AUTH_HOOK_BEFORE_USER_LOGIN</code></td><td>—</td><td>Called after credentials check out and before a session starts. It can reject.</td></tr>
 <tr><td><code>AUTH_HOOK_SEND_EMAIL</code></td><td>—</td><td>Deliver auth emails yourself instead of over SMTP</td></tr>

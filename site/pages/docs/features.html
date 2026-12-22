@@ -249,6 +249,8 @@
 <h3 id="email-flows">Email flows</h3>
 <ul>
 <li>Email confirmation (<code>AUTH_EMAIL_CONFIRM</code>), password recovery, magic links, invites, email change and resend.</li>
+<li><strong>Secure email change</strong> (<code>AUTH_SECURE_EMAIL_CHANGE</code>, on by default): changing a confirmed address sends a code and link to the current address and to the new one, and the change applies once both are confirmed. The first confirmation answers <code>{msg}</code> (a link redirects with <code>#message=</code>). Resending sends both again.</li>
+<li><strong>The email provider can be switched off</strong> (<code>AUTH_EMAIL_ENABLED=false</code>): email sign-ups, password sign-ins with an email, codes, magic links and recovery answer 422 <code>email_provider_disabled</code>, while phone, OAuth, passkeys, SSO and anonymous sign-ins keep working.</li>
 <li>Emails go out over SMTP (<code>SMTP_URL</code>, <code>MAIL_FROM</code>). With no SMTP configured, they are written to the log (development only; production refuses <code>AUTH_EMAIL_CONFIRM=true</code> without SMTP).</li>
 <li>Links and codes last <code>AUTH_OTP_TTL</code> (default 1 hour). They are single-use and stored hashed. A code is burned after <strong>5 wrong guesses</strong>.</li>
 <li>At most one email of each kind per user every <code>AUTH_EMAIL_RATE_LIMIT</code> seconds (default 60).</li>

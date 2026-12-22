@@ -96,6 +96,8 @@ Source: `src/auth/routes.ts`, `session.ts`, `jwt.ts`, `password.ts`, `otp.ts`, `
 ### Email flows
 
 - Email confirmation (`AUTH_EMAIL_CONFIRM`), password recovery, magic links, invites, email change and resend.
+- **Secure email change** (`AUTH_SECURE_EMAIL_CHANGE`, on by default): changing a confirmed address sends a code and link to the current address and to the new one, and the change applies once both are confirmed. The first confirmation answers `{msg}` (a link redirects with `#message=`). Resending sends both again.
+- **The email provider can be switched off** (`AUTH_EMAIL_ENABLED=false`): email sign-ups, password sign-ins with an email, codes, magic links and recovery answer 422 `email_provider_disabled`, while phone, OAuth, passkeys, SSO and anonymous sign-ins keep working.
 - Emails go out over SMTP (`SMTP_URL`, `MAIL_FROM`). With no SMTP configured, they are written to the log (development only; production refuses `AUTH_EMAIL_CONFIRM=true` without SMTP).
 - Links and codes last `AUTH_OTP_TTL` (default 1 hour). They are single-use and stored hashed. A code is burned after **5 wrong guesses**.
 - At most one email of each kind per user every `AUTH_EMAIL_RATE_LIMIT` seconds (default 60).
