@@ -121,6 +121,9 @@ ${bold('Operations')}
   doctor [--remote] [--env-file f]  Diagnose an installation: database, migrations, security, disks, tools
                                  (--env-file: check settings offline, e.g. before the first start)
   deploy init --domain d [--email e] [--pitr] [--yes]   A secure production deployment (Docker + HTTPS)
+  deploy add-project <name> --domain d [--site-url u] [--memory 1g] [--db-memory 1g] [--pitr] [--dir deploy]
+                                 Another project on the same server: its own database and Bauta, one Caddy
+  deploy projects [--dir deploy] The projects on this server
   upgrade --to X.Y.Z [--dir deploy]   Backup, rehearsal on a copy, switch, automatic rollback
   upgrade --rollback [--restore-data] Undo the last upgrade (and restore its safety backup)
 
@@ -182,6 +185,8 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         email: { type: 'string' },
         'site-url': { type: 'string' },
         pitr: { type: 'boolean' },
+        memory: { type: 'string' },
+        'db-memory': { type: 'string' },
         version: { type: 'string' },
         yes: { type: 'boolean', short: 'y' },
         to: { type: 'string' },
@@ -387,8 +392,30 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         break;
       }
       case 'deploy': {
+        if (sub === 'add-project') {
+          const { addProject } = await import('./deploy-projects.js');
+          await addProject(io, {
+            dir: o.dir ?? 'deploy',
+            name: required(rest[0], 'deploy add-project <name> --domain api.example.com'),
+            domain: o.domain,
+            email: o.email,
+            siteUrl: o['site-url'],
+            pitr: o.pitr,
+            version: o.version,
+            memory: o.memory,
+            dbMemory: o['db-memory'],
+          });
+          break;
+        }
+        if (sub === 'projects') {
+          const { projectsCommand } = await import('./deploy-projects.js');
+          await projectsCommand(io, o.dir ?? 'deploy');
+          break;
+        }
         if (sub !== 'init')
-          throw usage('deploy init --domain api.example.com [--email you@example.com] [--pitr] [--yes]');
+          throw usage(
+            'deploy init --domain api.example.com [--email you@example.com] [--pitr] [--yes] | add-project <name> --domain d | projects',
+          );
         const { deployInit } = await import('./deploy.js');
         await deployInit(io, {
           dir: rest[0] ?? 'deploy',

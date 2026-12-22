@@ -24,6 +24,42 @@ What you get:
 
 CI deploys exactly this (with `--domain localhost`), checks HTTPS and the diagnostics, and runs an upgrade, on every push.
 
+## Several projects on one server
+
+One Bauta installation is one project: one database, one set of users, one set of keys. To run several apps on one server, give each its own project with `bauta deploy add-project`. They share only Caddy (ports 80 and 443).
+
+```bash
+npx bauta deploy add-project flyttgo --domain api.flyttgo.com --email you@example.com
+npx bauta deploy add-project pages --domain api.polishedpages.com --site-url https://polishedpages.com --memory 512m
+npx bauta deploy projects                     # name, domain, version, memory limits
+scp -r deploy you@server:
+ssh you@server 'cd deploy && docker compose up -d'                            # Caddy
+ssh you@server 'cd deploy/projects/flyttgo && docker compose up -d'           # each project
+ssh you@server 'cd deploy/projects/flyttgo && docker compose exec bauta node dist/index.js invite-owner you@example.com'
+```
+
+```text
+deploy/
+  docker-compose.yml, Caddyfile   Caddy: HTTPS for every domain
+  sites/<name>.Caddyfile          one site per project (all Caddy can see)
+  projects/<name>/                a complete deployment: PostgreSQL + Bauta, .env, bauta.env, initdb/, README.md
+```
+
+**What each project has of its own:** a PostgreSQL container and data volume, its database roles, generated secrets (database passwords, JWT secret, backup encryption key), files, functions, backups (and point-in-time recovery with `--pitr`), its domain and site URL, and memory limits (`BAUTA_MEMORY` and `DB_MEMORY` in its `.env`, 1 GB each by default). A project that runs out of memory is restarted alone; the others keep running.
+
+**What is shared:** Caddy, and the `bauta-edge` network that connects Caddy to each project's Bauta container (by the name `bauta-<name>`). Databases are never on it: each is on its project's own network. Caddy mounts only `sites/`, so it never sees a project's secrets.
+
+**Day to day,** a project folder works like a `deploy init` folder: `bauta upgrade --to X.Y.Z --dir deploy/projects/<name>` upgrades one project (backup, rehearsal, automatic rollback), `bauta link` and `bauta doctor --remote` work against its domain, and Studio is at `https://<domain>/studio`. After adding a project to a running server, start it, then run `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile` in `deploy/`.
+
+**Sizing.** Start with the defaults, watch real use with `docker stats` once the apps have traffic, then set each project's limits to what it needs, leaving memory for the system and Caddy. Each database keeps PostgreSQL's default `shared_buffers` (128 MB).
+
+**A server made with `deploy init`** takes more projects too: the first `add-project` points its Caddy at `sites/` and gives its Bauta the name `bauta-main` (`deploy projects` lists it as `main`). Run `docker compose up -d` in `deploy/` afterwards. If `docker-compose.yml` or `Caddyfile` were edited by hand, `add-project` changes nothing and asks you to make these changes yourself:
+
+1. In `docker-compose.yml`, under the `bauta` service, add `networks: { default: { aliases: [bauta-main] } }`; under `caddy`, add the volume `./sites:/etc/caddy/sites:ro` and `networks: [default, edge]`; at the end, add `networks: { edge: { name: bauta-edge } }`.
+2. In `Caddyfile`, proxy to `bauta-main:8000` instead of `bauta:8000`, and add `import /etc/caddy/sites/*.Caddyfile` at the end.
+
+**When to use another server instead:** an app with stricter security or compliance needs (separate machine, separate administrators), one large enough to need the whole machine, or one that must keep running when this server is down. Projects on one server share its disk, CPU, kernel and Docker daemon; a project's Bauta container can reach the others' over `bauta-edge` (as anyone can through Caddy).
+
 ## Custom domain
 
 Settings → General → **Custom domain** walks through it and checks it:

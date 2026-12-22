@@ -223,12 +223,14 @@ bauta functions deploy --remote
 
 ## Operations
 
-| Command                                                                            | Does                                                                                                                      |
-| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `deploy init --domain d [--email e] [--site-url u] [--pitr] [--version v] [--yes]` | A secure single-server deployment (PostgreSQL, Bauta, Caddy with HTTPS) in `deploy/`. See [deployment.md](deployment.md). |
-| `doctor [--remote]` / `doctor --env-file f`                                        | Diagnose an installation, or check settings offline                                                                       |
-| `upgrade --to X.Y.Z [--dir deploy] [--force]`                                      | Backup, rehearsal on a copy, switch, automatic rollback                                                                   |
-| `upgrade --rollback [--restore-data]`                                              | Undo the last upgrade                                                                                                     |
+| Command                                                                                                                  | Does                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `deploy init --domain d [--email e] [--site-url u] [--pitr] [--version v] [--yes]`                                       | A secure single-server deployment (PostgreSQL, Bauta, Caddy with HTTPS) in `deploy/`. See [deployment.md](deployment.md).                                                                        |
+| `deploy add-project <name> --domain d [--site-url u] [--email e] [--memory 1g] [--db-memory 1g] [--pitr] [--dir deploy]` | Another project on the same server: its own PostgreSQL, Bauta, secrets and backups, behind the shared Caddy. See [several projects on one server](deployment.md#several-projects-on-one-server). |
+| `deploy projects [--dir deploy]`                                                                                         | The projects in a deployment, with their domains, versions and memory limits.                                                                                                                    |
+| `doctor [--remote]` / `doctor --env-file f`                                                                              | Diagnose an installation, or check settings offline                                                                                                                                              |
+| `upgrade --to X.Y.Z [--dir deploy] [--force]`                                                                            | Backup, rehearsal on a copy, switch, automatic rollback                                                                                                                                          |
+| `upgrade --rollback [--restore-data]`                                                                                    | Undo the last upgrade                                                                                                                                                                            |
 
 ## Other commands
 
