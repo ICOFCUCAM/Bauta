@@ -57,10 +57,16 @@ export class Branches {
     },
   ) {}
 
-  /** Expired branches are deleted every 10 minutes (on whichever server runs it first). */
+  /** Set by the server: with several servers, only the leader deletes expired branches (src/coordination.ts). */
+  runsHere: () => boolean = () => true;
+
+  /** Expired branches are deleted every 10 minutes, by the leader. */
   start() {
     this.timer = setInterval(
-      () => void this.expire().catch((e) => this.opts.log(`branch expiry: ${(e as Error).message}`)),
+      () =>
+        void (this.runsHere() ? this.expire() : Promise.resolve()).catch((e) =>
+          this.opts.log(`branch expiry: ${(e as Error).message}`),
+        ),
       600_000,
     );
     this.timer.unref();

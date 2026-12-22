@@ -106,7 +106,7 @@ import { BucketCors, decodedPath } from './storage/cors.js';
 import { MediaTools } from './images/video.js';
 import { Presets } from './images/routes.js';
 import path from 'node:path';
-import { Coordinator } from './coordination.js';
+import { Coordinator, Leader } from './coordination.js';
 import {
   MemoryBackend,
   PostgresBackend,
@@ -160,6 +160,8 @@ export interface Server {
   advisor: Advisor;
   branches: Branches;
   licences: LicenceService;
+  /** With several servers: the one that runs the once-only jobs (src/coordination.ts). */
+  leader: Leader;
   close(): Promise<void>;
 }
 
@@ -955,6 +957,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   // Retention: old log rows, spans, statistics and samples, hourly.
   const housekeeping = setInterval(() => {
     const o = cfg.observability;
+    if (!leader.isLeader) return;
     void (async () => {
       await db.query(`DELETE FROM bauta.logs WHERE at < now() - make_interval(days => $1)`, [o.logRetentionDays]);
       await db.query(`DELETE FROM bauta.spans WHERE start_at < now() - make_interval(days => $1)`, [
@@ -973,6 +976,17 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     })().catch((e) => warn(`observability retention: ${(e as Error).message}`));
   }, 3_600_000);
   housekeeping.unref();
+  // With several servers on one database, one of them runs the jobs that must run once.
+  const leader = new Leader(
+    () => cfg.databaseUrl,
+    (m) => app.log.info(m),
+  );
+  const leads = () => leader.isLeader;
+  retention.runsHere = leads;
+  branches.runsHere = leads;
+  storageLog.runsHere = leads;
+  auditor.runsHere = leads;
+  await leader.start();
   telemetry.start();
   sampler.start();
   alerts.start();
@@ -1028,8 +1042,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     advisor,
     branches,
     licences,
+    leader,
     async close() {
       clearInterval(housekeeping);
+      await leader.stop();
       await pooler.stop();
       revokedSessions.stop();
       projectWebhooks.stop();
