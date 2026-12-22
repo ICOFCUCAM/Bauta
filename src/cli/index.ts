@@ -27,6 +27,7 @@ import {
   schemaExport,
 } from './migrations.js';
 import { authStatus, importSupabaseUsers, usersCommand } from './users.js';
+import { auditCommand } from './audit.js';
 import { branchCommand } from './branches.js';
 import { compatCommand } from './compat.js';
 import { ciInit, templatesList } from './ci.js';
@@ -116,6 +117,7 @@ ${bold('Remote project')}
   link --url <url> [--token stp_pat_…]   Link this repository to a project (token: Studio → Access)
   unlink
   whoami                         The credential in use and its permissions
+  audit verify [--anchor id:hash] [--json]   Check the audit log's hash chain (and a kept anchor)
 
 ${bold('Operations')}
   doctor [--remote] [--env-file f]  Diagnose an installation: database, migrations, security, disks, tools
@@ -203,6 +205,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         preview: { type: 'string' },
         'as-preview': { type: 'boolean' },
         'skip-tests': { type: 'boolean' },
+        anchor: { type: 'string' },
       },
     });
   } catch (e) {
@@ -499,6 +502,8 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         if (checks.some((c) => c.status === 'fail')) return 1;
         break;
       }
+      case 'audit':
+        return await auditCommand(io, await target(), sub, { anchor: o.anchor, json: o.json });
       case 'whoami': {
         const t = await target();
         const me = await t.request<{ kind: string; label: string; permissions: string[] }>('GET', '/admin/v1/me');
