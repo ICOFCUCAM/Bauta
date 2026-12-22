@@ -115,6 +115,7 @@ test('Sentinel step 1 settings: defaults, profiles and validation', () => {
     clamavTimeoutMs: 30_000,
     clamavMaxBytes: 25 * 1024 * 1024,
     clamavOnError: 'allow',
+    quarantine: false,
   });
   const hr = loadConfig({ SECURITY_PROFILE: 'high-risk' });
   assert.equal(hr.sentinel.largeBodies, 'reject');
