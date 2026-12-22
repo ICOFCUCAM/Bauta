@@ -54,7 +54,12 @@ before(async () => {
   assert.equal((await up('photos', 'banner.png', await png(1200, 600), 'image/png')).statusCode, 200);
   assert.equal((await up('private', 'alice/me.png', await png(500, 500, '#36c'), 'image/png')).statusCode, 200);
   await up('photos', 'logo.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), 'image/svg+xml');
-  await up('photos', 'disguised.png', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), 'image/png');
+  const svgAsPng = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
+  // Sentinel refuses an SVG named as a PNG; store one anyway (detect mode) to test the renderer's own check.
+  assert.equal((await up('photos', 'disguised.png', svgAsPng, 'image/png')).statusCode, 422);
+  s.ctx.cfg.sentinel.uploads.checks = 'detect';
+  assert.equal((await up('photos', 'disguised.png', svgAsPng, 'image/png')).statusCode, 200);
+  s.ctx.cfg.sentinel.uploads.checks = 'block';
 });
 
 after(async () => {

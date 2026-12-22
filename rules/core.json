@@ -78,7 +78,7 @@
       "category": "xss",
       "severity": 4,
       "targets": ["query", "body"],
-      "pattern": "<[^>]{0,200}\\bon(error|load|click|mouseover|focus|toggle|begin|animationstart)\\s*=",
+      "pattern": "\\bon(error|load|click|mouseover|focus|toggle|begin|animationstart)(?<=<[^>]{0,200}on[a-z]{4,14})\\s*=",
       "description": "HTML event-handler injection",
       "mitigation": "Sanitize stored HTML (e.g. DOMPurify) before rendering."
     },
@@ -168,7 +168,7 @@
       "category": "template_injection",
       "severity": 4,
       "targets": ["query", "body"],
-      "pattern": "(\\{\\{[^}]{0,80}(__class__|__globals__|__subclasses__|config\\.|self\\.|7\\s*\\*\\s*7)[^}]{0,80}\\}\\})|(<%=?[^%]{0,80}%>)|(#\\{[^}]{0,40}\\})",
+      "pattern": "((__class__|__globals__|__subclasses__|config\\.|self\\.|7\\s*\\*\\s*7)(?<=\\{\\{[^}]{0,80}(?:__class__|__globals__|__subclasses__|config\\.|self\\.|7\\s*\\*\\s*7))(?=[^}]{0,80}\\}\\}))|(<%=?[^%]{0,80}%>)|(#\\{[^}]{0,40}\\})",
       "description": "Server-side template injection probes",
       "mitigation": "Never render user input as a template."
     },

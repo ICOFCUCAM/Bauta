@@ -93,7 +93,7 @@ export function tusRoutes(app: FastifyInstance, ctx: Ctx, uploads: UploadStore, 
       const now = offset + received;
       tus(reply).header('Upload-Offset', String(now)).header('Upload-Expires', httpDate(u.expires_at));
       if (now === length) {
-        const row = await uploads.complete(u, claims);
+        const row = await uploads.complete(u, claims, undefined, req.ip);
         reply.header('X-Object-Id', row.id);
       }
       return true;

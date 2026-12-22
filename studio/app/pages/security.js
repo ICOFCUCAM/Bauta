@@ -90,6 +90,7 @@ export async function securityPage() {
       stat('Requests blocked by WAF', report.totals.waf_blocks, report.totals.waf_blocks ? 'warn' : ''),
       stat('IPs blocked', report.totals.ip_blocks, report.totals.ip_blocks ? 'warn' : ''),
       stat('Failed sign-ins', report.totals.login_failures),
+      stat('Files refused', report.totals.uploads_refused ?? 0, report.totals.uploads_refused ? 'warn' : ''),
       stat(
         'Active rules',
         `${report.rules.total}${report.rules.feed_version ? ` · feed ${report.rules.feed_version}` : ''}`,

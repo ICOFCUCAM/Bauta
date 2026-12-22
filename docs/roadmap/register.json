@@ -2622,6 +2622,48 @@
       "source": "ChatGPT review, November 2026"
     },
     {
+      "id": "SEC-25",
+      "area": "Sentinel",
+      "name": "Upload content checks and virus scan",
+      "what": "Refuse disguised programs and pages, and malware, on every storage write path.",
+      "importance": "Must-have",
+      "effort": "Medium",
+      "status": "done",
+      "verified": "Magic-byte checks against the declared type on the Storage API, signed uploads, TUS, S3 and imports (block, detect or off); optional ClamAV INSTREAM scan while the file is written, refused before commit; outage policy; security events, report totals and audit findings.",
+      "phase": 1,
+      "rank": null,
+      "done_in": ["test/integration/sentinel-uploads.test.ts", "test/unit/sentinel-step1.test.ts"],
+      "source": "Sentinel review, December 2026"
+    },
+    {
+      "id": "SEC-26",
+      "area": "Sentinel",
+      "name": "Whole-body inspection",
+      "what": "Stop payloads hidden behind padding past the inspection limit.",
+      "importance": "Must-have",
+      "effort": "Medium",
+      "status": "done",
+      "verified": "Bodies inspected up to SENTINEL_INSPECT_BYTES (256 KiB); longer ones by start and end, logged, or refused with SENTINEL_LARGE_BODIES=reject; two slow signatures rewritten (43 ms worst case at 256 KiB).",
+      "phase": 1,
+      "rank": null,
+      "done_in": ["test/integration/sentinel-uploads.test.ts", "test/unit/sentinel-step1.test.ts"],
+      "source": "Sentinel review, December 2026"
+    },
+    {
+      "id": "SEC-27",
+      "area": "Sentinel",
+      "name": "Trusted proxy configuration and detection",
+      "what": "Get the real client address behind proxies, and catch both ways of getting it wrong.",
+      "importance": "Must-have",
+      "effort": "Medium",
+      "status": "done",
+      "verified": "TRUST_PROXY takes addresses, CIDR ranges or a hop count; the posture audit flags traffic through an untrusted proxy and a TRUST_PROXY=true reachable from the internet.",
+      "phase": 1,
+      "rank": null,
+      "done_in": ["test/integration/sentinel-uploads.test.ts", "test/unit/sentinel-step1.test.ts"],
+      "source": "Sentinel review, December 2026"
+    },
+    {
       "id": "ST-HOME-01",
       "area": "Studio: Project home",
       "name": "Quickstart checklist",

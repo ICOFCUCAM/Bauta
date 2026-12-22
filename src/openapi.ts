@@ -304,11 +304,11 @@ export function openApiSpec(): Record<string, unknown> {
         }),
         post: op('Storage', 'Upload an object (raw body; x-upsert: true to overwrite)', KEY, {
           requestBody: { required: true, content: { '*/*': { schema: { type: 'string', format: 'binary' } } } },
-          responses: { 200: ok('Uploaded'), ...errors(400, 403, 409, 413, 415) },
+          responses: { 200: ok('Uploaded'), ...errors(400, 403, 409, 413, 415, 422) },
         }),
         put: op('Storage', 'Upload or replace an object', KEY, {
           requestBody: { required: true, content: { '*/*': { schema: { type: 'string', format: 'binary' } } } },
-          responses: { 200: ok('Uploaded'), ...errors(400, 403, 413, 415) },
+          responses: { 200: ok('Uploaded'), ...errors(400, 403, 413, 415, 422) },
         }),
         delete: op('Storage', 'Delete an object (subject to RLS)', KEY, {
           responses: { 204: ok('Deleted'), ...errors(404) },

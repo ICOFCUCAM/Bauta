@@ -22,6 +22,37 @@ export interface SecurityEvent {
 }
 
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+export interface ProxyStats {
+  since: number;
+  requests: number;
+  /** Requests with X-Forwarded-For from a private address while TRUST_PROXY is off. */
+  untrusted: number;
+  untrustedPeer?: string;
+  /** Requests with X-Forwarded-For from a public address while TRUST_PROXY=true. */
+  spoofable: number;
+  spoofablePeer?: string;
+}
+const newProxyStats = (): ProxyStats => ({ since: Date.now(), requests: 0, untrusted: 0, spoofable: 0 });
+
+/** Loopback, private, link-local, carrier-grade NAT and unique-local addresses. */
+export function isPrivateAddress(ip: string): boolean {
+  const a = ip.replace(/^::ffff:/, '').toLowerCase();
+  const m = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(a);
+  if (m) {
+    const [x, y] = [Number(m[1]), Number(m[2])];
+    return (
+      x === 10 ||
+      x === 127 ||
+      (x === 172 && y >= 16 && y <= 31) ||
+      (x === 192 && y === 168) ||
+      (x === 169 && y === 254) ||
+      (x === 100 && y >= 64 && y <= 127)
+    );
+  }
+  return a === '::1' || /^f[cd]/.test(a) || /^fe[89ab]/.test(a);
+}
 const REPUTATION_WINDOW = 10 * MINUTE;
 const LOGIN_WINDOW = 15 * MINUTE;
 const SCAN_WINDOW = 5 * MINUTE;
@@ -48,14 +79,22 @@ export interface RuleException {
 
 /**
  * Raw bodies (Buffers) are inspected when they are text: Edge Functions receive JSON, forms and
- * text unparsed. Storage uploads stay exempt (file contents, documented), and so do binary types.
+ * text unparsed. Storage uploads are file contents: the upload checks (uploads.ts) inspect those
+ * instead. Binary types are not inspected.
  */
 const TEXT_BODY =
   /^(application\/(json|[\w.+-]+\+json|x-www-form-urlencoded|xml|[\w.+-]+\+xml|graphql|javascript)|text\/)/i;
 function textBody(req: FastifyRequest): string {
   if ((req.routeOptions.url ?? '').startsWith('/storage/')) return '';
   if (!TEXT_BODY.test(String(req.headers['content-type'] ?? ''))) return '';
-  return (req.body as Buffer).subarray(0, 64 * 1024).toString('utf8');
+  return (req.body as Buffer).toString('utf8');
+}
+
+/** A body too long to inspect whole: its start and its end, where payloads usually sit. */
+export function headAndTail(body: string, max: number): string {
+  if (body.length <= max) return body;
+  const half = Math.floor(max / 2);
+  return `${body.slice(0, half)}\n${body.slice(-half)}`;
 }
 
 /** Compare feed versions part by part, numerically where both parts are numbers (2026.11.02 > 2026.9.30). */
@@ -98,6 +137,9 @@ export class Sentinel {
   private notFound = new Map<string, { start: number; paths: Set<string> }>();
   private coordinator?: Coordinator;
   private blockedHits = new Map<string, number>();
+  private largeBodyLogged = new Map<string, number>();
+  /** Bodies only partly inspected (longer than SENTINEL_INSPECT_BYTES) since start. */
+  largeBodies = 0;
   private events: SecurityEvent[] = [];
   private droppedEvents = 0;
   private timers: NodeJS.Timeout[] = [];
@@ -508,6 +550,7 @@ export class Sentinel {
       if (m.size > MAX_TRACKED_IPS) m.clear();
     };
     prune(this.notFound, (n) => now - n.start > SCAN_WINDOW);
+    prune(this.largeBodyLogged, (t) => now - t > MINUTE);
     for (const [ip, b] of this.blocks) if (b.expiresAt < now) this.blocks.delete(ip);
     for (const [ip, n] of this.blockedHits) {
       if (n > 0) this.record({ ip, kind: 'blocked_requests', severity: 1, detail: { count: n } });
@@ -531,6 +574,7 @@ export class Sentinel {
     if (!this.cfg.enabled) return;
 
     app.addHook('onRequest', async (req, reply) => {
+      this.observeProxy(req);
       const ip = req.ip;
       if (this.isAllowlisted(ip)) return;
       const reason = this.blockedReason(ip);
@@ -617,6 +661,49 @@ export class Sentinel {
     });
   }
 
+  /**
+   * How requests reach the server, for the posture audit: through a proxy Bauta doesn't trust
+   * (every client then shares the proxy's address), or straight from the internet with an
+   * X-Forwarded-For that TRUST_PROXY=true believes (clients choose their own address).
+   */
+  proxyStats: ProxyStats = newProxyStats();
+  private proxyPrevious: ProxyStats = newProxyStats();
+
+  private observeProxy(req: FastifyRequest) {
+    const now = Date.now();
+    if (now - this.proxyStats.since > HOUR) {
+      this.proxyPrevious = this.proxyStats;
+      this.proxyStats = newProxyStats();
+    }
+    const st = this.proxyStats;
+    st.requests++;
+    const xff = req.headers['x-forwarded-for'];
+    if (!xff) return;
+    const peer = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
+    const trust = this.cfg.trustProxy;
+    if (trust === false && isPrivateAddress(peer)) {
+      st.untrusted++;
+      st.untrustedPeer = peer;
+    } else if (trust === true && peer && !isPrivateAddress(peer)) {
+      st.spoofable++;
+      st.spoofablePeer = peer;
+    }
+  }
+
+  /** The last one to two hours of proxy observations. */
+  proxySummary(): ProxyStats {
+    const a = this.proxyPrevious;
+    const b = this.proxyStats;
+    return {
+      since: a.requests ? a.since : b.since,
+      requests: a.requests + b.requests,
+      untrusted: a.untrusted + b.untrusted,
+      untrustedPeer: b.untrustedPeer ?? a.untrustedPeer,
+      spoofable: a.spoofable + b.spoofable,
+      spoofablePeer: b.spoofablePeer ?? a.spoofablePeer,
+    };
+  }
+
   private async waf(req: FastifyRequest, reply: FastifyReply, withBody: boolean) {
     const url = req.url;
     const q = url.indexOf('?');
@@ -640,14 +727,52 @@ export class Sentinel {
             : // Some parsers keep 64-bit integers as BigInt (the Iceberg catalog): serialize them as text.
               JSON.stringify(req.body, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
     }
-    const all: Match[] = inspect(this.rules, {
-      path: withBody ? '' : q >= 0 ? url.slice(0, q) : url,
-      query: withBody ? '' : queryText,
-      headers: withBody ? '' : headerParts.join('\n'),
-      ua: withBody ? '' : String(req.headers['user-agent'] ?? ''),
-      auth: withBody ? '' : `${req.headers.authorization ?? ''} ${req.headers.apikey ?? ''}`,
-      body,
-    });
+    if (body.length > this.cfg.inspectBytes) {
+      const ip = req.ip;
+      if (this.cfg.largeBodies === 'reject') {
+        this.record({
+          ip,
+          kind: 'body_too_large',
+          severity: 2,
+          method: req.method,
+          path: url,
+          detail: { bytes: body.length, limit: this.cfg.inspectBytes },
+        });
+        return deny(
+          reply,
+          413,
+          `Request body is larger than the ${this.cfg.inspectBytes} bytes Bauta Sentinel inspects`,
+          'body_too_large',
+        );
+      }
+      // Logged once a minute per address: big bulk inserts are normal, and the log must stay readable.
+      const last = this.largeBodyLogged.get(ip) ?? 0;
+      if (Date.now() - last > MINUTE) {
+        this.largeBodyLogged.set(ip, Date.now());
+        this.record({
+          ip,
+          kind: 'body_partly_inspected',
+          severity: 1,
+          method: req.method,
+          path: url,
+          detail: { bytes: body.length, inspected: this.cfg.inspectBytes },
+        });
+      }
+      this.largeBodies++;
+      body = headAndTail(body, this.cfg.inspectBytes);
+    }
+    const all: Match[] = inspect(
+      this.rules,
+      {
+        path: withBody ? '' : q >= 0 ? url.slice(0, q) : url,
+        query: withBody ? '' : queryText,
+        headers: withBody ? '' : headerParts.join('\n'),
+        ua: withBody ? '' : String(req.headers['user-agent'] ?? ''),
+        auth: withBody ? '' : `${req.headers.authorization ?? ''} ${req.headers.apikey ?? ''}`,
+        body,
+      },
+      this.cfg.inspectBytes,
+    );
     if (all.length === 0) return;
     const ip = req.ip;
     const pathOnly = q >= 0 ? url.slice(0, q) : url;

@@ -8,6 +8,7 @@ import type { Claims, Database } from '../db/index.js';
 import { ApiError } from '../rest/query.js';
 import type { ObjectBackend } from './backends.js';
 import { decryptRange, encrypt, Keyring, KmsKeys, LocalKeys, type KeyProvider } from './crypto.js';
+import { UploadRejected, type UploadInspector, type UploadScan } from '../sentinel/uploads.js';
 
 /**
  * The storage engine (design 06): the one path every write and delete takes, whether it comes from
@@ -87,6 +88,11 @@ export interface WriteInput {
    * this one (null: only if there is no object). Checked under the per-name lock.
    */
   replaces?: string | null;
+  /**
+   * The file comes from a client (not Bauta itself): run Sentinel's upload checks on it. `ip` is
+   * the uploader's address, for the security log.
+   */
+  inspect?: { ip?: string };
 }
 
 const MIME_RE = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/;
@@ -186,8 +192,22 @@ export class StorageEngine {
       throw new ApiError(415, `Content type ${mime} is not allowed in this bucket`, 'mime_not_allowed');
   }
 
-  /** Store contents under a new id; returns their size and checksums. */
-  private async storeContents(b: BucketRow, id: string, body: WriteInput['body'], mime: string, limit: number) {
+  /** Sentinel's upload checks (content type and virus scan); set by the server. */
+  inspector?: UploadInspector;
+
+  /**
+   * Store contents under a new id; returns their size and checksums. With `scan`, every chunk
+   * goes through Sentinel's upload checks as it is written, and a refused file is deleted
+   * before anything refers to it.
+   */
+  private async storeContents(
+    b: BucketRow,
+    id: string,
+    body: WriteInput['body'],
+    mime: string,
+    limit: number,
+    scan: UploadScan | null,
+  ) {
     const sha = createHash('sha256');
     const md5 = createHash('md5');
     let size = 0;
@@ -199,16 +219,35 @@ export class StorageEngine {
         if (size > limit) throw new ApiError(413, 'File exceeds the size limit', 'too_large');
         sha.update(c);
         md5.update(c);
+        if (scan) await scan.push(c);
         yield c;
       }
     })();
-    const encryption = this.encrypts(b) ? this.keys!.activeRef : null;
-    const stored = encryption ? encrypt(counted, this.keys!) : counted;
-    if (Buffer.isBuffer(body) && !encryption) {
-      for await (const _ of counted) void _; // hash it
-      await this.store.put(b.id, id, body, mime);
-    } else {
-      await this.store.putStream(b.id, id, stored, encryption ? 'application/octet-stream' : mime);
+    let encryption: string | null = null;
+    try {
+      encryption = this.encrypts(b) ? this.keys!.activeRef : null;
+      const stored = encryption ? encrypt(counted, this.keys!) : counted;
+      if (Buffer.isBuffer(body) && !encryption) {
+        for await (const _ of counted) void _; // hash and check it
+        // The whole file is in memory: get the verdict before writing anything.
+        await scan?.finish();
+        scan = null;
+        await this.store.put(b.id, id, body, mime);
+      } else {
+        await this.store.putStream(b.id, id, stored, encryption ? 'application/octet-stream' : mime);
+        if (scan) {
+          const s = scan;
+          scan = null;
+          await s.finish().catch(async (e) => {
+            await this.store.delete(b.id, id).catch(() => {});
+            throw e;
+          });
+        }
+      }
+    } catch (e) {
+      scan?.abort();
+      if (e instanceof UploadRejected) throw new ApiError(422, e.message, e.code);
+      throw e;
     }
     return { size, sha256: sha.digest('hex'), md5: md5.digest('hex'), encryption };
   }
@@ -224,7 +263,13 @@ export class StorageEngine {
     );
     const limit = Math.min(maxBytes, b.file_size_limit ? Number(b.file_size_limit) : Infinity);
     const id = randomUUID();
-    const c = await this.storeContents(b, id, input.body, input.mime, limit);
+    const scan = input.inspect
+      ? (this.inspector?.begin(
+          { bucket: b.id, name: input.name, mime: input.mime, ip: input.inspect.ip },
+          input.size ?? (Buffer.isBuffer(input.body) ? input.body.length : undefined),
+        ) ?? null)
+      : null;
+    const c = await this.storeContents(b, id, input.body, input.mime, limit, scan);
     if (c.size === 0) {
       await this.store.delete(b.id, id);
       throw new ApiError(400, 'Empty upload', 'empty');

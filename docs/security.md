@@ -57,7 +57,14 @@
 
 4. **Signed rule feed.** Signatures for new attack techniques can be delivered without upgrading Bauta. Feeds must be Ed25519-signed (`npm run sign-feed`). Unsigned or tampered feeds, and feeds served over plain HTTP, are refused, and rule patterns are screened for ReDoS before loading. The last good feed is persisted, so it survives restarts and feed outages.
 
-5. **Posture audit and threat report.** These check for the configuration mistakes real attacks exploit, and turn the observed attacks into recommendations. See `GET /sentinel/v1/audit` and `GET /sentinel/v1/report`.
+5. **Request bodies.** Bodies are inspected whole, up to `SENTINEL_INSPECT_BYTES` (256 KiB by default), so padding a payload with harmless text no longer hides it. Longer bodies have their first and last halves inspected and are logged as `body_partly_inspected`, at most once a minute per address; `SENTINEL_LARGE_BODIES=reject` refuses them instead. Text bodies of Edge Functions (JSON, forms, XML, GraphQL, plain text) are inspected the same way.
+
+6. **Uploaded files.** Every file stored through the Storage API, signed upload URLs, resumable (TUS) uploads, the S3 API or an import is checked while it is written:
+   - **Content checks** compare the file's first bytes with the type it claims. A program (Windows, Linux, macOS or a script) uploaded as an image, a document or a web page is refused with 422 `content_rejected`, and so is a web page or SVG uploaded as a bitmap image. Programs uploaded as programs (`application/octet-stream` and the like) are allowed. SVGs containing script and images whose bytes don't match their type are stored and logged as `upload_flagged`. `SENTINEL_UPLOAD_CHECKS=detect` logs without refusing.
+   - **Virus scan.** With `SENTINEL_CLAMAV`, every file streams to ClamAV as it is written. A file with malware is refused with 422 `malware_detected` and deleted before anything refers to it. When the scan can't run, `SENTINEL_CLAMAV_ON_ERROR` decides: store and log `av_unavailable`, or refuse with 422 `scan_unavailable`.
+   - The posture audit reports a scanner that is down or failing, upload checks that are switched off, and production without a virus scan.
+
+7. **Posture audit and threat report.** These check for the configuration mistakes real attacks exploit, and turn the observed attacks into recommendations. See `GET /sentinel/v1/audit` and `GET /sentinel/v1/report`.
 
 ### Tuning false positives
 
@@ -105,7 +112,9 @@ Publishable and secret API keys (`bauta_publishable_…`, `bauta_secret_…`) ar
 - Sentinel reduces risk; it is not a guarantee. Strict RLS policies remain your primary control. Act on the audit's findings.
 - With several servers, rate, reputation and lockout counters are shared about once a second (`SENTINEL_SYNC_MS`): an attacker spreading requests over N servers gets at most about one second of extra requests per server. If the shared store is unreachable, each server falls back to its own counts, and the posture audit says so.
 - Realtime DELETE events carry only the deleted row's primary key (row level security can't be checked on a row that no longer exists); only subscribers whose role may read the table receive them.
-- Behind a reverse proxy, set `TRUST_PROXY=true` **only** if the proxy overwrites `X-Forwarded-For`. Otherwise clients can spoof their IP and dodge blocks.
+- Behind a reverse proxy, tell Bauta which proxies to believe: their addresses or ranges (`TRUST_PROXY=10.0.0.0/8`) or how many there are (`TRUST_PROXY=1`). `TRUST_PROXY=true` believes everyone, so use it only when nothing but your proxy can reach the server. The posture audit watches for both mistakes: requests arriving through a proxy Bauta doesn't trust (every client then shares its address, and one client's block hits everyone), and requests from the internet whose `X-Forwarded-For` is believed (clients can choose their address and escape blocks).
+- Content checks read the first 4 KiB of a file. They catch disguised programs and pages, not malware inside documents, archives or real programs: that takes the ClamAV scan.
+- The middle of a body longer than `SENTINEL_INSPECT_BYTES` is not inspected unless `SENTINEL_LARGE_BODIES=reject`. Raising the limit costs CPU: about 20 ms per MiB for ordinary JSON, and up to about 170 ms per MiB for input crafted to be slow.
 
 ## Reporting vulnerabilities
 

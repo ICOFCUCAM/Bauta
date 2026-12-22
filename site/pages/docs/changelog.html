@@ -190,6 +190,14 @@
 </ul>
 <h3 id="added">Added</h3>
 <ul>
+<li><p><strong>Sentinel checks uploaded files on every write path:</strong> the Storage API, signed upload URLs, resumable (TUS) and S3 uploads, and imports (<a href="/docs/security#sentinel-detection-layers">docs</a>).</p>
+<ul>
+<li><strong>Content checks</strong> (<code>SENTINEL_UPLOAD_CHECKS</code>, <code>block</code> by default) refuse programs disguised as images, documents or pages, and pages disguised as images, with 422 <code>content_rejected</code>. SVGs containing script are flagged.</li>
+<li><strong>Optional ClamAV scan</strong> (<code>SENTINEL_CLAMAV</code>): files stream to <code>clamd</code> as they are written, and malware is refused with 422 <code>malware_detected</code> before it is committed. <code>SENTINEL_CLAMAV_ON_ERROR</code> decides what happens when the scan can't run.</li>
+<li>Every refusal and flag appears in the security log. The posture audit reports a scanner that is down, checks switched off, and production without a virus scan.</li>
+</ul></li>
+<li><p><strong>Sentinel inspects request bodies whole</strong>, up to <code>SENTINEL_INSPECT_BYTES</code> (256 KiB, previously a fixed 64 KiB), so padding no longer hides a payload. Longer bodies have their start and end inspected and are logged; <code>SENTINEL_LARGE_BODIES=reject</code> refuses them (the default for <code>high-risk</code>).</p></li>
+<li><p><strong><code>TRUST_PROXY</code> takes proxy addresses and CIDR ranges, or a hop count,</strong> besides <code>true</code> and <code>false</code>. The posture audit flags traffic from a proxy Bauta doesn't trust, and a <code>TRUST_PROXY=true</code> that clients on the internet can reach.</p></li>
 <li><p><strong>A C# and .NET client</strong> in <code>clients/csharp</code> (<a href="/docs/client-csharp">docs</a>): one library for .NET 8+ (ASP.NET Core, Blazor, MAUI) and .NET Standard 2.1 (Unity 2021.2+). It uses only HttpClient, ClientWebSocket and System.Text.Json.</p>
 <ul>
 <li><strong>Database:</strong> filters, ordering, ranges, counts, single rows, upsert, CSV, schemas and RPC, with typed rows (<code>UserId</code> ↔ <code>user_id</code>).</li>
@@ -251,6 +259,7 @@
 </ul>
 <h3 id="fixed">Fixed</h3>
 <ul>
+<li>Two Sentinel signatures (<code>xss-handler</code> and <code>ssti</code>) were slow on input crafted from repeated <code>&lt;</code> or <code>{</code> characters: 1 MiB took a second. They now look for the event or template keyword first, and match the same attacks in a few milliseconds.</li>
 <li>The email templates page names all thirteen emails, and shows the variables security notices use.</li>
 <li>The Integrations page no longer says pipelines copy to analytics buckets: they copy to PostgreSQL or an HTTPS endpoint.</li>
 </ul>

@@ -16,6 +16,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Sentinel checks uploaded files on every write path:** the Storage API, signed upload URLs, resumable (TUS) and S3 uploads, and imports ([docs](docs/security.md#sentinel-detection-layers)).
+  - **Content checks** (`SENTINEL_UPLOAD_CHECKS`, `block` by default) refuse programs disguised as images, documents or pages, and pages disguised as images, with 422 `content_rejected`. SVGs containing script are flagged.
+  - **Optional ClamAV scan** (`SENTINEL_CLAMAV`): files stream to `clamd` as they are written, and malware is refused with 422 `malware_detected` before it is committed. `SENTINEL_CLAMAV_ON_ERROR` decides what happens when the scan can't run.
+  - Every refusal and flag appears in the security log. The posture audit reports a scanner that is down, checks switched off, and production without a virus scan.
+- **Sentinel inspects request bodies whole**, up to `SENTINEL_INSPECT_BYTES` (256 KiB, previously a fixed 64 KiB), so padding no longer hides a payload. Longer bodies have their start and end inspected and are logged; `SENTINEL_LARGE_BODIES=reject` refuses them (the default for `high-risk`).
+- **`TRUST_PROXY` takes proxy addresses and CIDR ranges, or a hop count,** besides `true` and `false`. The posture audit flags traffic from a proxy Bauta doesn't trust, and a `TRUST_PROXY=true` that clients on the internet can reach.
 - **A C# and .NET client** in `clients/csharp` ([docs](clients/csharp/README.md)): one library for .NET 8+ (ASP.NET Core, Blazor, MAUI) and .NET Standard 2.1 (Unity 2021.2+). It uses only HttpClient, ClientWebSocket and System.Text.Json.
   - **Database:** filters, ordering, ranges, counts, single rows, upsert, CSV, schemas and RPC, with typed rows (`UserId` ↔ `user_id`).
   - **Auth:** password, codes, anonymous, ID tokens, OAuth with PKCE, MFA and admin, with automatic refresh, pluggable session storage and state-change listeners.
@@ -77,6 +83,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Two Sentinel signatures (`xss-handler` and `ssti`) were slow on input crafted from repeated `<` or `{` characters: 1 MiB took a second. They now look for the event or template keyword first, and match the same attacks in a few milliseconds.
 - The email templates page names all thirteen emails, and shows the variables security notices use.
 - The Integrations page no longer says pipelines copy to analytics buckets: they copy to PostgreSQL or an HTTPS endpoint.
 

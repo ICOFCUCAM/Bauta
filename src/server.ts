@@ -16,6 +16,7 @@ import { Jwt } from './auth/jwt.js';
 import { SchemaCache } from './rest/schema.js';
 import { Sentinel } from './sentinel/index.js';
 import { Auditor } from './sentinel/auditor.js';
+import { UploadInspector } from './sentinel/uploads.js';
 import { ApiError } from './rest/query.js';
 import { authRoutes } from './auth/routes.js';
 import { mfaRoutes, registerPreviousSecret } from './auth/mfa.js';
@@ -215,7 +216,14 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
               }),
             },
           },
-    trustProxy: cfg.sentinel.trustProxy,
+    // A hop count trusts that many proxies nearest to Bauta (the types take it as a function).
+    trustProxy:
+      typeof cfg.sentinel.trustProxy === 'number'
+        ? (
+            (hops: number) => (_addr: string, i: number) =>
+              i < hops
+          )(cfg.sentinel.trustProxy)
+        : cfg.sentinel.trustProxy,
     bodyLimit: 2 * 1024 * 1024,
     // Reject __proto__ / constructor.prototype keys outright.
     onProtoPoisoning: 'error',
@@ -340,6 +348,18 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
 
   // The storage platform (design 06): one engine for every write, plus its background work.
   const storage = new StorageEngine(db, cfg, objectStore, app.log);
+  // Sentinel's upload checks run on every file a client stores (content type, optional ClamAV).
+  const uploadInspector = new UploadInspector(cfg.sentinel.uploads, (u, f) =>
+    sentinel.record({
+      ip: u.ip ?? 'internal',
+      kind: f.kind,
+      severity: f.severity,
+      method: 'UPLOAD',
+      path: `/storage/v1/object/${u.bucket}/${u.name}`,
+      detail: { reason: f.reason, mime: u.mime, detected: f.detected, signature: f.signature },
+    }),
+  );
+  if (cfg.sentinel.enabled) storage.inspector = uploadInspector;
   const uploads = new UploadStore(db, storage, cfg.storage.maxResumableBytes);
   const replicaStore = replicaBackend(cfg);
   const replication = replicaStore ? new ReplicationWorker(db, objectStore, replicaStore, app.log) : null;
@@ -371,6 +391,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const bucketCors = new BucketCors(db);
   const auditor = new Auditor(db, cfg, sentinel, warn);
   auditor.coordination = { counters, coordinator };
+  auditor.uploads = uploadInspector;
   const pitr = new PitrService(cfg, db, app.log);
   auditor.backups = backups;
   auditor.pitr = pitr;

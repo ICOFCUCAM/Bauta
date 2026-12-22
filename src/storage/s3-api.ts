@@ -588,6 +588,7 @@ export function s3Routes(app: FastifyInstance, ctx: Ctx, engine: StorageEngine, 
       cacheControl: validateCacheControl(req.headers['cache-control']),
       upsert: !createOnly,
       maxBytes: ctx.cfg.storage.maxResumableBytes,
+      inspect: { ip: req.ip },
     });
     return reply.code(200).header('ETag', `"${row.md5}"`).send();
   }
@@ -768,6 +769,7 @@ export function s3Routes(app: FastifyInstance, ctx: Ctx, engine: StorageEngine, 
       u,
       caller.claims,
       listed.map((p) => p.n),
+      req.ip,
     );
     return sendXml(
       reply,

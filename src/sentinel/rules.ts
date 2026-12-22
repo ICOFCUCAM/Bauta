@@ -75,8 +75,8 @@ export function compileRules(defs: RuleDef[], source: string): CompiledRule[] {
  * entities, SQL inline comments (UN/**\/ION), unicode full-width letters,
  * null bytes and whitespace padding.
  */
-export function normalize(input: string): string {
-  let s = input.length > MAX_INSPECT ? input.slice(0, MAX_INSPECT) : input;
+export function normalize(input: string, max = MAX_INSPECT): string {
+  let s = input.length > max ? input.slice(0, max) : input;
   for (let i = 0; i < 3; i++) {
     if (!/%[0-9a-f]{2}|\+/i.test(s)) break;
     // Each run of %XX is decoded on its own: one malformed sequence anywhere in the field (a
@@ -126,11 +126,12 @@ export interface Inspectable {
   auth: string;
 }
 
-export function inspect(rules: CompiledRule[], req: Inspectable): Match[] {
+/** `bodyMax`: how much of the body to inspect (SENTINEL_INSPECT_BYTES); other parts stop at 64 KiB. */
+export function inspect(rules: CompiledRule[], req: Inspectable, bodyMax = MAX_INSPECT): Match[] {
   const normalized: Record<Target, string> = {
     path: normalize(req.path),
     query: normalize(req.query),
-    body: normalize(req.body),
+    body: normalize(req.body, bodyMax),
     headers: normalize(req.headers),
     ua: req.ua.toLowerCase(),
     auth: req.auth.toLowerCase(),

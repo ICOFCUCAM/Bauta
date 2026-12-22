@@ -305,7 +305,24 @@ export interface Config {
     ruleFeedPublicKey?: string;
     ruleFeedIntervalSec: number;
     auditIntervalSec: number;
-    trustProxy: boolean;
+    /**
+     * Which proxies in front of Bauta to believe about the client's address (X-Forwarded-For):
+     * false (none), true (all: only when every connection comes through your own proxy), a
+     * number of hops, or a list of proxy addresses and CIDR ranges.
+     */
+    trustProxy: boolean | number | string[];
+    /** Largest part of a request body the WAF inspects, in bytes. */
+    inspectBytes: number;
+    /** Bodies longer than inspectBytes: inspect the start and end and log it, or refuse them (413). */
+    largeBodies: 'inspect' | 'reject';
+    /** Checks on stored files: content that doesn't match its type, and an optional ClamAV scan. */
+    uploads: {
+      checks: 'block' | 'detect' | 'off';
+      clamav: string;
+      clamavTimeoutMs: number;
+      clamavMaxBytes: number;
+      clamavOnError: 'allow' | 'reject';
+    };
     /** IPs never rate-limited or blocked (e.g. your monitoring). */
     allowlist: string[];
     /** Where counters are shared between servers: postgres (default), redis, or memory (one server). */
@@ -613,6 +630,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   }
 
   const allowlist = list('SENTINEL_ALLOWLIST', []);
+  const trustProxy = parseTrustProxy(source.TRUST_PROXY, problems);
   for (const ip of allowlist) if (!isIP(ip)) problems.push(`SENTINEL_ALLOWLIST contains an invalid IP: "${ip}"`);
 
   const networkAllowlist = list('NETWORK_ALLOWLIST', []);
@@ -1361,13 +1379,36 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       ruleFeedPublicKey,
       ruleFeedIntervalSec: int('SENTINEL_RULE_FEED_INTERVAL', 3600, 60),
       auditIntervalSec: int('SENTINEL_AUDIT_INTERVAL', 900, 30),
-      trustProxy: bool('TRUST_PROXY', false),
+      trustProxy,
+      inspectBytes: int('SENTINEL_INSPECT_BYTES', 256 * 1024, 4096, 16 * 1024 * 1024),
+      largeBodies: str('SENTINEL_LARGE_BODIES', byProfile('inspect', { 'high-risk': 'reject' })) as
+        'inspect' | 'reject',
+      uploads: {
+        checks: str('SENTINEL_UPLOAD_CHECKS', 'block') as 'block' | 'detect' | 'off',
+        clamav: str('SENTINEL_CLAMAV', ''),
+        clamavTimeoutMs: int('SENTINEL_CLAMAV_TIMEOUT_MS', 30_000, 100, 600_000),
+        clamavMaxBytes: int('SENTINEL_CLAMAV_MAX_BYTES', 25 * 1024 * 1024, 1),
+        clamavOnError: str(
+          'SENTINEL_CLAMAV_ON_ERROR',
+          byProfile('allow', { enterprise: 'reject', 'high-risk': 'reject' }),
+        ) as 'allow' | 'reject',
+      },
       allowlist,
       store: sentinelStore as 'postgres' | 'redis' | 'memory',
       redisUrl: opt('REDIS_URL'),
       syncMs: int('SENTINEL_SYNC_MS', 1000, 100, 60_000),
     },
   };
+
+  if (!['inspect', 'reject'].includes(cfg.sentinel.largeBodies))
+    problems.push('SENTINEL_LARGE_BODIES must be inspect or reject');
+  if (!['block', 'detect', 'off'].includes(cfg.sentinel.uploads.checks))
+    problems.push('SENTINEL_UPLOAD_CHECKS must be block, detect or off');
+  if (!['allow', 'reject'].includes(cfg.sentinel.uploads.clamavOnError))
+    problems.push('SENTINEL_CLAMAV_ON_ERROR must be allow or reject');
+  const clam = cfg.sentinel.uploads.clamav;
+  if (clam && !clam.startsWith('/') && !/^(tcp:\/\/)?(\[[0-9a-f:]+\]|[\w.-]+):\d{1,5}$/i.test(clam))
+    problems.push("SENTINEL_CLAMAV must be host:port (e.g. clamav:3310) or the path of clamd's socket");
 
   if (!['postgres', 'redis', 'memory'].includes(sentinelStore)) {
     problems.push('SENTINEL_STORE must be postgres, redis or memory');
@@ -1402,4 +1443,32 @@ export function vaultSettings(cfg: Pick<Config, 'vaultKey' | 'vaultKeyPrevious'>
     ...(cfg.vaultKeyPrevious &&
       cfg.vaultKeyPrevious !== cfg.vaultKey && { 'bauta.vault_key_previous': cfg.vaultKeyPrevious }),
   };
+}
+
+/**
+ * TRUST_PROXY: "false" (default), "true" (every hop), a number of proxy hops, or a comma-separated
+ * list of proxy IPs and CIDR ranges ("loopback", "linklocal" and "uniquelocal" are accepted too).
+ */
+export function parseTrustProxy(raw: string | undefined, problems: string[]): boolean | number | string[] {
+  const v = (raw ?? '').trim();
+  if (v === '' || v === 'false') return false;
+  if (v === 'true') return true;
+  if (/^\d+$/.test(v)) {
+    const n = Number(v);
+    if (n < 1 || n > 10) problems.push(`TRUST_PROXY hops must be between 1 and 10 (got ${v})`);
+    return n === 0 ? false : n;
+  }
+  const items = v
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const it of items) {
+    if (['loopback', 'linklocal', 'uniquelocal'].includes(it)) continue;
+    const [addr, bits, extra] = it.split('/');
+    const fam = isIP(addr);
+    const max = fam === 4 ? 32 : 128;
+    if (!fam || extra !== undefined || (bits !== undefined && !(/^\d+$/.test(bits) && Number(bits) <= max)))
+      problems.push(`TRUST_PROXY: "${it}" is not true, false, a hop count, an IP address or a CIDR range`);
+  }
+  return items;
 }

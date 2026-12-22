@@ -51,7 +51,9 @@ Files in buckets, with access decided by row level security (RLS) on `storage.ob
 | Signed upload URL                  | `POST /storage/v1/object/upload/sign/{bucket}/{path}` | Letting someone upload one file without credentials                                          |
 | S3 `PutObject` / multipart uploads | `/storage/v1/s3`                                      | S3 tools and SDKs (see below)                                                                |
 
-Every way goes through the same checks: RLS, the bucket's size and type rules, quotas, retention, and encryption. Files are written under a new id before the database row is committed, so a failed upload never leaves a half-written file behind a row.
+Every way goes through the same checks: RLS, the bucket's size and type rules, quotas, retention, encryption, and Sentinel's upload checks. Files are written under a new id before the database row is committed, so a failed upload never leaves a half-written file behind a row.
+
+**Upload checks.** Sentinel compares each file's first bytes with its content type, and refuses programs or web pages disguised as images and documents with `422 content_rejected`. With `SENTINEL_CLAMAV` set, files are also scanned by ClamAV as they stream in, and a file with malware is refused with `422 malware_detected`. Resumable and multipart uploads are checked when their parts are put together. See [Security](security.md#sentinel-detection-layers) for the settings.
 
 **Resumable uploads** use the [TUS protocol](https://tus.io), at the same address as Supabase, so `tus-js-client` and Uppy work unchanged:
 

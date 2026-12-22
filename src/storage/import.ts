@@ -151,6 +151,8 @@ export class Importer {
               cacheControl: f.cacheControl,
               upsert: source.upsert ?? false,
               maxBytes: Number.MAX_SAFE_INTEGER,
+              // Files from another service are checked like uploads.
+              inspect: {},
             });
             p.files++;
             p.bytes += Number(row.size);

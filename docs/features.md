@@ -463,7 +463,9 @@ Source: `src/sentinel/index.ts` (runtime), `rules.ts` (rule engine), `auditor.ts
   - If the store fails, counting continues locally and catches up when it is back.
   - Custom rules and revoked tokens and sessions also reach every server at once.
   - The report lists the servers; the posture audit flags unshared counters and failing syncs.
-- `SENTINEL_ALLOWLIST` lists IPs that are never limited or blocked. `TRUST_PROXY=true` uses `X-Forwarded-For` (only behind a proxy that overwrites it).
+- `SENTINEL_ALLOWLIST` lists IPs that are never limited or blocked. `TRUST_PROXY` takes proxy addresses and CIDR ranges, a hop count, or `true`; the posture audit flags an untrusted proxy in front of Bauta and a `TRUST_PROXY=true` that the internet can reach.
+- Request bodies are inspected whole up to `SENTINEL_INSPECT_BYTES` (256 KiB); longer ones have their start and end inspected, or are refused with `SENTINEL_LARGE_BODIES=reject`.
+- **Uploaded files are checked on every write path** (Storage API, signed uploads, TUS, S3, imports): programs or pages disguised as images and documents are refused, script in SVGs is flagged, and with `SENTINEL_CLAMAV` every file is scanned by ClamAV as it streams in.
 - Counters have hard caps (200,000 active windows per server), so floods from rotating IPs can't exhaust memory. Events are written in batches every 2 seconds.
 
 ### Signed rule feed

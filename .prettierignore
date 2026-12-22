@@ -11,3 +11,5 @@ clients/kotlin/.gradle/
 clients/kotlin/build/
 clients/swift/.build/
 site/pages/
+clients/csharp/**/bin/
+clients/csharp/**/obj/

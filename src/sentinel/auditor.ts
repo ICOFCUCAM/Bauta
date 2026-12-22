@@ -9,6 +9,7 @@ import type { Config } from '../config.js';
 import type { DriftDetector } from './drift.js';
 import type { Database } from '../db/index.js';
 import type { Sentinel } from './index.js';
+import type { UploadInspector } from './uploads.js';
 
 export type Level = 'critical' | 'high' | 'medium' | 'low' | 'info';
 
@@ -48,6 +49,8 @@ export class Auditor {
   pitr?: PitrService;
   /** Set by the server: how security counters are shared between servers. */
   coordination?: { counters: SharedCounters; coordinator: Coordinator };
+  /** Set by the server: the upload checks (virus-scan health). */
+  uploads?: UploadInspector;
   /** Set by the server: drift from the approved security settings (design 11). */
   drift?: DriftDetector;
   private timer?: NodeJS.Timeout;
@@ -490,6 +493,72 @@ export class Auditor {
       }
     }
 
+    // How clients reach the server: a proxy Bauta doesn't trust, or a trust anyone can abuse.
+    const px = this.sentinel.proxySummary();
+    if (px.untrusted >= 20 && px.untrusted * 4 >= px.requests) {
+      f.push({
+        id: 'proxy-not-trusted',
+        level: 'high',
+        title: 'Requests come through a proxy that Bauta does not trust',
+        detail: `${px.untrusted} of ${px.requests} recent requests came from ${px.untrustedPeer} with an X-Forwarded-For header, but TRUST_PROXY is off. Every client then has the proxy's address: one client's rate limit, lockout or block applies to all of them, and the security log can't tell attackers apart.`,
+        fix: `Set TRUST_PROXY to your proxy's address or range (e.g. TRUST_PROXY=${px.untrustedPeer}), or to the number of proxies in front of Bauta (TRUST_PROXY=1).`,
+      });
+    }
+    if (px.spoofable >= 5) {
+      f.push({
+        id: 'proxy-trust-spoofable',
+        level: 'high',
+        title: 'Clients can choose their own address',
+        detail: `TRUST_PROXY=true believes X-Forwarded-For from anyone, and ${px.spoofable} recent requests reached Bauta from public addresses (e.g. ${px.spoofablePeer}) with that header. A client can send a new made-up address with each request and escape rate limits, lockouts and blocks.`,
+        fix: 'Set TRUST_PROXY to your proxy addresses or ranges (e.g. TRUST_PROXY=10.0.0.0/8) or to a hop count (TRUST_PROXY=1), or make sure only your proxy can reach the server.',
+      });
+    }
+
+    // Uploaded files: content checks and the virus scan.
+    const up = this.uploads;
+    if (this.cfg.sentinel.uploads.checks === 'off') {
+      f.push({
+        id: 'upload-checks-off',
+        level: 'medium',
+        title: 'Uploaded files are not checked',
+        detail:
+          'SENTINEL_UPLOAD_CHECKS=off: programs disguised as images or documents, and web pages disguised as images, are stored and served.',
+        fix: 'Unset SENTINEL_UPLOAD_CHECKS (the default, block), or set it to detect to log them without refusing.',
+      });
+    }
+    if (this.cfg.sentinel.uploads.clamav && up) {
+      const recent = up.lastScanError && Date.now() - up.lastScanError.at < 3600_000 ? up.lastScanError : null;
+      const alive = await up.ping();
+      if (!alive || recent) {
+        const allow = this.cfg.sentinel.uploads.clamavOnError === 'allow';
+        f.push({
+          id: 'virus-scan-unavailable',
+          level: allow ? 'high' : 'medium',
+          title: alive ? 'Some uploads could not be scanned for viruses' : 'The virus scanner is not answering',
+          detail: `${alive ? recent!.message : `ClamAV at ${this.cfg.sentinel.uploads.clamav} did not answer PING`}. ${allow ? 'Files are stored without a scan meanwhile (SENTINEL_CLAMAV_ON_ERROR=allow).' : 'Uploads are refused meanwhile (SENTINEL_CLAMAV_ON_ERROR=reject).'}`,
+          fix: 'Check that clamd is running and reachable at SENTINEL_CLAMAV, and that SENTINEL_CLAMAV_MAX_BYTES is no larger than its StreamMaxLength.',
+        });
+      }
+    } else if (!this.cfg.sentinel.uploads.clamav && this.cfg.env === 'production') {
+      f.push({
+        id: 'no-virus-scan',
+        level: 'low',
+        title: 'Uploaded files are not scanned for viruses',
+        detail:
+          'Content checks catch disguised programs and pages, but not malware in documents, archives or real programs.',
+        fix: 'Run ClamAV (clamd) next to Bauta and set SENTINEL_CLAMAV=host:3310.',
+      });
+    }
+    if (this.cfg.sentinel.largeBodies === 'inspect' && this.sentinel.largeBodies > 0) {
+      f.push({
+        id: 'large-bodies-partly-inspected',
+        level: 'info',
+        title: `${this.sentinel.largeBodies} request bod${this.sentinel.largeBodies === 1 ? 'y was' : 'ies were'} only partly inspected`,
+        detail: `They were longer than SENTINEL_INSPECT_BYTES (${this.cfg.sentinel.inspectBytes} bytes): their start and end were inspected, the middle was not.`,
+        fix: 'Raise SENTINEL_INSPECT_BYTES, or set SENTINEL_LARGE_BODIES=reject to refuse bodies that can’t be inspected whole.',
+      });
+    }
+
     // 15. Sentinel configuration.
     if (!this.cfg.sentinel.enabled) {
       f.push({
@@ -638,7 +707,8 @@ export class Auditor {
       rows(`SELECT count(*)::int AS events,
                    count(*) FILTER (WHERE kind = 'waf_block')::int AS waf_blocks,
                    count(*) FILTER (WHERE kind = 'ip_blocked')::int AS ip_blocks,
-                   count(*) FILTER (WHERE kind = 'login_failed')::int AS login_failures
+                   count(*) FILTER (WHERE kind = 'login_failed')::int AS login_failures,
+                   count(*) FILTER (WHERE kind IN ('upload_blocked', 'malware_detected'))::int AS uploads_refused
               FROM sentinel.events WHERE at > now() - make_interval(hours => $1)`),
     ]);
 
@@ -657,6 +727,14 @@ export class Auditor {
     if (kinds.has('recon'))
       recommendations.push(
         '[recon] Scanners are mapping your API: keep it behind a CDN/WAF and never leave debug endpoints exposed.',
+      );
+    if (kinds.has('malware_detected'))
+      recommendations.push(
+        '[malware] Files with malware were uploaded and refused. Find the accounts behind them in the security log, and check that buckets accept only the types your app needs (allowed MIME types).',
+      );
+    if (kinds.has('upload_blocked'))
+      recommendations.push(
+        '[uploads] Programs or pages disguised as other files were uploaded and refused. Limit each bucket to the types your app needs, and serve user files from a separate domain.',
       );
     if (kinds.has('token_reuse'))
       recommendations.push(

@@ -608,7 +608,9 @@
 <li>Custom rules and revoked tokens and sessions also reach every server at once.</li>
 <li>The report lists the servers; the posture audit flags unshared counters and failing syncs.</li>
 </ul></li>
-<li><code>SENTINEL_ALLOWLIST</code> lists IPs that are never limited or blocked. <code>TRUST_PROXY=true</code> uses <code>X-Forwarded-For</code> (only behind a proxy that overwrites it).</li>
+<li><code>SENTINEL_ALLOWLIST</code> lists IPs that are never limited or blocked. <code>TRUST_PROXY</code> takes proxy addresses and CIDR ranges, a hop count, or <code>true</code>; the posture audit flags an untrusted proxy in front of Bauta and a <code>TRUST_PROXY=true</code> that the internet can reach.</li>
+<li>Request bodies are inspected whole up to <code>SENTINEL_INSPECT_BYTES</code> (256 KiB); longer ones have their start and end inspected, or are refused with <code>SENTINEL_LARGE_BODIES=reject</code>.</li>
+<li><strong>Uploaded files are checked on every write path</strong> (Storage API, signed uploads, TUS, S3, imports): programs or pages disguised as images and documents are refused, script in SVGs is flagged, and with <code>SENTINEL_CLAMAV</code> every file is scanned by ClamAV as it streams in.</li>
 <li>Counters have hard caps (200,000 active windows per server), so floods from rotating IPs can't exhaust memory. Events are written in batches every 2 seconds.</li>
 </ul>
 <h3 id="signed-rule-feed">Signed rule feed</h3>

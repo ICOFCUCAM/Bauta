@@ -277,6 +277,7 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
         mime: c.mime,
         cacheControl: c.cacheControl,
         upsert: mode === 'update' || req.headers['x-upsert'] === 'true',
+        inspect: { ip: req.ip },
       });
       return send(reply, row);
     };
@@ -302,6 +303,7 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
         upsert: grant.upsert,
         owner: grant.owner,
         replaces: grant.replaces,
+        inspect: { ip: req.ip },
       });
       return send(reply, row);
     });

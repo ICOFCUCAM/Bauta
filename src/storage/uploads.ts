@@ -124,7 +124,7 @@ export class UploadStore {
    * Assemble the parts (all of them, or those listed, in that order) into the object, as the
    * uploader. The upload and its parts are removed afterwards, also when the write is refused.
    */
-  async complete(u: UploadRow, claims: Claims, only?: number[]): Promise<ObjectRow> {
+  async complete(u: UploadRow, claims: Claims, only?: number[], ip?: string): Promise<ObjectRow> {
     const all = await this.parts(u);
     const chosen = only ? only.map((n) => all.find((p) => p.part_number === n)) : all;
     if (chosen.some((p) => !p)) throw new ApiError(400, 'A listed part was not uploaded', 'invalid_part');
@@ -151,6 +151,7 @@ export class UploadStore {
         upsert: u.upsert,
         owner: u.owner,
         maxBytes: this.maxBytes,
+        inspect: { ip },
       });
     } finally {
       await this.abort(
