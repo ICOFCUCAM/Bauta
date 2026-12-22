@@ -167,6 +167,8 @@ export interface Config {
     /** Allow webhook URLs on private/internal networks (development and tests only). */
     allowPrivateNetworks: boolean;
   };
+  /** The OPALAVA connector (docs/security.md#opalava-connector): off until an owner connects. */
+  opalava: OpalavaConfig;
   /** PROJECT_NAME: what Studio calls this project (empty: the server address). */
   projectName: string;
   /** Maintenance mode (MAINTENANCE_MODE): app traffic answers 503; Studio and admin credentials keep working. */
@@ -370,6 +372,28 @@ export interface Config {
     /** How often each server sends its counts to the shared store, in milliseconds. */
     syncMs: number;
   };
+}
+
+export interface OpalavaConfig {
+  /** Events kept while OPALAVA can't be reached; beyond it the oldest are dropped and counted. */
+  spoolMaxRows: number;
+  /** How often events are sent and decisions fetched, in seconds. */
+  sendSec: number;
+  pollSec: number;
+  /** block_ip and rate_limit decisions applied per hour, at most. */
+  maxBlocksPerHour: number;
+  /** Decisions of each other class applied per hour, at most. */
+  maxActionsPerHour: number;
+  /** The lowest requests-per-minute a rate_limit decision can set. */
+  rateLimitFloor: number;
+  /** Addresses and ranges no decision may block or limit, besides the built-in ones. */
+  protectedRanges: string[];
+  /** Refuse decisions about loopback, private, link-local and unique-local addresses. */
+  protectPrivate: boolean;
+  /** Users (ids) no decision may act on, besides Studio owners and admins. */
+  protectedUsers: string[];
+  /** Hours between posture.gates events (0: none). */
+  postureHours: number;
 }
 
 export interface OAuthProviderConfig {
@@ -1359,6 +1383,18 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     webhooks: {
       allowPrivateNetworks: bool('WEBHOOK_ALLOW_PRIVATE_NETWORKS', false),
     },
+    opalava: {
+      spoolMaxRows: int('OPALAVA_SPOOL_MAX_ROWS', 50_000, 100, 10_000_000),
+      sendSec: int('OPALAVA_SEND_SECONDS', 10, 1, 240),
+      pollSec: int('OPALAVA_POLL_SECONDS', 30, 1, 60),
+      maxBlocksPerHour: int('OPALAVA_MAX_BLOCKS_PER_HOUR', 20, 0, 100_000),
+      maxActionsPerHour: int('OPALAVA_MAX_ACTIONS_PER_HOUR', 20, 0, 100_000),
+      rateLimitFloor: int('OPALAVA_RATE_LIMIT_FLOOR', 10, 1, 10_000),
+      protectedRanges: list('OPALAVA_PROTECTED_RANGES', []),
+      protectPrivate: bool('OPALAVA_PROTECT_PRIVATE_RANGES', true),
+      protectedUsers: list('OPALAVA_PROTECTED_USERS', []),
+      postureHours: int('OPALAVA_POSTURE_HOURS', 6, 0, 24 * 30),
+    },
     studioEnabled: bool(
       'STUDIO_ENABLED',
       env !== 'production' && byProfile(true, { public: false, 'high-risk': false }),
@@ -1543,6 +1579,10 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     },
   };
 
+  for (const e of cfg.opalava.protectedRanges) {
+    const p = cidrProblem(e);
+    if (p) problems.push(`OPALAVA_PROTECTED_RANGES: ${p}`);
+  }
   if (!['inspect', 'reject'].includes(cfg.sentinel.largeBodies))
     problems.push('SENTINEL_LARGE_BODIES must be inspect or reject');
   if (!['block', 'detect', 'off'].includes(cfg.sentinel.uploads.checks))

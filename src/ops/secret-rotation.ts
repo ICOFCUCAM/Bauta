@@ -186,6 +186,20 @@ export const SEALED_STORES: SealedStore[] = [
     master: 'vault',
     label: 'GitHub webhook secret',
   },
+  ...(
+    [
+      ['private_key_sealed', 'OPALAVA connector private key'],
+      ['credential_sealed', 'OPALAVA connector credential'],
+      ['pseudonym_key_sealed', 'OPALAVA connector pseudonym key'],
+    ] as const
+  ).map(([column, label]) => ({
+    table: 'bauta.opalava_connection',
+    key: ['one'],
+    column,
+    purpose: 'opalava-connector',
+    master: 'vault' as const,
+    label,
+  })),
 ];
 
 /** Things derived from the JWT secret, not stored: they change with it (shown in the report). */
