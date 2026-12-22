@@ -177,3 +177,90 @@ export async function authStatus(io: Io, t: Target) {
   io.out(dim('Auth is configured with environment variables: see docs/configuration.md.'));
   return o.auth;
 }
+
+interface ImportJob {
+  id: string;
+  status: 'running' | 'done' | 'failed';
+  error: string | null;
+  report: {
+    users_seen?: number;
+    users_imported?: number;
+    users_existing?: number;
+    users_without_password?: number;
+    users_deleted_skipped?: number;
+    identities_imported?: number;
+    factors_imported?: number;
+    sessions_imported?: number;
+    conflicts?: { id: string; email: string | null; reason: string }[];
+    warnings?: string[];
+  };
+}
+
+/**
+ * `auth import-supabase`: copy a Supabase project's users (with their passwords, identities, MFA
+ * and, with --sessions, live sessions) into this project. The server connects to Supabase, so the
+ * connection string is that project's (Supabase → Connect → Session pooler), passed as an argument
+ * or in SUPABASE_DB_URL to keep it out of shell history.
+ */
+export async function importSupabaseUsers(
+  io: Io,
+  t: Target,
+  databaseUrl: string | undefined,
+  opts: { sessions?: boolean; dryRun?: boolean; json?: boolean },
+  sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)),
+) {
+  const url = databaseUrl ?? process.env.SUPABASE_DB_URL;
+  if (!url)
+    throw new CliError(
+      'auth import-supabase <postgres://…> (or SUPABASE_DB_URL): the Supabase project’s connection string',
+    );
+  const started = await t.request<{ id: string }>('POST', '/admin/v1/auth/imports', {
+    type: 'supabase',
+    database_url: url,
+    sessions: Boolean(opts.sessions),
+    dry_run: Boolean(opts.dryRun),
+  });
+  let job: ImportJob;
+  let shown = -1;
+  for (;;) {
+    job = await t.request<ImportJob>('GET', `/admin/v1/auth/imports/${started.id}`);
+    const seen = job.report.users_seen ?? 0;
+    if (!opts.json && job.status === 'running' && seen !== shown) {
+      io.err(dim(`  ${seen} users read…`));
+      shown = seen;
+    }
+    if (job.status !== 'running') break;
+    await sleep(1000);
+  }
+  if (opts.json) {
+    io.out(JSON.stringify(job, null, 2));
+    if (job.status === 'failed') throw new CliError(job.error ?? 'Import failed');
+    return job;
+  }
+  if (job.status === 'failed') throw new CliError(`Import failed: ${job.error}`);
+  const r = job.report;
+  io.out(bold(opts.dryRun ? 'Dry run: nothing was written' : 'Imported from Supabase'));
+  for (const l of table(
+    [
+      ['Users read', String(r.users_seen ?? 0)],
+      [opts.dryRun ? 'Users that would be imported' : 'Users imported', green(String(r.users_imported ?? 0))],
+      ['Already here (skipped)', String(r.users_existing ?? 0)],
+      ['Deleted in Supabase (skipped)', String(r.users_deleted_skipped ?? 0)],
+      ['Without a password (OAuth, magic link, phone)', String(r.users_without_password ?? 0)],
+      ['Login provider links', String(r.identities_imported ?? 0)],
+      ['MFA factors', String(r.factors_imported ?? 0)],
+      ['Sessions', opts.sessions ? String(r.sessions_imported ?? 0) : dim('not copied (--sessions)')],
+    ],
+    ['', 'Count'],
+  ))
+    io.out(l);
+  if (r.conflicts?.length) {
+    io.out('');
+    io.out(yellow(`${r.conflicts.length} not imported: their email or phone belongs to another user here`));
+    for (const c of r.conflicts.slice(0, 20)) io.out(`  ${c.id}  ${c.email ?? ''}  ${dim(c.reason)}`);
+  }
+  for (const w of r.warnings ?? []) io.out(yellow(`! ${w}`));
+  io.out('');
+  io.out(dim('Passwords are checked as Supabase stored them and rehashed at each user’s first sign-in here.'));
+  return job;
+}

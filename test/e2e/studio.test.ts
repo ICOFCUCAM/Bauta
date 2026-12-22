@@ -471,6 +471,54 @@ test('authentication: create, ban and unban a user', async () => {
   await page.waitForLoadState('networkidle');
 });
 
+test('authentication: import users from a Supabase project, dry run first', async () => {
+  const adminUrl = process.env.TEST_ADMIN_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5432/postgres';
+  const admin = new pg.Client({ connectionString: adminUrl });
+  await admin.connect();
+  await admin.query('DROP DATABASE IF EXISTS bauta_test_studio_supabase WITH (FORCE)');
+  await admin.query('CREATE DATABASE bauta_test_studio_supabase');
+  await admin.end();
+  const u = new URL(adminUrl);
+  u.pathname = '/bauta_test_studio_supabase';
+  u.searchParams.set('sslmode', 'disable');
+  const src = new pg.Client({ connectionString: u.toString() });
+  await src.connect();
+  await src.query(`
+    CREATE EXTENSION IF NOT EXISTS pgcrypto;
+    CREATE SCHEMA auth;
+    CREATE TABLE auth.users (id uuid PRIMARY KEY, role text, email text, encrypted_password text,
+      email_confirmed_at timestamptz, raw_app_meta_data jsonb, raw_user_meta_data jsonb,
+      created_at timestamptz, updated_at timestamptz, phone text, deleted_at timestamptz);
+    INSERT INTO auth.users VALUES ('9a9a9a9a-0000-4000-8000-000000000001', 'authenticated', 'moved@example.com',
+      crypt('moved-user-pw', gen_salt('bf', 4)), now(), '{}', '{"name":"Moved"}', now(), now(), NULL, NULL);
+  `);
+  await src.end();
+  const allowed = s.ctx.cfg.webhooks.allowPrivateNetworks;
+  s.ctx.cfg.webhooks.allowPrivateNetworks = true;
+  try {
+    await go('auth/~import');
+    await page.getByLabel('Supabase connection string').fill(u.toString());
+    await page.getByRole('button', { name: 'Dry run' }).click();
+    await page.waitForSelector('[data-part=import-live] >> text=Dry run finished');
+    await page.waitForSelector('[data-part=import-report] dt:text-is("Would be imported") + dd:text-is("1")');
+    await shot('auth-import-dry-run');
+    await page.getByLabel('Supabase connection string').fill(u.toString());
+    await page.getByRole('button', { name: 'Import users' }).click();
+    await page.waitForSelector('[data-part=import-report] dt:text-is("Imported") + dd:text-is("1")');
+    assert.equal(await page.getByLabel('Supabase connection string').inputValue(), '');
+    const { rows } = await s.ctx.db.query(
+      `SELECT email FROM auth.users WHERE id = '9a9a9a9a-0000-4000-8000-000000000001'`,
+    );
+    assert.deepEqual(rows, [{ email: 'moved@example.com' }]);
+    await go('auth');
+    await go('auth/~import');
+    await page.waitForSelector('[data-card=import-history] td:text-is("1 user")');
+    await shot('auth-import');
+  } finally {
+    s.ctx.cfg.webhooks.allowPrivateNetworks = allowed;
+  }
+});
+
 test('authentication: OAuth apps with a secret shown once, and a SAML provider for a domain', async () => {
   s.ctx.cfg.auth.oauthServer.enabled = true;
   try {

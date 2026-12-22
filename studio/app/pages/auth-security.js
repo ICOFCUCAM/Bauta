@@ -8,10 +8,11 @@ import { confirmDialog, empty, h, icon, pageHeader, replace, toast, when } from 
 import { refresh, reportError } from '../main.js';
 import { oauthAppsPage, ssoPage } from './auth-apps.js';
 import { auditLogsPage } from './auth-audit.js';
+import { authImportPage } from './auth-import.js';
 
 /**
  * Tabs shared by the Authentication pages.
- * @param {'users' | 'security' | 'templates' | 'oauth-apps' | 'sso' | 'audit' | 'settings'} active
+ * @param {'users' | 'security' | 'templates' | 'oauth-apps' | 'sso' | 'audit' | 'import' | 'settings'} active
  */
 export function authTabs(active) {
   /** @type {[string, string, string][]} */
@@ -22,6 +23,7 @@ export function authTabs(active) {
     ['oauth-apps', 'OAuth apps', '#/auth/~oauth-apps'],
     ['sso', 'SSO', '#/auth/~sso'],
     ['audit', 'Audit logs', '#/auth/~audit'],
+    ['import', 'Import', '#/auth/~import'],
     ['settings', 'Settings', '#/auth/~settings'],
   ];
   return h(
@@ -38,6 +40,7 @@ export async function authAdminPage(params) {
   if (params[0] === 'oauth-apps') return oauthAppsPage();
   if (params[0] === 'sso') return ssoPage();
   if (params[0] === 'audit') return auditLogsPage();
+  if (params[0] === 'import') return authImportPage();
   return params[0] === 'templates' ? templatesPage() : securityPage();
 }
 

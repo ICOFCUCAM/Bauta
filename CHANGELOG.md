@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Move users from Supabase.** Authentication → **Import** in Studio, `bauta auth import-supabase` and `POST /admin/v1/auth/imports` read a Supabase project's `auth` schema and copy its users with their ids, passwords, login provider links, verified TOTP and phone MFA, and (optionally) signed-in sessions. Supabase's bcrypt password hashes are checked as they are and replaced with scrypt at each user's first sign-in, so nobody has to reset a password. A dry run reports what would happen and every conflict; runs can be repeated. See [moving users](docs/supabase-comparison.md#moving-users).
 - **Fixes from a third recheck of the 604 Supabase dashboard items** ([gaps](docs/audit/2026-12-supabase-dashboard-gaps.md)):
   - **Realtime presence policies work.** Private channels are authorized per extension: a policy on `'presence'` rows decides who sees and tracks presence, one on `'broadcast'` rows who receives and sends broadcasts. Studio's presence templates granted nothing before. **Check your policies:** one that limits itself to `extension = 'broadcast'` no longer grants presence, as in Supabase; add a presence policy, or drop the condition, where clients track presence.
   - **Custom domain** in Settings → General: steps, a DNS and HTTPS check that the domain reaches this installation, and a button that makes it the address apps are given (`CONNECT_API_URL`, now also a setting).

@@ -18,7 +18,7 @@ import {
   type TokenPurpose,
   type TokenRow,
 } from './otp.js';
-import { DUMMY_HASH, hashPassword, passwordCheck, verifyPassword } from './password.js';
+import { DUMMY_HASH, hashPassword, needsRehash, passwordCheck, verifyPassword } from './password.js';
 import { OAUTH_CLIENT, type AmrEntry } from './session.js';
 import { maskPhone, normPhone } from './sms.js';
 import {
@@ -361,6 +361,13 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!byPhone && !user.email_confirmed_at) throw new ApiError(400, 'Email not confirmed', 'email_not_confirmed');
     sentinel.recordLoginSuccess(email);
     await db.query(`UPDATE auth.users SET last_sign_in_at = now() WHERE id = $1`, [user.id]);
+    // A password imported from Supabase (bcrypt) is rehashed with scrypt now that it is known.
+    // Only if unchanged meanwhile, so a password reset in between is never overwritten.
+    if (needsRehash(user.password_hash))
+      await db.query(
+        `UPDATE auth.users SET password_hash = $2, updated_at = now() WHERE id = $1 AND password_hash = $3`,
+        [user.id, await hashPassword(body.password), user.password_hash],
+      );
     return sessions.issue(db, user, { method: 'password', req });
   });
 

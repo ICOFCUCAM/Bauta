@@ -978,6 +978,13 @@ dialog.cmdk {
   display: grid;
   gap: 12px;
 }
+/* A labelled input that takes the whole width (Authentication → Import). */
+.stack.field-full {
+  gap: 6px;
+}
+.stack.field-full input {
+  width: 100%;
+}
 .row-between {
   display: flex;
   justify-content: space-between;

@@ -102,6 +102,8 @@ bauta init my-app --template team --framework nextjs
 bauta ci github --preview-branches               # .github/workflows/bauta.yml
 bauta ci gitlab                                   # .gitlab-ci.yml
 bauta compat ../my-supabase-app                   # which Supabase features it uses, and how each works here
+SUPABASE_DB_URL='postgresql://…' bauta auth import-supabase --dry-run   # what moving its users would do
+SUPABASE_DB_URL='postgresql://…' bauta auth import-supabase --sessions  # move them, signed-in sessions too
 ```
 
 - **Project templates** come with row level security, indexed foreign keys and seed data:

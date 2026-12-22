@@ -287,8 +287,24 @@
 <ol>
 <li>Run <code>npx bauta compat path/to/your-app</code> in your Supabase project. It lists the Supabase features the code and migrations use, and says how each works on Bauta (and what to change).</li>
 <li>Copy <code>supabase/migrations</code> into <code>bauta/migrations</code> (renamed <code>NNNN_description.sql</code>), and <code>supabase/functions</code> into <code>bauta/functions</code>.</li>
+<li>Move the users: Authentication → <strong>Import</strong> in Studio, or <code>bauta auth import-supabase</code> (below).</li>
+<li>Move the files: Storage → <strong>Imports</strong> → Supabase (<a href="/docs/storage#importing-and-migrating-from-supabase">storage.md</a>).</li>
 <li>Point <code>@supabase/supabase-js</code> at Bauta's URL and anon key, or switch to <code>@bauta/client</code>. Supabase's own client is tested against every Bauta release: auth, the query builder, RPC, schemas, storage, auth admin, realtime broadcast and database changes (<code>test/integration/supabase-compat.test.ts</code>).</li>
 </ol>
+<h3 id="moving-users">Moving users</h3>
+<p>Supabase's Auth API never returns password hashes, so the import reads the project's <code>auth</code> schema over a Postgres connection: in Supabase, <strong>Connect</strong> → <strong>Session pooler</strong> connection string, with the database password. Studio's Authentication → <strong>Import</strong> takes it (it is used for the run and never stored), or the CLI reads it from <code>SUPABASE_DB_URL</code>. Only <code>auth</code> is read; nothing in Supabase changes.</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Copied</th><th>How</th></tr></thead>
+<tbody>
+<tr><td>Users, with the <strong>same ids</strong></td><td>Rows in your tables that reference <code>auth.users(id)</code> keep matching. Email, phone (made <code>+E.164</code>), confirmations, invitations, metadata, bans, sign-in and creation times. Users deleted in Supabase are left out.</td></tr>
+<tr><td>Passwords</td><td>Supabase's bcrypt hashes are copied as they are and checked as bcrypt; the first time each user signs in, the hash is replaced with Bauta's scrypt. Users never need to reset their password.</td></tr>
+<tr><td>Login provider links (<code>auth.identities</code>)</td><td>Google, GitHub, Apple, ... sign-ins find the same user. Configure each provider in Bauta with the same client id, and add Bauta's callback URL to it.</td></tr>
+<tr><td>MFA</td><td>Verified TOTP factors (the secret is re-encrypted with Bauta's key, so authenticator apps keep working) and phone factors. WebAuthn factors, and TOTP secrets Supabase encrypted, are listed: those users set MFA up again.</td></tr>
+<tr><td>Sessions (optional, <strong>Copy signed-in sessions</strong> / <code>--sessions</code>)</td><td>Live refresh tokens: when the app's URL switches to Bauta, users stay signed in. A token reused after rotation ends its session, as in Supabase.</td></tr>
+</tbody>
+</table></div>
+<p>Run a <strong>dry run</strong> first: it reads everything, writes nothing, and lists users whose email or phone already belongs to someone else here (those are never overwritten). Running the import again skips users already copied, so it can be repeated just before the switch. Roles that don't exist here become <code>authenticated</code>, with a warning. Supabase's connection uses TLS but its certificate isn't publicly trusted, so it is not verified unless the connection string says <code>sslmode=verify-full</code>. A private address (such as a self-hosted Supabase on the same network) needs <code>WEBHOOK_ALLOW_PRIVATE_NETWORKS=true</code>. Importing needs <code>users:write</code>; each run, without the password, is kept and recorded in the audit log.</p>
+<p><strong>Access tokens during the switch.</strong> An access token Supabase issued is accepted by Bauta only if Bauta trusts its issuer: a Supabase project that signs with asymmetric keys can be added to <code>AUTH_THIRD_PARTY_ISSUERS</code> (<a href="/docs/security">security.md</a>); tokens signed with Supabase's legacy shared secret are not. Otherwise each app gets Bauta tokens at its next refresh, which works when sessions were copied.</p>
 <h2 id="security-bauta-only">Security (Bauta-only)</h2>
 <p>Bauta has security features Supabase doesn't ship as part of its stack. These are covered in <a href="/docs/security">security.md</a>:</p>
 <ul>

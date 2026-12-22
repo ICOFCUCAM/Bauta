@@ -56,7 +56,7 @@ const ROUTES = [
   { pattern: /^database\/~([a-z-]+)$/, nav: 'database', render: databasePage },
   { pattern: /^auth$/, nav: 'auth', render: authPage },
   { pattern: /^auth\/~settings$/, nav: 'auth', render: authSettingsPage },
-  { pattern: /^auth\/~(security|templates|oauth-apps|sso|audit)$/, nav: 'auth', render: authAdminPage },
+  { pattern: /^auth\/~(security|templates|oauth-apps|sso|audit|import)$/, nav: 'auth', render: authAdminPage },
   { pattern: /^auth\/([^/]+)$/, nav: 'auth', render: userPage },
   { pattern: /^storage$/, nav: 'storage', render: storagePage },
   { pattern: /^storage\/~([a-z0-9]+)$/, nav: 'storage', render: storageAdminPage },

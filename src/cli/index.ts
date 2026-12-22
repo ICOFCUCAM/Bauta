@@ -26,7 +26,7 @@ import {
   schemaDiff,
   schemaExport,
 } from './migrations.js';
-import { authStatus, usersCommand } from './users.js';
+import { authStatus, importSupabaseUsers, usersCommand } from './users.js';
 import { branchCommand } from './branches.js';
 import { compatCommand } from './compat.js';
 import { ciInit, templatesList } from './ci.js';
@@ -85,6 +85,8 @@ ${bold('Users and auth')}
   users ban <user> [--hours n] / users unban <user>  (<user>: e-mail or id)
   users delete <user> --yes      Delete a user and their sessions
   auth status                    How sign-in is configured
+  auth import-supabase [postgres://…] [--sessions] [--dry-run]   Copy a Supabase project's users,
+                                 passwords, login links and MFA (the URL may be in SUPABASE_DB_URL)
 
 ${bold('Schema')}
   schema diff [--declared]       Changes from your migrations to the database (or to bauta/schema)
@@ -151,6 +153,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         verbose: { type: 'boolean' },
         'delete-data': { type: 'boolean' },
         'dry-run': { type: 'boolean' },
+        sessions: { type: 'boolean' },
         'allow-danger': { type: 'boolean' },
         unset: { type: 'boolean' },
         'with-data': { type: 'boolean' },
@@ -295,7 +298,13 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
       }
       case 'auth':
         if (sub === 'status' || sub === undefined) await authStatus(io, await target());
-        else throw usage('auth status');
+        else if (sub === 'import-supabase')
+          await importSupabaseUsers(io, await target(), rest[0], {
+            sessions: o.sessions,
+            dryRun: o['dry-run'],
+            json: o.json,
+          });
+        else throw usage('auth status | import-supabase');
         break;
       case 'schema': {
         if (sub === 'diff') {

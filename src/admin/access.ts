@@ -306,6 +306,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/auth/email-templates/frame/:token') return 'open';
   // Login providers: listing and testing them reads configuration and calls the provider; it changes nothing.
   if (route === '/admin/v1/auth/providers' || route === '/admin/v1/auth/providers/:name/test') return 'security:read';
+  // Importing users from Supabase creates users, with their password hashes and sessions.
+  if (route.startsWith('/admin/v1/auth/imports')) return rw('users:read', 'users:write');
   if (route.startsWith('/admin/v1/auth/email-templates'))
     return route.endsWith('/preview') ? 'users:read' : rw('users:read', 'users:write');
   if (route.startsWith('/admin/v1/queues')) return rw('data:read', 'data:write');

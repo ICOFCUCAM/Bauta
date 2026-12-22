@@ -130,7 +130,25 @@ This page compares Bauta with Supabase's open-source stack, feature by feature. 
 
 1. Run `npx bauta compat path/to/your-app` in your Supabase project. It lists the Supabase features the code and migrations use, and says how each works on Bauta (and what to change).
 2. Copy `supabase/migrations` into `bauta/migrations` (renamed `NNNN_description.sql`), and `supabase/functions` into `bauta/functions`.
-3. Point `@supabase/supabase-js` at Bauta's URL and anon key, or switch to `@bauta/client`. Supabase's own client is tested against every Bauta release: auth, the query builder, RPC, schemas, storage, auth admin, realtime broadcast and database changes (`test/integration/supabase-compat.test.ts`).
+3. Move the users: Authentication → **Import** in Studio, or `bauta auth import-supabase` (below).
+4. Move the files: Storage → **Imports** → Supabase ([storage.md](storage.md#importing-and-migrating-from-supabase)).
+5. Point `@supabase/supabase-js` at Bauta's URL and anon key, or switch to `@bauta/client`. Supabase's own client is tested against every Bauta release: auth, the query builder, RPC, schemas, storage, auth admin, realtime broadcast and database changes (`test/integration/supabase-compat.test.ts`).
+
+### Moving users
+
+Supabase's Auth API never returns password hashes, so the import reads the project's `auth` schema over a Postgres connection: in Supabase, **Connect** → **Session pooler** connection string, with the database password. Studio's Authentication → **Import** takes it (it is used for the run and never stored), or the CLI reads it from `SUPABASE_DB_URL`. Only `auth` is read; nothing in Supabase changes.
+
+| Copied                                                          | How                                                                                                                                                                                                                         |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Users, with the **same ids**                                    | Rows in your tables that reference `auth.users(id)` keep matching. Email, phone (made `+E.164`), confirmations, invitations, metadata, bans, sign-in and creation times. Users deleted in Supabase are left out.            |
+| Passwords                                                       | Supabase's bcrypt hashes are copied as they are and checked as bcrypt; the first time each user signs in, the hash is replaced with Bauta's scrypt. Users never need to reset their password.                               |
+| Login provider links (`auth.identities`)                        | Google, GitHub, Apple, ... sign-ins find the same user. Configure each provider in Bauta with the same client id, and add Bauta's callback URL to it.                                                                       |
+| MFA                                                             | Verified TOTP factors (the secret is re-encrypted with Bauta's key, so authenticator apps keep working) and phone factors. WebAuthn factors, and TOTP secrets Supabase encrypted, are listed: those users set MFA up again. |
+| Sessions (optional, **Copy signed-in sessions** / `--sessions`) | Live refresh tokens: when the app's URL switches to Bauta, users stay signed in. A token reused after rotation ends its session, as in Supabase.                                                                            |
+
+Run a **dry run** first: it reads everything, writes nothing, and lists users whose email or phone already belongs to someone else here (those are never overwritten). Running the import again skips users already copied, so it can be repeated just before the switch. Roles that don't exist here become `authenticated`, with a warning. Supabase's connection uses TLS but its certificate isn't publicly trusted, so it is not verified unless the connection string says `sslmode=verify-full`. A private address (such as a self-hosted Supabase on the same network) needs `WEBHOOK_ALLOW_PRIVATE_NETWORKS=true`. Importing needs `users:write`; each run, without the password, is kept and recorded in the audit log.
+
+**Access tokens during the switch.** An access token Supabase issued is accepted by Bauta only if Bauta trusts its issuer: a Supabase project that signs with asymmetric keys can be added to `AUTH_THIRD_PARTY_ISSUERS` ([security.md](security.md)); tokens signed with Supabase's legacy shared secret are not. Otherwise each app gets Bauta tokens at its next refresh, which works when sessions were copied.
 
 ## Security (Bauta-only)
 

@@ -1,5 +1,6 @@
 import { createHash, scrypt, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { PasswordPolicy } from '../config.js';
+import { isBcryptHash, verifyBcrypt } from './bcrypt.js';
 
 const N = 1 << 15,
   R = 8,
@@ -22,12 +23,19 @@ export async function hashPassword(pw: string): Promise<string> {
 }
 
 export async function verifyPassword(pw: string, stored: string): Promise<boolean> {
+  // Hashes imported from Supabase are bcrypt; they are replaced at the next sign-in (needsRehash).
+  if (stored.startsWith('$2')) return verifyBcrypt(pw, stored);
   const parts = stored.split('$');
   if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
   const [, n, r, p, salt, hash] = parts;
   const key = await scryptAsync(pw, Buffer.from(salt, 'base64'), Number(n), Number(r), Number(p));
   const expected = Buffer.from(hash, 'base64');
   return expected.length === key.length && timingSafeEqual(expected, key);
+}
+
+/** Whether a stored hash should be replaced with a fresh scrypt hash once the password is known. */
+export function needsRehash(stored: string | null | undefined): boolean {
+  return Boolean(stored && isBcryptHash(stored));
 }
 
 /** A hash computed for unknown emails so response time doesn't reveal which accounts exist. */

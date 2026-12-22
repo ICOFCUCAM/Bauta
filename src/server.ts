@@ -40,6 +40,7 @@ import { studioRoutes } from './studio/serve.js';
 import { AuthHooks } from './auth/hooks.js';
 import { SecurityNotices } from './auth/notices.js';
 import { authSecurityRoutes } from './auth/admin-security.js';
+import { authImportRoutes } from './auth/import-supabase.js';
 import { Retention } from './ops/retention.js';
 import { DriftDetector } from './sentinel/drift.js';
 import { securityConfigRoutes } from './sentinel/config-routes.js';
@@ -865,6 +866,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   app.addHook('onClose', async () => github.idle());
   vaultQueueRoutes(app, ctx);
   authSecurityRoutes(app, ctx);
+  authImportRoutes(app, ctx);
   securityConfigRoutes(app, ctx, drift, retention);
   await app.register(async (scope) => realtime.register(scope));
 

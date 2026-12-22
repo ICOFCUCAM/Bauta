@@ -190,6 +190,7 @@
 </ul>
 <h3 id="added">Added</h3>
 <ul>
+<li><p><strong>Move users from Supabase.</strong> Authentication → <strong>Import</strong> in Studio, <code>bauta auth import-supabase</code> and <code>POST /admin/v1/auth/imports</code> read a Supabase project's <code>auth</code> schema and copy its users with their ids, passwords, login provider links, verified TOTP and phone MFA, and (optionally) signed-in sessions. Supabase's bcrypt password hashes are checked as they are and replaced with scrypt at each user's first sign-in, so nobody has to reset a password. A dry run reports what would happen and every conflict; runs can be repeated. See <a href="/docs/supabase-comparison#moving-users">moving users</a>.</p></li>
 <li><p><strong>Fixes from a third recheck of the 604 Supabase dashboard items</strong> (gaps):</p>
 <ul>
 <li><strong>Realtime presence policies work.</strong> Private channels are authorized per extension: a policy on <code>'presence'</code> rows decides who sees and tracks presence, one on <code>'broadcast'</code> rows who receives and sends broadcasts. Studio's presence templates granted nothing before. <strong>Check your policies:</strong> one that limits itself to <code>extension = 'broadcast'</code> no longer grants presence, as in Supabase; add a presence policy, or drop the condition, where clients track presence.</li>
