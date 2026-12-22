@@ -2,6 +2,7 @@ import { isIP } from 'node:net';
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
+import { chainHead, verifyChain } from './audit-chain.js';
 import { inspect } from './rules.js';
 
 /** Security operations API. Every endpoint requires the service_role key. */
@@ -169,7 +170,7 @@ export function sentinelRoutes(app: FastifyInstance, ctx: Ctx) {
     const limit = Math.min(Math.max(Number(q.limit) || 100, 1), max);
     vals.push(limit);
     return {
-      sql: `SELECT id, at, actor, action, target, ip, request_id, detail FROM bauta.audit_log
+      sql: `SELECT id, at, actor, action, target, ip, request_id, detail, prev_hash, hash FROM bauta.audit_log
              ${conds.length ? 'WHERE ' + conds.join(' AND ') : ''} ORDER BY id DESC LIMIT $${vals.length}`,
       vals,
     };
@@ -192,6 +193,30 @@ export function sentinelRoutes(app: FastifyInstance, ctx: Ctx) {
       ),
     ]);
     return { actions: actions.rows, actors: actors.rows };
+  });
+
+  /** The newest entry of the hash chain: its id and hash are an anchor to keep outside the database. */
+  app.get('/sentinel/v1/audit-log/chain', async (req) => {
+    await requireService(ctx, req);
+    return { head: await chainHead(db) };
+  });
+
+  /**
+   * Recompute every entry's hash, oldest first, and report the first one that doesn't fit the
+   * chain. With anchor_id and anchor_hash (kept from a drain, an export or an earlier check), also
+   * confirm that entry still has that hash.
+   */
+  app.get('/sentinel/v1/audit-log/verify', async (req) => {
+    await requireService(ctx, req);
+    const q = req.query as Record<string, string | undefined>;
+    let anchor: { id: string; hash: string } | undefined;
+    if (q.anchor_id || q.anchor_hash) {
+      if (!/^\d{1,18}$/.test(q.anchor_id ?? '')) throw new ApiError(400, 'anchor_id must be an entry id');
+      if (!/^[0-9a-f]{64}$/i.test(q.anchor_hash ?? ''))
+        throw new ApiError(400, 'anchor_hash must be a SHA-256 hash (64 hex characters)');
+      anchor = { id: String(BigInt(q.anchor_id!)), hash: q.anchor_hash!.toLowerCase() };
+    }
+    return verifyChain(db, { anchor });
   });
 
   /** Download matching entries (up to 50,000) as CSV or JSON lines. The export is itself audited. */
@@ -227,7 +252,7 @@ export function sentinelRoutes(app: FastifyInstance, ctx: Ctx) {
       if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
       return /[",\n\r]/.test(t) ? `"${t.replaceAll('"', '""')}"` : t;
     };
-    const cols = ['id', 'at', 'actor', 'action', 'target', 'ip', 'request_id', 'detail'];
+    const cols = ['id', 'at', 'actor', 'action', 'target', 'ip', 'request_id', 'detail', 'prev_hash', 'hash'];
     reply.type('text/csv; charset=utf-8');
     return [cols.join(','), ...rows.map((r) => cols.map((c) => cell(r[c])).join(','))].join('\r\n') + '\r\n';
   });

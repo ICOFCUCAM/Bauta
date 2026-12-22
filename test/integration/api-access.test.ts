@@ -254,7 +254,7 @@ test('audit log: search by action prefix, actor, text and time; CSV and JSON exp
   assert.match(String(csv.headers['content-type']), /text\/csv/);
   assert.match(String(csv.headers['content-disposition']), /attachment; filename="audit-log-.*\.csv"/);
   const lines = csv.body.trim().split('\r\n');
-  assert.equal(lines[0], 'id,at,actor,action,target,ip,request_id,detail');
+  assert.equal(lines[0], 'id,at,actor,action,target,ip,request_id,detail,prev_hash,hash');
   assert.match(lines[1], /,'=cmd\(\),test\.formula,"a,""b""",/);
   const jl = await call('GET', '/sentinel/v1/audit-log/export?format=json&action=test.formula', service);
   assert.equal(JSON.parse(jl.body.trim()).action, 'test.formula');

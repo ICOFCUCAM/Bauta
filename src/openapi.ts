@@ -2583,6 +2583,20 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Actions and actors with counts'), ...errors(403) },
         }),
       },
+      '/sentinel/v1/audit-log/chain': {
+        get: op('Sentinel', "The audit log hash chain's newest entry (an anchor to keep elsewhere)", SERVICE, {
+          responses: { 200: ok('The chain head: last_id, hash, entries'), ...errors(403) },
+        }),
+      },
+      '/sentinel/v1/audit-log/verify': {
+        get: op('Sentinel', 'Recompute the audit log hash chain and report the first entry that does not fit', SERVICE, {
+          parameters: [
+            query('anchor_id', 'An entry id kept outside the database'),
+            query('anchor_hash', 'The hash recorded for that entry'),
+          ],
+          responses: { 200: ok('ok, checked, last, head, broken, anchor'), ...errors(400, 403) },
+        }),
+      },
       '/sentinel/v1/audit-log/export': {
         get: op('Sentinel', 'Download audit log entries as CSV or JSON lines (up to 50,000)', SERVICE, {
           parameters: [
