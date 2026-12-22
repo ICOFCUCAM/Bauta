@@ -184,6 +184,8 @@
 <tr><td><code>DATABASE_REQUIRE_TLS</code></td><td><code>false</code></td><td>Refuse to start unless the database connection is encrypted (also Project settings → Database; turning it on there needs an encrypted connection). Choose TLS in <code>DATABASE_URL</code> (<code>sslmode=verify-full&amp;sslrootcert=/path/ca.pem</code>).</td></tr>
 <tr><td><code>DATABASE_PASSWORD_FILE</code></td><td>—</td><td>A file on a persistent volume holding the database password; it replaces the one in <code>DATABASE_URL</code>. Needed to reset that password from Studio (Project settings → Database), which writes the new one here</td></tr>
 <tr><td><code>PROJECT_NAME</code></td><td>—</td><td>What Studio calls the project (sidebar, browser tab); also Project settings → General</td></tr>
+<tr><td><code>MAINTENANCE_MODE</code></td><td><code>false</code></td><td>Pause the project: app traffic gets 503 <code>project_paused</code>; Studio and admin credentials keep working (Settings → General)</td></tr>
+<tr><td><code>SUPPORT_URL</code></td><td>—</td><td>Where your team gets help: an <code>https://</code> or <code>mailto:</code> link, shown on the Licence page</td></tr>
 <tr><td><code>STRIPE_API_URL</code></td><td><code>https://api.stripe.com</code></td><td>Where the Stripe Sync Engine calls Stripe; a stand-in server for development and tests</td></tr>
 <tr><td><code>GITHUB_API_URL</code></td><td><code>https://api.github.com</code></td><td>Where the GitHub connection calls GitHub: GitHub Enterprise's API, or a stand-in server for tests</td></tr>
 <tr><td><code>BIGQUERY_API_URL</code></td><td><code>https://bigquery.googleapis.com</code></td><td>Where pipelines to BigQuery call its API</td></tr>

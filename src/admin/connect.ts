@@ -52,10 +52,19 @@ export function connectRoutes(app: FastifyInstance, ctx: Ctx) {
         ? `postgresql://${poolerHost}:${builtin.session}`
         : undefined
       : cfg.connect.sessionPoolerUrl;
+    const publishable = ctx.apiKeys
+      ? ((await ctx.apiKeys.list()).find((k) => k.kind === 'publishable' && !k.revoked_at && k.value)?.value ??
+        undefined)
+      : undefined;
     return {
       version: VERSION,
       api_url: cfg.connect.apiUrl ?? apiUrl(req as never),
-      anon_key: await ctx.jwt.anonKey,
+      // The key apps use: a publishable key when there is one (it keeps working with legacy keys
+      // off), else the legacy anon key while legacy keys are on.
+      anon_key:
+        publishable ??
+        (cfg.apiKeys.legacyEnabled ? await ctx.jwt.anonKey : '<create a publishable key on the API page>'),
+      key_kind: publishable ? 'publishable' : cfg.apiKeys.legacyEnabled ? 'legacy_anon' : 'none',
       schemas: cfg.apiSchemas,
       database: {
         host: dbHost,

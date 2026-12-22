@@ -32,6 +32,22 @@ function block(label, text) {
   );
 }
 
+// Install commands as each client's README gives them: the libraries are installed from the
+// repository (a package built from a clone, or a git dependency), never by a bare registry name.
+const JS_INSTALL =
+  'git clone --depth 1 https://github.com/ICOFCUCAM/stopalava && npm pack ./stopalava/packages/client && npm install ./bauta-client-*.tgz';
+const PY_INSTALL = 'pip install "bauta @ git+https://github.com/ICOFCUCAM/stopalava#subdirectory=clients/python"';
+const DART_INSTALL = `# pubspec.yaml
+dependencies:
+  bauta:
+    git:
+      url: https://github.com/ICOFCUCAM/stopalava
+      path: clients/dart`;
+const KOTLIN_INSTALL = `# once: git clone https://github.com/ICOFCUCAM/stopalava && (cd stopalava/clients/kotlin && gradle publishToMavenLocal)
+// build.gradle.kts
+repositories { mavenLocal() }
+dependencies { implementation("io.github.icofcucam:bauta-kotlin:0.10.0") }`;
+
 /**
  * Each target: how to install, which environment variables (with the framework's public prefix),
  * the file they go in, and the code.
@@ -41,7 +57,7 @@ export const TARGETS = {
   nextjs: {
     label: 'Next.js (App Router)',
     group: 'Frameworks',
-    install: 'npm install @bauta/client',
+    install: JS_INSTALL,
     envFile: '.env.local',
     env: (u, k) => `NEXT_PUBLIC_BAUTA_URL=${u}\nNEXT_PUBLIC_BAUTA_ANON_KEY=${k}`,
     lang: 'ts',
@@ -65,7 +81,7 @@ export default async function Page() {
   react: {
     label: 'React (Vite)',
     group: 'Frameworks',
-    install: 'npm install @bauta/client',
+    install: JS_INSTALL,
     envFile: '.env.local',
     env: (u, k) => `VITE_BAUTA_URL=${u}\nVITE_BAUTA_ANON_KEY=${k}`,
     lang: 'tsx',
@@ -89,7 +105,7 @@ export function Todos() {
   vue: {
     label: 'Vue',
     group: 'Frameworks',
-    install: 'npm install @bauta/client',
+    install: JS_INSTALL,
     envFile: '.env.local',
     env: (u, k) => `VITE_BAUTA_URL=${u}\nVITE_BAUTA_ANON_KEY=${k}`,
     lang: 'vue',
@@ -113,7 +129,7 @@ onMounted(async () => {
   svelte: {
     label: 'SvelteKit',
     group: 'Frameworks',
-    install: 'npm install @bauta/client',
+    install: JS_INSTALL,
     envFile: '.env',
     env: (u, k) => `PUBLIC_BAUTA_URL=${u}\nPUBLIC_BAUTA_ANON_KEY=${k}`,
     lang: 'ts',
@@ -134,7 +150,7 @@ export async function load() {
   node: {
     label: 'Node.js (server)',
     group: 'Frameworks',
-    install: 'npm install @bauta/client',
+    install: JS_INSTALL,
     envFile: '.env',
     env: (u, k) =>
       `BAUTA_URL=${u}\nBAUTA_ANON_KEY=${k}\n# Server-only code that must bypass row level security uses the service key instead.\n# Keep it in your secret manager; never ship it to a browser or app.\n# BAUTA_SERVICE_KEY=...`,
@@ -150,24 +166,36 @@ const { data: todos } = await bauta.from('todos').select('*');`,
   flutter: {
     label: 'Flutter / Dart',
     group: 'Mobile',
-    install: 'flutter pub add bauta',
+    install: DART_INSTALL,
     envFile: '--dart-define (or a config file kept out of git)',
     env: (u, k) => `flutter run --dart-define=BAUTA_URL=${u} --dart-define=BAUTA_ANON_KEY=${k}`,
     lang: 'dart',
     code: `import 'package:bauta/bauta.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart'; // flutter pub add flutter_secure_storage
 
 final db = Bauta(
   const String.fromEnvironment('BAUTA_URL'),
   const String.fromEnvironment('BAUTA_ANON_KEY'),
-  sessionStorage: SecureSessionStorage(), // keeps the session in the Keychain / Keystore
+  sessionStorage: SecureStore(), // keeps the session in the Keychain / Keystore
 );
+
+// SessionStorage is three methods; this one uses flutter_secure_storage.
+class SecureStore implements SessionStorage {
+  final _s = const FlutterSecureStorage();
+  @override
+  Future<String?> read(String key) => _s.read(key: key);
+  @override
+  Future<void> write(String key, String value) => _s.write(key: key, value: value);
+  @override
+  Future<void> delete(String key) => _s.delete(key: key);
+}
 
 final todos = await db.from('todos').select('id,title').order('id', ascending: false);`,
   },
   kotlin: {
     label: 'Kotlin / Android',
     group: 'Mobile',
-    install: 'implementation("io.github.icofcucam:bauta-kotlin:0.10.0")',
+    install: KOTLIN_INSTALL,
     envFile: 'local.properties → BuildConfig',
     env: (u, k) => `bauta.url=${u}\nbauta.anonKey=${k}`,
     lang: 'kotlin',
@@ -195,7 +223,7 @@ let todos: [Todo] = try await db.from("todos").select("id,title").execute().deco
   python: {
     label: 'Python',
     group: 'Languages',
-    install: 'pip install bauta',
+    install: PY_INSTALL,
     envFile: '.env',
     env: (u, k) => `BAUTA_URL=${u}\nBAUTA_ANON_KEY=${k}`,
     lang: 'python',
@@ -210,7 +238,7 @@ todos = db.table("todos").select("id,title").order("id", desc=True).limit(10).ex
     label: '.NET (C#)',
     group: 'Languages',
     install:
-      'dotnet add reference stopalava/clients/csharp/src/Bauta/Bauta.csproj   # the Bauta client (not on NuGet yet)',
+      'git clone --depth 1 https://github.com/ICOFCUCAM/stopalava && dotnet add reference stopalava/clients/csharp/src/Bauta/Bauta.csproj',
     envFile: 'appsettings.json or environment variables',
     env: (u, k) => `BAUTA_URL=${u}\nBAUTA_ANON_KEY=${k}`,
     lang: 'csharp',
@@ -233,7 +261,7 @@ public sealed class Todo
   javascript: {
     label: 'JavaScript / TypeScript',
     group: 'Languages',
-    install: 'npm install @bauta/client',
+    install: JS_INSTALL,
     envFile: '.env',
     env: (u, k) => `BAUTA_URL=${u}\nBAUTA_ANON_KEY=${k}`,
     lang: 'ts',
@@ -245,7 +273,7 @@ const { data, error } = await bauta.from('todos').select('*').eq('done', false);
   nextjs_app: {
     label: 'Next.js (App Router, signed-in users)',
     group: 'Frameworks',
-    install: 'npm install @bauta/client',
+    install: JS_INSTALL,
     envFile: '.env.local',
     env: (u, k) => `NEXT_PUBLIC_BAUTA_URL=${u}\nNEXT_PUBLIC_BAUTA_ANON_KEY=${k}`,
     lang: 'ts',
@@ -303,7 +331,7 @@ export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico).*)
   nextjs_pages: {
     label: 'Next.js (Pages Router)',
     group: 'Frameworks',
-    install: 'npm install @bauta/client',
+    install: JS_INSTALL,
     envFile: '.env.local',
     env: (u, k) => `NEXT_PUBLIC_BAUTA_URL=${u}\nNEXT_PUBLIC_BAUTA_ANON_KEY=${k}`,
     lang: 'tsx',
@@ -330,7 +358,7 @@ export default function Home({ todos }: { todos: Todo[] }) {
   react_router: {
     label: 'React Router (framework mode) / Remix',
     group: 'Frameworks',
-    install: 'npm install @bauta/client',
+    install: JS_INSTALL,
     envFile: '.env',
     env: (u, k) => `BAUTA_URL=${u}\nBAUTA_ANON_KEY=${k}`,
     lang: 'tsx',
@@ -372,7 +400,7 @@ export default function Index({ loaderData }: Route.ComponentProps) {
   cra: {
     label: 'Create React App',
     group: 'Frameworks',
-    install: 'npm install @bauta/client',
+    install: JS_INSTALL,
     envFile: '.env.local',
     env: (u, k) => `REACT_APP_BAUTA_URL=${u}\nREACT_APP_BAUTA_ANON_KEY=${k}`,
     lang: 'tsx',
@@ -396,7 +424,7 @@ export default function App() {
   nuxt: {
     label: 'Nuxt',
     group: 'Frameworks',
-    install: 'npm install @bauta/client',
+    install: JS_INSTALL,
     envFile: '.env',
     env: (u, k) => `NUXT_PUBLIC_BAUTA_URL=${u}\nNUXT_PUBLIC_BAUTA_ANON_KEY=${k}`,
     lang: 'ts',
@@ -429,7 +457,7 @@ const { data: todos } = await useAsyncData('todos', async () => {
   astro: {
     label: 'Astro',
     group: 'Frameworks',
-    install: 'npm install @bauta/client',
+    install: JS_INSTALL,
     envFile: '.env',
     env: (u, k) => `PUBLIC_BAUTA_URL=${u}\nPUBLIC_BAUTA_ANON_KEY=${k}`,
     lang: 'astro',
@@ -448,7 +476,7 @@ const { data: todos } = await bauta.from('todos').select('id, title');
   solid: {
     label: 'Solid.js',
     group: 'Frameworks',
-    install: 'npm install @bauta/client',
+    install: JS_INSTALL,
     envFile: '.env.local',
     env: (u, k) => `VITE_BAUTA_URL=${u}\nVITE_BAUTA_ANON_KEY=${k}`,
     lang: 'tsx',
@@ -471,7 +499,7 @@ export default function App() {
   tanstack: {
     label: 'TanStack Start',
     group: 'Frameworks',
-    install: 'npm install @bauta/client',
+    install: JS_INSTALL,
     envFile: '.env',
     env: (u, k) => `VITE_BAUTA_URL=${u}\nVITE_BAUTA_ANON_KEY=${k}`,
     lang: 'tsx',
@@ -501,7 +529,7 @@ export const Route = createFileRoute('/')({
   refine: {
     label: 'Refine',
     group: 'Frameworks',
-    install: 'npm install @bauta/client @refinedev/supabase',
+    install: 'npm install @refinedev/core @refinedev/supabase',
     envFile: '.env.local',
     env: (u, k) => `VITE_BAUTA_URL=${u}\nVITE_BAUTA_ANON_KEY=${k}`,
     lang: 'tsx',
@@ -526,7 +554,7 @@ export default function App() {
   flask: {
     label: 'Flask (Python)',
     group: 'Frameworks',
-    install: 'pip install bauta flask',
+    install: `${PY_INSTALL} flask`,
     envFile: '.env',
     env: (u, k) => `BAUTA_URL=${u}\nBAUTA_ANON_KEY=${k}`,
     lang: 'python',
@@ -546,7 +574,7 @@ def todos():
     label: 'ASP.NET Core & Blazor (C#)',
     group: 'Frameworks',
     install:
-      'dotnet add reference stopalava/clients/csharp/src/Bauta/Bauta.csproj   # the Bauta client (not on NuGet yet)',
+      'git clone --depth 1 https://github.com/ICOFCUCAM/stopalava && dotnet add reference stopalava/clients/csharp/src/Bauta/Bauta.csproj',
     envFile: 'appsettings.json',
     env: (u, k) => `{\n  "Bauta": { "Url": "${u}", "AnonKey": "${k}" }\n}`,
     lang: 'csharp',
@@ -611,7 +639,7 @@ export default function Todos() {
   ionic_react: {
     label: 'Ionic React',
     group: 'Mobile',
-    install: 'npm install @bauta/client',
+    install: JS_INSTALL,
     envFile: '.env',
     env: (u, k) => `VITE_BAUTA_URL=${u}\nVITE_BAUTA_ANON_KEY=${k}`,
     lang: 'tsx',
@@ -640,7 +668,7 @@ export default function Home() {
   ionic_angular: {
     label: 'Ionic Angular',
     group: 'Mobile',
-    install: 'npm install @bauta/client',
+    install: JS_INSTALL,
     envFile: 'src/environments/environment.ts',
     env: (u, k) =>
       `export const environment = {\n  production: false,\n  bautaUrl: '${u}',\n  bautaAnonKey: '${k}',\n};`,
@@ -1061,8 +1089,8 @@ bearer_token_env_var = "BAUTA_MCP_TOKEN"`,
         ['Factory', '~/.factory/mcp.json'],
         ['Antigravity', 'Agent panel → MCP servers → Manage → View raw config'],
         ['Devin Desktop', 'Settings → MCP servers → Add custom server (JSON)'],
-        ['Kimi Code', 'MCP settings (JSON)'],
-        ['Grok', 'MCP settings (JSON)'],
+        ['Kimi Code', 'its MCP configuration (the mcpServers JSON; its documentation names the file)'],
+        ['Grok', 'its MCP configuration (the mcpServers JSON; its documentation names the file)'],
         ['Warp', 'Settings → AI → MCP servers → Add (JSON)'],
       ].map(([name, file]) => [
         name,
@@ -1138,7 +1166,7 @@ const METHODS = {
   transaction: {
     label: 'Transaction pooler',
     when: 'Serverless and edge functions, and many short-lived app instances.',
-    note: 'Connections are shared between clients per transaction: turn off prepared statements, and don’t rely on SET, LISTEN or advisory locks across queries.',
+    note: 'Connections are shared between clients per transaction. Bauta’s built-in pooler keeps prepared statements and SET working; LISTEN and session advisory locks don’t carry from one transaction to the next. Behind another transaction pooler, also turn off prepared statements.',
   },
   session: {
     label: 'Session pooler',
@@ -1326,6 +1354,17 @@ export async function connectPage() {
       h('h2', null, `2. Install and configure (${t.label})`),
       block('Install', t.install),
       env ? block(`Environment${t.envFile ? ` (${t.envFile})` : ''}`, env) : null,
+      !isOrm && c.key_kind !== 'publishable'
+        ? h(
+            'p',
+            { class: 'callout warn', 'data-part': 'key-kind' },
+            c.key_kind === 'none'
+              ? 'Legacy API keys are off and there is no publishable key: '
+              : 'This uses the legacy anon key, which stops working when legacy keys are turned off. ',
+            h('a', { href: '#/api' }, 'Create a publishable key'),
+            ' and Connect uses it.',
+          )
+        : null,
       isOrm
         ? h(
             'p',

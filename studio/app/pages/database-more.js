@@ -8,6 +8,7 @@ import { api } from '../api.js';
 import { confirmDialog, dialog, empty, formDialog, h, icon, qi, stat, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { badge, change, code, grid, lit, query, sqlName, tabLink, tlsCard } from './database.js';
+import { removeEnumValueSql } from './enum-sql.js';
 
 const API_ROLES = ['anon', 'authenticated', 'service_role'];
 /** A role in TO ...: PUBLIC is a keyword, not a role name. @param {string} r */
@@ -1240,7 +1241,8 @@ export async function renameEnumValue(t) {
 
 /**
  * Remove an enum value. PostgreSQL can't drop one, so the type is rebuilt without it and every
- * column using it converted; rows that still hold the value make it fail (and change nothing).
+ * column using it (or an array of it) converted, defaults included; rows or a default that still
+ * hold the value, or a function or view that uses the type, make it fail and change nothing.
  * @param {any} t
  */
 export async function removeEnumValue(t) {
@@ -1250,22 +1252,5 @@ export async function removeEnumValue(t) {
     'Review SQL',
   );
   if (!v) return;
-  const full = sqlName(t.schema, t.name);
-  const old = `${t.name}__old`;
-  const keep = t.values.filter((/** @type {string} */ x) => x !== v.value);
-  await change(
-    `Remove ${v.value} from ${t.name}`,
-    `ALTER TYPE ${full} RENAME TO ${qi(old)};
-CREATE TYPE ${full} AS ENUM (${keep.map(lit).join(', ')});
-DO $$
-DECLARE r record;
-BEGIN
-  FOR r IN SELECT n.nspname, c.relname, a.attname
-             FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE a.atttypid = ${lit(`${qi(t.schema)}.${qi(old)}`)}::regtype AND NOT a.attisdropped AND c.relkind IN ('r', 'p') LOOP
-    EXECUTE format('ALTER TABLE %I.%I ALTER COLUMN %I TYPE ${full.replace(/%/g, '%%')} USING %I::text::${full.replace(/%/g, '%%')}', r.nspname, r.relname, r.attname, r.attname);
-  END LOOP;
-END $$;
-DROP TYPE ${sqlName(t.schema, old)};`,
-  );
+  await change(`Remove ${v.value} from ${t.name}`, removeEnumValueSql(t, v.value));
 }

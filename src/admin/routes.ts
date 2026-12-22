@@ -53,6 +53,8 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
       version: VERSION,
       env: ctx.cfg.env,
       project_name: ctx.cfg.projectName || null,
+      paused: ctx.cfg.maintenance,
+      support_url: ctx.cfg.supportUrl ?? null,
       database: dbInfo,
       counts: { ...counts, tables: [...schema.tables.values()].filter((t) => t.kind === 'table').length },
       security: {
@@ -100,6 +102,27 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
   app.get('/admin/v1/api-keys', async (req) => {
     await requireService(ctx, req);
     return { items: ctx.apiKeys ? await ctx.apiKeys.list() : [], legacy_enabled: ctx.cfg.apiKeys.legacyEnabled };
+  });
+
+  /**
+   * The legacy service_role JWT, for owners who need it on a server (Supabase's "Reveal"). Only an
+   * owner who signed in with MFA (or the service key itself); every reveal is in the audit log.
+   */
+  app.post('/admin/v1/api-keys/legacy/service-role', async (req) => {
+    const claims = await requireService(ctx, req);
+    const a = req.adminActor;
+    if (a && !(a.kind === 'member' && a.member?.role === 'owner' && a.member.mfa === 'ok' && a.member.twoFactor))
+      throw new ApiError(
+        403,
+        'Only an owner signed in with two-factor authentication can reveal this key',
+        'owner_mfa_required',
+      );
+    if ((req.body as { confirm?: unknown } | undefined)?.confirm !== 'reveal')
+      throw new ApiError(400, 'Send {"confirm": "reveal"}', 'confirmation_required');
+    if (!ctx.cfg.apiKeys.legacyEnabled)
+      throw new ApiError(409, 'Legacy JWT keys are turned off', 'legacy_api_keys_disabled');
+    await audit(ctx, req, claims, 'api_key.reveal_service_role', 'service_role', {});
+    return { service_role_key: await ctx.jwt.serviceKey };
   });
 
   app.post('/admin/v1/api-keys', async (req, reply) => {

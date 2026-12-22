@@ -64,7 +64,7 @@ import { securityOperationsRoutes } from './sentinel/operations.js';
 import { sentinelRoutes } from './sentinel/routes.js';
 import { Realtime } from './realtime/index.js';
 import { Metrics } from './metrics.js';
-import { requireService, type Ctx } from './context.js';
+import { claimsFor, requireService, type Ctx } from './context.js';
 import { AccessService, adminTokenOf, isAdminToken, policyFor } from './admin/access.js';
 import { MemberService } from './admin/members.js';
 import { createBackend } from './storage/backends.js';
@@ -199,6 +199,8 @@ const POSTGREST_CODES: Record<string, string> = {
 export const redactUrl = redact;
 
 const REQUEST_ID_RE = /^[A-Za-z0-9._-]{8,128}$/;
+/** What maintenance mode pauses: the app-facing APIs (Studio, /admin and health checks stay up). */
+const APP_PATHS = /^\/(rest|auth|storage|realtime|functions|graphql)\/v1(\/|$)/;
 
 export async function createServer(cfg: Config, opts: { logger?: boolean } = {}): Promise<Server> {
   const app = Fastify({
@@ -586,6 +588,18 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
         .header('Retry-After', '30')
         .send({ error: 'maintenance', message: 'A restore is in progress. Try again shortly.', request_id: req.id });
     }
+    // Maintenance mode (Settings → General → Pause the project): apps get 503; administrators,
+    // the service key and secret keys (checked again by each route) keep working.
+    if (
+      cfg.maintenance &&
+      req.method !== 'OPTIONS' &&
+      APP_PATHS.test(decodedPath(req.url)) &&
+      (await claimsFor(ctx, req, { optional: true }).catch(() => undefined))?.role !== 'service_role'
+    )
+      return reply
+        .code(503)
+        .header('Retry-After', '300')
+        .send({ error: 'project_paused', message: 'This project is paused for maintenance.', request_id: req.id });
     if (req.method === 'OPTIONS') {
       reply
         .header('Access-Control-Allow-Methods', 'GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS')
@@ -830,6 +844,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
         maxConnections: cfg.realtime.maxConnections,
       }),
       functions: () => ({ instances: functions.instanceCount }),
+      pooler: () => (pooler.enabled ? pooler.stats() : null),
     },
     warn,
   );

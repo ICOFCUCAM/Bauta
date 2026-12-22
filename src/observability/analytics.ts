@@ -305,6 +305,11 @@ export async function databaseDashboard(db: Database, r: Range) {
     'db_longest_query_seconds',
     'db_size_bytes',
     'db_deadlocks_per_min',
+    'db_connections_by_client',
+    'pooler_clients',
+    'pooler_clients_waiting',
+    'pooler_server_connections',
+    'pooler_transactions_per_min',
   ];
   const series = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await metricSeries(db, r, n)])));
   const [active, blocking, states, statements] = await Promise.all([

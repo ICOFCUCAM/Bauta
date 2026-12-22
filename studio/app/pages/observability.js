@@ -981,6 +981,63 @@ async function auth() {
 
 // ---------------------------------------------------------------------------- database
 
+/**
+ * Who holds the database connections: by role and application, the latest sample and the peak in
+ * the range (sampled every minute; the 15 largest pairs, the rest as "(other)").
+ * @param {{ t: string; labels: { role?: string; app?: string }; value: number }[]} points
+ */
+function connectionsByClient(points) {
+  /** @type {Map<string, { role: string; app: string; latest: number; at: string; peak: number }>} */
+  const by = new Map();
+  const last = points.reduce((m, p) => (p.t > m ? p.t : m), '');
+  for (const p of points) {
+    const key = `${p.labels.role}\u0000${p.labels.app}`;
+    const row = by.get(key) ?? { role: p.labels.role ?? '', app: p.labels.app ?? '', latest: 0, at: '', peak: 0 };
+    row.peak = Math.max(row.peak, p.value);
+    if (p.t === last) row.latest = p.value;
+    by.set(key, row);
+  }
+  const rows = [...by.values()].sort((a, b) => b.latest - a.latest || b.peak - a.peak);
+  return h(
+    'section',
+    { class: 'card', 'data-card': 'connections-by-client' },
+    h('h2', null, 'Connections by role and application'),
+    rows.length
+      ? h(
+          'div',
+          { class: 'grid-wrap' },
+          h(
+            'table',
+            { class: 'grid', 'aria-label': 'Connections by role and application' },
+            h(
+              'thead',
+              null,
+              h(
+                'tr',
+                null,
+                ['Role', 'Application', 'Now', 'Peak'].map((c) => h('th', { scope: 'col' }, c)),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              rows.map((r) =>
+                h(
+                  'tr',
+                  null,
+                  h('td', null, h('code', null, r.role)),
+                  h('td', null, r.app),
+                  h('td', null, String(Math.round(r.latest))),
+                  h('td', null, String(Math.round(r.peak))),
+                ),
+              ),
+            ),
+          ),
+        )
+      : h('p', { class: 'muted' }, 'No samples in this range yet: they are taken every minute.'),
+  );
+}
+
 async function database() {
   const range = query().get('range') ?? '24h';
   const [d, perf] = await Promise.all([
@@ -1008,7 +1065,16 @@ async function database() {
       series('db_lock_waits', 'Queries waiting for locks', (n) => String(Math.round(n))),
       series('db_longest_query_seconds', 'Longest running query (s)', (n) => `${n} s`),
       series('db_size_bytes', 'Database size', bytes),
+      ...((d.series.pooler_clients ?? []).length
+        ? [
+            series('pooler_clients', 'Pooler clients', (n) => String(Math.round(n))),
+            series('pooler_server_connections', 'Pooler server connections', (n) => String(Math.round(n))),
+            series('pooler_clients_waiting', 'Pooler clients waiting', (n) => String(Math.round(n))),
+            series('pooler_transactions_per_min', 'Pooler transactions per minute', (n) => String(Math.round(n))),
+          ]
+        : []),
     ),
+    connectionsByClient(d.series.db_connections_by_client ?? []),
     h('h2', null, 'Advice'),
     perf.items.length
       ? h(

@@ -143,6 +143,12 @@ Several instances can run behind a load balancer.
 - **Connections:** every instance holds two `LISTEN` connections, one for realtime and one for coordination.
 - **Monitoring:** Studio's Security page and `/sentinel/v1/report` list the servers seen in the last minute. The posture audit warns when counters aren't shared or syncing fails. See [design 03](roadmap/designs/03-distributed-coordination.md).
 
+## Pausing and decommissioning
+
+**Pause the project** in Studio → Settings → General (or `MAINTENANCE_MODE=true`): the Data API, Auth, Storage, Realtime, Edge Functions and GraphQL answer `503 project_paused` to apps and signed-in users, while Studio, the service key, secret keys, admin tokens and health checks keep working. Nothing is stopped or deleted, and a strip on every Studio page says the project is paused.
+
+**Decommissioning** is yours to finish, where the data lives: Studio never drops the database. Pause the project, take a backup and download it, export the settings (Settings → General → Export settings), then stop the servers and drop the database and storage bucket.
+
 ## Backups
 
 Bauta backs up the database and storage files together every day, and test-restores each backup. For production, set `BACKUP_DIR` to another disk or a network volume, and set `BACKUP_ENCRYPTION_KEY`. See [backups.md](backups.md), which also covers point-in-time recovery.

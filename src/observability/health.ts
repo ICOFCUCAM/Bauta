@@ -327,10 +327,11 @@ export async function performanceAdvisor(db: Database) {
           AND NOT EXISTS (
             SELECT 1 FROM pg_index i WHERE i.indrelid = c.conrelid
                AND (i.indkey::int2[])[0:array_length(c.conkey, 1) - 1] @> c.conkey AND (i.indkey::int2[])[0:array_length(c.conkey, 1) - 1] <@ c.conkey)
-        GROUP BY 1, 2, c.conrelid ORDER BY 4 DESC NULLS LAST LIMIT 20`,
+        GROUP BY 1, 2, c.conrelid ORDER BY 4 DESC NULLS LAST LIMIT 101`,
     )
   ).rows;
-  for (const f of fks)
+  // Up to 100, biggest tables first; past that, one line says how to see the rest.
+  for (const f of fks.slice(0, 100))
     items.push({
       kind: 'unindexed_foreign_key',
       level: Number(f.rows) > 10_000 ? 'warn' : 'info',
@@ -338,6 +339,14 @@ export async function performanceAdvisor(db: Database) {
       title: `Foreign key ${f.conname} on ${f.tbl} (${f.cols}) has no index`,
       detail: 'Joins on it, and deletes in the table it references, scan the whole table.',
       sql: `CREATE INDEX CONCURRENTLY ON ${f.tbl} (${f.cols});`,
+    });
+  if (fks.length > 100)
+    items.push({
+      kind: 'unindexed_foreign_key',
+      level: 'info',
+      title: 'More than 100 foreign keys have no index',
+      detail:
+        'The 100 on the largest tables are listed. Advisors → Performance lists every one (unindexed_foreign_key).',
     });
 
   const scans = (
@@ -366,10 +375,10 @@ export async function performanceAdvisor(db: Database) {
          FROM pg_stat_user_indexes s JOIN pg_index i ON i.indexrelid = s.indexrelid
         WHERE s.idx_scan = 0 AND NOT i.indisunique AND NOT i.indisprimary AND pg_relation_size(s.indexrelid) > 1048576
           AND s.schemaname NOT IN ('auth', 'storage', 'bauta', 'sentinel')
-        ORDER BY 3 DESC LIMIT 10`,
+        ORDER BY 3 DESC LIMIT 51`,
     )
   ).rows;
-  for (const u of unused)
+  for (const u of unused.slice(0, 50))
     items.push({
       kind: 'unused_index',
       level: 'info',
@@ -377,6 +386,13 @@ export async function performanceAdvisor(db: Database) {
       title: `Index ${u.idx} has never been used (${Math.round(Number(u.bytes) / 1048576)} MB)`,
       detail: 'It slows down every write. Check it is not needed on another server or for rare reports, then drop it.',
       sql: `DROP INDEX CONCURRENTLY ${u.idx};`,
+    });
+  if (unused.length > 50)
+    items.push({
+      kind: 'unused_index',
+      level: 'info',
+      title: 'More than 50 indexes over 1 MB have never been used',
+      detail: 'The 50 largest are listed. Advisors → Performance lists every one (unused_index).',
     });
 
   const bloat = (

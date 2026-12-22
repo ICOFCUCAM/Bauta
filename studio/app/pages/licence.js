@@ -42,7 +42,14 @@ const limit = (n) => (n === null ? 'Unlimited' : String(n));
 const day = (iso) => new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 
 export async function licencePage() {
-  const [r, events] = await Promise.all([api.get('/admin/v1/licence'), api.get('/admin/v1/licence/events')]);
+  const [r, events, support] = await Promise.all([
+    api.get('/admin/v1/licence'),
+    api.get('/admin/v1/licence/events'),
+    api
+      .get('/admin/v1/overview')
+      .then((o) => o.support_url ?? null)
+      .catch(() => null),
+  ]);
   const manage = canSee('licence:manage');
   const [label, tone] = STATE[/** @type {keyof typeof STATE} */ (r.state)] ?? [r.state, 'warn'];
   const l = r.licence;
@@ -221,6 +228,62 @@ export async function licencePage() {
               ),
             ),
           ),
+    ),
+    documentsCard(support),
+  );
+}
+
+const REPO = 'https://github.com/ICOFCUCAM/stopalava/blob/main/';
+
+/**
+ * The documents that come with Bauta, and where this project's team gets help. Only files in the
+ * repository are linked; the support contact is the operator's own (Settings → General).
+ * @param {string | null} support
+ */
+function documentsCard(support) {
+  const doc = (/** @type {string} */ file, /** @type {string} */ label, /** @type {string} */ what) =>
+    h(
+      'li',
+      null,
+      h('a', { href: REPO + file, target: '_blank', rel: 'noopener noreferrer' }, label),
+      h('span', { class: 'muted' }, ` — ${what}`),
+    );
+  return h(
+    'div',
+    { class: 'card', 'data-card': 'documents' },
+    h('h2', null, 'Documents and support'),
+    h(
+      'ul',
+      null,
+      doc('LICENSE', 'Licence (LICENSE)', 'the terms the source code is under'),
+      doc('SECURITY.md', 'Security policy', 'supported versions, and how to report a vulnerability privately'),
+      doc('CODE_OF_CONDUCT.md', 'Code of conduct', 'for contributors'),
+      doc('CONTRIBUTING.md', 'Contributing', 'how changes are proposed and reviewed'),
+      doc('clients', 'Client library licences', 'each client in clients/ has its own LICENSE file'),
+    ),
+    h('h3', null, 'Support'),
+    support
+      ? h(
+          'p',
+          null,
+          'For this project: ',
+          h(
+            'a',
+            { href: support, target: '_blank', rel: 'noopener noreferrer', 'data-part': 'support' },
+            support.replace(/^mailto:/, ''),
+          ),
+        )
+      : h(
+          'p',
+          { class: 'muted' },
+          'No support contact is set for this project. Set one in ',
+          h('a', { href: '#/settings/~general' }, 'Settings → General → Support contact'),
+          '.',
+        ),
+    h(
+      'p',
+      { class: 'muted' },
+      'Security problems in Bauta itself: report them privately as SECURITY.md describes, never in a public issue.',
     ),
   );
 }

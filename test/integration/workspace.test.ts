@@ -111,7 +111,10 @@ test('connect: API URL, public key, connection strings without the password', as
   const r = await call('GET', '/admin/v1/connect', service);
   assert.equal(r.statusCode, 200, r.body);
   const c = r.json();
-  assert.equal(c.anon_key, await s.ctx.jwt.anonKey);
+  // The publishable key a fresh server has (the legacy anon key only when there is none).
+  const publishable = (await s.ctx.apiKeys!.list()).find((k) => k.kind === 'publishable' && !k.revoked_at)?.value;
+  assert.equal(c.key_kind, 'publishable');
+  assert.equal(c.anon_key, publishable);
   assert.match(c.api_url, /^http:\/\/localhost/);
   assert.equal(c.database.host, 'db.example.com');
   // The port is the one the database really listens on (5432 unless the test database says otherwise).

@@ -12,11 +12,23 @@ import { realtimeAuthz, realtimeStats } from '../realtime/stats.js';
  * Counters (requests, messages) are stored as per-minute rates.
  */
 
+type PoolerPool = {
+  clients: { total: number; waiting: number };
+  servers: { total: number; active: number };
+  transactions: number;
+  timeouts: number;
+};
+
 export interface SamplerSources {
   nodeId: string;
   dirs: Record<string, string>;
   realtime: () => { connections: number; subscriptions: number; maxConnections?: number };
   functions: () => { instances: number };
+  /** The built-in pooler on this server, when it listens. */
+  pooler?: () => {
+    clients: number;
+    pools: PoolerPool[];
+  } | null;
 }
 
 const DB_LOCK = 0x4f42534d; // "OBSM"
@@ -28,6 +40,7 @@ export class MetricsSampler {
   private lastAt = performance.now();
   private lastRealtime = { ...realtimeStats };
   private lastDb?: { at: number; commit: number; rollback: number; deadlocks: number };
+  private lastPooler?: { transactions: number; timeouts: number };
 
   constructor(
     private db: Database,
@@ -100,6 +113,31 @@ export class MetricsSampler {
     realtimeAuthz.denied = 0;
     this.lastRealtime = { ...realtimeStats };
     add('function_instances', this.src.functions().instances);
+    // The built-in pooler: clients, server connections and transactions (Reports → Database).
+    const pl = this.src.pooler?.();
+    if (pl) {
+      const sum = (f: (p: PoolerPool) => number) => pl.pools.reduce((a, p) => a + f(p), 0);
+      add('pooler_clients', pl.clients);
+      add(
+        'pooler_clients_waiting',
+        sum((p) => p.clients.waiting),
+      );
+      add(
+        'pooler_server_connections',
+        sum((p) => p.servers.total),
+      );
+      add(
+        'pooler_server_connections_active',
+        sum((p) => p.servers.active),
+      );
+      const tx = sum((p) => p.transactions);
+      const to = sum((p) => p.timeouts);
+      if (this.lastPooler && tx >= this.lastPooler.transactions) {
+        add('pooler_transactions_per_min', ((tx - this.lastPooler.transactions) / elapsedMs) * 60_000);
+        add('pooler_wait_timeouts_per_min', ((to - this.lastPooler.timeouts) / elapsedMs) * 60_000);
+      }
+      this.lastPooler = { transactions: tx, timeouts: to };
+    }
     this.lastAt = now;
 
     await this.write(points, this.src.nodeId);
@@ -150,6 +188,17 @@ export class MetricsSampler {
         total += r.n;
       }
       add('db_connections_total', total);
+      // Who holds the connections (Supabase's "connections by role"): the 15 largest role and
+      // application pairs, the rest summed, so the number of series stays small.
+      const who = await c.query<{ role: string; app: string; n: number }>(
+        `SELECT coalesce(usename, '(system)') AS role, left(coalesce(nullif(application_name, ''), '(none)'), 40) AS app,
+                count(*)::int AS n
+           FROM pg_stat_activity WHERE datname = current_database() GROUP BY 1, 2 ORDER BY 3 DESC`,
+      );
+      for (const [i, r] of who.rows.entries())
+        if (i < 15) add('db_connections_by_client', r.n, { role: r.role, app: r.app });
+      const rest = who.rows.slice(15).reduce((a, r) => a + r.n, 0);
+      if (rest) add('db_connections_by_client', rest, { role: '(other)', app: '(other)' });
       const max = (await c.query(`SELECT current_setting('max_connections')::int AS n`)).rows[0].n;
       add('db_connections_max', max);
       add(

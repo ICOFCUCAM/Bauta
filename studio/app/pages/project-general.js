@@ -12,7 +12,7 @@ import { pgVersionCard } from './pg-upgrade.js';
 
 /**
  * @typedef {{ name: string | null; installation_id: string; version: string; env: string; servers: number;
- *   node_id: string; started_at: string; restart_available: boolean }} Project
+ *   node_id: string; started_at: string; restart_available: boolean; paused?: boolean }} Project
  * @typedef {{ key: string; label: string; section: string; current: any; proposed: any; restart: boolean }} Change
  * @typedef {{ changes: Change[]; unchanged: number; problems: { key: string; message: string }[];
  *   conflicts: string[]; editable: boolean }} Diff
@@ -27,7 +27,7 @@ const show = (/** @type {any} */ v) =>
 export async function generalCards() {
   /** @type {Project} */
   const p = await api.get('/admin/v1/project');
-  return [identityCard(p), restartCard(p), configFileCard()];
+  return [identityCard(p), restartCard(p), configFileCard(), pauseCard(p)];
 }
 
 /** @param {Project} p */
@@ -69,6 +69,63 @@ function identityCard(p) {
       ),
     ),
     h('p', { class: 'muted' }, 'The installation id identifies this installation in licences and support requests.'),
+  );
+}
+
+/**
+ * Pausing (maintenance mode) and decommissioning. Bauta runs on your own servers, so "deleting the
+ * project" means stopping them and removing the database yourself; Studio never drops it. The steps
+ * keep a final backup first.
+ * @param {Project} p
+ */
+function pauseCard(p) {
+  const setPaused = async (/** @type {boolean} */ on) => {
+    const ok = await confirmDialog(
+      on
+        ? 'Apps get 503 from the Data API, Auth, Storage, Realtime, Edge Functions and GraphQL until you resume. Studio, the service key, secret keys and admin tokens keep working. Nothing is deleted.'
+        : 'Apps can use the project again.',
+      on ? 'Pause project' : 'Resume project',
+    );
+    if (!ok) return;
+    try {
+      await api.patch('/admin/v1/settings', { values: { MAINTENANCE_MODE: on } });
+      toast(on ? 'Project paused' : 'Project resumed');
+      document.dispatchEvent(new Event('bauta:settings-saved'));
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  return h(
+    'section',
+    { class: 'card stack', 'data-card': 'pause' },
+    h('h2', null, 'Pause or decommission'),
+    p.paused
+      ? h('p', { class: 'callout warn' }, 'The project is paused: apps get 503 (project_paused).')
+      : h('p', null, 'Pausing stops app traffic without stopping the servers or deleting anything.'),
+    h(
+      'div',
+      { class: 'toolbar' },
+      p.paused
+        ? h('button', { onclick: () => void setPaused(false) }, 'Resume project')
+        : h('button', { class: 'danger', onclick: () => void setPaused(true) }, 'Pause project'),
+    ),
+    h('h3', null, 'Decommissioning'),
+    h(
+      'ol',
+      null,
+      h('li', null, 'Pause the project, so nothing writes while you take the last copy.'),
+      h('li', null, h('a', { href: '#/backups' }, 'Take a backup'), ' and download it (or keep the backup bucket).'),
+      h('li', null, 'Export the settings above (Export settings) if you may run the project again.'),
+      h(
+        'li',
+        null,
+        'Stop the servers (',
+        h('code', null, 'docker compose down'),
+        ' or scale to zero), then drop the database and the storage bucket where you host them.',
+      ),
+    ),
+    h('p', { class: 'muted' }, 'Studio never deletes the database: that step is yours, where the data lives.'),
   );
 }
 
@@ -551,13 +608,31 @@ function tlsCard(t) {
 
 function passwordCard() {
   const rotate = async () => {
-    const ok = await confirmDialog(
-      'Bauta switches to a new database password at once and keeps it in DATABASE_PASSWORD_FILE. Anything else that connects with this role (psql, other servers, tools) needs the new password; restart the other servers afterwards.',
+    // Supabase lets you type a password or generate one; empty generates a strong one here too.
+    const v = await formDialog(
+      'Reset database password',
+      [
+        {
+          name: 'password',
+          label: 'New password',
+          type: 'password',
+          hint: 'Leave empty to generate a strong one. 16 to 128 printable characters, no spaces.',
+        },
+      ],
       'Reset password',
+      {
+        validate: (vals) =>
+          vals.password && !/^[\x21-\x7e]{16,128}$/.test(String(vals.password))
+            ? 'A password must be 16 to 128 printable characters, without spaces'
+            : undefined,
+        intro:
+          'Bauta switches to the new database password at once and keeps it in DATABASE_PASSWORD_FILE. Anything else that connects with this role (psql, other servers, tools) needs the new password; restart the other servers afterwards.',
+      },
     );
-    if (!ok) return;
+    if (!v) return;
+    const typed = String(v.password ?? '');
     try {
-      const r = await api.post('/admin/v1/database/password', { confirm: 'rotate' });
+      const r = await api.post('/admin/v1/database/password', { confirm: 'rotate', password: typed || undefined });
       await dialog('New database password', (close) =>
         h(
           'div',

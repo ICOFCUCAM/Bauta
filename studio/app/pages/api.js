@@ -324,7 +324,29 @@ const { data, error } = await bauta.from('todos').select('*');`;
             legacy.anon_key ? [h('h3', null, 'anon'), copyRow(legacy.anon_key)] : null,
             api.me?.kind === 'service_key'
               ? h('button', { class: 'secondary', onclick: () => api.key && copy(api.key) }, 'Copy service_role key')
-              : null,
+              : api.me?.member?.role === 'owner'
+                ? h(
+                    'button',
+                    {
+                      class: 'secondary',
+                      'data-action': 'reveal-service-role',
+                      onclick: async () => {
+                        const ok = await confirmDialog(
+                          'The service_role key bypasses row level security. Keep it on servers only. The reveal is recorded in the audit log.',
+                          'Reveal and copy',
+                        );
+                        if (!ok) return;
+                        try {
+                          const r = await api.post('/admin/v1/api-keys/legacy/service-role', { confirm: 'reveal' });
+                          copy(r.service_role_key);
+                        } catch (e) {
+                          reportError(e);
+                        }
+                      },
+                    },
+                    'Reveal service_role key',
+                  )
+                : null,
           ]
         : h(
             'p',

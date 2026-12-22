@@ -706,6 +706,5 @@ Also: CodeQL scanning (`codeql.yml`), Dependabot, and a release workflow (`relea
 The item-by-item comparison with Supabase's dashboard is in [the gap analysis](audit/2026-12-supabase-dashboard-gaps.md). It is being closed in batches. These are still open:
 
 - **Hosting.** There is no multi-project hosting: you run one Bauta instance per project.
-- **API keys.** Bauta has anon and service_role keys only, not Supabase's newer publishable and secret key pair.
-- **Storage.** There are no vector or analytics buckets.
-- **Studio sign-in.** Studio members can't sign in with SAML. SAML single sign-on is for your app's users.
+- **Studio sign-in.** Studio members sign in with a password (and TOTP) or OpenID Connect single sign-on, not SAML or passkeys. SAML single sign-on is for your app's users.
+- **Branches.** A branch is a separate database (with its own functions, secrets and settings); Studio manages one project at a time, so there is no branch switcher in the sidebar.

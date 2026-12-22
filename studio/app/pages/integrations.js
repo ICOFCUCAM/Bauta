@@ -1079,9 +1079,12 @@ async function newPipeline(/** @type {any} */ reqs) {
   }
 }
 
-export async function pipelinesPage() {
+/** Pipelines; `#/integrations/pipelines/new` opens the New pipeline dialog over the list. */
+export async function pipelinesPage(/** @type {string[]} */ _params = [], openNew = false) {
   const [reqs, list] = await Promise.all([api.get('/admin/v1/pipelines/requirements'), api.get('/admin/v1/pipelines')]);
   const canCreate = reqs.ready && reqs.publications.length > 0 && api.can('sql:write');
+  if (openNew)
+    setTimeout(() => (canCreate ? void newPipeline(reqs) : toast('A pipeline needs a publication first', 'error')));
   return h(
     'div',
     null,

@@ -384,3 +384,36 @@ test('Banned IPs: 20 failed logins ban the address, Studio lists it, and an unba
   for (const e of ['pooler.client_connected', 'pooler.client_disconnected', 'pooler.auth_failed', 'pooler.refused'])
     assert.ok(events[e] > 0, `${e}: ${JSON.stringify(events)}`);
 });
+
+test('metrics: pooler clients and transactions, and database connections by role and application', async () => {
+  // The project sample runs once per 50 seconds across servers: clear earlier ones.
+  await s.ctx.db.query(`DELETE FROM bauta.metric_points WHERE node = 'project'`);
+  await s.sampler.sample(); // the first sample sets the baseline for per-minute rates
+  const c = await connect(tx, { application_name: 'metrics-app' });
+  try {
+    for (let i = 0; i < 3; i++) await c.query('SELECT 1');
+    await s.ctx.db.query(`DELETE FROM bauta.metric_points WHERE node = 'project'`);
+    const points = await s.sampler.sample();
+    const get = (n: string) => points.filter((p) => p.name === n);
+    assert.ok(get('pooler_clients')[0].value >= 1, 'a pooler client');
+    assert.ok(get('pooler_server_connections')[0].value >= 1);
+    assert.ok(get('pooler_transactions_per_min')[0].value > 0);
+    const byClient = get('db_connections_by_client');
+    assert.ok(byClient.length > 0, 'connections by role and application');
+    assert.ok(
+      byClient.some((p) => p.labels.role === 'bauta_pool_app'),
+      JSON.stringify(byClient.map((p) => p.labels)),
+    );
+    const dash = (
+      await s.app.inject({
+        method: 'GET',
+        url: '/admin/v1/observability/database?range=1h',
+        headers: { apikey: service },
+      })
+    ).json();
+    assert.ok(dash.series.db_connections_by_client.length > 0);
+    assert.ok(dash.series.pooler_clients.length > 0);
+  } finally {
+    await c.end();
+  }
+});

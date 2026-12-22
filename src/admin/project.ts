@@ -38,6 +38,7 @@ export function projectRoutes(app: FastifyInstance, ctx: Ctx, coordinator: Coord
       node_id: coordinator.nodeId,
       started_at: new Date(Date.now() - process.uptime() * 1000).toISOString(),
       restart_available: ctx.cfg.restartEnabled && Boolean(ctx.restart),
+      paused: ctx.cfg.maintenance,
     };
   });
 

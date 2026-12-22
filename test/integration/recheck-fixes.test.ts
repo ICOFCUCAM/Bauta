@@ -6,6 +6,7 @@ import { createHmac } from 'node:crypto';
 import { decodeJwt } from 'jose';
 import type { Server } from '../../src/server.js';
 import { freshServer, newIp } from './helpers.js';
+import { base32Decode, currentStep, totp } from '../../src/auth/mfa.js';
 // @ts-expect-error Studio module (plain JS, no declarations)
 import { SQL_TEMPLATES } from '../../studio/app/pages/sql-templates.js';
 
@@ -492,4 +493,193 @@ test('connection budget: the advisor warns when the pools can exceed max_connect
   const r = await s.app.inject({ method: 'GET', url: '/admin/v1/settings', headers: { apikey: service } });
   assert.equal(r.statusCode, 200, r.body);
   assert.ok(JSON.stringify(r.json()).includes('"DB_POOL_MAX"'));
+});
+
+test('pause the project: apps get 503, Studio and the service key keep working', async () => {
+  const cfg = s.ctx.cfg;
+  try {
+    const set = await s.app.inject({
+      method: 'PATCH',
+      url: '/admin/v1/settings',
+      headers: { apikey: service },
+      payload: { values: { MAINTENANCE_MODE: true } },
+    });
+    assert.equal(set.statusCode, 200, set.body);
+    assert.equal(cfg.maintenance, true);
+    for (const url of ['/rest/v1/', '/auth/v1/settings', '/storage/v1/bucket', '/functions/v1/hello']) {
+      const r = await s.app.inject({ method: 'GET', url, headers: { apikey: anon } });
+      assert.equal(r.statusCode, 503, url);
+      assert.equal(r.json().error, 'project_paused');
+    }
+    // The service key, Studio's admin API and health checks still answer.
+    assert.notEqual(
+      (await s.app.inject({ method: 'GET', url: '/rest/v1/', headers: { apikey: service } })).statusCode,
+      503,
+    );
+    const o = await s.app.inject({ method: 'GET', url: '/admin/v1/overview', headers: { apikey: service } });
+    assert.equal(o.json().paused, true);
+    assert.equal((await s.app.inject({ method: 'GET', url: '/health/live' })).statusCode, 200);
+    assert.equal(
+      (await s.app.inject({ method: 'GET', url: '/admin/v1/project', headers: { apikey: service } })).json().paused,
+      true,
+    );
+  } finally {
+    await s.app.inject({
+      method: 'PATCH',
+      url: '/admin/v1/settings',
+      headers: { apikey: service },
+      payload: { values: { MAINTENANCE_MODE: false } },
+    });
+  }
+  assert.equal(
+    (await s.app.inject({ method: 'GET', url: '/auth/v1/settings', headers: { apikey: anon } })).statusCode,
+    200,
+  );
+});
+
+test('Connect hands out a publishable key once there is one, and installs from the repository', async () => {
+  // Without a publishable key (a fresh server has one: revoke it), Connect uses the legacy anon key.
+  await s.ctx.db.query(`UPDATE bauta.api_keys SET revoked_at = now(), revoked_by = 'test' WHERE kind = 'publishable'`);
+  const before = (await s.app.inject({ method: 'GET', url: '/admin/v1/connect', headers: { apikey: service } })).json();
+  assert.equal(before.key_kind, 'legacy_anon');
+  const k = await s.app.inject({
+    method: 'POST',
+    url: '/admin/v1/api-keys',
+    headers: { apikey: service },
+    payload: { kind: 'publishable', name: 'web' },
+  });
+  assert.equal(k.statusCode, 201, k.body);
+  const after = (await s.app.inject({ method: 'GET', url: '/admin/v1/connect', headers: { apikey: service } })).json();
+  assert.equal(after.key_kind, 'publishable');
+  assert.equal(after.anon_key, k.json().value);
+  // The key works against the API.
+  assert.equal(
+    (await s.app.inject({ method: 'GET', url: '/auth/v1/settings', headers: { apikey: after.anon_key } })).statusCode,
+    200,
+  );
+
+  // @ts-expect-error Studio module (plain JS, no declarations)
+  const { TARGETS } = await import('../../studio/app/pages/connect.js');
+  for (const [id, t] of Object.entries(TARGETS) as [string, { install: string }][]) {
+    assert.doesNotMatch(t.install, /npm install @bauta\/client|pip install bauta\b(?! @)|flutter pub add bauta/, id);
+  }
+  assert.match(TARGETS.flutter.code, /class SecureStore implements SessionStorage/);
+  assert.doesNotMatch(TARGETS.refine.install, /@bauta\/client/);
+});
+
+test('owners signed in with two-factor authentication can reveal the legacy service_role key', async () => {
+  const call = (method: string, url: string, key?: string, payload?: object) =>
+    s.app.inject({
+      method: method as 'GET',
+      url,
+      payload,
+      headers: key ? { apikey: key } : {},
+      remoteAddress: newIp(),
+    });
+  const PASSWORD = 'Recheck-Owner-Passphrase-42';
+  const join = async (email: string, role: string) => {
+    const inv = await call('POST', '/admin/v1/members', service, { email, role });
+    assert.equal(inv.statusCode, 201, inv.body);
+    const token = new URL(inv.json().invite_url).hash.split('token=')[1];
+    assert.equal(
+      (await call('POST', '/admin/v1/invites/accept', undefined, { token, name: 'x', password: PASSWORD })).statusCode,
+      200,
+    );
+    return (await call('POST', '/admin/v1/session', undefined, { email, password: PASSWORD })).json()
+      .access_token as string;
+  };
+  const reveal = (key: string, confirm = 'reveal') =>
+    call('POST', '/admin/v1/api-keys/legacy/service-role', key, { confirm });
+
+  assert.equal((await reveal(service, 'no')).statusCode, 400);
+  const byService = await reveal(service);
+  assert.equal(byService.statusCode, 200, byService.body);
+  assert.equal(byService.json().service_role_key, service);
+
+  const admin = await join('admin-reveal@example.com', 'admin');
+  assert.equal((await reveal(admin)).statusCode, 403, 'admins cannot');
+  const owner = await join('owner-reveal@example.com', 'owner');
+  const noMfa = await reveal(owner);
+  assert.equal(noMfa.statusCode, 403, 'owners without a second factor cannot');
+  assert.equal(noMfa.json().error, 'owner_mfa_required');
+
+  const enroll = (await call('POST', '/admin/v1/me/mfa', owner)).json();
+  const secret = base32Decode(enroll.secret);
+  assert.equal(
+    (await call('POST', '/admin/v1/me/mfa/verify', owner, { code: totp(secret, currentStep()) })).statusCode,
+    200,
+  );
+  const pending = (
+    await call('POST', '/admin/v1/session', undefined, { email: 'owner-reveal@example.com', password: PASSWORD })
+  ).json();
+  const done = await call('POST', '/admin/v1/session/mfa', pending.access_token, {
+    code: totp(secret, currentStep() + 1),
+  });
+  assert.equal(done.statusCode, 200, done.body);
+  const ok = await reveal(pending.access_token);
+  assert.equal(ok.statusCode, 200, ok.body);
+  assert.equal(ok.json().service_role_key, service);
+  const { rows } = await s.ctx.db.query(
+    `SELECT count(*)::int AS n FROM bauta.audit_log WHERE action = 'api_key.reveal_service_role'`,
+  );
+  assert.equal(rows[0].n, 2, 'every reveal is audited');
+  // Never with an access token.
+  const tok = await call('POST', '/admin/v1/tokens', service, { name: 'reveal-test', full_access: true });
+  assert.equal(tok.statusCode, 201, tok.body);
+  assert.equal((await reveal(tok.json().token)).statusCode, 403);
+});
+
+test('support contact: validated, and returned for the Licence page', async () => {
+  const bad = await s.app.inject({
+    method: 'PATCH',
+    url: '/admin/v1/settings',
+    headers: { apikey: service },
+    payload: { values: { SUPPORT_URL: 'javascript:alert(1)' } },
+  });
+  assert.equal(bad.statusCode, 422, bad.body);
+  const ok = await s.app.inject({
+    method: 'PATCH',
+    url: '/admin/v1/settings',
+    headers: { apikey: service },
+    payload: { values: { SUPPORT_URL: 'mailto:ops@example.com' } },
+  });
+  assert.equal(ok.statusCode, 200, ok.body);
+  const o = await s.app.inject({ method: 'GET', url: '/admin/v1/overview', headers: { apikey: service } });
+  assert.equal(o.json().support_url, 'mailto:ops@example.com');
+});
+
+test('removing an enum value converts array columns and defaults too', async () => {
+  // @ts-expect-error Studio module (plain JS, no declarations)
+  const { removeEnumValueSql } = await import('../../studio/app/pages/enum-sql.js');
+  const setup = await sql(`
+    CREATE TYPE public.mood AS ENUM ('happy', 'meh', 'sad');
+    CREATE TABLE public.diary (
+      id serial PRIMARY KEY,
+      today public.mood NOT NULL DEFAULT 'happy',
+      week public.mood[] DEFAULT '{happy,sad}'
+    );
+    INSERT INTO public.diary (today, week) VALUES ('sad', '{sad,happy}'), (DEFAULT, DEFAULT);`);
+  assert.ok(!setup.error, JSON.stringify(setup));
+  const r = await sql(removeEnumValueSql({ schema: 'public', name: 'mood', values: ['happy', 'meh', 'sad'] }, 'meh'));
+  assert.ok(!r.error, JSON.stringify(r));
+  const after = await sql(`
+    SELECT (SELECT array_agg(enumlabel::text ORDER BY enumsortorder) FROM pg_enum WHERE enumtypid = 'public.mood'::regtype) AS labels,
+           (SELECT count(*) FROM pg_type WHERE typname = 'mood__old')::int AS old_types,
+           pg_get_expr(d.adbin, d.adrelid) AS week_default,
+           format_type(a.atttypid, a.atttypmod) AS week_type
+      FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+     WHERE a.attrelid = 'public.diary'::regclass AND a.attname = 'week'`);
+  const [labels, oldTypes, weekDefault, weekType] = after.results[0].rows[0];
+  assert.deepEqual(labels, ['happy', 'sad']);
+  assert.equal(oldTypes, 0);
+  assert.equal(weekType, 'mood[]');
+  assert.match(weekDefault, /mood\[\]/);
+  assert.doesNotMatch(weekDefault, /__old/);
+  const ins = await sql(`INSERT INTO public.diary DEFAULT VALUES RETURNING today::text, week::text`);
+  assert.deepEqual(ins.results[0].rows[0], ['happy', '{happy,sad}']);
+  // A value still in use refuses the change and leaves everything as it was.
+  const refused = await sql(removeEnumValueSql({ schema: 'public', name: 'mood', values: ['happy', 'sad'] }, 'sad'));
+  assert.ok(refused.error, 'rows still hold sad');
+  const still = await sql(`SELECT count(*)::int AS n FROM pg_enum WHERE enumtypid = 'public.mood'::regtype`);
+  assert.equal(still.results[0].rows[0][0], 2);
 });

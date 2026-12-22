@@ -212,6 +212,8 @@ curl -X POST https://your-project.example.com/secret-scanning/v1/report \
 <h3 id="legacy-jwt-keys">Legacy JWT keys</h3>
 <p>The anon and service_role JWTs keep working until you turn them off. Use the <strong>Legacy JWT API keys</strong> switch in Studio → Settings → API, or set <code>API_LEGACY_KEYS_ENABLED=false</code>.</p>
 <p>Once they're off, requests that use them are refused with <code>401 legacy_api_keys_disabled</code>. Tokens of signed-in users are not affected.</p>
+<p>While they're on, an owner who signed in with two-factor authentication can reveal the service_role JWT on the API page (<code>POST /admin/v1/api-keys/legacy/service-role</code> with <code>{&quot;confirm&quot;: &quot;reveal&quot;}</code>). Admins, members without a second factor and access tokens can't, and every reveal is in the audit log (<code>api_key.reveal_service_role</code>).</p>
+<p>Connect hands out a publishable key once one exists, and the legacy anon key only until then.</p>
 <p>Edge Functions always receive <code>BAUTA_PUBLISHABLE_KEY</code>, and they receive <code>BAUTA_SECRET_KEY</code> when they are allowed the service key. While legacy keys are off, <code>BAUTA_ANON_KEY</code> and <code>BAUTA_SERVICE_ROLE_KEY</code> carry these new keys instead, so existing functions keep working.</p>
 <h2 id="api-docs-and-graphql">API docs and GraphQL</h2>
 <p><strong>Studio → API → API docs</strong> documents every table, view and function in the public schema, generated from the database:</p>

@@ -116,7 +116,7 @@ n	title	verdict	evidence	missing
 115	URL Configuration	Done	#/auth/~settings (src/settings/catalog.ts:129-137 SITE_URL, AUTH_REDIRECT_URLS)	
 116	Attack Protection	Done	#/auth/~settings (src/settings/catalog.ts:300-330 password rules, HIBP, CAPTCHA)	
 117	Auth Hooks	Done	#/auth/~settings (src/settings/catalog.ts:421-471 7 hooks + signing secret; status card auth-security.js:255)	
-118	Auth Performance Settings	Cloud-only	n/a	Supabase tunes the separate GoTrue server connection share by compute size. Self-hosted: auth runs in-process on the shared pool DB_POOL_MAX (src/config.ts:1006, env only).
+118	Auth Performance Settings	Done	DB_POOL_MAX in Project settings → Database (catalog.ts, restart) and the db_connection_budget advisor rule (health-lints.ts) comparing every server's pools with max_connections	
 119	Overview	Done	#/observability/~auth observability.js:881 (sign-ups, failed sign-ins, DAU/MAU, by method/provider)	
 120	OAuth Apps	Done	#/auth/~oauth-apps auth-apps.js:70; /auth/v1/admin/oauth/clients	
 121	Emails	Done	Batch 9 theme 2: labels for all 13 email kinds and notice variables (auth-security.js)	
@@ -124,7 +124,7 @@ n	title	verdict	evidence	missing
 123	OAuth Server	Done	#/auth/~settings (src/settings/catalog.ts:371-386 OAuth 2.1 server; src/auth/oauth-server.ts)	
 124	Multi-Factor	Done	#/auth/~settings (src/settings/catalog.ts:333-348)	
 125	Audit Logs	Done	Batch 9 theme 4: auth.audit_log_entries (migration 0042, Supabase payload shape) written in-transaction by sign-up, login, refresh, MFA, user changes, recovery, logout, unlink and admin actions (src/auth/audit-trail.ts); GET /auth/v1/admin/audit; Authentication → Audit logs tab and user Activity card (studio/app/pages/auth-audit.js); retention AUTH_AUDIT_LOG_RETENTION_DAYS; test/integration/auth-audit-trail.test.ts	
-126	Performance	Cloud-only	n/a	Same as Auth Performance Settings; self-hosted equivalent is DB_POOL_MAX env.
+126	Performance	Done	Same as 118: DB_POOL_MAX setting and the db_connection_budget rule	
 127	Auth Users	Done	#/auth auth.js:19	
 128	Auth	Done	#/auth auth.js:19	
 129	Auth requests	Done	#/observability/~auth observability.js:881	
@@ -139,7 +139,7 @@ n	title	verdict	evidence	missing
 138	Anonymous Sign-Ins Allowed	Done	src/schema/lints.ts:188 auth_anonymous_policies	
 139	Auth OTP Long Expiry	Done	src/schema/lints.ts:760 auth_otp_long_expiry	
 140	Auth OTP Short Length	Done	src/config.ts:1077 AUTH_OTP_LENGTH min 6 enforced, so a short OTP cannot be configured	
-141	Auth Absolute Connection Management Strategy	Cloud-only	n/a	GoTrue absolute vs percentage connection strategy is a hosted compute concern; self-hosted uses DB_POOL_MAX.
+141	Auth Absolute Connection Management Strategy	Done	DB_POOL_MAX is an absolute per-server pool size; db_connection_budget warns when servers × pool + pooler exceed max_connections	
 142	Minimum password length not set or inadequate	Done	Batch 9 theme 3: auth_password_min_length advisor rule (src/schema/health-lints.ts)	
 143	Leaked Password Protection Disabled	Done	src/schema/lints.ts:751 auth_leaked_password_protection	
 144	Insufficient MFA Options	Done	src/schema/lints.ts:769 auth_insufficient_mfa_options	
@@ -222,7 +222,7 @@ n	title	verdict	evidence	missing
 221	Template: WebSocket Server Example	Done	Batch 9 theme 4: websocket-server function template (Deno.upgradeWebSocket echo) in studio/app/pages/function-templates.js	
 222	Inspector	Done	#/realtime/inspector realtime-inspector.js:342 join, listen, send	
 223	Policies	Done	Batch 9 theme 4: Realtime → Policies tab for realtime.messages with broadcast/presence/own-topic/room templates and topic patterns via realtime.topic() (studio/app/pages/scoped-policies.js)	
-224	Settings	Done	Batch 9 theme 4: REALTIME_PRIVATE_ONLY, REALTIME_MAX_EVENTS_PER_SECOND, REALTIME_MAX_PRESENCE_EVENTS_PER_SECOND, REALTIME_MAX_PAYLOAD_BYTES in the settings catalog, applied live (src/realtime/channels.ts); Realtime → Settings tab; test in test/integration/realtime-ops.test.ts	
+224	Settings	Done	#/settings/~realtime (Realtime → Settings tab in realtime-inspector.js realtimeTabs): REALTIME_PRIVATE_ONLY, REALTIME_MAX_EVENTS_PER_SECOND and the other realtime settings	
 225	Realtime	Done	#/realtime/inspector	
 226	Realtime requests	Done	#/observability/~realtime observability.js:1225	
 227	Realtime authorization checks are slow	Done	Batch 9 theme 3: realtime_authz_slow health rule (src/schema/health-lints.ts)	
@@ -257,7 +257,7 @@ n	title	verdict	evidence	missing
 256	Rule: Extension in Public	Done	src/schema/lints.ts rule extension_in_public; #/advisors/~security|performance	
 257	Rule: Auth OTP Long Expiry	Done	src/schema/lints.ts rule auth_otp_long_expiry; #/advisors/~security|performance	
 258	Rule: Auth OTP Short Length	Done	src/config.ts:1077 AUTH_OTP_LENGTH floor 6 (short OTP cannot be configured)	
-259	Rule: Auth Absolute Connection Management Strategy	Cloud-only	Supabase compute-size pooling for GoTrue; Bauta auth shares the server pool	
+259	Rule: Auth Absolute Connection Management Strategy	Done	db_connection_budget rule (health-lints.ts BATCH9_RULES) on Advisors → Rules	
 260	Rule: RLS references user metadata	Done	src/schema/lints.ts rule rls_references_user_metadata; #/advisors/~security|performance	
 261	Rule: Materialized View in API	Done	src/schema/lints.ts rule materialized_view_in_api; #/advisors/~security|performance	
 262	Rule: Foreign Table in API	Done	src/schema/lints.ts rule foreign_table_in_api; #/advisors/~security|performance	
@@ -298,16 +298,16 @@ n	title	verdict	evidence	missing
 297	Issues / [id]	Done	Batch 9: GET /admin/v1/issues/:id with history and related occurrences for all four sources; #/issues/:id page	
 298	Query Performance	Done	#/database/~performance database-more.js:performanceTab (sort, reset, explain)	
 299	API Gateway	Done	#/observability/~api observability.js:772 services (latency, routes)	
-300	Database Connections	Done	#/observability/~database connections chart, running now, blocked	
+300	Database Connections	Done	#/observability/~database: connections chart, connections by role and application (db_connections_by_client, sampler.ts), pooler charts, running now, blocked	
 301	Database	Done	#/observability/~database observability.js:978	
 302	Data API	Done	#/observability/~api?service=api	
 303	Auth	Done	#/observability/~auth observability.js:881	
 304	Edge Functions	Done	#/observability/~functions observability.js:1134	
 305	Storage	Done	#/observability/~api?service=storage	
 306	Realtime	Done	#/observability/~realtime observability.js:1200	
-307	Observability	Cloud-only	Supabase log warehouse; self-hosted equivalent: SQL over logs (#/observability/~query) and log drains	
+307	Observability	Done	Logs warehouse: POST /admin/v1/logs/events (logs-routes.ts) ingests your own events into bauta_logs.custom_logs, queried with SQL on #/observability/~query	
 308	Create Custom Report	Done	#/observability/~reports observability-more.js:315 new report + charts	
-309	Database connection limit reached	Done	#/observability/~database connections chart, running now, blocked	
+309	Database connection limit reached	Done	db_connections_percent alert and health check; connections by role and application on #/observability/~database; db_connection_budget rule	
 310	Realtime Postgres Changes volume increased sharply	Done	Batch 9: Postgres Changes per minute chart and sharp-rise notice on Observability → Realtime	
 311	Observability / Auth	Done	#/observability/~auth observability.js:881	
 312	Observability / Database	Done	#/observability/~database observability.js:978	
@@ -325,20 +325,20 @@ n	title	verdict	evidence	missing
 324	Time range: Last 7 days	Done	observability.js:39 RANGES 7d	
 325	Time range: Last 14 days	Done	observability.js:39 RANGES 14d	
 326	Time range: Last 28 days	Done	observability.js:39 RANGES 30d (28d equivalent) + custom range	
-327	Edge Functions region filter: Tokyo	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
-328	Edge Functions region filter: Seoul	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
-329	Edge Functions region filter: Mumbai	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
-330	Edge Functions region filter: Singapore	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
-331	Edge Functions region filter: Sydney	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
-332	Edge Functions region filter: Canada Central	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
-333	Edge Functions region filter: N. Virginia	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
-334	Edge Functions region filter: N. California	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
-335	Edge Functions region filter: Oregon	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
-336	Edge Functions region filter: Frankfurt	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
-337	Edge Functions region filter: Ireland	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
-338	Edge Functions region filter: London	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
-339	Edge Functions region filter: Paris	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
-340	Edge Functions region filter: São Paulo	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your servers (per-server view in ~infrastructure)	
+327	Edge Functions region filter: Tokyo	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your own servers, each region being a deployment you run	
+328	Edge Functions region filter: Seoul	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your own servers, each region being a deployment you run	
+329	Edge Functions region filter: Mumbai	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your own servers, each region being a deployment you run	
+330	Edge Functions region filter: Singapore	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your own servers, each region being a deployment you run	
+331	Edge Functions region filter: Sydney	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your own servers, each region being a deployment you run	
+332	Edge Functions region filter: Canada Central	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your own servers, each region being a deployment you run	
+333	Edge Functions region filter: N. Virginia	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your own servers, each region being a deployment you run	
+334	Edge Functions region filter: N. California	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your own servers, each region being a deployment you run	
+335	Edge Functions region filter: Oregon	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your own servers, each region being a deployment you run	
+336	Edge Functions region filter: Frankfurt	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your own servers, each region being a deployment you run	
+337	Edge Functions region filter: Ireland	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your own servers, each region being a deployment you run	
+338	Edge Functions region filter: London	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your own servers, each region being a deployment you run	
+339	Edge Functions region filter: Paris	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your own servers, each region being a deployment you run	
+340	Edge Functions region filter: São Paulo	Cloud-only	edge regions are a hosted CDN concept; Bauta functions run on your own servers, each region being a deployment you run	
 341	Reports	Done	#/observability/~reports	
 342	API Reports	Done	#/observability/~api observability.js:772 services (latency, routes)	
 343	Storage Reports	Done	#/observability/~api?service=storage	
@@ -347,7 +347,7 @@ n	title	verdict	evidence	missing
 346	API Gateway	Done	#/observability/~logs observability.js:372 service=api (all requests)	
 347	Postgres	Done	#/observability/~logs observability.js:372 service=postgres; src/observability/pglogs.ts	
 348	PostgREST	Done	#/observability/~logs observability.js:372 service=api	
-349	Dedicated Pooler	Cloud-only	managed pooler; Bauta uses an external PgBouncer (DATABASE_POOLER_URL), no log ingestion	
+349	Dedicated Pooler	Done	Built-in pooler (src/pooler, POOLER_PORT/POOLER_SESSION_PORT) with Banned IPs and pooler_logs; Project settings → Database pooler card	
 350	Auth	Done	#/observability/~logs observability.js:372 service=auth	
 351	Storage	Done	#/observability/~logs observability.js:372 service=storage	
 352	Realtime	Done	#/observability/~logs observability.js:372 service=realtime	
@@ -359,7 +359,7 @@ n	title	verdict	evidence	missing
 358	Logs Explorer	Done	#/observability/~query observability-more.js:91 SQL over logs	
 359	Postgres Logs	Done	#/observability/~logs observability.js:372 service=postgres; src/observability/pglogs.ts	
 360	PostgREST Logs	Done	#/observability/~logs observability.js:372 service=api	
-361	Pooler Logs	Cloud-only	managed pooler; Bauta uses an external PgBouncer (DATABASE_POOLER_URL), no log ingestion	
+361	Pooler Logs	Done	bauta_logs.pooler_logs view (migration 0052) and the pooler service on #/observability/~logs?service=pooler	
 362	Auth Logs	Done	#/observability/~logs observability.js:372 service=auth	
 363	Storage Logs	Done	#/observability/~logs observability.js:372 service=storage	
 364	Realtime Logs	Done	#/observability/~logs observability.js:372 service=realtime	
@@ -386,7 +386,7 @@ n	title	verdict	evidence	missing
 385	Query template: Errors	Done	src/observability/log-sql.ts LOG_TEMPLATES Recent errors / Errors by service	
 386	Query template: Error Count by User	Done	Batch 9 theme 7: Error count by user template (failed requests per user_id across services)	
 387	Query template: Auth Endpoint Events	Done	src/observability/log-sql.ts LOG_TEMPLATES Failed sign-ins, Sign-ups; auth_logs view	
-388	Query template: Auth Audit Logs	Done	auth_logs view; #/logs audit log	
+388	Query template: Auth Audit Logs	Done	bauta_logs.auth_audit view (migration 0052) and the auth-audit query template (log-sql.ts)	
 389	Query template: Storage Object Requests	Done	src/observability/log-sql.ts LOG_TEMPLATES Most downloaded files	
 390	Query template: Storage Egress Requests	Done	src/observability/log-sql.ts LOG_TEMPLATES Egress by path	
 391	Query template: Storage Top Cache Misses	Done	Batch 9 theme 7: storage access log records cache status for downloads (cacheOf in src/storage/logs.ts: hit/miss for renders, revalidated for 304, miss for full downloads); storage_access view and Storage top cache misses template	
@@ -439,13 +439,13 @@ n	title	verdict	evidence	missing
 438	HubSpot Wrapper (integration)	Done	Batch 9 theme 8: guided HubSpot entry in Integrations → Services (src/schema/wrapper-catalog.ts, src/schema/wrappers.ts): creates the wrappers extension and the FDW from its handler/validator, secrets in the vault, table presets per object, import where supported; test/integration/wrappers.test.ts, test/e2e/studio.test.ts. Needs the wrappers extension on the database server	
 439	Orb Wrapper (integration)	Done	Batch 9 theme 8: guided Orb entry in Integrations → Services (src/schema/wrapper-catalog.ts, src/schema/wrappers.ts): creates the wrappers extension and the FDW from its handler/validator, secrets in the vault, table presets per object, import where supported; test/integration/wrappers.test.ts, test/e2e/studio.test.ts. Needs the wrappers extension on the database server	
 440	Api	Done	#/api (main.js:77, api.js)	
-441	Branches	Done	#/branches/:name Functions, secrets and settings card (branches.js); src/branches/assets.ts copies, compares, syncs and merges Edge Functions, function secrets and settings; /admin/v1/branches/:name/functions|secrets|settings; test/integration/branch-assets.test.ts	
+441	Branches	Partial	#/branches/:name: a branch is its own database with functions, secrets and settings (branches.js, src/branches/assets.ts)	No branch switcher in the Studio sidebar: Studio manages main, and each branch is opened from Branches
 442	Merge requests	Done	#/branches/merge-requests (branches.js:100; PUT/DELETE /admin/v1/branches/:name/review)	
-443	Branching	Done	Same as 441: a branch is its database plus its own functions, secrets and settings (src/branches/assets.ts, docs/database.md#branches)	
-444	Branch management	Done	#/branches/:name sync, reset, merge and delete cover functions, secrets and settings; bauta branch deploy|secret|merge (src/cli/branches.ts)	
+443	Branching	Partial	Same as 441	No branch switcher in the Studio sidebar
+444	Branch management	Partial	#/branches/:name sync, reset, merge and delete cover functions, secrets and settings; bauta branch CLI	No branch switcher in the Studio sidebar
 445	Merge	Done	Branch page merge with diff and merge migration (branches.js:208,365; /admin/v1/branches/:name/merge)	
 446	Add-ons	Cloud-only	Hosted add-ons; no self-hosted equivalent needed	
-447	Infrastructure	Cloud-only	Hosted compute/disk; self-hosted: Overview Infrastructure card (overview.js:249)	
+447	Infrastructure	Done	Self-hosted equivalent: Overview Infrastructure card and #/observability/~infrastructure (every server: CPU, memory, disk, pool)	
 448	Compute size	Cloud-only	Hosted compute size	
 449	Read replicas	Done	#/database/~replicas register standbys, health/lag, API reads routed (replicas.js; /admin/v1/replicas)	
 450	Advanced disk	Cloud-only	Hosted disk provisioning	
@@ -454,11 +454,11 @@ n	title	verdict	evidence	missing
 453	Code configuration	Done	#/settings/~general Settings file: GET /admin/v1/settings/export (no secret values), POST /admin/v1/settings/diff, apply via PATCH	Closed in batch 9 theme 5
 454	Project webhooks	Done	#/api/~events project event webhooks, test, rotate secret, deliveries (api.js:693-947; /admin/v1/project-webhooks)	
 455	Project Integrations	Done	#/integrations/github (studio/app/pages/github.js); src/integrations/github.ts: connect a repo (token checked, webhook added), preview branch pr-N per pull request with its migrations, deploy on push to the production branch, commit statuses bauta/preview and bauta/deploy; test/integration/github-connection.test.ts; docs/integrations.md#github	
-456	Custom domains	Cloud-only	Self-hosted runs on whatever domain the operator points at it (SITE_URL setting)	
+456	Custom domains	Cloud-only	Self-hosted runs on whatever domain the operator points at it: SITE_URL, and bauta deploy init writes the proxy and certificate config (src/cli/deploy.ts)	
 457	Project availability	Done	#/settings/~general Restart (all servers in turn, or this one): POST /admin/v1/restart, coordinator restart message, exit code 75 for the supervisor; SERVER_RESTART_ENABLED, compose restart: unless-stopped	Closed in batch 9 theme 5 for the Bauta servers; restarting PostgreSQL itself is left to the host (the app has no control of the database process)
-458	Pause project	Cloud-only	Hosted pausing	
+458	Pause project	Done	Settings → General → Pause project (MAINTENANCE_MODE): apps get 503 project_paused, Studio and admin credentials keep working; a strip on every page (project-general.js pauseCard, server.ts)	
 459	Transfer project	Cloud-only	Hosted transfer between orgs	
-460	Delete project	Cloud-only	Self-hosted: remove the deployment; no reset/wipe in Studio	
+460	Delete project	Done	Settings → General → Pause or decommission: pause, final backup, settings export, then stop the servers and drop the database where it is hosted (Studio never drops it)	
 461	Log drains	Done	#/observability/~drains http/datadog/loki/otlp/s3 (observability.js:1746; /admin/v1/log-drains)	
 462	General	Done	Same as 452	Closed in batch 9 theme 5 (same as 452)
 463	API Keys	Done	#/api publishable/secret keys, create, revoke, last used (api.js:80-300; /admin/v1/api-keys)	
@@ -478,8 +478,8 @@ n	title	verdict	evidence	missing
 477	Settings / Api	Done	Same as 394	Closed in batch 9 theme 5 (same as 394)
 478	Settings / Infrastructure / Replica / [replicaId]	Done	#/database/~replicas per-replica check/edit (replicas.js; /admin/v1/replicas/:name/check)	
 479	Settings / Jwt / Legacy	Done	AUTH_LEGACY_SECRET_USER_TOKENS and API_LEGACY_KEYS_ENABLED (src/auth/jwt.ts); guarded rotation: BAUTA_JWT_SECRET_PREVIOUS grace period (jwt.ts verifyHs, SecretBox/KeyRing fallback, vault._decrypt in 0050) and node dist/index.js rotate-jwt-secret with --dry-run/--status/--grace-days re-sealing every store in SEALED_STORES (src/ops/secret-rotation.ts), branch databases and the vault; check warns until done (docs/security.md#rotating-the-jwt-secret). Revealing the secret in Studio is deliberately not offered.	
-480	Settings / Billing / Usage	Cloud-only	Hosted billing usage; self-hosted equivalent #/observability/~usage (observability.js:37)	
-481	Settings / Api keys / Legacy	Done	#/api Legacy JWT keys card + API_LEGACY_KEYS_ENABLED toggle (api.js:245-265, catalog.ts:512)	
+480	Settings / Billing / Usage	Done	Self-hosted equivalent: #/observability/~usage (/admin/v1/usage)	
+481	Settings / Api keys / Legacy	Done	#/api Legacy JWT keys card, API_LEGACY_KEYS_ENABLED; owners with 2FA reveal the service_role key (POST /admin/v1/api-keys/legacy/service-role, audited)	
 482	Settings / Webhooks / [endpointId]	Done	Event webhook deliveries dialog + redeliver (api.js:763-830)	
 483	Overview	Done	#/observability overview (observability.js; /admin/v1/observability/overview)	
 484	Project Overview	Done	#/overview health, security, config, infrastructure, activity (overview.js)	
@@ -492,7 +492,7 @@ n	title	verdict	evidence	missing
 491	Explorer / Chat / [id]	Done	Batch 9 theme 6: /admin/v1/ai/chats (src/ai/routes.ts) saves conversations per person; assistant.js lists past chats, opens #/assistant/chat/<id>, deletes	
 492	Explorer / Notebook / [id]	Done	#/notebooks/:id (main.js:66, notebooks.js; /admin/v1/notebooks/:id)	
 493	Compute / [name]	Done	#/functions/:name (main.js:55, functions.js)	
-494	General	Cloud-only	Org name/delete: hosted multi-tenant; single install has no orgs	
+494	General	Done	Single installation: Settings → General project name, identity card and Pause or decommission	
 495	Security	Done	Batch 9 theme 6: Project settings → Team access (settings.js team tab, project-general.js teamCards): ADMIN_REQUIRE_MFA toggle, members without MFA, ADMIN_SESSION_HOURS and ADMIN_SESSION_IDLE_MINUTES live	
 496	SSO	Done	Batch 9 theme 6: ADMIN_SSO_* in the settings catalog (live, validated together) and POST /admin/v1/settings/test-sso with a Test identity provider dialog	
 497	OAuth Apps	Done	Batch 9 theme 6: Access → OAuth apps (oauth-apps.js; /admin/v1/oauth-apps): client id/secret, redirect URIs, allowed permissions, rotate, delete ends grants; narrowing applies to live tokens	
@@ -500,22 +500,22 @@ n	title	verdict	evidence	missing
 499	Webhooks	Done	#/api/~events project event webhooks (api.js:693)	
 500	Audit Logs	Done	studio/app/pages/logs.js:7,86 (#/logs filters actor/action/date, pagination, export)	
 501	Audit Log Drains	Done	Batch 9 theme 6: log drains take source audit with action-prefix filters (src/observability/drains.ts); needs audit:read	
-502	Legal Documents	Cloud-only	-	Vendor legal docs (DPA, SOC2, TIA); not applicable self-hosted
+502	Legal Documents	Done	#/licence Documents and support card: LICENSE, SECURITY.md, CODE_OF_CONDUCT.md, CONTRIBUTING.md and the client licences (licence.js documentsCard)	
 503	Projects	Cloud-only	one project per instance; #/overview, #/branches	Org project list is hosted multi-project; self-hosted equivalent is one instance per project plus branches
 504	Team	Done	studio/app/pages/access.js:230 (invite, roles, remove, reset MFA); /admin/v1/members	
 505	Integrations	Done	Integrations → GitHub: link a repo, preview branch per PR, deploy migrations on merge, commit status checks (src/integrations/github.ts); GitLab keeps the CI pipeline from bauta ci gitlab --preview-branches	
-506	Usage	Cloud-only	studio/app/pages/observability.js:1911 (#/observability/~usage, /admin/v1/usage)	Org quota usage is hosted; self-hosted usage view exists
+506	Usage	Done	#/observability/~usage (/admin/v1/usage)	
 507	Billing	Cloud-only	-	
 508	Organization settings	Done	Batch 9 themes 5 and 6: project name; member policy (MFA, sessions, SSO) under Project settings → Team access	
 509	Organization Webhooks	Done	studio/app/pages/api.js:693 (#/api/~events); /admin/v1/project-webhooks	
-510	Subscription	Cloud-only	studio/app/pages/licence.js (self-hosted licence/entitlements)	Plan management is hosted; licence page is the self-hosted equivalent
-511	Review usage	Cloud-only	observability.js:1911 usage tab	
+510	Subscription	Done	#/licence: licence state, plan, entitlements and history (licence.js)	
+511	Review usage	Done	#/observability/~usage	
 512	Review billing	Cloud-only	-	
 513	Resolve billing issues	Cloud-only	-	
 514	Configure organization	Done	Same as 508	
 515	Apps	Done	Same as 497	
 516	Audit	Done	studio/app/pages/logs.js (#/logs)	
-517	Documents	Cloud-only	-	
+517	Documents	Done	Same as 502: #/licence Documents and support	
 518	Webhooks / [endpointId]	Done	studio/app/pages/api.js:772-911 deliveries, redeliver, test, rotate secret	
 519	Preferences	Done	Batch 9 theme 6 profile, email change and theme; batch 9 theme 8: #/account/~shortcuts turns each Studio shortcut off or rebinds it, kept on the member account (GET/PUT /admin/v1/me/preferences, studio/app/shortcuts.js; test/e2e/members.test.ts)	
 520	Security	Done	studio/app/pages/account.js:67,118,162 (password, MFA, recovery codes, sessions)	
@@ -524,8 +524,8 @@ n	title	verdict	evidence	missing
 523	Audit Logs	Done	Batch 9 theme 6: GET /admin/v1/me/audit and Account → Your activity (account.js activityPage), including entries under an earlier email	
 524	Account	Done	main.js:86 #/account -> account.js	
 525	Account / Tokens / Scoped	Done	studio/app/pages/access.js:80-93 per-permission scopes + expiry	
-526	New	Cloud-only	src/cli/index.ts:209,371 (bauta init, bauta deploy init)	Hosted project creation (region/compute); self-hosted equivalent is bauta init / deploy init
-527	Support / New	Cloud-only	observability.js:1916 support bundle download	Support tickets are hosted; self-hosted equivalent is the support bundle
+526	New	Done	bauta init and bauta deploy init (src/cli/index.ts) create a project	
+527	Support / New	Done	SUPPORT_URL (Settings → General → Support contact) shown on #/licence, and the support bundle download on #/observability/~usage	
 528	Support / Link	Cloud-only	-	
 529	Support / Csat	Cloud-only	-	
 530	Pay outstanding invoices	Cloud-only	-	

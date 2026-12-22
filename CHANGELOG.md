@@ -24,6 +24,13 @@ All notable changes to this project are documented here. The format follows
   - **Send your own events into the logs** (`POST /admin/v1/logs/events`) and query them with SQL (`custom_logs`). Auth audit logs are readable with SQL too (`auth_audit`).
   - **Health rules run every minute,** and when the Health tab opens, so an outage between hourly runs shows and clears. The health report and the Health tab say the database is down instead of failing.
   - The advisor flags a pooler that accepts clients without TLS, and a public bucket listed through an anonymous policy that doesn't mention `bucket_id`.
+  - **Pause the project** (`MAINTENANCE_MODE`, Settings → General): apps get 503 while Studio and admin credentials keep working; the same card walks through decommissioning without Studio deleting anything.
+  - **Connect** hands out a publishable key once one exists, installs the clients from the repository (as their READMEs say), gives Flutter a real secure session store, and no longer contradicts itself on prepared statements behind the built-in pooler.
+  - **Owners with two-factor authentication can reveal the legacy service_role key** (audited); admins and access tokens can't.
+  - **Documents and support** on the Licence page, with a `SUPPORT_URL` setting for your own support contact.
+  - **New tables get grants** for the Data API roles (API access: signed-in users, also anonymous reads, or none), so the app can reach them as soon as they exist.
+  - **The database password** can be typed or generated; **removing an enum value** converts array columns and defaults too; `#/integrations/pipelines/new` opens the New pipeline dialog.
+  - **Connections by role and application** and **pooler metrics** are sampled every minute and shown on Observability → Database; the health report lists up to 100 unindexed foreign keys and 50 unused indexes; three advisor rules now show the level they report at.
   - **Secure email change** (`AUTH_SECURE_EMAIL_CHANGE`, on by default as in Supabase): a confirmed address is changed only after both the current and the new address confirm.
   - **The email provider can be switched off** (`AUTH_EMAIL_ENABLED`), and **test phone numbers** have fixed codes and get no SMS (`AUTH_SMS_TEST_OTP`, with an optional end date).
   - **`DB_POOL_MAX` is a setting** in Project settings → Database, and the advisor warns when every server's pools together can exceed `max_connections` (`db_connection_budget`). Fix texts now name Attack protection, Realtime → Policies and the built-in pooler.

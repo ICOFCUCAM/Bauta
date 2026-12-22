@@ -572,6 +572,21 @@ const base: SettingDef[] = [
   },
   // ---------------------------------------------------------------- general
   {
+    key: 'MAINTENANCE_MODE',
+    section: 'general',
+    label: 'Pause the project (maintenance mode)',
+    help: 'On: the Data API, Auth, Storage, Realtime, Edge Functions and GraphQL answer 503 to apps and signed-in users. Studio, the service key, secret keys and admin tokens keep working, and nothing is deleted.',
+    type: 'bool',
+  },
+  {
+    key: 'SUPPORT_URL',
+    section: 'general',
+    label: 'Support contact',
+    help: 'Where your team gets help with this project: an https:// page or a mailto: address. Shown on the Licence page.',
+    type: 'string',
+    placeholder: 'mailto:ops@example.com',
+  },
+  {
     key: 'PROJECT_NAME',
     section: 'general',
     label: 'Project name',
@@ -1247,6 +1262,8 @@ const PATHS: Record<string, string> = {
   AUTH_HOOK_PASSWORD_VERIFICATION_ATTEMPT: 'auth.hooks.passwordVerification',
   AUTH_HOOK_MFA_VERIFICATION_ATTEMPT: 'auth.hooks.mfaVerification',
   AUTH_THIRD_PARTY_ISSUERS: 'auth.thirdPartyIssuers',
+  MAINTENANCE_MODE: 'maintenance',
+  SUPPORT_URL: 'supportUrl',
   PROJECT_NAME: 'projectName',
   ADMIN_REQUIRE_MFA: 'adminRequireMfa',
   ADMIN_SESSION_HOURS: 'adminSessionHours',

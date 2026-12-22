@@ -143,6 +143,10 @@ export interface Config {
   };
   /** PROJECT_NAME: what Studio calls this project (empty: the server address). */
   projectName: string;
+  /** Maintenance mode (MAINTENANCE_MODE): app traffic answers 503; Studio and admin credentials keep working. */
+  maintenance: boolean;
+  /** Where this project's team gets help (SUPPORT_URL): a URL or a mailto: link, shown in Studio. */
+  supportUrl?: string;
   /** STRIPE_API_URL: where the Stripe Sync Engine calls Stripe (a test server in development). */
   stripeApiUrl: string;
   /** GITHUB_API_URL: where the GitHub connection calls GitHub (GitHub Enterprise, or a test server). */
@@ -1279,6 +1283,13 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     },
     homepageEnabled: bool('HOMEPAGE_ENABLED', true),
     projectName: str('PROJECT_NAME', '').slice(0, 80),
+    maintenance: bool('MAINTENANCE_MODE', false),
+    supportUrl: (() => {
+      const v = str('SUPPORT_URL', '').trim();
+      if (!v) return undefined;
+      if (!/^(https:\/\/|mailto:)[^\s<>"]+$/.test(v)) problems.push('SUPPORT_URL must be an https:// or mailto: link');
+      return v;
+    })(),
     stripeApiUrl: str('STRIPE_API_URL', 'https://api.stripe.com').replace(/\/+$/, ''),
     githubApiUrl: str('GITHUB_API_URL', 'https://api.github.com').replace(/\/+$/, ''),
     bigqueryApiUrl: str('BIGQUERY_API_URL', 'https://bigquery.googleapis.com').replace(/\/+$/, ''),

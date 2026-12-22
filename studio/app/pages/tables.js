@@ -2594,7 +2594,7 @@ let enumTypes = [];
  *   unique: boolean; references: string; ondelete: string }} NewColumn
  */
 
-/** The CREATE TABLE statements for the column grid. Throws with a readable message on a mistake. @param {{ name: string; comment: string; rls: boolean; realtime: boolean; owner: boolean; columns: NewColumn[] }} v */
+/** The CREATE TABLE statements for the column grid. Throws with a readable message on a mistake. @param {{ name: string; comment: string; rls: boolean; realtime: boolean; owner: boolean; access?: 'authenticated' | 'public' | 'none'; columns: NewColumn[] }} v */
 export function createTableSql(v) {
   const NAME = /^[a-z_][a-z0-9_]{0,62}$/;
   if (!NAME.test(v.name)) throw new Error('Table names: lowercase letters, digits and _, starting with a letter or _');
@@ -2642,8 +2642,19 @@ export function createTableSql(v) {
   if (v.comment.trim()) stmts.push(`COMMENT ON TABLE ${t} IS '${v.comment.trim().replace(/'/g, "''")}'`);
   if (v.rls) stmts.push(`ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY`);
   const owned = v.columns.some((c) => c.name === 'user_id' && c.default.trim() === 'auth.uid()');
+  // The Data API reaches a table only with grants: the roles a request runs as (as in Supabase,
+  // where new tables are granted to anon and authenticated; row level security then decides rows).
+  const access = v.access ?? 'authenticated';
+  if (access !== 'none') {
+    const warn = v.rls
+      ? ''
+      : `-- Row level security is off: every signed-in user can read and change every row${access === 'public' ? ', and anyone with the publishable key can read them' : ''}\n`;
+    stmts.push(`${warn}GRANT SELECT, INSERT, UPDATE, DELETE ON ${t} TO authenticated`);
+    if (access === 'public') stmts.push(`GRANT SELECT ON ${t} TO anon`);
+  }
+  stmts.push(`GRANT ALL ON ${t} TO service_role`);
   if (v.owner && owned) {
-    stmts.push(`GRANT SELECT, INSERT, UPDATE, DELETE ON ${t} TO authenticated`);
+    if (access === 'none') stmts.push(`GRANT SELECT, INSERT, UPDATE, DELETE ON ${t} TO authenticated`);
     if (v.rls)
       stmts.push(
         `CREATE POLICY "owner access" ON ${t} FOR ALL TO authenticated USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid())`,
@@ -2715,6 +2726,15 @@ async function newTable() {
   const rls = check('Enable row level security (recommended)', true);
   const realtime = check('Stream changes to realtime subscribers', false);
   const owner = check('Owners read and write their own rows (needs user_id)', true);
+  const access = /** @type {HTMLSelectElement} */ (
+    h(
+      'select',
+      { 'aria-label': 'API access', 'data-field': 'api-access', onchange: () => preview() },
+      h('option', { value: 'authenticated', selected: true }, 'Signed-in users (authenticated)'),
+      h('option', { value: 'public' }, 'Signed-in users, and anyone can read (anon)'),
+      h('option', { value: 'none' }, 'No API access (only the service role and SQL)'),
+    )
+  );
   const body = h('tbody');
   const sqlBox = h('pre', { class: 'sql-preview' });
   const problem = h('p', { class: 'error-text', role: 'alert' });
@@ -2741,6 +2761,7 @@ async function newTable() {
       rls: rls.box.checked,
       realtime: realtime.box.checked,
       owner: owner.box.checked,
+      access: /** @type {'authenticated' | 'public' | 'none'} */ (access.value),
       columns,
     };
   }
@@ -2930,7 +2951,14 @@ async function newTable() {
           'Add user_id',
         ),
       ),
-      h('div', { class: 'stack' }, rls.el, owner.el, realtime.el),
+      h(
+        'div',
+        { class: 'stack' },
+        rls.el,
+        owner.el,
+        realtime.el,
+        h('label', { class: 'field' }, h('span', null, 'API access'), access),
+      ),
       problem,
       h('details', { open: true }, h('summary', null, 'SQL that will run'), sqlBox),
       h(

@@ -25,6 +25,8 @@ const LIVE_ROOTS = [
   'apiAggregates',
   'dataApi',
   'projectName',
+  'maintenance',
+  'supportUrl',
   'databaseRequireTls',
   'pooler',
   'adminRequireMfa',

@@ -80,6 +80,7 @@ const ROUTES = [
   { pattern: /^notebooks$/, nav: 'notebooks', render: notebooksPage },
   { pattern: /^notebooks\/([^/?]+)$/, nav: 'notebooks', render: notebookPage },
   { pattern: /^integrations\/pipelines$/, nav: 'integrations', render: pipelinesPage },
+  { pattern: /^integrations\/pipelines\/new$/, nav: 'integrations', render: (p) => pipelinesPage(p, true) },
   { pattern: /^integrations\/pipelines\/([^/]+)$/, nav: 'integrations', render: pipelinePage },
   { pattern: /^security$/, nav: 'security', render: securityPage },
   { pattern: /^security\/~(rules|incidents|history)(?:\/(\d+))?$/, nav: 'security', render: securityOpsPage },
@@ -558,6 +559,17 @@ function shell() {
       .then((o) => {
         const meta = nav.querySelector('[data-project-meta]');
         if (meta) replace(meta, h('span', { class: ['env-dot', o.env] }), `${o.env} · v${o.version}`);
+        // Maintenance mode: a strip above every page, so nobody forgets the project is paused.
+        topbar.querySelector('[data-part="paused"]')?.remove();
+        if (o.paused)
+          topbar.prepend(
+            h(
+              'div',
+              { class: 'callout warn', 'data-part': 'paused' },
+              'This project is paused: apps get 503 from the API, Auth, Storage, Realtime and Functions. ',
+              h('a', { href: '#/settings/~general' }, 'Resume it in Settings → General'),
+            ),
+          );
         // Settings → General → Project name, when set.
         const name = nav.querySelector('[data-project-name]');
         if (!name) return;

@@ -180,7 +180,15 @@ export interface AdminActor {
   /** Tokens: the addresses the token may be used from (none: anywhere). */
   allow?: Allowlist;
   /** Members: their session, email and role, and what MFA still needs (pending: code; setup: enrolment). */
-  member?: { id: string; email: string; role: RoleName; sessionId?: string; mfa: 'ok' | 'pending' | 'setup' };
+  member?: {
+    id: string;
+    email: string;
+    role: RoleName;
+    sessionId?: string;
+    mfa: 'ok' | 'pending' | 'setup';
+    /** The member has a second factor (and this session passed it). */
+    twoFactor?: boolean;
+  };
 }
 
 declare module 'fastify' {
@@ -236,6 +244,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/connect' || route === '/admin/v1/getting-started') return read ? 'project:read' : undefined;
   // Only the public anon key: the service key is never handed out to a token (it would be an escalation).
   if (route === '/admin/v1/keys') return 'project:read';
+  // Owners only (checked by the route), and never with an access token.
+  if (route === '/admin/v1/api-keys/legacy/service-role') return method === 'POST' ? 'access:manage' : 'deny';
   if (route.startsWith('/admin/v1/api-keys')) return rw('project:read', 'access:manage');
   if (route.startsWith('/admin/v1/project-webhooks')) return rw('webhooks:read', 'webhooks:write');
   // Diagnostics describe the infrastructure (hosts, versions, disks): for security and operations staff.
@@ -862,7 +872,14 @@ export class AccessService {
             label: `member:${m.email}`,
             // Until MFA is done (or set up where required), a session can do nothing but finish it.
             permissions: new Set(mfa === 'ok' ? ROLES[m.role as RoleName] : []),
-            member: { id: m.id, email: m.email, role: m.role, sessionId: m.session_id, mfa },
+            member: {
+              id: m.id,
+              email: m.email,
+              role: m.role,
+              sessionId: m.session_id,
+              mfa,
+              twoFactor: Boolean(m.has_mfa),
+            },
           };
           expires = Math.min(expires, new Date(m.expires_at).getTime());
         } else reason = 'session_ended';

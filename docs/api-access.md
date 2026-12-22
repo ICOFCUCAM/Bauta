@@ -70,6 +70,10 @@ The anon and service_role JWTs keep working until you turn them off. Use the **L
 
 Once they're off, requests that use them are refused with `401 legacy_api_keys_disabled`. Tokens of signed-in users are not affected.
 
+While they're on, an owner who signed in with two-factor authentication can reveal the service_role JWT on the API page (`POST /admin/v1/api-keys/legacy/service-role` with `{"confirm": "reveal"}`). Admins, members without a second factor and access tokens can't, and every reveal is in the audit log (`api_key.reveal_service_role`).
+
+Connect hands out a publishable key once one exists, and the legacy anon key only until then.
+
 Edge Functions always receive `BAUTA_PUBLISHABLE_KEY`, and they receive `BAUTA_SECRET_KEY` when they are allowed the service key. While legacy keys are off, `BAUTA_ANON_KEY` and `BAUTA_SERVICE_ROLE_KEY` carry these new keys instead, so existing functions keep working.
 
 ## API docs and GraphQL
