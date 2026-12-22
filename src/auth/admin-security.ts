@@ -114,6 +114,9 @@ export function authSecurityRoutes(app: FastifyInstance, ctx: Ctx) {
     Phone: '•••• 4567',
     Provider: 'GitHub',
     FactorType: 'authenticator app',
+    IP: '203.0.113.7',
+    Device: 'Firefox on Linux',
+    Reasons: 'a new device, a new network',
   });
   /** The built-in email, with placeholders where the values go. */
   const builtIn = (kind: EmailKind) => {
@@ -136,7 +139,7 @@ export function authSecurityRoutes(app: FastifyInstance, ctx: Ctx) {
     const { rows } = await db.query(`SELECT kind, subject, html, text_body, updated_at FROM auth.email_templates`);
     return {
       variables: ['ConfirmationURL', 'Token', 'TokenHash', 'SiteURL', 'Email', 'RedirectTo', 'ExpiresInMinutes'],
-      notice_variables: ['Email', 'SiteURL', 'OldEmail', 'Phone', 'Provider', 'FactorType'],
+      notice_variables: ['Email', 'SiteURL', 'OldEmail', 'Phone', 'Provider', 'FactorType', 'IP', 'Device', 'Reasons'],
       delivered_by: hooks.configured.send_email ? 'send-email hook' : 'smtp',
       templates: EMAIL_KINDS.map((kind) => {
         const custom = rows.find((r) => r.kind === kind);

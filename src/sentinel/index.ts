@@ -498,6 +498,8 @@ export class Sentinel {
   recordLoginFailure(ip: string, email: string, reqInfo: { method: string; path: string }) {
     const ipFails = this.counters.hit(`login:ip:${ip}`, LOGIN_WINDOW).count;
     const acctFails = this.counters.hit(`login:acct:${email.toLowerCase()}`, LOGIN_WINDOW).count;
+    // Kept through a successful sign-in, for the sign-in risk check (recentLoginFailures).
+    this.counters.hit(`login:recent:${email.toLowerCase()}`, HOUR);
     this.record({ ip, kind: 'login_failed', severity: 2, ...reqInfo, detail: { email_hash: hashEmail(email) } });
     // Many accounts from one IP = credential stuffing / password spraying.
     if (ipFails >= this.cfg.bruteForceThreshold * 3) {
@@ -510,6 +512,16 @@ export class Sentinel {
 
   recordLoginSuccess(email: string) {
     this.counters.reset(`login:acct:${email.toLowerCase()}`, LOGIN_WINDOW);
+  }
+
+  /** Failed sign-ins for an account in the current hour, successful sign-ins in between included. */
+  recentLoginFailures(email: string): number {
+    return this.counters.peek(`login:recent:${email.toLowerCase()}`, HOUR).count;
+  }
+
+  /** Forget them, once a sign-in has been judged on them. */
+  clearRecentLoginFailures(email: string) {
+    this.counters.reset(`login:recent:${email.toLowerCase()}`, HOUR);
   }
 
   // ------------------------------------------------------------------ events

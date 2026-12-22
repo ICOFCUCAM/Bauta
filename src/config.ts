@@ -446,6 +446,17 @@ export interface AuthConfig {
   securePasswordChange: boolean;
   /** Security notices emailed to users when their account changes (see SECURITY_NOTICES). */
   notifications: string[];
+  /** Devices users sign in from, and how a risky sign-in is handled (see SIGNIN_RISK_SIGNALS). */
+  devices: {
+    /** Record each user's devices (Authentication → user → Devices). */
+    tracking: boolean;
+    /** Which signals make a sign-in risky. */
+    riskSignals: string[];
+    /** none: record it only; notify: email the user; mfa: users with a factor must pass MFA (else notify). */
+    riskAction: 'none' | 'notify' | 'mfa';
+    /** Failed sign-ins in the last hour that make the `recent_failures` signal. */
+    riskFailures: number;
+  };
   /** Bauta as an OAuth 2.1 / OpenID Connect provider for other apps. */
   oauthServer: { enabled: boolean; authorizationPath: string; dynamicRegistration: boolean };
   /** SAML 2.0 single sign-on with organizations' identity providers. */
@@ -453,6 +464,9 @@ export interface AuthConfig {
   /** Sign-in with a crypto wallet (Sign in with Ethereum / Solana). */
   web3: { ethereum: boolean; solana: boolean };
 }
+
+/** What can make a sign-in risky (AUTH_SIGNIN_RISK_SIGNALS). */
+export const SIGNIN_RISK_SIGNALS = ['new_device', 'new_network', 'recent_failures'] as const;
 
 /** Account changes that can be emailed to the user as a security notice. */
 export const SECURITY_NOTICES = [
@@ -686,6 +700,10 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   for (const n of securityNotices)
     if (!SECURITY_NOTICES.includes(n as never))
       problems.push(`AUTH_SECURITY_NOTIFICATIONS: "${n}" is not one of ${SECURITY_NOTICES.join(', ')}`);
+  const riskSignals = list('AUTH_SIGNIN_RISK_SIGNALS', [...SIGNIN_RISK_SIGNALS]);
+  for (const n of riskSignals)
+    if (!SIGNIN_RISK_SIGNALS.includes(n as never))
+      problems.push(`AUTH_SIGNIN_RISK_SIGNALS: "${n}" is not one of ${SIGNIN_RISK_SIGNALS.join(', ')}`);
   const oauthAuthorizationPath = str('AUTH_OAUTH_SERVER_AUTHORIZATION_PATH', '/oauth/consent');
   if (!/^\/[\w\-./]*$/.test(oauthAuthorizationPath))
     problems.push('AUTH_OAUTH_SERVER_AUTHORIZATION_PATH must be a path on your site, e.g. /oauth/consent');
@@ -1303,6 +1321,12 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       },
       securePasswordChange: bool('AUTH_SECURE_PASSWORD_CHANGE', false),
       notifications: securityNotices,
+      devices: {
+        tracking: bool('AUTH_DEVICE_TRACKING', true),
+        riskSignals,
+        riskAction: oneOf('AUTH_SIGNIN_RISK_ACTION', 'none', ['none', 'notify', 'mfa'] as const),
+        riskFailures: int('AUTH_SIGNIN_RISK_FAILURES', 3, 1, 1000),
+      },
       oauthServer: {
         enabled: bool('AUTH_OAUTH_SERVER_ENABLED', false),
         authorizationPath: oauthAuthorizationPath,

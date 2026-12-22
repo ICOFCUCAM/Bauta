@@ -114,8 +114,9 @@ Source: `src/auth/routes.ts`, `session.ts`, `jwt.ts`, `password.ts`, `otp.ts`, `
 
 - Access tokens are HS256 JWTs, pinned to the `bauta` issuer. `alg: none` and RS/ES tokens are rejected. Lifetime: `ACCESS_TOKEN_TTL` (default 1 hour, 60 s to 24 h).
 - Refresh tokens last `REFRESH_TOKEN_TTL` (default 30 days) and rotate on every use. **Reusing an old refresh token revokes the whole session** and raises a Sentinel `token_reuse` event.
-- Claims include `sub`, `role`, `session_id`, `aal`, `amr` (sign-in methods used), `is_anonymous`, and `phone` when set.
+- Claims include `sub`, `role`, `session_id`, `aal`, `amr` (sign-in methods used), `is_anonymous`, `phone` when set, and `device_id` when devices are recorded (`new_device` and `step_up_required` on the sign-ins they apply to).
 - Users can list their sessions (`GET /sessions`), revoke one (`DELETE /sessions/{id}`), and sign out with `scope=local`, `global` or `others`.
+- Devices: each sign-in records its device, recognised by the app's `X-Device-Id` header or, without one, its user agent (only an HMAC is stored). Users list and sign out devices (`GET`/`DELETE /devices`), admins in Studio. A sign-in from a new device, a new IP network or after failed attempts is recorded in Sentinel and can email the user or require MFA (`AUTH_SIGNIN_RISK_ACTION`). See [devices and sign-in risk](security.md#devices-and-sign-in-risk).
 - Signed-in users can read and update themselves (`GET`/`PUT /user`): metadata, email, phone or password. Email and phone changes take effect only after confirmation.
 
 ### Multi-factor authentication (TOTP)

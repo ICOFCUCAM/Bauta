@@ -19,6 +19,7 @@ import { Auditor } from './sentinel/auditor.js';
 import { UploadInspector } from './sentinel/uploads.js';
 import { ApiError } from './rest/query.js';
 import { authRoutes } from './auth/routes.js';
+import { DeviceTrust, deviceRoutes } from './auth/devices.js';
 import { mfaRoutes, registerPreviousSecret } from './auth/mfa.js';
 import { Pooler } from './pooler/index.js';
 import { Failover, failoverRoutes, resolvePrimary } from './db/failover.js';
@@ -497,6 +498,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     send: async (s) => void (await hooks.sendSms({ id: s.userId ?? '', phone: s.to }, s.code, s.body)),
   };
   const ctx: Ctx = { cfg, db, jwt, schema, sentinel, auditor, metrics, log: app.log, auth, access, apiKeys };
+  sessionService.devices = new DeviceTrust(cfg, {
+    sentinel,
+    notices: auth.notices,
+    telemetry: () => ctx.telemetry,
+    log: app.log,
+  });
   ctx.settings = settings;
   // Services that copied settings when they started are told about changes.
   settings.onApplied = (changed) => {
@@ -623,7 +630,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
         .header('Access-Control-Allow-Methods', 'GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS')
         .header(
           'Access-Control-Allow-Headers',
-          'authorization,apikey,content-type,prefer,accept,range,x-upsert,x-request-id,cache-control,if-none-match,if-match,if-range,upload-length,upload-metadata,upload-offset,upload-defer-length,tus-resumable,x-http-method-override',
+          'authorization,apikey,content-type,prefer,accept,range,x-upsert,x-request-id,cache-control,if-none-match,if-match,if-range,upload-length,upload-metadata,upload-offset,upload-defer-length,tus-resumable,x-http-method-override,x-device-id',
         )
         .header('Access-Control-Max-Age', '86400');
       if (req.url.startsWith('/storage/v1/upload/resumable'))
@@ -725,6 +732,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   app.get('/openapi.json', async (_req, reply) => reply.header('Cache-Control', 'public, max-age=300').send(spec));
 
   authRoutes(app, ctx);
+  deviceRoutes(app, ctx);
   mfaRoutes(app, ctx);
   passkeyRoutes(app, ctx);
   oauthRoutes(app, ctx);

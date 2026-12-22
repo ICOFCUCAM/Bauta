@@ -81,7 +81,7 @@ async function resolveClaims(ctx: Ctx, req: FastifyRequest, opts: { optional?: b
     req.adminActor ??= await ctx.access.resolve(token, req);
     return claimsForActor(req.adminActor);
   }
-  const claims = await ctx.jwt.verify(token);
+  const claims = await ctx.jwt.verify(token, { allowStepUp: stepUpAllowed(req) });
   // A secret key belongs on servers: a browser page on another site must never hold one.
   if ((claims as { api_key_kind?: string }).api_key_kind === 'secret' && fromOtherSite(ctx, req)) {
     // Recorded so the advisor can say the key leaked and should be replaced (gap batch 9).
@@ -133,6 +133,16 @@ async function resolveClaims(ctx: Ctx, req: FastifyRequest, opts: { optional?: b
     }).catch(() => {});
   }
   return claims;
+}
+
+/** Where a session waiting for an MFA step-up (a risky sign-in) may be used: to pass MFA or sign out. */
+function stepUpAllowed(req: FastifyRequest) {
+  const path = req.url.split('?')[0];
+  return (
+    /^\/auth\/v1\/factors(\/|$)/.test(path) ||
+    path === '/auth/v1/logout' ||
+    (path === '/auth/v1/user' && req.method === 'GET')
+  );
 }
 
 /** A request a browser sent from a page on another site (its Origin isn't this server). */

@@ -17,7 +17,8 @@ export type NoticeEvent =
   | 'identity_linked'
   | 'identity_unlinked'
   | 'mfa_factor_enrolled'
-  | 'mfa_factor_unenrolled';
+  | 'mfa_factor_unenrolled'
+  | 'new_sign_in';
 
 export interface NoticeDetail {
   /** The address before an email change (the notice goes there). */
@@ -25,6 +26,10 @@ export interface NoticeDetail {
   phone?: string | null;
   provider?: string;
   factorType?: string;
+  /** A new sign-in: where it came from and why it was flagged. */
+  ip?: string | null;
+  userAgent?: string | null;
+  reasons?: string[];
 }
 
 /** The built-in notices; `{{ .Name }}` placeholders are filled like email templates. */
@@ -54,7 +59,45 @@ export const NOTICE_COPY: Record<NoticeEvent, { subject: string; message: string
     subject: 'A verification method was removed',
     message: 'A verification method ({{ .FactorType }}) was removed from your account.',
   },
+  new_sign_in: {
+    subject: 'New sign-in to your account',
+    message:
+      'Your account was signed in to from {{ .Device }} at IP address {{ .IP }} ({{ .Reasons }}). If this was not you, change your password and sign out your other devices.',
+  },
 };
+
+/** How a sign-in risk signal reads in the new sign-in notice. */
+const REASON_TEXT: Record<string, string> = {
+  new_device: 'a new device',
+  new_network: 'a new network',
+  recent_failures: 'after failed sign-in attempts',
+};
+
+/** A short name for the browser or app behind a user agent ("Firefox on Linux"). */
+export function describeUserAgent(ua: string | null | undefined): string {
+  if (!ua) return 'an unknown device';
+  const browser = /Edg\//.test(ua)
+    ? 'Edge'
+    : /Firefox\//.test(ua)
+      ? 'Firefox'
+      : /Chrome\//.test(ua)
+        ? 'Chrome'
+        : /Safari\//.test(ua)
+          ? 'Safari'
+          : ua.split(/[\s/]/)[0].slice(0, 40) || 'an app';
+  const os = /Windows/.test(ua)
+    ? 'Windows'
+    : /Android/.test(ua)
+      ? 'Android'
+      : /iPhone|iPad|iOS/.test(ua)
+        ? 'iOS'
+        : /Mac OS X|Macintosh/.test(ua)
+          ? 'macOS'
+          : /Linux/.test(ua)
+            ? 'Linux'
+            : '';
+  return os ? `${browser} on ${os}` : browser;
+}
 
 /** The built-in notice for a template kind, with its placeholders. */
 export function noticeTemplate(event: NoticeEvent) {
@@ -78,9 +121,13 @@ export class SecurityNotices {
     return this.cfg.notifications.includes(event);
   }
 
-  /** Email the notice (to the old address for an email change). Returns at once; errors are logged. */
-  send(user: { id: string; email: string | null }, event: NoticeEvent, detail: NoticeDetail = {}) {
-    if (!this.enabled(event)) return;
+  /**
+   * Email the notice (to the old address for an email change). Returns at once; errors are logged.
+   * The new sign-in notice is sent when the sign-in risk settings say so (`force`), not by
+   * AUTH_SECURITY_NOTIFICATIONS.
+   */
+  send(user: { id: string; email: string | null }, event: NoticeEvent, detail: NoticeDetail = {}, force = false) {
+    if (!force && !this.enabled(event)) return;
     const to = event === 'email_changed' ? (detail.oldEmail ?? null) : user.email;
     if (!to) return;
     void this.deliver({ id: user.id, email: to }, event, detail).catch((e) =>
@@ -102,6 +149,9 @@ export class SecurityNotices {
       Phone: maskedPhone(detail.phone),
       Provider: detail.provider ?? 'A new provider',
       FactorType: detail.factorType === 'phone' ? 'SMS codes' : 'authenticator app',
+      IP: detail.ip ?? 'unknown',
+      Device: describeUserAgent(detail.userAgent),
+      Reasons: (detail.reasons ?? []).map((r) => REASON_TEXT[r] ?? r).join(', '),
     };
     if (await this.hooks.sendEmail(user, kind, vars)) return;
     await this.mailer.send(

@@ -6,6 +6,7 @@ import { ApiError } from '../rest/query.js';
 import type { Jwt } from './jwt.js';
 import { publicUser, sha256, type DbLike, type UserRow } from './users.js';
 import { userActor, writeAuthAudit } from './audit-trail.js';
+import type { DeviceTrust } from './devices.js';
 
 export type Aal = 'aal1' | 'aal2';
 export interface AmrEntry {
@@ -47,6 +48,9 @@ const PROTECTED_CLAIMS = [
   'is_anonymous',
   'client_id',
   'scope',
+  'device_id',
+  'new_device',
+  'step_up_required',
 ];
 
 /**
@@ -56,6 +60,8 @@ const PROTECTED_CLAIMS = [
 export class SessionService {
   /** Before-user-login hook (design 11); set by the server. */
   beforeLogin?: (user: UserRow, method: string, ip: string | undefined) => Promise<void>;
+  /** Device trust and sign-in risk; set by the server. */
+  devices?: DeviceTrust;
 
   constructor(
     private db: Database,
@@ -71,11 +77,32 @@ export class SessionService {
     const amr = [...(opts.amr ?? [])];
     if (opts.method) amr.push({ method: opts.method, timestamp: Math.floor(Date.now() / 1000) });
 
+    // The session's device. A new sign-in records it and is judged for risk; a refresh or an MFA
+    // upgrade keeps the session's device, and a pending MFA step-up until the session reaches aal2.
+    let deviceId: string | null = null;
+    let newDevice = false;
+    let stepUp = false;
+    if (opts.family) {
+      const prev = (
+        await client.query(
+          `SELECT device_id, step_up FROM auth.refresh_tokens WHERE family = $1 ORDER BY id DESC LIMIT 1`,
+          [family],
+        )
+      ).rows[0] as { device_id: string | null; step_up: boolean } | undefined;
+      deviceId = prev?.device_id ?? null;
+      stepUp = !!prev?.step_up && aal !== 'aal2';
+      if (deviceId && !opts.method && opts.req && this.devices) await this.devices.seen(client, deviceId, opts.req);
+    } else if (opts.method && !opts.clientId && opts.req && this.devices) {
+      const d = await this.devices.signIn(client, user, opts.req, opts.method, aal);
+      ({ deviceId, stepUp } = d);
+      newDevice = d.isNew;
+    }
+
     const refresh = randomBytes(32).toString('base64url');
     await client.query(
       `INSERT INTO auth.refresh_tokens (token_hash, user_id, family, expires_at, user_agent, ip, aal, amr,
-                                        oauth_client_id, oauth_scope)
-       VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5, $6, $7, $8, $9, $10)`,
+                                        oauth_client_id, oauth_scope, device_id, step_up)
+       VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5, $6, $7, $8, $9, $10, $11, $12)`,
       [
         sha256(refresh),
         user.id,
@@ -87,6 +114,8 @@ export class SessionService {
         JSON.stringify(amr),
         opts.clientId ?? null,
         opts.clientId ? (opts.scope ?? '') : null,
+        deviceId,
+        stepUp,
       ],
     );
 
@@ -136,6 +165,10 @@ export class SessionService {
       amr,
       is_anonymous: user.is_anonymous,
       ...(opts.clientId && { client_id: opts.clientId, scope: opts.scope ?? '' }),
+      ...(deviceId && { device_id: deviceId }),
+      ...(newDevice && { new_device: true }),
+      // A risky sign-in that must pass MFA: the token only works on the MFA endpoints (Jwt.verify).
+      ...(stepUp && { step_up_required: true }),
     };
     claims = await this.applyHook(user, claims, opts.method ?? 'refresh');
 

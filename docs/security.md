@@ -81,6 +81,26 @@
 - **Rotation without sign-outs.** Create a standby key (published at once), use it for signing, and revoke the previous key once its tokens have expired. Revoking a key stops every token it signed.
 - **Third-party tokens** (`AUTH_THIRD_PARTY_ISSUERS`) are verified against the issuer's JWKS and always get the `authenticated` role, whatever they claim, so an outside provider can never grant `service_role`.
 
+## Devices and sign-in risk
+
+Each sign-in records the device it came from in `auth.devices`: first and last seen, the last IP address and user agent, and the IP networks it was used on. A device is recognised by the identifier the app sends in `X-Device-Id`, or by its user agent when the app sends none (shown as "by user agent"). The table holds only an HMAC of that value, keyed from `BAUTA_JWT_SECRET` (the previous secret is still recognised during a rotation), so it can't be matched against other systems. Each session records its device. Users list and sign out their devices with `GET`/`DELETE /auth/v1/devices`; admins do it in Studio under Authentication → a user → Devices. Signing a device out ends all its sessions at once and forgets it.
+
+A new sign-in is **risky** when one of `AUTH_SIGNIN_RISK_SIGNALS` applies:
+
+| Signal            | When                                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------- |
+| `new_device`      | The device isn't one the user has signed in from                                                        |
+| `new_network`     | The IP address is outside every network (/24 for IPv4, /48 for IPv6) the user's devices were seen on    |
+| `recent_failures` | At least `AUTH_SIGNIN_RISK_FAILURES` sign-ins to the account failed in the last hour (password or code) |
+
+Device and network signals need a device on record, so the first sign-in after sign-up or after an upgrade is never risky. There is no location check: Bauta ships no GeoIP database. Sessions issued to OAuth apps and anonymous users are not judged.
+
+A risky sign-in is always recorded: a Sentinel `risky_sign_in` event, an `auth.risky_sign_in` telemetry event, and a `risky_sign_in` entry in the auth audit trail. `AUTH_SIGNIN_RISK_ACTION` decides what else happens:
+
+- `none` (default): nothing else.
+- `notify`: the user gets the **new sign-in** email (template `new_sign_in_notification` in Authentication → Email templates, with `{{ .IP }}`, `{{ .Device }}` and `{{ .Reasons }}`).
+- `mfa`: a user with a verified factor must pass MFA before the session works. Its tokens carry `step_up_required: true` and are refused with `403 mfa_step_up_required` everywhere except the MFA endpoints, `GET /auth/v1/user` and sign-out, including after a refresh, until the session reaches `aal2`. Users without a factor get the email instead. A passkey sign-in is already `aal2`.
+
 ## Rotating the JWT secret
 
 `BAUTA_JWT_SECRET` signs the legacy API keys and HS256 user tokens, and it is the root of the keys that seal stored secrets (MFA and team TOTP secrets, auth signing keys, function secrets, S3 keys, webhook, drain, alert, replica and pipeline credentials; through `VAULT_KEY`, when that is not set, secret settings, the vault and the Stripe and GitHub connections). Changing it alone would make all of those unreadable, so a rotation has a grace period:

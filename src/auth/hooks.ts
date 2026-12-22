@@ -30,6 +30,7 @@ export const EMAIL_KINDS = [
   'identity_unlinked_notification',
   'mfa_factor_enrolled_notification',
   'mfa_factor_unenrolled_notification',
+  'new_sign_in_notification',
 ] as const;
 export type EmailKind = (typeof EMAIL_KINDS)[number];
 
@@ -46,6 +47,10 @@ export interface EmailVars {
   Phone?: string;
   Provider?: string;
   FactorType?: string;
+  /** A new sign-in: the IP address, the device (from its user agent) and the signals that flagged it. */
+  IP?: string;
+  Device?: string;
+  Reasons?: string;
 }
 
 export class AuthHooks {
