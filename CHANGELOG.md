@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **OPALAVA connector** (protocol `bauta-opalava/1`, off until an owner connects): Bauta sends metadata-only security events (pseudonymous users, no bodies, tokens, emails or file names) and fetches decisions signed by OPALAVA, which it checks, stores and applies only for classes an owner made automatic, or from the new **Security decisions** inbox, never before the owner has confirmed OPALAVA's key fingerprints. Blocks, rate limits, session revocation, MFA step-up, suspended exports and file quarantine, each capped, refusing protected addresses and accounts, and expiring on their own; disconnecting lifts them all. Studio → Settings → OPALAVA, `bauta opalava`, `/admin/v1/opalava`, `OPALAVA_*` settings. See [security.md](docs/security.md#opalava-connector).
+
 ### Changed
 
 - **Stopalava is now called Bauta.** The name changed everywhere: the website, Studio, docs, messages, the `bauta` command, packages and client libraries (`@bauta/client`, Python `bauta`, Dart, Swift, Kotlin), the Docker image, settings (`BAUTA_*`), API headers (`x-bauta-*`), the database schema (`bauta`) and the licence format.

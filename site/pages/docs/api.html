@@ -153,6 +153,7 @@
               <li><a href="#webhooks-webhooksv1-service-key">Webhooks (/webhooks/v1, service key)</a></li>
               <li><a href="#edge-functions">Edge Functions</a></li>
               <li><a href="#diagnostics">Diagnostics</a></li>
+              <li><a href="#opalava-connector-adminv1opalava">OPALAVA connector (/admin/v1/opalava)</a></li>
               <li><a href="#migrations-adminv1migrations">Migrations (/admin/v1/migrations)</a></li>
               <li><a href="#access-adminv1me-adminv1tokens">Access (/admin/v1/me, /admin/v1/tokens)</a></li>
               <li><a href="#backups-adminv1backups-service-key">Backups (/admin/v1/backups, service key)</a></li>
@@ -595,6 +596,25 @@ mutation {
 <tbody>
 <tr><td><code>GET /admin/v1/diagnostics</code></td><td>Installation checks (<code>security:read</code>): <code>{version, checked_at, summary: {fail, warn, ok}, checks: [{id, area, status, title, detail?, fix?}]}</code></td></tr>
 <tr><td><code>GET /admin/v1/gates?accept=id,…</code></td><td>Deployment security gates (<code>security:read</code>): <code>{schema_version, kind, bauta_version, checked_at, environment, url, result, summary, gates: [{id, title, status, evidence, fix, accepted?, original_status?}]}</code>. See <a href="/docs/security#deployment-security-gates">deployment security gates</a>.</td></tr>
+</tbody>
+</table></div>
+<h2 id="opalava-connector-adminv1opalava">OPALAVA connector (<code>/admin/v1/opalava</code>)</h2>
+<p><code>security:read</code> to look, <code>security:write</code> to apply and dismiss; connecting, confirming, disconnecting, rotating the key and choosing automatic classes are for owners. See <a href="/docs/security#opalava-connector">OPALAVA connector</a>.</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Method &amp; path</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td><code>GET /admin/v1/opalava</code></td><td>Status: <code>{connected, url, installation_id, status, confirmed, bauta_key, opalava_keys, auto_apply, events, decisions, spool, restrictions}</code></td></tr>
+<tr><td><code>POST /admin/v1/opalava/connect {url, enrollment_token, name?}</code></td><td>Enroll with a one-use token from OPALAVA; returns the status with both fingerprints</td></tr>
+<tr><td><code>POST /admin/v1/opalava/confirm {keys: [{keyId, fingerprint}]}</code></td><td>Confirm OPALAVA keys; each fingerprint (at least its first 32 hex characters) must match</td></tr>
+<tr><td><code>PUT /admin/v1/opalava/auto-apply {classes}</code></td><td>The action classes applied without asking (none by default)</td></tr>
+<tr><td><code>POST /admin/v1/opalava/sync</code></td><td>Send events and fetch decisions now</td></tr>
+<tr><td><code>GET /admin/v1/opalava/spool</code></td><td>Events waiting, by type, and how many were dropped</td></tr>
+<tr><td><code>GET /admin/v1/opalava/decisions?status=&amp;limit=</code></td><td>Decisions, newest first (<code>held</code>, <code>waiting</code>, <code>inbox</code>, <code>applied</code>, <code>dismissed</code>, <code>rejected</code>, <code>expired</code>, <code>lifted</code>)</td></tr>
+<tr><td><code>GET /admin/v1/opalava/decisions/{id}</code></td><td>A decision with its signed message and restrictions</td></tr>
+<tr><td><code>POST /admin/v1/opalava/decisions/{id}/apply</code></td><td>Apply one waiting in the inbox: checked again, then Bauta's caps and protections (<code>rejected</code> with <code>local_policy</code> when they refuse)</td></tr>
+<tr><td><code>POST /admin/v1/opalava/decisions/{id}/dismiss {note?}</code></td><td>Dismiss it</td></tr>
+<tr><td><code>POST /admin/v1/opalava/rotate-key</code></td><td>Replace Bauta's signing key</td></tr>
+<tr><td><code>POST /admin/v1/opalava/disconnect</code></td><td>Disconnect and lift every OPALAVA restriction</td></tr>
 </tbody>
 </table></div>
 <h2 id="migrations-adminv1migrations">Migrations (<code>/admin/v1/migrations</code>)</h2>

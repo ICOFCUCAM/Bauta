@@ -499,6 +499,25 @@ See [functions.md](functions.md) for the programming model and sandbox.
 | `GET /admin/v1/diagnostics`       | Installation checks (`security:read`): `{version, checked_at, summary: {fail, warn, ok}, checks: [{id, area, status, title, detail?, fix?}]}`                                                                                                                                          |
 | `GET /admin/v1/gates?accept=id,…` | Deployment security gates (`security:read`): `{schema_version, kind, bauta_version, checked_at, environment, url, result, summary, gates: [{id, title, status, evidence, fix, accepted?, original_status?}]}`. See [deployment security gates](security.md#deployment-security-gates). |
 
+## OPALAVA connector (`/admin/v1/opalava`)
+
+`security:read` to look, `security:write` to apply and dismiss; connecting, confirming, disconnecting, rotating the key and choosing automatic classes are for owners. See [OPALAVA connector](security.md#opalava-connector).
+
+| Method & path                                                   | Description                                                                                                                                 |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /admin/v1/opalava`                                         | Status: `{connected, url, installation_id, status, confirmed, bauta_key, opalava_keys, auto_apply, events, decisions, spool, restrictions}` |
+| `POST /admin/v1/opalava/connect {url, enrollment_token, name?}` | Enroll with a one-use token from OPALAVA; returns the status with both fingerprints                                                         |
+| `POST /admin/v1/opalava/confirm {keys: [{keyId, fingerprint}]}` | Confirm OPALAVA keys; each fingerprint (at least its first 32 hex characters) must match                                                    |
+| `PUT /admin/v1/opalava/auto-apply {classes}`                    | The action classes applied without asking (none by default)                                                                                 |
+| `POST /admin/v1/opalava/sync`                                   | Send events and fetch decisions now                                                                                                         |
+| `GET /admin/v1/opalava/spool`                                   | Events waiting, by type, and how many were dropped                                                                                          |
+| `GET /admin/v1/opalava/decisions?status=&limit=`                | Decisions, newest first (`held`, `waiting`, `inbox`, `applied`, `dismissed`, `rejected`, `expired`, `lifted`)                               |
+| `GET /admin/v1/opalava/decisions/{id}`                          | A decision with its signed message and restrictions                                                                                         |
+| `POST /admin/v1/opalava/decisions/{id}/apply`                   | Apply one waiting in the inbox: checked again, then Bauta's caps and protections (`rejected` with `local_policy` when they refuse)          |
+| `POST /admin/v1/opalava/decisions/{id}/dismiss {note?}`         | Dismiss it                                                                                                                                  |
+| `POST /admin/v1/opalava/rotate-key`                             | Replace Bauta's signing key                                                                                                                 |
+| `POST /admin/v1/opalava/disconnect`                             | Disconnect and lift every OPALAVA restriction                                                                                               |
+
 ## Migrations (`/admin/v1/migrations`)
 
 | Method & path               | Description                                                                                                                                                                                    |

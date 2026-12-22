@@ -344,6 +344,25 @@ Retention runs a minute after start and then hourly, deleting in batches. The au
 | -------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------- |
 | `WEBHOOK_ALLOW_PRIVATE_NETWORKS` | `false` | Let webhooks call private and internal addresses. This disables SSRF protection, and the security audit flags it. |
 
+## OPALAVA connector
+
+Used only once an owner connects to OPALAVA (see [OPALAVA connector](security.md#opalava-connector)).
+
+| Variable                         | Default | Description                                                                                                           |
+| -------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------- |
+| `OPALAVA_SPOOL_MAX_ROWS`         | `50000` | Events kept while OPALAVA can't be reached (100 to 10,000,000); beyond it the oldest are dropped and counted          |
+| `OPALAVA_SEND_SECONDS`           | `10`    | How often events are sent (1 to 240); an empty batch goes at least every 4 minutes                                    |
+| `OPALAVA_POLL_SECONDS`           | `30`    | How often decisions are fetched (1 to 60)                                                                             |
+| `OPALAVA_MAX_BLOCKS_PER_HOUR`    | `20`    | `block_ip` and `rate_limit` decisions applied per hour, at most; more are refused as `local_policy`                   |
+| `OPALAVA_MAX_ACTIONS_PER_HOUR`   | `20`    | Decisions of each other class applied per hour, at most                                                               |
+| `OPALAVA_RATE_LIMIT_FLOOR`       | `10`    | The lowest requests per minute a `rate_limit` decision can set                                                        |
+| `OPALAVA_PROTECTED_RANGES`       | —       | Comma-separated addresses and CIDR ranges no decision may block or limit (besides the trusted proxies and allowlists) |
+| `OPALAVA_PROTECT_PRIVATE_RANGES` | `true`  | Refuse decisions about loopback, private, link-local, carrier-grade NAT and unique-local addresses                    |
+| `OPALAVA_PROTECTED_USERS`        | —       | Comma-separated user ids no decision may act on (Studio owners and admins always are)                                 |
+| `OPALAVA_POSTURE_HOURS`          | `6`     | Hours between `posture.gates` events with the `bauta gates` result (0: none)                                          |
+
+OPALAVA's address must be `https://` in production; private addresses need `WEBHOOK_ALLOW_PRIVATE_NETWORKS=true`.
+
 ## Sentinel
 
 | Variable                           | Default    | Description                                                                                                                                                                                                                                                                                     |
