@@ -64,6 +64,7 @@ Redirect targets must be on `SITE_URL` or listed in `AUTH_REDIRECT_URLS`; anythi
 | `GET /sessions`                            | user | Active sessions (`id`, `created_at`, `refreshed_at`, `user_agent`, `ip`, `aal`, `current`)                                                                                                                                                                              |
 | `DELETE /sessions/{id}`                    | user | Revoke one session                                                                                                                                                                                                                                                      |
 | `DELETE /user/identities/{id}`             | user | Unlink an OAuth identity (one sign-in method must remain)                                                                                                                                                                                                               |
+| `GET /user/export`                         | user | Download what Bauta holds about you, as JSON; only with `AUTH_SELF_EXPORT=true`, once every `AUTH_SELF_EXPORT_INTERVAL_HOURS`                                                                                                                                           |     |
 
 **Rate limits.** Per client IP, shared by every server: 150 token refreshes, 30 code or link verifications, 30 sign-ups and sign-ins, and 30 Web3 sign-ins per 5 minutes, and 30 anonymous sign-ins per hour (`AUTH_RATE_LIMIT_*`, 0 = off; Authentication → Settings → Rate limits). Over a limit the answer is `429` with `error: over_request_rate_limit`. Emails and text messages have their own limits (`AUTH_EMAIL_RATE_LIMIT`, `AUTH_SMS_RATE_LIMIT`).
 
@@ -100,6 +101,15 @@ Require MFA in RLS policies with `auth.aal() = 'aal2'`. A code from a time step 
 | `GET /admin/impersonations` · `POST /admin/impersonations/{id}/end` | Recent impersonations; end one now                                                                                         |
 
 All admin actions are recorded in the audit log.
+
+**User data export and erasure** (these paths are under `/admin/v1`, not `/auth/v1`; [details](security.md#user-data-export-and-erasure)):
+
+| Method & path                                     | Description                                                                                                                                                                                                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /admin/v1/auth/users/{id}/export?files=`     | Everything Bauta holds about the user, as JSON, or with `files=true` a tar archive that also holds their files                                                                                                                                   |
+| `POST /admin/v1/auth/users/{id}/erase`            | `{dry_run: true}` → the plan and its `fingerprint`; then `{fingerprint, confirm: <email>}` erases the user in one transaction                                                                                                                    |
+| `GET` · `PUT /admin/v1/auth/data-subject/columns` | Columns that hold a user id: foreign keys to `auth.users`, and the mapping. `PUT {columns: [{table_schema, table_name, column_name, action, anonymise_columns?}]}` replaces the mapping; `action` is `delete`, `set_null`, `anonymise` or `keep` |
+| `GET /admin/v1/auth/erasures`                     | Past erasures: erasure id, counts and who ran them                                                                                                                                                                                               |
 
 ### Tokens and claims
 

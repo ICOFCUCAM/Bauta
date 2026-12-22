@@ -247,6 +247,8 @@
 <tr><td><code>AUTH_RATE_LIMIT_WEB3</code></td><td><code>30</code></td><td>Web3 wallet sign-ins per client IP per 5 minutes</td></tr>
 <tr><td><code>AUTH_AUDIT_LOG</code></td><td><code>true</code></td><td>Write sign-ins, sign-outs, token refreshes and account changes to <code>auth.audit_log_entries</code></td></tr>
 <tr><td><code>AUTH_AUDIT_LOG_RETENTION_DAYS</code></td><td><code>90</code></td><td>Days audit trail entries are kept (0 = forever)</td></tr>
+<tr><td><code>AUTH_SELF_EXPORT</code></td><td><code>false</code></td><td>Let signed-in users download what Bauta holds about them (<code>GET /auth/v1/user/export</code>); see <a href="/docs/security#user-data-export-and-erasure">user data export and erasure</a></td></tr>
+<tr><td><code>AUTH_SELF_EXPORT_INTERVAL_HOURS</code></td><td><code>24</code></td><td>Hours between one user's self-service exports</td></tr>
 <tr><td><code>SMS_PROVIDER</code></td><td><code>none</code></td><td>Phone sign-in: <code>twilio</code>, <code>vonage</code>, <code>webhook</code>, <code>log</code> (development) or <code>none</code>. Provider settings: <a href="/docs/phone-and-passkeys">phone-and-passkeys.md</a>.</td></tr>
 <tr><td><code>SMS_TEMPLATE</code></td><td><code>Your code is {code}</code></td><td>SMS text</td></tr>
 <tr><td><code>AUTH_PHONE_CONFIRM</code></td><td><code>true</code></td><td>Confirm phone + password sign-ups by SMS before password sign-in works</td></tr>

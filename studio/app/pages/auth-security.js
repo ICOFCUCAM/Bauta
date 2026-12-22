@@ -9,10 +9,11 @@ import { refresh, reportError } from '../main.js';
 import { oauthAppsPage, ssoPage } from './auth-apps.js';
 import { auditLogsPage } from './auth-audit.js';
 import { authImportPage } from './auth-import.js';
+import { dataRequestsPage } from './auth-data.js';
 
 /**
  * Tabs shared by the Authentication pages.
- * @param {'users' | 'security' | 'templates' | 'oauth-apps' | 'sso' | 'audit' | 'import' | 'settings'} active
+ * @param {'users' | 'security' | 'templates' | 'oauth-apps' | 'sso' | 'audit' | 'import' | 'data' | 'settings'} active
  */
 export function authTabs(active) {
   /** @type {[string, string, string][]} */
@@ -24,6 +25,7 @@ export function authTabs(active) {
     ['sso', 'SSO', '#/auth/~sso'],
     ['audit', 'Audit logs', '#/auth/~audit'],
     ['import', 'Import', '#/auth/~import'],
+    ['data', 'Data requests', '#/auth/~data'],
     ['settings', 'Settings', '#/auth/~settings'],
   ];
   return h(
@@ -41,6 +43,7 @@ export async function authAdminPage(params) {
   if (params[0] === 'sso') return ssoPage();
   if (params[0] === 'audit') return auditLogsPage();
   if (params[0] === 'import') return authImportPage();
+  if (params[0] === 'data') return dataRequestsPage();
   return params[0] === 'templates' ? templatesPage() : securityPage();
 }
 

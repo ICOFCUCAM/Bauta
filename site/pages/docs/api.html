@@ -215,6 +215,7 @@
 <tr><td><code>GET /sessions</code></td><td>user</td><td>Active sessions (<code>id</code>, <code>created_at</code>, <code>refreshed_at</code>, <code>user_agent</code>, <code>ip</code>, <code>aal</code>, <code>current</code>)</td></tr>
 <tr><td><code>DELETE /sessions/{id}</code></td><td>user</td><td>Revoke one session</td></tr>
 <tr><td><code>DELETE /user/identities/{id}</code></td><td>user</td><td>Unlink an OAuth identity (one sign-in method must remain)</td></tr>
+<tr><td><code>GET /user/export</code></td><td>user</td><td>Download what Bauta holds about you, as JSON; only with <code>AUTH_SELF_EXPORT=true</code>, once every <code>AUTH_SELF_EXPORT_INTERVAL_HOURS</code></td></tr>
 </tbody>
 </table></div>
 <p><strong>Rate limits.</strong> Per client IP, shared by every server: 150 token refreshes, 30 code or link verifications, 30 sign-ups and sign-ins, and 30 Web3 sign-ins per 5 minutes, and 30 anonymous sign-ins per hour (<code>AUTH_RATE_LIMIT_*</code>, 0 = off; Authentication → Settings → Rate limits). Over a limit the answer is <code>429</code> with <code>error: over_request_rate_limit</code>. Emails and text messages have their own limits (<code>AUTH_EMAIL_RATE_LIMIT</code>, <code>AUTH_SMS_RATE_LIMIT</code>).</p>
@@ -251,6 +252,16 @@
 </tbody>
 </table></div>
 <p>All admin actions are recorded in the audit log.</p>
+<p><strong>User data export and erasure</strong> (these paths are under <code>/admin/v1</code>, not <code>/auth/v1</code>; <a href="/docs/security#user-data-export-and-erasure">details</a>):</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Method &amp; path</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td><code>GET /admin/v1/auth/users/{id}/export?files=</code></td><td>Everything Bauta holds about the user, as JSON, or with <code>files=true</code> a tar archive that also holds their files</td></tr>
+<tr><td><code>POST /admin/v1/auth/users/{id}/erase</code></td><td><code>{dry_run: true}</code> → the plan and its <code>fingerprint</code>; then <code>{fingerprint, confirm: &lt;email&gt;}</code> erases the user in one transaction</td></tr>
+<tr><td><code>GET</code> · <code>PUT /admin/v1/auth/data-subject/columns</code></td><td>Columns that hold a user id: foreign keys to <code>auth.users</code>, and the mapping. <code>PUT {columns: [{table_schema, table_name, column_name, action, anonymise_columns?}]}</code> replaces the mapping; <code>action</code> is <code>delete</code>, <code>set_null</code>, <code>anonymise</code> or <code>keep</code></td></tr>
+<tr><td><code>GET /admin/v1/auth/erasures</code></td><td>Past erasures: erasure id, counts and who ran them</td></tr>
+</tbody>
+</table></div>
 <h3 id="tokens-and-claims">Tokens and claims</h3>
 <p>A session is <code>{access_token, token_type, expires_in, expires_at, refresh_token, user}</code>. Access token claims readable in SQL with <code>auth.jwt()</code>:</p>
 <p><code>sub</code>, <code>role</code> (<code>authenticated</code>), <code>email</code>, <code>session_id</code>, <code>aal</code> (<code>aal1</code>/<code>aal2</code>), <code>amr</code> (<code>[{method, timestamp}]</code>), <code>is_anonymous</code>, <code>app_metadata</code> (including <code>provider</code>, <code>providers</code>), and <code>user_metadata</code>. Set <code>AUTH_HOOK_CUSTOM_ACCESS_TOKEN=schema.fn</code> to add claims with a SQL function <code>(event jsonb) returns jsonb</code> that returns <code>{&quot;claims&quot;: {...}}</code>. Protected claims (<code>sub</code>, <code>role</code>, <code>aal</code>, <code>session_id</code> and others) can't be changed by the hook.</p>
