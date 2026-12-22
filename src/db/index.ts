@@ -173,6 +173,22 @@ export class Database {
     if (this.plain) (this.plain as unknown as { options: pg.PoolConfig }).options.connectionString = url;
   }
 
+  /**
+   * Send every new query to another server (a database failover). Queries already running finish
+   * on the old pool, which then closes; its idle connections are closed now.
+   */
+  switchTo(url: string) {
+    const old = this.own;
+    const oldPlain = this.plain;
+    const opts = (old as unknown as { options: pg.PoolConfig }).options;
+    this.connectionString = url;
+    this.own = new pg.Pool({ ...opts, connectionString: url });
+    this.own.on('error', () => {});
+    this.plain = undefined;
+    void old.end().catch(() => {});
+    void oldPlain?.end().catch(() => {});
+  }
+
   connectWithoutSecrets(): Promise<pg.PoolClient> {
     const b = this.followsBranch ? branchContext.getStore() : undefined;
     if (b && b.db !== this) return b.db.connectWithoutSecrets();

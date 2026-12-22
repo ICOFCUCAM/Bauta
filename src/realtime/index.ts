@@ -120,6 +120,13 @@ export class Realtime {
     this.sweep.unref();
   }
 
+  /** After a database failover: listen on the new primary (the old listener reconnects there). */
+  restartListener() {
+    const l = this.listener;
+    if (l) void l.end().catch(() => {});
+    else if (!this.stopped) this.scheduleReconnect(1);
+  }
+
   private async connectListener() {
     const client = new pg.Client({ connectionString: this.ctx.cfg.databaseUrl });
     let up = false;

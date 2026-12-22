@@ -1,6 +1,7 @@
 // @ts-check
 import { api } from '../api.js';
 import { replicasTab } from './replicas.js';
+import { failoverTab } from './failover.js';
 import { barChart } from '../charts.js';
 import {
   bytes,
@@ -56,6 +57,7 @@ const TABS = [
   ['publications', 'Publications'],
   ['replication', 'Replication'],
   ['replicas', 'Read replicas'],
+  ['failover', 'Failover'],
   ['storage', 'Size'],
   ['statistics', 'Statistics'],
   ['performance', 'Query performance'],
@@ -2177,6 +2179,7 @@ const RENDER = /** @type {Record<string, () => Promise<HTMLElement>>} */ ({
   'event-triggers': eventTriggersTab,
   replication: replicationTab,
   replicas: replicasTab,
+  failover: failoverTab,
   performance: performanceTab,
   cron: cronTab,
   settings: dbSettingsTab,
@@ -2203,6 +2206,7 @@ const MAIN_ONLY = /** @type {Record<string, string>} */ ({
   advisor: 'the advisor checks main',
   replication: 'replication is set up for the server',
   replicas: 'read replicas follow main',
+  failover: 'failover is for the whole database server',
   connections: 'connections are listed for the whole server',
   vault: "the vault's secrets are main's",
   queues: "queues are main's",

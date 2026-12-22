@@ -21,6 +21,7 @@ import { ApiError } from './rest/query.js';
 import { authRoutes } from './auth/routes.js';
 import { mfaRoutes, registerPreviousSecret } from './auth/mfa.js';
 import { Pooler } from './pooler/index.js';
+import { Failover, failoverRoutes, resolvePrimary } from './db/failover.js';
 import { BranchScopes, branchSwitcher } from './branches/scope.js';
 import { poolerRoutes } from './pooler/routes.js';
 import { PgUpgrader } from './ops/pg-upgrade.js';
@@ -247,6 +248,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   // JWT secret rotation: values sealed with the previous secret keep opening until re-sealed.
   registerPreviousSecret(cfg.jwtSecret, cfg.jwtSecretPrevious);
   registerPreviousSecret(cfg.vaultKey, cfg.vaultKeyPrevious);
+  // Database failover: connect to the current primary (after a failover it is a former standby).
+  const found = await resolvePrimary(cfg);
+  if (found.moved) app.log.warn(`database failover: the primary is ${found.primary}, not DATABASE_URL's server`);
+  for (const h of found.stale) app.log.error(`database failover: ${h} is an old primary; rebuild it as a standby`);
   const db = new Database(cfg.databaseUrl, cfg.dbPoolMax, vaultSettings(cfg));
   // DATABASE_REQUIRE_TLS (design 12): never run over an unencrypted database connection. Checked
   // before the migrations for the environment, and again once Studio's stored settings are in.
@@ -842,6 +847,14 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   void pgUpgrader.recover().catch(() => {});
   pgUpgradeRoutes(app, ctx, pgUpgrader);
   pipelineRoutes(app, ctx, pipelines);
+  const failover = new Failover(ctx);
+  failover.onSwitch.push(
+    (url) => pooler.retarget(url),
+    () => realtime.restartListener(),
+  );
+  failoverRoutes(app, ctx, failover);
+  failover.start();
+  app.addHook('onClose', async () => failover.stop());
   const replicas = new ReplicaSet(ctx);
   replicaRoutes(app, ctx, replicas);
   if (cfg.readReplicasEnabled) {
@@ -921,6 +934,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
         lastVerifyStatus: auditor.backups?.stats.lastVerifyStatus ?? null,
       }),
       diagnostics: cachedDiagnostics,
+      failover: () => failover.health(),
     },
   });
   // PostgreSQL's server log in the logs explorer (service "postgres").

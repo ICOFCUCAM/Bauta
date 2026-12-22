@@ -2006,6 +2006,26 @@ test('database: add a read replica, see its lag, and REST reads served by it', a
   }
 });
 
+test('database: failover shows the primary and its standby', async () => {
+  await page.goto(`${base}/studio/#/database/~failover`);
+  await page.waitForSelector('text=No standby is set up');
+  const standby = process.env.TEST_REPLICA_DATABASE_URL;
+  if (!standby) return;
+  const u = new URL(standby);
+  const host = `${u.hostname}:${u.port || 5432}`;
+  s.ctx.cfg.failover.hosts = [host];
+  try {
+    await page.goto(`${base}/studio/#/database`);
+    await page.goto(`${base}/studio/#/database/~failover`);
+    await page.waitForSelector('.badge.good:text-is("primary")');
+    await page.waitForSelector('.badge.good:text-is("standby, streaming")', { timeout: 20_000 });
+    await page.waitForSelector('button:text-is("Switch over")');
+    await shot('database-failover');
+  } finally {
+    s.ctx.cfg.failover.hosts = [];
+  }
+});
+
 test('branches: create, fall behind main, sync, open a merge request, connect', async () => {
   const onBranch = async (database: string, sql: string) => {
     const u = new URL(s.ctx.cfg.databaseUrl);

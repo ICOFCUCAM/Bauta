@@ -19,6 +19,8 @@ export interface HealthInputs {
   findings: () => { level: string }[];
   backups: () => { lastSuccessAt?: number | null; lastVerifyStatus?: string | null; enabled: boolean };
   diagnostics: () => Promise<{ status: string }[]>;
+  /** Whether a standby is ready for a database failover (null: no standbys set up). */
+  failover?: () => { status: 'ok' | 'warn' | 'fail'; title: string } | null;
 }
 
 const PENALTY = { ok: 0, warn: 8, fail: 25 };
@@ -196,6 +198,8 @@ export async function healthReport(db: Database, inputs: HealthInputs) {
       title: `Database connections: ${Math.round(conns)}% of the maximum`,
       link: '#/observability/~database',
     });
+  const fo = inputs.failover?.();
+  if (fo) add({ id: 'failover', ...fo, link: '#/database/~failover' });
   const down = Number(
     (await safely(
       async () =>

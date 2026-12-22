@@ -133,6 +133,11 @@ CREATE ROLE service_role NOLOGIN NOINHERIT BYPASSRLS;
 GRANT anon, authenticated, service_role TO bauta;
 ALTER DATABASE bauta OWNER TO bauta;
 ALTER SCHEMA public OWNER TO bauta;
+-- Database failover (bauta deploy add-standby): Bauta sees replication status and can promote a
+-- standby; wal_log_hints lets a failed primary rejoin with pg_rewind.
+GRANT pg_read_all_stats TO bauta;
+GRANT EXECUTE ON FUNCTION pg_promote(boolean, integer) TO bauta;
+ALTER SYSTEM SET wal_log_hints = on;
 SQL
 if [ -n "\${BAUTA_PITR:-}" ]; then
   # Point-in-time recovery streams the WAL over a replication connection.

@@ -151,6 +151,7 @@
               <li><a href="#object-managers">Object managers</a></li>
               <li><a href="#policies-settings-cron-and-replication">Policies, settings, cron and replication</a></li>
               <li><a href="#read-replicas">Read replicas</a></li>
+              <li><a href="#failover">Failover</a></li>
               <li><a href="#performance-and-operations">Performance and operations</a></li>
               <li><a href="#the-database-advisor">The database advisor</a></li>
               <li><a href="#the-sql-editor">The SQL editor</a></li>
@@ -333,6 +334,40 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_customer_idx ON public.orders (cu
 </tbody>
 </table></div>
 <p>Reading needs <code>project:read</code>; changes need <code>sql:write</code> and are recorded in the audit log. <code>READ_REPLICAS_ENABLED=false</code> turns checks and routing off on a server.</p>
+<h2 id="failover">Failover</h2>
+<p>A standby is a streaming copy of the database. With one, losing the primary database server doesn't lose the project: a standby takes over and Bauta moves to it.</p>
+<p><strong>Set it up.</strong> On a server made with <code>bauta deploy init</code> (or a project folder from <code>add-project</code>):</p>
+<pre class="code"><code class="language-bash">npx bauta deploy add-standby                                            # on the same server
+npx bauta deploy add-standby --primary-ip 10.0.0.2 --standby-ip 10.0.0.3  # on a second server</code></pre>
+<p>It adds <code>db-standby</code> (the same <code>postgres:17-alpine</code> image as the database), the scripts in <code>standby/</code>, a replication password in <code>.env</code>, and <code>DATABASE_FAILOVER_HOSTS</code> in <code>bauta.env</code>; the command prints the steps to run. A standby on the same server covers the database container or its volume failing; one on a second server, over a private network, also covers losing the whole first server. The database is then published only on the private address, never on a public one. Elsewhere, set <code>DATABASE_FAILOVER_HOSTS</code> to your standbys yourself: <code>host:port</code>, the same user, password and database as <code>DATABASE_URL</code>. Bauta's role needs <code>pg_read_all_stats</code> and <code>EXECUTE</code> on <code>pg_promote(boolean, integer)</code>; <code>deploy init</code> grants both on new deployments, and <code>standby/prepare-primary.sh</code> grants them on older ones.</p>
+<p><strong>Which server is the primary</strong> is decided by PostgreSQL, not by a setting: a promoted standby starts a new <em>timeline</em>, so the primary is the read-write server on the newest timeline. Every Bauta server applies this rule at start-up and every few seconds (<code>DATABASE_FAILOVER_INTERVAL</code>). So all of them follow a failover made by any one of them, a restart with the old <code>DATABASE_URL</code> still finds the new primary, and an old primary that comes back is never used again. Bauta refuses to start:</p>
+<ul>
+<li>when two servers are primaries on the same timeline (two standbys promoted separately, so their data has diverged);</li>
+<li>when the servers are copies of different databases;</li>
+<li>when the only primary it can reach is older than one it has already used, which would lose the writes made since. It keeps the newest primary it used in <code>DATABASE_FAILOVER_STATE_FILE</code>.</li>
+</ul>
+<p><strong>Under Database → Failover</strong> (or <code>GET /admin/v1/database/failover</code>) you see each server's state, timeline and how far behind the primary it is, the history of failovers, and, with automatic failover on, whether each standby could be promoted on its own and why not. The health score fails when no standby is following the primary.</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Action</th><th>When</th><th>What happens</th></tr></thead>
+<tbody>
+<tr><td><strong>Switch over</strong></td><td>The primary is up: maintenance, moving servers</td><td>The databases Bauta owns become read-only and their sessions end. Once the standby has replayed the primary's last write, it is promoted. <strong>Nothing committed is lost</strong>; requests in flight during those seconds may fail. If the standby doesn't catch up within 30 seconds, the primary is made writable again.</td></tr>
+<tr><td><strong>Promote</strong></td><td>The primary is down</td><td>The standby takes over as it is. Writes it hadn't received are lost: at most how far behind it was, which the page shows.</td></tr>
+<tr><td><strong>Automatic</strong> (<code>DATABASE_FAILOVER_AUTO=true</code>)</td><td>The primary has been unreachable for <code>DATABASE_FAILOVER_AFTER</code> seconds (30)</td><td>The first standby in <code>DATABASE_FAILOVER_HOSTS</code> that has <strong>also lost the primary</strong> is promoted, provided it was at most <code>DATABASE_FAILOVER_MAX_LAG</code> bytes behind (16 MB).</td></tr>
+</tbody>
+</table></div>
+<p>Both actions are <code>POST /admin/v1/database/failover</code> with <code>{ &quot;target&quot;: &quot;host:port&quot;, &quot;mode&quot;: &quot;switchover&quot; or &quot;promote&quot;, &quot;confirm&quot;: &quot;host:port&quot; }</code>. They need the <code>backups:restore</code> permission and are written to the audit log.</p>
+<p><strong>Why automatic failover waits for the standby.</strong> A Bauta server that only lost its own network path to the primary must not promote a standby while the primary is still taking writes: that would give two primaries. So the standby is the witness: while it still receives from the primary, the primary is up, and nothing is promoted. It is off by default; turn it on when a short outage is worse for you than the small risk of losing the last few writes.</p>
+<p><strong>After a failover:</strong></p>
+<ul>
+<li>Bauta, its connection pooler and Realtime use the new primary at once.</li>
+<li>Rebuild the old primary as a standby of the new one. It is rewound with <code>pg_rewind</code>, and its writes the new primary never received are discarded:
+<pre class="code"><code class="language-bash">docker compose stop db
+docker compose run --rm --no-deps -e PRIMARY_HOST=db-standby --entrypoint sh db /standby/rejoin.sh
+docker compose up -d db</code></pre>
+Add <code>-e FORCE_COPY=1</code> to copy the new primary from scratch instead. Then list the old primary in <code>DATABASE_FAILOVER_HOSTS</code>, so it can take over again in turn.</li>
+<li>Point-in-time recovery continues from the new primary; take a backup to start a fresh recovery window. Pipelines that read changes with logical replication need to be started again, because their replication slots were on the old primary.</li>
+<li>Bauta itself still runs on one server. To keep the API up when a whole server is lost, also run Bauta on the second server, with the same <code>bauta.env</code>, behind a load balancer.</li>
+</ul>
 <h2 id="performance-and-operations">Performance and operations</h2>
 <ul>
 <li><p><strong>Size</strong> (<code>GET /admin/v1/database/storage</code>): the database's total size, split into table data, indexes and TOAST, with the largest tables first.</p></li>

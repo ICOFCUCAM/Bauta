@@ -344,6 +344,19 @@ export class Pooler {
     return { ...this.ports };
   }
 
+  /**
+   * A database failover: new server connections go to `databaseUrl`. Idle ones to the old primary
+   * close now; busy ones close when their transaction ends (they error if the old primary is gone).
+   */
+  retarget(databaseUrl: string) {
+    this.upstream = upstreamOf(databaseUrl);
+    for (const pool of this.pools.values()) {
+      for (const s of pool.idle) this.destroyServer(s);
+      pool.idle = [];
+      pool.params = undefined;
+    }
+  }
+
   async stop() {
     clearInterval(this.sweeper);
     await Promise.all(this.listeners.map((l) => new Promise<void>((r) => l.close(() => r()))));

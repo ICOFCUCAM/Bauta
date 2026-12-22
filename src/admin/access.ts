@@ -257,6 +257,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Database tools (design 08). Reading the schema and its statistics is project:read; who is
   // connected and what they run, sql:read; anything that runs SQL or changes the database, sql:write.
   // Postgres major upgrades (theme 8I): reading the state is backups:read; starting or releasing one, backups:restore.
+  // Failover moves the whole project to another database server: as weighty as a restore.
+  if (route === '/admin/v1/database/failover') return read ? 'project:read' : 'backups:restore';
   if (route.startsWith('/admin/v1/database/upgrade')) return read ? 'backups:read' : 'backups:restore';
   if (route === '/admin/v1/database/check' || route === '/admin/v1/database/diff') return 'project:read';
   if (route === '/admin/v1/database/connections') return 'sql:read';

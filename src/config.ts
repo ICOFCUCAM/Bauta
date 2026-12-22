@@ -56,6 +56,25 @@ export interface Config {
   pipelinesEnabled: boolean;
   /** Check registered read replicas and send API reads to the healthy ones. */
   readReplicasEnabled: boolean;
+  /**
+   * Database failover (docs/database.md#failover): standbys of DATABASE_URL's database, as
+   * host:port with the same user, password and database. Bauta connects to the newest primary
+   * among them and can promote a standby when the primary is lost.
+   */
+  failover: {
+    hosts: string[];
+    /** Promote a standby on its own when the primary is down and the standby has lost it too. */
+    auto: boolean;
+    /** How long the primary must be unreachable before an automatic failover. */
+    afterSeconds: number;
+    /** An automatic failover only promotes a standby that was at most this far behind (bytes). */
+    maxLagBytes: number;
+    intervalSeconds: number;
+    /** The newest primary this server has used, so it never goes back to an older one. */
+    stateFile: string;
+    /** DATABASE_URL's own server (set at start-up: DATABASE_URL is then moved to the primary). */
+    primaryHost?: string;
+  };
   /** PostgreSQL's server log in the logs explorer: off, auto, sql (through PostgreSQL) or dir. */
   postgresLogs: { source: 'off' | 'auto' | 'sql' | 'dir'; dir?: string };
   /** Directory of the project's own SQL migrations, applied after Bauta's core migrations. */
@@ -1092,6 +1111,12 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     problems.push('STORAGE_KMS_KEY_ID needs STORAGE_KMS_ACCESS_KEY_ID and STORAGE_KMS_SECRET_ACCESS_KEY');
   if (encryption.all && !encryption.localKeys && !encryption.kms)
     problems.push('STORAGE_ENCRYPT_ALL needs STORAGE_ENCRYPTION_KEYS or STORAGE_KMS_KEY_ID');
+  const failoverHosts = list('DATABASE_FAILOVER_HOSTS', []);
+  for (const h of failoverHosts)
+    if (!/^[A-Za-z0-9.-]+(:\d{1,5})?$|^\[[0-9a-fA-F:]+\](:\d{1,5})?$/.test(h))
+      problems.push(`DATABASE_FAILOVER_HOSTS: "${h}" isn't a host or host:port`);
+  if (bool('DATABASE_FAILOVER_AUTO', false) && !failoverHosts.length)
+    problems.push('DATABASE_FAILOVER_AUTO needs DATABASE_FAILOVER_HOSTS (the standbys to promote)');
   const replicaBackend = str('STORAGE_REPLICA_BACKEND', '').toLowerCase();
   let replica: Config['storage']['replica'] = null;
   if (replicaBackend === 'fs') replica = { backend: 'fs', dir: str('STORAGE_REPLICA_DIR', '') };
@@ -1155,6 +1180,17 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     sqlCronEnabled: bool('SQL_CRON_ENABLED', true),
     pipelinesEnabled: bool('PIPELINES_ENABLED', true),
     readReplicasEnabled: bool('READ_REPLICAS_ENABLED', true),
+    failover: {
+      hosts: failoverHosts,
+      auto: bool('DATABASE_FAILOVER_AUTO', false),
+      afterSeconds: int('DATABASE_FAILOVER_AFTER', 30, 10, 3600),
+      maxLagBytes: int('DATABASE_FAILOVER_MAX_LAG', 16 * 1024 * 1024, 0),
+      intervalSeconds: int('DATABASE_FAILOVER_INTERVAL', 5, 1, 60),
+      stateFile: str(
+        'DATABASE_FAILOVER_STATE_FILE',
+        `${str('BACKUP_DIR', './backups').replace(/\/+$/, '')}/.bauta-primary.json`,
+      ),
+    },
     postgresLogs: {
       source: oneOf('POSTGRES_LOG_SOURCE', 'auto', ['off', 'auto', 'sql', 'dir'] as const),
       dir: opt('POSTGRES_LOG_DIR'),

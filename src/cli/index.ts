@@ -124,6 +124,8 @@ ${bold('Operations')}
   deploy add-project <name> --domain d [--site-url u] [--memory 1g] [--db-memory 1g] [--pitr] [--dir deploy]
                                  Another project on the same server: its own database and Bauta, one Caddy
   deploy projects [--dir deploy] The projects on this server
+  deploy add-standby [--dir deploy] [--primary-ip a --standby-ip b]
+                                 A standby database Bauta can fail over to (same server, or a second one)
   upgrade --to X.Y.Z [--dir deploy]   Backup, rehearsal on a copy, switch, automatic rollback
   upgrade --rollback [--restore-data] Undo the last upgrade (and restore its safety backup)
 
@@ -186,6 +188,8 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         'site-url': { type: 'string' },
         pitr: { type: 'boolean' },
         memory: { type: 'string' },
+        'primary-ip': { type: 'string' },
+        'standby-ip': { type: 'string' },
         'db-memory': { type: 'string' },
         version: { type: 'string' },
         yes: { type: 'boolean', short: 'y' },
@@ -407,6 +411,11 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
           });
           break;
         }
+        if (sub === 'add-standby') {
+          const { addStandby } = await import('./deploy-standby.js');
+          await addStandby(io, { dir: o.dir ?? 'deploy', primaryIp: o['primary-ip'], standbyIp: o['standby-ip'] });
+          break;
+        }
         if (sub === 'projects') {
           const { projectsCommand } = await import('./deploy-projects.js');
           await projectsCommand(io, o.dir ?? 'deploy');
@@ -414,7 +423,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         }
         if (sub !== 'init')
           throw usage(
-            'deploy init --domain api.example.com [--email you@example.com] [--pitr] [--yes] | add-project <name> --domain d | projects',
+            'deploy init --domain api.example.com [--email you@example.com] [--pitr] [--yes] | add-project <name> --domain d | projects | add-standby',
           );
         const { deployInit } = await import('./deploy.js');
         await deployInit(io, {

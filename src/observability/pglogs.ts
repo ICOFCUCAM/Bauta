@@ -372,7 +372,12 @@ export class PgLogCollector {
   async tick(): Promise<number> {
     if (this.busy || this.opts.source === 'off') return 0;
     this.busy = true;
-    const c = await this.db.pool.connect();
+    // The database can be down (an outage, a failover): try again on the next tick.
+    const c = await this.db.pool.connect().catch(() => null);
+    if (!c) {
+      this.busy = false;
+      return 0;
+    }
     try {
       await c.query('BEGIN');
       if (!(await c.query(`SELECT pg_try_advisory_xact_lock($1) AS ok`, [LOCK])).rows[0].ok) {
