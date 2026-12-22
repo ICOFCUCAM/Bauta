@@ -82,7 +82,7 @@ export async function verifyChain(
   const until = head?.last_id ?? '9223372036854775807';
   walk: for (;;) {
     const { rows } = await db.query<ChainEntry>(
-      `${SELECT} WHERE id > $1::bigint AND id <= $2::bigint ORDER BY id LIMIT ${batch}`,
+      `${SELECT} WHERE id > $1::bigint AND id <= $2::bigint ORDER BY audit_log.id LIMIT ${batch}`,
       [after, until],
     );
     for (const e of rows) {
