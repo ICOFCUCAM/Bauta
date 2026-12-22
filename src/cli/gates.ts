@@ -1,6 +1,6 @@
 import type { Gate, GatesDocument, GateStatus } from '../ops/gates.js';
 import { bold, dim, green, red, yellow, type Io } from './out.js';
-import type { Target } from './target.js';
+import { apiRequest, type Target } from './target.js';
 
 /**
  * `bauta gates`: the deployment security gates (GET /admin/v1/gates), for people and for
@@ -65,4 +65,12 @@ function print(io: Io, doc: GatesDocument, url: string) {
   const s = doc.summary;
   const verdict = doc.result === 'pass' ? green('ready') : doc.result === 'fail' ? red('not ready') : yellow(doc.result);
   io.out(`\n${bold(verdict)}: ${s.pass} passed, ${s.fail} failed, ${s.warn} warnings, ${s.unknown} unknown`);
+}
+
+/** BAUTA_URL and BAUTA_TOKEN alone, without a project folder: how a deployment tool runs `bauta gates --remote`. */
+export function envTarget(): Target | undefined {
+  const url = process.env.BAUTA_URL?.replace(/\/+$/, '');
+  const key = process.env.BAUTA_TOKEN;
+  if (!url || !key) return undefined;
+  return { kind: 'remote', url, key, request: (method, path, body) => apiRequest(url, key, method, path, body) };
 }

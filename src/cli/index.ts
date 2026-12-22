@@ -505,8 +505,8 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         break;
       }
       case 'gates': {
-        const { gatesCommand } = await import('./gates.js');
-        return await gatesCommand(io, await target(), { json: o.json, accept: o.accept, strict: o.strict });
+        const { envTarget, gatesCommand } = await import('./gates.js');
+        return await gatesCommand(io, (remote && envTarget()) || (await target()), { json: o.json, accept: o.accept, strict: o.strict });
       }
       case 'whoami': {
         const t = await target();
