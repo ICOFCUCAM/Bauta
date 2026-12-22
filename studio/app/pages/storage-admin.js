@@ -14,6 +14,8 @@ export function storageTabs(active) {
     ['analytics', 'Analytics buckets', '#/storage/~analytics'],
     ['usage', 'Usage', '#/storage/~usage'],
     ['logs', 'Logs', '#/storage/~logs'],
+    ['downloads', 'Downloads', '#/storage/~downloads'],
+    ['quarantine', 'Quarantine', '#/storage/~quarantine'],
     ['lifecycle', 'Lifecycle', '#/storage/~lifecycle'],
     ['policies', 'Policies', '#/storage/~policies'],
     ['access', 'Access', '#/storage/~access'],
@@ -36,6 +38,8 @@ export async function storageAdminPage(params) {
   const pages = /** @type {Record<string, () => Promise<HTMLElement>>} */ ({
     usage: usagePage,
     logs: logsPage,
+    downloads: downloadsPage,
+    quarantine: quarantinePage,
     lifecycle: lifecyclePage,
     access: accessPage,
     s3: s3Page,
@@ -298,6 +302,248 @@ async function usagePage() {
           ),
         )
       : empty('No requests in this period.'),
+  );
+}
+
+// ---------------------------------------------------------------------------- downloads
+
+async function downloadsPage() {
+  const q = query();
+  const filters = Object.fromEntries(
+    ['bucket', 'name', 'user_id', 'ip', 'via', 'since', 'until'].map((k) => [k, q.get(k) ?? '']),
+  );
+  const [rows, buckets, settings] = await Promise.all([
+    api.get('/admin/v1/storage/downloads', { ...filters, limit: 200 }),
+    api.get('/storage/v1/bucket'),
+    api.get('/admin/v1/storage/settings'),
+  ]);
+  const recorded = buckets.filter((/** @type {any} */ b) => b.download_log).map((/** @type {any} */ b) => b.id);
+  /** @type {Record<string, HTMLInputElement | HTMLSelectElement>} */
+  const inputs = {};
+  const field = (/** @type {string} */ k, /** @type {string} */ label, /** @type {string} */ ph, type = 'text') => {
+    inputs[k] = /** @type {HTMLInputElement} */ (
+      h('input', { name: k, type, placeholder: ph, value: filters[k], 'aria-label': label })
+    );
+    return inputs[k];
+  };
+  inputs.via = /** @type {HTMLSelectElement} */ (
+    h(
+      'select',
+      { name: 'via', 'aria-label': 'How' },
+      [
+        ['', 'Any way'],
+        ['api', 'API'],
+        ['signed', 'Signed URL'],
+        ['public', 'Public URL'],
+        ['s3', 'S3 API'],
+      ].map(([v, l]) => h('option', { value: v, selected: v === filters.via }, l)),
+    )
+  );
+  const apply = (/** @type {Event} */ e) => {
+    e.preventDefault();
+    const n = new URLSearchParams();
+    for (const [k, el] of Object.entries(inputs)) if (el.value) n.set(k, el.value);
+    location.hash = `#/storage/~downloads?${n}`;
+  };
+  return h(
+    'div',
+    null,
+    pageHeader('Storage', null, 'Who downloaded which file, in buckets that record downloads'),
+    storageTabs('downloads'),
+    h(
+      'p',
+      { class: 'muted' },
+      recorded.length
+        ? `Recorded in ${recorded.join(', ')}; kept ${settings.download_records.retention_days} days. `
+        : 'No bucket records downloads yet: turn on “Record downloads” in a bucket’s settings. ',
+      'Sentinel raises a mass_download event when one user downloads many files in a short time, in any bucket.',
+    ),
+    h(
+      'form',
+      { class: 'toolbar filters wrap', onsubmit: apply },
+      field('bucket', 'Bucket', 'bucket'),
+      field('name', 'File name contains', 'file name'),
+      field('user_id', 'User id', 'user id'),
+      field('ip', 'IP address', 'IP'),
+      inputs.via,
+      field('since', 'Since', '', 'datetime-local'),
+      h('button', { type: 'submit' }, 'Filter'),
+      q.toString() ? h('a', { class: 'button ghost', href: '#/storage/~downloads' }, 'Clear') : null,
+    ),
+    rows.length === 0
+      ? empty('No downloads match.')
+      : h(
+          'div',
+          { class: 'grid-wrap' },
+          h(
+            'table',
+            { class: 'grid compact' },
+            h(
+              'thead',
+              null,
+              h(
+                'tr',
+                null,
+                ['Time', 'Bucket / file', 'Size', 'Who', 'How', 'IP'].map((x) => h('th', null, x)),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              rows.map((/** @type {any} */ r) =>
+                h(
+                  'tr',
+                  null,
+                  h('td', null, new Date(r.at).toLocaleString()),
+                  h('td', null, r.bucket_id, h('span', { class: 'muted' }, ` / ${r.name}`)),
+                  h('td', null, bytes(Number(r.bytes))),
+                  h(
+                    'td',
+                    null,
+                    r.user_id
+                      ? h(
+                          'a',
+                          { href: `#/storage/~downloads?user_id=${r.user_id}`, title: r.user_id },
+                          r.email ?? r.user_id.slice(0, 8),
+                        )
+                      : (r.role ?? 'anonymous'),
+                  ),
+                  h('td', null, h('code', null, r.via)),
+                  h('td', null, r.ip ?? ''),
+                ),
+              ),
+            ),
+          ),
+        ),
+  );
+}
+
+// ---------------------------------------------------------------------------- quarantine
+
+async function quarantinePage() {
+  const [rows, settings] = await Promise.all([
+    api.get('/admin/v1/storage/quarantine'),
+    api.get('/admin/v1/storage/settings'),
+  ]);
+  /** @param {any} r */
+  const inspect = (r) =>
+    dialog(`Quarantined: ${r.bucket_id}/${r.name}`, (close) =>
+      h(
+        'div',
+        null,
+        h(
+          'dl',
+          { class: 'kv' },
+          [
+            ['Refused because', r.reason],
+            ['Finding', r.kind === 'malware_detected' ? `malware (${r.signature})` : `content (${r.detected})`],
+            ['Uploaded as', `${r.bucket_id}/${r.name}`],
+            ['Type', r.mime_type],
+            ['Size', bytes(Number(r.size))],
+            ['SHA-256', r.sha256],
+            ['Owner', r.owner ?? '—'],
+            ['Uploaded by', r.uploader ?? '—'],
+            ['From', r.ip ?? '—'],
+            ['When', new Date(r.created_at).toLocaleString()],
+          ].flatMap(([k, v]) => [h('dt', null, k), h('dd', null, h('code', null, String(v)))]),
+        ),
+        h('p', { class: 'muted fine' }, 'The contents of a quarantined file are never served, not even here.'),
+        h('footer', null, h('button', { class: 'secondary', onclick: () => close() }, 'Close')),
+      ),
+    );
+  /** @param {any} r */
+  const release = async (r) => {
+    const v = await formDialog(
+      'Release into the bucket',
+      [
+        {
+          name: 'name',
+          label: `Store in ${r.bucket_id} as`,
+          value: r.name,
+          hint: 'The file is stored as its uploader’s, without the checks that refused it.',
+        },
+        { name: 'upsert', label: 'Replace a file with that name', type: 'checkbox', value: false },
+      ],
+      'Release',
+    );
+    if (!v) return;
+    try {
+      await api.post(`/admin/v1/storage/quarantine/${r.id}/release`, { name: v.name, upsert: v.upsert });
+      toast(`Released ${r.bucket_id}/${v.name}`);
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  /** @param {any} r */
+  const remove = async (r) => {
+    if (!(await confirmDialog(`Delete ${r.bucket_id}/${r.name} for good?`))) return;
+    try {
+      await api.del(`/admin/v1/storage/quarantine/${r.id}`);
+      toast('Deleted');
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  return h(
+    'div',
+    null,
+    pageHeader('Storage', null, 'Uploads Sentinel refused and kept for review'),
+    storageTabs('quarantine'),
+    settings.quarantine.enabled
+      ? null
+      : h(
+          'p',
+          { class: 'callout' },
+          'Quarantine is off: refused files are discarded. Set SENTINEL_UPLOAD_QUARANTINE=true to keep them here.',
+        ),
+    rows.length === 0
+      ? empty('Nothing in quarantine.')
+      : h(
+          'div',
+          { class: 'grid-wrap' },
+          h(
+            'table',
+            { class: 'grid compact' },
+            h(
+              'thead',
+              null,
+              h(
+                'tr',
+                null,
+                ['Time', 'Bucket / file', 'Finding', 'Size', 'Uploaded by', 'IP', ''].map((x) => h('th', null, x)),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              rows.map((/** @type {any} */ r) =>
+                h(
+                  'tr',
+                  null,
+                  h('td', null, new Date(r.created_at).toLocaleString()),
+                  h('td', null, r.bucket_id, h('span', { class: 'muted' }, ` / ${r.name}`)),
+                  h(
+                    'td',
+                    null,
+                    h('span', { class: ['badge', r.kind === 'malware_detected' ? 'bad' : 'warn'] }, r.signature ?? r.detected ?? r.kind),
+                  ),
+                  h('td', null, bytes(Number(r.size))),
+                  h('td', null, r.uploader ?? '—'),
+                  h('td', null, r.ip ?? ''),
+                  h(
+                    'td',
+                    { class: 'row-actions' },
+                    h('button', { class: 'ghost', onclick: () => inspect(r) }, 'Details'),
+                    h('button', { class: 'secondary', onclick: () => release(r) }, 'Release'),
+                    h('button', { class: 'danger', onclick: () => remove(r) }, 'Delete'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
   );
 }
 

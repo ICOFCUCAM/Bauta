@@ -103,6 +103,12 @@ function bucketForm(b) {
         value: b?.replicate ?? false,
       },
       {
+        name: 'download_log',
+        label: 'Record downloads: who downloaded which file, when and from where (Storage → Downloads)',
+        type: 'checkbox',
+        value: b?.download_log ?? false,
+      },
+      {
         name: 'cors',
         label: 'Allowed browser origins, comma-separated (empty = server setting)',
         placeholder: 'https://app.example.com',
@@ -147,6 +153,7 @@ function toBody(v) {
     retention_days: v.retention_mode === 'none' || !v.retention_days ? null : Number(v.retention_days),
     encrypted: v.encrypted,
     replicate: v.replicate,
+    download_log: v.download_log,
     cors_origins: list(v.cors),
     cache_control: v.cache.trim() || null,
     transform_presets_only: v.presets_only,
@@ -241,6 +248,7 @@ export async function storagePage() {
                 b.retention_mode ? ` · ${b.retention_mode} retention ${b.retention_days} d` : '',
                 b.encrypted ? ' · encrypted' : '',
                 b.replicate ? ' · replicated' : '',
+                b.download_log ? ' · downloads recorded' : '',
               ),
               h(
                 'div',
