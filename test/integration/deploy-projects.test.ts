@@ -135,7 +135,7 @@ test('two projects on a new server: one Caddy, separate databases, secrets and l
   const calls: string[] = [];
   const exec: Exec = async (cmd, args) => {
     calls.push([cmd, ...args].join(' '));
-    return { code: 0, stdout: '', stderr: '' };
+    return { code: 0, output: '' };
   };
   const rt = new ComposeRuntime(path.join(dir, 'projects/pages'), exec);
   assert.equal(await rt.currentVersion(), pe.BAUTA_VERSION);
@@ -418,6 +418,7 @@ test('remove-project: refused by default; with --yes and the name, final backup,
 });
 
 test('the command Studio builds (Projects → New project) is one the CLI runs as it is', async () => {
+  // @ts-expect-error Studio module (plain JS, no declarations)
   const { addProjectCommand, removeProjectCommand } = await import('../../studio/app/pages/projects.js');
   const dir = path.join(work, 'from-studio');
   const bad = addProjectCommand(

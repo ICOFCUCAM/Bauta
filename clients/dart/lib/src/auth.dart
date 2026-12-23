@@ -262,8 +262,7 @@ class AuthClient {
   Future<Session> exchangeCodeForSession(String authCode) async {
     final verifier = await _storage.read('$storageKey.code_verifier');
     if (verifier == null) {
-      throw BautaException('No PKCE code verifier: call getOAuthSignInUrl first',
-          status: 400, code: 'pkce_missing');
+      throw BautaException('No PKCE code verifier: call getOAuthSignInUrl first', status: 400, code: 'pkce_missing');
     }
     final s = await _grant('pkce', {'auth_code': authCode, 'code_verifier': verifier});
     await _storage.delete('$storageKey.code_verifier');

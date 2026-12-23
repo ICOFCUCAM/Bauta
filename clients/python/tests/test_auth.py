@@ -7,7 +7,7 @@ from typing import Any, Dict
 
 import pytest
 
-from bauta import MemoryStorage, BautaError, create_client
+from bauta import BautaError, MemoryStorage, create_client
 
 from .conftest import outbox
 
