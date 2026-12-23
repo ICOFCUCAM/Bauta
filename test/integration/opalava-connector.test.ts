@@ -744,8 +744,9 @@ test('events carry no email, token, body, query string or file name', async () =
   );
 });
 
-test('409 with expected: skip ahead, or resend under the expected sequence', async () => {
-  // OPALAVA already has more than Bauta thinks: Bauta carries on after it.
+test('409 with expected: the batch is resent under the expected sequence, ahead or behind', async () => {
+  // OPALAVA already has more than Bauta thinks (e.g. Bauta's database was restored): Bauta sends
+  // the same events again under the sequence OPALAVA expects, so none are lost.
   const next = (await status()).events.next_sequence;
   opa.once.push({ status: 409, body: { error: 'sequence_conflict', expected: next + 3 } });
   s.ctx.sentinel.record({ ip: '203.0.113.40', kind: 'rate_limited', severity: 2 });
@@ -753,6 +754,14 @@ test('409 with expected: skip ahead, or resend under the expected sequence', asy
   await sync();
   assert.equal((await status()).events.next_sequence, next + 3);
   opa.next = next + 3;
+  await sync();
+  const ahead = opa.batches.at(-1)!;
+  assert.equal(ahead.payload.sequence, next + 3);
+  assert.ok(
+    ahead.payload.events.some((e) => e.ip === '203.0.113.40'),
+    'the events of the conflicting batch are sent',
+  );
+  assert.equal((await status()).events.next_sequence, next + 4);
   // OPALAVA lost batches it had accepted: Bauta sends under the expected sequence, counting them as dropped.
   s.ctx.sentinel.record({ ip: '203.0.113.41', kind: 'rate_limited', severity: 2 });
   await s.ctx.sentinel.flush();
