@@ -319,6 +319,42 @@ test('Sentinel flags a stopped WAL stream and an orphaned slot', async () => {
   Object.assign(s.pitr.stats, stats);
 });
 
+test('Sentinel flags WAL without a base backup, and a failed recovery drill', async () => {
+  await s.pitr.refreshStats();
+  const stats = { ...s.pitr.stats };
+  const ids = async () => (await s.ctx.auditor.audit()).map((f) => `${f.id}:${f.level}`);
+  // Streaming, but no base backup to start a recovery from.
+  Object.assign(s.pitr.stats, { slotActive: true, completedBases: 0, notStreamingSince: 0 });
+  assert.ok((await ids()).includes('pitr-no-base:medium'));
+  s.pitr.stats.completedBases = 1;
+  assert.ok(!(await ids()).includes('pitr-no-base:medium'));
+  Object.assign(s.pitr.stats, stats);
+
+  // The newest drill failed: read back from the recoveries directory like any drill.
+  const file = path.join(DIR, 'pitr/recoveries/29991231T235959Z-abcdef.json');
+  await writeFile(
+    file,
+    JSON.stringify({
+      id: '29991231T235959Z-abcdef',
+      kind: 'drill',
+      state: 'failed',
+      target_time: new Date().toISOString(),
+      started_at: new Date().toISOString(),
+      error: 'recovered row count differs',
+    }),
+  );
+  try {
+    await s.pitr.refreshStats();
+    assert.equal(s.pitr.stats.lastDrill, 'failed');
+    assert.ok((await ids()).includes('pitr-drill-failed:high'));
+  } finally {
+    await rm(file);
+  }
+  await s.pitr.refreshStats();
+  assert.notEqual(s.pitr.stats.lastDrill, 'failed');
+  assert.ok(!(await ids()).some((x) => x.startsWith('pitr-drill-failed')));
+});
+
 test('one-click restore to a moment: into a new database, then in place', async (t) => {
   await s.ctx.db.query(`TRUNCATE public.ledger RESTART IDENTITY`);
   await s.ctx.db.query(`INSERT INTO public.ledger (note) SELECT 'kept ' || g FROM generate_series(1, 7) g`);

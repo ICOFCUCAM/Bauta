@@ -94,7 +94,13 @@ export function parseFunctionDeploy(name: string, b: Record<string, unknown>, ex
  *   Manage:  /admin/v1/functions, /admin/v1/function-secrets, schedules (service key)
  * Returns the scheduler (not started) so the server can start and stop it.
  */
-export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: FunctionRuntime): FunctionScheduler {
+export function functionRoutes(
+  app: FastifyInstance,
+  ctx: Ctx,
+  runtime: FunctionRuntime,
+  /** This server's node id (src/coordination.ts): recorded with each invocation. */
+  nodeId?: string,
+): FunctionScheduler {
   const { db } = ctx;
   const box = new SecretBox(ctx.cfg.jwtSecret, 'function-secret-encryption');
 
@@ -275,7 +281,9 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     const name = (req.params as { name: string }).name;
     if (!(await getFn(name))) throw new ApiError(404, 'Function not found', 'function_not_found');
     const r = parseRange(req.query as Record<string, unknown>);
-    const [totals, series, statuses] = await Promise.all([
+    // ?node=: one server only (the self-hosted counterpart of a region filter).
+    const node = (req.query as { node?: string }).node || null;
+    const [totals, series, statuses, nodes] = await Promise.all([
       db.query(
         `SELECT count(*)::int AS invocations,
                 count(*) FILTER (WHERE status >= 500 OR error IS NOT NULL)::int AS errors,
@@ -288,8 +296,8 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
                 coalesce(sum(cpu_ms), 0)::bigint AS cpu_ms,
                 round(percentile_cont(0.95) WITHIN GROUP (ORDER BY cpu_ms) FILTER (WHERE status <> 101)::numeric, 1) AS p95_cpu_ms,
                 count(*) FILTER (WHERE status = ${CPU_LIMIT_STATUS} OR error LIKE 'CPU %')::int AS cpu_limited
-           FROM bauta.function_logs WHERE function = $1 AND at >= $2 AND at < $3`,
-        [name, r.from, r.to],
+           FROM bauta.function_logs WHERE function = $1 AND at >= $2 AND at < $3 AND ($4::text IS NULL OR node = $4)`,
+        [name, r.from, r.to, node],
       ),
       db.query(
         `SELECT to_timestamp(floor(extract(epoch FROM at) / $4) * $4) AS t, count(*)::int AS invocations,
@@ -297,12 +305,21 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
                 count(*) FILTER (WHERE cold_start)::int AS cold_starts,
                 round(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) FILTER (WHERE status <> 101)::numeric, 1) AS p95_ms,
                 coalesce(sum(cpu_ms), 0)::bigint AS cpu_ms
-           FROM bauta.function_logs WHERE function = $1 AND at >= $2 AND at < $3 GROUP BY 1 ORDER BY 1`,
-        [name, r.from, r.to, r.step],
+           FROM bauta.function_logs WHERE function = $1 AND at >= $2 AND at < $3 AND ($5::text IS NULL OR node = $5)
+          GROUP BY 1 ORDER BY 1`,
+        [name, r.from, r.to, r.step, node],
       ),
       db.query(
         `SELECT status, count(*)::int AS count FROM bauta.function_logs
-          WHERE function = $1 AND at >= $2 AND at < $3 GROUP BY 1 ORDER BY 2 DESC`,
+          WHERE function = $1 AND at >= $2 AND at < $3 AND ($4::text IS NULL OR node = $4) GROUP BY 1 ORDER BY 2 DESC`,
+        [name, r.from, r.to, node],
+      ),
+      // The servers that ran it in the range: Studio offers a server filter when there are several.
+      db.query(
+        `SELECT node, count(*)::int AS invocations,
+                count(*) FILTER (WHERE status >= 500 OR error IS NOT NULL)::int AS errors
+           FROM bauta.function_logs WHERE function = $1 AND at >= $2 AND at < $3 AND node IS NOT NULL
+          GROUP BY 1 ORDER BY 2 DESC, 1`,
         [name, r.from, r.to],
       ),
     ]);
@@ -333,6 +350,8 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
       },
       series: points,
       statuses: statuses.rows,
+      node,
+      nodes: nodes.rows,
     };
   });
 
@@ -365,6 +384,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
       else throw new ApiError(400, 'status is 2xx, 3xx, 4xx, 5xx, error or a status code', 'invalid_status');
     }
     if (q.trigger) add(`coalesce(trigger, 'http') = ?`, q.trigger);
+    if (q.node) add('node = ?', q.node);
     if (q.version) {
       if (!/^\d+$/.test(q.version)) throw new ApiError(400, 'version is a number', 'invalid_version');
       add('version = ?::int', Number(q.version));
@@ -1001,8 +1021,8 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
     void db
       .query(
         `INSERT INTO bauta.function_logs
-           (function, version, method, path, status, duration_ms, logs, egress, error, request_id, trigger, cold_start, trace_id, cpu_ms)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+           (function, version, method, path, status, duration_ms, logs, egress, error, request_id, trigger, cold_start, trace_id, cpu_ms, node)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
         [
           fn.name,
           fn.version,
@@ -1018,6 +1038,7 @@ export function functionRoutes(app: FastifyInstance, ctx: Ctx, runtime: Function
           !o.warm,
           entry.trace?.traceId ?? null,
           o.cpuMs,
+          nodeId ?? null,
         ],
       )
       .catch((e) => ctx.log.warn({ err: e }, 'failed to write function log'));
