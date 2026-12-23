@@ -26,6 +26,7 @@ import {
   ACTIONS,
   canonical,
   checkDecision,
+  isTimestamp,
   displayFingerprint,
   fingerprint,
   generateKeyPair,
@@ -69,6 +70,17 @@ const FETCH_TIMEOUT_MS = 15_000;
 
 /** Decisions that never reached Bauta's checks for the content: their ids are not trusted. */
 const UNAUTHENTIC: CheckResult[] = ['protocol_mismatch', 'unknown_key', 'bad_signature', 'wrong_installation'];
+
+/**
+ * Where a checked decision goes. A valid one is never applied, or offered, before its notBefore
+ * (§6.2): inside the 5-minute grace it waits, like a not_yet_valid one, and is checked again.
+ */
+function statusFor(result: CheckResult, notBefore: unknown, now: number): 'held' | 'waiting' | 'inbox' | 'rejected' {
+  if (result === 'held') return 'held';
+  if (result === 'not_yet_valid') return 'waiting';
+  if (result !== 'valid') return 'rejected';
+  return typeof notBefore === 'string' && Date.parse(notBefore) > now ? 'waiting' : 'inbox';
+}
 /** Actions that put a restriction in force until it expires. */
 const EXPIRING: Action[] = ['block_ip', 'rate_limit', 'require_mfa', 'suspend_export'];
 /** The classes an owner can switch to automatic (recommendations are only ever shown). */
@@ -215,7 +227,10 @@ export class OpalavaConnector {
     this.running = true;
     try {
       const conn = await this.connection();
-      if (!conn || conn.status !== 'active') return;
+      if (!conn) return;
+      // Revoked by OPALAVA (§7): nothing is sent or fetched, but restrictions already applied
+      // still expire on their own schedule until Bauta disconnects.
+      if (conn.status !== 'active') return void (await this.step('expire', () => this.expire()));
       const now = Date.now();
       await this.step('collect', () => this.collect(conn));
       await this.step('expire', () => this.expire());
@@ -833,7 +848,6 @@ export class OpalavaConnector {
     const conn = (await this.connection())!;
     const keys = await this.keys();
     const confirmed = new Map(keys.filter((k) => k.confirmed_at).map((k) => [k.key_id, k.public_key]));
-    const pinned = new Map(keys.map((k) => [k.key_id, k.public_key]));
     const seenIds = new Set(
       (await this.db.query(`SELECT decision_id FROM bauta.opalava_seen`)).rows.map((r) => r.decision_id as string),
     );
@@ -843,16 +857,14 @@ export class OpalavaConnector {
       seen: (id: string) => seenIds.has(id),
       now: Date.now(),
     };
-    let result = checkDecision(msg, { ...state, confirmedKey: (id) => confirmed.get(id) });
-    let held = false;
-    if (result === 'unknown_key') {
-      // Signed by a key Bauta pinned but the owner has not confirmed yet: verified and kept, never applied.
-      const asPinned = checkDecision(msg, { ...state, confirmedKey: (id) => pinned.get(id) });
-      if (!UNAUTHENTIC.includes(asPinned)) {
-        result = asPinned;
-        held = !['replayed', 'sequence_regressed'].includes(asPinned);
-      }
-    }
+    const unconfirmed = new Map(keys.filter((k) => !k.confirmed_at).map((k) => [k.key_id, k.public_key]));
+    // Signed by a key Bauta pinned but the owner has not confirmed yet: verified and held, never applied.
+    const result = checkDecision(msg, {
+      ...state,
+      confirmedKey: (id) => confirmed.get(id),
+      unconfirmedKey: (id) => unconfirmed.get(id),
+    });
+    const held = result === 'held';
     const m = msg as SignedMessage<DecisionPayload>;
     const d =
       m && typeof m === 'object' && m.payload && typeof m.payload === 'object' ? m.payload : ({} as DecisionPayload);
@@ -865,14 +877,8 @@ export class OpalavaConnector {
         d.sequence,
       ]);
     }
-    const status: DecisionRow['status'] = held
-      ? 'held'
-      : result === 'valid'
-        ? 'inbox'
-        : result === 'not_yet_valid'
-          ? 'waiting'
-          : 'rejected';
-    const row = await this.store(m, d, authentic, held ? 'held' : result, status);
+    const status = statusFor(result, d.notBefore, state.now);
+    const row = await this.store(m, d, authentic, result, status);
     await this.audit('opalava.decision.received', String(d.decisionId ?? '').slice(0, 100) || null, {
       action: typeof d.action === 'string' ? d.action.slice(0, 60) : null,
       result,
@@ -890,7 +896,8 @@ export class OpalavaConnector {
     result: string,
     status: DecisionRow['status'],
   ): Promise<DecisionRow> {
-    const ts = (v: unknown) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v : null);
+    // Only real instants reach the database: '2027-02-30…' would make Postgres refuse the row.
+    const ts = (v: unknown) => (isTimestamp(v) ? v : null);
     const str = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : null);
     let message: unknown = m;
     try {
@@ -934,21 +941,23 @@ export class OpalavaConnector {
     if (!conn || conn.status !== 'active') return;
     const keys = await this.keys();
     const confirmed = new Map(keys.filter((k) => k.confirmed_at).map((k) => [k.key_id, k.public_key]));
+    const unconfirmed = new Map(keys.filter((k) => !k.confirmed_at).map((k) => [k.key_id, k.public_key]));
     const { rows } = await this.db.query<DecisionRow>(
       `SELECT * FROM bauta.opalava_decisions WHERE status = ANY ($1) ORDER BY sequence, id`,
       [statuses],
     );
     for (const row of rows) {
+      const now = Date.now();
       const result = checkDecision(row.message, {
         installationId: conn.installation_id,
         lastSequence: 0,
         seen: () => false,
         confirmedKey: (id) => confirmed.get(id),
-        now: Date.now(),
+        unconfirmedKey: (id) => unconfirmed.get(id),
+        now,
         recheck: true,
       });
-      if (result === 'unknown_key' && row.status === 'held') continue;
-      const status = result === 'valid' ? 'inbox' : result === 'not_yet_valid' ? 'waiting' : 'rejected';
+      const status = statusFor(result, (row.message as SignedMessage<DecisionPayload>)?.payload?.notBefore, now);
       if (status === row.status) continue;
       const { rows: up } = await this.db.query<DecisionRow>(
         `UPDATE bauta.opalava_decisions SET status = $2, check_result = $3 WHERE id = $1 AND status = $4 RETURNING *`,
@@ -1049,6 +1058,8 @@ export class OpalavaConnector {
     }
     if (result !== 'valid')
       throw new ApiError(409, `This decision no longer checks out (${result})`, 'decision_invalid');
+    if (row.not_before && row.not_before.getTime() > Date.now())
+      throw new ApiError(409, 'This decision may not be applied before its notBefore', 'decision_not_yet_valid');
     return this.view(await this.apply(row, by));
   }
 

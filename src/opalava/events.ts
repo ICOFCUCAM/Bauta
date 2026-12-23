@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
-import { ROUTE, TIMESTAMP, USER_REF, UUID } from './protocol.js';
+import { ROUTE, USER_REF, UUID, isTimestamp } from './protocol.js';
 
 /**
  * Events Bauta sends to OPALAVA (protocol §5): metadata only. Every event is rebuilt field by field
@@ -71,14 +71,33 @@ const DETAIL_KEYS = new Set([
 ]);
 
 /**
+ * §5 "What detail may contain": the words a detail key must not contain (lowercased, `_` and `-`
+ * removed) and the value shapes OPALAVA refuses. The allowlist above already avoids them; these
+ * are checked as well, so a key added to it later cannot get a whole batch refused.
+ */
+export const FORBIDDEN_DETAIL_KEY_WORDS = ['email', 'password', 'token', 'cookie', 'header', 'body', 'query', 'name'];
+export const EMAIL_LIKE = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+export const JWT_LIKE = /eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\./;
+
+export const forbiddenDetailKey = (k: string) => {
+  const w = k.toLowerCase().replace(/[_-]/g, '');
+  return FORBIDDEN_DETAIL_KEY_WORDS.some((f) => w.includes(f));
+};
+
+/**
  * Strings in detail: identifiers, codes and short lists only. No "@" (so no email address), no
- * "?", "=" or "&" (no query string), no quotes, and no long unbroken run of token characters.
+ * "?", "=" or "&" (no query string), no quotes, no long unbroken run of token characters, and
+ * nothing shaped like a JWT.
  */
 function safeString(v: string): boolean {
-  return v.length <= 200 && /^[A-Za-z0-9_.:,/ -]*$/.test(v) && !/[A-Za-z0-9_]{40,}/.test(v);
+  return (
+    v.length <= 200 &&
+    /^[A-Za-z0-9_.:,/ -]*$/.test(v) &&
+    !/[A-Za-z0-9_]{40,}/.test(v) &&
+    !EMAIL_LIKE.test(v) &&
+    !JWT_LIKE.test(v)
+  );
 }
-
-const isTimestamp = (v: unknown): v is string => typeof v === 'string' && TIMESTAMP.test(v);
 
 /** The event as the protocol allows it, or null when a required field is missing or malformed. */
 export function cleanEvent(e: Partial<ProtocolEvent> | Record<string, unknown>): ProtocolEvent | null {
@@ -88,16 +107,17 @@ export function cleanEvent(e: Partial<ProtocolEvent> | Record<string, unknown>):
   if (!(EVENT_TYPES as readonly unknown[]).includes(r.type)) return null;
   if (!(SEVERITIES as readonly unknown[]).includes(r.severity)) return null;
   const out: ProtocolEvent = { id: r.id, at: r.at, type: r.type as EventType, severity: r.severity as Severity };
-  if (typeof r.ip === 'string' && isIP(r.ip)) out.ip = r.ip;
+  if (typeof r.ip === 'string' && isIP(r.ip) && !r.ip.includes('%')) out.ip = r.ip;
   if (typeof r.userRef === 'string' && USER_REF.test(r.userRef)) out.userRef = r.userRef;
   if (typeof r.route === 'string' && r.route.length <= 300 && ROUTE.test(r.route)) out.route = r.route;
   if (Number.isSafeInteger(r.status) && (r.status as number) >= 100 && (r.status as number) <= 599)
     out.status = r.status as number;
-  if (Number.isSafeInteger(r.count) && (r.count as number) >= 0) out.count = r.count as number;
+  // count is at least 1 (§5): an event that summarises nothing carries no count.
+  if (Number.isSafeInteger(r.count) && (r.count as number) >= 1) out.count = r.count as number;
   if (r.detail && typeof r.detail === 'object' && !Array.isArray(r.detail)) {
     const d: Record<string, string | number | boolean> = {};
     for (const [k, v] of Object.entries(r.detail as Record<string, unknown>)) {
-      if (Object.keys(d).length >= 16 || !DETAIL_KEYS.has(k)) continue;
+      if (Object.keys(d).length >= 16 || !DETAIL_KEYS.has(k) || forbiddenDetailKey(k)) continue;
       if (typeof v === 'boolean' || (typeof v === 'number' && Number.isSafeInteger(v))) d[k] = v;
       else if (typeof v === 'string' && safeString(v)) d[k] = v;
     }

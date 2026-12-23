@@ -27,13 +27,43 @@ import { freshServer } from './helpers.js';
 const DB = 'bauta_test_opalava_connector';
 const VECTORS = JSON.parse(readFileSync('docs/protocols/bauta-opalava-1.vectors.json', 'utf8'));
 const KEYS = VECTORS.keys as Record<
-  'bauta' | 'opalava' | 'other',
+  'bauta' | 'opalava' | 'other' | 'announced',
   { seed: string; keyId: string; publicKey: string; fingerprint: string }
 >;
 const OPALAVA_KEY = privateKeyFromSeed(Buffer.from(KEYS.opalava.seed, 'hex'));
 const OTHER_KEY = privateKeyFromSeed(Buffer.from(KEYS.other.seed, 'hex'));
+const ANNOUNCED_KEY = privateKeyFromSeed(Buffer.from(KEYS.announced.seed, 'hex'));
 const INSTALLATION = VECTORS.decisions.installationId as string;
 const BASE = '/integration/v1/backend-sources';
+const keyById = (id: string) => Object.values(KEYS).find((k) => k.keyId === id)?.publicKey;
+
+/**
+ * Would OPALAVA accept this event in a batch? §5 as the vectors' reference checker reads it; the
+ * fake OPALAVA refuses a whole batch otherwise, as the real one does.
+ */
+function opalavaAccepts(e: Record<string, unknown>): boolean {
+  const FIELDS = ['id', 'at', 'type', 'severity', 'ip', 'userRef', 'route', 'status', 'count', 'detail'];
+  if (Object.keys(e).some((k) => !FIELDS.includes(k))) return false;
+  if (typeof e.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(e.id))
+    return false;
+  if (typeof e.at !== 'string' || Number.isNaN(Date.parse(e.at)) || new Date(e.at).toISOString() !== e.at) return false;
+  if (typeof e.ip === 'string' && e.ip.includes('%')) return false;
+  if ('count' in e && !(Number.isSafeInteger(e.count) && (e.count as number) >= 1)) return false;
+  const d = e.detail as Record<string, unknown> | undefined;
+  if (d !== undefined) {
+    if (!d || typeof d !== 'object' || Object.keys(d).length > 16) return false;
+    for (const [k, v] of Object.entries(d)) {
+      const w = k.toLowerCase().replace(/[_-]/g, '');
+      if (['email', 'password', 'token', 'cookie', 'header', 'body', 'query', 'name'].some((f) => w.includes(f)))
+        return false;
+      if (typeof v === 'string') {
+        if (v.length > 200 || /[^\s@]+@[^\s@]+\.[^\s@]+/.test(v) || /eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\./.test(v))
+          return false;
+      } else if (!(typeof v === 'boolean' || Number.isSafeInteger(v))) return false;
+    }
+  }
+  return true;
+}
 
 // ------------------------------------------------------------------------ the fake OPALAVA
 
@@ -45,7 +75,7 @@ interface Batch {
 
 class FakeOpalava {
   url = '';
-  tokens = new Set<string>(['oet_valid_token_1', 'oet_valid_token_2']);
+  tokens = new Set<string>(['oet_valid_token_1', 'oet_valid_token_2', 'oet_valid_token_3']);
   credential = '';
   bautaKey = '';
   revoked = false;
@@ -120,7 +150,8 @@ class FakeOpalava {
       const m = JSON.parse(raw) as SignedMessage<Batch['payload']>;
       const p = m.payload;
       if (!verifySignature(this.bautaKey, p, m.signature) || p.installationId !== INSTALLATION || p.kind !== 'events')
-        return send(400, { error: 'invalid_batch' });
+        return send(400, { error: 'invalid_batch', message: 'bad signature' });
+      if (!p.events.every(opalavaAccepts)) return send(400, { error: 'invalid_batch', message: 'refused event' });
       const c = canonical(p);
       if (this.accepted.has(p.sequence))
         return this.accepted.get(p.sequence) === c
@@ -256,14 +287,14 @@ test('the protocol files are the ones both repositories share', () => {
     createHash('sha256')
       .update(readFileSync(`docs/protocols/${f}`))
       .digest('hex');
-  assert.equal(hash('bauta-opalava-1.md'), '335e78daf643e5df38ad49445658f8189dbf55a1556a870f3754947c42a3faa1');
+  assert.equal(hash('bauta-opalava-1.md'), '68bfe97281e07578c51994778e3d3577df0b525f9e560a75367b3a863dc0192b');
   assert.equal(
     hash('bauta-opalava-1.vectors.json'),
-    '16d045825c235a886c8624541d295e9e33850725533de1fed8694d3a101b440a',
+    'db19f1fc8e7547c46e191650ec2058384c09cd390c1487d9ef336551d3b6c05b',
   );
   assert.equal(
     hash('bauta-opalava-1.gen-vectors.mjs'),
-    '0fbc518887df1b069f3f05af29631ffce0419f1ea540d43078adc99efa8ddffe',
+    '8ae396f4713c4130926e4714a9ce9fedee7b3cc4e3b680d34960911bf97f0360',
   );
 });
 
@@ -290,16 +321,31 @@ test('every test vector: keys, canonical forms, signed messages and decisions', 
     assert.ok(verifySignature(KEYS[m.signer].publicKey, m.message.payload, m.message.signature), name);
   }
   const d = VECTORS.decisions;
-  assert.equal(d.cases.length, 35);
+  assert.equal(d.cases.length, 66);
+  assert.deepEqual(d.pinnedUnconfirmedKeys, [KEYS.announced.keyId]);
+  const results = new Set<string>();
   for (const c of d.cases as { name: string; message: SignedMessage; expected: string }[]) {
     const got = checkDecision(c.message, {
       installationId: d.installationId,
       lastSequence: d.lastSequence,
       seen: (id) => d.seenDecisionIds.includes(id),
-      confirmedKey: (id) => (d.pinnedKeys.includes(id) ? KEYS.opalava.publicKey : undefined),
+      confirmedKey: (id) => (d.pinnedKeys.includes(id) ? keyById(id) : undefined),
+      unconfirmedKey: (id) => (d.pinnedUnconfirmedKeys.includes(id) ? keyById(id) : undefined),
       now: Date.parse(d.checkAt),
     });
     assert.equal(got, c.expected, c.name);
+    results.add(got);
+  }
+  assert.ok(results.has('held') && results.has('protocol_mismatch') && results.has('valid'));
+  // The event cases: the fake OPALAVA's checker agrees with every one, and Bauta's sanitizer never
+  // lets a refused one through as it is.
+  const evs = VECTORS.events.cases as { name: string; event: Record<string, unknown>; expected: string }[];
+  assert.equal(evs.length, 19);
+  for (const c of evs) {
+    assert.equal(opalavaAccepts(c.event) ? 'accepted' : 'invalid_batch', c.expected, c.name);
+    const cleaned = cleanEvent(c.event);
+    if (cleaned) assert.ok(opalavaAccepts(cleaned as unknown as Record<string, unknown>), c.name);
+    if (c.expected === 'invalid_batch') assert.notDeepEqual(cleaned, c.event, c.name);
   }
 });
 
@@ -327,6 +373,20 @@ test('events keep only what the protocol allows', () => {
   assert.deepEqual(Object.keys(e!).sort(), ['at', 'detail', 'id', 'severity', 'type']);
   assert.deepEqual(e!.detail, { action: 'user.delete' });
   assert.equal(cleanEvent({ id: randomUUID(), at: new Date().toISOString(), type: 'run_sql', severity: 'info' }), null);
+  // count is at least 1, ip carries no zone, and detail never carries an email address or a JWT.
+  const base = { id: randomUUID(), at: new Date().toISOString(), type: 'sentinel.blocked', severity: 'low' } as const;
+  assert.equal(cleanEvent({ ...base, count: 0 })!.count, undefined);
+  assert.equal(cleanEvent({ ...base, count: 3 })!.count, 3);
+  assert.equal(cleanEvent({ ...base, ip: 'fe80::1%eth0' })!.ip, undefined);
+  assert.equal(cleanEvent({ ...base, id: base.id.toUpperCase() }), null);
+  assert.equal(cleanEvent({ ...base, at: '2026-02-30T00:00:00.000Z' }), null);
+  const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln';
+  const dirty = cleanEvent({
+    ...base,
+    detail: { rule: jwt, category: 'a@b.co', code: 'x.y@example.com', email: 'z', fileName: 'q', mode: 'observe' },
+  })!;
+  assert.deepEqual(dirty.detail, { mode: 'observe' });
+  assert.ok(opalavaAccepts(dirty as unknown as Record<string, unknown>));
 });
 
 // ------------------------------------------------------------------------ enrollment
@@ -500,14 +560,44 @@ test('rejections: unknown action, wrong installation, replay and a forged signat
   const first = opa.publish({ scope: { cidr: '203.0.113.70' } });
   // The same decision id again, with a higher sequence.
   const replay = opa.publish({ decisionId: first.decisionId, scope: { cidr: '203.0.113.71' } });
+  // Malformed common fields are protocol_mismatch (§6.2 check 1), whatever else is wrong.
+  const noReason = opa.publish({ reason: '', scope: { cidr: '203.0.113.72' } });
+  const upper = opa.publish({ decisionId: randomUUID().toUpperCase(), scope: { cidr: '203.0.113.73' } });
+  const feb30 = opa.publish({ expiresAt: '2027-02-30T00:00:00.000Z', scope: { cidr: '203.0.113.74' } });
   await sync();
   const results = await s.ctx.db.query(
     `SELECT sequence::int, check_result FROM bauta.opalava_decisions WHERE sequence = ANY ($1) ORDER BY sequence`,
-    [[unknown.sequence, other.sequence, forged.sequence, first.sequence, replay.sequence]],
+    [
+      [
+        unknown.sequence,
+        other.sequence,
+        forged.sequence,
+        first.sequence,
+        replay.sequence,
+        noReason.sequence,
+        upper.sequence,
+        feb30.sequence,
+      ],
+    ],
   );
   assert.deepEqual(
     results.rows.map((r) => r.check_result),
-    ['unknown_action', 'wrong_installation', 'bad_signature', 'valid', 'replayed'],
+    [
+      'unknown_action',
+      'wrong_installation',
+      'bad_signature',
+      'valid',
+      'replayed',
+      'protocol_mismatch',
+      'protocol_mismatch',
+      'protocol_mismatch',
+    ],
+  );
+  for (const ip of ['203.0.113.72', '203.0.113.73', '203.0.113.74']) assert.notEqual((await from(ip)).statusCode, 403);
+  await sync();
+  assert.equal(
+    (feedback('decision.rejected', noReason.decisionId)[0]?.detail as Record<string, unknown>)?.code,
+    'protocol_mismatch',
   );
   assert.equal((await from('203.0.113.71')).statusCode !== 403, true);
 });
@@ -539,6 +629,33 @@ test('expiry lifts a restriction on its own; withdraw lifts one early', async ()
   assert.notEqual((await from('198.51.100.9')).statusCode, 403);
   await sync();
   assert.equal(feedback('decision.lifted', target).length, 1);
+});
+
+test('a decision inside the notBefore grace is valid but waits until notBefore', async () => {
+  assert.equal(
+    (await admin('PUT', '/admin/v1/opalava/auto-apply', { classes: ['block_ip', 'withdraw'] })).statusCode,
+    200,
+  );
+  const now = Date.now();
+  const later = opa.publish({
+    scope: { cidr: '203.0.113.130' },
+    issuedAt: new Date(now).toISOString(),
+    notBefore: new Date(now + 3000).toISOString(),
+    expiresAt: new Date(now + 3_600_000).toISOString(),
+  });
+  await sync();
+  const row = await decision(later.decisionId);
+  assert.equal(row.check_result, 'valid');
+  assert.equal(row.status, 'waiting');
+  assert.equal(row.can_apply, false);
+  assert.notEqual((await from('203.0.113.130')).statusCode, 403, 'not applied before notBefore');
+  assert.equal((await admin('POST', `/admin/v1/opalava/decisions/${later.decisionId}/apply`)).statusCode, 409);
+  await new Promise((r) => setTimeout(r, Math.max(0, now + 3200 - Date.now())));
+  await sync();
+  assert.equal((await decision(later.decisionId)).status, 'applied');
+  assert.equal((await from('203.0.113.130')).statusCode, 403);
+  await sync();
+  assert.equal(feedback('decision.applied', later.decisionId).length, 1);
 });
 
 test('the other actions, each with Bauta’s own mechanism', async () => {
@@ -655,6 +772,55 @@ test('the other actions, each with Bauta’s own mechanism', async () => {
     keys: [{ keyId: KEYS.other.keyId, fingerprint: KEYS.other.fingerprint }],
   });
   assert.equal((await decision(byNew.decisionId)).status, 'applied');
+});
+
+test('a route rate limit counts each client address on its own, never all clients together', async () => {
+  const d = opa.publish({
+    action: 'rate_limit',
+    scope: { target: 'route', value: 'GET /auth/v1/settings', perMinute: 10 },
+  });
+  await sync();
+  assert.equal((await admin('POST', `/admin/v1/opalava/decisions/${d.decisionId}/apply`)).json().status, 'applied');
+  const hit = (ip: string) =>
+    s.app.inject({ method: 'GET', url: '/auth/v1/settings', headers: { apikey: anon }, remoteAddress: ip });
+  const a: number[] = [];
+  for (let i = 0; i < 12; i++) a.push((await hit('198.18.0.1')).statusCode);
+  assert.equal(a.filter((c) => c === 429).length, 2, String(a));
+  // Another address still gets its own ten.
+  const b: number[] = [];
+  for (let i = 0; i < 10; i++) b.push((await hit('198.18.0.2')).statusCode);
+  assert.equal(b.filter((c) => c === 429).length, 0, String(b));
+  const w = opa.publish({ action: 'withdraw', scope: { decisionId: d.decisionId } });
+  await sync();
+  assert.equal((await decision(w.decisionId)).status, 'applied');
+  assert.notEqual((await hit('198.18.0.1')).statusCode, 429);
+});
+
+test('an announced key not confirmed by its expiresAt is dropped; a confirmed one stays', async () => {
+  const d = opa.publish({
+    action: 'announce_key',
+    scope: { keyId: KEYS.announced.keyId, publicKey: KEYS.announced.publicKey },
+  });
+  await sync();
+  assert.equal((await admin('POST', `/admin/v1/opalava/decisions/${d.decisionId}/apply`)).json().status, 'applied');
+  const ids = async () => (await status()).opalava_keys.map((k: { key_id: string }) => k.key_id);
+  assert.ok((await ids()).includes(KEYS.announced.keyId));
+  // A decision signed by it is held, then expires with the key unconfirmed.
+  const byIt = opa.publish({ keyId: KEYS.announced.keyId, scope: { cidr: '203.0.113.140' } }, ANNOUNCED_KEY);
+  await sync();
+  assert.equal((await decision(byIt.decisionId)).status, 'held');
+  // Both announcements run out: the unconfirmed key goes, the confirmed one (other) stays.
+  await s.ctx.db.query(
+    `UPDATE bauta.opalava_keys SET expires_at = now() - interval '1 second' WHERE source = 'announced'`,
+  );
+  await sync();
+  const left = await ids();
+  assert.ok(!left.includes(KEYS.announced.keyId), String(left));
+  assert.ok(left.includes(KEYS.other.keyId), String(left));
+  const after = opa.publish({ keyId: KEYS.announced.keyId, scope: { cidr: '203.0.113.141' } }, ANNOUNCED_KEY);
+  await sync();
+  assert.equal((await decision(after.decisionId)).check_result, 'unknown_key');
+  assert.notEqual((await from('203.0.113.141')).statusCode, 403);
 });
 
 test('events carry no email, token, body, query string or file name', async () => {
@@ -864,6 +1030,11 @@ test('disconnecting lifts every OPALAVA restriction, even when OPALAVA is unreac
   for (const t of ['opalava_connection', 'opalava_keys', 'opalava_spool', 'opalava_user_refs'])
     assert.equal((await s.ctx.db.query(`SELECT count(*)::int AS n FROM bauta.${t}`)).rows[0].n, 0, t);
   assert.equal((await status()).connected, false);
+  // Except quarantine_object: the object stays in quarantine for an admin to review.
+  const q = (await admin('GET', '/admin/v1/storage/quarantine')).json();
+  assert.ok(
+    q.some((x: { kind: string; name: string }) => x.kind === 'opalava_decision' && x.name === 'docs/suspicious.bin'),
+  );
   opa.mode = 'up';
 });
 
@@ -882,4 +1053,33 @@ test('a credential OPALAVA revokes marks the connection revoked and sending stop
   assert.equal(opa.batches.length, sent, 'nothing more is sent once revoked');
   // Disconnecting still works, and tells OPALAVA nothing it can't take.
   assert.equal((await admin('POST', '/admin/v1/opalava/disconnect')).statusCode, 200);
+});
+
+test('after a 401, applied restrictions stay until they expire or Bauta disconnects', async () => {
+  opa.decisions = [];
+  const r = await admin('POST', '/admin/v1/opalava/connect', { url: opa.url, enrollment_token: 'oet_valid_token_3' });
+  assert.equal(r.statusCode, 200, r.body);
+  const ok = await admin('POST', '/admin/v1/opalava/confirm', {
+    keys: [{ keyId: KEYS.opalava.keyId, fingerprint: (await status()).opalava_keys[0].fingerprint_display }],
+  });
+  assert.equal(ok.statusCode, 200, ok.body);
+  assert.equal((await admin('PUT', '/admin/v1/opalava/auto-apply', { classes: ['block_ip'] })).statusCode, 200);
+  const short = opa.publish({ scope: { cidr: '203.0.113.120' }, expiresAt: new Date(Date.now() + 2500).toISOString() });
+  const long = opa.publish({ scope: { cidr: '203.0.113.121' } });
+  await sync();
+  assert.equal((await decision(short.decisionId)).status, 'applied');
+  assert.equal((await decision(long.decisionId)).status, 'applied');
+  opa.revoked = true;
+  await sync();
+  assert.equal((await status()).status, 'revoked');
+  assert.equal((await from('203.0.113.120')).statusCode, 403, 'still applied after the 401');
+  assert.equal((await from('203.0.113.121')).statusCode, 403, 'still applied after the 401');
+  await new Promise((res) => setTimeout(res, 2700));
+  await sync();
+  assert.notEqual((await from('203.0.113.120')).statusCode, 403, 'expired on its own schedule');
+  assert.equal((await decision(short.decisionId)).status, 'expired');
+  assert.equal((await from('203.0.113.121')).statusCode, 403);
+  opa.revoked = false;
+  assert.equal((await admin('POST', '/admin/v1/opalava/disconnect')).statusCode, 200);
+  assert.notEqual((await from('203.0.113.121')).statusCode, 403, 'lifted by disconnecting');
 });

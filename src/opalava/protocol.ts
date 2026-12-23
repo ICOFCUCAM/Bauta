@@ -26,6 +26,7 @@ export const TEST_KEY_FINGERPRINTS = new Set([
   '3ecc84d05fccba0febf1d85a10ff5192b391cf5fbe3508f18ef924058d030c83',
   '5b7a4f5d1ab3420a9274a53a55ebbdbb9beada534dc9b85679cd995263e7bf23',
   '057e6682b1baf69ff4efd08b8ae121a0df7ad717bcc5aabfe3835b51fbe1d362',
+  '86c6960691b4af62dc5e9c1bca76f8c4a2f555bc3ee6dc1185d29f997db786ed',
 ]);
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
@@ -149,13 +150,21 @@ export const REJECTION_CODES = [
   'expired',
   'not_yet_valid',
 ] as const;
-export type CheckResult = (typeof REJECTION_CODES)[number] | 'valid';
+/** `held`: signed by a pinned key the owner has not confirmed; neither applied nor rejected (§6.2). */
+export type CheckResult = (typeof REJECTION_CODES)[number] | 'valid' | 'held';
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const USER_REF = /^u_[0-9a-f]{32}$/;
 export const ROUTE = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) \/[^?\s]*$/;
 export const KEY_ID = /^[A-Za-z0-9._-]{1,64}$/;
 export const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/** A timestamp of §3: a real instant, written exactly as toISOString writes it. */
+export function isTimestamp(v: unknown): v is string {
+  if (typeof v !== 'string' || !TIMESTAMP.test(v)) return false;
+  const ms = Date.parse(v);
+  return Number.isFinite(ms) && new Date(ms).toISOString() === v;
+}
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const exact = (s: unknown, keys: string[]): s is Record<string, unknown> =>
@@ -245,38 +254,54 @@ export interface CheckState {
   seen: (decisionId: string) => boolean;
   /** The public key of a pinned, confirmed OPALAVA key with this id. */
   confirmedKey: (keyId: string) => string | undefined;
+  /** The public key of a pinned OPALAVA key the owner has not confirmed yet. */
+  unconfirmedKey?: (keyId: string) => string | undefined;
   now: number;
-  /** Re-checking a decision kept as not_yet_valid: its own id and sequence were already accepted. */
+  /** Re-checking a decision kept as held or waiting: its own id and sequence were already accepted. */
   recheck?: boolean;
 }
 
+/** §6.2 check 1: the common and decision fields other than action and scope. */
+function fieldsWellFormed(d: Partial<DecisionPayload>): boolean {
+  return (
+    typeof d.installationId === 'string' &&
+    UUID.test(d.installationId) &&
+    typeof d.keyId === 'string' &&
+    KEY_ID.test(d.keyId) &&
+    typeof d.decisionId === 'string' &&
+    UUID.test(d.decisionId) &&
+    Number.isSafeInteger(d.sequence) &&
+    (d.sequence as number) >= 1 &&
+    [d.issuedAt, d.notBefore, d.expiresAt].every(isTimestamp) &&
+    typeof d.reason === 'string' &&
+    d.reason.length >= 1 &&
+    d.reason.length <= 500 &&
+    (d.caseRef === undefined || (typeof d.caseRef === 'string' && d.caseRef.length <= 100))
+  );
+}
+
 /**
- * The checks of §6.2, in order; the first one that fails is the result. Malformed common fields
- * the protocol names no code for are folded into the nearest check: a sequence that is not an
- * integer is sequence_regressed, a timestamp that is not one is lifetime_exceeds_ceiling, and a
- * bad decisionId, reason or caseRef is bad_scope.
+ * The checks of §6.2, in order; the first one that fails is the result. A decision signed by a
+ * pinned key the owner has not confirmed is `held` once checks 1 to 6 pass: the rest run again
+ * after confirmation.
  */
 export function checkDecision(msg: unknown, st: CheckState): CheckResult {
   const m = msg as Partial<SignedMessage> | null;
   const d = (isPlainObject(m) && isPlainObject(m.payload) ? m.payload : null) as Partial<DecisionPayload> | null;
-  if (!d || d.protocol !== PROTOCOL || d.kind !== 'decision') return 'protocol_mismatch';
-  const key = typeof d.keyId === 'string' ? st.confirmedKey(d.keyId) : undefined;
+  if (!d || d.protocol !== PROTOCOL || d.kind !== 'decision' || !fieldsWellFormed(d)) return 'protocol_mismatch';
+  const confirmed = st.confirmedKey(d.keyId!);
+  const key = confirmed ?? st.unconfirmedKey?.(d.keyId!);
   if (!key) return 'unknown_key';
   if (!verifySignature(key, d, m!.signature)) return 'bad_signature';
   if (d.installationId !== st.installationId) return 'wrong_installation';
   if (!st.recheck) {
-    if (typeof d.decisionId === 'string' && st.seen(d.decisionId)) return 'replayed';
-    if (!Number.isSafeInteger(d.sequence) || !((d.sequence as number) > st.lastSequence)) return 'sequence_regressed';
+    if (st.seen(d.decisionId!)) return 'replayed';
+    if (!(d.sequence! > st.lastSequence)) return 'sequence_regressed';
   }
+  if (!confirmed) return 'held';
   if (typeof d.action !== 'string' || !Object.hasOwn(ACTION_CEILINGS, d.action)) return 'unknown_action';
   const action = d.action as Action;
   if (!scopeValid(action, d.scope)) return 'bad_scope';
-  if (typeof d.decisionId !== 'string' || !UUID.test(d.decisionId)) return 'bad_scope';
-  if (typeof d.reason !== 'string' || d.reason.length < 1 || d.reason.length > 500) return 'bad_scope';
-  if (d.caseRef !== undefined && (typeof d.caseRef !== 'string' || d.caseRef.length > 100)) return 'bad_scope';
-  const times = [d.issuedAt, d.notBefore, d.expiresAt];
-  if (times.some((t) => typeof t !== 'string' || !TIMESTAMP.test(t) || Number.isNaN(Date.parse(t))))
-    return 'lifetime_exceeds_ceiling';
   const nb = Date.parse(d.notBefore!);
   const ex = Date.parse(d.expiresAt!);
   if (nb > ex || ex - nb > ACTION_CEILINGS[action] * 1000) return 'lifetime_exceeds_ceiling';
