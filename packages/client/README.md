@@ -7,7 +7,9 @@ It has no dependencies, is fully typed, and runs in browsers, Node.js 20+, Deno 
 Not yet on npm (`npm install @bauta/client` will work once it is published). Until then, build a package from a clone of the repository and install that:
 
 ```bash
-npm pack ./packages/client          # writes bauta-client-<version>.tgz
+git clone --depth 1 https://github.com/ICOFCUCAM/stopalava
+npm install --prefix stopalava/packages/client --no-save typescript@5   # packing builds the client
+npm pack ./stopalava/packages/client     # writes bauta-client-<version>.tgz
 npm install ./bauta-client-*.tgz
 ```
 
