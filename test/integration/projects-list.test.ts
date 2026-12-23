@@ -81,7 +81,10 @@ test('the list: this project marked, addresses rebuilt from the domain, odd entr
 });
 
 test('the route is access-controlled: project:read, never anonymous', async () => {
-  assert.equal((await s.app.inject({ method: 'GET', url: '/admin/v1/projects', remoteAddress: newIp() })).statusCode, 401);
+  assert.equal(
+    (await s.app.inject({ method: 'GET', url: '/admin/v1/projects', remoteAddress: newIp() })).statusCode,
+    401,
+  );
   const anon = await s.ctx.jwt.anonKey;
   assert.ok([401, 403].includes((await call('/admin/v1/projects', anon)).statusCode));
   const mk = async (scopes: string[]) => {

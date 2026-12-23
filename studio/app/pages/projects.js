@@ -206,7 +206,9 @@ function listCard(list) {
 /** The add-project command builder (item 526): fields in, the exact command out. @param {string[]} taken */
 function newProjectCard(taken) {
   const input = (/** @type {string} */ label, /** @type {string} */ placeholder) =>
-    /** @type {HTMLInputElement} */ (h('input', { type: 'text', placeholder, 'aria-label': label, autocomplete: 'off' }));
+    /** @type {HTMLInputElement} */ (
+      h('input', { type: 'text', placeholder, 'aria-label': label, autocomplete: 'off' })
+    );
   const name = input('Name', 'shop');
   const domain = input('Domain', 'api.shop.example.com');
   const siteUrl = input('Site URL', 'https://shop.example.com (optional)');

@@ -502,7 +502,10 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
           const { removeProject } = await import('./deploy-projects.js');
           await removeProject(io, {
             dir: o.dir ?? 'deploy',
-            name: required(rest[0], 'deploy remove-project <name> --yes [--confirm-name <name>] [--no-backup] [--last]'),
+            name: required(
+              rest[0],
+              'deploy remove-project <name> --yes [--confirm-name <name>] [--no-backup] [--last]',
+            ),
             yes: o.yes,
             confirm: o['confirm-name'],
             backup: !o['no-backup'],
