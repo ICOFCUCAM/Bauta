@@ -1,4 +1,13 @@
 import { readFile, writeFile } from 'node:fs/promises';
+import {
+  checkSequence,
+  readReleaseState,
+  ReleaseError,
+  verifyRelease,
+  writeReleaseState,
+  type VerifiedRelease,
+} from './release.js';
+import { checkUpdateLicence, type LicenceSource } from './update-licence.js';
 
 /**
  * Rehearsed upgrades with automatic rollback (design 04). The steps talk to the running server
@@ -9,15 +18,20 @@ import { readFile, writeFile } from 'node:fs/promises';
 export interface UpgradeRuntime {
   /** The version running now (BAUTA_VERSION). */
   currentVersion(): Promise<string>;
-  /** Fetch the new version (docker pull), so a missing release fails before anything changes. */
-  pull(version: string): Promise<void>;
+  /**
+   * Fetch the new version (docker pull), so a missing release fails before anything changes. With
+   * a signed digest, fetch exactly `image@digest` and report the digest of what was fetched.
+   */
+  pull(version: string, digest?: string): Promise<{ digest?: string } | void>;
   /** Run `version`'s migrations against the database `name` (a restored copy). */
   rehearse(version: string, database: string): Promise<{ ok: boolean; output: string }>;
   dropDatabase(name: string): Promise<void>;
-  /** Run `version` (recreate the container). */
-  switchTo(version: string): Promise<void>;
+  /** Run `version` (recreate the container), pinned to `digest` when it is a verified release. */
+  switchTo(version: string, digest?: string): Promise<void>;
+  /** The digest the running version is pinned to, if any. */
+  currentDigest?(): Promise<string | undefined>;
   /** Restore a backup in place without the API (when no version can start). */
-  restoreBackup(version: string, backupId: string): Promise<{ ok: boolean; output: string }>;
+  restoreBackup(version: string, backupId: string, digest?: string): Promise<{ ok: boolean; output: string }>;
 }
 
 export interface Api {
@@ -26,7 +40,8 @@ export interface Api {
   ready(): Promise<{ ready: boolean; version: string } | null>;
 }
 
-export type Step = 'preflight' | 'pull' | 'backup' | 'rehearsal' | 'switch' | 'rollback' | 'restore';
+export type Step =
+  'preflight' | 'verify' | 'licence' | 'pull' | 'backup' | 'rehearsal' | 'switch' | 'rollback' | 'restore';
 
 export interface UpgradeState {
   from: string;
@@ -35,6 +50,10 @@ export interface UpgradeState {
   finished_at?: string;
   status: 'running' | 'completed' | 'aborted' | 'rolled_back' | 'restored' | 'failed';
   backup?: string;
+  /** The image digest `from` ran pinned to (for rollbacks). */
+  from_digest?: string;
+  /** The verified release (null: an unsigned development build installed with --allow-unsigned). */
+  release?: null | { version: string; sequence: number; digest: string; kid: string; fingerprint: string };
   steps: { step: Step; at: string; ok: boolean; detail: string }[];
 }
 
@@ -45,6 +64,27 @@ export interface UpgradeOptions {
   pollMs?: number;
   log?: (line: string) => void;
   stateFile?: string;
+  /** Verify the signed release before anything changes (BEFORE-STRIPE L6). */
+  verify?: {
+    /** release.json and its signature for a version; null when the release publishes none. */
+    fetch(version: string): Promise<{ manifest: Buffer; signature: string } | null>;
+    image: string;
+    /** Where the highest accepted release sequence is kept (anti-rollback). */
+    releaseStateFile: string;
+    /** The deployment runs with NODE_ENV=production: unsigned releases are never installed. */
+    production: boolean;
+    allowUnsigned?: boolean;
+    allowDowngrade?: boolean;
+    trusted?: Record<string, string>;
+  };
+  /** Check the licence authorises updates (BEFORE-STRIPE L10); required for production deployments. */
+  licence?: {
+    required: boolean;
+    source: LicenceSource;
+    cacheFile: string;
+    now?: number;
+    trusted?: Record<string, string>;
+  };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -82,6 +122,64 @@ export async function upgrade(rt: UpgradeRuntime, api: Api, o: UpgradeOptions): 
     await record('preflight', true, `already running ${o.to}`);
     return finish('completed');
   }
+  state.from_digest = await rt.currentDigest?.().catch(() => undefined);
+
+  // 0. The release is signed by a pinned release key, not older than what was accepted, and this
+  // installation's licence authorises updates. Nothing has been fetched or changed yet.
+  let release: VerifiedRelease | null = null;
+  if (o.verify) {
+    const v = o.verify;
+    try {
+      if (v.allowUnsigned && v.production)
+        throw new ReleaseError(
+          'unsigned_refused',
+          '--allow-unsigned is for development builds only: this deployment runs with NODE_ENV=production, so every release must be signed',
+        );
+      const files = await v.fetch(o.to);
+      if (!files?.signature) {
+        if (!v.allowUnsigned)
+          throw new ReleaseError(
+            'unsigned',
+            `${o.to} is not a signed release (${files ? 'release.json has no signature' : 'no release.json was found'}): refusing to install it`,
+          );
+        state.release = null;
+        await record('verify', true, `UNSIGNED development build ${o.to}: not verified (--allow-unsigned)`);
+      } else {
+        release = verifyRelease(files.manifest, files.signature, { version: o.to, image: v.image }, v.trusted);
+        checkSequence(release, await readReleaseState(v.releaseStateFile), v.allowDowngrade);
+        state.release = {
+          version: release.version,
+          sequence: release.sequence,
+          digest: release.digest,
+          kid: release.kid,
+          fingerprint: release.fingerprint,
+        };
+        await record(
+          'verify',
+          true,
+          `signed release ${release.sequence} (key ${release.kid}, ${release.fingerprint}); image ${release.reference}`,
+        );
+      }
+    } catch (e) {
+      await record('verify', false, (e as Error).message);
+      return finish('aborted');
+    }
+  }
+  if (o.licence) {
+    if (!o.licence.required) {
+      await record('licence', true, 'development deployment: updates need no licence');
+    } else {
+      const a = await checkUpdateLicence({
+        source: o.licence.source,
+        cacheFile: o.licence.cacheFile,
+        releasedAt: release?.released_at,
+        now: o.licence.now,
+        trusted: o.licence.trusted,
+      }).catch((e: Error) => ({ authorised: false, reason: `the licence could not be checked: ${e.message}` }));
+      await record('licence', a.authorised, a.reason);
+      if (!a.authorised) return finish('aborted');
+    }
+  }
 
   // 1. Preflight: healthy now, and nothing in the diagnostics that would make things worse.
   const now = await api.ready().catch(() => null);
@@ -105,8 +203,13 @@ export async function upgrade(rt: UpgradeRuntime, api: Api, o: UpgradeOptions): 
 
   // 2. The new version exists.
   try {
-    await rt.pull(o.to);
-    await record('pull', true, `fetched ${o.to}`);
+    const got = (await rt.pull(o.to, release?.digest)) || undefined;
+    if (release && got?.digest !== release.digest)
+      throw new ReleaseError(
+        'digest_mismatch',
+        `the fetched image is ${got?.digest ?? 'of unknown digest'}, not the signed ${release.digest}`,
+      );
+    await record('pull', true, release ? `fetched ${release.reference} (digest verified)` : `fetched ${o.to}`);
   } catch (e) {
     await record('pull', false, `cannot fetch ${o.to}: ${(e as Error).message}`);
     return finish('aborted');
@@ -178,15 +281,16 @@ export async function upgrade(rt: UpgradeRuntime, api: Api, o: UpgradeOptions): 
   }
 
   // 5. Switch, and wait for the new version to be ready.
-  await rt.switchTo(o.to);
+  await rt.switchTo(o.to, release?.digest);
   if (await waitReady(o.to)) {
+    if (release && o.verify) await writeReleaseState(o.verify.releaseStateFile, release);
     await record('switch', true, `${o.to} is running and ready`);
     return finish('completed');
   }
   await record('switch', false, `${o.to} did not become ready`);
 
   // 6. Roll back to the previous version.
-  await rt.switchTo(from);
+  await rt.switchTo(from, state.from_digest);
   if (await waitReady(from)) {
     await record('rollback', true, `${from} is running again`);
     return finish('rolled_back');
@@ -194,12 +298,12 @@ export async function upgrade(rt: UpgradeRuntime, api: Api, o: UpgradeOptions): 
   await record('rollback', false, `${from} does not start on the upgraded database`);
 
   // 7. Last resort: restore the safety backup in place, then start the previous version.
-  const restored = await rt.restoreBackup(from, started.id);
+  const restored = await rt.restoreBackup(from, started.id, state.from_digest);
   if (!restored.ok) {
     await record('restore', false, restored.output.trim().slice(-800));
     return finish('failed');
   }
-  await rt.switchTo(from);
+  await rt.switchTo(from, state.from_digest);
   const back = await waitReady(from);
   await record('restore', back, back ? `restored ${started.id}; ${from} is running` : `${from} still does not start`);
   return finish(back ? 'restored' : 'failed');
@@ -216,11 +320,11 @@ export async function rollback(
   const state = JSON.parse(await readFile(stateFile, 'utf8')) as UpgradeState;
   if (o.restoreData) {
     if (!state.backup) throw new Error('The last upgrade has no safety backup to restore');
-    const r = await rt.restoreBackup(state.from, state.backup);
+    const r = await rt.restoreBackup(state.from, state.backup, state.from_digest);
     if (!r.ok) throw new Error(`Restoring ${state.backup} failed: ${r.output.trim().slice(-500)}`);
     log(`✓ restored ${state.backup}`);
   }
-  await rt.switchTo(state.from);
+  await rt.switchTo(state.from, state.from_digest);
   const end = Date.now() + (o.readyTimeoutMs ?? 180_000);
   let ok = false;
   while (Date.now() < end) {

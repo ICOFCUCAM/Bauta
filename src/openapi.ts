@@ -1107,6 +1107,17 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(403, 404) },
         }),
       },
+      '/admin/v1/licence/updates': {
+        get: op(
+          'Licence',
+          'The latest signed release (verified against the pinned release keys), whether it is newer than this server and whether the licence authorises it. Read only when asked; ?refresh=1 reads again (project:read)',
+          SERVICE,
+          {
+            parameters: [{ name: 'refresh', in: 'query', schema: { type: 'string' } }],
+            responses: { 200: ok('Result'), ...errors(403) },
+          },
+        ),
+      },
       '/admin/v1/licence/events': {
         get: op(
           'Licence',

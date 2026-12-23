@@ -121,7 +121,7 @@ services:
     networks: [default]
 
   bauta:
-    image: ${IMAGE}:\${BAUTA_VERSION:?}
+    image: ${IMAGE}:\${BAUTA_VERSION:?}\${BAUTA_IMAGE_DIGEST:-}
     restart: unless-stopped
     stop_grace_period: 30s
     env_file: bauta.env

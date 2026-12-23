@@ -53,7 +53,7 @@ services:
     shm_size: 256mb
 
   bauta:
-    image: ${IMAGE}:\${BAUTA_VERSION:?}
+    image: ${IMAGE}:\${BAUTA_VERSION:?}\${BAUTA_IMAGE_DIGEST:-}
     restart: unless-stopped
     # Longer than SHUTDOWN_TIMEOUT (20 s), so requests in flight can finish before Docker kills it.
     stop_grace_period: 30s
@@ -302,7 +302,7 @@ export async function deployInit(io: Io, o: DeployOptions) {
   const apiDbPassword = newSecret(24);
   await write('.env', composeEnv({ domain, email, version, dbPassword, apiDbPassword }), 0o600);
   await write('bauta.env', appEnv({ domain, siteUrl, pitr, dbPassword, apiDbPassword }), 0o600);
-  await write('.gitignore', '.env\nbauta.env\n.upgrade.json\n');
+  await write('.gitignore', '.env\nbauta.env\n.upgrade.json\n.licence-cache.json\n');
   await write('README.md', readme({ domain }));
   io.out(green(bold(`Created a production deployment for ${domain} in ${dir}`)));
   for (const f of [

@@ -5,6 +5,7 @@ import { Jwt } from '../auth/jwt.js';
 import { IMAGE } from '../cli/deploy.js';
 import { parseEnv } from '../cli/project.js';
 import type { Api, UpgradeRuntime } from './upgrade.js';
+import type { LicenceSource } from './update-licence.js';
 
 /** Runs a command; never through a shell. */
 export type Exec = (cmd: string, args: string[], cwd: string) => Promise<{ code: number; output: string }>;
@@ -45,17 +46,91 @@ export class ComposeRuntime implements UpgradeRuntime {
     return v;
   }
 
-  async setVersion(version: string) {
-    const file = path.join(this.dir, '.env');
-    const text = await readFile(file, 'utf8');
-    if (!/^BAUTA_VERSION=.*$/m.test(text)) throw new Error('BAUTA_VERSION is missing from .env');
-    await writeFile(file, text.replace(/^BAUTA_VERSION=.*$/m, `BAUTA_VERSION=${version}`));
+  async currentDigest() {
+    return /^@?(sha256:[0-9a-f]{64})$/.exec((await this.env('.env')).BAUTA_IMAGE_DIGEST ?? '')?.[1];
   }
 
-  async pull(version: string) {
-    // An image built or loaded locally (air-gapped servers, tests) is used as it is.
-    if ((await this.exec('docker', ['image', 'inspect', `${IMAGE}:${version}`], this.dir)).code === 0) return;
+  /**
+   * Set BAUTA_VERSION and BAUTA_IMAGE_DIGEST (`@sha256:…`, empty for an unsigned development
+   * build) in .env. docker-compose.yml runs `image:${BAUTA_VERSION}${BAUTA_IMAGE_DIGEST}`, and a
+   * reference with a digest runs exactly that image, whatever the tag points to now.
+   */
+  async setVersion(version: string, digest?: string) {
+    if (digest !== undefined && !/^sha256:[0-9a-f]{64}$/.test(digest)) throw new Error(`Invalid digest ${digest}`);
+    const file = path.join(this.dir, '.env');
+    let text = await readFile(file, 'utf8');
+    if (!/^BAUTA_VERSION=.*$/m.test(text)) throw new Error('BAUTA_VERSION is missing from .env');
+    text = text.replace(/^BAUTA_VERSION=.*$/m, `BAUTA_VERSION=${version}`);
+    const line = `BAUTA_IMAGE_DIGEST=${digest ? `@${digest}` : ''}`;
+    text = /^BAUTA_IMAGE_DIGEST=.*$/m.test(text)
+      ? text.replace(/^BAUTA_IMAGE_DIGEST=.*$/m, line)
+      : text.replace(/^(BAUTA_VERSION=.*)$/m, `$1\n${line}`);
+    await writeFile(file, text);
+    if (digest) await this.pinComposeFile();
+  }
+
+  /** Deployments made before signed releases run `image:${BAUTA_VERSION}`: add the digest to it. */
+  private async pinComposeFile() {
+    const file = path.join(this.dir, 'docker-compose.yml');
+    const text = await readFile(file, 'utf8');
+    if (text.includes('${BAUTA_IMAGE_DIGEST')) return;
+    const from = `image: ${IMAGE}:\${BAUTA_VERSION:?}`;
+    if (!text.includes(from))
+      throw new Error(`docker-compose.yml does not run ${IMAGE}:\${BAUTA_VERSION}: cannot pin the release digest`);
+    await writeFile(file, text.split(from).join(`${from}\${BAUTA_IMAGE_DIGEST:-}`));
+  }
+
+  async pull(version: string, digest?: string) {
+    if (digest) {
+      // Exactly the signed image: by digest, never by a tag that can be moved.
+      const ref = `${IMAGE}@${digest}`;
+      if ((await this.exec('docker', ['image', 'inspect', ref], this.dir)).code !== 0)
+        await this.must(['pull', ref], `docker pull ${ref}`);
+      const out = await this.must(
+        ['image', 'inspect', '--format', '{{json .RepoDigests}}', ref],
+        `docker image inspect ${ref}`,
+      );
+      let repoDigests: string[] = [];
+      try {
+        repoDigests = JSON.parse(out.trim()) ?? [];
+      } catch {
+        /* reported as an unknown digest below */
+      }
+      const got = repoDigests.find((d) => d === ref) ?? repoDigests.find((d) => d.startsWith(`${IMAGE}@`));
+      return { digest: got?.slice(IMAGE.length + 1) };
+    }
+    // An unsigned development build, built or loaded locally (tests), is used as it is.
+    if ((await this.exec('docker', ['image', 'inspect', `${IMAGE}:${version}`], this.dir)).code === 0) return {};
     await this.must(['pull', `${IMAGE}:${version}`], `docker pull ${IMAGE}:${version}`);
+    return {};
+  }
+
+  /** Development deployments may install unsigned builds; production ones never. */
+  async production() {
+    return (await this.env('bauta.env')).NODE_ENV === 'production';
+  }
+
+  /**
+   * The deployment's active licence and installation id, read from its database (any Bauta
+   * version with licensing). Read-only, and local to this machine.
+   */
+  licenceSource(): LicenceSource {
+    return {
+      read: async () => {
+        const q = (sql: string) =>
+          this.must(
+            ['compose', 'exec', '-T', 'db', 'psql', '-U', 'postgres', '-d', 'bauta', '-At', '-c', sql],
+            'reading the licence',
+          );
+        const id = (await q('SELECT installation_id FROM bauta.installation LIMIT 1')).trim();
+        if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error('the installation id could not be read');
+        const text = await q(
+          `SELECT encode(convert_to(licence, 'UTF8'), 'base64') FROM bauta.licences WHERE deactivated_at IS NULL LIMIT 1`,
+        );
+        const b64 = text.replace(/\s+/g, '');
+        return { installation_id: id, licence: b64 ? Buffer.from(b64, 'base64').toString('utf8') : null };
+      },
+    };
   }
 
   /** The new version's migrations against the copy, from a one-off container on the deployment's network. */
@@ -103,13 +178,13 @@ export class ComposeRuntime implements UpgradeRuntime {
     );
   }
 
-  async switchTo(version: string) {
-    await this.setVersion(version);
+  async switchTo(version: string, digest?: string) {
+    await this.setVersion(version, digest);
     await this.must(['compose', 'up', '-d', '--no-deps', 'bauta'], `starting ${version}`);
   }
 
-  async restoreBackup(version: string, backupId: string) {
-    await this.setVersion(version);
+  async restoreBackup(version: string, backupId: string, digest?: string) {
+    await this.setVersion(version, digest);
     await this.exec('docker', ['compose', 'stop', 'bauta'], this.dir);
     const r = await this.exec(
       'docker',

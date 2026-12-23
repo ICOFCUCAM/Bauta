@@ -163,6 +163,7 @@ export async function licencePage() {
             ' on the server.',
           ),
     ),
+    updatesCard(),
     l
       ? h(
           'div',
@@ -230,6 +231,79 @@ export async function licencePage() {
           ),
     ),
     documentsCard(support),
+  );
+}
+
+/**
+ * Updates (BEFORE-STRIPE L6, L10): the latest signed release, read only when asked. Its signature
+ * is verified on this server against the release keys built into Bauta; the request sends nothing
+ * about this installation.
+ */
+function updatesCard() {
+  const box = h(
+    'div',
+    { 'data-part': 'updates' },
+    h(
+      'p',
+      { class: 'muted' },
+      'Check whether a newer signed release is available and whether your licence authorises it. Install it with ',
+      h('code', null, 'bauta upgrade --to <version>'),
+      ', which verifies the same signature and the licence again before changing anything.',
+    ),
+  );
+  const check = async () => {
+    try {
+      const u = await api.get('/admin/v1/licence/updates?refresh=1');
+      const rows = [
+        ['Running', h('code', null, u.current)],
+        ...(u.latest
+          ? [
+              ['Latest release', `${u.latest.version} (${day(u.latest.released_at)})`],
+              [
+                'Update available',
+                u.update_available === null ? 'Unknown (development build)' : u.update_available ? 'Yes' : 'No',
+              ],
+              ['Authorised by your licence', u.updates_authorised ? 'Yes' : 'No'],
+              ['Signature', `Verified: key ${u.latest.kid}`],
+              ['Key fingerprint', h('code', null, u.latest.fingerprint)],
+              ['Image', h('code', null, u.latest.reference)],
+            ]
+          : [['Signature', u.signature.error ? `Not verified: ${u.signature.error}` : 'Not checked']]),
+      ];
+      box.replaceChildren(
+        h(
+          'p',
+          { role: 'status' },
+          h(
+            'span',
+            { class: ['badge', u.latest && u.update_available && u.updates_authorised ? 'good' : 'warn'] },
+            u.latest
+              ? u.update_available
+                ? u.updates_authorised
+                  ? 'Update available'
+                  : 'Update not authorised'
+                : 'Up to date'
+              : 'Not checked',
+          ),
+          ' ',
+          u.summary,
+        ),
+        h('dl', { class: 'kv' }, ...rows.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
+      );
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  return h(
+    'div',
+    { class: 'card', 'data-card': 'updates' },
+    h(
+      'div',
+      { class: 'row-between' },
+      h('h2', null, 'Updates'),
+      h('button', { class: 'ghost', onclick: check }, icon('refresh'), ' Check for updates'),
+    ),
+    box,
   );
 }
 
