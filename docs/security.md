@@ -389,7 +389,7 @@ The contract:
 - **Fingerprints.** The upgrade log, `.upgrade.json` and Studio's **Settings → Licence → Updates** show the key id and its fingerprint (`SHA256:…` of the raw public key) for each verified release.
 - **Provenance.** The release workflow also attaches GitHub build-provenance attestations (Sigstore) and an SBOM to the image. They remain as extra provenance you can check with your own tools; `bauta upgrade` does not need them.
 
-Until Wankong LLC's release key is listed in `src/ops/release-keys.ts`, no release verifies, so production deployments cannot upgrade with `bauta upgrade`. See [releasing.md](releasing.md#signed-releases).
+Wankong LLC's release key `bauta-release-2026` (fingerprint `SHA256:XIV2saBRP5n8VabnrN9E02xqn1PfZ9oB2p2v70C8wD0`) is pinned in `src/ops/release-keys.ts`. Binaries built before it was pinned trust no key, so their production deployments cannot upgrade with `bauta upgrade`. See [releasing.md](releasing.md#signed-releases).
 
 ## Reporting vulnerabilities
 

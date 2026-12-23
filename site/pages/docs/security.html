@@ -516,7 +516,7 @@ BAUTA_URL=https://api.example.com BAUTA_TOKEN=stp_pat_… bauta gates --remote -
 <li><strong>Fingerprints.</strong> The upgrade log, <code>.upgrade.json</code> and Studio's <strong>Settings → Licence → Updates</strong> show the key id and its fingerprint (<code>SHA256:…</code> of the raw public key) for each verified release.</li>
 <li><strong>Provenance.</strong> The release workflow also attaches GitHub build-provenance attestations (Sigstore) and an SBOM to the image. They remain as extra provenance you can check with your own tools; <code>bauta upgrade</code> does not need them.</li>
 </ul>
-<p>Until Wankong LLC's release key is listed in <code>src/ops/release-keys.ts</code>, no release verifies, so production deployments cannot upgrade with <code>bauta upgrade</code>. See releasing.md.</p>
+<p>Wankong LLC's release key <code>bauta-release-2026</code> (fingerprint <code>SHA256:XIV2saBRP5n8VabnrN9E02xqn1PfZ9oB2p2v70C8wD0</code>) is pinned in <code>src/ops/release-keys.ts</code>. Binaries built before it was pinned trust no key, so their production deployments cannot upgrade with <code>bauta upgrade</code>. See releasing.md.</p>
 <h2 id="reporting-vulnerabilities">Reporting vulnerabilities</h2>
 <p>See <a href="/docs/security-policy">SECURITY.md</a>.</p>
           </div>

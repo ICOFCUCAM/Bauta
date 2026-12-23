@@ -8,7 +8,10 @@
  * verifies, so a production deployment refuses every upgrade (development deployments can use
  * --allow-unsigned).
  */
-export const RELEASE_KEYS: Readonly<Record<string, string>> = Object.freeze({});
+export const RELEASE_KEYS: Readonly<Record<string, string>> = Object.freeze({
+  // Wankong LLC release key, 2026. Fingerprint SHA256:XIV2saBRP5n8VabnrN9E02xqn1PfZ9oB2p2v70C8wD0
+  'bauta-release-2026': 'Nnx1uKlqgFu9anSm_pnbnT0fzDQ1qartLeiw6FZow9M',
+});
 
 const extra: Record<string, string> = {};
 
