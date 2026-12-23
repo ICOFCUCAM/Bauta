@@ -550,54 +550,54 @@ n	title	verdict	evidence	missing
 549	Connect > Direct: PSQL	Done	studio/app/pages/connect.js:845	
 550	Connect > Direct: Golang	Done	studio/app/pages/connect.js:699	
 551	Connect > Direct: JDBC	Done	studio/app/pages/connect.js:733	
-552	Connect > Direct: .NET	Done	studio/app/pages/connect.js:756	
-553	Connect > Direct: Node.js	Done	studio/app/pages/connect.js:674 (pg)	
-554	Connect > Direct: PHP	Done	studio/app/pages/connect.js:774	
-555	Connect > Direct: Python	Done	studio/app/pages/connect.js:685 (psycopg)	
-556	Connect > Direct: SQLAlchemy	Done	studio/app/pages/connect.js:829	
-557	Connect > Framework: Next.js	Done	studio/app/pages/connect.js:41,222	
-558	Connect > Framework: React Router	Done	studio/app/pages/connect.js:307	
-559	Connect > Framework: React	Done	studio/app/pages/connect.js:65	
-560	Connect > Framework: Nuxt	Done	studio/app/pages/connect.js:372	
-561	Connect > Framework: Vue.JS	Done	studio/app/pages/connect.js:89	
-562	Connect > Framework: SvelteKit	Done	studio/app/pages/connect.js:113	
-563	Connect > Framework: Solid.js	Done	studio/app/pages/connect.js:424	
-564	Connect > Framework: Astro	Done	studio/app/pages/connect.js:405	
-565	Connect > Framework: Refine	Done	studio/app/pages/connect.js:477	
-566	Connect > Framework: TanStack Start	Done	studio/app/pages/connect.js:447	
-567	Connect > Framework: Flask (Python)	Done	studio/app/pages/connect.js:502	
+552	Connect > Direct: .NET	Done	studio/app/pages/connect.js:818; test/integration/connect-snippets.test.ts:183 dotnet new console + dotnet add package Npgsql, snippet run against the database	Needs npm/PyPI/NuGet reachable (skipped with the reason otherwise)
+553	Connect > Direct: Node.js	Done	studio/app/pages/connect.js:735; test/integration/connect-snippets.test.ts:155 snippet run with pg against the database	
+554	Connect > Direct: PHP	Done	studio/app/pages/connect.js:836; test/integration/connect-snippets.test.ts:170 snippet run with PDO pdo_pgsql against the database	
+555	Connect > Direct: Python	Done	studio/app/pages/connect.js:747; test/integration/connect-snippets.test.ts:204 pip install from the page in a venv, snippet run against the database	Needs npm/PyPI/NuGet reachable (skipped with the reason otherwise)
+556	Connect > Direct: SQLAlchemy	Done	studio/app/pages/connect.js:910; test/integration/connect-snippets.test.ts:204 pip install from the page, snippet run against the database	Needs npm/PyPI/NuGet reachable (skipped with the reason otherwise)
+557	Connect > Framework: Next.js	Done	studio/app/pages/connect.js:59; JS_INSTALL studio/app/pages/connect.js:38 (TypeScript installed into the clone before npm pack); packages/client/build.mjs, tsconfig.cjs.json build with TS 5.9/6/7; test/integration/connect-snippets.test.ts:97 runs the exact command on a fresh clone, then ESM+CJS import query the server	Framework snippet code itself is not compiled by a test
+558	Connect > Framework: React Router	Done	studio/app/pages/connect.js:360; JS_INSTALL studio/app/pages/connect.js:38 (TypeScript installed into the clone before npm pack); packages/client/build.mjs, tsconfig.cjs.json build with TS 5.9/6/7; test/integration/connect-snippets.test.ts:97 runs the exact command on a fresh clone, then ESM+CJS import query the server	Framework snippet code itself is not compiled by a test
+559	Connect > Framework: React	Done	studio/app/pages/connect.js:83; JS_INSTALL studio/app/pages/connect.js:38 (TypeScript installed into the clone before npm pack); packages/client/build.mjs, tsconfig.cjs.json build with TS 5.9/6/7; test/integration/connect-snippets.test.ts:97 runs the exact command on a fresh clone, then ESM+CJS import query the server	Framework snippet code itself is not compiled by a test
+560	Connect > Framework: Nuxt	Done	studio/app/pages/connect.js:426; JS_INSTALL studio/app/pages/connect.js:38 (TypeScript installed into the clone before npm pack); packages/client/build.mjs, tsconfig.cjs.json build with TS 5.9/6/7; test/integration/connect-snippets.test.ts:97 runs the exact command on a fresh clone, then ESM+CJS import query the server	Framework snippet code itself is not compiled by a test
+561	Connect > Framework: Vue.JS	Done	studio/app/pages/connect.js:107; JS_INSTALL studio/app/pages/connect.js:38 (TypeScript installed into the clone before npm pack); packages/client/build.mjs, tsconfig.cjs.json build with TS 5.9/6/7; test/integration/connect-snippets.test.ts:97 runs the exact command on a fresh clone, then ESM+CJS import query the server	Framework snippet code itself is not compiled by a test
+562	Connect > Framework: SvelteKit	Done	studio/app/pages/connect.js:131; JS_INSTALL studio/app/pages/connect.js:38 (TypeScript installed into the clone before npm pack); packages/client/build.mjs, tsconfig.cjs.json build with TS 5.9/6/7; test/integration/connect-snippets.test.ts:97 runs the exact command on a fresh clone, then ESM+CJS import query the server	Framework snippet code itself is not compiled by a test
+563	Connect > Framework: Solid.js	Done	studio/app/pages/connect.js:478; JS_INSTALL studio/app/pages/connect.js:38 (TypeScript installed into the clone before npm pack); packages/client/build.mjs, tsconfig.cjs.json build with TS 5.9/6/7; test/integration/connect-snippets.test.ts:97 runs the exact command on a fresh clone, then ESM+CJS import query the server	Framework snippet code itself is not compiled by a test
+564	Connect > Framework: Astro	Done	studio/app/pages/connect.js:459; JS_INSTALL studio/app/pages/connect.js:38 (TypeScript installed into the clone before npm pack); packages/client/build.mjs, tsconfig.cjs.json build with TS 5.9/6/7; test/integration/connect-snippets.test.ts:97 runs the exact command on a fresh clone, then ESM+CJS import query the server	Framework snippet code itself is not compiled by a test
+565	Connect > Framework: Refine	Done	studio/app/pages/connect.js:531; test/integration/connect-snippets.test.ts:267 npm install from the page; dataProvider(createClient(...)).getList against the API	Needs npm/PyPI/NuGet reachable (skipped with the reason otherwise)
+566	Connect > Framework: TanStack Start	Done	studio/app/pages/connect.js:501; JS_INSTALL studio/app/pages/connect.js:38 (TypeScript installed into the clone before npm pack); packages/client/build.mjs, tsconfig.cjs.json build with TS 5.9/6/7; test/integration/connect-snippets.test.ts:97 runs the exact command on a fresh clone, then ESM+CJS import query the server	Framework snippet code itself is not compiled by a test
+567	Connect > Framework: Flask (Python)	Done	studio/app/pages/connect.js:556; test/integration/connect-snippets.test.ts:204 Python client pip-installed from a clone, Flask route run with test_client against the API	Needs npm/PyPI/NuGet reachable (skipped with the reason otherwise)
 568	Connect > Framework: .NET	Done	clients/csharp (Bauta for .NET 8+ and .NET Standard 2.1): queries with typed rows, auth with refresh, session storage, OTP, OAuth PKCE, ID tokens, MFA, admin; storage with transforms and streams; Edge Functions with IAsyncEnumerable streaming; realtime changes, Broadcast and Presence with reconnect; Connect > .NET (C#) snippet uses it; 11 tests against a real server on both builds	
-569	Connect > Framework: App Router	Done	studio/app/pages/connect.js:41,222 (SSR signed-in users)	
-570	Connect > Framework: Pages Router	Done	studio/app/pages/connect.js:280	
-571	Connect > Framework: Vite	Done	studio/app/pages/connect.js:65 React (Vite)	
-572	Connect > Framework: Create React App	Done	studio/app/pages/connect.js:348	
+569	Connect > Framework: App Router	Done	studio/app/pages/connect.js:275; JS_INSTALL studio/app/pages/connect.js:38 (TypeScript installed into the clone before npm pack); packages/client/build.mjs, tsconfig.cjs.json build with TS 5.9/6/7; test/integration/connect-snippets.test.ts:97 runs the exact command on a fresh clone, then ESM+CJS import query the server	Framework snippet code itself is not compiled by a test
+570	Connect > Framework: Pages Router	Done	studio/app/pages/connect.js:333; JS_INSTALL studio/app/pages/connect.js:38 (TypeScript installed into the clone before npm pack); packages/client/build.mjs, tsconfig.cjs.json build with TS 5.9/6/7; test/integration/connect-snippets.test.ts:97 runs the exact command on a fresh clone, then ESM+CJS import query the server	Framework snippet code itself is not compiled by a test
+571	Connect > Framework: Vite	Done	studio/app/pages/connect.js:83; JS_INSTALL studio/app/pages/connect.js:38 (TypeScript installed into the clone before npm pack); packages/client/build.mjs, tsconfig.cjs.json build with TS 5.9/6/7; test/integration/connect-snippets.test.ts:97 runs the exact command on a fresh clone, then ESM+CJS import query the server	Framework snippet code itself is not compiled by a test
+572	Connect > Framework: Create React App	Done	studio/app/pages/connect.js:402; JS_INSTALL studio/app/pages/connect.js:38 (TypeScript installed into the clone before npm pack); packages/client/build.mjs, tsconfig.cjs.json build with TS 5.9/6/7; test/integration/connect-snippets.test.ts:97 runs the exact command on a fresh clone, then ESM+CJS import query the server	Framework snippet code itself is not compiled by a test
 573	Connect > Framework: ASP.NET Core & Blazor	Done	studio/app/pages/connect.js aspnet: the C# client as a singleton, WithAccessToken queries as the caller of an ASP.NET Core endpoint (tested), Blazor component with live updates; clients/csharp/README.md ASP.NET Core (JwtBearer with the JWKS) and Blazor WebAssembly session storage; README samples compile	
 574	Connect > Framework: Unity	Done	studio/app/pages/connect.js unity: the C# client's .NET Standard 2.1 build (dotnet publish into Assets/Plugins), auth, queries, realtime and Broadcast; callbacks run on the registering SynchronizationContext (Unity main thread, tested with a custom context); IL2CPP link.xml and the WebGL limit documented; tests pass on the netstandard2.1 build under .NET 8, not run inside the Unity editor	
-575	Connect > Mobile: Expo React Native	Done	Expo installs the client from the repository like the other JS targets (studio/app/pages/connect.js)	
+575	Connect > Mobile: Expo React Native	Done	studio/app/pages/connect.js:612; JS_INSTALL studio/app/pages/connect.js:38 (TypeScript installed into the clone before npm pack); packages/client/build.mjs, tsconfig.cjs.json build with TS 5.9/6/7; test/integration/connect-snippets.test.ts:97 runs the exact command on a fresh clone, then ESM+CJS import query the server	Framework snippet code itself is not compiled by a test
 576	Connect > Mobile: Flutter	Done	studio/app/pages/connect.js:150; clients/dart	
-577	Connect > Mobile: Ionic React	Done	studio/app/pages/connect.js:583	
+577	Connect > Mobile: Ionic React	Done	studio/app/pages/connect.js:641; JS_INSTALL studio/app/pages/connect.js:38 (TypeScript installed into the clone before npm pack); packages/client/build.mjs, tsconfig.cjs.json build with TS 5.9/6/7; test/integration/connect-snippets.test.ts:97 runs the exact command on a fresh clone, then ESM+CJS import query the server	Framework snippet code itself is not compiled by a test
 578	Connect > Mobile: Swift	Done	studio/app/pages/connect.js:180; clients/swift	
 579	Connect > Mobile: Android Kotlin	Done	studio/app/pages/connect.js:167; clients/kotlin	
-580	Connect > Mobile: Ionic Angular	Done	studio/app/pages/connect.js:612	
-581	Connect > ORM: Prisma	Done	studio/app/pages/connect.js:794	
-582	Connect > ORM: Drizzle	Done	studio/app/pages/connect.js:812	
-583	Connect > MCP: Antigravity	Done	studio/app/pages/connect.js:1030 (mcp-remote bridge config)	
+580	Connect > Mobile: Ionic Angular	Done	studio/app/pages/connect.js:670; JS_INSTALL studio/app/pages/connect.js:38 (TypeScript installed into the clone before npm pack); packages/client/build.mjs, tsconfig.cjs.json build with TS 5.9/6/7; test/integration/connect-snippets.test.ts:97 runs the exact command on a fresh clone, then ESM+CJS import query the server	Framework snippet code itself is not compiled by a test
+581	Connect > ORM: Prisma	Done	studio/app/pages/connect.js:856; test/integration/connect-snippets.test.ts:223 Prisma 7 config from the page: db pull, generate, query through the pg adapter	Needs npm/PyPI/NuGet reachable (skipped with the reason otherwise)
+582	Connect > ORM: Drizzle	Done	studio/app/pages/connect.js:893; test/integration/connect-snippets.test.ts:248 npm install from the page, drizzle-kit pull, db.ts queried	Needs npm/PyPI/NuGet reachable (skipped with the reason otherwise)
+583	Connect > MCP: Antigravity	Done	studio/app/pages/connect.js:1124 ~/.gemini/config/mcp_config.json serverUrl + headers (antigravity.google/docs/mcp); test/integration/connect-snippets.test.ts:290 resolves each config as the client does and calls /mcp (200 with, 401 without)	Not run inside the real client apps
 584	Connect > MCP: ChatGPT	Done	Batch 9 theme 7: Connect → MCP: ChatGPT entry with developer-mode custom app steps and OAuth (no token)	
 585	Connect > MCP: Claude Code	Done	studio/app/pages/connect.js:929	
 586	Connect > MCP: Claude.ai	Done	Batch 9 theme 7: Connect → MCP: Claude.ai custom connector steps with OAuth (no token)	
 587	Connect > MCP: Codex	Done	studio/app/pages/connect.js:973	
 588	Connect > MCP: Cursor	Done	studio/app/pages/connect.js:934	
-589	Connect > MCP: Devin Desktop	Done	studio/app/pages/connect.js:1031 (mcp-remote bridge)	
-590	Connect > MCP: Factory	Done	studio/app/pages/connect.js:1029	
+589	Connect > MCP: Devin Desktop	Done	studio/app/pages/connect.js:1133 .devin/mcp_config.local.json url + transport http + headers (docs.devin.ai); test/integration/connect-snippets.test.ts:290 resolves each config as the client does and calls /mcp (200 with, 401 without)	Not run inside the real client apps
+590	Connect > MCP: Factory	Done	studio/app/pages/connect.js:1111 ~/.factory/mcp.json type http + ${BAUTA_MCP_TOKEN} header (docs.factory.com); test/integration/connect-snippets.test.ts:290 resolves each config as the client does and calls /mcp (200 with, 401 without)	Not run inside the real client apps
 591	Connect > MCP: Gemini CLI	Done	studio/app/pages/connect.js:980	
 592	Connect > MCP: GitHub Copilot	Done	studio/app/pages/connect.js:959	
 593	Connect > MCP: Goose	Done	studio/app/pages/connect.js:1012	
-594	Connect > MCP: Grok	Done	studio/app/pages/connect.js:1033	
-595	Connect > MCP: Kimi Code	Done	studio/app/pages/connect.js:1032	
+594	Connect > MCP: Grok	Done	studio/app/pages/connect.js:1151 .grok/config.toml [mcp_servers.bauta] url + headers ${VAR} (docs.grok.com/build/features/mcp-servers); test/integration/connect-snippets.test.ts:290 resolves each config as the client does and calls /mcp (200 with, 401 without)	Not run inside the real client apps
+595	Connect > MCP: Kimi Code	Done	studio/app/pages/connect.js:1146 .kimi-code/mcp.json url + bearerTokenEnvVar (kimi.com/code/docs); test/integration/connect-snippets.test.ts:290 resolves each config as the client does and calls /mcp (200 with, 401 without)	Not run inside the real client apps
 596	Connect > MCP: Kiro	Done	studio/app/pages/connect.js:1028	
 597	Connect > MCP: OpenCode	Done	studio/app/pages/connect.js:989	
 598	Connect > MCP: VS Code	Done	studio/app/pages/connect.js:945	
-599	Connect > MCP: Warp	Done	studio/app/pages/connect.js:1034	
+599	Connect > MCP: Warp	Done	studio/app/pages/connect.js:1158 Settings → Agents → MCP servers / ~/.warp/.mcp.json url + headers (docs.warp.dev); test/integration/connect-snippets.test.ts:290 resolves each config as the client does and calls /mcp (200 with, 401 without)	Not run inside the real client apps
 600	Connect > MCP: fx	Done	Batch 9 theme 7: fx entry (~/.fx/mcp.json, http URL, OAuth sign-in)	
 601	Connect > MCP: omp	Done	Batch 9 theme 7: omp entry (.omp/mcp.json, http URL, OAuth sign-in)	
 602	Connect > Connection method: Direct connection	Done	studio/app/pages/connect.js:1070; src/admin/connect.ts:65	
