@@ -177,6 +177,30 @@ group by status
 order by requests desc`,
   },
   {
+    id: 'server-errors',
+    title: '5xx responses',
+    description: 'Requests that ended in a server error (status 500 to 599), by service, path and status.',
+    sql: `select service, status, method, path, count(*) as requests, max(at) as last
+from logs
+where status between 500 and 599 and at between :since and :until
+group by service, status, method, path
+order by requests desc
+limit 100`,
+  },
+  {
+    id: 'rest-requests',
+    title: 'REST requests',
+    description: 'Data API traffic under /rest/v1 only: requests, errors and duration per table.',
+    sql: `select method, split_part(split_part(path, '?', 1), '/', 4) as resource, count(*) as requests,
+       count(*) filter (where status >= 400) as errors,
+       round(avg(duration_ms)::numeric, 1) as avg_ms
+from api_logs
+where path like '/rest/v1/%' and at between :since and :until
+group by 1, 2
+order by requests desc
+limit 50`,
+  },
+  {
     id: 'top-paths',
     title: 'Most requested paths',
     description: 'The busiest paths and their error share.',

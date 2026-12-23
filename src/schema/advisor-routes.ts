@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import type { Advisor } from './advisor.js';
+import { DB_UNREACHABLE } from './health-lints.js';
 import { RULES, RULE_BY_KIND, SCALED_RULES, typeOf, type AdvisorType } from './lints.js';
 
 /**
@@ -147,9 +148,48 @@ export function advisorRoutes(app: FastifyInstance, ctx: Ctx, advisor?: Advisor)
       link: string;
     };
     const issues: Issue[] = [];
+    // The database down (or refusing writes): nothing else can be read, the advisor's live view says so.
+    const outageIssue = (): Issue | undefined => {
+      const o = advisor?.outage();
+      return o
+        ? {
+            id: `advisor:${o.key}`,
+            source: 'advisor',
+            category: 'health',
+            severity: 'critical',
+            title: o.title,
+            detail: o.detail ?? null,
+            fix: null,
+            since: o.since,
+            resolved_at: null,
+            link: '#/advisors/~health',
+          }
+        : undefined;
+    };
+    let alertsRule: { enabled: boolean } | undefined;
+    try {
+      alertsRule = (await q(`SELECT enabled FROM bauta.advisor_rules WHERE kind = 'alerts_firing'`))[0] as
+        { enabled: boolean } | undefined;
+    } catch (e) {
+      advisor?.noteUnreachable(e);
+      const o = outageIssue();
+      if (!o) throw e;
+      return {
+        by_category: { security: 0, performance: 0, health: 1 },
+        counts: { open: 1, critical: 1, high: 0, medium: 0, low: 0 },
+        open: [o],
+        resolved: [],
+        database_unreachable: true,
+      };
+    }
+    // The database answers again: the live run records the outage and clears it.
+    if (advisor?.outage()?.kind === DB_UNREACHABLE) await advisor.runLive().catch(() => undefined);
+    const live = outageIssue();
+    if (live) issues.push(live);
+    // Firing alerts are listed one by one below (source alert); the rule decides whether they show.
     for (const f of await q(
       `SELECT key, kind, category, level, title, detail, sql, first_seen, resolved_at FROM bauta.advisor_findings
-        WHERE dismissed_at IS NULL AND level IN ('error', 'warn')
+        WHERE dismissed_at IS NULL AND level IN ('error', 'warn') AND kind <> 'alerts_firing'
           AND (resolved_at IS NULL OR resolved_at > now() - interval '7 days')`,
     ))
       issues.push({
@@ -164,10 +204,12 @@ export function advisorRoutes(app: FastifyInstance, ctx: Ctx, advisor?: Advisor)
         resolved_at: f.resolved_at,
         link: `#/advisors/~${typeOf(f.kind, f.category)}?key=${encodeURIComponent(f.key)}`,
       });
-    for (const i of await q(
-      `SELECT id, rule_name, severity, started_at, resolved_at, message FROM bauta.alert_incidents
-        WHERE resolved_at IS NULL OR resolved_at > now() - interval '7 days'`,
-    ))
+    for (const i of alertsRule?.enabled === false
+      ? []
+      : await q(
+          `SELECT id, rule_name, severity, started_at, resolved_at, message FROM bauta.alert_incidents
+            WHERE resolved_at IS NULL OR resolved_at > now() - interval '7 days'`,
+        ))
       issues.push({
         id: `alert:${i.id}`,
         source: 'alert',

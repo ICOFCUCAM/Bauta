@@ -25,8 +25,15 @@ export const OLDEST_SUPPORTED_MAJOR = 15;
 const ERROR_RATE = 0.05;
 const MIN_REQUESTS = 20;
 /** Checks of what is happening right now: the advisor re-runs them every minute (Advisor.runLive). */
-export const LIVE_CHECKS = new Set(['service error rates', 'realtime health']);
+export const LIVE_CHECKS = new Set(['service error rates', 'realtime health', 'database usable', 'alerts firing']);
+/**
+ * The database did not answer: no finding can be stored while it is down, so the advisor keeps the
+ * outage in memory (Issues shows it from there) and records it as a resolved finding when it is back.
+ */
+export const DB_UNREACHABLE = 'database_unreachable';
 export const LIVE_KINDS = [
+  'database_not_usable',
+  'alerts_firing',
   'api_error_rate_high',
   'auth_error_rate_high',
   'storage_error_rate_high',
@@ -53,6 +60,30 @@ const rule = (
 ): Rule => ({ kind, type, category, level, title, description });
 
 export const BATCH9_RULES: Rule[] = [
+  rule(
+    DB_UNREACHABLE,
+    'health',
+    'configuration',
+    'error',
+    'Database process is down',
+    'Bauta could not reach PostgreSQL: every API, sign-in and storage request that needs the database fails. Checked every minute; while it lasts, Issues shows it, and the outage is kept as a resolved finding when the database is back. Look at the database server’s own logs and whether it is running.',
+  ),
+  rule(
+    'database_not_usable',
+    'health',
+    'configuration',
+    'error',
+    'Database not usable',
+    'PostgreSQL answers but cannot take writes (a read-only standby, or default_transaction_read_only on), or transaction IDs are close to wraparound, after which PostgreSQL stops accepting writes to protect the data. Checked every minute.',
+  ),
+  rule(
+    'alerts_firing',
+    'health',
+    'performance',
+    'warn',
+    'Infrastructure alerts firing',
+    'An alert rule under Observability → Alerts is firing (disk, memory, CPU, replication lag, error rate or another measure crossed its threshold). Turning this rule off also keeps firing alerts out of Issues; alerts still notify their channels. Checked every minute.',
+  ),
   rule(
     'pitr_disabled',
     'security',
@@ -333,6 +364,61 @@ export async function batch9Lints(q: Query, add: Add, check: Check, cfg?: Config
         detail: `${errors} of ${total} requests answered with a 5xx status, in every 5-minute window. Observability → Logs (#/observability/~logs?service=${service}&level=error) shows the errors.`,
       });
     }
+  });
+
+  await check('database usable', async () => {
+    const [d] = await q<{ recovery: boolean; ro: boolean; xid_age: string }>(
+      `SELECT pg_is_in_recovery() AS recovery, current_setting('default_transaction_read_only') = 'on' AS ro,
+              (SELECT max(age(datfrozenxid)) FROM pg_database)::bigint AS xid_age`,
+    );
+    if (!d) return;
+    const age = Number(d.xid_age);
+    const share = Math.round((age / 2_147_483_648) * 100);
+    if (d.recovery || d.ro)
+      add({
+        kind: 'database_not_usable',
+        object: 'database',
+        category: 'configuration',
+        level: 'error',
+        title: d.recovery
+          ? 'The database is a read-only standby: writes fail'
+          : 'The database is read-only (default_transaction_read_only is on): writes fail',
+        detail: d.recovery
+          ? 'DATABASE_URL points at a standby (pg_is_in_recovery() is true). Point it at the primary, or promote this server. Database logs: #/observability/~logs?service=postgres'
+          : 'Turn default_transaction_read_only off (ALTER DATABASE … SET default_transaction_read_only = off, or in postgresql.conf), and check why it was set: some providers set it when the disk is full. Database logs: #/observability/~logs?service=postgres',
+      });
+    else if (age > 1_000_000_000)
+      add({
+        kind: 'database_not_usable',
+        object: 'database',
+        category: 'configuration',
+        level: age > 1_600_000_000 ? 'error' : 'warn',
+        title: `Transaction IDs are ${share}% of the way to wraparound`,
+        detail:
+          'PostgreSQL stops taking writes before wraparound. Vacuum the tables with the oldest relfrozenxid (VACUUM FREEZE), and check that autovacuum is not blocked by long transactions or stale replication slots (Database → Replication).',
+      });
+  });
+
+  await check('alerts firing', async () => {
+    for (const i of await q<{
+      id: string;
+      rule_name: string;
+      severity: string;
+      message: string | null;
+      started_at: Date;
+    }>(
+      `SELECT id::text, rule_name, severity, message, started_at FROM bauta.alert_incidents
+        WHERE resolved_at IS NULL ORDER BY started_at`,
+    ))
+      add({
+        kind: 'alerts_firing',
+        key: `alerts_firing:${i.id}`,
+        object: i.rule_name,
+        category: 'performance',
+        level: i.severity === 'critical' ? 'error' : i.severity === 'warning' ? 'warn' : 'info',
+        title: `Alert firing: ${i.rule_name}`,
+        detail: `${i.message ?? 'The alert crossed its threshold'}, since ${new Date(i.started_at).toISOString()}. Alerts: #/observability/~alerts`,
+      });
   });
 
   await check('realtime health', async () => {

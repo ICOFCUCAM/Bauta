@@ -155,6 +155,43 @@ test('SQL over logs: as the log reader, :since and :until bound, one SELECT only
   assert.ok(tpl.body.templates.length >= 16);
 });
 
+test('templates: REST requests counts only /rest/v1 Data API traffic; 5xx responses only server errors', async () => {
+  // Traffic the two templates must leave out: another API path, another service, a 4xx.
+  await s.ctx.db.query(`
+    INSERT INTO bauta.logs (at, service, level, event, method, path, status, duration_ms, message) VALUES
+      (now() - interval '5 seconds', 'api', 'info', 'http', 'POST', '/graphql/v1', 200, 3, 'gql'),
+      (now() - interval '5 seconds', 'storage', 'error', 'http', 'GET', '/storage/v1/object/a/b', 503, 9, 'down'),
+      (now() - interval '5 seconds', 'auth', 'warn', 'http', 'POST', '/auth/v1/token', 401, 2, 'bad')`);
+  try {
+    const run = async (id: string) => {
+      const t = LOG_TEMPLATES.find((x) => x.id === id);
+      assert.ok(t, id);
+      const r = await call('POST', '/admin/v1/logs/sql', { sql: t.sql, range: '1h' });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      return r.body.rows as Record<string, unknown>[];
+    };
+    const rest = await run('rest-requests');
+    assert.deepEqual(
+      rest.map((x) => [x.method, x.resource, Number(x.requests), Number(x.errors)]),
+      [
+        ['GET', 'users', 40, 4],
+        ['GET', 'posts', 20, 2],
+      ],
+    );
+    const errors = await run('server-errors');
+    assert.deepEqual(
+      errors.map((x) => [x.service, x.status, x.path, Number(x.requests)]),
+      [
+        ['api', 500, '/rest/v1/users', 4],
+        ['api', 500, '/rest/v1/posts', 2],
+        ['storage', 503, '/storage/v1/object/a/b', 1],
+      ],
+    );
+  } finally {
+    await s.ctx.db.query(`DELETE FROM bauta.logs WHERE message IN ('gql', 'down', 'bad')`);
+  }
+});
+
 test('saved log queries and top values', async () => {
   const saved = await call('POST', '/admin/v1/logs/queries', {
     name: 'Errors',

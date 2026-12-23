@@ -5,7 +5,7 @@
  * brings advisor findings, firing alerts and Sentinel together.
  */
 import { api } from '../api.js';
-import { empty, h, icon, pageHeader, stat, toast, when } from '../dom.js';
+import { empty, h, icon, linkify, pageHeader, stat, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { reviewChange } from './database.js';
 
@@ -178,7 +178,7 @@ async function findingsView(type) {
               : null,
         ),
       ),
-      f.detail ? h('p', { class: 'muted' }, f.detail) : null,
+      f.detail ? h('p', { class: 'muted' }, linkify(f.detail)) : null,
       f.rule_description
         ? h('details', null, h('summary', null, 'Why this matters'), h('p', null, f.rule_description))
         : null,
@@ -236,7 +236,7 @@ async function findingsView(type) {
                   ),
                   c.link ? h('a', { href: c.link, class: 'small' }, 'Open') : null,
                 ),
-                c.detail ? h('p', { class: 'muted' }, c.detail) : null,
+                c.detail ? h('p', { class: 'muted' }, linkify(c.detail)) : null,
               ),
             ),
           ),
@@ -444,7 +444,7 @@ export async function issuesPage() {
           h('a', { class: 'button ghost small', href: i.link }, 'Open'),
         ),
       ),
-      i.detail ? h('p', { class: 'muted' }, i.detail) : null,
+      i.detail ? h('p', { class: 'muted' }, linkify(i.detail)) : null,
       i.fix && !i.resolved_at
         ? h('details', null, h('summary', null, 'How to fix'), h('pre', { class: 'code' }, i.fix))
         : null,
@@ -548,7 +548,7 @@ export async function issuePage(params) {
         'section',
         { class: 'card' },
         h('h2', null, 'What it is'),
-        i.detail ? h('p', null, i.detail) : null,
+        i.detail ? h('p', null, linkify(i.detail)) : null,
         i.rule?.description ? h('p', { class: 'muted' }, i.rule.description) : null,
         i.object ? h('p', { class: 'fine' }, 'Object: ', h('code', null, i.object)) : null,
         i.fix ? [h('h3', null, 'How to fix'), h('pre', { class: 'code' }, i.fix)] : null,
@@ -567,7 +567,7 @@ export async function issuePage(params) {
               h('time', { datetime: e.at, title: new Date(e.at).toLocaleString() }, when(e.at)),
               ' ',
               h('strong', null, e.event),
-              e.detail ? h('div', { class: 'muted' }, e.detail) : null,
+              e.detail ? h('div', { class: 'muted' }, linkify(e.detail)) : null,
             ),
           ),
         ),

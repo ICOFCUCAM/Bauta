@@ -766,6 +766,16 @@ test('observability: health, logs with a request’s detail, dashboards, alerts,
 
   await go('observability/~api?service=admin');
   await page.waitForSelector('td code:has-text("GET /admin/v1/overview")');
+  // Each dashboard links to its own logs, with the same time range.
+  await go('observability/~api?service=storage&range=1h');
+  await page.getByRole('link', { name: 'Go to logs' }).click();
+  await page.waitForFunction(() => location.hash.startsWith('#/observability/~logs?service=storage&range=1h'));
+  await page.waitForSelector('td:text-is("storage")');
+  await go('observability/~auth?range=28d');
+  await page.waitForSelector('a.button[aria-pressed="true"]:text-is("28d")');
+  await page.getByRole('link', { name: 'Go to logs' }).click();
+  await page.waitForFunction(() => location.hash === '#/observability/~logs?service=auth&range=28d');
+  await page.waitForSelector('select[aria-label="All services"] option[value="auth"]:checked');
   await go('observability/~database');
   await page.waitForSelector('h2:has-text("Advice")');
   await go('observability/~infrastructure');

@@ -1,8 +1,9 @@
+import type pg from 'pg';
 import type { Database } from '../db/index.js';
 import type { Config } from '../config.js';
 import { performanceAdvisor } from '../observability/health.js';
 import { batch3Lints } from './lints.js';
-import { batch9Lints, LIVE_CHECKS, LIVE_KINDS } from './health-lints.js';
+import { batch9Lints, DB_UNREACHABLE, LIVE_CHECKS, LIVE_KINDS } from './health-lints.js';
 
 /**
  * The database advisor (design 09): performance, schema, configuration and security findings, each
@@ -411,6 +412,39 @@ export class Advisor {
   ) {}
 
   private liveTimer?: NodeJS.Timeout;
+  /**
+   * The database not answering, or refusing to store findings, seen by this server: kept here
+   * because no finding can be written meanwhile. Issues shows it; it is stored when the database
+   * is back (a database outage becomes a resolved finding).
+   */
+  private down?: { kind: string; since: Date; error: string; title?: string; detail?: string };
+  /** Rules turned off, as last read from the database (for the outage, when it cannot be read). */
+  private disabled = new Set<string>();
+
+  /** Note that the database did not answer (from the live run, or a route that tried it). */
+  noteUnreachable(e: unknown) {
+    if (this.down?.kind !== DB_UNREACHABLE)
+      this.down = { kind: DB_UNREACHABLE, since: new Date(), error: String((e as Error)?.message ?? e).slice(0, 300) };
+  }
+
+  /** The outage this server sees now, as a finding; undefined when none or the rule is off. */
+  outage(): (Finding & { since: Date }) | undefined {
+    const d = this.down;
+    if (!d || this.disabled.has(d.kind)) return undefined;
+    const unreachable = d.kind === DB_UNREACHABLE;
+    return {
+      key: `${d.kind}:database`,
+      kind: d.kind,
+      category: 'configuration',
+      level: 'error',
+      object: 'database',
+      since: d.since,
+      title: unreachable ? 'The database is not answering' : (d.title ?? 'The database does not take writes'),
+      detail: unreachable
+        ? `Since ${d.since.toISOString()}: ${d.error}. Every request that needs the database fails. Check that PostgreSQL is running and reachable from this server (DATABASE_URL). Readiness: /health/ready`
+        : `${d.detail ?? ''} Findings cannot be stored until it takes writes: ${d.error}`.trim(),
+    };
+  }
 
   start() {
     if (this.opts.intervalMs <= 0) return;
@@ -431,9 +465,52 @@ export class Advisor {
    * recovered, without touching the other findings. Undefined when another server holds the lock.
    */
   async runLive(): Promise<{ findings: number; new: number; resolved: number } | undefined> {
-    const c = await this.db.pool.connect();
+    let c: pg.PoolClient;
+    let locked: boolean;
     try {
-      if (!(await c.query('SELECT pg_try_advisory_lock($1) AS ok', [LOCK])).rows[0].ok) return undefined;
+      c = await this.db.pool.connect();
+    } catch (e) {
+      this.noteUnreachable(e);
+      throw e;
+    }
+    try {
+      locked = (await c.query('SELECT pg_try_advisory_lock($1) AS ok', [LOCK])).rows[0].ok;
+      this.disabled = new Set(
+        (await c.query<{ kind: string }>(`SELECT kind FROM bauta.advisor_rules WHERE NOT enabled`)).rows.map(
+          (r) => r.kind,
+        ),
+      );
+    } catch (e) {
+      c.release();
+      this.noteUnreachable(e);
+      throw e;
+    }
+    try {
+      // The database answers again: an outage seen here is kept as a resolved finding.
+      const was = this.down;
+      if (was?.kind === DB_UNREACHABLE) {
+        this.down = undefined;
+        if (!this.disabled.has(DB_UNREACHABLE)) {
+          const minutes = Math.max(1, Math.round((Date.now() - was.since.getTime()) / 60_000));
+          const f: Finding = {
+            key: `${DB_UNREACHABLE}:${was.since.toISOString()}`,
+            kind: DB_UNREACHABLE,
+            category: 'configuration',
+            level: 'error',
+            object: 'database',
+            title: `The database did not answer for about ${minutes} minute${minutes === 1 ? '' : 's'}`,
+            detail: `From ${was.since.toISOString()} until it answered again: ${was.error}. Database logs: #/observability/~logs?service=postgres`,
+          };
+          const r = await c.query(
+            `INSERT INTO bauta.advisor_findings (key, kind, category, level, title, detail, object, first_seen, last_seen, resolved_at)
+             SELECT $1, $2, $3, coalesce((SELECT level FROM bauta.advisor_rules WHERE kind = $2), $4), $5, $6, $7, $8, now(), now()
+             ON CONFLICT (key) DO NOTHING`,
+            [f.key, f.kind, f.category, f.level, f.title, f.detail, f.object, was.since],
+          );
+          if (r.rowCount) this.opts.onNew?.([f]);
+        }
+      }
+      if (!locked) return undefined;
       try {
         const findings = (await analyze(this.db, { cfg: this.opts.cfg, live: true })).filter((f) =>
           LIVE_KINDS.includes(f.kind),
@@ -446,7 +523,25 @@ export class Advisor {
             )
           ).rows.map((r) => r.key),
         );
-        await c.query('BEGIN');
+        // READ WRITE: a database with default_transaction_read_only on still takes the finding saying so.
+        try {
+          await c.query('BEGIN READ WRITE');
+          await c.query(`SELECT 1 FROM bauta.advisor_findings WHERE false FOR UPDATE`);
+        } catch (e) {
+          await c.query('ROLLBACK').catch(() => {});
+          // A standby: nothing can be stored, so the finding is kept here for Issues.
+          const f = findings.find((x) => x.kind === 'database_not_usable');
+          if (f)
+            this.down = {
+              kind: f.kind,
+              since: this.down?.since ?? new Date(),
+              error: (e as Error).message,
+              title: f.title,
+              detail: f.detail,
+            };
+          throw e;
+        }
+        if (this.down?.kind === 'database_not_usable') this.down = undefined;
         const fresh: Finding[] = [];
         for (const f of findings) {
           await c.query(

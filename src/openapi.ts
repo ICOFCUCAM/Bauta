@@ -4387,7 +4387,7 @@ export function openApiSpec(): Record<string, unknown> {
           SERVICE,
           {
             description:
-              'Each issue has a category (security, performance or health); by_category counts the open ones.',
+              'Each issue has a category (security, performance or health); by_category counts the open ones. When the database does not answer, the list holds only the outage the advisor saw (database_unreachable: true). Firing alerts are left out while the alerts_firing rule is off.',
             parameters: [query('category', 'Only this category', { enum: ['security', 'performance', 'health'] })],
             responses: { 200: ok('Issues'), ...errors(400) },
           },

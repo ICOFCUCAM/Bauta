@@ -9,6 +9,7 @@ import {
   formDialog,
   h,
   icon,
+  linkify,
   pageHeader,
   stat,
   toast,
@@ -37,7 +38,7 @@ const TABS = [
   ['usage', 'Usage'],
   ['diagnostics', 'Diagnostics'],
 ];
-const RANGES = ['10m', '30m', '1h', '3h', '6h', '24h', '7d', '14d', '30d'];
+const RANGES = ['10m', '30m', '1h', '3h', '6h', '24h', '7d', '14d', '28d', '30d'];
 
 const query = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
 const tabLink = (/** @type {string} */ id, /** @type {Record<string, string>} */ q = {}) => {
@@ -239,7 +240,12 @@ async function diagnostics() {
             { 'data-check': c.id },
             h('td', null, h('span', { class: ['badge', tone[/** @type {'ok'} */ (c.status)]] }, c.status)),
             h('td', null, c.area),
-            h('td', null, h('strong', null, c.title), c.detail ? h('div', { class: 'muted small' }, c.detail) : null),
+            h(
+              'td',
+              null,
+              h('strong', null, c.title),
+              c.detail ? h('div', { class: 'muted small' }, linkify(c.detail)) : null,
+            ),
             h('td', null, c.fix ?? h('span', { class: 'muted' }, '—')),
           ),
         ),
@@ -289,7 +295,7 @@ async function overview() {
               { class: c.status },
               h('span', { 'aria-hidden': 'true' }, icons[/** @type {'ok'} */ (c.status)], ' '),
               c.link ? h('a', { href: c.link }, c.title) : c.title,
-              c.detail ? h('small', { class: 'muted' }, ` ${c.detail}`) : null,
+              c.detail ? h('small', { class: 'muted' }, ' ', ...linkify(c.detail)) : null,
             ),
           ),
         ),
@@ -416,6 +422,19 @@ function serviceTable(/** @type {any[]} */ rows, /** @type {string} */ range) {
 }
 
 // ---------------------------------------------------------------------------- logs
+
+/**
+ * A "Go to logs" link for a dashboard: the Logs tab filtered to one service, same time range.
+ * @param {string} service
+ * @param {string} range
+ */
+export function logsLink(service, range) {
+  return h(
+    'a',
+    { class: 'button secondary small', href: tabLink('logs', { service, range }), 'data-logs-link': service },
+    'Go to logs',
+  );
+}
 
 const SERVICES = [
   'api',
@@ -846,7 +865,7 @@ async function services() {
   return h(
     'div',
     null,
-    pageHeader('Observability', null, 'Traffic, errors and latency per route'),
+    pageHeader('Observability', logsLink(service, range), 'Traffic, errors and latency per route'),
     tabs('api'),
     h(
       'div',
@@ -952,7 +971,7 @@ async function auth() {
   return h(
     'div',
     null,
-    pageHeader('Observability', null, 'Sign-ups, sign-ins and failures'),
+    pageHeader('Observability', logsLink('auth', range), 'Sign-ups, sign-ins and failures'),
     tabs('auth'),
     rangePicker('auth', range),
     h(
@@ -1115,7 +1134,7 @@ async function database() {
   return h(
     'div',
     null,
-    pageHeader('Observability', null, 'Connections, throughput, locks and slow queries'),
+    pageHeader('Observability', logsLink('postgres', range), 'Connections, throughput, locks and slow queries'),
     tabs('database'),
     rangePicker('database', range),
     h(
@@ -1147,7 +1166,7 @@ async function database() {
               'li',
               { class: i.level },
               h('strong', null, i.title),
-              i.detail ? h('p', { class: 'muted' }, i.detail) : null,
+              i.detail ? h('p', { class: 'muted' }, linkify(i.detail)) : null,
               i.sql
                 ? h(
                     'div',
@@ -1271,7 +1290,7 @@ async function functions() {
   return h(
     'div',
     null,
-    pageHeader('Observability', null, 'Invocations, errors, durations and cold starts'),
+    pageHeader('Observability', logsLink('functions', range), 'Invocations, errors, durations and cold starts'),
     tabs('functions'),
     rangePicker('functions', range),
     h(
@@ -1348,7 +1367,7 @@ async function realtime() {
   return h(
     'div',
     null,
-    pageHeader('Observability', null, 'Connections, channels and message rates'),
+    pageHeader('Observability', logsLink('realtime', range), 'Connections, channels and message rates'),
     tabs('realtime'),
     rangePicker('realtime', range),
     spike
@@ -1383,7 +1402,7 @@ async function webhooks() {
   return h(
     'div',
     null,
-    pageHeader('Observability', null, 'Delivery success, latency and the queue'),
+    pageHeader('Observability', logsLink('webhooks', range), 'Delivery success, latency and the queue'),
     tabs('webhooks'),
     rangePicker('webhooks', range),
     h(

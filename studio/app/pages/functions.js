@@ -667,6 +667,7 @@ function metricsCard(name) {
         ['1h', 'Last hour'],
         ['24h', 'Last 24 hours'],
         ['7d', 'Last 7 days'],
+        ['28d', 'Last 28 days'],
         ['30d', 'Last 30 days'],
       ].map(([v, l]) => h('option', { value: v, selected: v === '24h' }, l)),
     )

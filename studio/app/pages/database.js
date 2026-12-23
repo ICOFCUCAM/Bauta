@@ -12,6 +12,7 @@ import {
   formDialog,
   h,
   icon,
+  linkify,
   pageHeader,
   qi,
   replace,
@@ -1926,7 +1927,7 @@ async function advisorTab() {
               : null,
         ),
       ),
-      f.detail ? h('p', { class: 'muted' }, f.detail) : null,
+      f.detail ? h('p', { class: 'muted' }, linkify(f.detail)) : null,
       f.sql ? h('pre', { class: 'code' }, f.sql) : null,
       h('small', { class: 'muted' }, `First seen ${when(f.first_seen)}`),
     );
