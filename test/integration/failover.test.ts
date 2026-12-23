@@ -1,7 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { chmod, chown, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
@@ -9,13 +8,14 @@ import pg from 'pg';
 import { loadConfig } from '../../src/config.js';
 import { choosePrimary, Failover, FailoverError, type NodeState } from '../../src/db/failover.js';
 import { createServer, type Server } from '../../src/server.js';
+import { pgServerBin } from './pg-server-bin.js';
 
 /**
  * Database failover with real streaming replication: the test makes its own primary and standbys
- * (they get promoted and fenced, so never the shared test database). Needs PG_BIN_DIR.
+ * (they get promoted and fenced, so never the shared test database). Needs PostgreSQL's server programs.
  */
-const BIN = process.env.PG_BIN_DIR ?? '';
-const skip = (!BIN || !existsSync(path.join(BIN, 'pg_basebackup'))) && 'PG_BIN_DIR not set';
+const BIN = pgServerBin();
+const skip = !BIN && 'no PostgreSQL server programs (initdb, pg_ctl) installed';
 const P = 5446;
 const S = 5447;
 const S2 = 5448;

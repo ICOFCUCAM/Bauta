@@ -239,6 +239,9 @@ test(
     const dir = app('python');
     await sh('python3 -m venv venv', dir);
     const env = { PATH: `${path.join(dir, 'venv/bin')}:${process.env.PATH}`, DATABASE_URL: databaseUrl };
+    // pip 24.0 (Ubuntu 24.04's) rejects a git+file:/// URL, which has no host; the snippets' real
+    // git+https URLs are fine. The test installs from a local copy, so it brings pip up to date first.
+    await sh('python -m pip install -q --upgrade pip', dir, env);
     for (const id of ['psycopg', 'sqlalchemy', 'flask'])
       await sh(T[id].install.replace(REPO, `file://${source}`), dir, env);
 

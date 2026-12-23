@@ -28,9 +28,19 @@ before(async () => {
     CREATE SCHEMA billing;
     CREATE TABLE billing.invoices (id int PRIMARY KEY, amount int);
     CREATE VIEW public.big_orders AS SELECT * FROM public.orders WHERE total > 50;`);
-  await r.end();
   writeFileSync(CSV, 'code,name\nNG,Nigeria\nGH,Ghana\n');
   chmodSync(CSV, 0o644);
+  // file_fdw reads files on the database server. When that is another machine or a container (as in
+  // CI), the server writes the same file itself.
+  try {
+    const seen = await r.query(`SELECT (pg_stat_file($1, true)).size IS NOT NULL AS ok`, [CSV]);
+    if (!seen.rows[0].ok)
+      await r.query(
+        `COPY (SELECT * FROM (VALUES ('NG', 'Nigeria'), ('GH', 'Ghana')) AS v(code, name)) TO '${CSV}' WITH (FORMAT csv, HEADER)`,
+      );
+  } finally {
+    await r.end();
+  }
   s = await freshServer('bauta_test_wrappers');
   service = await s.ctx.jwt.serviceKey;
 });

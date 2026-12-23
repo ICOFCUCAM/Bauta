@@ -161,6 +161,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Migrating from Supabase (`bauta migrate database`) failed on a PostgreSQL 16 or older server with "unrecognized configuration parameter transaction_timeout" when the tools were version 17: the restore now drops settings the target doesn't know, as backups already did.
+- Event webhooks: a delivery run asked for while the background one was still running returned at once and sent nothing; it now waits for that run and then sends what is due.
+- Studio's template cards (SQL, functions, integrations) wrap long descriptions again instead of running into the next card.
 - The "Most frequently invoked", "Most time consuming", "Slowest execution time" and "Reset query statistics" SQL templates failed on a database without `pg_stat_statements` installed: they now create the extension first, as the report template does.
 - The "Stream text with Claude" and "Structured output with Claude" function starters crashed at start: the SDK reads optional environment variables, and a variable the function wasn't given threw instead of reading as unset.
 - The advisor's "Users have no second factor" rule ignored phone codes: with an SMS provider and phone MFA on, it is no longer reported.

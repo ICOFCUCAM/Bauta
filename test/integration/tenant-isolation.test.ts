@@ -361,7 +361,7 @@ test("storage: another user's private files can't be read, listed, signed, overw
   // it is his file, and Alice still sees only her own (docs/storage.md: folder policies).
   assert.equal(planted.statusCode, 200, planted.body);
   const owners = await s.ctx.db.query(
-    `SELECT name, owner FROM storage.objects WHERE bucket_id = 'vault-docs' ORDER BY name`,
+    `SELECT name, owner FROM storage.objects WHERE bucket_id = 'vault-docs' ORDER BY name COLLATE "C"`,
   );
   assert.deepEqual(
     owners.rows.map((r) => [r.name, r.owner === alice.id ? 'alice' : r.owner === bob.id ? 'bob' : r.owner]),
