@@ -8,11 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Connect snippets are run by a test** (`test/integration/connect-snippets.test.ts`): the JavaScript install on a fresh clone (then ESM and CommonJS imports querying the server), Node.js `pg`, PHP PDO, .NET Npgsql, psycopg, SQLAlchemy, Flask with the Python client, Prisma, Drizzle and Refine against a running server, and the MCP configurations against `/mcp`.
 - **25 more Sentinel signatures (51 in all)**, written for the attack classes of the OWASP Core Rule Set that Bauta didn't catch: more SQL injection forms (UNION probes of `pg_catalog` and `information_schema`, stacked `DROP`/`COPY … PROGRAM`, boolean and error-based blind, catalog probing), any HTML event handler and obfuscated `javascript:` URLs, local and remote file inclusion, PHP, Java, .NET and Node deserialization, XXE and XInclude, request smuggling and Unicode header injection, LDAP and XPath injection, server-side includes, Shellshock, session fixation, null bytes and overlong UTF-8. A clear SQL injection now blocks on its own; ambiguous forms are still only logged. The false-positive corpus grew to 55 realistic benign requests (PostgREST queries, auth, Markdown and code in JSON). See [Sentinel detection layers](docs/security.md#sentinel-detection-layers).
 - **`SENTINEL_REQUIRE_SHARED_STORE`** (off by default): a server refuses to start when other servers are running and `SENTINEL_STORE=memory` keeps counters per server.
 
 ### Changed
 
+- Connect's JavaScript install works on a fresh clone: it installs TypeScript into the clone before `npm pack` (the pack builds the client). The client builds with TypeScript 5.9, 6 and 7.
+- Connect's MCP setup for Factory, Antigravity, Devin Desktop, Kimi Code, Grok and Warp uses each client's own documented file and format (direct HTTP with the token header, or Kimi Code's `bearerTokenEnvVar`) instead of the `mcp-remote` bridge and placeholder file names.
+- Connect's Prisma snippet is for Prisma 7 (`prisma.config.ts` and the `pg` adapter); the Drizzle snippet's `drizzle-kit pull` names the dialect and URL; the .NET snippet says which Npgsql version older .NET versions need.
 - Sentinel: with more than one server running, counters that aren't shared (`SENTINEL_STORE=memory`) are a critical posture finding and fail the `sentinel` deployment gate (they were a high finding and passed the gate).
 - Sentinel's `sqli-time` rule no longer blocks a bare `sleep(…)` in JSON bodies (code in notes and snippets was blocked); `sleep()` and `benchmark()` count only after `AND`, `OR`, `SELECT`, `UNION` or `||`. `pg_sleep` still blocks.
 - The security and deployment docs say plainly that Sentinel is an application-level guard and recommend a network-level DDoS provider in front of the server.

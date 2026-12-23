@@ -37,7 +37,8 @@ function block(label, text) {
 // Packing builds the client, which needs TypeScript: it is installed into the clone only.
 export const JS_INSTALL =
   'git clone --depth 1 https://github.com/ICOFCUCAM/stopalava && npm install --prefix stopalava/packages/client --no-save typescript@5 && npm pack ./stopalava/packages/client && npm install ./bauta-client-*.tgz';
-export const PY_INSTALL = 'pip install "bauta @ git+https://github.com/ICOFCUCAM/stopalava#subdirectory=clients/python"';
+export const PY_INSTALL =
+  'pip install "bauta @ git+https://github.com/ICOFCUCAM/stopalava#subdirectory=clients/python"';
 export const DART_INSTALL = `# pubspec.yaml
 dependencies:
   bauta:

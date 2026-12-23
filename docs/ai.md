@@ -85,7 +85,7 @@ Everything runs in one transaction that is always rolled back. The result says w
 
 `POST /mcp` speaks the Model Context Protocol over Streamable HTTP (JSON-RPC; protocol versions 2025-06-18, 2025-03-26 and 2024-11-05). Agents authenticate with an access token (`Authorization: Bearer stp_pat_…`).
 
-To set it up, go to Studio → **Connect → AI agents (MCP)**. It creates a read-only token and shows the configuration for Claude Code, Cursor, VS Code and other clients. Claude.ai, ChatGPT, fx and omp need no token: they sign in through Studio with OAuth (see [Sign-in for AI apps](api-access.md#sign-in-for-ai-apps-mcp)), and Connect lists the steps for each. For example, with Claude Code:
+To set it up, go to Studio → **Connect → AI agents (MCP)**. It creates a read-only token and shows the configuration for Claude Code, Cursor, VS Code and other clients. Claude.ai, ChatGPT, fx and omp need no token: they sign in through Studio with OAuth (see [Sign-in for AI apps](api-access.md#sign-in-for-ai-apps-mcp)), and Connect lists the steps for each. Each client gets its own documented format: Factory, Antigravity, Devin Desktop, Kimi Code, Grok Build and Warp connect over HTTP directly; only Claude Desktop and Kiro go through the `mcp-remote` bridge. For example, with Claude Code:
 
 ```bash
 claude mcp add --transport http --scope project bauta https://api.example.com/mcp --header "Authorization: Bearer ${BAUTA_MCP_TOKEN}"

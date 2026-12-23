@@ -1,6 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -16,6 +17,7 @@ import * as connect from '../../studio/app/pages/connect.js';
  * its API, and the MCP client configurations against /mcp. Steps that need a registry (npm, PyPI,
  * NuGet) or a toolchain that isn't installed are skipped with the reason.
  */
+const run = promisify(execFile);
 const DB = 'bauta_test_connect_snippets';
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const REPO = 'https://github.com/ICOFCUCAM/stopalava';
@@ -29,18 +31,22 @@ let anonKey: string;
 let databaseUrl: string;
 let work: string;
 
-/** Runs a shell command; the error carries its output. */
-function sh(cmd: string, cwd: string, env: Record<string, string> = {}, timeout = 300_000): string {
+/**
+ * Runs a shell command; the error carries its output. Asynchronous, because the server under test
+ * runs in this process and must keep answering while the command calls it.
+ */
+async function sh(cmd: string, cwd: string, env: Record<string, string> = {}, timeout = 300_000): Promise<string> {
   try {
-    return execFileSync('bash', ['-c', cmd], {
+    const r = await run('bash', ['-c', cmd], {
       cwd,
       env: { ...process.env, npm_config_audit: 'false', npm_config_fund: 'false', ...env },
       timeout,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    }).toString();
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    return r.stdout;
   } catch (e) {
-    const x = e as { stdout?: Buffer; stderr?: Buffer; message: string };
-    throw new Error(`${cmd}\n${x.message}\n${x.stdout?.toString() ?? ''}\n${x.stderr?.toString() ?? ''}`);
+    const x = e as { stdout?: string; stderr?: string; message: string };
+    throw new Error(`${cmd}\n${x.message}\n${x.stdout ?? ''}\n${x.stderr ?? ''}`);
   }
 }
 const ok = (cmd: string) => {
@@ -88,100 +94,133 @@ after(async () => {
   if (work) rmSync(work, { recursive: true, force: true });
 });
 
-test('the JavaScript install works on a fresh clone; the package imports from ESM and CommonJS', { skip: noNpm }, () => {
-  const dir = app('js-app', { type: 'module' });
-  // The exact command from the page, with the clone made from this checkout.
-  sh(JS_INSTALL.replace(REPO, `file://${ROOT} stopalava`), dir);
-  assert.ok(existsSync(path.join(dir, 'node_modules/@bauta/client/dist/cjs/index.js')));
-  const query = `const c = createClient(process.env.BAUTA_URL, process.env.BAUTA_ANON_KEY);
+test(
+  'the JavaScript install works on a fresh clone; the package imports from ESM and CommonJS',
+  { skip: noNpm },
+  async () => {
+    const dir = app('js-app', { type: 'module' });
+    // The exact command from the page, with the clone made from this checkout.
+    await sh(JS_INSTALL.replace(REPO, `file://${ROOT} stopalava`), dir);
+    assert.ok(existsSync(path.join(dir, 'node_modules/@bauta/client/dist/cjs/index.js')));
+    const query = `const c = createClient(process.env.BAUTA_URL, process.env.BAUTA_ANON_KEY);
     const { data, error } = await c.from('todos').select('id,title').order('id');
     if (error) throw new Error(JSON.stringify(error));
     console.log(JSON.stringify(data));`;
-  writeFileSync(path.join(dir, 'esm.mjs'), `import { createClient } from '@bauta/client';\n${query}`);
-  writeFileSync(
-    path.join(dir, 'cjs.cjs'),
-    `const { createClient } = require('@bauta/client');\n(async () => { ${query} })().catch((e) => { console.error(e); process.exit(1); });`,
-  );
-  const env = { BAUTA_URL: apiUrl, BAUTA_ANON_KEY: anonKey };
-  for (const file of ['esm.mjs', 'cjs.cjs']) {
-    assert.deepEqual(JSON.parse(sh(`node ${file}`, dir, env)), [
-      { id: 1, title: 'first todo' },
-      { id: 2, title: 'second todo' },
-    ]);
-  }
+    writeFileSync(path.join(dir, 'esm.mjs'), `import { createClient } from '@bauta/client';\n${query}`);
+    writeFileSync(
+      path.join(dir, 'cjs.cjs'),
+      `const { createClient } = require('@bauta/client');\n(async () => { ${query} })().catch((e) => { console.error(e); process.exit(1); });`,
+    );
+    const env = { BAUTA_URL: apiUrl, BAUTA_ANON_KEY: anonKey };
+    for (const file of ['esm.mjs', 'cjs.cjs']) {
+      assert.deepEqual(JSON.parse(await sh(`node ${file}`, dir, env)), [
+        { id: 1, title: 'first todo' },
+        { id: 2, title: 'second todo' },
+      ]);
+    }
 
-  // The client's build also works with TypeScript 6 and 7 (7 doesn't export typescript/bin/tsc, 6
-  // rejects an explicit node10 module resolution).
-  const client = path.join(dir, 'stopalava/packages/client');
-  for (const major of [6, 7]) {
-    sh(`npm install --no-save typescript@${major} && node build.mjs`, client);
-    assert.match(readFileSync(path.join(client, 'dist/cjs/index.js'), 'utf8'), /exports\.createClient/, `TS ${major}`);
-    assert.match(readFileSync(path.join(client, 'dist/index.js'), 'utf8'), /export \{ createClient/, `TS ${major}`);
-  }
+    // The client's build also works with TypeScript 6 and 7 (7 doesn't export typescript/bin/tsc, 6
+    // rejects an explicit node10 module resolution).
+    const client = path.join(dir, 'stopalava/packages/client');
+    for (const major of [6, 7]) {
+      await sh(`npm install --no-save typescript@${major} && node build.mjs`, client);
+      assert.match(
+        readFileSync(path.join(client, 'dist/cjs/index.js'), 'utf8'),
+        /exports\.createClient/,
+        `TS ${major}`,
+      );
+      assert.match(readFileSync(path.join(client, 'dist/index.js'), 'utf8'), /export \{ createClient/, `TS ${major}`);
+    }
 
-  // The other clients' install lines point at paths that exist in the clone.
-  const clone = path.join(dir, 'stopalava');
-  assert.match(PY_INSTALL, /#subdirectory=clients\/python"$/);
-  assert.match(readFileSync(path.join(clone, 'clients/python/pyproject.toml'), 'utf8'), /^name = "bauta"$/m);
-  assert.match(DART_INSTALL, /path: clients\/dart$/);
-  assert.match(readFileSync(path.join(clone, 'clients/dart/pubspec.yaml'), 'utf8'), /^name: bauta$/m);
-  const gradle = readFileSync(path.join(clone, 'clients/kotlin/build.gradle.kts'), 'utf8');
-  const [, group, artifact, version] = KOTLIN_INSTALL.match(/implementation\("([^:]+):([^:]+):([^"]+)"\)/)!;
-  assert.ok(gradle.includes(`group = "${group}"`) && gradle.includes(`artifactId = "${artifact}"`), 'kotlin');
-  assert.ok(gradle.includes(`version = "${version}"`), 'kotlin version');
-  assert.match(T.swift.install, /\.package\(url: "https:\/\/github\.com\/ICOFCUCAM\/stopalava"/);
-  assert.match(readFileSync(path.join(clone, 'Package.swift'), 'utf8'), /\.library\(name: "Bauta"/);
-  for (const id of ['csharp', 'aspnet', 'unity']) {
-    const csproj = T[id].install.match(/stopalava\/(clients\/csharp\/src\/Bauta)(\/Bauta\.csproj)?/)!;
-    assert.ok(existsSync(path.join(clone, csproj[1], 'Bauta.csproj')), id);
-  }
-  assert.match(readFileSync(path.join(clone, 'clients/csharp/src/Bauta/Bauta.csproj'), 'utf8'), /netstandard2\.1/);
-});
+    // The other clients' install lines point at paths that exist in the clone.
+    const clone = path.join(dir, 'stopalava');
+    assert.match(PY_INSTALL, /#subdirectory=clients\/python"$/);
+    assert.match(readFileSync(path.join(clone, 'clients/python/pyproject.toml'), 'utf8'), /^name = "bauta"$/m);
+    assert.match(DART_INSTALL, /path: clients\/dart$/);
+    assert.match(readFileSync(path.join(clone, 'clients/dart/pubspec.yaml'), 'utf8'), /^name: bauta$/m);
+    const gradle = readFileSync(path.join(clone, 'clients/kotlin/build.gradle.kts'), 'utf8');
+    const [, group, artifact, version] = KOTLIN_INSTALL.match(/implementation\("([^:]+):([^:]+):([^"]+)"\)/)!;
+    assert.ok(gradle.includes(`group = "${group}"`) && gradle.includes(`artifactId = "${artifact}"`), 'kotlin');
+    assert.ok(gradle.includes(`version = "${version}"`), 'kotlin version');
+    assert.match(T.swift.install, /\.package\(url: "https:\/\/github\.com\/ICOFCUCAM\/stopalava"/);
+    assert.match(readFileSync(path.join(clone, 'Package.swift'), 'utf8'), /\.library\(name: "Bauta"/);
+    for (const id of ['csharp', 'aspnet', 'unity']) {
+      const csproj = T[id].install.match(/stopalava\/(clients\/csharp\/src\/Bauta)(\/Bauta\.csproj)?/)!;
+      assert.ok(existsSync(path.join(clone, csproj[1], 'Bauta.csproj')), id);
+    }
+    assert.match(readFileSync(path.join(clone, 'clients/csharp/src/Bauta/Bauta.csproj'), 'utf8'), /netstandard2\.1/);
+  },
+);
 
-test('Node.js (pg) runs against the database', () => {
+test('Node.js (pg) runs against the database', async () => {
   const dir = app('pg-node', { type: 'module' });
   symlinkSync(path.join(ROOT, 'node_modules'), path.join(dir, 'node_modules'));
   assert.equal(T.pg_node.install, 'npm install pg');
-  writeFileSync(path.join(dir, 'todos.mjs'), `${T.pg_node.code}\nconsole.log(JSON.stringify(rows));\nawait pool.end();`);
-  assert.deepEqual(titles(sh('node todos.mjs', dir, { DATABASE_URL: databaseUrl })), ['second todo', 'first todo']);
+  writeFileSync(
+    path.join(dir, 'todos.mjs'),
+    `${T.pg_node.code}\nconsole.log(JSON.stringify(rows));\nawait pool.end();`,
+  );
+  assert.deepEqual(titles(await sh('node todos.mjs', dir, { DATABASE_URL: databaseUrl })), [
+    'second todo',
+    'first todo',
+  ]);
 });
 
-test('PHP (PDO) runs against the database', { skip: !ok(`php -m | grep -qx pdo_pgsql`) && 'php with pdo_pgsql is not installed' }, () => {
-  const dir = app('php');
-  writeFileSync(path.join(dir, 'todos.php'), T.php.code);
-  assert.deepEqual(titles(sh('php todos.php', dir, { DATABASE_URL: databaseUrl })), ['second todo', 'first todo']);
-});
+test(
+  'PHP (PDO) runs against the database',
+  { skip: !ok(`php -m | grep -qx pdo_pgsql`) && 'php with pdo_pgsql is not installed' },
+  async () => {
+    const dir = app('php');
+    writeFileSync(path.join(dir, 'todos.php'), T.php.code);
+    assert.deepEqual(titles(await sh('php todos.php', dir, { DATABASE_URL: databaseUrl })), [
+      'second todo',
+      'first todo',
+    ]);
+  },
+);
 
-test('.NET (Npgsql) runs against the database', { skip: !nugetOnline && 'dotnet or NuGet is not available' }, () => {
-  const dir = app('dotnet');
-  const env = { DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1' };
-  sh('dotnet new console -o todos', dir, env);
-  const proj = path.join(dir, 'todos');
-  const [install, older] = T.dotnet.install.split(/\s+#.*add /);
-  // Npgsql 11 needs .NET 10: an older SDK takes the version the page names for it.
-  const sdk = Number(sh('dotnet --version', proj).split('.')[0]);
-  sh(sdk >= 10 ? install : `${install} ${older}`, proj, env);
-  writeFileSync(path.join(proj, 'Program.cs'), T.dotnet.code);
-  const out = sh('dotnet run', proj, { ...env, DATABASE_CONNECTION: npgsqlConnection(databaseUrl) });
-  assert.match(out, /^2 second todo\n1 first todo$/m);
-});
+test(
+  '.NET (Npgsql) runs against the database',
+  { skip: !nugetOnline && 'dotnet or NuGet is not available' },
+  async () => {
+    const dir = app('dotnet');
+    const env = { DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1' };
+    await sh('dotnet new console -o todos', dir, env);
+    const proj = path.join(dir, 'todos');
+    const [install, older] = T.dotnet.install.split(/\s+#.*add /);
+    // Npgsql 11 needs .NET 10: an older SDK takes the version the page names for it.
+    const sdk = Number((await sh('dotnet --version', proj)).split('.')[0]);
+    await sh(sdk >= 10 ? install : `${install} ${older}`, proj, env);
+    writeFileSync(path.join(proj, 'Program.cs'), T.dotnet.code);
+    const out = await sh('dotnet run --disable-build-servers', proj, {
+      ...env,
+      DATABASE_CONNECTION: npgsqlConnection(databaseUrl),
+    });
+    assert.match(out, /^2 second todo\n1 first todo$/m);
+  },
+);
 
-test('psycopg, SQLAlchemy and Flask (Python client) run against the server', { skip: !pypiOnline && 'PyPI is not reachable' }, () => {
-  const dir = app('python');
-  sh('python3 -m venv venv', dir);
-  const env = { PATH: `${path.join(dir, 'venv/bin')}:${process.env.PATH}`, DATABASE_URL: databaseUrl };
-  for (const id of ['psycopg', 'sqlalchemy', 'flask']) sh(T[id].install.replace(REPO, `file://${ROOT}`), dir, env);
+test(
+  'psycopg, SQLAlchemy and Flask (Python client) run against the server',
+  { skip: !pypiOnline && 'PyPI is not reachable' },
+  async () => {
+    const dir = app('python');
+    await sh('python3 -m venv venv', dir);
+    const env = { PATH: `${path.join(dir, 'venv/bin')}:${process.env.PATH}`, DATABASE_URL: databaseUrl };
+    for (const id of ['psycopg', 'sqlalchemy', 'flask'])
+      await sh(T[id].install.replace(REPO, `file://${ROOT}`), dir, env);
 
-  writeFileSync(path.join(dir, 'psy.py'), `${T.psycopg.code}\nprint(rows)`);
-  assert.deepEqual(titles(sh('python psy.py', dir, env)), ['second todo', 'first todo']);
-  writeFileSync(path.join(dir, 'sqla.py'), `${T.sqlalchemy.code}\nprint(rows)`);
-  assert.deepEqual(titles(sh('python sqla.py', dir, env)).sort(), ['first todo', 'second todo']);
-  writeFileSync(path.join(dir, 'app.py'), `${T.flask.code}\n\nprint(app.test_client().get("/todos").get_json())`);
-  const flask = sh('python app.py', dir, { ...env, BAUTA_URL: apiUrl, BAUTA_ANON_KEY: anonKey });
-  assert.deepEqual(titles(flask), ['second todo', 'first todo']);
-});
+    writeFileSync(path.join(dir, 'psy.py'), `${T.psycopg.code}\nprint(rows)`);
+    assert.deepEqual(titles(await sh('python psy.py', dir, env)), ['second todo', 'first todo']);
+    writeFileSync(path.join(dir, 'sqla.py'), `${T.sqlalchemy.code}\nprint(rows)`);
+    assert.deepEqual(titles(await sh('python sqla.py', dir, env)).sort(), ['first todo', 'second todo']);
+    writeFileSync(path.join(dir, 'app.py'), `${T.flask.code}\n\nprint(app.test_client().get("/todos").get_json())`);
+    const flask = await sh('python app.py', dir, { ...env, BAUTA_URL: apiUrl, BAUTA_ANON_KEY: anonKey });
+    assert.deepEqual(titles(flask), ['second todo', 'first todo']);
+  },
+);
 
-test('Prisma pulls the schema and queries through the generated client', { skip: noNpm }, () => {
+test('Prisma pulls the schema and queries through the generated client', { skip: noNpm }, async () => {
   const dir = app('prisma', { type: 'module' });
   const env = { DATABASE_URL: databaseUrl, DIRECT_URL: databaseUrl };
   // The code block holds three files, each under a comment naming it.
@@ -191,7 +230,7 @@ test('Prisma pulls the schema and queries through the generated client', { skip:
     mkdirSync(path.dirname(path.join(dir, files[i])), { recursive: true });
     writeFileSync(path.join(dir, files[i]), files[i + 1]);
   }
-  sh(T.prisma.install, dir, env);
+  await sh(T.prisma.install, dir, env);
   assert.match(readFileSync(path.join(dir, 'prisma/schema.prisma'), 'utf8'), /model todos \{/);
   writeFileSync(
     path.join(dir, 'src/run.ts'),
@@ -200,15 +239,18 @@ test('Prisma pulls the schema and queries through the generated client', { skip:
      console.log(todos.map((t) => t.title).join(','));
      await prisma.$disconnect();`,
   );
-  assert.deepEqual(titles(sh(`${ROOT}/node_modules/.bin/tsx src/run.ts`, dir, env)), ['second todo', 'first todo']);
+  assert.deepEqual(titles(await sh(`${ROOT}/node_modules/.bin/tsx src/run.ts`, dir, env)), [
+    'second todo',
+    'first todo',
+  ]);
 });
 
-test('Drizzle pulls the schema and queries the database', { skip: noNpm }, () => {
+test('Drizzle pulls the schema and queries the database', { skip: noNpm }, async () => {
   const dir = app('drizzle', { type: 'module' });
   const env = { DATABASE_URL: databaseUrl };
-  sh(T.drizzle.install, dir, env);
+  await sh(T.drizzle.install, dir, env);
   const pull = T.drizzle.code.match(/^\/\/ (npx drizzle-kit pull .*?)\s+#/m)![1];
-  sh(pull, dir, env);
+  await sh(pull, dir, env);
   writeFileSync(path.join(dir, 'db.ts'), T.drizzle.code);
   writeFileSync(
     path.join(dir, 'run.ts'),
@@ -219,12 +261,12 @@ test('Drizzle pulls the schema and queries the database', { skip: noNpm }, () =>
      console.log(rows.map((t) => t.title).join(','));
      await db.$client.end();`,
   );
-  assert.deepEqual(titles(sh(`${ROOT}/node_modules/.bin/tsx run.ts`, dir, env)), ['second todo', 'first todo']);
+  assert.deepEqual(titles(await sh(`${ROOT}/node_modules/.bin/tsx run.ts`, dir, env)), ['second todo', 'first todo']);
 });
 
-test("Refine's Supabase data provider lists rows from the API", { skip: noNpm }, () => {
+test("Refine's Supabase data provider lists rows from the API", { skip: noNpm }, async () => {
   const dir = app('refine', { type: 'module' });
-  sh(T.refine.install, dir);
+  await sh(T.refine.install, dir);
   // The page's imports and client, then what <Refine> asks the data provider for a list page.
   const imports = T.refine.code.match(/^import \{[^}]+\} from '@refinedev\/supabase';$/gm)!;
   assert.equal(imports.length, 2);
@@ -240,7 +282,7 @@ test("Refine's Supabase data provider lists rows from the API", { skip: noNpm },
      });
      console.log(r.total, r.data.map((t) => t.title).join(','));`,
   );
-  const out = sh('node list.mjs', dir, { VITE_BAUTA_URL: apiUrl, VITE_BAUTA_ANON_KEY: anonKey });
+  const out = await sh('node list.mjs', dir, { VITE_BAUTA_URL: apiUrl, VITE_BAUTA_ANON_KEY: anonKey });
   assert.match(out, /^2 /);
   assert.deepEqual(titles(out), ['second todo', 'first todo']);
 });
@@ -308,11 +350,18 @@ test('MCP configurations in each client’s own format reach /mcp with the token
     assert.equal(url, endpoint, name);
     const r = await fetch(url, {
       method: 'POST',
-      headers: { authorization: auth, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      headers: {
+        authorization: auth,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
     });
     assert.equal(r.status, 200, `${name}: ${await r.clone().text()}`);
-    assert.ok((await r.json()).result.tools.some((t: { name: string }) => t.name === 'list_tables'), name);
+    assert.ok(
+      (await r.json()).result.tools.some((t: { name: string }) => t.name === 'list_tables'),
+      name,
+    );
     // Without the token it is refused, so the header above is what got in.
     const anon = await fetch(url, {
       method: 'POST',
