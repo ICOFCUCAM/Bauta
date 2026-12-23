@@ -2693,6 +2693,16 @@ export function openApiSpec(): Record<string, unknown> {
           },
         ),
       },
+      '/admin/v1/projects': {
+        get: op(
+          'Admin',
+          'The other projects on this deployment (from the project list `bauta deploy add-project` mounts read-only): names, domains, Studio links, status and version. No secrets; switching is a link to the other Studio, where you sign in there',
+          SERVICE,
+          {
+            responses: { 200: ok('configured, current and projects[]'), ...errors(403) },
+          },
+        ),
+      },
       '/admin/v1/restart': {
         post: op(
           'Admin',

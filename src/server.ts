@@ -128,6 +128,7 @@ import { mcpOAuthRoutes } from './mcp/oauth.js';
 import { LicenceService } from './licensing/service.js';
 import { licenceRoutes } from './licensing/routes.js';
 import { projectRoutes } from './admin/project.js';
+import { projectsRoutes } from './admin/projects.js';
 import { openApiSpec } from './openapi.js';
 import { Enforcer } from './opalava/enforce.js';
 import { OpalavaConnector } from './opalava/connector.js';
@@ -954,6 +955,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const licences = new LicenceService(db, app.log);
   licenceRoutes(app, ctx, licences);
   projectRoutes(app, ctx, coordinator, licences);
+  projectsRoutes(app, ctx);
   snippetRoutes(app, ctx);
   notebookRoutes(app, ctx);
   aiRoutes(app, ctx, new Assistant(db, cfg.ai));

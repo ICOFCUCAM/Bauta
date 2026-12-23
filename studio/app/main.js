@@ -47,12 +47,14 @@ import {
   ssoReturn,
 } from './pages/signin.js';
 import { mcpConsentPage } from './pages/account.js';
+import { loadProjectSwitcher, projectsPage } from './pages/projects.js';
 
 /** @typedef {(params: string[]) => Promise<HTMLElement>} Page */
 
 /** @type {{ pattern: RegExp; nav: string; render: Page }[]} */
 const ROUTES = [
   { pattern: /^overview$/, nav: 'overview', render: overviewPage },
+  { pattern: /^projects$/, nav: 'projects', render: projectsPage },
   { pattern: /^tables(?:\/([^/]+))?$/, nav: 'tables', render: tablesPage },
   { pattern: /^sql$/, nav: 'sql', render: sqlPage },
   { pattern: /^database$/, nav: 'database', render: databasePage },
@@ -123,6 +125,7 @@ export const NAV_GROUPS = [
     items: [
       ['overview', 'Overview', 'home', 'project:read'],
       ['connect', 'Connect', 'plug', 'project:read'],
+      ['projects', 'Projects', 'columns', 'project:read'],
     ],
   },
   {
@@ -374,6 +377,8 @@ function shell() {
     h('strong', { 'data-project-name': '' }, location.host),
     h('span', { 'data-project-meta': '' }, h('span', { class: 'env-dot' }), 'Bauta'),
   );
+  // The other projects on this server, to switch to (their Studio, where you sign in there).
+  if (canSee('project:read')) void loadProjectSwitcher(project).catch(() => {});
 
   // The branch switcher: the SQL editor, the table editor and the Database pages work on the
   // chosen branch's database; everything else stays on main.

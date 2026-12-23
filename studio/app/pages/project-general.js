@@ -9,6 +9,7 @@ import { confirmDialog, copyText, dialog, formDialog, h, replace, stat, toast, w
 import { refresh, reportError } from '../main.js';
 import { download } from './database.js';
 import { pgVersionCard } from './pg-upgrade.js';
+import { commandBlock, projectList, removeProjectCommand } from './projects.js';
 
 /**
  * @typedef {{ name: string | null; installation_id: string; version: string; env: string; servers: number;
@@ -27,7 +28,8 @@ const show = (/** @type {any} */ v) =>
 export async function generalCards() {
   /** @type {Project} */
   const p = await api.get('/admin/v1/project');
-  return [identityCard(p), domainCard(), restartCard(p), configFileCard(), pauseCard(p)];
+  const list = await projectList();
+  return [identityCard(p), domainCard(), restartCard(p), configFileCard(), pauseCard(p), deleteCard(list)];
 }
 
 /** @param {Project} p */
@@ -179,9 +181,7 @@ function domainCard() {
 }
 
 /**
- * Pausing (maintenance mode) and decommissioning. Bauta runs on your own servers, so "deleting the
- * project" means stopping them and removing the database yourself; Studio never drops it. The steps
- * keep a final backup first.
+ * Pausing (maintenance mode): app traffic stops, nothing is deleted.
  * @param {Project} p
  */
 function pauseCard(p) {
@@ -205,7 +205,7 @@ function pauseCard(p) {
   return h(
     'section',
     { class: 'card stack', 'data-card': 'pause' },
-    h('h2', null, 'Pause or decommission'),
+    h('h2', null, 'Pause project'),
     p.paused
       ? h('p', { class: 'callout warn' }, 'The project is paused: apps get 503 (project_paused).')
       : h('p', null, 'Pausing stops app traffic without stopping the servers or deleting anything.'),
@@ -216,22 +216,6 @@ function pauseCard(p) {
         ? h('button', { onclick: () => void setPaused(false) }, 'Resume project')
         : h('button', { class: 'danger', onclick: () => void setPaused(true) }, 'Pause project'),
     ),
-    h('h3', null, 'Decommissioning'),
-    h(
-      'ol',
-      null,
-      h('li', null, 'Pause the project, so nothing writes while you take the last copy.'),
-      h('li', null, h('a', { href: '#/backups' }, 'Take a backup'), ' and download it (or keep the backup bucket).'),
-      h('li', null, 'Export the settings above (Export settings) if you may run the project again.'),
-      h(
-        'li',
-        null,
-        'Stop the servers (',
-        h('code', null, 'docker compose down'),
-        ' or scale to zero), then drop the database and the storage bucket where you host them.',
-      ),
-    ),
-    h('p', { class: 'muted' }, 'Studio never deletes the database: that step is yours, where the data lives.'),
   );
 }
 
@@ -916,5 +900,68 @@ function ssoCard(issuer) {
       { class: 'toolbar' },
       h('button', { class: 'secondary', onclick: () => void test() }, 'Test identity provider…'),
     ),
+  );
+}
+
+/**
+ * Delete project (item 460). Deleting runs Docker on the server (a final backup, then the
+ * containers, volumes, files and Caddy site go), so it is done there with
+ * `bauta deploy remove-project`: the Studio inside a project cannot remove its own server, and no
+ * Studio deletes another project. This card gives the real steps and the exact command.
+ * @param {import('./projects.js').ProjectList | null} list
+ */
+function deleteCard(list) {
+  const current = list?.projects.find((x) => x.current);
+  const several = Boolean(list?.configured && current);
+  const name = current?.name ?? '<name>';
+  return h(
+    'section',
+    { class: 'card stack', 'data-card': 'delete-project' },
+    h('h2', null, 'Delete project'),
+    h(
+      'p',
+      null,
+      'Deleting removes the project’s database, files, Edge Functions, backups and secrets from the server. It is done on the server, where Docker runs: Studio cannot delete the server it runs on.',
+    ),
+    h(
+      'ol',
+      { class: 'steps' },
+      h('li', null, 'Pause the project above, so apps stop writing while the last copy is taken.'),
+      h(
+        'li',
+        null,
+        'Export the settings (Settings file, above) if you may run the project again, and tell your app’s users.',
+      ),
+      several
+        ? h(
+            'li',
+            null,
+            'On the server, run this in the folder that holds the deployment. It refuses without --yes and the project’s name, takes a final backup to deploy/removed/ (database, roles, files, functions, backups, env files), then removes the containers, volumes, files and Caddy site and reloads Caddy. The other projects are not touched.',
+            commandBlock('On the server', removeProjectCommand(name)),
+          )
+        : h(
+            'li',
+            null,
+            'On the server: if this project was added with bauta deploy add-project, run ',
+            h('code', null, removeProjectCommand(name)),
+            '. For a single bauta deploy init server, take a backup and download it (',
+            h('a', { href: '#/backups' }, 'Backups'),
+            '), then ',
+            h('code', null, 'docker compose down --volumes'),
+            ' in the deployment folder removes the containers and their data.',
+          ),
+      h(
+        'li',
+        null,
+        'Move the final backup off the server (it holds the project’s secrets), remove the domain’s DNS record, and delete any S3 bucket the project used where it is hosted.',
+      ),
+    ),
+    several
+      ? h(
+          'p',
+          { class: 'muted' },
+          `This project is ${name} in the deployment’s project list. remove-project refuses the deployment’s first project (main) and, unless you add --last, its last one.`,
+        )
+      : null,
   );
 }

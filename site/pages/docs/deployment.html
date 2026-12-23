@@ -160,6 +160,7 @@
               <li><a href="#scaling-out">Scaling out</a></li>
               <li><a href="#a-second-app-server">A second app server</a></li>
               <li><a href="#pausing-and-decommissioning">Pausing and decommissioning</a></li>
+              <li><a href="#removing-a-project">Removing a project</a></li>
               <li><a href="#backups">Backups</a></li>
             </ol>
           </nav>
@@ -184,7 +185,7 @@ ssh you@server 'cd deploy &amp;&amp; docker compose exec bauta node dist/index.j
 <p>One Bauta installation is one project: one database, one set of users, one set of keys. To run several apps on one server, give each its own project with <code>bauta deploy add-project</code>. They share only Caddy (ports 80 and 443).</p>
 <pre class="code"><code class="language-bash">npx bauta deploy add-project flyttgo --domain api.flyttgo.com --email you@example.com
 npx bauta deploy add-project pages --domain api.polishedpages.com --site-url https://polishedpages.com --memory 512m
-npx bauta deploy projects                     # name, domain, version, memory limits
+npx bauta deploy projects                     # name, domain, version, memory limits (and refresh the project list)
 scp -r deploy you@server:
 ssh you@server 'cd deploy &amp;&amp; docker compose up -d'                            # Caddy
 ssh you@server 'cd deploy/projects/flyttgo &amp;&amp; docker compose up -d'           # each project
@@ -192,10 +193,13 @@ ssh you@server 'cd deploy/projects/flyttgo &amp;&amp; docker compose exec bauta 
 <pre class="code"><code class="language-text">deploy/
   docker-compose.yml, Caddyfile   Caddy: HTTPS for every domain
   sites/&lt;name&gt;.Caddyfile          one site per project (all Caddy can see)
-  projects/&lt;name&gt;/                a complete deployment: PostgreSQL + Bauta, .env, bauta.env, initdb/, README.md</code></pre>
+  projects/&lt;name&gt;/                a complete deployment: PostgreSQL + Bauta, .env, bauta.env, initdb/, README.md
+  registry/projects.json          the project list Studio shows (names, domains, versions: no secrets)
+  removed/&lt;name&gt;-&lt;time&gt;/          final backups taken by remove-project (mode 700)</code></pre>
 <p><strong>What each project has of its own:</strong> a PostgreSQL container and data volume, its database roles, generated secrets (database passwords, JWT secret, backup encryption key), files, functions, backups (and point-in-time recovery with <code>--pitr</code>), its domain and site URL, and memory limits (<code>BAUTA_MEMORY</code> and <code>DB_MEMORY</code> in its <code>.env</code>, 1 GB each by default). A project that runs out of memory is restarted alone; the others keep running.</p>
 <p><strong>What is shared:</strong> Caddy, and the <code>bauta-edge</code> network that connects Caddy to each project's Bauta container (by the name <code>bauta-&lt;name&gt;</code>). Databases are never on it: each is on its project's own network. Caddy mounts only <code>sites/</code>, so it never sees a project's secrets.</p>
 <p><strong>Day to day,</strong> a project folder works like a <code>deploy init</code> folder: <code>bauta upgrade --to X.Y.Z --dir deploy/projects/&lt;name&gt;</code> upgrades one project (backup, rehearsal, automatic rollback), <code>bauta link</code> and <code>bauta doctor --remote</code> work against its domain, and Studio is at <code>https://&lt;domain&gt;/studio</code>. After adding a project to a running server, start it, then run <code>docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile</code> in <code>deploy/</code>.</p>
+<p><strong>Projects in Studio.</strong> <code>add-project</code>, <code>remove-project</code> and <code>projects</code> write <code>registry/projects.json</code>: each project's name, domain, Studio address and version, nothing else. Each listed project's Bauta mounts the <code>registry/</code> folder read-only at <code>/data/deployment</code> (<code>BAUTA_PROJECTS_REGISTRY</code>), and Studio shows the list in a project picker in the sidebar and on the <strong>Projects</strong> page (status and version come from each project's public <code>/health</code>). Switching opens the other project's Studio, where you sign in with that project's own account: no session, key or permission carries over, and a project never reads another's secrets. Project folders made before the list existed get the mount on the next <code>add-project</code> (run <code>docker compose up -d</code> in them). A project for someone else (an agency's client, say) can be added with <code>--unlisted</code>: it is left out of the list, and its own Studio gets no list. The Projects page also builds the exact <code>add-project</code> command from a form; Studio never runs Docker, so creating a project stays a command on the server.</p>
 <p><strong>Sizing.</strong> Start with the defaults, watch real use with <code>docker stats</code> once the apps have traffic, then set each project's limits to what it needs, leaving memory for the system and Caddy. Each database keeps PostgreSQL's default <code>shared_buffers</code> (128 MB).</p>
 <p><strong>A server made with <code>deploy init</code></strong> takes more projects too: the first <code>add-project</code> points its Caddy at <code>sites/</code> and gives its Bauta the name <code>bauta-main</code> (<code>deploy projects</code> lists it as <code>main</code>). Run <code>docker compose up -d</code> in <code>deploy/</code> afterwards. If <code>docker-compose.yml</code> or <code>Caddyfile</code> were edited by hand, <code>add-project</code> changes nothing and asks you to make these changes yourself:</p>
 <ol>
@@ -343,7 +347,17 @@ terminationGracePeriodSeconds: 30 # greater than SHUTDOWN_TIMEOUT (default 20)</
 <p><strong>Upgrades:</strong> run <code>bauta upgrade</code> on the first server (it migrates the database), then set the same <code>BAUTA_VERSION</code> in the new server's <code>.env</code> and run <code>docker compose up -d</code> there. <strong>Settings:</strong> keep <code>bauta.env</code> the same on every server; settings saved in Studio are in the database and apply everywhere.</p>
 <h2 id="pausing-and-decommissioning">Pausing and decommissioning</h2>
 <p><strong>Pause the project</strong> in Studio → Settings → General (or <code>MAINTENANCE_MODE=true</code>): the Data API, Auth, Storage, Realtime, Edge Functions and GraphQL answer <code>503 project_paused</code> to apps and signed-in users, while Studio, the service key, secret keys, admin tokens and health checks keep working. Nothing is stopped or deleted, and a strip on every Studio page says the project is paused.</p>
-<p><strong>Decommissioning</strong> is yours to finish, where the data lives: Studio never drops the database. Pause the project, take a backup and download it, export the settings (Settings → General → Export settings), then stop the servers and drop the database and storage bucket.</p>
+<h2 id="removing-a-project">Removing a project</h2>
+<p>Settings → General → <strong>Delete project</strong> gives the steps and the exact command for the project you are in. Deleting runs on the server, because Studio cannot remove the server it runs on; no Studio deletes another project either (a web request never runs Docker).</p>
+<pre class="code"><code class="language-bash">npx bauta deploy remove-project pages --dir deploy --yes --confirm-name pages</code></pre>
+<p>It refuses without <code>--yes</code> and the project's name (typed when asked on a terminal, or <code>--confirm-name</code>), refuses the deployment's last project unless you add <code>--last</code>, and never removes <code>main</code> (a <code>deploy init</code> server's first project shares the root folder with Caddy). Then, in order, stopping at the first failure:</p>
+<ol>
+<li><strong>A final backup</strong> to <code>deploy/removed/&lt;name&gt;-&lt;time&gt;/</code> (mode 700): the database (<code>pg_dump -Fc</code>) and its roles, the stored files, Edge Functions, the project's own encrypted backups, and its <code>docker-compose.yml</code>, <code>.env</code> and <code>bauta.env</code> (the secrets, mode 600; <code>BACKUP_ENCRYPTION_KEY</code> decrypts the backups). It needs the project's <code>db</code> and <code>bauta</code> running; if any step fails, nothing is removed. <code>--no-backup</code> skips it.</li>
+<li><code>docker compose down --volumes --remove-orphans</code> in the project's folder: its containers, network and volumes. The other projects are not touched.</li>
+<li><code>projects/&lt;name&gt;/</code> and <code>sites/&lt;name&gt;.Caddyfile</code> are deleted, the project list is rewritten, and Caddy is reloaded.</li>
+</ol>
+<p>Afterwards move the final backup off the server, remove the domain's DNS record, and delete any S3 bucket the project used where it is hosted. For a single <code>deploy init</code> server: take a backup and download it (Studio → Backups), then <code>docker compose down --volumes</code> in the deployment folder.</p>
+<p><strong>Decommissioning anywhere else</strong> (Kubernetes, a managed database): pause the project, take a backup and download it, export the settings (Settings → General → Settings file), then stop the servers and drop the database and storage bucket where they are hosted.</p>
 <h2 id="backups">Backups</h2>
 <p>Bauta backs up the database and storage files together every day, and test-restores each backup. For production, set <code>BACKUP_DIR</code> to another disk or a network volume, and set <code>BACKUP_ENCRYPTION_KEY</code>. See <a href="/docs/backups">backups.md</a>, which also covers point-in-time recovery.</p>
           </div>
