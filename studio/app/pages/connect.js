@@ -818,7 +818,7 @@ public class Todos {
     label: '.NET (Npgsql)',
     group: 'Direct database drivers',
     dbEnv: (u) => `DATABASE_CONNECTION=${npgsqlConnection(u)}`,
-    install: 'dotnet add package Npgsql',
+    install: 'dotnet add package Npgsql   # Npgsql 11 needs .NET 10; on .NET 8 or 9 add --version "10.*"',
     envFile: 'appsettings.json',
     env: () => '',
     lang: 'csharp',
@@ -855,16 +855,35 @@ foreach ($pdo->query('select id, title from public.todos order by id desc limit 
   prisma: {
     label: 'Prisma',
     group: 'ORMs (direct database access)',
-    install: 'npm install prisma @prisma/client && npx prisma db pull',
+    install:
+      'npm install prisma@7 @prisma/client@7 @prisma/adapter-pg@7 dotenv && npx prisma db pull && npx prisma generate',
     envFile: '.env',
     env: () => '',
-    lang: 'prisma',
-    code: `// prisma/schema.prisma
-datasource db {
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")   // pooled (transaction mode) for the app
-  directUrl = env("DIRECT_URL")     // direct, for migrations
+    lang: 'ts',
+    code: `// prisma.config.ts
+import 'dotenv/config';
+import { defineConfig, env } from 'prisma/config';
+
+export default defineConfig({
+  schema: 'prisma/schema.prisma',
+  datasource: { url: env('DIRECT_URL') }, // direct, for db pull and migrations
+});
+
+// prisma/schema.prisma
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
 }
+
+datasource db {
+  provider = "postgresql"
+}
+
+// src/db.ts: the app connects through the pooled (transaction mode) URL
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from './generated/prisma/client';
+
+export const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
 
 // Prisma connects as a database role, not as an API user: row level security
 // only applies if that role is subject to it. Keep schema changes in Bauta
@@ -885,7 +904,7 @@ import postgres from 'postgres';
 const client = postgres(process.env.DATABASE_URL!);
 export const db = drizzle(client);
 
-// npx drizzle-kit pull  # generate the schema from your database`,
+// npx drizzle-kit pull --dialect postgresql --url "$DATABASE_URL"  # writes drizzle/schema.ts from your database`,
   },
   sqlalchemy: {
     label: 'SQLAlchemy',
@@ -1083,16 +1102,71 @@ bearer_token_env_var = "BAUTA_MCP_TOKEN"`,
     enabled: true
     timeout: 300`,
     },
+    // Each client's own documented format for a remote (Streamable HTTP) server:
+    // Factory docs.factory.com/cli/configuration/mcp, Antigravity antigravity.google/docs/mcp,
+    // Devin docs.devin.ai/cli/extensibility/mcp/configuration (Devin Desktop reads the same files),
+    // Kimi Code kimi.com/code/docs/en/kimi-code-cli/customization/mcp, Grok docs.grok.com/build/features/mcp-servers,
+    // Warp docs.warp.dev/agent-platform/capabilities/mcp.
+    Factory: {
+      note: 'Droid expands ${NAME} in header values from your environment. Keep the token in the user file, not in a committed .factory/mcp.json.',
+      file: '~/.factory/mcp.json',
+      text: JSON.stringify(
+        {
+          mcpServers: {
+            bauta: { type: 'http', url: endpoint, headers: { Authorization: 'Bearer ${BAUTA_MCP_TOKEN}' } },
+          },
+        },
+        null,
+        2,
+      ),
+    },
+    Antigravity: {
+      note: 'Open it from the agent panel: … → MCP Servers → Manage MCP Servers → View raw config. Antigravity doesn’t read environment variables in headers, so the token goes in this file, which is outside your project. Or leave headers out: Antigravity then signs in through Studio (OAuth).',
+      file: '~/.gemini/config/mcp_config.json',
+      text: JSON.stringify(
+        { mcpServers: { bauta: { serverUrl: endpoint, headers: { Authorization: 'Bearer <your token>' } } } },
+        null,
+        2,
+      ),
+    },
+    'Devin Desktop': {
+      note: 'Devin Desktop and the Devin CLI read the same files. The .local file is git-ignored, so the token stays out of the repository; .devin/mcp_config.json is the shared one.',
+      file: '.devin/mcp_config.local.json',
+      text: JSON.stringify(
+        {
+          mcpServers: {
+            bauta: { url: endpoint, transport: 'http', headers: { Authorization: 'Bearer <your token>' } },
+          },
+        },
+        null,
+        2,
+      ),
+    },
+    'Kimi Code': {
+      note: 'Kimi Code reads the bearer token from the environment variable named in bearerTokenEnvVar. Or ~/.kimi-code/mcp.json for every project.',
+      file: '.kimi-code/mcp.json',
+      text: JSON.stringify({ mcpServers: { bauta: { url: endpoint, bearerTokenEnvVar: 'BAUTA_MCP_TOKEN' } } }, null, 2),
+    },
+    Grok: {
+      note: 'Grok Build expands ${VAR} in headers from your environment. Or ~/.grok/config.toml for every project.',
+      file: '.grok/config.toml',
+      text: `[mcp_servers.bauta]
+url = "${endpoint}"
+headers = { Authorization = "Bearer \${BAUTA_MCP_TOKEN}" }`,
+    },
+    Warp: {
+      note: 'Paste it in Settings → Agents → MCP servers → + Add, or save it as ~/.warp/.mcp.json. Warp keeps the token in its settings.',
+      file: 'Settings → Agents → MCP servers',
+      text: JSON.stringify(
+        { mcpServers: { bauta: { url: endpoint, headers: { Authorization: 'Bearer <your token>' } } } },
+        null,
+        2,
+      ),
+    },
     ...Object.fromEntries(
       [
         ['Claude Desktop', 'claude_desktop_config.json (Settings → Developer → Edit config)'],
         ['Kiro', '.kiro/settings/mcp.json'],
-        ['Factory', '~/.factory/mcp.json'],
-        ['Antigravity', 'Agent panel → MCP servers → Manage → View raw config'],
-        ['Devin Desktop', 'Settings → MCP servers → Add custom server (JSON)'],
-        ['Kimi Code', 'its MCP configuration (the mcpServers JSON; its documentation names the file)'],
-        ['Grok', 'its MCP configuration (the mcpServers JSON; its documentation names the file)'],
-        ['Warp', 'Settings → AI → MCP servers → Add (JSON)'],
       ].map(([name, file]) => [
         name,
         {
