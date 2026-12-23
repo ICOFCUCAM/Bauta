@@ -13,6 +13,8 @@ export interface RuleDef {
 export interface CompiledRule extends RuleDef {
   re: RegExp;
   source: string;
+  /** The pattern looks for null bytes (\x00 or \u0000): it is matched against input that keeps them. */
+  nul: boolean;
 }
 
 export interface Match {
@@ -67,15 +69,19 @@ export function validateRule(r: unknown): RuleDef {
 }
 
 export function compileRules(defs: RuleDef[], source: string): CompiledRule[] {
-  return defs.map((d) => ({ ...d, source, re: new RegExp(d.pattern, 'i') }));
+  return defs.map((d) => ({ ...d, source, re: new RegExp(d.pattern, 'i'), nul: NUL_PATTERN.test(d.pattern) }));
 }
+
+const NUL_PATTERN = /\\x00|\\u0000/;
+/** Raw or encoded null bytes (%00, \u0000, &#0;) that normalize() would remove. */
+const MAYBE_NUL = /\u0000|%(25)*00|\\u0000|&#(x0{1,6}|0{1,7});?/i;
 
 /**
  * Undo common evasion tricks before matching: repeated URL-encoding, HTML
  * entities, SQL inline comments (UN/**\/ION), unicode full-width letters,
- * null bytes and whitespace padding.
+ * null bytes and whitespace padding. With `keepNul`, null bytes are kept, for rules that look for them.
  */
-export function normalize(input: string, max = MAX_INSPECT): string {
+export function normalize(input: string, max = MAX_INSPECT, keepNul = false): string {
   let s = input.length > max ? input.slice(0, max) : input;
   for (let i = 0; i < 3; i++) {
     if (!/%[0-9a-f]{2}|\+/i.test(s)) break;
@@ -94,7 +100,7 @@ export function normalize(input: string, max = MAX_INSPECT): string {
       (_, e) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[e.toLowerCase() as 'lt'],
     )
     .replace(/\\u([0-9a-f]{4})/gi, (_, h) => safeChar(parseInt(h, 16)))
-    .replace(/\u0000/g, '')
+    .replace(/\u0000/g, keepNul ? '\u0000' : '')
     .replace(/\/\*[\s\S]*?\*\//g, ' ') // SQL inline comments used as whitespace
     .toLowerCase();
   return s;
@@ -136,10 +142,21 @@ export function inspect(rules: CompiledRule[], req: Inspectable, bodyMax = MAX_I
     ua: req.ua.toLowerCase(),
     auth: req.auth.toLowerCase(),
   };
+  // Null bytes are removed before matching (so UN%00ION still reads as UNION); rules that look for
+  // them see a second view that keeps them, computed only when the input may contain one.
+  const withNul: Partial<Record<Target, string>> = {};
+  const nulView = (t: Target): string => {
+    if (t === 'ua' || t === 'auth') return normalized[t];
+    if (withNul[t] === undefined) {
+      const raw = t === 'body' ? req.body.slice(0, bodyMax) : req[t];
+      withNul[t] = MAYBE_NUL.test(raw) ? normalize(raw, t === 'body' ? bodyMax : MAX_INSPECT, true) : '';
+    }
+    return withNul[t];
+  };
   const matches: Match[] = [];
   for (const rule of rules) {
     for (const t of rule.targets) {
-      const v = normalized[t];
+      const v = rule.nul ? nulView(t) : normalized[t];
       if (v && rule.re.test(v)) {
         matches.push({ ruleId: rule.id, category: rule.category, severity: rule.severity, target: t });
         break;

@@ -356,6 +356,15 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     if (m.type === 'access') access.forgetRemote(m);
   });
   await coordinator.start();
+  // Counters kept per server multiply every limit by the number of servers (P16).
+  if (cfg.sentinel.requireSharedStore && counters.store === 'memory' && coordinator.servers > 1) {
+    await coordinator.stop().catch(() => {});
+    await app.close().catch(() => {});
+    await db.close().catch(() => {});
+    throw new Error(
+      `${coordinator.servers - 1} other server(s) of this project are running, and SENTINEL_STORE=memory keeps Sentinel's counters on each server: remove SENTINEL_STORE=memory (postgres, the default, shares them) or use SENTINEL_STORE=redis. SENTINEL_REQUIRE_SHARED_STORE=true refuses to start like this.`,
+    );
+  }
   await sentinel.start();
   metrics.gauge(
     'bauta_sentinel_servers',

@@ -1,5 +1,5 @@
 {
-  "version": "core-2026.11.24",
+  "version": "core-2026.12.23",
   "rules": [
     {
       "id": "sqli-union",
@@ -42,8 +42,8 @@
       "category": "sql_injection",
       "severity": 5,
       "targets": ["query", "body", "path", "headers"],
-      "pattern": "\\b(pg_sleep|sleep|benchmark|waitfor\\s+delay)\\s*\\(",
-      "description": "Time-based blind SQL injection",
+      "pattern": "\\b(pg_sleep|pg_sleep_for|pg_sleep_until|dbms_lock\\.sleep|waitfor\\s+delay)\\s*\\(|(\\b(and|or|xor|select|union)\\b|\\|\\|)\\s*\\(?\\s*(sleep|benchmark)\\s*\\(\\s*\\d",
+      "description": "Time-based blind SQL injection (pg_sleep, or sleep()/benchmark() inside SQL)",
       "mitigation": "Keep statement_timeout low (Bauta sets 15s per request)."
     },
     {
@@ -234,6 +234,231 @@
       "pattern": "^bearer\\s+eyjhbgcioijsuz|^bearer\\s+eyjhbgcioijfuz|^bearer\\s+eyj0exaioijkv1qilcjhbgcioijsuz",
       "description": "JWT using RS/ES algorithm against an HMAC-only server (key confusion attempt)",
       "mitigation": "Bauta pins the HS256 algorithm when verifying."
+    },
+    {
+      "id": "sqli-union-probe",
+      "category": "sql_injection",
+      "severity": 5,
+      "targets": ["query", "body", "path"],
+      "pattern": "['\\\")\\d]\\s*union\\b(\\s+(all|distinct))?\\s+select\\b|\\bunion\\b(\\s+(all|distinct))?\\s+select\\b[\\s\\S]{0,120}?(\\bfrom\\s+(pg_catalog|information_schema|pg_[a-z_]{3,30})\\b|\\bnull\\s*,\\s*null\\b|\\b(version|current_user|current_database|session_user|inet_server_addr)\\b|@@)",
+      "description": "UNION SELECT that closes a quote or value, or reads system catalogs, version or the current user",
+      "mitigation": "Parameterize custom SQL; database functions must not build SQL from request values."
+    },
+    {
+      "id": "sqli-pg-catalog",
+      "category": "sql_injection",
+      "severity": 3,
+      "targets": ["query", "body", "path"],
+      "pattern": "\\bpg_catalog\\s*\\.|\\bpg_(namespace|class|proc|attribute|database|tables|stat_activity|settings|hba_file_rules|file_settings|available_extensions|largeobject)\\b",
+      "description": "PostgreSQL system catalog probing",
+      "mitigation": "Only exposed schemas are reachable through the REST API; keep the API role from reading what it does not need."
+    },
+    {
+      "id": "sqli-stacked-ddl",
+      "category": "sql_injection",
+      "severity": 5,
+      "targets": ["query", "body", "path"],
+      "pattern": "(^|\\n|['\\\"\\d])[ \\t]{0,8};\\s{0,10}(drop\\s+(table|schema|database|role|user|function|view|extension|owned)\\b|truncate\\s+(table\\s+)?[\\w.\\\"]{1,64}|(alter|create)\\s+(role|user)\\b|copy\\b[\\s\\S]{0,80}?\\b(program|to\\s+'/)|shutdown\\b|select\\s+pg_sleep\\b)",
+      "description": "Stacked statement that drops data, changes roles or runs programs ('; DROP TABLE, '; COPY ... PROGRAM)",
+      "mitigation": "Use the least-privileged role for application access; never run app traffic as a superuser."
+    },
+    {
+      "id": "sqli-blind-boolean",
+      "category": "sql_injection",
+      "severity": 3,
+      "targets": ["query", "body"],
+      "pattern": "\\b(and|or)\\s+(\\d{1,6})\\s*(=|<>|!=|>|<)\\s*\\d{1,6}(\\s|$|--|#|\\))|\\b(and|or)\\s+(ascii|substr|substring|length|exists|char_length)\\s*\\(\\s*\\(?\\s*(select|chr|current|version|\\w{1,40}\\s*\\()",
+      "description": "Boolean-based blind SQL injection (AND 1=2, AND ASCII(SUBSTRING((SELECT ...",
+      "mitigation": "Parameterize custom SQL; review SECURITY DEFINER functions."
+    },
+    {
+      "id": "sqli-error-based",
+      "category": "sql_injection",
+      "severity": 4,
+      "targets": ["query", "body", "path"],
+      "pattern": "\\b(extractvalue|updatexml|xmltype)\\s*\\(|\\bcast\\s*\\(\\s*\\(\\s*select\\b|\\bconvert\\s*\\(\\s*int\\s*,\\s*\\(?\\s*(select|@@|db_name)",
+      "description": "Error-based SQL injection (CAST((SELECT ...) AS int), EXTRACTVALUE)",
+      "mitigation": "Do not return raw database errors to clients from custom endpoints."
+    },
+    {
+      "id": "xss-handler-any",
+      "category": "xss",
+      "severity": 3,
+      "targets": ["query", "body"],
+      "pattern": "<[a-z][a-z0-9-]{0,20}\\b[^>]{0,200}?[\\s/\\\"']on(?!(error|load|click|mouseover|focus|toggle|begin|animationstart)\\s*=)[a-z]{3,25}\\s*=",
+      "description": "Any HTML event-handler attribute inside a tag (<img src=x onpointerenter=...>)",
+      "mitigation": "Sanitize stored HTML with an allow-list (attributes starting with \"on\" never allowed)."
+    },
+    {
+      "id": "xss-attr-js",
+      "category": "xss",
+      "severity": 4,
+      "targets": ["query", "body"],
+      "pattern": "\\b(href|src|action|formaction|background|poster|xlink:href)\\s*=\\s*\\\\?[\\\"'`]?\\s*(java|vb)\\s{1,3}script\\s*:|\\bdata\\s*:\\s*(text/html|application/xhtml)",
+      "description": "Obfuscated javascript: URL (java&#9;script:) or data:text/html URL in an attribute",
+      "mitigation": "Allow only http(s) URLs in user-supplied links."
+    },
+    {
+      "id": "lfi-wrapper",
+      "category": "path_traversal",
+      "severity": 5,
+      "targets": ["query", "body", "path"],
+      "pattern": "\\b(php://(filter|input|stdin|memory|fd)|phar://|expect://|zip://[^\\s#]{1,200}#|compress\\.zlib://)",
+      "description": "PHP stream wrappers used for file inclusion",
+      "mitigation": "Bauta does not run PHP; this is a scanner. Block the address if it repeats."
+    },
+    {
+      "id": "lfi-system-files",
+      "category": "path_traversal",
+      "severity": 4,
+      "targets": ["path", "query", "body"],
+      "pattern": "/(etc/(group|issue|crontab|sudoers|environment|hostname|mysql/my\\.cnf|nginx/nginx\\.conf)|proc/(\\d{1,7}|self)/(environ|cmdline|maps|fd/)|var/log/(auth\\.log|apache2?/|nginx/|httpd/)|root/\\.(bash_history|ssh/))|(c:)?\\\\{1,4}(windows|winnt)\\\\{1,4}(win\\.ini|system32\\\\)|\\bboot\\.ini\\b",
+      "description": "Local file inclusion of system files (Unix and Windows)",
+      "mitigation": "Never build file paths from request values in Edge Functions; use storage object names."
+    },
+    {
+      "id": "rfi-remote-include",
+      "category": "path_traversal",
+      "severity": 3,
+      "targets": ["query"],
+      "pattern": "(^|\\n)(https?|ftps?)://[^\\s?]{1,200}\\?{1,2}(\\n|$)|(^|\\n)(https?|ftps?)://\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}(:\\d{1,5})?/[^\\s]{0,150}\\.(php|txt|sh|pl|py|jsp|aspx?)\\??(\\n|$)",
+      "description": "Remote file inclusion: a parameter that is a URL ending in \"?\" or a script on a bare IP address",
+      "mitigation": "Validate URL parameters against an allow-list of hosts."
+    },
+    {
+      "id": "deser-php",
+      "category": "deserialization",
+      "severity": 4,
+      "targets": ["query", "body"],
+      "pattern": "\\b[oc]:\\d{1,4}:\\\\?\\\"[a-z_\\\\][\\w\\\\]{0,120}\\\\?\\\":\\d{1,4}:\\{",
+      "description": "PHP serialized object (object injection)",
+      "mitigation": "Bauta does not run PHP; this is a scanner. Never unserialize request data in your own services."
+    },
+    {
+      "id": "deser-java",
+      "category": "deserialization",
+      "severity": 5,
+      "targets": ["query", "body", "headers"],
+      "pattern": "\\b(org\\.apache\\.commons\\.collections4?\\.functors\\.|com\\.sun\\.org\\.apache\\.xalan\\.internal\\.xsltc\\.trax\\.templatesimpl|java\\.rmi\\.server\\.unicastref|org\\.springframework\\.beans\\.factory\\.objectfactory|com\\.sun\\.rowset\\.jdbcrowsetimpl|ysoserial)|(^|[\\s\\\"'=:,])(aced0005|ro0ab[a-z0-9+/]{8})",
+      "description": "Java deserialization gadget chain or serialized stream",
+      "mitigation": "Bauta does not deserialize Java objects; this is a scanner. Never deserialize request data in your own services."
+    },
+    {
+      "id": "deser-dotnet",
+      "category": "deserialization",
+      "severity": 5,
+      "targets": ["query", "body", "headers"],
+      "pattern": "\\b(system\\.windows\\.data\\.objectdataprovider|textformattingrunproperties|activitysurrogateselector|typeconfusedelegate|system\\.management\\.automation\\.psobject|system\\.configuration\\.install\\.assemblyinstaller)\\b",
+      "description": ".NET deserialization gadget (ysoserial.net)",
+      "mitigation": "Bauta does not run .NET; this is a scanner. Never deserialize request data with type information."
+    },
+    {
+      "id": "deser-node",
+      "category": "deserialization",
+      "severity": 5,
+      "targets": ["query", "body", "headers"],
+      "pattern": "_\\$\\$nd_func\\$\\$_",
+      "description": "node-serialize function payload",
+      "mitigation": "Never deserialize request data with a library that revives functions."
+    },
+    {
+      "id": "xxe-external-entity",
+      "category": "xxe",
+      "severity": 5,
+      "targets": ["query", "body"],
+      "pattern": "<!entity\\s+(%\\s*)?[\\w.-]{1,60}\\s+(system|public)\\s",
+      "description": "XML external entity (XXE)",
+      "mitigation": "Disable DTDs and external entities in any XML parser your Edge Functions use."
+    },
+    {
+      "id": "xxe-expansion",
+      "category": "xxe",
+      "severity": 4,
+      "targets": ["query", "body"],
+      "pattern": "<!entity\\s+[\\w.-]{1,60}\\s+\\\\?[\\\"'](&[\\w.-]{1,40};){2}|<xi:include\\b|xmlns:xi\\s*=\\s*[\\\"']http://www\\.w3\\.org/2001/xinclude",
+      "description": "XML entity expansion (billion laughs) or XInclude",
+      "mitigation": "Disable DTDs and XInclude in any XML parser your Edge Functions use."
+    },
+    {
+      "id": "http-smuggling",
+      "category": "protocol_violation",
+      "severity": 3,
+      "targets": ["headers", "body"],
+      "pattern": "(^|\\n)transfer-encoding:(?!\\s*chunked\\s*(\\n|$))[^\\n]{0,60}chunked|(^|\\n)content-length:\\s*\\d{1,12}\\s*,|(\\r|\\n|\\\\r|\\\\n)(get|post|put|delete|patch)\\s+/[^\\s]{0,200}\\s+http/1\\.[01](\\r|\\n|\\\\r|\\\\n)+(host|content-length|transfer-encoding)\\s*:",
+      "description": "HTTP request smuggling markers (obfuscated Transfer-Encoding, repeated Content-Length, a request inside a body)",
+      "mitigation": "Put Bauta behind a proxy that normalizes requests (Caddy, nginx); keep Node.js up to date."
+    },
+    {
+      "id": "crlf-unicode",
+      "category": "header_injection",
+      "severity": 4,
+      "targets": ["query", "path"],
+      "pattern": "[\\u560a\\u560d]\\s*(set-cookie|location|content-type|content-length|http/1)",
+      "description": "Header injection with Unicode characters some servers truncate to CR/LF",
+      "mitigation": "Never copy request values into response headers in Edge Functions."
+    },
+    {
+      "id": "ldap-injection",
+      "category": "ldap_injection",
+      "severity": 3,
+      "targets": ["query", "body"],
+      "pattern": "\\*\\s*\\)\\s*\\(\\s*[\\w-]{1,40}\\s*[~<>]?=|\\)\\s*\\(\\s*[|&!]\\s*\\(\\s*[\\w-]{1,40}\\s*[~<>]?=|\\(\\s*[|&]\\s*\\(\\s*(objectclass|uid|cn|mail|userpassword|samaccountname)\\s*=\\s*\\*",
+      "description": "LDAP filter injection (*)(uid=*, )(|(cn=)",
+      "mitigation": "Escape LDAP filter values (RFC 4515) in any directory lookup."
+    },
+    {
+      "id": "xpath-injection",
+      "category": "xpath_injection",
+      "severity": 3,
+      "targets": ["query", "body"],
+      "pattern": "\\b(ancestor|descendant|following-sibling|preceding-sibling)(-or-self)?::|['\\\"]\\s*\\]\\s*\\|\\s*//|\\b(count|string-length|local-name)\\s*\\(\\s*/{1,2}[\\w*]",
+      "description": "XPath injection",
+      "mitigation": "Use parameterized XPath (variables) in any XML lookup."
+    },
+    {
+      "id": "ssi-injection",
+      "category": "ssi_injection",
+      "severity": 4,
+      "targets": ["query", "body", "headers"],
+      "pattern": "<!--\\s*#\\s*(exec|include|echo|config|set|printenv|fsize|flastmod)\\s+[a-z]{1,10}\\s*=",
+      "description": "Server-side include directive",
+      "mitigation": "Serve user content from Storage, never through a server with SSI enabled."
+    },
+    {
+      "id": "shellshock",
+      "category": "command_injection",
+      "severity": 5,
+      "targets": ["headers", "ua", "query", "body", "path"],
+      "pattern": "\\(\\s*\\)\\s*\\{\\s*(:|_)\\s*;?\\s*\\}\\s*[;>]",
+      "description": "Shellshock (CVE-2014-6271) function definition",
+      "mitigation": "Bauta runs no CGI; this is a scanner. Keep bash patched on every host."
+    },
+    {
+      "id": "session-fixation",
+      "category": "session_fixation",
+      "severity": 4,
+      "targets": ["query", "body", "path"],
+      "pattern": "\\bdocument\\.cookie\\s*=|\\bhttp-equiv\\s*=\\s*[\\\"']?\\s*set-cookie|(^|\\n)(phpsessid|jsessionid|asp\\.net_sessionid|aspsessionid[a-z]{0,10}|cfid|cftoken)(\\n|$)|;jsessionid=",
+      "description": "Session fixation: setting a cookie or a foreign session id from a request",
+      "mitigation": "Bauta issues new tokens at every sign-in; set HttpOnly cookies in your own app."
+    },
+    {
+      "id": "null-byte",
+      "category": "protocol_violation",
+      "severity": 4,
+      "targets": ["path", "query", "headers"],
+      "pattern": "\\x00",
+      "description": "Null byte in the path, query or a header (raw, %00 or \\u0000)",
+      "mitigation": "No API expects a null byte here; it is used to cut file names and checks short."
+    },
+    {
+      "id": "overlong-utf8",
+      "category": "protocol_violation",
+      "severity": 4,
+      "targets": ["path", "query"],
+      "pattern": "[\\u00e0\\u00e1][\\u0080-\\u00bf]|\\u00e0[\\u0080-\\u009f][\\u0080-\\u00bf]|%u[0-9a-f]{4}",
+      "description": "Overlong UTF-8 (%c0%ae) or IIS %u encoding used to hide characters",
+      "mitigation": "No client sends these; they are used to sneak ../ and quotes past filters."
     }
   ]
 }

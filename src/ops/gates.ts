@@ -590,6 +590,20 @@ async function sentinelGate(ctx: Ctx): Promise<Gate> {
   const rules = ctx.sentinel.allRules.length;
   const ev = [`Sentinel is enabled with ${rules} rules loaded.`];
   if (!rules) return gate('sentinel', '', 'fail', [...ev, 'No rules are loaded.'], fix);
+  // Checked live, not from the last audit: with several servers the shared counter store is required.
+  const co = ctx.auditor.coordination;
+  if (co) {
+    const servers = co.coordinator.servers;
+    ev.push(`${servers} server(s) seen in the last minute; security counters are kept in ${co.counters.store}.`);
+    if (co.counters.store === 'memory' && servers > 1)
+      return gate(
+        'sentinel',
+        '',
+        'fail',
+        [...ev, `With SENTINEL_STORE=memory each server counts alone: every limit allows ${servers} times as much.`],
+        'Remove SENTINEL_STORE=memory on every server (postgres, the default, shares the counters), or use SENTINEL_STORE=redis with REDIS_URL.',
+      );
+  }
   const a = ctx.auditor;
   if (!a.lastRunAt)
     return gate('sentinel', '', 'warn', [...ev, 'The posture audit has not run yet on this server.'], fix);

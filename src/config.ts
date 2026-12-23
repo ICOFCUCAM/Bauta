@@ -368,6 +368,8 @@ export interface Config {
     allowlist: string[];
     /** Where counters are shared between servers: postgres (default), redis, or memory (one server). */
     store: 'postgres' | 'redis' | 'memory';
+    /** Refuse to start when other servers of the project are running and counters are not shared (store memory). */
+    requireSharedStore: boolean;
     redisUrl?: string;
     /** How often each server sends its counts to the shared store, in milliseconds. */
     syncMs: number;
@@ -1574,6 +1576,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       massDownloadWindowSec: int('SENTINEL_MASS_DOWNLOAD_WINDOW', 300, 10, 86_400),
       allowlist,
       store: sentinelStore as 'postgres' | 'redis' | 'memory',
+      requireSharedStore: bool('SENTINEL_REQUIRE_SHARED_STORE', false),
       redisUrl: opt('REDIS_URL'),
       syncMs: int('SENTINEL_SYNC_MS', 1000, 100, 60_000),
     },

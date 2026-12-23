@@ -172,6 +172,7 @@ if (process.env.TEST_REDIS_URL) suite('redis', process.env.TEST_REDIS_URL);
 
 test('per-server counters with several servers running are flagged', async () => {
   const s = await freshServer('bauta_test_coord_memory', { SENTINEL_STORE: 'memory' });
+  let closed = false;
   try {
     const co = s.ctx.auditor.coordination!;
     await s.ctx.db.query(
@@ -179,10 +180,27 @@ test('per-server counters with several servers running are flagged', async () =>
     );
     await co.coordinator.heartbeat();
     assert.equal(co.coordinator.servers, 2);
-    assert.ok((await s.ctx.auditor.audit()).some((f) => f.id === 'sentinel-counters-not-shared'));
-  } finally {
+    const finding = (await s.ctx.auditor.audit()).find((f) => f.id === 'sentinel-counters-not-shared');
+    assert.equal(finding?.level, 'critical');
+    // The deployment gate fails, not warns: the shared store is required with several servers.
+    const service = await s.ctx.jwt.serviceKey;
+    const gates = (await s.app.inject({ url: '/admin/v1/gates', headers: { apikey: service } })).json();
+    const g = gates.gates.find((x: { id: string }) => x.id === 'sentinel');
+    assert.equal(g.status, 'fail', g.evidence.join(' '));
+    assert.match(g.fix, /SENTINEL_STORE/);
+    // SENTINEL_REQUIRE_SHARED_STORE=true: another server with per-server counters refuses to start.
+    process.env.SENTINEL_REQUIRE_SHARED_STORE = 'true';
+    await assert.rejects(createServer(loadConfig(), { logger: false }), /SENTINEL_REQUIRE_SHARED_STORE/);
+    // Alone (the other server gone), it starts.
+    await s.ctx.db.query(`DELETE FROM sentinel.nodes WHERE id = 'other-server'`);
+    closed = true;
     await s.close();
+    const alone = await createServer(loadConfig(), { logger: false });
+    await alone.close();
+  } finally {
+    if (!closed) await s.close();
     delete process.env.SENTINEL_STORE;
+    delete process.env.SENTINEL_REQUIRE_SHARED_STORE;
   }
 });
 

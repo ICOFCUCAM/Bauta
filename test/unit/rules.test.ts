@@ -89,9 +89,95 @@ for (const [i, sample] of BENIGN.entries()) {
   });
 }
 
+// Each rule added with the OWASP-class coverage (P15) has a near miss: benign input that looks like its
+// attack and must not match it at all.
+const NEAR_MISSES: Record<string, Partial<Inspectable>[]> = {
+  'sqli-union-probe': [{ query: 'q\nunion select committee minutes' }, { query: 'name\nilike.*union*' }],
+  'sqli-pg-catalog': [{ query: 'q\npg admin catalog of products' }],
+  'sqli-stacked-ddl': [
+    { body: '{"message":"I\'m sure; let\'s drop the table tennis meeting"}' },
+    { query: 'q\nthe cat and the dog; drop by later' },
+  ],
+  'sqli-time': [
+    { body: '{"code":"await Promise.all([fetch(url), sleep(1000)])"}' },
+    { body: '{"code":"import time\\ntime.sleep(1)"}' },
+  ],
+  'sqli-blind-boolean': [{ query: 'and\n(price.gte.10,price.lte.20)' }],
+  'sqli-error-based': [{ body: '{"sql":"select cast(price as int) from items"}' }],
+  'xss-handler-any': [{ body: '{"html":"<input type=\\"text\\" value=\\"one=two\\" data-online=\\"1\\">"}' }],
+  'xss-attr-js': [{ body: '{"html":"<a href=\\"https://example.com/javascript-guide\\">guide</a>"}' }],
+  'lfi-wrapper': [{ body: '{"text":"PHP is a language; see https://php.net/manual"}' }],
+  'lfi-system-files': [
+    { body: '{"note":"Windows path: C:\\\\Users\\\\me\\\\Documents\\\\notes.txt"}' },
+    { query: 'file\n/etc/app/config.yml' },
+  ],
+  'rfi-remote-include': [{ query: 'redirect_to\nhttps://app.example.com/auth/callback?next=/dashboard' }],
+  'deser-php': [{ body: '{"time":"O:12:30","ratio":"a:1"}' }],
+  'deser-java': [{ body: '{"token":"xro0abcdefghijkl","class":"org.apache.commons.lang3.StringUtils"}' }],
+  'deser-dotnet': [{ body: '{"$type":"MyApp.Models.Order, MyApp"}' }],
+  'deser-node': [{ body: '{"fn":"function(){ return 1 }"}' }],
+  'xxe-external-entity': [{ body: '<?xml version="1.0"?><!DOCTYPE note><note><to>Ann</to></note>' }],
+  'xxe-expansion': [{ body: '<!DOCTYPE l [<!ENTITY a "x">]><l>&a;</l>' }],
+  'http-smuggling': [
+    { headers: 'transfer-encoding: chunked\ncontent-type: application/json' },
+    { body: '{"doc":"Send GET /rest/v1/items to list items"}' },
+  ],
+  'crlf-unicode': [{ query: 'q\n嘍嘊 classical chinese' }],
+  'ldap-injection': [{ query: 'select\ncount(*)\nor\n(a.eq.1,b.eq.2)' }],
+  'xpath-injection': [{ body: '{"rust":"impl Foo { fn new() -> Self { Self::default() } }"}' }],
+  'ssi-injection': [{ body: '{"html":"<!-- #region header --><h1>Hi</h1>"}' }],
+  shellshock: [{ body: '{"code":"const f = function () { return; };"}' }],
+  'session-fixation': [{ body: '{"cookie_policy":"We set a session cookie when you sign in."}' }],
+  'null-byte': [{ query: 'q\n100% sure, 00 code' }, { path: '/storage/v1/object/public/a/file100.png' }],
+  'overlong-utf8': [{ query: 'q\ncafé à la carte, voilà' }, { query: 'q\nनमस्ते दुनिया' }],
+};
+
+for (const [id, samples] of Object.entries(NEAR_MISSES)) {
+  test(`rule ${id} does not match its near misses`, () => {
+    assert.ok(core.rules.some((r: { id: string }) => r.id === id), `no rule ${id}`);
+    for (const s of samples) assert.ok(!ids(req(s)).includes(id), `${id} matched ${JSON.stringify(s)}`);
+  });
+}
+
+test('clear, high-confidence SQL injection is blocked on its own; ambiguous forms are only logged', () => {
+  const score = (s: Partial<Inspectable>) => inspect(rules, req(s)).reduce((n, m) => n + m.severity, 0);
+  for (const q of [
+    "1' UNION SELECT NULL,NULL--",
+    'x union all select table_name from information_schema.tables',
+    '0 union select relname from pg_catalog.pg_class',
+    '1; DROP TABLE users',
+    "1'; COPY (select '') TO PROGRAM 'id'--",
+    '1 AND pg_sleep(10)',
+  ])
+    assert.ok(score({ query: `id\n${q}` }) >= 5, q);
+  for (const q of ['union select committee minutes', 'the cat and the dog; drop by later', '5 AND 1=2'])
+    assert.ok(score({ query: `q\n${q}` }) < 5, q);
+});
+
+test('null bytes are removed for matching but still detected', () => {
+  assert.ok(ids(req({ query: 'q\nUN%00ION SELECT 1' })).includes('sqli-union'));
+  for (const s of [{ path: '/a/shell.php%00.png' }, { query: 'f\nx\u0000y' }, { headers: 'x-name: a\\u0000b' }])
+    assert.ok(ids(req(s)).includes('null-byte'), JSON.stringify(s));
+});
+
 test('ReDoS-prone patterns are rejected', () => {
   for (const p of ['(a+)+$', '(\\w*)*x', '(.*a){10}', '.*.*.*=']) assert.ok(looksReDoSProne(p), p);
   for (const p of ['\\bunion\\b', '(foo|bar)+', '[a-z]{1,40}']) assert.ok(!looksReDoSProne(p), p);
+});
+
+test('no bundled rule slows down on long runs of the characters it looks for (quadratic backtracking)', () => {
+  // The ReDoS screen catches exponential patterns; this catches quadratic ones, such as \s* after a
+  // newline in a body made of newlines.
+  const units = ['\n', '\t\n', ' ', '\\', '<a ', '<a b="', 'union ', '; ', '\n;', '1 and ', '*)(', ')(|(', "'", '"'];
+  const more = ['(', '[', ':', '/', '%00', 'à', '() { ', '<!entity a ', 'o:1:"', 'http://1.1.1.1/', 'transfer-encoding: '];
+  for (const rule of rules)
+    for (const unit of [...units, ...more]) {
+      const s = unit.repeat(Math.ceil(65536 / unit.length)).slice(0, 65536);
+      const start = performance.now();
+      rule.re.test(s);
+      const ms = performance.now() - start;
+      assert.ok(ms < 150, `${rule.id} took ${Math.round(ms)} ms on ${JSON.stringify(unit)} x 64 KiB`);
+    }
 });
 
 test('invalid rules are rejected with a reason', () => {
