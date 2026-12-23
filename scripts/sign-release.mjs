@@ -13,6 +13,7 @@
 // Plain Node, no dependencies. The format is verified by src/ops/release.ts: the signature is
 // Ed25519 over "bauta-release-v1\n" followed by the exact bytes of release.json.
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
+import { Buffer } from 'node:buffer';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const DOMAIN = Buffer.from('bauta-release-v1\n');

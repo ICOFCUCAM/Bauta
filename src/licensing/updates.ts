@@ -37,7 +37,7 @@ export class UpdateChecker {
   constructor(
     private url: string | null,
     private current: string,
-    private fetchImpl: typeof fetch = fetch,
+    private fetchImpl: typeof fetch = (input, init) => globalThis.fetch(input, init),
     private trusted: () => Record<string, string> = releaseKeys,
     private now: () => number = Date.now,
   ) {}

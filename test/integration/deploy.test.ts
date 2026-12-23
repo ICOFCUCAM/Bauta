@@ -269,3 +269,22 @@ test('signed releases: the compose runtime pulls by digest, checks it, and pins 
   assert.ok(calls.filter((c) => c.includes('psql')).every((c) => /-c SELECT /.test(c)));
   assert.equal(await rt.production(), true, 'deploy init writes NODE_ENV=production');
 });
+
+test('bauta upgrade on a production deployment refuses unsigned builds before anything changes', async () => {
+  const dir = path.join(work, 'deploy');
+  const before = await readFile(path.join(dir, '.env'), 'utf8');
+  let io = capture();
+  assert.equal(await main(['upgrade', '--to', '9.3.0', '--dir', dir, '--allow-unsigned'], io), 1);
+  assert.match(
+    io.text(),
+    /✗ verify: --allow-unsigned is for development builds only: this deployment runs with NODE_ENV=production/,
+  );
+  assert.match(io.text(), /Upgrade aborted before anything changed/);
+  io = capture();
+  assert.equal(
+    await main(['upgrade', '--to', '9.3.0', '--dir', dir, '--manifest', path.join(work, 'none.json')], io),
+    1,
+  );
+  assert.match(io.text(), /✗ verify: 9\.3\.0 is not a signed release \(no release\.json was found\)/);
+  assert.equal(await readFile(path.join(dir, '.env'), 'utf8'), before, 'nothing changed');
+});

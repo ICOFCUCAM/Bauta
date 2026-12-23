@@ -2,10 +2,10 @@
 
 A release is a git tag `vX.Y.Z`. Pushing it runs `.github/workflows/release.yml`:
 
-| Job             | Publishes                                                                                                                                                          |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Job             | Publishes                                                                                                                                                                   |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Container image | `ghcr.io/icofcucam/bauta:X.Y.Z` (amd64 and arm64, with provenance and an SBOM), the signed `release.json` and `release.json.sig`, and a GitHub release with generated notes |
-| npm             | [`@bauta/client`](../packages/client) (the JavaScript/TypeScript client) and [`bauta`](../package.json) (the server and the `bauta` CLI), both with npm provenance |
+| npm             | [`@bauta/client`](../packages/client) (the JavaScript/TypeScript client) and [`bauta`](../package.json) (the server and the `bauta` CLI), both with npm provenance          |
 
 ## Steps
 

@@ -69,7 +69,12 @@ test('a release signed by scripts/sign-release.mjs verifies against the pinned k
     const key = await releaseKey(dir);
     const file = signRelease(dir, key, '1.4.2');
     const files = (await fetchRelease(file))!;
-    const r = verifyRelease(files.manifest, files.signature, { version: '1.4.2', image: IMAGE }, { [key.kid]: key.raw });
+    const r = verifyRelease(
+      files.manifest,
+      files.signature,
+      { version: '1.4.2', image: IMAGE },
+      { [key.kid]: key.raw },
+    );
     assert.equal(r.sequence, 1_004_002);
     assert.equal(r.reference, `${IMAGE}@${DIGEST}`);
     assert.equal(r.fingerprint, fingerprintOf(key.raw));
@@ -240,7 +245,10 @@ test('updates need a valid licence: expired, not entitled, foreign or missing li
     assert.equal(late.authorised, false);
     assert.match(late.reason, /published on .* after/);
 
-    assert.equal((await check(licence(), T0 + 10 * DAY, undefined, '11111111-2222-4333-8444-555555555555')).authorised, false);
+    assert.equal(
+      (await check(licence(), T0 + 10 * DAY, undefined, '11111111-2222-4333-8444-555555555555')).authorised,
+      false,
+    );
     assert.match((await check(licence().replace('A', 'B'))).reason, /does not verify/);
     const none = await check(null);
     assert.equal(none.authorised, false);
@@ -274,12 +282,21 @@ test('a licence-service outage uses the cached signed licence, and never fails o
     assert.equal(cached.source, 'cache');
 
     // The cache is verified like any licence: dates still count, and edits break it.
-    assert.equal((await checkUpdateLicence({ source: down, cacheFile, now: T0 + 400 * DAY, trusted: ltrusted })).authorised, false);
+    assert.equal(
+      (await checkUpdateLicence({ source: down, cacheFile, now: T0 + 400 * DAY, trusted: ltrusted })).authorised,
+      false,
+    );
     const c = JSON.parse(await readFile(cacheFile, 'utf8'));
     await writeFile(cacheFile, JSON.stringify({ ...c, licence: c.licence.replace(/[A-Z]/, 'x') }));
-    assert.equal((await checkUpdateLicence({ source: down, cacheFile, now: T0 + 2 * DAY, trusted: ltrusted })).authorised, false);
+    assert.equal(
+      (await checkUpdateLicence({ source: down, cacheFile, now: T0 + 2 * DAY, trusted: ltrusted })).authorised,
+      false,
+    );
     await writeFile(cacheFile, 'not json');
-    assert.equal((await checkUpdateLicence({ source: down, cacheFile, now: T0 + 2 * DAY, trusted: ltrusted })).authorised, false);
+    assert.equal(
+      (await checkUpdateLicence({ source: down, cacheFile, now: T0 + 2 * DAY, trusted: ltrusted })).authorised,
+      false,
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -317,10 +334,14 @@ test('licence checks send nothing: no network calls, and the release download ca
   // And the licensing code contains no way to send anything: no fetch, sockets or HTTP clients.
   for (const f of [...(await readdir('src/licensing')).map((x) => `src/licensing/${x}`), 'src/ops/update-licence.ts']) {
     const src = await readFile(f, 'utf8');
-    const allowed = f.endsWith('updates.ts') ? /fetchRelease|fetchImpl: typeof fetch = fetch/ : null;
+    const allowed = f.endsWith('updates.ts') ? /fetchRelease|fetchImpl: typeof fetch = / : null;
     for (const line of src.split('\n')) {
       if (allowed?.test(line)) continue;
-      assert.doesNotMatch(line, /\bfetch\(|node:https?\b|node:net\b|node:dgram\b|undici|XMLHttpRequest/, `${f}: ${line}`);
+      assert.doesNotMatch(
+        line,
+        /\bfetch\(|node:https?\b|node:net\b|node:dgram\b|undici|XMLHttpRequest/,
+        `${f}: ${line}`,
+      );
     }
   }
 });

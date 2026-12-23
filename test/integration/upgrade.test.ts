@@ -302,7 +302,20 @@ const keygen = (kid: string) => {
 };
 const sign = (v: string, key = releaseKey) => {
   const out = path.join(work, 'releases', `${key.kid}-${v}.json`);
-  execFileSync('node', [script, 'sign', '--version', v, '--digest', digestFor(v), '--kid', key.kid, '--key', key.pem, '--out', out]);
+  execFileSync('node', [
+    script,
+    'sign',
+    '--version',
+    v,
+    '--digest',
+    digestFor(v),
+    '--kid',
+    key.kid,
+    '--key',
+    key.pem,
+    '--out',
+    out,
+  ]);
   return out;
 };
 
@@ -444,7 +457,11 @@ test('--allow-unsigned: refused on production deployments, allowed for developme
   const was = licence;
   licence = null; // development deployments need no licence
   try {
-    st = await upgrade(rt, rt.api(), signed('9.9.9', { allowUnsigned: true, production: false, manifest: async () => null }));
+    st = await upgrade(
+      rt,
+      rt.api(),
+      signed('9.9.9', { allowUnsigned: true, production: false, manifest: async () => null }),
+    );
   } finally {
     licence = was;
   }

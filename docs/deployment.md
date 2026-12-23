@@ -108,11 +108,11 @@ bauta upgrade --rollback --restore-data   # ...and restore its safety backup
 
 Options for the release check:
 
-| Option                     | Use                                                                                                                                                                                                         |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Option                     | Use                                                                                                                                                                                                                         |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--manifest <file or URL>` | Read `release.json` (and `release.json.sig` beside it) from a file or another HTTPS address, e.g. on a server that cannot reach GitHub. Default: `https://github.com/icofcucam/bauta/releases/download/vX.Y.Z/release.json` |
-| `--allow-downgrade`        | Install a release older than the highest this deployment accepted (kept in `.release-state.json`). `--rollback` needs no flag                                                                               |
-| `--allow-unsigned`         | Development deployments only: install an unsigned build (one you built yourself). Refused when `bauta.env` has `NODE_ENV=production`                                                                       |
+| `--allow-downgrade`        | Install a release older than the highest this deployment accepted (kept in `.release-state.json`). `--rollback` needs no flag                                                                                               |
+| `--allow-unsigned`         | Development deployments only: install an unsigned build (one you built yourself). Refused when `bauta.env` has `NODE_ENV=production`                                                                                        |
 
 ## Checklist
 

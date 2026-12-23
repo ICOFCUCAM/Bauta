@@ -169,3 +169,35 @@ test('server commands: installation id, activate from a file, status, deactivate
     process.env = env;
   }
 });
+
+test('the update check reads the latest release only when asked, and sends nothing about the installation', async () => {
+  const calls: { url: string; init?: RequestInit }[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+    calls.push({ url: String(url), init });
+    return new Response('not found', { status: 404 });
+  }) as typeof fetch;
+  try {
+    assert.equal(calls.length, 0, 'nothing is read in the background');
+    const r = await call('GET', '/admin/v1/licence/updates?refresh=1', service);
+    assert.equal(r.statusCode, 200, r.body);
+    const u = r.json();
+    assert.equal(u.latest, null);
+    assert.equal(u.signature.verified, false);
+    assert.equal(u.updates_authorised, false);
+    assert.match(u.summary, /Could not check for updates: no release manifest was found/);
+    assert.deepEqual(
+      calls.map((c) => c.url),
+      ['https://github.com/icofcucam/bauta/releases/latest/download/release.json'],
+    );
+    assert.equal(calls[0].init?.method, 'GET');
+    assert.equal(calls[0].init?.body, undefined);
+    assert.equal(calls[0].init?.headers, undefined);
+    // Asked again at once: answered from the last check, no new request.
+    await call('GET', '/admin/v1/licence/updates?refresh=1', service);
+    assert.equal(calls.length, 1);
+    assert.equal((await call('GET', '/admin/v1/licence/updates', 'not-a-key')).statusCode, 401);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
