@@ -30,6 +30,33 @@ let apiUrl: string;
 let anonKey: string;
 let databaseUrl: string;
 let work: string;
+/** The git URL the install lines clone from in place of GitHub: see sourceRepo(). */
+let source: string;
+
+/**
+ * A one-commit repository holding this checkout's tracked files, uncommitted changes included. The
+ * checkout itself can be shallow (CI clones with depth 1), and pip clones git URLs with
+ * --filter=blob:none: a partial clone of a shallow repository keeps asking it for objects it does
+ * not have, one fetch starting the next, until the machine runs out of memory.
+ */
+function sourceRepo(dir: string): string {
+  const git = (args: string[], cwd = ROOT) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  const commit = git(['stash', 'create']) || 'HEAD';
+  mkdirSync(dir);
+  execFileSync('sh', ['-c', `git -C "${ROOT}" archive ${commit} | tar -x -C "${dir}"`]);
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'test', GIT_AUTHOR_EMAIL: 'test@example.com' };
+  const run = (args: string[]) =>
+    execFileSync('git', args, {
+      cwd: dir,
+      env: { ...env, GIT_COMMITTER_NAME: 'test', GIT_COMMITTER_EMAIL: 'test@example.com' },
+    });
+  run(['init', '-q', '-b', 'main']);
+  run(['add', '-A', '.']);
+  run(['commit', '-q', '-m', 'source']);
+  // Partial clones fetch missing blobs on demand: the source must let them.
+  run(['config', 'uploadpack.allowFilter', 'true']);
+  return dir;
+}
 
 /**
  * Runs a shell command; the error carries its output. Asynchronous, because the server under test
@@ -87,6 +114,7 @@ before(async () => {
   databaseUrl = c.database.direct.replace('[YOUR-PASSWORD]', 'unused');
   assert.match(databaseUrl, /^postgresql:\/\/postgres:unused@127\.0\.0\.1:\d+\/bauta_test_connect_snippets$/);
   work = mkdtempSync(path.join(tmpdir(), 'bauta-connect-snippets-'));
+  source = sourceRepo(path.join(work, 'source'));
 });
 
 after(async () => {
@@ -100,7 +128,7 @@ test(
   async () => {
     const dir = app('js-app', { type: 'module' });
     // The exact command from the page, with the clone made from this checkout.
-    await sh(JS_INSTALL.replace(REPO, `file://${ROOT} stopalava`), dir);
+    await sh(JS_INSTALL.replace(REPO, `file://${source} stopalava`), dir);
     assert.ok(existsSync(path.join(dir, 'node_modules/@bauta/client/dist/cjs/index.js')));
     const query = `const c = createClient(process.env.BAUTA_URL, process.env.BAUTA_ANON_KEY);
     const { data, error } = await c.from('todos').select('id,title').order('id');
@@ -212,7 +240,7 @@ test(
     await sh('python3 -m venv venv', dir);
     const env = { PATH: `${path.join(dir, 'venv/bin')}:${process.env.PATH}`, DATABASE_URL: databaseUrl };
     for (const id of ['psycopg', 'sqlalchemy', 'flask'])
-      await sh(T[id].install.replace(REPO, `file://${ROOT}`), dir, env);
+      await sh(T[id].install.replace(REPO, `file://${source}`), dir, env);
 
     writeFileSync(path.join(dir, 'psy.py'), `${T.psycopg.code}\nprint(rows)`);
     assert.deepEqual(titles(await sh('python psy.py', dir, env)), ['second todo', 'first todo']);
