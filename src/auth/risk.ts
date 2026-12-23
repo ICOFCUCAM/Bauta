@@ -191,10 +191,9 @@ export class RiskEngine {
   /** Refuse a sign-in or refresh while the account is locked or must reset its password. */
   async checkState(db: DbLike, user: UserRow, method: string | undefined, refresh: boolean) {
     const r = (
-      await db.query(
-        `SELECT locked_at, locked_until, password_reset_required FROM auth.user_risk WHERE user_id = $1`,
-        [user.id],
-      )
+      await db.query(`SELECT locked_at, locked_until, password_reset_required FROM auth.user_risk WHERE user_id = $1`, [
+        user.id,
+      ])
     ).rows[0] as { locked_at: Date | null; locked_until: Date | null; password_reset_required: boolean } | undefined;
     if (!r) return;
     if (r.locked_at && (!r.locked_until || r.locked_until > new Date()))
@@ -247,9 +246,11 @@ export class RiskEngine {
     const network = networkOf(req.ip);
     const ua = uaFamily(String(req.headers['user-agent'] ?? ''));
     let recorded = false;
-    if (method === 'recovery') recorded = (await this.record(user.id, 'password_reset', { sessionId: family })) || recorded;
+    if (method === 'recovery')
+      recorded = (await this.record(user.id, 'password_reset', { sessionId: family })) || recorded;
     if (device?.novel?.device) {
-      recorded = (await this.record(user.id, 'new_device', { sessionId: family, detail: { ua_family: ua } })) || recorded;
+      recorded =
+        (await this.record(user.id, 'new_device', { sessionId: family, detail: { ua_family: ua } })) || recorded;
       const reset =
         method === 'recovery' ||
         (
@@ -274,10 +275,11 @@ export class RiskEngine {
     // Containment first: a contained user doesn't get a session.
     if (recorded) {
       const plan = await this.plan(user.id, 'sign_in');
-      if (plan) {
-        await this.apply(plan);
-        if (plan.outcome === 'applied') this.refuse(plan.responses);
-      }
+      if (plan?.outcome === 'applied') {
+        // The sign-in may run in a transaction that holds the user's rows: contain once it has ended.
+        this.track(this.apply(plan));
+        this.refuse(plan.responses);
+      } else if (plan) await this.apply(plan);
     }
     return this.stepUpFor(client, user, { score, sessionId: family, aal: o.aal, method, refresh: false });
   }
@@ -304,7 +306,8 @@ export class RiskEngine {
     if (prev) {
       if (prev.network && network && network !== prev.network) {
         const fast =
-          this.cfg.velocityWindowSec > 0 && Date.now() - prev.last_seen_at.getTime() < this.cfg.velocityWindowSec * 1000;
+          this.cfg.velocityWindowSec > 0 &&
+          Date.now() - prev.last_seen_at.getTime() < this.cfg.velocityWindowSec * 1000;
         await this.record(user.id, fast ? 'network_velocity' : 'session_network_change', {
           sessionId: family,
           detail: { from: prev.network, to: network },
@@ -312,7 +315,10 @@ export class RiskEngine {
         recorded = true;
       }
       if (prev.ua_family && ua && ua !== prev.ua_family) {
-        await this.record(user.id, 'session_ua_change', { sessionId: family, detail: { from: prev.ua_family, to: ua } });
+        await this.record(user.id, 'session_ua_change', {
+          sessionId: family,
+          detail: { from: prev.ua_family, to: ua },
+        });
         recorded = true;
       }
     }
@@ -363,7 +369,11 @@ export class RiskEngine {
         'This account must reset its password before signing in: use the password recovery flow',
         'password_reset_required',
       );
-    throw new ApiError(401, 'Session ended because the account’s risk is too high; sign in again', 'session_risk_revoked');
+    throw new ApiError(
+      401,
+      'Session ended because the account’s risk is too high; sign in again',
+      'session_risk_revoked',
+    );
   }
 
   private async stepUpFor(
@@ -387,7 +397,15 @@ export class RiskEngine {
     // Signed in with a code just sent to the user's email or phone: that is the proof email_otp asks for.
     const byCode = !!o.method && ['otp', 'recovery', 'email/signup', 'phone_change'].includes(o.method);
     if (nf === 'allow' || (nf === 'email_otp' && byCode)) {
-      await this.note(user.id, 'step_up', nf === 'allow' ? 'allowed_no_factor' : 'email_code', true, o.score, detail, dedupe);
+      await this.note(
+        user.id,
+        'step_up',
+        nf === 'allow' ? 'allowed_no_factor' : 'email_code',
+        true,
+        o.score,
+        detail,
+        dedupe,
+      );
       return { stepUp: false };
     }
     await this.note(user.id, 'step_up', 'refused_no_factor', true, o.score, detail, dedupe);
@@ -471,7 +489,11 @@ export class RiskEngine {
       return { reauthenticated: true };
     }
     await this.note(userId, 'sensitive_action', 'refused_no_factor', true, score, detail);
-    throw new ApiError(403, 'This action is refused because the session looks risky and the account has no MFA factor', 'risk_blocked');
+    throw new ApiError(
+      403,
+      'This action is refused because the session looks risky and the account has no MFA factor',
+      'risk_blocked',
+    );
   }
 
   // ------------------------------------------------------------------ containment
@@ -604,7 +626,15 @@ export class RiskEngine {
     await this.ctx.db.query(
       `INSERT INTO auth.risk_actions (user_id, action, outcome, automatic, actor, score, detail)
        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [userId, action, outcome, automatic, actor ?? null, score, JSON.stringify({ ...detail, ...(dedupe && { dedupe }) })],
+      [
+        userId,
+        action,
+        outcome,
+        automatic,
+        actor ?? null,
+        score,
+        JSON.stringify({ ...detail, ...(dedupe && { dedupe }) }),
+      ],
     );
     if (automatic && outcome !== 'monitored')
       this.ctx.telemetry?.log({
@@ -685,9 +715,10 @@ export class RiskEngine {
            FROM auth.risk_actions WHERE user_id = $1 ORDER BY at DESC LIMIT 100`,
         [userId],
       ),
-      db.query(`SELECT locked_at, locked_until, lock_reason, password_reset_required FROM auth.user_risk WHERE user_id = $1`, [
-        userId,
-      ]),
+      db.query(
+        `SELECT locked_at, locked_until, lock_reason, password_reset_required FROM auth.user_risk WHERE user_id = $1`,
+        [userId],
+      ),
       this.protectedReason(userId),
     ]);
     const withScores = await Promise.all(
@@ -696,7 +727,12 @@ export class RiskEngine {
         return { ...s, score: sc, level: levelOf(sc) };
       }),
     );
-    const st = state.rows[0] ?? { locked_at: null, locked_until: null, lock_reason: null, password_reset_required: false };
+    const st = state.rows[0] ?? {
+      locked_at: null,
+      locked_until: null,
+      lock_reason: null,
+      password_reset_required: false,
+    };
     return {
       user,
       score,
@@ -736,7 +772,16 @@ export class RiskEngine {
         'action must be one of revoke_sessions, lock, release, password_reset, clear_password_reset, reset_score',
         'validation_failed',
       );
-    await this.note(userId, action, 'applied', false, score, { ...detail, ...(o.reason && { reason }) }, undefined, actor);
+    await this.note(
+      userId,
+      action,
+      'applied',
+      false,
+      score,
+      { ...detail, ...(o.reason && { reason }) },
+      undefined,
+      actor,
+    );
     return { action, score, ...detail };
   }
 
@@ -804,7 +849,11 @@ export function riskRoutes(app: FastifyInstance, ctx: Ctx) {
       b.lock_seconds !== undefined &&
       (!Number.isInteger(b.lock_seconds) || (b.lock_seconds as number) < 0 || (b.lock_seconds as number) > 365 * 86_400)
     )
-      throw new ApiError(400, 'lock_seconds must be a whole number of seconds (0: until released)', 'validation_failed');
+      throw new ApiError(
+        400,
+        'lock_seconds must be a whole number of seconds (0: until released)',
+        'validation_failed',
+      );
     const actor = String(admin.actor ?? admin.sub ?? admin.role);
     const out = await engine().adminAction(id, String(b.action ?? ''), actor, {
       reason: b.reason as string | undefined,

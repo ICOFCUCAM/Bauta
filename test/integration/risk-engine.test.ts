@@ -26,7 +26,11 @@ before(async () => {
 
 after(async () => {
   await s.close();
-  for (const k of ['AUTH_EMAIL_CONFIRM', 'AUTH_EMAIL_RATE_LIMIT', 'AUTH_RATE_LIMIT_SIGN_IN', 'AUTH_RATE_LIMIT_VERIFY',
+  for (const k of [
+    'AUTH_EMAIL_CONFIRM',
+    'AUTH_EMAIL_RATE_LIMIT',
+    'AUTH_RATE_LIMIT_SIGN_IN',
+    'AUTH_RATE_LIMIT_VERIFY',
     'SENTINEL_RATE_LIMIT_PER_MIN',
   ])
     delete process.env[k];
@@ -84,16 +88,22 @@ const signIn = (email: string, o: Opts = {}, password = PASSWORD) =>
 const refresh = (token: string, o: Opts = {}) =>
   call('POST', '/auth/v1/token?grant_type=refresh_token', { ...o, payload: { refresh_token: token } });
 const factorsOf = async (id: string) =>
-  (await s.ctx.db.query(`SELECT factor, weight, session_id FROM auth.risk_factors WHERE user_id = $1 ORDER BY id`, [id]))
-    .rows as { factor: string; weight: number; session_id: string | null }[];
+  (
+    await s.ctx.db.query(`SELECT factor, weight, session_id FROM auth.risk_factors WHERE user_id = $1 ORDER BY id`, [
+      id,
+    ])
+  ).rows as { factor: string; weight: number; session_id: string | null }[];
 const detail = async (id: string) => {
   const r = await call('GET', `/admin/v1/auth/risk/users/${id}`, { admin: true });
   assert.equal(r.statusCode, 200, r.body);
   return r.json();
 };
 const actionsOf = async (id: string) =>
-  (await s.ctx.db.query(`SELECT action, outcome, automatic FROM auth.risk_actions WHERE user_id = $1 ORDER BY id`, [id]))
-    .rows as { action: string; outcome: string; automatic: boolean }[];
+  (
+    await s.ctx.db.query(`SELECT action, outcome, automatic FROM auth.risk_actions WHERE user_id = $1 ORDER BY id`, [
+      id,
+    ])
+  ).rows as { action: string; outcome: string; automatic: boolean }[];
 const lastMail = (to: string) => s.ctx.auth.mailer.outbox.filter((m) => m.to === to).at(-1)!;
 
 async function enrollTotp(token: string) {
@@ -189,9 +199,15 @@ test('the score rises with each factor, explains itself and decays', async () =>
   assert.equal(d.mode, 'monitor');
   assert.equal(d.protected, null);
   assert.ok(d.factors.every((x: { contribution: number; at: string }) => x.contribution > 0 && x.at));
-  const sessions = Object.fromEntries(d.sessions.map((x: { session_id: string; score: number }) => [x.session_id, x.score]));
+  const sessions = Object.fromEntries(
+    d.sessions.map((x: { session_id: string; score: number }) => [x.session_id, x.score]),
+  );
   assert.equal(sessions[sid], 38, 'the new session carries its own factors and the user-wide ones');
-  assert.equal(sessions[claimsOf(known.json().access_token).session_id], 8, 'the known session only the user-wide ones');
+  assert.equal(
+    sessions[claimsOf(known.json().access_token).session_id],
+    8,
+    'the known session only the user-wide ones',
+  );
 
   // The overview lists the user.
   const list = await call('GET', '/admin/v1/auth/risk', { admin: true });
@@ -238,7 +254,10 @@ test('factors: refresh-token reuse, MFA removed, a reset then a new device, Sent
   const c = await newUser('reset');
   assert.equal((await call('POST', '/auth/v1/recover', { ...HOME, payload: { email: c.email } })).statusCode, 200);
   const code = /(\d{6})/.exec(lastMail(c.email).text)![1];
-  const rec = await call('POST', '/auth/v1/verify', { ...HOME, payload: { type: 'recovery', email: c.email, token: code } });
+  const rec = await call('POST', '/auth/v1/verify', {
+    ...HOME,
+    payload: { type: 'recovery', email: c.email, token: code },
+  });
   assert.equal(rec.statusCode, 200, rec.body);
   assert.deepEqual(
     (await factorsOf(c.id)).map((x) => [x.factor, x.weight]),
@@ -331,7 +350,10 @@ test('enforce: risky sessions step up, and sensitive actions need aal2', async (
   assert.equal(enroll.statusCode, 403);
   // After MFA the same session may.
   const v = await mfa.verify(away.json().access_token, currentStep() + 1);
-  const pw2 = await call('PUT', '/auth/v1/user', { token: v.access_token, payload: { password: 'enforce passphrase three' } });
+  const pw2 = await call('PUT', '/auth/v1/user', {
+    token: v.access_token,
+    payload: { password: 'enforce passphrase three' },
+  });
   assert.equal(pw2.statusCode, 200, pw2.body);
 
   // Mid-session changes push an aal1 session over the step-up threshold on refresh.
@@ -379,9 +401,15 @@ test('users without a factor: allow and flag, block, or a reauthentication code'
   assert.equal(need.json().code, 'reauthentication_needed');
   assert.equal((await call('POST', '/auth/v1/reauthenticate', { token: t2 })).statusCode, 200);
   const code = /(\d{6})/.exec(lastMail(u.email).text)![1];
-  const done = await call('PUT', '/auth/v1/user', { token: t2, payload: { password: 'nofactor passphrase 3', nonce: code } });
+  const done = await call('PUT', '/auth/v1/user', {
+    token: t2,
+    payload: { password: 'nofactor passphrase 3', nonce: code },
+  });
   assert.equal(done.statusCode, 200, done.body);
-  const reused = await call('PUT', '/auth/v1/user', { token: t2, payload: { password: 'nofactor passphrase 4', nonce: code } });
+  const reused = await call('PUT', '/auth/v1/user', {
+    token: t2,
+    payload: { password: 'nofactor passphrase 4', nonce: code },
+  });
   assert.equal(reused.json().code, 'reauthentication_not_valid', 'a code works once');
 
   // A risky sign-in of a user without a factor, with step-up on: block refuses, email_otp wants a code.
@@ -494,7 +522,10 @@ test('a forced password reset: sign-ins refused until the password is reset thro
   assert.equal(refused.json().code, 'password_reset_required');
   await call('POST', '/auth/v1/recover', { ...HOME, payload: { email: u.email } });
   const code = /(\d{6})/.exec(lastMail(u.email).text)![1];
-  const rec = await call('POST', '/auth/v1/verify', { ...HOME, payload: { type: 'recovery', email: u.email, token: code } });
+  const rec = await call('POST', '/auth/v1/verify', {
+    ...HOME,
+    payload: { type: 'recovery', email: u.email, token: code },
+  });
   assert.equal(rec.statusCode, 200, rec.body);
   const pw = await call('PUT', '/auth/v1/user', {
     token: rec.json().access_token,
@@ -518,7 +549,10 @@ test('monitor mode records would-be containment without acting; manual actions a
   assert.equal((await refresh(keep.json().refresh_token)).statusCode, 200);
 
   // Manual actions work in any mode.
-  const bad = await call('POST', `/admin/v1/auth/risk/users/${u.id}/actions`, { admin: true, payload: { action: 'nuke' } });
+  const bad = await call('POST', `/admin/v1/auth/risk/users/${u.id}/actions`, {
+    admin: true,
+    payload: { action: 'nuke' },
+  });
   assert.equal(bad.statusCode, 400);
   const revoke = await call('POST', `/admin/v1/auth/risk/users/${u.id}/actions`, {
     admin: true,

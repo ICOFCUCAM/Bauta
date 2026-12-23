@@ -33,7 +33,8 @@ const FACTOR_TEXT = /** @type {Record<string, string>} */ ({
 
 const MODE_TEXT = /** @type {Record<string, string>} */ ({
   off: 'Off: nothing is scored. Turn it on under Authentication → Settings → User risk and adaptive MFA.',
-  monitor: 'Monitor: users and sessions are scored and what would have happened is recorded; requests are not affected.',
+  monitor:
+    'Monitor: users and sessions are scored and what would have happened is recorded; requests are not affected.',
   enforce: 'Enforce: risky sessions step up to MFA, sensitive actions need MFA, and the containment turned on applies.',
 });
 
@@ -56,7 +57,9 @@ function actionsTable(actions, withUser) {
       h(
         'tr',
         null,
-        ['When', ...(withUser ? ['User'] : []), 'Decision', 'Outcome', 'By', 'Score', 'Detail'].map((x) => h('th', null, x)),
+        ['When', ...(withUser ? ['User'] : []), 'Decision', 'Outcome', 'By', 'Score', 'Detail'].map((x) =>
+          h('th', null, x),
+        ),
       ),
     ),
     h(
@@ -124,7 +127,10 @@ async function riskListPage() {
         stat('Locked', String(users.filter((u) => u.locked).length), users.some((u) => u.locked) ? 'warn' : undefined),
         stat('Step-up from', st.mfa_threshold ? String(st.mfa_threshold) : 'never'),
         stat('Sensitive actions from', st.sensitive_threshold ? String(st.sensitive_threshold) : 'always'),
-        stat('Containment', st.containment.length ? `${st.containment.join(', ')} from ${st.containment_threshold}` : 'off'),
+        stat(
+          'Containment',
+          st.containment.length ? `${st.containment.join(', ')} from ${st.containment_threshold}` : 'off',
+        ),
       ),
     ),
     h(
@@ -153,7 +159,11 @@ async function riskListPage() {
                   null,
                   h('td', null, h('a', { href: `#/auth/~risk/${u.id}` }, u.email ?? u.phone ?? u.id)),
                   h('td', null, scoreBadge(u.score, u.level)),
-                  h('td', null, (u.top_factors ?? []).map((/** @type {string} */ f) => FACTOR_TEXT[f] ?? f).join(', ') || '—'),
+                  h(
+                    'td',
+                    null,
+                    (u.top_factors ?? []).map((/** @type {string} */ f) => FACTOR_TEXT[f] ?? f).join(', ') || '—',
+                  ),
                   h('td', null, u.last_factor_at ? when(u.last_factor_at) : '—'),
                   h(
                     'td',
@@ -200,7 +210,12 @@ async function userRiskPage(id) {
       'Lock',
       { intro: 'Sign-ins and refreshes are refused and every session ends until the lock is released or expires.' },
     );
-    if (v) await act('lock', { reason: v.reason || undefined, lock_seconds: Math.round(Number(v.hours || 0) * 3600) }, 'Locked');
+    if (v)
+      await act(
+        'lock',
+        { reason: v.reason || undefined, lock_seconds: Math.round(Number(v.hours || 0) * 3600) },
+        'Locked',
+      );
   };
   const confirmAct = async (/** @type {string} */ action, /** @type {string} */ msg, /** @type {string} */ label) => {
     if (await confirmDialog(msg, label)) await act(action);
@@ -276,7 +291,11 @@ async function userRiskPage(id) {
       'section',
       { class: 'card', 'data-card': 'risk-factors' },
       h('h2', null, 'Factors'),
-      h('p', { class: 'muted' }, 'Each weight halves every half-life; the score is what they contribute now, at most 100.'),
+      h(
+        'p',
+        { class: 'muted' },
+        'Each weight halves every half-life; the score is what they contribute now, at most 100.',
+      ),
       d.factors.length
         ? h(
             'table',
@@ -323,7 +342,9 @@ async function userRiskPage(id) {
               h(
                 'tr',
                 null,
-                ['Session', 'Risk', 'Level', 'Network', 'Browser', 'Started', 'Last refresh'].map((x) => h('th', null, x)),
+                ['Session', 'Risk', 'Level', 'Network', 'Browser', 'Started', 'Last refresh'].map((x) =>
+                  h('th', null, x),
+                ),
               ),
             ),
             h(
@@ -346,6 +367,11 @@ async function userRiskPage(id) {
           )
         : empty('No active sessions.'),
     ),
-    h('section', { class: 'card', 'data-card': 'risk-user-actions' }, h('h2', null, 'Decisions'), actionsTable(d.actions, false)),
+    h(
+      'section',
+      { class: 'card', 'data-card': 'risk-user-actions' },
+      h('h2', null, 'Decisions'),
+      actionsTable(d.actions, false),
+    ),
   );
 }

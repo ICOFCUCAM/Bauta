@@ -112,7 +112,9 @@ export function passkeyRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/auth/v1/passkeys/registration/options', async (req) => {
     const c = await requireUser(ctx, req);
     await requireAal2IfProtected(c);
-    await ctx.auth.risk?.sensitive(req, c, 'mfa_enroll', { nonce: (req.body as { nonce?: unknown } | undefined)?.nonce });
+    await ctx.auth.risk?.sensitive(req, c, 'mfa_enroll', {
+      nonce: (req.body as { nonce?: unknown } | undefined)?.nonce,
+    });
     const user = await findUserById(db, c.sub);
     if (!user) throw new ApiError(404, 'User not found', 'user_not_found');
     const existing = (
