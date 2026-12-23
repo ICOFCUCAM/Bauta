@@ -6,6 +6,7 @@ import { PROVIDER_ALIASES } from '../config.js';
 import { requireService, requireUser, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import { safeRedirect } from './otp.js';
+import { oauth1Fetch } from './oauth1.js';
 import { isOidc, Oidc, profileFromClaims, PROVIDERS, providerDef, type Http, type Profile } from './providers.js';
 import { findUserByEmail, findUserById, isBanned, sha256, type UserRow } from './users.js';
 
@@ -63,6 +64,11 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
 
   /** Authorization and token endpoints: configured, built in, or from OpenID discovery. */
   async function endpoints(p: Provider) {
+    if (p.def.oauth1)
+      return {
+        authorize: p.conf.authorizeUrl ?? p.def.oauth1.authorizeUrl,
+        token: p.conf.tokenUrl ?? p.def.oauth1.accessTokenUrl,
+      };
     if (!isOidc(p.def)) {
       return { authorize: p.conf.authorizeUrl ?? p.def.authorizeUrl!, token: p.conf.tokenUrl ?? p.def.tokenUrl! };
     }
@@ -83,6 +89,7 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
       return {
         name,
         label: def?.label ?? name,
+        deprecated: def?.deprecated ?? null,
         client_id: conf.clientId,
         has_secret: !!conf.secret || !!conf.appleKey,
         openid_connect: def ? isOidc(def) : false,
@@ -167,6 +174,16 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
     } catch (e) {
       add(isOidc(p.def) ? 'discovery' : 'endpoints', 'fail', (e as Error).message);
     }
+    if (p.def.oauth1) {
+      // OAuth 1.0a: asking for a request token checks the key, the secret and the callback URL.
+      tokenUrl = undefined;
+      try {
+        const r = await requestToken(p);
+        add('credentials', 'ok', `The provider issued a request token (${r.requestTokenUrl})`);
+      } catch (e) {
+        add('credentials', 'fail', (e as Error).message);
+      }
+    }
 
     if (tokenUrl && p.conf.clientId) {
       try {
@@ -230,11 +247,29 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
     }
   }
 
+  /** OAuth 1.0a, step 1: a request token bound to our callback URL (signed with the consumer secret). */
+  async function requestToken(p: Provider) {
+    const requestTokenUrl = p.conf.requestTokenUrl ?? p.def.oauth1!.requestTokenUrl;
+    const creds = { consumerKey: p.conf.clientId, consumerSecret: p.conf.secret ?? '' };
+    const r = await oauth1Fetch('POST', requestTokenUrl, creds, { oauth_callback: callbackUrl });
+    const f = new URLSearchParams(r.text);
+    if (r.status !== 200 || !f.get('oauth_token') || !f.get('oauth_token_secret'))
+      throw new ApiError(
+        502,
+        `The provider refused the request token (HTTP ${r.status}): check the API key, its secret and the callback URL`,
+        'oauth_failed',
+      );
+    if (f.get('oauth_callback_confirmed') !== 'true')
+      throw new ApiError(502, 'The provider did not confirm the callback URL', 'oauth_failed');
+    return { token: f.get('oauth_token')!, secret: f.get('oauth_token_secret')!, requestTokenUrl };
+  }
+
   // Step 1: the app sends the browser here; we redirect to the provider.
   app.get('/auth/v1/authorize', async (req, reply) => {
     const q = req.query as Record<string, string>;
     const p = provider(q.provider);
     const redirectTo = safeRedirect(cfg.auth, q.redirect_to);
+    if (p.def.oauth1) return authorizeOAuth1(p, q, redirectTo, reply);
     let challenge: string | null = null;
     let method: 's256' | 'plain' | null = null;
     if (q.code_challenge) {
@@ -252,11 +287,12 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
     );
     const url = new URL(authorize);
     const scopes = typeof q.scopes === 'string' ? q.scopes.replace(/[^\w:./ -]/g, '').slice(0, 500) : '';
+    const scopeParam = p.def.scopeParam ?? 'scope';
     url.search = new URLSearchParams({
       client_id: p.conf.clientId,
       redirect_uri: callbackUrl,
       response_type: 'code',
-      scope: (scopes ? `${p.def.scopes} ${scopes}` : p.def.scopes).trim(),
+      [scopeParam]: (scopes ? `${p.def.scopes} ${scopes}` : p.def.scopes).trim(),
       state: rows[0].id,
       ...(p.def.pkce && { code_challenge: s256(verifier), code_challenge_method: 'S256' }),
       ...(nonce && { nonce }),
@@ -269,9 +305,34 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
           .map((k) => [k === 'workos_provider' ? 'provider' : k, q[k]]),
       ),
     }).toString();
-    if (!url.searchParams.get('scope')) url.searchParams.delete('scope');
+    if (!url.searchParams.get(scopeParam)) url.searchParams.delete(scopeParam);
     return reply.redirect(url.toString(), 302);
   });
+
+  /**
+   * OAuth 1.0a sign-in (the deprecated Twitter one): get a request token, remember its secret with
+   * the flow (keyed by the token, which the provider sends back), and send the browser to approve it.
+   */
+  async function authorizeOAuth1(p: Provider, q: Record<string, string>, redirectTo: string, reply: FastifyReply) {
+    let challenge: string | null = null;
+    let method: 's256' | 'plain' | null = null;
+    if (q.code_challenge) {
+      if (!/^[A-Za-z0-9._~-]{43,128}$/.test(q.code_challenge)) throw new ApiError(400, 'Invalid code_challenge');
+      challenge = q.code_challenge;
+      method = (q.code_challenge_method ?? 's256').toLowerCase() === 'plain' ? 'plain' : 's256';
+    }
+    const rt = await requestToken(p);
+    if (!/^[\w.~-]{1,200}$/.test(rt.token)) throw new ApiError(502, 'Unexpected request token', 'oauth_failed');
+    await db.query(
+      `INSERT INTO auth.flow_state (provider, provider_verifier, redirect_to, code_challenge, code_challenge_method, expires_at)
+       VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))`,
+      [p.name, `${rt.token} ${rt.secret}`, redirectTo, challenge, method, FLOW_TTL_SEC],
+    );
+    const { authorize } = await endpoints(p);
+    const url = new URL(authorize);
+    url.searchParams.set('oauth_token', rt.token);
+    return reply.redirect(url.toString(), 302);
+  }
 
   // Step 2: the provider sends the browser back here (Apple POSTs a form instead).
   app.get('/auth/v1/callback', (req, reply) => callback(req, reply, req.query as Record<string, string>));
@@ -285,18 +346,52 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   async function callback(req: FastifyRequest, reply: FastifyReply, q: Record<string, string>) {
-    const flow = await db
-      .query(`DELETE FROM auth.flow_state WHERE id::text = $1 AND auth_code IS NULL RETURNING *`, [q.state ?? ''])
-      .then((r) => r.rows[0]);
+    // OAuth 1.0a comes back with its request token (oauth_token, or denied=<token>), not a state.
+    const oauth1Token = !q.state ? (q.oauth_token ?? q.denied) : undefined;
+    const flow = await (
+      oauth1Token
+        ? db.query(
+            `DELETE FROM auth.flow_state
+              WHERE auth_code IS NULL AND provider_verifier <> '' AND split_part(provider_verifier, ' ', 1) = $1
+                AND position(' ' in provider_verifier) > 0
+              RETURNING *`,
+            [oauth1Token],
+          )
+        : db.query(`DELETE FROM auth.flow_state WHERE id::text = $1 AND auth_code IS NULL RETURNING *`, [
+            q.state ?? '',
+          ])
+    ).then((r) => r.rows[0]);
     const target = flow?.redirect_to ?? cfg.auth.siteUrl;
     const fail = (code: string, description: string) =>
       reply.redirect(`${target}#${new URLSearchParams({ error: code, error_description: description })}`, 303);
     if (!flow || flow.expires_at < new Date()) return fail('invalid_request', 'OAuth state is missing or expired');
     if (q.error) return fail(q.error, q.error_description ?? 'The provider refused the sign-in');
-    if (!q.code) return fail('invalid_request', 'Missing authorization code');
+    if (oauth1Token && q.denied) return fail('access_denied', 'The user did not allow the sign-in');
+    if (!q.code && !oauth1Token) return fail('invalid_request', 'Missing authorization code');
 
     try {
       const p = provider(flow.provider);
+      if (oauth1Token && !p.def.oauth1) return fail('invalid_request', 'OAuth state is missing or expired');
+      if (p.def.oauth1) {
+        if (!oauth1Token || !q.oauth_verifier) return fail('invalid_request', 'Missing oauth_verifier');
+        const tokenSecret = String(flow.provider_verifier).split(' ')[1] ?? '';
+        const { token: accessUrl } = await endpoints(p);
+        const creds = { consumerKey: p.conf.clientId, consumerSecret: p.conf.secret ?? '' };
+        const r = await oauth1Fetch(
+          'POST',
+          accessUrl,
+          { ...creds, token: oauth1Token, tokenSecret },
+          { oauth_verifier: q.oauth_verifier },
+        );
+        const f = new URLSearchParams(r.text);
+        if (r.status !== 200 || !f.get('oauth_token') || !f.get('oauth_token_secret'))
+          throw new ApiError(400, `Provider token exchange failed (HTTP ${r.status})`, 'oauth_failed');
+        const profile = await p.def.oauth1.profile(
+          { ...creds, token: f.get('oauth_token')!, tokenSecret: f.get('oauth_token_secret')! },
+          p.conf,
+        );
+        return await finish(req, reply, flow, p, profile, f.get('oauth_token')!, fail);
+      }
       const { token: tokenUrl } = await endpoints(p);
       const secret = await oidc.clientSecret(p.conf);
       const basic = p.def.tokenAuth === 'basic';
@@ -318,6 +413,8 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
           ...(p.def.pkce && { code_verifier: flow.provider_verifier }),
         }),
       })) as { access_token?: string; id_token?: string; error?: string; [k: string]: unknown };
+      // Some providers put the user's token elsewhere (legacy Slack: authed_user.access_token).
+      if (p.def.accessTokenFrom) tokenRes.access_token = p.def.accessTokenFrom(tokenRes);
       if (!tokenRes.access_token && !tokenRes.id_token)
         throw new ApiError(400, `Provider token exchange failed: ${tokenRes.error ?? 'no token'}`, 'oauth_failed');
 
@@ -349,43 +446,7 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
       } else {
         profile = await p.def.profile!(http, tokenRes.access_token!, p.conf);
       }
-      if (!profile.id || profile.id === 'undefined')
-        throw new ApiError(502, 'The provider returned no user id', 'oauth_failed');
-
-      const user = await tx((c) => upsertOAuthUser(c, p.name, profile));
-      if (isBanned(user)) return fail('user_banned', 'User is banned');
-
-      if (flow.code_challenge) {
-        // PKCE: hand the app a short-lived code it exchanges with its verifier.
-        const authCode = b64url(randomBytes(32));
-        await db.query(
-          `INSERT INTO auth.flow_state (provider, provider_verifier, redirect_to, code_challenge, code_challenge_method,
-                                        auth_code, user_id, expires_at)
-           VALUES ($1, '', $2, $3, $4, $5, $6, now() + make_interval(secs => $7))`,
-          [
-            p.name,
-            flow.redirect_to,
-            flow.code_challenge,
-            flow.code_challenge_method,
-            authCode,
-            user.id,
-            AUTH_CODE_TTL_SEC,
-          ],
-        );
-        const u = new URL(flow.redirect_to);
-        u.searchParams.set('code', authCode);
-        return reply.redirect(u.toString(), 303);
-      }
-      const session = await ctx.auth.sessions.issue(db, user, { method: 'oauth', req });
-      const fragment = new URLSearchParams({
-        access_token: session.access_token,
-        refresh_token: session.refresh_token,
-        expires_in: String(session.expires_in),
-        expires_at: String(session.expires_at),
-        token_type: 'bearer',
-        ...(tokenRes.access_token && { provider_token: tokenRes.access_token }),
-      });
-      return reply.redirect(`${flow.redirect_to}#${fragment}`, 303);
+      return await finish(req, reply, flow, p, profile, tokenRes.access_token, fail);
     } catch (e) {
       ctx.log.warn({ err: e }, 'oauth callback failed');
       if ((e as ApiError).code === 'bad_id_token') {
@@ -399,6 +460,56 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
       }
       return fail((e as ApiError).code ?? 'server_error', (e as Error).message);
     }
+  }
+
+
+  /** Sign the provider's user in: link or create the account, then hand the app a session or a PKCE code. */
+  async function finish(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    flow: Record<string, any>,
+    p: Provider,
+    profile: Profile,
+    providerToken: string | undefined,
+    fail: (code: string, description: string) => FastifyReply,
+  ) {
+    if (!profile.id || profile.id === 'undefined')
+      throw new ApiError(502, 'The provider returned no user id', 'oauth_failed');
+
+    const user = await tx((c) => upsertOAuthUser(c, p.name, profile));
+    if (isBanned(user)) return fail('user_banned', 'User is banned');
+
+    if (flow.code_challenge) {
+      // PKCE: hand the app a short-lived code it exchanges with its verifier.
+      const authCode = b64url(randomBytes(32));
+      await db.query(
+        `INSERT INTO auth.flow_state (provider, provider_verifier, redirect_to, code_challenge, code_challenge_method,
+                                      auth_code, user_id, expires_at)
+         VALUES ($1, '', $2, $3, $4, $5, $6, now() + make_interval(secs => $7))`,
+        [
+          p.name,
+          flow.redirect_to,
+          flow.code_challenge,
+          flow.code_challenge_method,
+          authCode,
+          user.id,
+          AUTH_CODE_TTL_SEC,
+        ],
+      );
+      const u = new URL(flow.redirect_to);
+      u.searchParams.set('code', authCode);
+      return reply.redirect(u.toString(), 303);
+    }
+    const session = await ctx.auth.sessions.issue(db, user, { method: 'oauth', req });
+    const fragment = new URLSearchParams({
+      access_token: session.access_token,
+      refresh_token: session.refresh_token,
+      expires_in: String(session.expires_in),
+      expires_at: String(session.expires_at),
+      token_type: 'bearer',
+      ...(providerToken && { provider_token: providerToken }),
+    });
+    return reply.redirect(`${flow.redirect_to}#${fragment}`, 303);
   }
 
   /**

@@ -24,6 +24,9 @@ export const BUILTIN_PROVIDERS = [
   'spotify',
   'twitch',
   'twitter',
+  // Deprecated sign-ins, kept for apps that still use them (off unless configured).
+  'twitter_legacy',
+  'slack_legacy',
   'workos',
   'zoom',
 ] as const;
@@ -413,6 +416,8 @@ export interface OAuthProviderConfig {
   authorizeUrl?: string;
   tokenUrl?: string;
   userinfoUrl?: string;
+  /** OAuth 1.0a request token endpoint override (the deprecated Twitter sign-in, testing). */
+  requestTokenUrl?: string;
   emailsUrl?: string;
   /** OpenID Connect issuer override (self-hosted GitLab, a custom provider). */
   issuer?: string;
@@ -1015,6 +1020,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     authorizeUrl: opt(`AUTH_${P}_AUTHORIZE_URL`),
     tokenUrl: opt(`AUTH_${P}_TOKEN_URL`),
     userinfoUrl: opt(`AUTH_${P}_USERINFO_URL`),
+    requestTokenUrl: opt(`AUTH_${P}_REQUEST_TOKEN_URL`),
     emailsUrl: opt(`AUTH_${P}_EMAILS_URL`),
     issuer: opt(`AUTH_${P}_ISSUER`)?.replace(/\/+$/, ''),
     extraClientIds: list(`AUTH_${P}_EXTRA_CLIENT_IDS`, []),

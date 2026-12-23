@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, importPKCS8, jwtVerify, SignJWT, type JWTPayload } from 'jose';
 import type { OAuthProviderConfig } from '../config.js';
 import { ApiError } from '../rest/query.js';
+import { oauth1Fetch, type OAuth1Credentials } from './oauth1.js';
 
 export interface Profile {
   id: string;
@@ -39,9 +40,37 @@ export interface ProviderDef {
   passThrough?: string[];
   /** The provider can't work without an issuer setting (Keycloak). */
   needsIssuer?: boolean;
+  /** The scope parameter's name, when not `scope` (legacy Slack asks for user scopes). */
+  scopeParam?: string;
+  /** Where the access token is in the token response, when not at `access_token` (legacy Slack). */
+  accessTokenFrom?: (tokenResponse: Record<string, unknown>) => string | undefined;
+  /**
+   * OAuth 1.0a (the deprecated Twitter sign-in): a request token, the user's approval, then an
+   * access token and secret; every request signed with HMAC-SHA1 (src/auth/oauth1.ts).
+   */
+  oauth1?: {
+    requestTokenUrl: string;
+    /** Where the user approves (authorizeUrl, AUTH_<P>_AUTHORIZE_URL, overrides it). */
+    authorizeUrl: string;
+    /** The access token step (AUTH_<P>_TOKEN_URL overrides it). */
+    accessTokenUrl: string;
+    /** The profile, from a signed request (userinfoUrl). */
+    profile: (creds: OAuth1Credentials, conf: ResolvedConf) => Promise<Profile>;
+  };
+  /** Deprecated by the provider: shown as such, with the provider to use instead. */
+  deprecated?: string;
 }
 
 export type ResolvedConf = OAuthProviderConfig & { userinfoUrl: string; emailsUrl?: string };
+
+/** A JSON answer from a provider's API that reports errors in the body (Slack's {"ok": false}). */
+const parseJson = (text: string) => {
+  try {
+    return JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw new Error('provider returned something other than JSON');
+  }
+};
 
 const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
 const truthy = (v: unknown) => v === true || v === 'true';
@@ -382,6 +411,70 @@ export const PROVIDERS: Record<string, ProviderDef> = {
       };
     },
   },
+  // Deprecated: Twitter's OAuth 1.0a sign-in (Supabase's "Twitter (Deprecated)"). Prefer `twitter` (X, OAuth 2.0).
+  twitter_legacy: {
+    label: 'Twitter (OAuth 1.0a)',
+    deprecated: 'Deprecated by X: prefer X / Twitter (OAuth 2.0).',
+    pkce: false,
+    scopes: '',
+    userinfoUrl: 'https://api.twitter.com/1.1/account/verify_credentials.json?include_email=true&skip_status=true',
+    oauth1: {
+      requestTokenUrl: 'https://api.twitter.com/oauth/request_token',
+      authorizeUrl: 'https://api.twitter.com/oauth/authenticate',
+      accessTokenUrl: 'https://api.twitter.com/oauth/access_token',
+      async profile(creds, p) {
+        const r = await oauth1Fetch('GET', p.userinfoUrl, creds);
+        if (r.status !== 200) throw new Error(`provider returned HTTP ${r.status}`);
+        const u = parseJson(r.text);
+        // Twitter returns an address only once its owner has confirmed it.
+        const email = str(u.email)?.toLowerCase() ?? null;
+        return {
+          id: String(u.id_str ?? u.id),
+          email,
+          emailVerified: Boolean(email),
+          name: str(u.name) ?? str(u.screen_name),
+          avatarUrl: str(u.profile_image_url_https),
+          raw: { screen_name: u.screen_name, name: u.name },
+        };
+      },
+    },
+  },
+  // Deprecated: "Sign in with Slack" before OpenID Connect (Supabase's "Slack (Deprecated)").
+  // Prefer `slack` (Slack's OpenID Connect sign-in).
+  slack_legacy: {
+    label: 'Slack (legacy)',
+    deprecated: 'Deprecated by Slack: prefer Slack (OpenID Connect).',
+    pkce: false,
+    authorizeUrl: 'https://slack.com/oauth/v2/authorize',
+    tokenUrl: 'https://slack.com/api/oauth.v2.access',
+    userinfoUrl: 'https://slack.com/api/users.identity',
+    scopes: 'identity.basic,identity.email,identity.avatar',
+    scopeParam: 'user_scope',
+    // The user's token is under authed_user (the app's own token, if any, is at the top).
+    accessTokenFrom: (t) => {
+      if (t.ok === false) throw new ApiError(400, `Slack refused the code: ${String(t.error)}`, 'oauth_failed');
+      return str((t.authed_user as { access_token?: unknown } | undefined)?.access_token);
+    },
+    async profile(http, token, p) {
+      const r = (await http(p.userinfoUrl, { headers: { authorization: `Bearer ${token}` } })) as Record<
+        string,
+        unknown
+      >;
+      if (r.ok === false) throw new ApiError(400, `Slack refused the token: ${String(r.error)}`, 'oauth_failed');
+      const u = (r.user ?? {}) as Record<string, unknown>;
+      const team = (r.team ?? {}) as Record<string, unknown>;
+      // Slack accounts have confirmed addresses (users.identity needs identity.email).
+      const email = str(u.email)?.toLowerCase() ?? null;
+      return {
+        id: String(u.id),
+        email,
+        emailVerified: Boolean(email),
+        name: str(u.name),
+        avatarUrl: str(u.image_192) ?? str(u.image_72),
+        raw: { name: u.name, team_id: team.id, team_name: team.name },
+      };
+    },
+  },
   workos: {
     label: 'WorkOS',
     pkce: false,
@@ -441,7 +534,7 @@ export function providerDef(name: string, conf: OAuthProviderConfig): ProviderDe
   return PROVIDERS[name];
 }
 
-export const isOidc = (def: ProviderDef) => !def.profile && !def.profileFromToken;
+export const isOidc = (def: ProviderDef) => !def.profile && !def.profileFromToken && !def.oauth1;
 
 // ------------------------------------------------------------------ OpenID Connect
 

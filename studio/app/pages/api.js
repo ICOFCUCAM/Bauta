@@ -81,6 +81,128 @@ function showOnce(title, value, note) {
 
 // ---------------------------------------------------------------------------- keys
 
+/**
+ * JWT secret rotation (item 479). The secret is the root key of what Bauta seals (stored settings
+ * included), so the new one goes in the environment of every server; re-sealing what is stored
+ * with it is the same as `rotate-jwt-secret`, and runs here with a confirmation and an audit entry.
+ */
+async function jwtSecretCard() {
+  /** @type {any} */
+  const s = await api.get('/admin/v1/jwt-secret').catch(() => null);
+  if (!s) return null;
+  const owner = api.me?.kind === 'service_key' || api.me?.member?.role === 'owner';
+  const pending = s.pending.reduce((/** @type {number} */ n, /** @type {any} */ p) => n + p.pending, 0);
+  const run = async (/** @type {boolean} */ dryRun) => {
+    const v = dryRun
+      ? { grace: '7' }
+      : await formDialog(
+          'Re-seal stored secrets',
+          [
+            {
+              name: 'grace',
+              label: 'Grace period (days)',
+              type: 'number',
+              value: 7,
+              hint: 'How long BAUTA_JWT_SECRET_PREVIOUS stays set: tokens signed with the old secret keep working until then.',
+            },
+            { name: 'confirm', label: 'Type reseal to confirm', required: true },
+          ],
+          'Re-seal',
+          {
+            intro:
+              'Every stored value sealed with the previous secret (MFA secrets, signing keys, stored settings, vault secrets…) is re-sealed with the current one, in one transaction per database. A value that opens with neither key stops it, and nothing changes.',
+            validate: (x) => (x.confirm === 'reseal' ? undefined : 'Type reseal to confirm'),
+          },
+        );
+    if (!v) return;
+    try {
+      const r = await api.post('/admin/v1/jwt-secret/reseal', {
+        ...(dryRun ? { dry_run: true } : { confirm: 'reseal' }),
+        grace_days: Number(v.grace),
+      });
+      const count = r.databases.reduce(
+        (/** @type {number} */ n, /** @type {any} */ d) =>
+          n +
+          d.stores.reduce((/** @type {number} */ m, /** @type {any} */ x) => m + x.resealed, 0) +
+          (d.vault ?? 0),
+        0,
+      );
+      toast(
+        dryRun
+          ? `Dry run: ${count} value(s) would be re-sealed; nothing was changed`
+          : `${count} value(s) re-sealed. Remove BAUTA_JWT_SECRET_PREVIOUS after ${new Date(r.grace_until).toLocaleDateString()}.`,
+        r.failed.length ? 'error' : 'ok',
+      );
+      if (!dryRun) refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  return h(
+    'div',
+    { class: 'card', 'data-card': 'jwt-secret' },
+    h('h2', null, 'JWT secret'),
+    h(
+      'p',
+      { class: 'muted' },
+      'BAUTA_JWT_SECRET signs the legacy keys and users’ tokens (unless a signing key does) and is the root key of everything Bauta stores sealed. It lives in the environment, not here, because the stored settings are sealed with it too.',
+    ),
+    h(
+      'ol',
+      { class: 'steps' },
+      h(
+        'li',
+        null,
+        'On every server: set BAUTA_JWT_SECRET to a new random value (at least 32 characters) and BAUTA_JWT_SECRET_PREVIOUS to the old one, then restart. Both keep working.',
+      ),
+      h(
+        'li',
+        null,
+        'Re-seal the stored secrets with the new one (below, or ',
+        h('code', null, 'rotate-jwt-secret'),
+        ' on the server).',
+      ),
+      h(
+        'li',
+        null,
+        'After the grace period, remove BAUTA_JWT_SECRET_PREVIOUS and restart. The legacy anon and service_role keys change with the secret: update apps that still use them.',
+      ),
+    ),
+    h(
+      'dl',
+      { class: 'kv' },
+      h('dt', null, 'Previous secret'),
+      h(
+        'dd',
+        null,
+        s.previous_set || s.vault_previous_set
+          ? h('span', { class: 'badge warn' }, 'set: a rotation is under way')
+          : h('span', { class: 'badge' }, 'not set'),
+      ),
+      h('dt', null, 'Still sealed with the previous key'),
+      h('dd', { 'data-part': 'pending' }, s.previous_set || s.vault_previous_set ? String(pending) : '—'),
+      h('dt', null, 'Last re-seal'),
+      h(
+        'dd',
+        null,
+        s.last_rotation
+          ? `${when(s.last_rotation.rotated_at)} by ${s.last_rotation.actor}; grace period until ${new Date(s.last_rotation.grace_until).toLocaleString()}${s.grace_over ? ' (over: remove BAUTA_JWT_SECRET_PREVIOUS)' : ''}`
+          : 'never',
+      ),
+    ),
+    owner && (s.previous_set || s.vault_previous_set)
+      ? h(
+          'div',
+          { class: 'toolbar' },
+          h('button', { class: 'secondary', onclick: () => run(true) }, 'Dry run'),
+          h('button', { class: 'danger', 'data-action': 'reseal', onclick: () => run(false) }, 'Re-seal stored secrets'),
+        )
+      : owner
+        ? h('p', { class: 'fine' }, 'Re-sealing is offered once BAUTA_JWT_SECRET_PREVIOUS is set (step 1).')
+        : h('p', { class: 'fine' }, 'Only an owner can re-seal stored secrets.'),
+  );
+}
+
 async function keysPage() {
   const origin = location.origin;
   const canManage = api.can('access:manage');
@@ -356,6 +478,7 @@ const { data, error } = await bauta.from('todos').select('*');`;
           ),
       api.can('security:read') ? h('p', null, h('a', { href: '#/settings/~api' }, 'API settings')) : null,
     ),
+    api.can('security:read') ? await jwtSecretCard() : null,
     revoked.length
       ? h(
           'details',

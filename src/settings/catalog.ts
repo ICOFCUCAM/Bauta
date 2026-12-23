@@ -1271,6 +1271,8 @@ const PROVIDER_NAMES: Record<string, string> = {
   spotify: 'Spotify',
   twitch: 'Twitch',
   twitter: 'X / Twitter (OAuth 2.0)',
+  twitter_legacy: 'Twitter (OAuth 1.0a, deprecated)',
+  slack_legacy: 'Slack (legacy, deprecated)',
   workos: 'WorkOS',
   zoom: 'Zoom',
 };
@@ -1352,10 +1354,17 @@ function providerDefs(): SettingDef[] {
   return out;
 }
 
+/** Sign-ins their provider has deprecated: what to use instead. */
+const DEPRECATED: Record<string, string> = {
+  twitter_legacy:
+    'Deprecated — prefer X / Twitter (OAuth 2.0). OAuth 1.0a: the client ID is the API key (consumer key), the secret its secret.',
+  slack_legacy: 'Deprecated — prefer Slack (OpenID Connect).',
+};
+
 export const PROVIDER_SECTIONS: SettingSection[] = BUILTIN_PROVIDERS.map((p) => ({
   id: `auth.providers.${p}`,
   title: PROVIDER_NAMES[p] ?? p,
-  description: `Sign in with ${PROVIDER_NAMES[p] ?? p}. Callback URL: <API URL>/auth/v1/callback`,
+  description: `${DEPRECATED[p] ? `${DEPRECATED[p]} ` : ''}Sign in with ${PROVIDER_NAMES[p] ?? p}. Callback URL: <API URL>/auth/v1/callback`,
 }));
 
 export const SETTINGS: SettingDef[] = [...base, ...providerDefs()];
@@ -1581,7 +1590,7 @@ const PATHS: Record<string, string> = {
 
 /** The value in effect for a setting, read from the loaded configuration (undefined when unknown). */
 export function effectiveValue(def: SettingDef, cfg: object): unknown {
-  const m = /^AUTH_([A-Z]+)_(ENABLED|CLIENT_ID|EXTRA_CLIENT_IDS)$/.exec(def.key);
+  const m = /^AUTH_([A-Z_]+?)_(ENABLED|CLIENT_ID|EXTRA_CLIENT_IDS)$/.exec(def.key);
   if (m && def.section.startsWith('auth.providers.')) {
     const conf = (cfg as { auth: { oauth: Record<string, { clientId: string; extraClientIds: string[] }> } }).auth
       .oauth[m[1].toLowerCase()];
