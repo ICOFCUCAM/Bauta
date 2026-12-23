@@ -11,7 +11,7 @@ const lit = (s) => `'${String(s).replace(/'/g, "''")}'`;
 
 /**
  * CREATE ROLE for the "New role" form. Only roles that exist (`names`) are granted to it.
- * @param {{ name: string; login?: boolean; password?: string; member_of?: string }} r
+ * @param {Record<string, any>} r the form's values: name, login, password, member_of
  * @param {string[]} names
  */
 export function newRoleSql(r, names) {
