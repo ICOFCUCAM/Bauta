@@ -34,16 +34,17 @@ function block(label, text) {
 
 // Install commands as each client's README gives them: the libraries are installed from the
 // repository (a package built from a clone, or a git dependency), never by a bare registry name.
-const JS_INSTALL =
-  'git clone --depth 1 https://github.com/ICOFCUCAM/stopalava && npm pack ./stopalava/packages/client && npm install ./bauta-client-*.tgz';
-const PY_INSTALL = 'pip install "bauta @ git+https://github.com/ICOFCUCAM/stopalava#subdirectory=clients/python"';
-const DART_INSTALL = `# pubspec.yaml
+// Packing builds the client, which needs TypeScript: it is installed into the clone only.
+export const JS_INSTALL =
+  'git clone --depth 1 https://github.com/ICOFCUCAM/stopalava && npm install --prefix stopalava/packages/client --no-save typescript@5 && npm pack ./stopalava/packages/client && npm install ./bauta-client-*.tgz';
+export const PY_INSTALL = 'pip install "bauta @ git+https://github.com/ICOFCUCAM/stopalava#subdirectory=clients/python"';
+export const DART_INSTALL = `# pubspec.yaml
 dependencies:
   bauta:
     git:
       url: https://github.com/ICOFCUCAM/stopalava
       path: clients/dart`;
-const KOTLIN_INSTALL = `# once: git clone https://github.com/ICOFCUCAM/stopalava && (cd stopalava/clients/kotlin && gradle publishToMavenLocal)
+export const KOTLIN_INSTALL = `# once: git clone https://github.com/ICOFCUCAM/stopalava && (cd stopalava/clients/kotlin && gradle publishToMavenLocal)
 // build.gradle.kts
 repositories { mavenLocal() }
 dependencies { implementation("io.github.icofcucam:bauta-kotlin:0.10.0") }`;
