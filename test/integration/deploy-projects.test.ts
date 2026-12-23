@@ -1,10 +1,12 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { main } from '../../src/cli/index.js';
+import { removeProject } from '../../src/cli/deploy-projects.js';
 import { parseEnv } from '../../src/cli/project.js';
 import type { Io } from '../../src/cli/out.js';
 import { loadConfig } from '../../src/config.js';
@@ -201,4 +203,216 @@ test('a deploy init server takes more projects; hand-edited files are left alone
   const refused = capture();
   assert.equal(await main(['deploy', 'add-project', 'x1', '--domain', 'api.x1.example', '--dir', edited], refused), 1);
   assert.match(refused.text(), /changed by hand/);
+});
+
+/** A stubbed Docker: records each call and acts out `compose cp` (the files appear on the host). */
+const fakeDocker = (opts: { running?: string; fail?: RegExp } = {}) => {
+  const calls: { args: string; cwd: string }[] = [];
+  const exec: Exec = async (cmd, args, cwd) => {
+    const line = [cmd, ...args].join(' ');
+    calls.push({ args: line, cwd });
+    if (opts.fail?.test(line)) return { code: 1, output: 'simulated failure' };
+    if (args[1] === 'ps') return { code: 0, output: opts.running ?? 'db\nbauta\n' };
+    if (args[1] === 'cp') {
+      const to = args[3];
+      if (args[2].startsWith('db:')) await writeFile(to, 'PGDMP fake dump');
+      else await mkdir(to, { recursive: true });
+    }
+    return { code: 0, output: '' };
+  };
+  return { calls, exec };
+};
+
+test('the project list: names and addresses only, mounted read-only, unlisted projects left out', async () => {
+  const dir = path.join(work, 'registry');
+  const run = async (...args: string[]) => {
+    const io = capture();
+    return { code: await main(args, io), text: io.text() };
+  };
+  assert.equal((await run('deploy', 'add-project', 'alpha', '--domain', 'api.alpha.example', '--dir', dir)).code, 0);
+  const b = await run('deploy', 'add-project', 'beta', '--domain', 'api.beta.example', '--dir', dir);
+  assert.equal(b.code, 0, b.text);
+  assert.match(b.text, /registry\/projects\.json/);
+  const hidden = await run(
+    'deploy',
+    'add-project',
+    'hidden',
+    '--domain',
+    'api.hidden.example',
+    '--unlisted',
+    '--dir',
+    dir,
+  );
+  assert.equal(hidden.code, 0, hidden.text);
+
+  const file = path.join(dir, 'registry/projects.json');
+  const text = await readFile(file, 'utf8');
+  const reg = JSON.parse(text);
+  assert.equal(reg.format, 'bauta-projects/1');
+  assert.deepEqual(
+    reg.projects.map((p: { name: string }) => p.name),
+    ['alpha', 'beta'],
+    'an unlisted project is not in the list',
+  );
+  assert.deepEqual(Object.keys(reg.projects[0]).sort(), ['domain', 'name', 'studio_url', 'url', 'version']);
+  assert.equal(reg.projects[1].studio_url, 'https://api.beta.example/studio/');
+  // No secret of any project is in the list.
+  for (const p of ['alpha', 'beta', 'hidden']) {
+    const e = parseEnv(await readFile(path.join(dir, 'projects', p, 'bauta.env'), 'utf8'));
+    for (const k of ['BAUTA_JWT_SECRET', 'BACKUP_ENCRYPTION_KEY', 'DATABASE_URL']) assert.ok(!text.includes(e[k]), k);
+  }
+  assert.equal((await stat(file)).mode & 0o777, 0o644);
+
+  // Listed projects read the folder read-only; the unlisted one gets no list at all.
+  const alpha = await readFile(path.join(dir, 'projects/alpha/docker-compose.yml'), 'utf8');
+  assert.match(alpha, /- \.\.\/\.\.\/registry:\/data\/deployment:ro/);
+  assert.doesNotMatch(await readFile(path.join(dir, 'projects/hidden/docker-compose.yml'), 'utf8'), /registry/);
+  assert.match(await readFile(path.join(dir, 'projects/hidden/.env'), 'utf8'), /BAUTA_PROJECT_LISTED=no/);
+  composeOk(path.join(dir, 'projects/alpha'));
+
+  // A project folder written before the list existed gets the mount on the next change.
+  await writeFile(
+    path.join(dir, 'projects/alpha/docker-compose.yml'),
+    alpha.replace(/ {6}# The deployment's project list.*\n {6}- \.\.\/\.\.\/registry:\/data\/deployment:ro\n/, ''),
+  );
+  const listed = await run('deploy', 'projects', '--dir', dir);
+  assert.match(listed.text, /hidden\s+api\.hidden\.example\s+\S+\s+1g \/ 1g\s+no/);
+  const c = await run('deploy', 'add-project', 'gamma', '--domain', 'api.gamma.example', '--dir', dir);
+  assert.match(c.text, /projects\/alpha\/docker-compose\.yml \(mounts the project list/);
+  assert.equal(await readFile(path.join(dir, 'projects/alpha/docker-compose.yml'), 'utf8'), alpha);
+
+  // A converted deploy init server: its first project ("main") reads the list too.
+  const single = path.join(work, 'registry-single');
+  assert.equal(await main(['deploy', 'init', single, '--domain', 'api.one.example', '--yes'], capture()), 0);
+  assert.equal(
+    await main(['deploy', 'add-project', 'two', '--domain', 'api.two.example', '--dir', single], capture()),
+    0,
+  );
+  assert.match(await readFile(path.join(single, 'docker-compose.yml'), 'utf8'), /- \.\/registry:\/data\/deployment:ro/);
+  const sreg = JSON.parse(await readFile(path.join(single, 'registry/projects.json'), 'utf8'));
+  assert.deepEqual(
+    sreg.projects.map((p: { name: string; domain: string }) => `${p.name} ${p.domain}`),
+    ['main api.one.example', 'two api.two.example'],
+  );
+  composeOk(single);
+});
+
+test('remove-project: refused by default; with --yes and the name, final backup, then everything goes', async () => {
+  const dir = path.join(work, 'remove');
+  for (const [n, d] of [
+    ['keep', 'api.keep.example'],
+    ['gone', 'api.gone.example'],
+  ])
+    assert.equal(await main(['deploy', 'add-project', n, '--domain', d, '--dir', dir], capture()), 0);
+  const gone = path.join(dir, 'projects/gone');
+  const secrets = parseEnv(await readFile(path.join(gone, 'bauta.env'), 'utf8'));
+
+  // Refusals change nothing and never call Docker.
+  const refuse = async (o: Partial<Parameters<typeof removeProject>[1]>, re: RegExp) => {
+    const d = fakeDocker();
+    const io = capture();
+    await assert.rejects(removeProject(io, { dir, name: 'gone', exec: d.exec, ask: async () => '', ...o }), re);
+    assert.equal(d.calls.length, 0);
+    assert.ok(existsSync(path.join(gone, 'docker-compose.yml')));
+    return io.text();
+  };
+  const plan = await refuse({}, /Nothing was removed/);
+  assert.match(plan, /final backup[\s\S]*docker compose down --volumes/);
+  await refuse({ yes: true }, /name typed \(none\) is not gone/);
+  await refuse({ yes: true, confirm: 'keep' }, /is not gone/);
+  await refuse({ yes: true, confirm: 'nope', name: 'nope' }, /There is no project nope/);
+  await refuse({ yes: true, confirm: '../x', name: '../x' }, /There is no project/);
+  // Through the CLI too: no --yes, no name.
+  const cli = capture();
+  assert.equal(await main(['deploy', 'remove-project', 'gone', '--dir', dir], cli), 1);
+  assert.match(cli.text(), /Nothing was removed[\s\S]*--yes --confirm-name gone/);
+  assert.equal(await main(['deploy', 'remove-project', 'gone', '--dir', dir, '--yes'], capture()), 1);
+  assert.ok(existsSync(gone));
+
+  // The final backup needs the project running; a failed backup step removes nothing.
+  const stopped = fakeDocker({ running: 'db\n' });
+  await assert.rejects(
+    removeProject(capture(), { dir, name: 'gone', yes: true, confirm: 'gone', exec: stopped.exec }),
+    /needs gone's db and bauta running[\s\S]*/,
+  );
+  const broken = fakeDocker({ fail: /pg_dump / });
+  await assert.rejects(
+    removeProject(capture(), { dir, name: 'gone', yes: true, confirm: 'gone', exec: broken.exec }),
+    /pg_dump failed/,
+  );
+  assert.ok(!broken.calls.some((c) => c.args.includes('down')), 'nothing is stopped when the backup fails');
+  assert.ok(existsSync(path.join(gone, 'bauta.env')));
+
+  // Success: the name typed when asked.
+  const d = fakeDocker();
+  const io = capture();
+  const r = await removeProject(io, { dir, name: 'gone', yes: true, exec: d.exec, ask: async () => 'gone' });
+  const order = d.calls.map((c) => c.args);
+  const idx = (re: RegExp) => order.findIndex((a) => re.test(a));
+  assert.ok(idx(/pg_dump -U postgres -d bauta -Fc/) >= 0);
+  assert.ok(idx(/pg_dumpall -U postgres --globals-only/) >= 0);
+  assert.ok(idx(/compose cp bauta:\/data\/storage/) >= 0);
+  assert.ok(idx(/compose cp bauta:\/data\/backups/) >= 0);
+  assert.ok(idx(/compose down --volumes --remove-orphans/) > idx(/compose cp bauta:\/data\/backups/), 'backup first');
+  assert.ok(
+    d.calls.filter((c) => /down/.test(c.args)).every((c) => c.cwd === gone),
+    'only the removed project stops',
+  );
+  const reload = d.calls.find((c) => /caddy reload/.test(c.args));
+  assert.equal(reload?.cwd, dir);
+  // The backup holds the dump, the files and the secrets, private to the operator.
+  assert.ok(r.backup);
+  assert.equal((await readFile(path.join(r.backup, 'database.dump'), 'utf8')).slice(0, 5), 'PGDMP');
+  assert.equal(
+    parseEnv(await readFile(path.join(r.backup, 'bauta.env'), 'utf8')).BAUTA_JWT_SECRET,
+    secrets.BAUTA_JWT_SECRET,
+  );
+  assert.equal((await stat(path.join(r.backup, 'bauta.env'))).mode & 0o777, 0o600);
+  assert.equal((await stat(path.join(dir, 'removed'))).mode & 0o777, 0o700);
+  assert.match(await readFile(path.join(r.backup, 'README.md'), 'utf8'), /pg_restore/);
+  // The project, its site and its entry are gone; the other project is untouched.
+  assert.ok(!existsSync(gone));
+  assert.ok(!existsSync(path.join(dir, 'sites/gone.Caddyfile')));
+  assert.ok(existsSync(path.join(dir, 'sites/keep.Caddyfile')));
+  const reg = JSON.parse(await readFile(path.join(dir, 'registry/projects.json'), 'utf8'));
+  assert.deepEqual(
+    reg.projects.map((p: { name: string }) => p.name),
+    ['keep'],
+  );
+  assert.match(io.text(), /Removed project gone[\s\S]*DNS record for api\.gone\.example/);
+
+  // The last project needs --last; --no-backup skips the backup (and needs nothing running).
+  const last = fakeDocker({ running: '' });
+  await assert.rejects(
+    removeProject(capture(), { dir, name: 'keep', yes: true, confirm: 'keep', exec: last.exec }),
+    /last project on this server[\s\S]*/,
+  );
+  assert.equal(last.calls.length, 0);
+  const r2 = await removeProject(capture(), {
+    dir,
+    name: 'keep',
+    yes: true,
+    confirm: 'keep',
+    last: true,
+    backup: false,
+    exec: last.exec,
+  });
+  assert.equal(r2.backup, undefined);
+  assert.ok(!last.calls.some((c) => /pg_dump|compose cp|compose ps/.test(c.args)));
+  assert.ok(!existsSync(path.join(dir, 'projects/keep')));
+  assert.deepEqual(JSON.parse(await readFile(path.join(dir, 'registry/projects.json'), 'utf8')).projects, []);
+
+  // The deployment's first project (deploy init) is never removed here.
+  const single = path.join(work, 'remove-single');
+  assert.equal(await main(['deploy', 'init', single, '--domain', 'api.first.example', '--yes'], capture()), 0);
+  assert.equal(
+    await main(['deploy', 'add-project', 'more', '--domain', 'api.more.example', '--dir', single], capture()),
+    0,
+  );
+  const m = fakeDocker();
+  await assert.rejects(
+    removeProject(capture(), { dir: single, name: 'main', yes: true, confirm: 'main', last: true, exec: m.exec }),
+    /first project/,
+  );
+  assert.equal(m.calls.length, 0);
 });

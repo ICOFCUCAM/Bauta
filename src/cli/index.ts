@@ -144,9 +144,12 @@ ${bold('Operations')}
                                  (default: the last 90 days; owners and admins)
   evidence verify <pack> [--fingerprint hex]   Check a pack offline: signature, key and every file
   deploy init --domain d [--email e] [--pitr] [--yes]   A secure production deployment (Docker + HTTPS)
-  deploy add-project <name> --domain d [--site-url u] [--memory 1g] [--db-memory 1g] [--pitr] [--dir deploy]
+  deploy add-project <name> --domain d [--site-url u] [--memory 1g] [--db-memory 1g] [--pitr] [--unlisted] [--dir deploy]
                                  Another project on the same server: its own database and Bauta, one Caddy
-  deploy projects [--dir deploy] The projects on this server
+  deploy projects [--dir deploy] The projects on this server (and refresh the list Studio shows)
+  deploy remove-project <name> --yes [--confirm-name <name>] [--no-backup] [--last] [--dir deploy]
+                                 Delete one project: final backup to removed/, then its containers,
+                                 volumes, files and Caddy site (refused without --yes and the name)
   deploy add-standby [--dir deploy] [--primary-ip a --standby-ip b]
                                  A standby database Bauta can fail over to (same server, or a second one)
   deploy add-app-server --app-ip a [--primary-ip b] [--port 8000] [--dir deploy]
@@ -251,6 +254,10 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         strict: { type: 'boolean' },
         from: { type: 'string' },
         fingerprint: { type: 'string' },
+        'confirm-name': { type: 'string' },
+        'no-backup': { type: 'boolean' },
+        last: { type: 'boolean' },
+        unlisted: { type: 'boolean' },
       },
     });
   } catch (e) {
@@ -487,6 +494,19 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
             version: o.version,
             memory: o.memory,
             dbMemory: o['db-memory'],
+            unlisted: o.unlisted,
+          });
+          break;
+        }
+        if (sub === 'remove-project') {
+          const { removeProject } = await import('./deploy-projects.js');
+          await removeProject(io, {
+            dir: o.dir ?? 'deploy',
+            name: required(rest[0], 'deploy remove-project <name> --yes [--confirm-name <name>] [--no-backup] [--last]'),
+            yes: o.yes,
+            confirm: o['confirm-name'],
+            backup: !o['no-backup'],
+            last: o.last,
           });
           break;
         }
@@ -512,7 +532,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         }
         if (sub !== 'init')
           throw usage(
-            'deploy init --domain api.example.com [--email you@example.com] [--pitr] [--yes] | add-project <name> --domain d | projects | add-standby | add-app-server --app-ip a',
+            'deploy init --domain api.example.com [--email you@example.com] [--pitr] [--yes] | add-project <name> --domain d | remove-project <name> --yes | projects | add-standby | add-app-server --app-ip a',
           );
         const { deployInit } = await import('./deploy.js');
         await deployInit(io, {

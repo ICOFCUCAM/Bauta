@@ -246,6 +246,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/overview' || route === '/admin/v1/schema') return read ? 'project:read' : undefined;
   // Settings → General: the project's name and id; restarting the servers is for operations staff.
   if (route === '/admin/v1/project') return read ? 'project:read' : undefined;
+  // The deployment's other projects (names, public addresses, versions): no secret crosses over.
+  if (route === '/admin/v1/projects') return read ? 'project:read' : undefined;
   if (route === '/admin/v1/project/domain/check') return 'security:write';
   if (route === '/admin/v1/restart') return 'security:write';
   // Connecting an app and the first-run checklist: the public key and addresses, no secrets.

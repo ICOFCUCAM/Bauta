@@ -193,6 +193,11 @@ export interface Config {
    * systemd Restart=on-failure, Kubernetes).
    */
   restartEnabled: boolean;
+  /**
+   * BAUTA_PROJECTS_REGISTRY: the deployment's project list (`bauta deploy add-project` writes it and
+   * mounts it read-only), for Studio's project switcher. Names and public addresses only.
+   */
+  projectsRegistry: string;
   /** Serve the Studio admin dashboard at /studio. Off by default in production. */
   studioEnabled: boolean;
   homepageEnabled: boolean;
@@ -1541,6 +1546,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     bigqueryApiUrl: str('BIGQUERY_API_URL', 'https://bigquery.googleapis.com').replace(/\/+$/, ''),
     googleTokenUrl: str('GOOGLE_TOKEN_URL', 'https://oauth2.googleapis.com/token'),
     restartEnabled: bool('SERVER_RESTART_ENABLED', false),
+    projectsRegistry: str('BAUTA_PROJECTS_REGISTRY', '/data/deployment/projects.json'),
     apiSchemas,
     apiAggregates: bool('API_AGGREGATES', true),
     dataApi: {

@@ -3821,3 +3821,11 @@ dialog.dialog:has(.upgrade-form) {
   padding: 0.1rem 0.2rem 0.1rem 0.8rem;
   background: var(--panel);
 }
+/* The project switcher in the sidebar's project block (items 488/503). */
+.side-project select.project-switch {
+  margin-top: 4px;
+  width: 100%;
+  min-width: 0;
+  font: 500 12px/1.3 var(--mono);
+  padding: 4px 6px;
+}
