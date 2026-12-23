@@ -370,6 +370,63 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
     );
   });
 
+  /**
+   * The SQL that creates a publication, for review before it runs (Studio's New publication). A
+   * table name without a schema is in public. A name that matches no table is refused, never
+   * dropped: an empty list would publish every table, which needs all_tables: true.
+   */
+  app.post('/admin/v1/database/publications/sql', async (req) => {
+    await requireService(ctx, req);
+    const b = (req.body ?? {}) as { name?: unknown; tables?: unknown; publish?: unknown; all_tables?: unknown };
+    const name = ident(b.name, 'publication name');
+    const raw = Array.isArray(b.tables) ? b.tables.map(String) : String(b.tables ?? '').split(',');
+    const typed = [
+      ...new Set(
+        raw
+          .map((x) => x.trim().replace(/"/g, ''))
+          .filter(Boolean)
+          .map((x) => (x.includes('.') ? x : `public.${x}`)),
+      ),
+    ];
+    const all = b.all_tables === true;
+    if (all && typed.length) throw new ApiError(400, 'Send tables or all_tables, not both', 'invalid_tables');
+    if (!all && !typed.length)
+      throw new ApiError(400, 'List the tables to publish, or send all_tables: true for every table', 'no_tables');
+    const known = new Set(
+      (
+        await q(
+          `SELECT n.nspname || '.' || c.relname AS t FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.relkind IN ('r', 'p') AND n.nspname || '.' || c.relname = ANY($1::text[])`,
+          [typed],
+        )
+      ).map((r) => String(r.t)),
+    );
+    const unknown = typed.filter((t) => !known.has(t));
+    if (unknown.length) throw new ApiError(400, `No such table: ${unknown.join(', ')}`, 'unknown_table');
+    const OPS = ['insert', 'update', 'delete', 'truncate'];
+    const asked =
+      b.publish === undefined || b.publish === null
+        ? []
+        : (Array.isArray(b.publish) ? b.publish.map(String) : String(b.publish).split(/[\s,]+/))
+            .map((x) => x.trim().toLowerCase())
+            .filter(Boolean);
+    const bad = asked.filter((x) => !OPS.includes(x));
+    if (bad.length) throw new ApiError(400, `publish takes insert, update, delete and truncate, not ${bad.join(', ')}`);
+    const target = all
+      ? 'FOR ALL TABLES'
+      : `FOR TABLE ${typed
+          .map((t) => {
+            const i = t.indexOf('.');
+            return qname(t.slice(0, i), t.slice(i + 1));
+          })
+          .join(', ')}`;
+    const ops = OPS.filter((o) => asked.includes(o));
+    return {
+      sql: `CREATE PUBLICATION ${qi(name)} ${target}${ops.length ? ` WITH (publish = ${ql(ops.join(', '))})` : ''};`,
+      tables: all ? null : typed,
+    };
+  });
+
   app.get('/admin/v1/database/sequences', async (req) => {
     await requireService(ctx, req);
     return q(

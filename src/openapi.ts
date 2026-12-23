@@ -1008,6 +1008,21 @@ export function openApiSpec(): Record<string, unknown> {
       '/admin/v1/database/publications': {
         get: op('Database', 'Publications', SERVICE, { responses: { 200: ok('Result'), ...errors(400, 403) } }),
       },
+      '/admin/v1/database/publications/sql': {
+        post: op('Database', 'The SQL that creates a publication, for review (bare table names are in public)', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['name'],
+            properties: {
+              name: { type: 'string' },
+              tables: { oneOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }] },
+              all_tables: { type: 'boolean' },
+              publish: { oneOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }] },
+            },
+          }),
+          responses: { 200: ok('Result'), ...errors(400, 403) },
+        }),
+      },
       '/admin/v1/database/sequences': {
         get: op('Database', 'Sequences', SERVICE, { responses: { 200: ok('Result'), ...errors(400, 403) } }),
       },

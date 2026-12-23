@@ -2,6 +2,7 @@
 import { api } from '../api.js';
 import { replicasTab } from './replicas.js';
 import { failoverTab } from './failover.js';
+import { newRoleSql } from './role-sql.js';
 import { barChart } from '../charts.js';
 import {
   bytes,
@@ -1252,17 +1253,7 @@ async function rolesTab() {
       'Review SQL',
     );
     if (!r) return;
-    const parents = String(r.member_of)
-      .split(',')
-      .map((x) => x.trim())
-      .filter((x) => names.includes(x));
-    await change(
-      'New role',
-      [
-        `CREATE ROLE ${qi(r.name)} ${r.login ? 'LOGIN' : 'NOLOGIN'}${r.login && r.password ? ` PASSWORD ${lit(r.password)}` : ''};`,
-        ...parents.map((p) => `GRANT ${qi(p)} TO ${qi(r.name)};`),
-      ].join('\n'),
-    );
+    await change('New role', newRoleSql(r, names));
   };
   const grantDialog = async (/** @type {boolean} */ grant) => {
     const r = await formDialog(
@@ -1401,27 +1392,21 @@ async function publicationsTab() {
       'Review SQL',
     );
     if (!r) return;
-    // A bare name means public.<name>; a name that matches no table is refused, never dropped
-    // (an empty list would publish every table).
-    const typed = String(r.tables)
-      .split(',')
-      .map((x) => x.trim().replace(/"/g, ''))
-      .filter(Boolean)
-      .map((x) => (x.includes('.') ? x : `public.${x}`));
-    const unknown = typed.filter((x) => !tables.includes(x));
-    if (unknown.length) {
-      toast(`No such table: ${unknown.join(', ')}`, 'error');
+    // The server resolves the names (a bare one is public.<name>) and refuses unknown ones;
+    // an empty list is every table.
+    let planned;
+    try {
+      planned = await api.post('/admin/v1/database/publications/sql', {
+        name: r.name,
+        tables: r.tables,
+        all_tables: !String(r.tables).trim(),
+        publish: r.ops,
+      });
+    } catch (e) {
+      toast(/** @type {Error} */ (e).message, 'error');
       return;
     }
-    const list = typed;
-    const ops = String(r.ops)
-      .toLowerCase()
-      .split(/[\s,]+/)
-      .filter((x) => ['insert', 'update', 'delete', 'truncate'].includes(x));
-    await change(
-      'New publication',
-      `CREATE PUBLICATION ${qi(r.name)} ${list.length ? `FOR TABLE ${list.map(tableSql).join(', ')}` : 'FOR ALL TABLES'}${ops.length ? ` WITH (publish = ${lit(ops.join(', '))})` : ''};`,
-    );
+    await change('New publication', planned.sql);
   };
   const addTable = (/** @type {any} */ p) => async () => {
     const r = await formDialog(
