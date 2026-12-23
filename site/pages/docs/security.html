@@ -160,6 +160,7 @@
               <li><a href="#tenant-isolation">Tenant isolation</a></li>
               <li><a href="#deployment-security-gates">Deployment security gates</a></li>
               <li><a href="#known-limitations">Known limitations</a></li>
+              <li><a href="#signed-updates">Signed updates</a></li>
               <li><a href="#reporting-vulnerabilities">Reporting vulnerabilities</a></li>
             </ol>
           </nav>
@@ -503,6 +504,18 @@ BAUTA_URL=https://api.example.com BAUTA_TOKEN=stp_pat_… bauta gates --remote -
 <li>Content checks read the first 4 KiB of a file. They catch disguised programs and pages, not malware inside documents, archives or real programs: that takes the ClamAV scan.</li>
 <li>The middle of a body longer than <code>SENTINEL_INSPECT_BYTES</code> is not inspected unless <code>SENTINEL_LARGE_BODIES=reject</code>. Raising the limit costs CPU: about 20 ms per MiB for ordinary JSON, and up to about 170 ms per MiB for input crafted to be slow.</li>
 </ul>
+<h2 id="signed-updates">Signed updates</h2>
+<p><code>bauta upgrade</code> installs only releases signed by Wankong LLC's release key (BEFORE-STRIPE L6):</p>
+<ul>
+<li><strong>Signed manifest.</strong> Each release publishes <code>release.json</code> (version, release sequence, image and its digest) and <code>release.json.sig</code>, an Ed25519 signature over <code>bauta-release-v1\n</code> followed by the exact bytes of <code>release.json</code>. <code>bauta upgrade</code> verifies it against the release keys <strong>built into the <code>bauta</code> binary</strong> (<code>src/ops/release-keys.ts</code>); nothing in configuration, flags or the network can add a key. A signature over another version or image does not count.</li>
+<li><strong>Pinned by digest.</strong> The image is pulled as <code>image@sha256:…</code> from the manifest, and the digest of what Docker fetched must equal it. The deployment then runs that digest (<code>BAUTA_IMAGE_DIGEST</code> in <code>.env</code>), whatever the tag points to later.</li>
+<li><strong>Anti-rollback.</strong> The highest release sequence accepted is kept in <code>.release-state.json</code>; an older release is refused unless <code>--allow-downgrade</code> is given (<code>--rollback</code> to undo the last upgrade needs none). The same sequence signed over a different image is refused too.</li>
+<li><strong>Unsigned builds.</strong> <code>--allow-unsigned</code> installs a build you made yourself on a development deployment, with a warning. A production deployment (<code>NODE_ENV=production</code> in <code>bauta.env</code>) refuses it, and a signature that is present must verify even with the flag.</li>
+<li><strong>Licence.</strong> On production deployments the licence must authorise updates (see <a href="/docs/licence#updates">licence.md</a>). The check is local and sends nothing.</li>
+<li><strong>Fingerprints.</strong> The upgrade log, <code>.upgrade.json</code> and Studio's <strong>Settings → Licence → Updates</strong> show the key id and its fingerprint (<code>SHA256:…</code> of the raw public key) for each verified release.</li>
+<li><strong>Provenance.</strong> The release workflow also attaches GitHub build-provenance attestations (Sigstore) and an SBOM to the image. They remain as extra provenance you can check with your own tools; <code>bauta upgrade</code> does not need them.</li>
+</ul>
+<p>Until Wankong LLC's release key is listed in <code>src/ops/release-keys.ts</code>, no release verifies, so production deployments cannot upgrade with <code>bauta upgrade</code>. See releasing.md.</p>
 <h2 id="reporting-vulnerabilities">Reporting vulnerabilities</h2>
 <p>See <a href="/docs/security-policy">SECURITY.md</a>.</p>
           </div>

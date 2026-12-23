@@ -151,7 +151,9 @@ ${bold('Operations')}
                                  A standby database Bauta can fail over to (same server, or a second one)
   deploy add-app-server --app-ip a [--primary-ip b] [--port 8000] [--dir deploy]
                                  Another server running Bauta on the same database; Caddy balances over both
-  upgrade --to X.Y.Z [--dir deploy]   Backup, rehearsal on a copy, switch, automatic rollback
+  upgrade --to X.Y.Z [--dir deploy]   Verify the signed release and the licence, backup, rehearsal on a copy,
+                                      switch, automatic rollback [--manifest file|url] [--allow-downgrade]
+                                      [--allow-unsigned: development deployments only]
   upgrade --rollback [--restore-data] Undo the last upgrade (and restore its safety backup)
 
 ${bold('Other')}
@@ -223,6 +225,9 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         to: { type: 'string' },
         dir: { type: 'string' },
         rollback: { type: 'boolean' },
+        'allow-unsigned': { type: 'boolean' },
+        'allow-downgrade': { type: 'boolean' },
+        manifest: { type: 'string' },
         'restore-data': { type: 'boolean' },
         recursive: { type: 'boolean', short: 'r' },
         upsert: { type: 'boolean' },
@@ -541,11 +546,32 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
           const st = await rollback(rt, api, stateFile, { restoreData: o['restore-data'], log: io.out });
           return st.status === 'failed' ? 1 : 0;
         }
+        const { DEFAULT_RELEASES_URL, fetchRelease } = await import('../ops/release.js');
+        const { IMAGE } = await import('./deploy.js');
+        const to = required(o.to, 'upgrade --to X.Y.Z');
+        const production = await rt.production();
+        if (o['allow-unsigned'] && !production)
+          io.err(yellow('--allow-unsigned: an unsigned development build is installed without verification.'));
         const st = await upgrade(rt, api, {
-          to: required(o.to, 'upgrade --to X.Y.Z'),
+          to,
           force: o.force,
           stateFile,
           log: io.out,
+          verify: {
+            // --manifest: a release.json (and release.json.sig beside it) from a file or URL, for
+            // servers that cannot reach the release downloads.
+            fetch: (v) => fetchRelease(o.manifest ?? `${DEFAULT_RELEASES_URL}/v${v}/release.json`),
+            image: IMAGE,
+            releaseStateFile: pathMod.join(dir, '.release-state.json'),
+            production,
+            allowUnsigned: o['allow-unsigned'],
+            allowDowngrade: o['allow-downgrade'],
+          },
+          licence: {
+            required: production,
+            source: rt.licenceSource(),
+            cacheFile: pathMod.join(dir, '.licence-cache.json'),
+          },
         });
         io.out('');
         const msg: Record<string, string> = {

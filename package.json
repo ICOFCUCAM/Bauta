@@ -14,6 +14,7 @@
     "typecheck": "tsc -p tsconfig.check.json && tsc -p studio",
     "keys": "tsx src/keys.ts",
     "sign-feed": "tsx scripts/sign-feed.ts",
+    "sign-release": "node scripts/sign-release.mjs",
     "test:unit": "tsx --test test/unit/*.test.ts",
     "site:hero-shots": "tsx scripts/hero-shots.ts",
     "brand:art": "node scripts/brand-art.mjs",

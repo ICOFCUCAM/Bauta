@@ -153,11 +153,19 @@ jobs:
           curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --cacert /tmp/caddy-root.crt https://localhost/health/ready
           docker compose exec -T bauta node dist/index.js check
           docker compose exec -T bauta node dist/index.js invite-owner ci@example.com | grep -q 'stp_inv_'
-      - name: bauta upgrade (backup, rehearsal on a copy, switch)
+      - name: bauta upgrade refuses an unsigned build on a production deployment
         env:
           NODE_EXTRA_CA_CERTS: /tmp/caddy-root.crt
         run: |
-          npx tsx src/cli/bin.ts upgrade --to ci-2 --dir /tmp/dep
+          ! npx tsx src/cli/bin.ts upgrade --to ci-2 --dir /tmp/dep --allow-unsigned
+          grep -q '^BAUTA_VERSION=ci-1$' /tmp/dep/.env
+      - name: bauta upgrade (backup, rehearsal on a copy, switch)
+        env:
+          NODE_EXTRA_CA_CERTS: /tmp/caddy-root.crt
+        # The CI images are unsigned development builds: upgrade them as a development deployment.
+        run: |
+          sed -i 's/^NODE_ENV=production$/NODE_ENV=development/' /tmp/dep/bauta.env
+          npx tsx src/cli/bin.ts upgrade --to ci-2 --dir /tmp/dep --allow-unsigned
           grep -q '"status": "completed"' /tmp/dep/.upgrade.json
           grep -q '^BAUTA_VERSION=ci-2$' /tmp/dep/.env
       - if: failure()

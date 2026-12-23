@@ -70,5 +70,6 @@ npx tsx scripts/licence-issuer.ts inspect acme.txt
 ## Still to build
 
 Tracked in `docs/roadmap/BEFORE-STRIPE.md`: issuing from Stripe subscriptions through a customer
-portal (L4), enforcing entitlements in the server (L3), and `bauta upgrade` checking
-`updates_authorised` before installing a release (L10).
+portal (L4) and enforcing entitlements in the server (L3). `bauta upgrade` checks that the licence
+authorises updates before installing a release on a production deployment (L10): `--updates-until`
+sets how long a licence covers new releases.

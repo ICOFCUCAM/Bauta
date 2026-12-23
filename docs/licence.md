@@ -66,9 +66,33 @@ docker compose exec bauta node dist/index.js licence status
 ```
 
 `GET /admin/v1/licence` returns the same, with the licence's entitlements (production
-installations, projects, Studio members and features) and whether updates are authorised. Anyone
+installations, projects, Studio members and features) and whether updates are authorised;
+`GET /admin/v1/licence/updates` checks the latest signed release. Anyone
 with `project:read` can see it. Studio and the server log note when a licence starts expiring,
 enters its grace period and expires.
+
+## Updates
+
+`bauta upgrade` installs a new release on a **production** deployment (`NODE_ENV=production` in
+`bauta.env`) only when the licence authorises updates: it is active, expiring or in its grace
+period, its update entitlement (`updates_until`, normally the expiry date) covers the release, and
+it is for this installation. Otherwise the upgrade stops before anything changes and says why, for
+example that the licence expired and its grace period ended. Development deployments need no
+licence to upgrade.
+
+- **Only the upgrade command checks.** The running backend is never blocked or slowed: serving
+  never depends on the licence.
+- **Verified locally.** The upgrade reads the active licence from the deployment's database and
+  verifies its signature itself. A copy of the signed licence is kept in `.licence-cache.json`
+  next to `.upgrade.json`; when the deployment's licence cannot be read, that copy is verified
+  instead. With no valid licence, updates are not authorised: the check never falls back to
+  "authorised".
+- **Nothing is sent.** The licence check makes no network request. Downloading the release
+  manifest is a plain request for a public file, with no installation id, licence or data.
+
+Studio's **Settings → Licence → Updates** shows, when you choose **Check for updates**, the latest
+signed release, whether it is newer than this server, whether your licence authorises it, and the
+release key's fingerprint. Bauta reads the release only when you ask (`UPDATE_CHECK_URL`, or `off`).
 
 ## Move to new infrastructure
 

@@ -44,9 +44,28 @@ jobs:
           subject-name: ghcr.io/${{ github.repository }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
+      # Bauta's own signed release manifest: `bauta upgrade` verifies it against the release keys
+      # pinned in the binary and pulls the image by this digest. The attestation above stays as extra
+      # provenance (verifying it needs Sigstore tooling, which Bauta does not ship).
+      - name: Sign the release manifest (release.json, release.json.sig)
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          RELEASE_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          if [ -z "$RELEASE_SIGNING_KEY" ] || [ -z "$RELEASE_KEY_ID" ]; then
+            echo "::warning::RELEASE_SIGNING_KEY or RELEASE_KEY_ID is not set: this release is unsigned, and production deployments will refuse to upgrade to it (see docs/releasing.md)"
+            exit 0
+          fi
+          node scripts/sign-release.mjs sign --version "${GITHUB_REF_NAME#v}" --digest "$DIGEST" \
+            --kid "$RELEASE_KEY_ID" --key-env RELEASE_SIGNING_KEY --image "ghcr.io/${GITHUB_REPOSITORY,,}" --out release.json
       - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          fail_on_unmatched_files: false
+          files: |
+            release.json
+            release.json.sig
 
   npm:
     name: Publish to npm

@@ -47,6 +47,11 @@ export interface Config {
   retention: import('./ops/retention.js').RetentionConfig;
   port: number;
   host: string;
+  /**
+   * Where Studio's "Check for updates" reads the latest signed release manifest (release.json and
+   * .sig), only when an admin asks; null when UPDATE_CHECK_URL=off.
+   */
+  updateCheckUrl: string | null;
   logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
   databaseUrl: string;
   /**
@@ -785,6 +790,12 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     problems.push('BAUTA_JWT_SECRET is required when NODE_ENV=production (generate one: openssl rand -base64 48)');
   }
 
+  const updateCheckUrl = str(
+    'UPDATE_CHECK_URL',
+    'https://github.com/icofcucam/bauta/releases/latest/download/release.json',
+  );
+  if (updateCheckUrl !== 'off' && !/^https:\/\//.test(updateCheckUrl))
+    problems.push('UPDATE_CHECK_URL must be an https:// URL of a release.json, or off');
   const ruleFeedUrl = opt('SENTINEL_RULE_FEED_URL');
   const ruleFeedPublicKey = opt('SENTINEL_RULE_FEED_PUBLIC_KEY');
   if (ruleFeedUrl && !ruleFeedPublicKey) {
@@ -1335,6 +1346,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     env,
     port,
     host: str('HOST', '0.0.0.0'),
+    updateCheckUrl: updateCheckUrl === 'off' ? null : updateCheckUrl,
     logLevel: oneOf('LOG_LEVEL', 'info', ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const),
     databaseUrl,
     databaseApiUrl,

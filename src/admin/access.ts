@@ -284,7 +284,7 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Branches: reading them is project:read; creating, merging and deleting change databases.
   if (route.startsWith('/admin/v1/branches')) return read ? 'project:read' : 'sql:write';
   // Licensing: anyone who can see the project sees its licence status; changing it is separate.
-  if (route === '/admin/v1/licence' || route === '/admin/v1/licence/events')
+  if (route === '/admin/v1/licence' || route === '/admin/v1/licence/events' || route === '/admin/v1/licence/updates')
     return read ? 'project:read' : 'licence:manage';
   // The vault holds secrets (names are listed, values never returned); queues hold app data.
   if (route.startsWith('/admin/v1/vault')) return 'functions:secrets';

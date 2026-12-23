@@ -1,8 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
+import { VERSION } from '../version.js';
 import { LicenceError } from './format.js';
 import type { LicenceService } from './service.js';
+import { UpdateChecker } from './updates.js';
 
 /**
  * Licence API (BEFORE-STRIPE L1, L2, L7):
@@ -11,8 +13,14 @@ import type { LicenceService } from './service.js';
  *   PUT    /admin/v1/licence         activate or renew: { licence: "<text>" }           (licence:manage)
  *   DELETE /admin/v1/licence         remove the active licence                          (licence:manage)
  *   GET    /admin/v1/licence/events  activation history                                 (project:read)
+ *   GET    /admin/v1/licence/updates latest signed release, and whether it is authorised  (project:read)
  */
-export function licenceRoutes(app: FastifyInstance, ctx: Ctx, licences: LicenceService) {
+export function licenceRoutes(
+  app: FastifyInstance,
+  ctx: Ctx,
+  licences: LicenceService,
+  updates = new UpdateChecker(ctx.cfg.updateCheckUrl, process.env.BAUTA_RELEASE || VERSION),
+) {
   const actorOf = (c: Record<string, unknown>) => String(c.actor ?? c.sub ?? c.role);
   const fail = (e: unknown): never => {
     if (e instanceof LicenceError) {
@@ -56,5 +64,12 @@ export function licenceRoutes(app: FastifyInstance, ctx: Ctx, licences: LicenceS
     await requireService(ctx, req);
     const limit = Number((req.query as { limit?: string }).limit ?? 100);
     return licences.events(Number.isFinite(limit) ? limit : 100);
+  });
+
+  // Only when asked (Studio's "Check for updates"): never in the background.
+  app.get('/admin/v1/licence/updates', async (req) => {
+    await requireService(ctx, req);
+    const refresh = ['1', 'true'].includes(String((req.query as { refresh?: string }).refresh ?? ''));
+    return updates.check(await licences.report(), refresh);
   });
 }
