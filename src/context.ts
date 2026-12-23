@@ -53,6 +53,8 @@ export interface Ctx {
     grants: Map<string, GrantHandler>;
     /** Security notices emailed to users when their account changes (gap batch 6). */
     notices: import('./auth/notices.js').SecurityNotices;
+    /** User and session risk, adaptive MFA and containment (SEC-08/09/11/12). */
+    risk?: import('./auth/risk.js').RiskEngine;
   };
 }
 

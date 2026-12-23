@@ -20,6 +20,7 @@ import { UploadInspector } from './sentinel/uploads.js';
 import { ApiError } from './rest/query.js';
 import { authRoutes } from './auth/routes.js';
 import { DeviceTrust, deviceRoutes } from './auth/devices.js';
+import { RiskEngine, riskRoutes } from './auth/risk.js';
 import { mfaRoutes, registerPreviousSecret } from './auth/mfa.js';
 import { Pooler } from './pooler/index.js';
 import { Failover, failoverRoutes, resolvePrimary } from './db/failover.js';
@@ -522,6 +523,9 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     telemetry: () => ctx.telemetry,
     log: app.log,
   });
+  const risk = new RiskEngine(ctx);
+  ctx.auth.risk = risk;
+  sessionService.risk = risk;
   ctx.settings = settings;
   // Services that copied settings when they started are told about changes.
   settings.onApplied = (changed) => {
@@ -554,6 +558,8 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const onSecurityEvent = sentinel.onEvent;
   sentinel.onEvent = (e) => {
     onSecurityEvent?.(e);
+    // Sentinel events about a user raise the user's risk score (when AUTH_RISK_MODE is on).
+    risk.sentinelEvent(e);
     telemetry.log({
       service: 'security',
       level: e.severity >= 4 ? 'warn' : 'info',
@@ -766,6 +772,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
 
   authRoutes(app, ctx);
   deviceRoutes(app, ctx);
+  riskRoutes(app, ctx);
   mfaRoutes(app, ctx);
   passkeyRoutes(app, ctx);
   oauthRoutes(app, ctx);
@@ -1063,6 +1070,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
 
   auditor.start();
   retention.start();
+  risk.start();
   backups.start();
   licences.start();
   pitr.start();
@@ -1109,6 +1117,8 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     opalava,
     async close() {
       clearInterval(housekeeping);
+      risk.stop();
+      await risk.settled();
       await opalava.stop();
       opalavaEnforcer.stop();
       await leader.stop();

@@ -356,7 +356,13 @@ export function oauthServerRoutes(app: FastifyInstance, ctx: Ctx) {
     if (action !== 'approve' && action !== 'deny')
       throw new ApiError(400, 'action must be approve or deny', 'validation_failed');
     const { row } = await pendingFor((req.params as { id: string }).id, claims.sub);
-    if (action === 'approve') return { redirect_url: await approve(row, claims.sub, (claims.aal as Aal) ?? 'aal1') };
+    if (action === 'approve') {
+      // Adaptive MFA: granting an app tokens from a risky session.
+      await ctx.auth.risk?.sensitive(req, claims, 'oauth_consent', {
+        nonce: (req.body as { nonce?: unknown } | undefined)?.nonce,
+      });
+      return { redirect_url: await approve(row, claims.sub, (claims.aal as Aal) ?? 'aal1') };
+    }
     await db.query(`UPDATE auth.oauth_authorizations SET status = 'denied' WHERE id = $1`, [row.id]);
     const u = new URL(row.redirect_uri);
     u.searchParams.set('error', 'access_denied');

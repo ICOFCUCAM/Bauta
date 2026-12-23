@@ -3876,6 +3876,45 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Signed out'), ...errors(404) },
         }),
       },
+      '/admin/v1/auth/risk': {
+        get: op(
+          'Auth admin',
+          'User risk: the risk settings in effect, the riskiest users (score, level, top factors, lock and reset state) and recent risk decisions',
+          SERVICE,
+          { responses: { 200: ok('Risk overview'), ...errors(403) } },
+        ),
+      },
+      '/admin/v1/auth/risk/users/{id}': {
+        get: op(
+          'Auth admin',
+          "A user's risk: score, each factor with its weight, time and what it contributes now, sessions with their risk, and decisions",
+          SERVICE,
+          { parameters: [path('id', 'User id')], responses: { 200: ok('User risk'), ...errors(403, 404) } },
+        ),
+      },
+      '/admin/v1/auth/risk/users/{id}/actions': {
+        post: op(
+          'Auth admin',
+          'Act on a user: revoke_sessions, lock, release, password_reset, clear_password_reset or reset_score (audited)',
+          SERVICE,
+          {
+            parameters: [path('id', 'User id')],
+            requestBody: body({
+              type: 'object',
+              required: ['action'],
+              properties: {
+                action: {
+                  type: 'string',
+                  enum: ['revoke_sessions', 'lock', 'release', 'password_reset', 'clear_password_reset', 'reset_score'],
+                },
+                reason: { type: 'string', maxLength: 300 },
+                lock_seconds: { type: 'integer', minimum: 0, description: 'For lock: how long (0: until released)' },
+              },
+            }),
+            responses: { 200: ok('Action applied'), ...errors(400, 403, 404) },
+          },
+        ),
+      },
       '/admin/v1/auth/imports': {
         get: op('Auth admin', 'Imports of users from Supabase, newest first', SERVICE, {
           responses: { 200: ok('Imports') },

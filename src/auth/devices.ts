@@ -37,6 +37,8 @@ export interface SignInDevice {
   isNew: boolean;
   /** The session must pass MFA (aal2) before its tokens work outside the MFA endpoints. */
   stepUp: boolean;
+  /** What was new about it, whatever AUTH_SIGNIN_RISK_SIGNALS says (for the user's risk score). */
+  novel?: { device: boolean; network: boolean };
 }
 
 interface DeviceRow {
@@ -137,6 +139,7 @@ export class DeviceTrust {
             )
       ).rows[0].id as string;
     }
+    const novel = { device: prior && isNew, network: prior && !knownNetwork };
     if (user.is_anonymous) return { deviceId, isNew, stepUp: false };
 
     const signals = [
@@ -144,7 +147,7 @@ export class DeviceTrust {
       ...(prior && !knownNetwork ? ['new_network'] : []),
       ...(failures >= d.riskFailures ? ['recent_failures'] : []),
     ].filter((s) => d.riskSignals.includes(s));
-    if (!signals.length) return { deviceId, isNew, stepUp: false };
+    if (!signals.length) return { deviceId, isNew, stepUp: false, novel };
 
     // The outcome: step-up needs a verified factor; without one (or already at aal2) the user is told.
     let action: 'none' | 'notify' | 'mfa' = d.riskAction;
@@ -191,7 +194,19 @@ export class DeviceTrust {
       traits: { signals, outcome: action, ...(deviceId && { device_id: deviceId }) },
     });
     if (action === 'notify') this.deps.notices.send(user, 'new_sign_in', { ip, userAgent: ua, reasons: signals }, true);
-    return { deviceId, isNew, stepUp: action === 'mfa' };
+    return { deviceId, isNew, stepUp: action === 'mfa', novel };
+  }
+
+  /**
+   * Is this request from the session's device? null when the request carries no device id (then
+   * only its user agent tells, and the risk engine compares that).
+   */
+  async matches(client: DbLike, deviceId: string, req: FastifyRequest): Promise<boolean | null> {
+    if (!this.cfg.auth.devices.tracking || !deviceIdOf(req)) return null;
+    const { fps } = this.fingerprints(req);
+    const r = await client.query(`SELECT fingerprint, identified FROM auth.devices WHERE id = $1`, [deviceId]);
+    if (!r.rows[0]?.identified) return null;
+    return fps.includes(String(r.rows[0].fingerprint));
   }
 
   /** A refresh: the device was seen again, perhaps on another network. */

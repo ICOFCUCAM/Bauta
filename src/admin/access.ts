@@ -325,6 +325,10 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/auth/users/:id/erase') return read ? undefined : 'data:write';
   if (route === '/admin/v1/auth/data-subject/columns') return rw('users:read', 'data:write');
   if (route === '/admin/v1/auth/erasures') return read ? 'users:read' : undefined;
+  // User risk (SEC-08/09/11/12): scores, factors (with IP networks) and sessions are security data;
+  // revoking sessions, locking, releasing and forcing a password reset change users.
+  if (route === '/admin/v1/auth/risk' || route.startsWith('/admin/v1/auth/risk/'))
+    return rw('security:read', 'users:write');
   // Importing users from Supabase creates users, with their password hashes and sessions.
   if (route.startsWith('/admin/v1/auth/imports')) return rw('users:read', 'users:write');
   if (route.startsWith('/admin/v1/auth/email-templates'))
