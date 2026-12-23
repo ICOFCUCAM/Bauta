@@ -3812,3 +3812,12 @@ dialog.dialog:has(.upgrade-form) {
 .fingerprint-row {
   padding: 8px 0;
 }
+.saved-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.1rem 0.2rem 0.1rem 0.8rem;
+  background: var(--panel);
+}

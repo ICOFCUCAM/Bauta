@@ -126,7 +126,8 @@ ${bold('Remote project')}
   link --url <url> [--token stp_pat_…]   Link this repository to a project (token: Studio → Access)
   unlink
   whoami                         The credential in use and its permissions
-  audit verify [--anchor id:hash] [--json]   Check the audit log's hash chain (and a kept anchor)
+  audit verify [--anchor id:hash] [--archives] [--json]   Check the audit log's hash chain (and a kept anchor)
+  audit verify --export <file> [--public-key k] [--anchor id:hash]   Check an export or archive offline
   opalava connect <url> <enrollment-token> [--name n]   Connect to OPALAVA (shows both fingerprints)
   opalava status [--json]        The OPALAVA connection: keys, last batch and poll, spool, decisions
   opalava confirm [<keyId> <fingerprint>]   Confirm an OPALAVA key after comparing its fingerprint
@@ -227,6 +228,9 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         'as-preview': { type: 'boolean' },
         'skip-tests': { type: 'boolean' },
         anchor: { type: 'string' },
+        export: { type: 'string' },
+        'public-key': { type: 'string' },
+        archives: { type: 'boolean' },
         source: { type: 'string' },
         'target-db': { type: 'string' },
         'allow-gaps': { type: 'boolean' },
@@ -575,7 +579,13 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         break;
       }
       case 'audit':
-        return await auditCommand(io, await target(), sub, { anchor: o.anchor, json: o.json });
+        return await auditCommand(io, o.export ? null : await target(), sub, {
+          anchor: o.anchor,
+          json: o.json,
+          export: o.export,
+          publicKey: o['public-key'],
+          archives: o.archives,
+        });
       case 'opalava': {
         const { opalavaCommand } = await import('./opalava.js');
         await opalavaCommand(io, await target(), sub, rest, { name: o.name, json: o.json, yes: o.yes });

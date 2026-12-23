@@ -57,6 +57,12 @@ export const RULE_KINDS: Record<
     direction: 'above',
   },
   cron_failures: { label: 'Failed cron runs (SQL jobs and scheduled functions)', unit: 'count', direction: 'above' },
+  audit_actions: {
+    label: 'Audit log entries matching (action, actor, target)',
+    unit: 'count',
+    direction: 'above',
+    params: ['action', 'actor', 'target'],
+  },
   log_count: {
     label: 'Log entries matching (service, level, event)',
     unit: 'count',
@@ -271,6 +277,14 @@ export class AlertEngine {
                 + (SELECT count(*) FROM bauta.function_schedule_runs WHERE (status >= 400 OR error IS NOT NULL)
                      AND started_at > now() - make_interval(mins => $1)) AS v`,
           [w],
+        );
+      case 'audit_actions':
+        // e.g. action role.grant (threshold 0: any), api_key.rotate, or user.delete above N in M minutes.
+        return one(
+          `SELECT count(*) AS v FROM bauta.audit_log WHERE at > now() - make_interval(mins => $1)
+             AND ($2::text IS NULL OR (CASE WHEN right($2, 1) = '*' THEN starts_with(action, rtrim($2, '*')) ELSE action = $2 END))
+             AND ($3::text IS NULL OR actor = $3) AND ($4::text IS NULL OR target = $4)`,
+          [w, p.action ? String(p.action) : null, p.actor ? String(p.actor) : null, p.target ? String(p.target) : null],
         );
       case 'log_count': {
         const levels = ['debug', 'info', 'warn', 'error'];

@@ -342,14 +342,16 @@ Team members can sign in to Studio through the company's OpenID Connect provider
 
 ## Retention
 
-| Variable                          | Default                                     | Description                                                                                     |
-| --------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `SECURITY_EVENT_RETENTION_DAYS`   | `90` (`365` with `enterprise`, `high-risk`) | Days to keep Sentinel's security events; `0` keeps them forever                                 |
-| `SECURITY_EVENT_ARCHIVE`          | `true` with `enterprise`, `high-risk`       | Write security events to a gzip JSON-lines archive before deleting them                         |
-| `WEBHOOK_DELIVERY_RETENTION_DAYS` | `30`                                        | Days to keep finished webhook deliveries (pending ones are always kept); `0` keeps them forever |
-| `RETENTION_ARCHIVE_DIR`           | `$BACKUP_DIR/archive`                       | Where archives are written                                                                      |
+| Variable                          | Default                                     | Description                                                                                                                                                                   |
+| --------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SECURITY_EVENT_RETENTION_DAYS`   | `90` (`365` with `enterprise`, `high-risk`) | Days to keep Sentinel's security events; `0` keeps them forever                                                                                                               |
+| `SECURITY_EVENT_ARCHIVE`          | `true` with `enterprise`, `high-risk`       | Write security events to a gzip JSON-lines archive before deleting them                                                                                                       |
+| `WEBHOOK_DELIVERY_RETENTION_DAYS` | `30`                                        | Days to keep finished webhook deliveries (pending ones are always kept); `0` keeps them forever                                                                               |
+| `AUDIT_LOG_RETENTION_DAYS`        | `0`                                         | Days to keep admin audit log entries; `0` keeps them forever. Older entries are pruned only through signed archives ([security.md](security.md#audit-retention-and-archives)) |
+| `OPALAVA_DECISION_RETENTION_DAYS` | `0`                                         | Days to keep settled OPALAVA decisions (dismissed, rejected, expired, lifted), archived first; `0` keeps them forever                                                         |
+| `RETENTION_ARCHIVE_DIR`           | `$BACKUP_DIR/archive`                       | Where archives are written                                                                                                                                                    |
 
-Retention runs a minute after start and then hourly, deleting in batches. The audit log is append-only and is never pruned.
+Retention runs a minute after start and then hourly, deleting in batches. Each audit stream's period and archiving can also be set in Studio (Security → Retention) or the API, which wins over these values; `AUTH_AUDIT_LOG_RETENTION_DAYS` sets the auth audit trail's. A legal hold pauses every deletion from the audit streams. Archives are copied to the off-site backup bucket when `BACKUP_S3_BUCKET` is set. See [audit retention and archives](security.md#audit-retention-and-archives).
 
 ## Webhooks
 

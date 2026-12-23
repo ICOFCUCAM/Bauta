@@ -1328,6 +1328,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       ),
       archiveSecurityEvents: bool('SECURITY_EVENT_ARCHIVE', strictProfile),
       webhookDeliveryDays: int('WEBHOOK_DELIVERY_RETENTION_DAYS', 30, 0, 36_500),
+      auditLogDays: int('AUDIT_LOG_RETENTION_DAYS', 0, 0, 36_500),
+      opalavaDecisionDays: int('OPALAVA_DECISION_RETENTION_DAYS', 0, 0, 36_500),
       archiveDir: str('RETENTION_ARCHIVE_DIR', `${str('BACKUP_DIR', './backups').replace(/\/+$/, '')}/archive`),
     },
     env,

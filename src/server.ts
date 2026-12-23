@@ -45,7 +45,8 @@ import { SecurityNotices } from './auth/notices.js';
 import { authSecurityRoutes } from './auth/admin-security.js';
 import { authImportRoutes } from './auth/import-supabase.js';
 import { dataSubjectRoutes } from './auth/data-subject.js';
-import { Retention } from './ops/retention.js';
+import { Retention, s3ArchiveCopy } from './ops/retention.js';
+import { AuditSigner } from './sentinel/audit-proof.js';
 import { DriftDetector } from './sentinel/drift.js';
 import { securityConfigRoutes } from './sentinel/config-routes.js';
 import { KeyRing, RevokedSessions } from './auth/keys.js';
@@ -506,7 +507,15 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const hooks = new AuthHooks(db, cfg.auth);
   const drift = new DriftDetector(db, cfg, keys);
   auditor.drift = drift;
-  const retention = new Retention(db, cfg.retention, warn);
+  const retention = new Retention(db, cfg.retention, warn, {
+    authAuditDays: () => cfg.auth.auditLogRetentionDays,
+    signer: new AuditSigner(cfg.jwtSecret),
+  });
+  // Audit archives go off-site with the backups, when that is configured.
+  retention.offsite = () => {
+    const o = backups.offsite;
+    return o ? s3ArchiveCopy(o.client, o.target.prefix, o.location) : undefined;
+  };
   const sessionService = new SessionService(db, jwt, cfg);
   sessionService.beforeLogin = (user, method, ip) => hooks.beforeUserLogin(publicUser(user), method, ip);
   sessionService.accessTokenHook = (event) => hooks.customAccessToken(event);
@@ -887,7 +896,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   });
   // Before sentinelRoutes: /sentinel/v1/events/export must win over any later pattern.
   securityOperationsRoutes(app, ctx);
-  sentinelRoutes(app, ctx);
+  sentinelRoutes(app, ctx, retention);
   const advisor = new Advisor(db, {
     intervalMs: cfg.advisor.intervalMinutes * 60_000,
     autoAnalyze: cfg.advisor.autoAnalyze,
@@ -1043,10 +1052,6 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       await db.query(`DELETE FROM bauta.metric_points WHERE at < now() - make_interval(days => $1)`, [
         o.metricsRetentionDays,
       ]);
-      if (cfg.auth.auditLogRetentionDays > 0)
-        await db.query(`DELETE FROM auth.audit_log_entries WHERE created_at < now() - make_interval(days => $1)`, [
-          cfg.auth.auditLogRetentionDays,
-        ]);
     })().catch((e) => warn(`observability retention: ${(e as Error).message}`));
   }, 3_600_000);
   housekeeping.unref();

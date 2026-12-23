@@ -411,12 +411,17 @@ function configCard(c) {
   );
 }
 
-/** Retention of security events and webhook history (design 11). @param {any} r */
+/**
+ * Retention of the audit streams and webhook history (design 11, BEFORE-STRIPE P5): how long each is
+ * kept and whether it is archived first, the legal hold, and the archives written.
+ * @param {any} r
+ */
 function retentionCard(r) {
+  const canWrite = api.can('security:write');
   const run = async () => {
     if (
       !(await confirmDialog(
-        'Delete the security events and webhook history older than the retention periods now? This cannot be undone.',
+        'Delete the rows older than the retention periods now? Archived streams are written to their archive first. This cannot be undone.',
         'Delete now',
       ))
     )
@@ -424,12 +429,69 @@ function retentionCard(r) {
     try {
       const out = await api.post('/admin/v1/retention/run');
       toast(
-        `Retention applied: ${
-          Object.entries(out.deleted)
-            .map(([k, n]) => `${n} ${k.replace('_', ' ')}`)
-            .join(', ') || 'nothing to delete'
-        }`,
+        out.held
+          ? 'A legal hold is on: nothing was deleted from the audit streams'
+          : `Retention applied: ${
+              Object.entries(out.deleted)
+                .map(([k, n]) => `${n} ${k.replaceAll('_', ' ')}`)
+                .join(', ') || 'nothing to delete'
+            }`,
       );
+      await refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const edit = async (/** @type {any} */ p) => {
+    const fields = [
+      {
+        name: 'keep_days',
+        label: 'Keep for (days; 0 keeps forever; empty uses the environment)',
+        type: 'number',
+        value: p.source === 'studio' ? (p.keep_days ?? 0) : '',
+      },
+    ];
+    if (p.name !== 'admin_audit')
+      fields.push({
+        name: 'archive',
+        label: 'Archive before deleting',
+        type: 'select',
+        options: ['environment', 'yes', 'no'],
+        value: p.source === 'studio' ? (p.archive ? 'yes' : 'no') : 'environment',
+      });
+    const v = await formDialog(`Retention: ${p.label}`, fields, 'Save', {
+      intro:
+        p.name === 'admin_audit'
+          ? 'Pruned entries are always written to a signed archive first, so the hash chain still verifies.'
+          : undefined,
+    });
+    if (!v) return;
+    /** @type {Record<string, any>} */
+    const body = { keep_days: v.keep_days === '' ? null : Number(v.keep_days) };
+    if (p.name !== 'admin_audit') body.archive = v.archive === 'environment' ? null : v.archive === 'yes';
+    try {
+      await api.put(`/admin/v1/retention/policies/${p.name}`, body);
+      toast('Retention saved');
+      await refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const hold = async () => {
+    const on = r.legal_hold?.active;
+    if (on) {
+      if (!(await confirmDialog('Release the legal hold? Retention deletes old audit records again.', 'Release')))
+        return;
+    }
+    const v = on
+      ? { reason: '' }
+      : await formDialog('Place a legal hold', [
+          { name: 'reason', label: 'Reason (the matter it is for)', required: true },
+        ]);
+    if (!v) return;
+    try {
+      await api.put('/admin/v1/retention/legal-hold', { active: !on, reason: v.reason || null });
+      toast(on ? 'Legal hold released' : 'Legal hold placed: nothing is deleted from the audit streams');
       await refresh();
     } catch (e) {
       reportError(e);
@@ -442,8 +504,27 @@ function retentionCard(r) {
       'div',
       { class: 'row-between' },
       h('h2', null, 'Retention'),
-      h('button', { class: 'secondary small', onclick: run }, 'Apply now'),
+      h(
+        'div',
+        { class: 'toolbar' },
+        canWrite
+          ? h(
+              'button',
+              { class: 'secondary small', onclick: hold },
+              r.legal_hold?.active ? 'Release legal hold' : 'Place legal hold',
+            )
+          : null,
+        canWrite ? h('button', { class: 'secondary small', onclick: run }, 'Apply now') : null,
+      ),
     ),
+    r.legal_hold?.active
+      ? h(
+          'p',
+          { class: 'callout warn' },
+          h('strong', null, 'Legal hold. '),
+          `Nothing is deleted from the audit streams. ${r.legal_hold.reason ?? ''} (placed by ${r.legal_hold.set_by ?? '?'}, ${when(r.legal_hold.set_at)})`,
+        )
+      : null,
     h(
       'div',
       { class: 'grid-wrap' },
@@ -456,7 +537,9 @@ function retentionCard(r) {
           h(
             'tr',
             null,
-            ['Data', 'Kept for', 'Archived first', 'Rows', 'Oldest', 'Due for deletion'].map((x) => h('th', null, x)),
+            ['Data', 'Kept for', 'Archived first', 'Set in', 'Rows', 'Oldest', 'Due for deletion', ''].map((x) =>
+              h('th', null, x),
+            ),
           ),
         ),
         h(
@@ -466,23 +549,90 @@ function retentionCard(r) {
             h(
               'tr',
               null,
-              h('td', null, p.name === 'security_events' ? 'Security events' : 'Webhook deliveries'),
+              h('td', null, p.label ?? p.name),
               h('td', null, p.keep_days ? `${p.keep_days} days` : 'forever'),
               h('td', null, p.archive ? h('span', { class: 'badge good' }, 'yes') : 'no'),
+              h('td', null, p.source === 'studio' ? 'Studio' : 'environment'),
               h('td', { class: 'num' }, p.rows.toLocaleString()),
               h('td', null, p.oldest ? when(p.oldest) : '—'),
-              h('td', { class: 'num' }, p.due_for_deletion.toLocaleString()),
+              h(
+                'td',
+                { class: 'num' },
+                p.held ? h('span', { class: 'badge warn' }, 'on hold') : p.due_for_deletion.toLocaleString(),
+              ),
+              h(
+                'td',
+                null,
+                canWrite && p.audit_stream
+                  ? h('button', { class: 'ghost small', onclick: () => edit(p) }, 'Change')
+                  : null,
+              ),
             ),
           ),
         ),
       ),
     ),
+    r.archives?.length
+      ? h(
+          'details',
+          null,
+          h('summary', null, `Archives (${r.archives.length} newest)`),
+          h(
+            'div',
+            { class: 'grid-wrap' },
+            h(
+              'table',
+              { class: 'grid' },
+              h(
+                'thead',
+                null,
+                h(
+                  'tr',
+                  null,
+                  ['Written', 'Stream', 'Entries', 'Range', 'Off-site', ''].map((x) => h('th', null, x)),
+                ),
+              ),
+              h(
+                'tbody',
+                null,
+                r.archives.map((/** @type {any} */ a) =>
+                  h(
+                    'tr',
+                    null,
+                    h('td', null, when(a.created_at)),
+                    h('td', null, a.stream.replaceAll('_', ' ')),
+                    h('td', { class: 'num' }, a.entries.toLocaleString()),
+                    h('td', null, a.first_id ? h('code', null, `${a.first_id}–${a.last_id}`) : '—'),
+                    h('td', null, a.offsite ? h('code', null, a.offsite) : 'no'),
+                    h(
+                      'td',
+                      null,
+                      api.can('audit:export')
+                        ? h(
+                            'button',
+                            {
+                              class: 'ghost small',
+                              onclick: () => download(`/admin/v1/retention/archives/${a.id}/download`, {}, a.file),
+                            },
+                            icon('download'),
+                            'Download',
+                          )
+                        : null,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )
+      : null,
     h(
       'p',
       { class: 'fine' },
-      'Applied hourly. Archived rows are written as gzip JSON lines to ',
+      'Applied hourly. Archives are gzip JSON lines in ',
       h('code', null, r.archive_dir),
-      '. The audit log is append-only and never pruned.',
+      r.offsite ? `, copied to ${r.offsite}` : '',
+      '. The admin audit log is pruned only through signed, hash-linked archives, so bauta audit verify still covers it; check an archive offline with bauta audit verify --export <file>.',
       r.last_run ? ` Last run ${when(r.last_run.at)}${r.last_run.error ? `: ${r.last_run.error}` : ''}.` : '',
     ),
   );

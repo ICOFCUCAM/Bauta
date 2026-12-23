@@ -206,7 +206,18 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
       const p = b.params as Record<string, unknown>;
       for (const [k, v] of Object.entries(p))
         if (
-          !['service', 'min_requests', 'min_severity', 'function', 'level', 'event', 'direction'].includes(k) ||
+          ![
+            'service',
+            'min_requests',
+            'min_severity',
+            'function',
+            'level',
+            'event',
+            'direction',
+            'action',
+            'actor',
+            'target',
+          ].includes(k) ||
           (typeof v !== 'string' && typeof v !== 'number')
         )
           throw new ApiError(400, `Unknown or invalid parameter ${k}`);
@@ -235,9 +246,16 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     ).rows;
   });
 
+  // An alert on audit log entries tells who did what: it needs audit:read too.
+  const mayWatchAudit = (req: FastifyRequest, kind: unknown) => {
+    if (kind === 'audit_actions' && req.adminActor && !req.adminActor.permissions.has('audit:read'))
+      throw new ApiError(403, 'Alerts on the audit log also need the audit:read permission', 'insufficient_permission');
+  };
+
   app.post('/admin/v1/alerts/rules', async (req) => {
     const admin = await requireService(ctx, req);
     const r = parseRule((req.body ?? {}) as Record<string, unknown>, false);
+    mayWatchAudit(req, r.kind);
     const cols = Object.keys(r);
     const row = (
       await db.query(
@@ -253,6 +271,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     const admin = await requireService(ctx, req);
     const id = uuid((req.params as { id: string }).id);
     const r = parseRule((req.body ?? {}) as Record<string, unknown>, true);
+    mayWatchAudit(req, r.kind);
     const keys = Object.keys(r);
     if (!keys.length) throw new ApiError(400, 'Nothing to update');
     const row = (

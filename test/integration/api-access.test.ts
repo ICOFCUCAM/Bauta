@@ -257,7 +257,10 @@ test('audit log: search by action prefix, actor, text and time; CSV and JSON exp
   assert.equal(lines[0], 'id,at,actor,action,target,ip,request_id,detail,prev_hash,hash');
   assert.match(lines[1], /,'=cmd\(\),test\.formula,"a,""b""",/);
   const jl = await call('GET', '/sentinel/v1/audit-log/export?format=json&action=test.formula', service);
-  assert.equal(JSON.parse(jl.body.trim()).action, 'test.formula');
+  const jlLines = jl.body.trim().split('\n');
+  assert.equal(JSON.parse(jlLines[0]).action, 'test.formula');
+  // The last line is the signed proof of the range (docs/security.md#verifying-an-export).
+  assert.ok(JSON.parse(jlLines[1]).bauta_audit_proof);
   // Exports are themselves audited.
   const exp = json(await call('GET', '/sentinel/v1/audit-log?action=audit_log.export', service));
   assert.equal(exp.length, 2);

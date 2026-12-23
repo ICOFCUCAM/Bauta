@@ -1587,6 +1587,11 @@ async function alerts() {
           value: r?.params?.service ?? '',
         },
         {
+          name: 'action',
+          label: 'Audit log action (audit log entries: e.g. api_key.rotate, or member.* for a group)',
+          value: r?.params?.action ?? '',
+        },
+        {
           name: 'severity',
           label: 'Severity',
           type: 'select',
@@ -1627,7 +1632,8 @@ async function alerts() {
       channels: ids,
       public: v.public,
       enabled: v.enabled,
-      params: v.service ? { service: v.service } : {},
+      params:
+        v.kind === 'audit_actions' ? (v.action ? { action: v.action } : {}) : v.service ? { service: v.service } : {},
     };
     try {
       if (r) await api.put(`/admin/v1/alerts/rules/${r.id}`, body);
