@@ -29,6 +29,7 @@ export const PERMISSIONS = [
   'security:read',
   'security:write',
   'audit:read',
+  'audit:export',
   'backups:read',
   'backups:write',
   'backups:restore',
@@ -61,6 +62,7 @@ export const PERMISSION_INFO: Record<Permission, string> = {
   'security:read': 'Threat report, security events, posture audit',
   'security:write': 'Block IPs, manage rules and the rule feed',
   'audit:read': 'Read the admin audit log',
+  'audit:export': 'Export the audit log and download its archives (every export is audited)',
   'backups:read': 'View backups and point-in-time recovery',
   'backups:write': 'Take, test and delete backups; restore points and drills',
   'backups:restore': 'Restore backups and prepare recoveries',
@@ -122,7 +124,7 @@ export const PERMISSION_GROUPS: { id: string; label: string; description: string
     id: 'account',
     label: 'Account and organization',
     description: 'Members and tokens, security, the audit log and the licence',
-    permissions: ['access:manage', 'security:read', 'security:write', 'audit:read', 'licence:manage'],
+    permissions: ['access:manage', 'security:read', 'security:write', 'audit:read', 'audit:export', 'licence:manage'],
   },
 ];
 
@@ -159,6 +161,7 @@ export const ROLES = {
     'security:write',
     'storage:quarantine',
     'audit:read',
+    'audit:export',
     'users:read',
     'backups:read',
     'metrics:read',
@@ -308,6 +311,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // handlers) connect, confirm fingerprints, disconnect and choose what applies automatically.
   if (route === '/admin/v1/opalava' || route.startsWith('/admin/v1/opalava/'))
     return rw('security:read', 'security:write');
+  // Archived audit entries leave the server like an export.
+  if (route === '/admin/v1/retention/archives/:id/download') return 'audit:export';
   if (route.startsWith('/admin/v1/security/configuration') || route.startsWith('/admin/v1/retention'))
     return rw('security:read', 'security:write');
   if (route === '/admin/v1/auth/security' || route.startsWith('/admin/v1/auth/signing-keys'))
@@ -412,6 +417,7 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Everything else under /auth/v1 acts for a signed-in user, which an admin token is not.
   if (route.startsWith('/auth/v1/')) return 'deny';
 
+  if (route === '/sentinel/v1/audit-log/export') return 'audit:export';
   if (route.startsWith('/sentinel/v1/audit-log')) return 'audit:read';
   if (route === '/sentinel/v1/test') return 'security:read'; // the firewall tester changes nothing
   if (route.startsWith('/sentinel/v1/')) return rw('security:read', 'security:write');
