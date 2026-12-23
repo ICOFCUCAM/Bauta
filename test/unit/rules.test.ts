@@ -134,7 +134,10 @@ const NEAR_MISSES: Record<string, Partial<Inspectable>[]> = {
 
 for (const [id, samples] of Object.entries(NEAR_MISSES)) {
   test(`rule ${id} does not match its near misses`, () => {
-    assert.ok(core.rules.some((r: { id: string }) => r.id === id), `no rule ${id}`);
+    assert.ok(
+      core.rules.some((r: { id: string }) => r.id === id),
+      `no rule ${id}`,
+    );
     for (const s of samples) assert.ok(!ids(req(s)).includes(id), `${id} matched ${JSON.stringify(s)}`);
   });
 }
@@ -169,7 +172,19 @@ test('no bundled rule slows down on long runs of the characters it looks for (qu
   // The ReDoS screen catches exponential patterns; this catches quadratic ones, such as \s* after a
   // newline in a body made of newlines.
   const units = ['\n', '\t\n', ' ', '\\', '<a ', '<a b="', 'union ', '; ', '\n;', '1 and ', '*)(', ')(|(', "'", '"'];
-  const more = ['(', '[', ':', '/', '%00', 'à', '() { ', '<!entity a ', 'o:1:"', 'http://1.1.1.1/', 'transfer-encoding: '];
+  const more = [
+    '(',
+    '[',
+    ':',
+    '/',
+    '%00',
+    'à',
+    '() { ',
+    '<!entity a ',
+    'o:1:"',
+    'http://1.1.1.1/',
+    'transfer-encoding: ',
+  ];
   for (const rule of rules)
     for (const unit of [...units, ...more]) {
       const s = unit.repeat(Math.ceil(65536 / unit.length)).slice(0, 65536);
