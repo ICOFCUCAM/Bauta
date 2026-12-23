@@ -17,7 +17,7 @@ import {
 } from '../dom.js';
 import { reportError } from '../main.js';
 import { matches, shortcutLabel } from '../shortcuts.js';
-import { SQL_TEMPLATES, SQL_TEMPLATE_GROUPS } from './sql-templates.js';
+import { SQL_TEMPLATES, SQL_TEMPLATE_GROUPS, templateUnavailable } from './sql-templates.js';
 
 /**
  * The SQL editor (design 09): several tabs, saved queries (private or shared, in folders, with
@@ -1010,6 +1010,16 @@ export function sqlTemplateGallery(only = '') {
     const open = /** @type {HTMLButtonElement} */ (
       h('button', { type: 'submit', disabled: true }, 'Open in a new tab')
     );
+    /** What this database server lacks for each template (extensions, preloaded libraries). */
+    /** @type {Map<string, string>} */
+    const unavailable = new Map();
+    const why = (/** @type {import('./sql-templates.js').SqlTemplate} */ t) => unavailable.get(t.id) ?? null;
+    const pick = (/** @type {import('./sql-templates.js').SqlTemplate} */ t) => {
+      chosen = t;
+      open.disabled = Boolean(why(t));
+      replace(preview, t.sql);
+      draw();
+    };
     const draw = () => {
       const q = query.toLowerCase();
       const items = SQL_TEMPLATES.filter(
@@ -1023,20 +1033,19 @@ export function sqlTemplateGallery(only = '') {
                 'button',
                 {
                   type: 'button',
-                  class: `template-card${t === chosen ? ' selected' : ''}`,
+                  class: `template-card${t === chosen ? ' selected' : ''}${why(t) ? ' unavailable' : ''}`,
                   'aria-pressed': String(t === chosen),
-                  onclick: () => {
-                    chosen = t;
-                    open.disabled = false;
-                    replace(preview, t.sql);
-                    draw();
+                  'data-template': t.id,
+                  onclick: () => pick(t),
+                  ondblclick: () => {
+                    if (!why(t)) close(t);
                   },
-                  ondblclick: () => close(t),
                 },
                 h('span', { class: 'tag' }, t.kind === 'quickstart' ? 'Quickstart' : t.group),
                 h('strong', null, t.title),
                 h('small', null, t.description),
                 t.needs ? h('small', { class: 'muted' }, `Needs ${t.needs}`) : null,
+                why(t) ? h('small', { class: 'template-unavailable' }, why(t)) : null,
               ),
             )
           : h('p', { class: 'muted' }, 'Nothing matches.'),
@@ -1064,13 +1073,25 @@ export function sqlTemplateGallery(only = '') {
       ),
     );
     draw();
+    // Mark what this server can't run; without the answer every template stays selectable.
+    void api
+      .get('/admin/v1/database/extensions')
+      .then((/** @type {any} */ server) => {
+        for (const t of SQL_TEMPLATES) {
+          const reason = templateUnavailable(t, server);
+          if (reason) unavailable.set(t.id, reason);
+        }
+        if (chosen) open.disabled = Boolean(why(chosen));
+        draw();
+      })
+      .catch(() => {});
     return h(
       'form',
       {
         class: 'gallery',
         onsubmit: (/** @type {Event} */ e) => {
           e.preventDefault();
-          if (chosen) close(chosen);
+          if (chosen && !why(chosen)) close(chosen);
         },
       },
       h(

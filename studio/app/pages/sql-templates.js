@@ -6,7 +6,11 @@
  * signed-in user's id, realtime.enable(table) turns on change events and storage.buckets holds buckets.
  */
 
-/** @typedef {{ id: string; kind: 'template' | 'quickstart'; group: string; title: string; description: string; sql: string; needs?: string }} SqlTemplate */
+/**
+ * `needs` is the label shown on the card; `extensions` (to be available on the server) and
+ * `preload` (to be in shared_preload_libraries) are what `templateUnavailable` checks.
+ * @typedef {{ id: string; kind: 'template' | 'quickstart'; group: string; title: string; description: string; sql: string; needs?: string; extensions?: string[]; preload?: string[] }} SqlTemplate
+ */
 
 /** @type {SqlTemplate[]} */
 export const SQL_TEMPLATES = [
@@ -335,6 +339,8 @@ order by pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) desc nulls last;`,
     title: 'pg_stat_statements report',
     description: 'Turns on query statistics and lists the queries that use the most time in total.',
     needs: 'pg_stat_statements in shared_preload_libraries',
+    extensions: ['pg_stat_statements'],
+    preload: ['pg_stat_statements'],
     sql: `create extension if not exists pg_stat_statements;
 
 select calls, round(total_exec_time::numeric, 1) as total_ms,
@@ -351,8 +357,12 @@ limit 20;`,
     group: 'Performance',
     title: 'Most frequently invoked',
     description: 'Queries run the most times.',
-    needs: 'pg_stat_statements',
-    sql: `select calls, round(mean_exec_time::numeric, 2) as mean_ms, rows, left(query, 200) as query
+    needs: 'pg_stat_statements in shared_preload_libraries',
+    extensions: ['pg_stat_statements'],
+    preload: ['pg_stat_statements'],
+    sql: `create extension if not exists pg_stat_statements;
+
+select calls, round(mean_exec_time::numeric, 2) as mean_ms, rows, left(query, 200) as query
 from pg_stat_statements
 order by calls desc
 limit 20;`,
@@ -363,8 +373,12 @@ limit 20;`,
     group: 'Performance',
     title: 'Most time consuming',
     description: 'Queries that used the most time in total.',
-    needs: 'pg_stat_statements',
-    sql: `select round(total_exec_time::numeric, 1) as total_ms, calls,
+    needs: 'pg_stat_statements in shared_preload_libraries',
+    extensions: ['pg_stat_statements'],
+    preload: ['pg_stat_statements'],
+    sql: `create extension if not exists pg_stat_statements;
+
+select round(total_exec_time::numeric, 1) as total_ms, calls,
        round(mean_exec_time::numeric, 2) as mean_ms, left(query, 200) as query
 from pg_stat_statements
 order by total_exec_time desc
@@ -376,8 +390,12 @@ limit 20;`,
     group: 'Performance',
     title: 'Slowest execution time',
     description: 'Queries with the highest average and worst-case time.',
-    needs: 'pg_stat_statements',
-    sql: `select round(mean_exec_time::numeric, 2) as mean_ms, round(max_exec_time::numeric, 2) as max_ms,
+    needs: 'pg_stat_statements in shared_preload_libraries',
+    extensions: ['pg_stat_statements'],
+    preload: ['pg_stat_statements'],
+    sql: `create extension if not exists pg_stat_statements;
+
+select round(mean_exec_time::numeric, 2) as mean_ms, round(max_exec_time::numeric, 2) as max_ms,
        calls, left(query, 200) as query
 from pg_stat_statements
 where calls > 1
@@ -390,8 +408,12 @@ limit 20;`,
     group: 'Performance',
     title: 'Reset query statistics',
     description: 'Starts query and index statistics from zero, e.g. after adding an index.',
-    needs: 'pg_stat_statements',
-    sql: `select pg_stat_statements_reset();
+    needs: 'pg_stat_statements in shared_preload_libraries',
+    extensions: ['pg_stat_statements'],
+    preload: ['pg_stat_statements'],
+    sql: `create extension if not exists pg_stat_statements;
+
+select pg_stat_statements_reset();
 select pg_stat_reset();`,
   },
 
@@ -567,6 +589,7 @@ $$;`,
     description:
       'Installs the dbdev client so dbdev.install(package) adds packages from database.dev. Needs the pg_tle and http extensions on the database server, and the public API key from database.dev’s installation instructions in place of the placeholder.',
     needs: 'pg_tle and http extensions',
+    extensions: ['http', 'pg_tle'],
     sql: `create extension if not exists http with schema extensions;
 create extension if not exists pg_tle;
 select pgtle.uninstall_extension_if_exists('supabase-dbdev');
@@ -890,6 +913,7 @@ grant all on all tables in schema next_auth to service_role;`,
     description:
       'Documents with embeddings and a match_documents function for similarity search (works with any embedding model).',
     needs: 'the pgvector extension (vector)',
+    extensions: ['vector'],
     sql: `create schema if not exists extensions;
 create extension if not exists vector with schema extensions;
 
@@ -931,6 +955,7 @@ $$;`,
     description:
       'The documents table and match_documents(query_embedding, match_count, filter) that LangChain’s Supabase vector store calls.',
     needs: 'the pgvector extension (vector)',
+    extensions: ['vector'],
     sql: `create schema if not exists extensions;
 create extension if not exists vector with schema extensions;
 
@@ -1008,3 +1033,24 @@ insert into public.instruments (name) values ('violin'), ('viola'), ('cello');`,
 
 /** Groups in display order. */
 export const SQL_TEMPLATE_GROUPS = ['Schema', 'Inspect', 'Performance', 'Auth', 'Quickstarts'];
+
+/**
+ * Why a template can't run on this database server, or null when it can. `server` is the answer of
+ * GET /admin/v1/database/extensions: an extension must be available (installed or installable),
+ * and one listed in `preload` must also be in shared_preload_libraries.
+ * @param {SqlTemplate} t
+ * @param {{ extensions: { name: string }[]; shared_preload_libraries?: string[] }} server
+ * @returns {string | null}
+ */
+export function templateUnavailable(t, server) {
+  const available = new Set(server.extensions.map((e) => e.name));
+  const missing = (t.extensions ?? []).filter((x) => !available.has(x));
+  const and = (/** @type {string[]} */ xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0]);
+  if (missing.length)
+    return `Not available on this database server: the ${and(missing)} extension${missing.length > 1 ? 's are' : ' is'} not installed there.`;
+  const loaded = new Set(server.shared_preload_libraries ?? []);
+  const unloaded = (t.preload ?? []).filter((x) => !loaded.has(x));
+  if (unloaded.length)
+    return `Not available on this database server: ${and(unloaded)} must be in shared_preload_libraries (needs a restart).`;
+  return null;
+}

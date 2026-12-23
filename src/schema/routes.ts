@@ -296,9 +296,17 @@ export function databaseRoutes(app: FastifyInstance, ctx: Ctx, advisor?: import(
         ORDER BY a.installed_version IS NULL, a.name`,
     );
     const server = Number((await q(`SELECT current_setting('server_version_num')::int AS v`))[0].v);
+    const preload = String(
+      (await q(`SELECT setting FROM pg_settings WHERE name = 'shared_preload_libraries'`))[0]?.setting ?? '',
+    );
     return {
       server_version: server,
       superuser,
+      // Libraries loaded at server start: some extensions (pg_stat_statements) only work when listed.
+      shared_preload_libraries: preload
+        .split(',')
+        .map((x) => x.trim().replace(/^"|"$/g, ''))
+        .filter(Boolean),
       extensions: rows.map((r) => ({
         ...r,
         update_available: r.installed_version !== null && r.installed_version !== r.default_version,
