@@ -59,7 +59,11 @@ const ROUTES = [
   { pattern: /^database\/~([a-z-]+)$/, nav: 'database', render: databasePage },
   { pattern: /^auth$/, nav: 'auth', render: authPage },
   { pattern: /^auth\/~settings$/, nav: 'auth', render: authSettingsPage },
-  { pattern: /^auth\/~(security|hooks|templates|oauth-apps|sso|audit|import|data)$/, nav: 'auth', render: authAdminPage },
+  {
+    pattern: /^auth\/~(security|hooks|templates|oauth-apps|sso|audit|import|data)$/,
+    nav: 'auth',
+    render: authAdminPage,
+  },
   { pattern: /^auth\/~risk(?:\/([0-9a-f-]{36}))?$/, nav: 'auth', render: riskPage },
   { pattern: /^auth\/([^/]+)$/, nav: 'auth', render: userPage },
   { pattern: /^storage$/, nav: 'storage', render: storagePage },

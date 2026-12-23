@@ -31,7 +31,9 @@ export function signatureBase(method: string, url: string, params: [string, stri
 
 /** HMAC-SHA1 over the base string, keyed by the consumer secret and the token secret. */
 export function sign(base: string, consumerSecret: string, tokenSecret = ''): string {
-  return createHmac('sha1', `${pct(consumerSecret)}&${pct(tokenSecret)}`).update(base).digest('base64');
+  return createHmac('sha1', `${pct(consumerSecret)}&${pct(tokenSecret)}`)
+    .update(base)
+    .digest('base64');
 }
 
 /**

@@ -344,7 +344,7 @@ function documentsCard(support, docs) {
   // A link from elsewhere (#/licence?doc=licence) opens the document.
   const wanted = docs.find((d) => d.id === new URLSearchParams(location.hash.split('?')[1] ?? '').get('doc'));
   if (wanted?.available) {
-    history.replaceState(history.state, '', `${location.pathname}${location.search}#/licence`);
+    window.history.replaceState(window.history.state, '', `${location.pathname}${location.search}#/licence`);
     setTimeout(() => void showDocument(wanted), 0);
   }
   return h(

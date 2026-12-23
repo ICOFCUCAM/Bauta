@@ -314,6 +314,7 @@
 <li>Hand out the new anon and service_role keys (API settings): the old ones keep working only during the grace period.</li>
 <li>After the grace period, remove <code>BAUTA_JWT_SECRET_PREVIOUS</code> and restart. <code>rotate-jwt-secret --status</code> and <code>node dist/index.js check</code> warn while values are still sealed with the old secret, and when the previous secret is still set after the grace period.</li>
 </ol>
+<p>Steps 2 and 3 can also be run from Studio: API → API keys → <strong>JWT secret</strong> shows whether a previous secret is set, how many values are still sealed with it and the last re-seal; owners signed in with two-factor authentication (or the service key) can run a <strong>Dry run</strong> and <strong>Re-seal stored secrets</strong>, which asks to type <code>reseal</code>. It is the same operation as the command (<code>POST /admin/v1/jwt-secret/reseal</code> with <code>{&quot;confirm&quot;: &quot;reseal&quot;}</code> or <code>{&quot;dry_run&quot;: true}</code>), recorded in <code>bauta.secret_rotations</code> and the audit log (<code>jwt_secret.reseal</code>). The new secret itself still goes in the environment: it seals the stored settings too, so it can't be kept among them.</p>
 <p>Publishable and secret API keys (<code>bauta_publishable_…</code>, <code>bauta_secret_…</code>) are stored hashed and do not change. If <code>VAULT_KEY</code> is set, it is not affected; rotate it the same way with <code>VAULT_KEY_PREVIOUS</code>.</p>
 <h2 id="configuration-drift-and-retention">Configuration drift and retention</h2>
 <ul>

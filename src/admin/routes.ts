@@ -143,9 +143,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
     return {
       previous_set: previous,
       vault_previous_set: Boolean(ctx.cfg.vaultKeyPrevious && ctx.cfg.vaultKeyPrevious !== ctx.cfg.vaultKey),
-      last_rotation: last
-        ? { rotated_at: last.rotated_at, grace_until: last.grace_until, actor: last.actor }
-        : null,
+      last_rotation: last ? { rotated_at: last.rotated_at, grace_until: last.grace_until, actor: last.actor } : null,
       pending: await pendingReseal(ctx.cfg),
       grace_over: Boolean(last && new Date(last.grace_until) < new Date()),
     };

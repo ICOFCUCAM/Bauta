@@ -64,6 +64,11 @@ async function entries() {
     ['New RLS policy', '#/database/~policies?new=true', 'project:read'],
     ['Create auth user', '#/auth?new=true', 'users:read'],
     ['New OAuth app', '#/auth/~oauth-apps?new=true', 'users:read'],
+    ['New auth hook', '#/auth/~hooks?new=true', 'security:read'],
+    ['New storage bucket', '#/storage?new=true', 'storage:read'],
+    ['New Edge Function', '#/functions?new=true', 'functions:read'],
+    ['New database webhook', '#/webhooks?new=true', 'webhooks:read'],
+    ['New event webhook', '#/api/~events?new=true', 'webhooks:read'],
   ];
   for (const [label, hash, perm] of NEW)
     if (canSee(perm)) out.push({ group: 'Actions', label, icon: 'plus', run: go(hash) });

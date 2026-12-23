@@ -176,7 +176,11 @@ export function openIfLinked(open) {
   if (q.get('new') !== 'true') return;
   q.delete('new');
   const rest = q.toString();
-  history.replaceState(history.state, '', `${location.pathname}${location.search}${path}${rest ? `?${rest}` : ''}`);
+  window.history.replaceState(
+    window.history.state,
+    '',
+    `${location.pathname}${location.search}${path}${rest ? `?${rest}` : ''}`,
+  );
   setTimeout(() => void open(), 0);
 }
 

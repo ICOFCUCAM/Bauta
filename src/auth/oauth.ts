@@ -357,9 +357,7 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
               RETURNING *`,
             [oauth1Token],
           )
-        : db.query(`DELETE FROM auth.flow_state WHERE id::text = $1 AND auth_code IS NULL RETURNING *`, [
-            q.state ?? '',
-          ])
+        : db.query(`DELETE FROM auth.flow_state WHERE id::text = $1 AND auth_code IS NULL RETURNING *`, [q.state ?? ''])
     ).then((r) => r.rows[0]);
     const target = flow?.redirect_to ?? cfg.auth.siteUrl;
     const fail = (code: string, description: string) =>
@@ -461,7 +459,6 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
       return fail((e as ApiError).code ?? 'server_error', (e as Error).message);
     }
   }
-
 
   /** Sign the provider's user in: link or create the account, then hand the app a session or a PKCE code. */
   async function finish(

@@ -13,6 +13,7 @@ import {
   when,
   emptyArt,
   copyText,
+  openIfLinked,
 } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { resumableUpload } from '../tus.js';
@@ -201,6 +202,7 @@ export async function storagePage() {
         )
       : null;
 
+  openIfLinked(create);
   return h(
     'div',
     null,

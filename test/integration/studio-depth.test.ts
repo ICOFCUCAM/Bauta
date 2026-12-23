@@ -142,7 +142,10 @@ test('auth hooks: the send-SMS and send-email templates, set up as Studio does, 
   const http = await settings({ AUTH_HOOK_SEND_EMAIL: 'https://hooks.example.com/email' });
   assert.equal(http.statusCode, 422, 'an HTTPS hook needs the signing secret');
   assert.match(http.json().message, /AUTH_HOOK_SECRET/);
-  const r = await settings({ AUTH_HOOK_SEND_SMS: 'public.send_sms_hook', AUTH_HOOK_SEND_EMAIL: 'public.send_email_hook' });
+  const r = await settings({
+    AUTH_HOOK_SEND_SMS: 'public.send_sms_hook',
+    AUTH_HOOK_SEND_EMAIL: 'public.send_email_hook',
+  });
   assert.equal(r.statusCode, 200, r.body);
   assert.equal(s.ctx.cfg.auth.hooks.sendSms, 'public.send_sms_hook');
 
@@ -163,11 +166,7 @@ test('auth hooks: the send-SMS and send-email templates, set up as Studio does, 
   assert.equal(mails.length, 1);
   assert.equal(mails[0].email, 'hooked@example.com');
   assert.match(mails[0].token, /^\d{6}$/);
-  assert.equal(
-    s.ctx.auth.mailer.outbox.filter((m) => m.to === 'hooked@example.com').length,
-    0,
-    'not through SMTP',
-  );
+  assert.equal(s.ctx.auth.mailer.outbox.filter((m) => m.to === 'hooked@example.com').length, 0, 'not through SMTP');
   // The outboxes hold one-time codes: never readable through the Data API.
   const leak = await s.ctx.db.query(
     `SELECT has_table_privilege('anon', 'public.auth_sms_outbox', 'SELECT') AS a,
@@ -253,11 +252,15 @@ test('an event webhook endpoint can be read by id (Studio links to #/api/~webhoo
   assert.equal(one.json().secret, undefined, 'the secret is never returned again');
   const missing = await call('GET', '/admin/v1/project-webhooks/00000000-0000-4000-8000-000000000000', service);
   assert.equal(missing.statusCode, 404);
-  assert.ok([401, 403].includes((await call('GET', `/admin/v1/project-webhooks/${created.json().id}`, anon)).statusCode));
+  assert.ok(
+    [401, 403].includes((await call('GET', `/admin/v1/project-webhooks/${created.json().id}`, anon)).statusCode),
+  );
 });
 
 test('the theme is kept on the member account, next to the shortcuts', async () => {
-  const inv = (await call('POST', '/admin/v1/members', service, { email: 'thea@example.com', role: 'developer' })).json();
+  const inv = (
+    await call('POST', '/admin/v1/members', service, { email: 'thea@example.com', role: 'developer' })
+  ).json();
   const token = new URL(inv.invite_url).hash.split('token=')[1];
   const password = 'Theme-Passphrase-42';
   assert.equal(
@@ -302,7 +305,9 @@ test('the licence and policy documents are served from this installation, exactl
 
 test('Twitter (OAuth 1.0a, deprecated): signed request token, approval, access token and profile', async () => {
   // Off unless configured.
-  const plain = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^AUTH_(TWITTER|SLACK)_LEGACY_/.test(k)));
+  const plain = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !/^AUTH_(TWITTER|SLACK)_LEGACY_/.test(k)),
+  );
   assert.equal(loadConfig(plain).auth.oauth.twitter_legacy, undefined);
   assert.equal(loadConfig(plain).auth.oauth.slack_legacy, undefined);
   const providers = (await call('GET', '/admin/v1/auth/providers', service)).json();
@@ -311,7 +316,11 @@ test('Twitter (OAuth 1.0a, deprecated): signed request token, approval, access t
   const diag = (await call('POST', '/admin/v1/auth/providers/twitter_legacy/test', service)).json();
   assert.equal(diag.checks.find((c: { check: string }) => c.check === 'credentials').status, 'ok');
 
-  const start = await call('GET', '/auth/v1/authorize?provider=twitter_legacy&redirect_to=http://localhost:3000/cb', anon);
+  const start = await call(
+    'GET',
+    '/auth/v1/authorize?provider=twitter_legacy&redirect_to=http://localhost:3000/cb',
+    anon,
+  );
   assert.equal(start.statusCode, 302, start.body);
   const to = new URL(start.headers.location as string);
   assert.equal(to.origin + to.pathname, `${fakeUrl}/tw/authenticate`);
@@ -384,7 +393,11 @@ test('JWT secret: Studio re-seals stored secrets like rotate-jwt-secret, only wh
     const pending = state.pending.find((p: { label: string }) => /function/i.test(p.label));
     assert.equal(pending?.pending, 1, JSON.stringify(state.pending));
 
-    assert.equal((await ask('POST', '/admin/v1/jwt-secret/reseal', {})).statusCode, 400, 'refused without confirmation');
+    assert.equal(
+      (await ask('POST', '/admin/v1/jwt-secret/reseal', {})).statusCode,
+      400,
+      'refused without confirmation',
+    );
     const dry = await ask('POST', '/admin/v1/jwt-secret/reseal', { dry_run: true });
     assert.equal(dry.statusCode, 200, dry.body);
     assert.equal(dry.json().dry_run, true);
@@ -395,7 +408,8 @@ test('JWT secret: Studio re-seals stored secrets like rotate-jwt-secret, only wh
     const after = (await ask('GET', '/admin/v1/jwt-secret')).json();
     assert.deepEqual(after.pending, []);
     assert.match(after.last_rotation.actor, /^studio:/);
-    const row = (await r2.ctx.db.query(`SELECT value_enc FROM bauta.function_secrets WHERE name = 'API_TOKEN'`)).rows[0];
+    const row = (await r2.ctx.db.query(`SELECT value_enc FROM bauta.function_secrets WHERE name = 'API_TOKEN'`))
+      .rows[0];
     assert.equal(
       new SecretBox(NEW, 'function-secret-encryption', true).open(row.value_enc).toString(),
       'fn-value',

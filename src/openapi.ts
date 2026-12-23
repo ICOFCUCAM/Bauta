@@ -1092,6 +1092,17 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(403, 404) },
         }),
       },
+      '/admin/v1/documents': {
+        get: op('Licence', 'The licence and policy files shipped with this installation (project:read)', SERVICE, {
+          responses: { 200: ok('Documents'), ...errors(403) },
+        }),
+      },
+      '/admin/v1/documents/{id}': {
+        get: op('Licence', 'One bundled document as plain text, exactly as written (project:read)', SERVICE, {
+          parameters: [path('id', 'licence, security, code-of-conduct, contributing or client-<language>')],
+          responses: { 200: ok('Text'), ...errors(403, 404) },
+        }),
+      },
       '/admin/v1/licence': {
         get: op('Licence', 'Installation id, licence status and the active licence (project:read)', SERVICE, {
           responses: { 200: ok('Result'), ...errors(403) },
@@ -2758,6 +2769,10 @@ export function openApiSpec(): Record<string, unknown> {
         }),
       },
       '/admin/v1/project-webhooks/{id}': {
+        get: op('Project webhooks', 'One webhook with its last 7 days (no secret)', SERVICE, {
+          parameters: [path('id', 'Webhook id')],
+          responses: { 200: ok('The webhook'), ...errors(403, 404) },
+        }),
         patch: op('Project webhooks', 'Change a webhook', SERVICE, {
           parameters: [path('id', 'Webhook id')],
           requestBody: body({ type: 'object' }),
@@ -4041,6 +4056,33 @@ export function openApiSpec(): Record<string, unknown> {
           parameters: [path('id', 'Import id')],
           responses: { 200: ok('Import'), ...errors(404) },
         }),
+      },
+      '/admin/v1/jwt-secret': {
+        get: op(
+          'Admin',
+          'JWT secret rotation: whether a previous secret is set, values still sealed with it, the last re-seal',
+          SERVICE,
+          { responses: { 200: ok('State'), ...errors(403) } },
+        ),
+      },
+      '/admin/v1/jwt-secret/reseal': {
+        post: op(
+          'Admin',
+          'Re-seal stored secrets with the current JWT secret, as rotate-jwt-secret does: { confirm: "reseal" } or { dry_run: true }, grace_days (owners signed in with two-factor only)',
+          SERVICE,
+          {
+            requestBody: json({
+              type: 'object',
+              properties: {
+                confirm: { type: 'string', enum: ['reseal'] },
+                dry_run: { type: 'boolean' },
+                grace_days: { type: 'integer', minimum: 1, maximum: 90 },
+                force: { type: 'boolean' },
+              },
+            }),
+            responses: { 200: ok('Report per database'), ...errors(400, 403, 409) },
+          },
+        ),
       },
       '/admin/v1/api-keys/legacy/service-role': {
         post: op('Admin', 'Reveal the legacy service-role key (owners signed in with two-factor only)', SERVICE, {

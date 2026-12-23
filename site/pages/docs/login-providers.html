@@ -146,6 +146,7 @@
           <nav class="docs-toc" aria-label="On this page">
             <p class="docs-group">On this page</p>
             <ol>
+              <li><a href="#deprecated-providers">Deprecated providers</a></li>
               <li><a href="#sign-in-with-apple">Sign in with Apple</a></li>
               <li><a href="#microsoft">Microsoft</a></li>
               <li><a href="#native-sign-in-with-an-id-token">Native sign-in with an ID token</a></li>
@@ -178,11 +179,19 @@
 <tr><td>X (Twitter)</td><td><code>twitter</code> (or <code>x</code>)</td><td><code>AUTH_TWITTER_CLIENT_ID</code>, <code>AUTH_TWITTER_SECRET</code> (OAuth 2.0 client; ask X for email access to get addresses)</td></tr>
 <tr><td>WorkOS</td><td><code>workos</code></td><td><code>AUTH_WORKOS_CLIENT_ID</code>, <code>AUTH_WORKOS_SECRET</code>, and one of <code>AUTH_WORKOS_CONNECTION</code>, <code>AUTH_WORKOS_ORGANIZATION</code> or <code>AUTH_WORKOS_PROVIDER</code>; apps can pass <code>connection</code>, <code>organization</code>, <code>provider</code>, <code>login_hint</code> or <code>domain_hint</code> to <code>/authorize</code></td></tr>
 <tr><td>Zoom</td><td><code>zoom</code></td><td><code>AUTH_ZOOM_CLIENT_ID</code>, <code>AUTH_ZOOM_SECRET</code></td></tr>
+<tr><td>Twitter, OAuth 1.0a (deprecated)</td><td><code>twitter_legacy</code></td><td><code>AUTH_TWITTER_LEGACY_CLIENT_ID</code> (the API key, or consumer key), <code>AUTH_TWITTER_LEGACY_SECRET</code>. <strong>Deprecated — prefer X / Twitter (<code>twitter</code>, OAuth 2.0).</strong> See <a href="#deprecated-providers">Deprecated providers</a></td></tr>
+<tr><td>Slack, legacy (deprecated)</td><td><code>slack_legacy</code></td><td><code>AUTH_SLACK_LEGACY_CLIENT_ID</code>, <code>AUTH_SLACK_LEGACY_SECRET</code>. <strong>Deprecated — prefer Slack (<code>slack</code>, OpenID Connect).</strong> See <a href="#deprecated-providers">Deprecated providers</a></td></tr>
 <tr><td>Any OpenID Connect provider</td><td>your choice</td><td>See <a href="#custom-openid-connect-providers">Custom providers</a></td></tr>
 </tbody>
 </table></div>
 <p>In each provider's console, set the redirect (callback) URL to <code>&lt;API_EXTERNAL_URL&gt;/auth/v1/callback</code>.</p>
 <pre class="code"><code class="language-ts">await bauta.auth.signInWithOAuth({ provider: 'apple' });</code></pre>
+<h2 id="deprecated-providers">Deprecated providers</h2>
+<p>Two sign-ins their providers have replaced are there for apps that still use them. Both are off unless their client id and secret are set, and Studio marks them <strong>Deprecated</strong> with the provider to use instead.</p>
+<ul>
+<li><strong>Twitter, OAuth 1.0a</strong> (<code>twitter_legacy</code>): Bauta asks for a request token (signed with HMAC-SHA1 per RFC 5849, Node's crypto only), sends the browser to <code>api.twitter.com/oauth/authenticate</code>, exchanges the verifier for an access token and secret, and reads the profile from <code>account/verify_credentials</code> (with <code>include_email</code>; Twitter only returns confirmed addresses). Register <code>&lt;API_EXTERNAL_URL&gt;/auth/v1/callback</code> as the callback URL. The app gets the access token as <code>provider_token</code>. Endpoint overrides: <code>AUTH_TWITTER_LEGACY_REQUEST_TOKEN_URL</code>, <code>_AUTHORIZE_URL</code>, <code>_TOKEN_URL</code> (access token), <code>_USERINFO_URL</code>. <strong>Testing a provider</strong> asks for a request token, which checks the key, the secret and the callback URL.</li>
+<li><strong>Slack, legacy</strong> (<code>slack_legacy</code>): &quot;Sign in with Slack&quot; before OpenID Connect: user scopes <code>identity.basic,identity.email,identity.avatar</code> (sent as <code>user_scope</code>), the user's token from <code>authed_user</code> in <code>oauth.v2.access</code>, and the profile from <code>users.identity</code>. Overrides: <code>AUTH_SLACK_LEGACY_AUTHORIZE_URL</code>, <code>_TOKEN_URL</code>, <code>_USERINFO_URL</code>.</li>
+</ul>
 <h2 id="sign-in-with-apple">Sign in with Apple</h2>
 <p>Create a Services ID (the client id) and a Sign in with Apple key in your Apple developer account. Give Bauta the key itself: it generates and renews the short-lived client secret Apple requires, so nothing expires on you after six months.</p>
 <pre class="code"><code class="language-bash">AUTH_APPLE_CLIENT_ID=com.example.web

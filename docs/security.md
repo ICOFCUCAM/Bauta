@@ -156,6 +156,8 @@ For a user with no verified factor or passkey, `AUTH_RISK_NO_FACTOR_ACTION` deci
 4. Hand out the new anon and service_role keys (API settings): the old ones keep working only during the grace period.
 5. After the grace period, remove `BAUTA_JWT_SECRET_PREVIOUS` and restart. `rotate-jwt-secret --status` and `node dist/index.js check` warn while values are still sealed with the old secret, and when the previous secret is still set after the grace period.
 
+Steps 2 and 3 can also be run from Studio: API → API keys → **JWT secret** shows whether a previous secret is set, how many values are still sealed with it and the last re-seal; owners signed in with two-factor authentication (or the service key) can run a **Dry run** and **Re-seal stored secrets**, which asks to type `reseal`. It is the same operation as the command (`POST /admin/v1/jwt-secret/reseal` with `{"confirm": "reseal"}` or `{"dry_run": true}`), recorded in `bauta.secret_rotations` and the audit log (`jwt_secret.reseal`). The new secret itself still goes in the environment: it seals the stored settings too, so it can't be kept among them.
+
 Publishable and secret API keys (`bauta_publishable_…`, `bauta_secret_…`) are stored hashed and do not change. If `VAULT_KEY` is set, it is not affected; rotate it the same way with `VAULT_KEY_PREVIOUS`.
 
 ## Configuration drift and retention

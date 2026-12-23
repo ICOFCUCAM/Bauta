@@ -134,6 +134,7 @@ Every audited action is also a project event: a member invited, an API key revok
 - **How deliveries are signed.** Signatures follow [Standard Webhooks](https://www.standardwebhooks.com/). Each delivery carries `webhook-id`, `webhook-timestamp` and `webhook-signature: v1,<base64>`. The signature is an HMAC-SHA256 of `<id>.<timestamp>.<body>`, keyed with the base64 part of the `whsec_…` secret. Standard Webhooks libraries verify it unchanged.
 - **The signing secret.** It is shown once, when you create the webhook. `POST /admin/v1/project-webhooks/:id/rotate-secret` replaces it.
 - **Retries.** A failed delivery is retried 8 times. The wait starts at 30 seconds and doubles each time, up to 6 hours.
+- **One endpoint's page.** Studio → API → Event webhooks → an endpoint's name (or **Deliveries**) opens `#/api/~webhooks/<id>`: its settings, the last 7 days, and its deliveries with each payload, filtered by status (`?status=failed`, `pending`, `delivered`), with test, edit, new secret, redeliver and delete. The address can be shared. `GET /admin/v1/project-webhooks/:id` returns the endpoint.
 - **Delivery log and testing.**
   - `GET …/deliveries` shows recent deliveries.
   - `POST …/deliveries/:id/redeliver` sends one again.

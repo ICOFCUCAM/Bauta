@@ -527,11 +527,17 @@ function providersCard(providers) {
                       null,
                       p.label,
                       p.has_secret ? null : h('span', { class: 'badge warn' }, 'no secret'),
-                      p.deprecated ? [' ', h('span', { class: 'badge warn', title: p.deprecated }, 'Deprecated')] : null,
+                      p.deprecated
+                        ? [' ', h('span', { class: 'badge warn', title: p.deprecated }, 'Deprecated')]
+                        : null,
                       p.deprecated ? h('div', { class: 'fine' }, p.deprecated) : null,
                     ),
                     h('td', null, h('code', null, p.client_id)),
-                    h('td', null, p.openid_connect ? 'OpenID Connect' : p.name === 'twitter_legacy' ? 'OAuth 1.0a' : 'OAuth 2'),
+                    h(
+                      'td',
+                      null,
+                      p.openid_connect ? 'OpenID Connect' : p.name === 'twitter_legacy' ? 'OAuth 1.0a' : 'OAuth 2',
+                    ),
                     h('td', null, h('code', { class: 'fine' }, p.callback_url)),
                     h('td', null, h('button', { class: 'secondary small', onclick: () => test(p.name) }, 'Test')),
                   ),

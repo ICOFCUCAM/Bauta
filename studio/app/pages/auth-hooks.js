@@ -217,7 +217,7 @@ export async function authHooksPage() {
   const q = new URLSearchParams(location.hash.split('?')[1] ?? '');
   const linked = AUTH_HOOKS.find((x) => x.id === q.get('hook'));
   if (editable && (linked || q.get('new') === 'true')) {
-    history.replaceState(history.state, '', `${location.pathname}${location.search}#/auth/~hooks`);
+    window.history.replaceState(window.history.state, '', `${location.pathname}${location.search}#/auth/~hooks`);
     setTimeout(() => void (linked ? open(linked)() : pick()), 0);
   }
 
@@ -243,7 +243,15 @@ export async function authHooksPage() {
       h(
         'table',
         { class: 'grid', 'data-part': 'hooks' },
-        h('thead', null, h('tr', null, ['Hook', 'Runs', 'Source', ''].map((x) => h('th', null, x)))),
+        h(
+          'thead',
+          null,
+          h(
+            'tr',
+            null,
+            ['Hook', 'Runs', 'Source', ''].map((x) => h('th', null, x)),
+          ),
+        ),
         h(
           'tbody',
           null,

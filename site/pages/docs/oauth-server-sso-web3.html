@@ -355,6 +355,9 @@ location.href = url;</code></pre>
 </tbody>
 </table></div>
 <p>Each hook is either a <code>schema.function</code> taking and returning <code>jsonb</code>, or an <code>https://</code> URL signed with <code>AUTH_HOOK_SECRET</code>, like the other hooks.</p>
+<h3 id="setting-up-hooks-in-studio">Setting up hooks in Studio</h3>
+<p>Authentication → Hooks (<code>#/auth/~hooks</code>) lists every hook (before user created, before user login, custom access token, password and MFA verification attempts, send email, send SMS) with what it runs now. <strong>Add hook</strong> picks one; <strong>Set up</strong> or <strong>Change</strong> (or a link to <code>#/auth/~hooks?hook=send_sms</code>, <code>?hook=send_email</code> and so on) asks whether it runs a Postgres function (<code>schema.name</code>, with this database's <code>jsonb</code> functions suggested) or an HTTPS endpoint, with the shared signing secret (left empty, Studio makes one and shows it once). It is saved as the <code>AUTH_HOOK_*</code> runtime setting, so it applies at once on every server and is in the audit log as <code>settings.update</code>; <strong>Turn off</strong> stores an empty value. With <code>SETTINGS_EDITABLE=false</code> the page is read-only.</p>
+<p><strong>SQL template</strong> opens the hook's template in the SQL editor (<code>#/sql?template=&lt;id&gt;</code>). The send-email (<code>hook-send-email</code>) and send-SMS (<code>hook-send-sms</code>) templates write each message into an outbox table (<code>public.auth_email_outbox</code>, <code>public.auth_sms_outbox</code>) instead of SMTP or the SMS provider, and call <code>pg_notify</code> so your own worker can send and delete it. The tables hold one-time codes: row level security is on and <code>anon</code> and <code>authenticated</code> have no rights on them.</p>
 <p>The verification hooks receive:</p>
 <ul>
 <li><code>user_id</code>;</li>

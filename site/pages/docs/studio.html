@@ -171,9 +171,12 @@
 <li>security events;</li>
 <li>log search;</li>
 <li>theme;</li>
-<li>sign out.</li>
+<li>sign out;</li>
+<li>a &quot;New …&quot; form: table, index, database function, enumerated type, trigger, role, RLS policy, auth user, OAuth app, auth hook, storage bucket, Edge Function, database webhook, event webhook.</li>
 </ul>
 <p>Use ↑ ↓ to move and Enter to open.</p></li>
+<li><p><strong>Links to &quot;new&quot; forms.</strong> Each create form has an address you can share or bookmark: <code>#/tables/~new</code>, <code>#/database/~indexes?new=true</code> (also <code>~functions</code>, <code>~types</code>, <code>~triggers</code>, <code>~roles</code>, <code>~policies</code>, which takes <code>&amp;table=schema.name</code>), <code>#/auth?new=true</code> (a new user), <code>#/auth/~oauth-apps?new=true</code>, <code>#/auth/~hooks?new=true</code> (or <code>?hook=send_sms</code> for one hook), <code>#/storage?new=true</code> (a bucket), <code>#/functions?new=true</code>, <code>#/webhooks?new=true</code> (a database webhook) and <code>#/api/~events?new=true</code> (an event webhook). The form opens once the page is there, and the flag is dropped from the address so a reload doesn't open it again.</p></li>
+<li><p><strong>Theme.</strong> For team members the light/dark choice is saved on the account (<code>PUT /admin/v1/me/preferences</code> with <code>{&quot;theme&quot;: &quot;light&quot; | &quot;dark&quot; | &quot;system&quot;}</code>) and follows them to any browser; the browser keeps its own copy for the sign-in screen, and with the service key or an access token the choice stays in the browser.</p></li>
 <li><p><strong>Account menu</strong> (bottom of the sidebar). Says how you're signed in and what that allows. When you use the <code>service_role</code> key, it says that the key bypasses row level security and suggests a team account or a scoped token. The key itself is never displayed.</p></li>
 <li><p><strong>Sentinel security</strong> has its own dark workspace, so it's always clear when you're looking at security data.</p></li>
 </ul>

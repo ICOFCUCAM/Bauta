@@ -4285,11 +4285,11 @@
       "what": "Create tables, functions, queries, policies, buckets and webhooks.",
       "importance": "Must-have",
       "effort": "Small",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "The command palette (Ctrl/⌘ K) has a \"New …\" entry for tables, indexes, database functions, enum types, triggers, roles, RLS policies, auth users, OAuth apps, auth hooks, storage buckets, Edge Functions, database and event webhooks, next to \"New SQL query\"; each form also opens from a shareable deep link (#/tables/~new, ?new=true). Gap batch 11.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/e2e/studio.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {

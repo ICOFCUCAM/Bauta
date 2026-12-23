@@ -13,6 +13,7 @@ import {
   formDialog,
   h,
   icon,
+  openIfLinked,
   pageHeader,
   replace,
   toast,
@@ -122,9 +123,7 @@ async function jwtSecretCard() {
       });
       const count = r.databases.reduce(
         (/** @type {number} */ n, /** @type {any} */ d) =>
-          n +
-          d.stores.reduce((/** @type {number} */ m, /** @type {any} */ x) => m + x.resealed, 0) +
-          (d.vault ?? 0),
+          n + d.stores.reduce((/** @type {number} */ m, /** @type {any} */ x) => m + x.resealed, 0) + (d.vault ?? 0),
         0,
       );
       toast(
@@ -195,7 +194,11 @@ async function jwtSecretCard() {
           'div',
           { class: 'toolbar' },
           h('button', { class: 'secondary', onclick: () => run(true) }, 'Dry run'),
-          h('button', { class: 'danger', 'data-action': 'reseal', onclick: () => run(false) }, 'Re-seal stored secrets'),
+          h(
+            'button',
+            { class: 'danger', 'data-action': 'reseal', onclick: () => run(false) },
+            'Re-seal stored secrets',
+          ),
         )
       : owner
         ? h('p', { class: 'fine' }, 'Re-sealing is offered once BAUTA_JWT_SECRET_PREVIOUS is set (step 1).')
@@ -1291,10 +1294,7 @@ async function redeliverWebhook(hook, d) {
 /** @param {any} hook */
 async function rotateWebhookSecret(hook) {
   if (
-    !(await confirmDialog(
-      `Replace the signing secret of ${hook.name}? The old one stops working at once.`,
-      'Replace',
-    ))
+    !(await confirmDialog(`Replace the signing secret of ${hook.name}? The old one stops working at once.`, 'Replace'))
   )
     return;
   try {
@@ -1315,7 +1315,6 @@ async function removeWebhook(hook, after = refresh) {
     reportError(e);
   }
 }
-
 
 /**
  * One event webhook endpoint (#/api/~webhooks/<id>, gap 482/518): its settings, the last 7 days,
@@ -1477,6 +1476,7 @@ async function eventsPage() {
   const items = hooks.items;
   /** @type {string[]} */
   const known = facets.actions.map((/** @type {any} */ a) => a.action);
+  if (canWrite) openIfLinked(() => editWebhook(null, known));
 
   return h(
     'div',

@@ -28,7 +28,9 @@ test('OAuth 1.0a: the signature base string and HMAC-SHA1 signature match the pu
     ['oauth_token', EXAMPLE.token],
     ['oauth_version', '1.0'],
   ]);
-  assert.ok(base.startsWith('POST&https%3A%2F%2Fapi.twitter.com%2F1.1%2Fstatuses%2Fupdate.json&include_entities%3Dtrue'));
+  assert.ok(
+    base.startsWith('POST&https%3A%2F%2Fapi.twitter.com%2F1.1%2Fstatuses%2Fupdate.json&include_entities%3Dtrue'),
+  );
   assert.equal(sign(base, EXAMPLE.consumerSecret, EXAMPLE.tokenSecret), 'hCtSmYh+iHYCEqBWrE7C7hYmtUk=');
 
   const header = authorizationHeader(

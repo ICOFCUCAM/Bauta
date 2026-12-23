@@ -87,8 +87,7 @@ export function licenceRoutes(
     const d = DOCUMENTS.find((x) => x.id === (req.params as { id: string }).id);
     if (!d) throw new ApiError(404, 'No such document', 'document_not_found');
     const text = await readDoc(d.file);
-    if (text === null)
-      throw new ApiError(404, `${d.file} is not part of this installation`, 'document_not_installed');
+    if (text === null) throw new ApiError(404, `${d.file} is not part of this installation`, 'document_not_installed');
     return reply
       .header('content-type', 'text/plain; charset=utf-8')
       .header('x-content-type-options', 'nosniff')
