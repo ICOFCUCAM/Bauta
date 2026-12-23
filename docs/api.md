@@ -501,6 +501,18 @@ See [functions.md](functions.md) for the programming model and sandbox.
 | `GET /admin/v1/diagnostics`       | Installation checks (`security:read`): `{version, checked_at, summary: {fail, warn, ok}, checks: [{id, area, status, title, detail?, fix?}]}`                                                                                                                                          |
 | `GET /admin/v1/gates?accept=id,…` | Deployment security gates (`security:read`): `{schema_version, kind, bauta_version, checked_at, environment, url, result, summary, gates: [{id, title, status, evidence, fix, accepted?, original_status?}]}`. See [deployment security gates](security.md#deployment-security-gates). |
 
+## Compliance evidence
+
+Owners and admins only (the service key, an owner or admin member, or a token belonging to one; `security:read` to look, `security:write` to generate). Generating and downloading are audited. See [compliance evidence](compliance.md).
+
+| Method & path                                     | Description                                                                                                                                                                                                                          |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /admin/v1/compliance/evidence?limit=n`       | `{signing_key: {key_id, fingerprint, created_at}, packs: [{id, period_from, period_to, created_at, created_by, key_id, key_fingerprint, manifest_sha256, archive_sha256, size_bytes, files, summary, available}]}`, newest first.    |
+| `POST /admin/v1/compliance/evidence`              | `{from?, to?}` (ISO 8601; default the last 90 days, at most 400): collect, scan, sign and store a pack. `201` with its record; `400 invalid_period`; `500 evidence_scan_failed` if a file would have held a secret or personal data. |
+| `GET /admin/v1/compliance/evidence/{id}`          | One pack's record.                                                                                                                                                                                                                   |
+| `GET /admin/v1/compliance/evidence/{id}/download` | The pack (`application/gzip`); `410` once its archive is no longer kept (the newest 50 are).                                                                                                                                         |
+| `POST /admin/v1/compliance/evidence/rotate-key`   | A new signing key for future packs: `{key_id, fingerprint, created_at}`.                                                                                                                                                             |
+
 ## OPALAVA connector (`/admin/v1/opalava`)
 
 `security:read` to look, `security:write` to apply and dismiss; connecting, confirming, disconnecting, rotating the key and choosing automatic classes are for owners. See [OPALAVA connector](security.md#opalava-connector).

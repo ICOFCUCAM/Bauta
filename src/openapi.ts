@@ -2058,6 +2058,48 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('The new key id and fingerprint'), ...errors(403, 404, 409, 502) },
         }),
       },
+      '/admin/v1/compliance/evidence': {
+        get: op('Admin', 'Compliance evidence packs made so far, and the signing key (owners and admins)', SERVICE, {
+          parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer' } }],
+          responses: { 200: ok('The signing key and the packs, newest first'), ...errors(403) },
+        }),
+        post: op(
+          'Admin',
+          'Generate a signed compliance evidence pack for a period (owners and admins; audited)',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              properties: {
+                from: { type: 'string', format: 'date-time', description: 'Default: 90 days before to' },
+                to: { type: 'string', format: 'date-time', description: 'Default: now' },
+              },
+            }),
+            responses: {
+              201: ok('The pack: id, period, hashes and signing key'),
+              ...errors(400, 403),
+              500: ok('Not made: a file would have held a secret or personal data (evidence_scan_failed)'),
+            },
+          },
+        ),
+      },
+      '/admin/v1/compliance/evidence/{id}': {
+        get: op('Admin', 'One evidence pack’s record (owners and admins)', SERVICE, {
+          parameters: [path('id', 'Pack id (ev_…)')],
+          responses: { 200: ok('The pack'), ...errors(403, 404) },
+        }),
+      },
+      '/admin/v1/compliance/evidence/{id}/download': {
+        get: op('Admin', 'Download an evidence pack (.tar.gz; owners and admins; audited)', SERVICE, {
+          parameters: [path('id', 'Pack id (ev_…)')],
+          responses: { 200: ok('application/gzip'), ...errors(403, 404, 410) },
+        }),
+      },
+      '/admin/v1/compliance/evidence/rotate-key': {
+        post: op('Admin', 'Replace the evidence signing key (owners and admins; audited)', SERVICE, {
+          responses: { 200: ok('The new key id and fingerprint'), ...errors(403) },
+        }),
+      },
       '/admin/v1/opalava/auto-apply': {
         put: op(
           'Admin',

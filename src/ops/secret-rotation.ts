@@ -200,6 +200,14 @@ export const SEALED_STORES: SealedStore[] = [
     master: 'vault' as const,
     label,
   })),
+  {
+    table: 'bauta.evidence_keys',
+    key: ['key_id'],
+    column: 'private_key_sealed',
+    purpose: 'compliance-evidence',
+    master: 'vault',
+    label: 'Compliance evidence signing keys',
+  },
 ];
 
 /** Things derived from the JWT secret, not stored: they change with it (shown in the report). */

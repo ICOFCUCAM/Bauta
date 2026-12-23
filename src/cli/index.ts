@@ -140,6 +140,9 @@ ${bold('Operations')}
   gates [--remote] [--json] [--accept id,…] [--strict]
                                  Deployment security gates: is this installation production-ready?
                                  (exit 1 when a gate fails; --strict: when any gate is not pass)
+  evidence export [--remote] [--from d] [--to d] [--out f]   A signed compliance evidence pack for a period
+                                 (default: the last 90 days; owners and admins)
+  evidence verify <pack> [--fingerprint hex]   Check a pack offline: signature, key and every file
   deploy init --domain d [--email e] [--pitr] [--yes]   A secure production deployment (Docker + HTTPS)
   deploy add-project <name> --domain d [--site-url u] [--memory 1g] [--db-memory 1g] [--pitr] [--dir deploy]
                                  Another project on the same server: its own database and Bauta, one Caddy
@@ -241,6 +244,8 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         'keep-target-policies': { type: 'boolean' },
         accept: { type: 'string', multiple: true },
         strict: { type: 'boolean' },
+        from: { type: 'string' },
+        fingerprint: { type: 'string' },
       },
     });
   } catch (e) {
@@ -590,6 +595,18 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         const { opalavaCommand } = await import('./opalava.js');
         await opalavaCommand(io, await target(), sub, rest, { name: o.name, json: o.json, yes: o.yes });
         break;
+      }
+      case 'evidence': {
+        const { evidenceCommand } = await import('./evidence.js');
+        const { envTarget } = await import('./gates.js');
+        const t = async () => (remote && envTarget()) || (await target());
+        return await evidenceCommand(io, t, sub, rest, {
+          from: o.from,
+          to: o.to,
+          out: o.out,
+          fingerprint: o.fingerprint,
+          json: o.json,
+        });
       }
       case 'gates': {
         const { envTarget, gatesCommand } = await import('./gates.js');
