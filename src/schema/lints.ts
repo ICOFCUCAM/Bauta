@@ -884,14 +884,16 @@ export async function batch3Lints(q: Query, add: Add, check: Check, userNs: stri
         title: `Email links and codes stay valid for ${Math.round(a.otpTtlSec / 60)} minutes`,
         detail: 'Authentication → Settings → Emails → Email link and code lifetime: one hour or less.',
       });
-    if (!a.mfa.totpEnabled && !a.passkeys.origins.length)
+    // Phone codes count when they can be sent (an SMS provider; a send-SMS hook is not visible here).
+    const phoneMfa = a.mfa.phoneEnabled && a.sms.provider !== 'none';
+    if (!a.mfa.totpEnabled && !phoneMfa && !a.passkeys.origins.length)
       add({
         kind: 'auth_insufficient_mfa_options',
         object: 'auth',
         category: 'configuration',
         level: 'warn',
         title: 'Users have no second factor to choose from',
-        detail: 'Turn authenticator apps (TOTP) on, or set up passkeys.',
+        detail: 'Turn authenticator apps (TOTP) or phone codes on, or set up passkeys.',
       });
     if (cfg.env === 'production' && !cfg.networkAllowlist.length)
       add({
