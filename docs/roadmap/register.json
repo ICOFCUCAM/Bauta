@@ -173,10 +173,10 @@
       "effort": "",
       "action": "Retention policy engine with configurable defaults.",
       "status": "done",
-      "verified": "Retention engine for security events and webhook deliveries, with profile-based defaults; the audit log stays append-only.",
+      "verified": "Retention engine for security events and webhook deliveries, with profile-based defaults; the audit log stays append-only and is pruned only through signed, hash-linked archives, with per-stream retention and a legal hold for every audit stream.",
       "phase": 1,
       "rank": null,
-      "done_in": ["test/integration/trust-ops.test.ts", "v0.25.0"],
+      "done_in": ["test/integration/trust-ops.test.ts", "test/integration/audit-controls.test.ts", "v0.25.0"],
       "source": "ChatGPT review, November 2026"
     },
     {

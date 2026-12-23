@@ -80,7 +80,10 @@ export class AuditSigner {
       key_id: this.keyId,
       public_key: this.publicKey,
     };
-    return { proof, signature: sign(null, Buffer.from(DOMAIN + JSON.stringify(proof)), this.key).toString('base64url') };
+    return {
+      proof,
+      signature: sign(null, Buffer.from(DOMAIN + JSON.stringify(proof)), this.key).toString('base64url'),
+    };
   }
 }
 
@@ -390,4 +393,3 @@ export function verifyExport(
 }
 
 const unprefix = (v: string) => (v.startsWith("'") ? v.slice(1) : v);
-

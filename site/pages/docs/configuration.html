@@ -499,10 +499,12 @@
 <tr><td><code>SECURITY_EVENT_RETENTION_DAYS</code></td><td><code>90</code> (<code>365</code> with <code>enterprise</code>, <code>high-risk</code>)</td><td>Days to keep Sentinel's security events; <code>0</code> keeps them forever</td></tr>
 <tr><td><code>SECURITY_EVENT_ARCHIVE</code></td><td><code>true</code> with <code>enterprise</code>, <code>high-risk</code></td><td>Write security events to a gzip JSON-lines archive before deleting them</td></tr>
 <tr><td><code>WEBHOOK_DELIVERY_RETENTION_DAYS</code></td><td><code>30</code></td><td>Days to keep finished webhook deliveries (pending ones are always kept); <code>0</code> keeps them forever</td></tr>
+<tr><td><code>AUDIT_LOG_RETENTION_DAYS</code></td><td><code>0</code></td><td>Days to keep admin audit log entries; <code>0</code> keeps them forever. Older entries are pruned only through signed archives (<a href="/docs/security#audit-retention-and-archives">security.md</a>)</td></tr>
+<tr><td><code>OPALAVA_DECISION_RETENTION_DAYS</code></td><td><code>0</code></td><td>Days to keep settled OPALAVA decisions (dismissed, rejected, expired, lifted), archived first; <code>0</code> keeps them forever</td></tr>
 <tr><td><code>RETENTION_ARCHIVE_DIR</code></td><td><code>$BACKUP_DIR/archive</code></td><td>Where archives are written</td></tr>
 </tbody>
 </table></div>
-<p>Retention runs a minute after start and then hourly, deleting in batches. The audit log is append-only and is never pruned.</p>
+<p>Retention runs a minute after start and then hourly, deleting in batches. Each audit stream's period and archiving can also be set in Studio (Security → Retention) or the API, which wins over these values; <code>AUTH_AUDIT_LOG_RETENTION_DAYS</code> sets the auth audit trail's. A legal hold pauses every deletion from the audit streams. Archives are copied to the off-site backup bucket when <code>BACKUP_S3_BUCKET</code> is set. See <a href="/docs/security#audit-retention-and-archives">audit retention and archives</a>.</p>
 <h2 id="webhooks">Webhooks</h2>
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Variable</th><th>Default</th><th>Description</th></tr></thead>

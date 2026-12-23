@@ -382,10 +382,12 @@ export function openApiSpec(): Record<string, unknown> {
             query('q', 'Text anywhere, including the detail'),
             query('from', 'From this time (inclusive)'),
             query('to', 'Up to this time (exclusive)'),
+            query('ip', 'An address, or a CIDR range such as 203.0.113.0/24'),
+            query('outcome', 'success or failure'),
             query('before', 'Entries older than this id (paging)'),
             query('limit', 'Max 1000', { type: 'integer' }),
           ],
-          responses: { 200: ok('Entries') },
+          responses: { 200: ok('Entries, each with its outcome') },
         }),
       },
       '/sentinel/v1/events': {
@@ -2760,23 +2762,63 @@ export function openApiSpec(): Record<string, unknown> {
             parameters: [
               query('anchor_id', 'An entry id kept outside the database'),
               query('anchor_hash', 'The hash recorded for that entry'),
+              query('archives', 'true: also check every archive file on this server'),
             ],
-            responses: { 200: ok('ok, checked, last, head, broken, anchor'), ...errors(400, 403) },
+            responses: {
+              200: ok('ok, checked, last, head, broken, anchor, archived, archive_files'),
+              ...errors(400, 403),
+            },
           },
         ),
       },
       '/sentinel/v1/audit-log/export': {
-        get: op('Sentinel', 'Download audit log entries as CSV or JSON lines (up to 50,000)', SERVICE, {
-          parameters: [
-            query('format', 'csv (default) or json'),
-            query('action', 'Exact, or a prefix ending in *'),
-            query('actor', 'Exact actor'),
-            query('target', 'Exact target'),
-            query('q', 'Text anywhere, including the detail'),
-            query('from', 'From this time (inclusive)'),
-            query('to', 'Up to this time (exclusive)'),
-          ],
-          responses: { 200: ok('A file download'), ...errors(400, 403) },
+        get: op(
+          'Sentinel',
+          'Download audit log entries as CSV or JSON lines (up to 50,000) with a signed proof (needs audit:export)',
+          SERVICE,
+          {
+            parameters: [
+              query('format', 'csv (default) or json (NDJSON)'),
+              query('proof', 'false: leave out the signed proof'),
+              query('action', 'Exact, or a prefix ending in *'),
+              query('actor', 'Exact actor'),
+              query('target', 'Exact target'),
+              query('ip', 'An address or a CIDR range'),
+              query('outcome', 'success or failure'),
+              query('q', 'Text anywhere, including the detail'),
+              query('from', 'From this time (inclusive)'),
+              query('to', 'Up to this time (exclusive)'),
+            ],
+            responses: { 200: ok('A file download'), ...errors(400, 403) },
+          },
+        ),
+      },
+      '/sentinel/v1/audit-log/signing-key': {
+        get: op('Sentinel', "The installation's audit signing key (Ed25519), to check exports offline", SERVICE, {
+          responses: { 200: ok('key_id, algorithm, public_key'), ...errors(403) },
+        }),
+      },
+      '/sentinel/v1/audit-log/filters': {
+        get: op('Sentinel', 'Saved audit log searches', SERVICE, { responses: { 200: ok('Saved filters') } }),
+        post: op('Sentinel', 'Save an audit log search under a name', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['name', 'filters'],
+            properties: {
+              name: { type: 'string' },
+              filters: {
+                type: 'object',
+                description: 'Any of q, action, actor, target, ip, outcome, from, to',
+              },
+            },
+          }),
+          responses: { 201: ok('The saved filter'), ...errors(400, 403, 409) },
+        }),
+      },
+      '/sentinel/v1/audit-log/filters/{id}': {
+        delete: op('Sentinel', 'Delete a saved audit log search', SERVICE, {
+          parameters: [path('id', 'Saved filter id')],
+          responses: { 204: ok('Deleted'), ...errors(403, 404) },
         }),
       },
       '/admin/v1/session/options': {
@@ -4393,6 +4435,49 @@ export function openApiSpec(): Record<string, unknown> {
       '/admin/v1/retention/run': {
         post: op('Operations', 'Apply retention now (archive, then delete in batches)', SERVICE, {
           responses: { 200: ok('Rows deleted and archive files written') },
+        }),
+      },
+      '/admin/v1/retention/policies/{stream}': {
+        put: op('Operations', 'Set how long one audit stream is kept, and whether it is archived first', SERVICE, {
+          parameters: [path('stream', 'admin_audit, auth_audit, security_events or opalava_decisions')],
+          requestBody: body({
+            type: 'object',
+            properties: {
+              keep_days: { type: ['integer', 'null'], description: '0 keeps forever; null uses the environment' },
+              archive: { type: ['boolean', 'null'], description: 'Always true for admin_audit' },
+            },
+          }),
+          responses: { 200: ok('The policy in effect'), ...errors(400, 403, 404) },
+        }),
+      },
+      '/admin/v1/retention/legal-hold': {
+        get: op('Operations', 'The legal hold on the audit streams', SERVICE, {
+          responses: { 200: ok('active, reason, set_by, set_at') },
+        }),
+        put: op(
+          'Operations',
+          'Place or release the legal hold (pauses every deletion from the audit streams)',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              required: ['active'],
+              properties: { active: { type: 'boolean' }, reason: { type: 'string' } },
+            }),
+            responses: { 200: ok('The hold'), ...errors(400, 403) },
+          },
+        ),
+      },
+      '/admin/v1/retention/archives': {
+        get: op('Operations', 'Archives written by retention, newest first', SERVICE, {
+          parameters: [query('limit', 'Max 1000', { type: 'integer' })],
+          responses: { 200: ok('Archives') },
+        }),
+      },
+      '/admin/v1/retention/archives/{id}/download': {
+        get: op('Operations', 'Download an archive file (needs audit:export; audited)', SERVICE, {
+          parameters: [path('id', 'Archive id')],
+          responses: { 200: ok('The gzip file'), ...errors(403, 404, 409) },
         }),
       },
       '/webhooks/v1/hooks/{id}/replay': {

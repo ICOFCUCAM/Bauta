@@ -270,7 +270,8 @@
 <tr><td><code>functions:secrets</code></td><td>Project secrets for Edge Functions</td></tr>
 <tr><td><code>webhooks:read</code> / <code>webhooks:write</code></td><td>Database webhooks</td></tr>
 <tr><td><code>security:read</code> / <code>security:write</code></td><td>Threat report, events, audit / IP blocks, rules, rule feed</td></tr>
-<tr><td><code>audit:read</code></td><td>The admin audit log</td></tr>
+<tr><td><code>audit:read</code></td><td>The admin audit log: search, saved searches, verify</td></tr>
+<tr><td><code>audit:export</code></td><td>Export the audit log and download its archives (every export is audited)</td></tr>
 <tr><td><code>backups:read</code> / <code>backups:write</code> / <code>backups:restore</code></td><td>View / take, test and delete backups, restore points and drills / restore and recover</td></tr>
 <tr><td><code>metrics:read</code></td><td>Prometheus metrics; observability dashboards, health, usage, alert rules (read)</td></tr>
 <tr><td><code>logs:read</code></td><td>Search and export logs and traces, and storage download records (they contain user ids and IP addresses)</td></tr>
@@ -287,7 +288,7 @@
 <tbody>
 <tr><td><code>owner</code>, <code>admin</code></td><td>everything</td></tr>
 <tr><td><code>developer</code></td><td><code>project:read</code>, SQL, data, <code>users:read</code>, storage, functions (with secrets), webhooks, <code>security:read</code>, <code>backups:read</code>, <code>audit:read</code>, <code>metrics:read</code>, <code>logs:read</code>, <code>alerts:write</code>, <code>realtime:broadcast</code></td></tr>
-<tr><td><code>security</code></td><td><code>project:read</code>, security, <code>storage:quarantine</code>, <code>audit:read</code>, <code>users:read</code>, <code>backups:read</code>, <code>metrics:read</code>, <code>logs:read</code>, <code>alerts:write</code></td></tr>
+<tr><td><code>security</code></td><td><code>project:read</code>, security, <code>storage:quarantine</code>, <code>audit:read</code>, <code>audit:export</code>, <code>users:read</code>, <code>backups:read</code>, <code>metrics:read</code>, <code>logs:read</code>, <code>alerts:write</code></td></tr>
 <tr><td><code>read_only</code></td><td>every <code>:read</code> permission</td></tr>
 <tr><td><code>billing</code></td><td><code>project:read</code>, <code>metrics:read</code></td></tr>
 </tbody>

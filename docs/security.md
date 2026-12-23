@@ -119,7 +119,7 @@ Publishable and secret API keys (`bauta_publishable_…`, `bauta_secret_…`) ar
 
 - **Profiles.** `SECURITY_PROFILE` sets hardened defaults and refuses the weakest settings in production with `enterprise` and `high-risk` ([configuration.md](configuration.md#security-profiles)).
 - **Drift.** Approve the security settings as a baseline; the posture audit then raises a high finding naming every setting that changed. Approvals are in the audit log, and the settings never include secrets.
-- **Retention.** Security events and webhook delivery history are pruned on a schedule; security events can be archived first. The audit log is never pruned.
+- **Retention.** Security events, the auth audit trail, settled OPALAVA decisions and webhook delivery history are pruned on a schedule, and the audit streams can be archived first. The admin audit log is kept forever unless you choose a period, and is then pruned only through signed archives ([below](#audit-retention-and-archives)).
 
 ## Tamper-evident audit log
 
@@ -130,6 +130,37 @@ The audit log (`bauta.audit_log`) is append-only: a trigger refuses updates, del
 - **Existing entries.** Migration 0056 chains the entries already in the log, oldest first.
 - **Verifying.** `GET /sentinel/v1/audit-log/verify` recomputes every hash in Bauta's own code, not in the database, so a replaced trigger or function can't vouch for itself. It reports the first entry that doesn't fit and why: changed, an entry before it removed, the first entries removed, or the newest entries removed (the chain head names an entry that is gone). The same check is `bauta audit verify` (exit code 1 if the chain is broken) and the **Verify chain** button on Studio's **Audit log** page. All need `audit:read`.
 - **Anchors.** Someone with owner access could rebuild the whole chain after a change, which is consistent again. Keep anchors outside the database to catch this: the newest entry's id and hash, shown on Studio's Audit log page, at `GET /sentinel/v1/audit-log/chain` and printed by `bauta audit verify`. Every entry sent by an [audit log drain](observability.md#log-drains) carries its `prev_hash` and `hash`, and so do exports, so the drain's destination holds a copy of every anchor. Check an anchor with `bauta audit verify --anchor <id>:<hash>` (or `anchor_id` and `anchor_hash` on the verify endpoint): it fails if that entry's hash changed.
+
+### Audit retention and archives
+
+Each audit stream has its own retention, set in Studio (**Security → Retention → Change**) or with `PUT /admin/v1/retention/policies/<stream>` (`security:write`); a value set there wins over the environment, and `null` returns to it. Retention runs hourly on one server, and **Apply now** runs it at once.
+
+| Stream              | What                                                             | Default (environment)                       | Archived first              |
+| ------------------- | ---------------------------------------------------------------- | ------------------------------------------- | --------------------------- |
+| `admin_audit`       | `bauta.audit_log`                                                | forever (`AUDIT_LOG_RETENTION_DAYS`)        | always, as a signed archive |
+| `auth_audit`        | `auth.audit_log_entries`                                         | 90 days (`AUTH_AUDIT_LOG_RETENTION_DAYS`)   | when chosen                 |
+| `security_events`   | `sentinel.events`                                                | 90 days, 365 with a strict profile          | `SECURITY_EVENT_ARCHIVE`    |
+| `opalava_decisions` | settled OPALAVA decisions (dismissed, rejected, expired, lifted) | forever (`OPALAVA_DECISION_RETENTION_DAYS`) | yes, unless turned off      |
+
+Any stream can be kept for up to 36,500 days. Retention periods are not limited by the licence.
+
+- **Legal hold.** **Place legal hold** (or `PUT /admin/v1/retention/legal-hold` with `active` and a `reason`) stops every deletion from the audit streams until it is released; the database itself also refuses retention's delete from the audit log while the hold is on. Placing and releasing it are audited (`retention.legal_hold.place`, `retention.legal_hold.release`).
+- **Pruning the admin audit log never breaks the chain.** Only the oldest run of entries older than the period is pruned, and never the newest entry. Each round reads the range after the last archive, checks every hash and link (nothing is pruned if the chain doesn't verify), writes it to `RETENTION_ARCHIVE_DIR` as a gzip file in the [export format](#verifying-an-export) with `kind: archive`, reads the file back and verifies it, and copies it to the off-site backup bucket (`<prefix>audit-archive/`) when off-site backups are configured. Then, in one transaction, it records the archive (`bauta.audit_archives`: range, first `prev_hash`, last `hash`, SHA-256 of the file), moves the chain head's base to the archive's last entry and deletes the range. Retention's delete is the only one the append-only trigger allows.
+- **Verifying across archives.** The verify check starts the kept chain at the base, and checks that the archives link up from the first entry ever written (64 zeros) to it, so a removed archive or entries removed after it are reported. `bauta audit verify --archives` (`archives=true`) also checks each archive file on the server against its record, digest and signature. Archives are listed in Studio and at `GET /admin/v1/retention/archives`; downloading one (`audit:export`) is audited as `audit_log.archive_download`.
+
+### Searching, saved searches and alerts
+
+The audit log can be searched in Studio and at `GET /sentinel/v1/audit-log` by actor, action (exact or a prefix such as `member.*`), target, address (exact or a CIDR range), outcome, time range and free text. An entry's outcome is `failure` when its action ends in `error`, `denied`, `failed`, `failure`, `rejected` or `refused` (`sql.error`, `auth.sign_in_failed`) or its detail has an `error`; otherwise `success`. Searches can be saved under a name, shared with everyone who can read the log (`/sentinel/v1/audit-log/filters`).
+
+Alert rules of kind `audit_actions` count audit log entries matching an action (exact or a prefix with `*`), and optionally an actor and target, over the rule's window, and notify the rule's [alert channels](observability.md#alerts) (email, signed webhook, Slack, Discord, Teams, PagerDuty). Threshold 0 alerts on any match (`member.role.*`, `api_key.rotate`); threshold N over M minutes alerts on more than N (`user.delete`). Creating one needs `audit:read` as well as `alerts:write`. Every audited action is also a [project event](api-access.md) that webhooks can subscribe to.
+
+### Verifying an export
+
+Exports (`GET /sentinel/v1/audit-log/export`, Studio's **Export CSV** and **Export JSON**) need `audit:export` (owners, admins and the security role; not developers). Each export is audited as `audit_log.export` with the format, the filters and the range it covered (first and last entry id, and the digest).
+
+An export holds every field the hash covers, exactly as hashed (`at` with microseconds; `detail_text` beside the readable `detail` in NDJSON; in CSV an empty string is `""` and a missing value is an empty cell, and a value starting with `=`, `+`, `-`, `@`, a tab or `'` has one `'` added). It ends with a signed proof: the number of entries, the first entry's id and `prev_hash`, the last entry's id and `hash`, whether the range is contiguous (each entry follows the one before it, as in an unfiltered export), a SHA-256 digest over every entry's hash in id order, the chain head at the time, and an Ed25519 signature. In NDJSON the proof is the last line (`{"bauta_audit_proof": …, "signature": …}`); in CSV it is the last row, whose first cell is `#bauta-audit-proof`. `proof=false` leaves it out.
+
+`bauta audit verify --export <file>` checks a file offline, with no server: every entry's hash, the links in a contiguous range, that the entries are exactly those the proof covers (none added, removed or replaced), and the signature. The signing key is derived from `BAUTA_JWT_SECRET` and never stored; get it once from `GET /sentinel/v1/audit-log/signing-key`, keep it elsewhere, and pass it with `--public-key` (without it, the key named in the file is used and the command says so). `--anchor <id>:<hash>` also checks an anchor you kept. A new `BAUTA_JWT_SECRET` means a new signing key: keep the old public key to check older files.
 
 ## OPALAVA connector
 

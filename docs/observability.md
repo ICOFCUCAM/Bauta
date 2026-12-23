@@ -125,6 +125,7 @@ A rule measures something over a window and fires when it crosses its threshold 
 | `servers_down`                                                                 | Servers that stopped reporting                                                                        |
 | `db_size_bytes`, `storage_bytes`, `monthly_active_users`, `egress_bytes_month` | Usage limits                                                                                          |
 | `log_count` (`service`, `level`, `event`)                                      | Log entries matching a filter, e.g. `event: "security.blocked"`                                       |
+| `audit_actions` (`action`, `actor`, `target`)                                  | Audit log entries matching, e.g. `action: "member.role.*"` with threshold 0 (any); needs `audit:read` |
 | `realtime_connections_percent`                                                 | Realtime connections as a % of the limit                                                              |
 | `realtime_authz_p95`, `realtime_authz_denied`                                  | Channel authorization time (p95, ms) / refused joins                                                  |
 | `database_unavailable`                                                         | 1 when the database is unreachable, in recovery, read-only, or near transaction ID wraparound         |

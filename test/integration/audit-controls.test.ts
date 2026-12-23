@@ -181,7 +181,9 @@ test('a legal hold pauses every deletion from the audit streams', async () => {
   assert.equal(await n(`SELECT count(*)::int AS n FROM sentinel.events WHERE path = '/old'`), 1);
   const st = (await call('GET', '/admin/v1/retention')).json();
   assert.equal(st.legal_hold.active, true);
-  assert.ok(st.policies.filter((p: { audit_stream: boolean }) => p.audit_stream).every((p: { held: boolean }) => p.held));
+  assert.ok(
+    st.policies.filter((p: { audit_stream: boolean }) => p.audit_stream).every((p: { held: boolean }) => p.held),
+  );
   // Even retention's own delete is refused by the database while the hold is on.
   const c = await s.ctx.db.pool.connect();
   try {
@@ -274,7 +276,7 @@ test('exports carry a signed proof that verifies offline; an edited export does 
   const csv = (await call('GET', '/sentinel/v1/audit-log/export?format=csv')).body;
   const csvCheck = verifyExport(csv, { publicKey });
   assert.equal(csvCheck.ok, true, JSON.stringify(csvCheck.problems));
-  assert.equal(csvCheck.entries, all.entries + 1, "the first export is in the log now");
+  assert.equal(csvCheck.entries, all.entries + 1, 'the first export is in the log now');
   const filtered = verifyExport((await call('GET', '/sentinel/v1/audit-log/export?format=csv&outcome=failure')).body, {
     publicKey,
   });
@@ -393,8 +395,9 @@ test('only roles with audit:export can export or download archives; reading need
   );
   assert.equal((await call('PUT', '/admin/v1/retention/policies/admin_audit', dev, { keep_days: 1 })).statusCode, 403);
   // Alerts on the audit log need audit:read as well as alerts:write.
-  const ops = (await call('POST', '/admin/v1/tokens', service, { name: 'ops', scopes: ['alerts:write', 'metrics:read'] }))
-    .json().token;
+  const ops = (
+    await call('POST', '/admin/v1/tokens', service, { name: 'ops', scopes: ['alerts:write', 'metrics:read'] })
+  ).json().token;
   const r = await call('POST', '/admin/v1/alerts/rules', ops, {
     name: 'x',
     kind: 'audit_actions',
@@ -408,7 +411,10 @@ test('only roles with audit:export can export or download archives; reading need
 });
 
 test('verification catches a missing archive, an edited archive and entries removed after the archive', async () => {
-  const file = path.join(archiveDir, readdirSync(archiveDir).find((f) => f.startsWith('admin_audit-'))!);
+  const file = path.join(
+    archiveDir,
+    readdirSync(archiveDir).find((f) => f.startsWith('admin_audit-'))!,
+  );
   // An archive file changed on disk.
   const original = readFileSync(file);
   writeFileSync(file, Buffer.concat([original, Buffer.from('x')]));

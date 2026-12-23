@@ -265,6 +265,7 @@
 <tr><td><code>servers_down</code></td><td>Servers that stopped reporting</td></tr>
 <tr><td><code>db_size_bytes</code>, <code>storage_bytes</code>, <code>monthly_active_users</code>, <code>egress_bytes_month</code></td><td>Usage limits</td></tr>
 <tr><td><code>log_count</code> (<code>service</code>, <code>level</code>, <code>event</code>)</td><td>Log entries matching a filter, e.g. <code>event: &quot;security.blocked&quot;</code></td></tr>
+<tr><td><code>audit_actions</code> (<code>action</code>, <code>actor</code>, <code>target</code>)</td><td>Audit log entries matching, e.g. <code>action: &quot;member.role.*&quot;</code> with threshold 0 (any); needs <code>audit:read</code></td></tr>
 <tr><td><code>realtime_connections_percent</code></td><td>Realtime connections as a % of the limit</td></tr>
 <tr><td><code>realtime_authz_p95</code>, <code>realtime_authz_denied</code></td><td>Channel authorization time (p95, ms) / refused joins</td></tr>
 <tr><td><code>database_unavailable</code></td><td>1 when the database is unreachable, in recovery, read-only, or near transaction ID wraparound</td></tr>

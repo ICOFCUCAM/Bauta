@@ -196,7 +196,9 @@ export class Retention {
   }
 
   async legalHold(): Promise<LegalHold> {
-    const r = await this.db.query<LegalHold>(`SELECT active, reason, set_by, set_at FROM bauta.audit_legal_hold WHERE one`);
+    const r = await this.db.query<LegalHold>(
+      `SELECT active, reason, set_by, set_at FROM bauta.audit_legal_hold WHERE one`,
+    );
     return r.rows[0] ?? { active: false, reason: null, set_by: null, set_at: null };
   }
 
@@ -495,9 +497,7 @@ export class Retention {
       let done = false;
       try {
         await client.query('BEGIN');
-        const locked = await client.query(
-          `SELECT base_id::text FROM bauta.audit_chain_head WHERE one FOR UPDATE`,
-        );
+        const locked = await client.query(`SELECT base_id::text FROM bauta.audit_chain_head WHERE one FOR UPDATE`);
         const held = await client.query(`SELECT active FROM bauta.audit_legal_hold WHERE one`);
         // Another server pruned meanwhile, or a hold was placed: leave it.
         if (locked.rows[0]?.base_id === head.base_id && !held.rows[0]?.active) {

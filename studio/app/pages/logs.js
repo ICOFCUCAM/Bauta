@@ -1,10 +1,10 @@
 // @ts-check
 import { api } from '../api.js';
-import { copyText, empty, h, icon, pageHeader, replace, when } from '../dom.js';
-import { reportError } from '../main.js';
+import { confirmDialog, copyText, empty, formDialog, h, icon, pageHeader, replace, toast, when } from '../dom.js';
+import { refresh, reportError } from '../main.js';
 
 /** The filters live in the URL, so a filtered view can be shared or bookmarked. */
-const FILTERS = ['q', 'action', 'actor', 'target', 'from', 'to'];
+const FILTERS = ['q', 'action', 'actor', 'target', 'ip', 'outcome', 'from', 'to'];
 const PAGE = 100;
 
 /** @param {any} e */
@@ -24,7 +24,12 @@ const row = (e) =>
     ),
     h('td', null, e.target ? h('code', null, e.target) : '—'),
     h('td', null, h('a', { href: `#/logs?actor=${encodeURIComponent(e.actor)}`, title: 'Only this actor' }, e.actor)),
-    h('td', null, h('code', null, e.ip ?? '')),
+    h(
+      'td',
+      null,
+      e.ip ? h('a', { href: `#/logs?ip=${encodeURIComponent(e.ip)}`, title: 'Only this address' }, e.ip) : '',
+    ),
+    h('td', null, e.outcome === 'failure' ? h('span', { class: 'badge bad' }, 'failure') : 'success'),
     h(
       'td',
       null,
@@ -116,11 +121,37 @@ export async function logsPage() {
   /** @type {Record<string, string>} */
   const f = {};
   for (const k of FILTERS) if (params.get(k)) f[k] = /** @type {string} */ (params.get(k));
-  const [entries, facets, chain] = await Promise.all([
+  const [entries, facets, chain, saved] = await Promise.all([
     api.get('/sentinel/v1/audit-log', { limit: PAGE, ...f }),
     api.get('/sentinel/v1/audit-log/facets').catch(() => ({ actions: [], actors: [] })),
     api.get('/sentinel/v1/audit-log/chain').catch(() => null),
+    api.get('/sentinel/v1/audit-log/filters').catch(() => []),
   ]);
+  const canExport = api.can('audit:export');
+  const qs = (/** @type {Record<string, string>} */ filters) => new URLSearchParams(filters).toString();
+  const saveSearch = async () => {
+    const v = await formDialog('Save this search', [
+      { name: 'name', label: 'Name', required: true, placeholder: 'Role changes from outside the office' },
+    ]);
+    if (!v) return;
+    try {
+      await api.post('/sentinel/v1/audit-log/filters', { name: v.name, filters: f });
+      toast('Search saved');
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const deleteSearch = async (/** @type {any} */ s) => {
+    if (!(await confirmDialog(`Delete the saved search ${s.name}?`))) return;
+    try {
+      await api.del(`/sentinel/v1/audit-log/filters/${s.id}`);
+      toast('Saved search deleted');
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
 
   const local = (/** @type {string | undefined} */ iso) => {
     if (!iso) return '';
@@ -199,10 +230,15 @@ export async function logsPage() {
       h(
         'div',
         { class: 'toolbar' },
-        h('button', { class: 'secondary', onclick: () => download('csv') }, icon('download'), 'Export CSV'),
-        h('button', { class: 'secondary', onclick: () => download('json') }, icon('download'), 'Export JSON'),
+        canExport
+          ? h('button', { class: 'secondary', onclick: () => download('csv') }, icon('download'), 'Export CSV')
+          : null,
+        canExport
+          ? h('button', { class: 'secondary', onclick: () => download('json') }, icon('download'), 'Export JSON')
+          : null,
+        h('a', { class: 'button ghost', href: '#/security' }, 'Retention and legal hold'),
       ),
-      'Every administrative action. Entries cannot be edited or deleted, and each one is hash-chained to the one before it; exports are recorded too.',
+      'Every administrative action. Entries cannot be edited, each one is hash-chained to the one before it, and old entries leave only through signed archives. Exports carry a signed proof (check one with bauta audit verify --export) and are recorded too.',
     ),
     chain ? chainPanel(chain.head) : null,
     h(
@@ -212,6 +248,16 @@ export async function logsPage() {
       input('action', 'Action (member.* for a group)', { list: 'audit-actions' }),
       input('actor', 'Actor', { list: 'audit-actors' }),
       input('target', 'Target'),
+      input('ip', 'IP or range (203.0.113.0/24)'),
+      h(
+        'select',
+        { name: 'outcome', 'aria-label': 'Outcome' },
+        [
+          ['', 'Any outcome'],
+          ['success', 'Successes'],
+          ['failure', 'Failures'],
+        ].map(([value, label]) => h('option', { value, selected: (f.outcome ?? '') === value }, label)),
+      ),
       input('from', 'From', { type: 'datetime-local' }),
       input('to', 'To', { type: 'datetime-local' }),
       h(
@@ -226,7 +272,29 @@ export async function logsPage() {
       ),
       h('button', { type: 'submit' }, 'Search'),
       Object.keys(f).length ? h('a', { class: 'button ghost', href: '#/logs' }, 'Clear') : null,
+      Object.keys(f).length
+        ? h('button', { type: 'button', class: 'ghost', onclick: saveSearch }, 'Save search')
+        : null,
     ),
+    saved.length
+      ? h(
+          'div',
+          { class: 'chips', role: 'group', 'aria-label': 'Saved searches' },
+          h('span', { class: 'fine' }, 'Saved searches:'),
+          saved.map((/** @type {any} */ s) =>
+            h(
+              'span',
+              { class: 'saved-search' },
+              h('a', { href: `#/logs?${qs(s.filters)}`, title: qs(s.filters) }, s.name),
+              h(
+                'button',
+                { class: 'ghost small', 'aria-label': `Delete ${s.name}`, onclick: () => deleteSearch(s) },
+                icon('x'),
+              ),
+            ),
+          ),
+        )
+      : null,
     entries.length === 0
       ? empty(Object.keys(f).length ? 'No entries match these filters.' : 'No entries.')
       : h(
@@ -241,7 +309,7 @@ export async function logsPage() {
               h(
                 'tr',
                 null,
-                ['When', 'Action', 'Target', 'Actor', 'IP', 'Details'].map((x) => h('th', null, x)),
+                ['When', 'Action', 'Target', 'Actor', 'IP', 'Outcome', 'Details'].map((x) => h('th', null, x)),
               ),
             ),
             tbody,
