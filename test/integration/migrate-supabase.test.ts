@@ -290,7 +290,9 @@ test('database stops on what it cannot reproduce, unless the gaps are accepted',
   });
   assert.equal((await tgt(`SELECT count(*)::int AS n FROM extensions.uuid_generate_v4() x`))[0].n, 1);
 
-  // The app works on Bauta: Alice signs in with her Supabase password and sees her own todos.
+  // The app works on Bauta: Alice signs in with her Supabase password and sees her own todos. The
+  // migration made the tables behind the server's back, so its REST schema cache is reloaded first.
+  await s.ctx.schema.load();
   const anon = await s.ctx.jwt.anonKey;
   const ip = newIp();
   const login = await s.app.inject({

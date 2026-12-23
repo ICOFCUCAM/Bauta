@@ -66,8 +66,18 @@ test('the document has a schema version, every gate, and honest results for a te
   assert.equal(byId(d, 'rls-advisor').status, 'pass', byId(d, 'rls-advisor').evidence.join(' '));
   assert.equal(byId(d, 'secrets-in-logs').status, 'pass', byId(d, 'secrets-in-logs').evidence.join(' '));
   assert.equal(byId(d, 'sentinel').status, 'pass', byId(d, 'sentinel').evidence.join(' '));
-  // pg_hba has trust lines for 127.0.0.1 only: not a remote password-less login.
-  assert.equal(byId(d, 'weak-credentials').status, 'pass', byId(d, 'weak-credentials').evidence.join(' '));
+  // Trust lines for 127.0.0.1 only are not a remote password-less login, and pass. CI's container
+  // trusts every address (POSTGRES_HOST_AUTH_METHOD=trust): that is one, and the gate must fail.
+  const open = await s.ctx.db.query(
+    `SELECT count(*)::int AS n FROM pg_hba_file_rules
+      WHERE auth_method = 'trust' AND type <> 'local' AND NOT ('replication' = ANY (database))
+        AND coalesce(address, 'all') NOT IN ('127.0.0.1', '::1', 'localhost')`,
+  );
+  assert.equal(
+    byId(d, 'weak-credentials').status,
+    open.rows[0].n > 0 ? 'fail' : 'pass',
+    byId(d, 'weak-credentials').evidence.join(' '),
+  );
 });
 
 test('gates fail on an exposed table, a logged secret, a disabled audit trigger and a default password', async () => {

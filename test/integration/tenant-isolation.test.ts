@@ -421,11 +421,14 @@ test('owner-rights views and injectable functions leak rows; the advisor flags t
     noBob(forced.body);
     const mine = await api(alice, 'GET', '/rest/v1/notes');
     assert.equal(mine.json().length, 1, 'ordinary requests are unaffected');
-    // The real fix for the view: run it with the caller's rights.
-    await s.ctx.db.query(`ALTER VIEW public.all_notes SET (security_invoker = true)`);
-    const own = await api(alice, 'GET', '/rest/v1/all_notes');
-    assert.equal(own.json().length, 1);
-    noBob(own.body);
+    // The real fix for the view: run it with the caller's rights (PostgreSQL 15 and newer).
+    const v = await s.ctx.db.query(`SELECT current_setting('server_version_num')::int AS v`);
+    if (v.rows[0].v >= 150000) {
+      await s.ctx.db.query(`ALTER VIEW public.all_notes SET (security_invoker = true)`);
+      const own = await api(alice, 'GET', '/rest/v1/all_notes');
+      assert.equal(own.json().length, 1);
+      noBob(own.body);
+    }
   } finally {
     await s.ctx.db.query(`ALTER TABLE public.notes NO FORCE ROW LEVEL SECURITY`);
   }

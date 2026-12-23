@@ -343,6 +343,7 @@
 </ul>
 <h3 id="fixed">Fixed</h3>
 <ul>
+<li>On PostgreSQL 14 the advisor's fix for a view that runs with its owner's rights was <code>ALTER VIEW … SET (security_invoker = true)</code>, which PostgreSQL 14 doesn't have (it came in 15): there it now suggests revoking the view from <code>anon</code> and <code>authenticated</code>, or forcing row level security on the tables underneath. The SQL editor's <em>Add view</em> template is marked as needing PostgreSQL 15.</li>
 <li>Migrating from Supabase (<code>bauta migrate database</code>) failed on a PostgreSQL 16 or older server with &quot;unrecognized configuration parameter transaction_timeout&quot; when the tools were version 17: the restore now drops settings the target doesn't know, as backups already did.</li>
 <li>Event webhooks: a delivery run asked for while the background one was still running returned at once and sent nothing; it now waits for that run and then sends what is due.</li>
 <li>Studio's template cards (SQL, functions, integrations) wrap long descriptions again instead of running into the next card.</li>

@@ -93,7 +93,9 @@ test('a PostgreSQL connection: test, browse, import, query, hidden password, rem
 
   const t = await call('POST', '/admin/v1/wrappers/shop/test');
   assert.equal(t.status, 200, JSON.stringify(t.json));
-  assert.match(t.json.detail, /^PostgreSQL 16/);
+  // The remote is a database on the test server, so it reports the same version.
+  const major = (await s.ctx.db.query(`SELECT current_setting('server_version_num')::int / 10000 AS m`)).rows[0].m;
+  assert.match(t.json.detail, new RegExp(`^PostgreSQL ${major}\\b`));
 
   const remote = await call('GET', '/admin/v1/wrappers/shop/remote');
   assert.equal(remote.status, 200, JSON.stringify(remote.json));

@@ -567,6 +567,9 @@ export async function batch3Lints(q: Query, add: Add, check: Check, userNs: stri
   });
 
   await check('views', async () => {
+    // security_invoker views came in PostgreSQL 15; older servers get the fixes they can run.
+    const invokerViews =
+      Number((await q<{ v: string }>(`SELECT current_setting('server_version_num') AS v`))[0].v) >= 150000;
     for (const v of await q<{ view: string; invoker: boolean; users: boolean }>(
       `SELECT format('%I.%I', n.nspname, c.relname) AS view,
               coalesce(c.reloptions::text[] && ARRAY['security_invoker=true', 'security_invoker=on', 'security_invoker=1'], false) AS invoker,
@@ -582,8 +585,9 @@ export async function batch3Lints(q: Query, add: Add, check: Check, userNs: stri
           category: 'security',
           level: 'error',
           title: `View ${v.view} exposes auth.users to the API`,
-          detail:
-            'Revoke it from anon and authenticated, or make it security_invoker and select only the columns a user may see of their own row.',
+          detail: invokerViews
+            ? 'Revoke it from anon and authenticated, or make it security_invoker and select only the columns a user may see of their own row.'
+            : 'Revoke it from anon and authenticated. PostgreSQL 14 has no security_invoker views (they came in 15), so a view over auth.users always runs with its owner’s rights.',
           sql: `REVOKE SELECT ON ${v.view} FROM anon, authenticated;`,
         });
       if (!v.invoker)
@@ -593,9 +597,12 @@ export async function batch3Lints(q: Query, add: Add, check: Check, userNs: stri
           category: 'security',
           level: 'error',
           title: `View ${v.view} runs with its owner's rights and bypasses row level security`,
-          detail:
-            'Set security_invoker so the caller’s policies apply to the tables underneath. Forcing row level security on those tables also stops the owner from skipping them.',
-          sql: `ALTER VIEW ${v.view} SET (security_invoker = true);`,
+          detail: invokerViews
+            ? 'Set security_invoker so the caller’s policies apply to the tables underneath. Forcing row level security on those tables also stops the owner from skipping them.'
+            : 'PostgreSQL 14 has no security_invoker views (they came in 15). Force row level security on the tables underneath (ALTER TABLE … FORCE ROW LEVEL SECURITY), so the view’s owner is bound by their policies too, or revoke the view from anon and authenticated.',
+          sql: invokerViews
+            ? `ALTER VIEW ${v.view} SET (security_invoker = true);`
+            : `REVOKE SELECT ON ${v.view} FROM anon, authenticated;`,
         });
     }
   });

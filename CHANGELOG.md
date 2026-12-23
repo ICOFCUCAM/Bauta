@@ -161,6 +161,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- On PostgreSQL 14 the advisor's fix for a view that runs with its owner's rights was `ALTER VIEW … SET (security_invoker = true)`, which PostgreSQL 14 doesn't have (it came in 15): there it now suggests revoking the view from `anon` and `authenticated`, or forcing row level security on the tables underneath. The SQL editor's _Add view_ template is marked as needing PostgreSQL 15.
 - Migrating from Supabase (`bauta migrate database`) failed on a PostgreSQL 16 or older server with "unrecognized configuration parameter transaction_timeout" when the tools were version 17: the restore now drops settings the target doesn't know, as backups already did.
 - Event webhooks: a delivery run asked for while the background one was still running returned at once and sent nothing; it now waits for that run and then sends what is due.
 - Studio's template cards (SQL, functions, integrations) wrap long descriptions again instead of running into the next card.
