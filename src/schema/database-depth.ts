@@ -397,6 +397,7 @@ export function databaseDepthRoutes(app: FastifyInstance, ctx: Ctx, cron: SqlCro
       role_names: roles.map((r) => r.name),
       server: Object.fromEntries(server.map((s) => [s.name, s.unit ? `${s.setting} ${s.unit}` : s.setting])),
       pool: { max: ctx.cfg.dbPoolMax, open: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount },
+      auth_pool: ctx.db.poolStats().auth,
       tls: tls ? { ...tls, required: ctx.cfg.databaseRequireTls } : null,
       network_allowlist: ctx.cfg.networkAllowlist,
     };

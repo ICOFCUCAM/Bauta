@@ -74,7 +74,10 @@ function memberRow(r: Record<string, unknown>): Member {
 
 export interface MemberPreferences {
   shortcuts: Record<string, string | false>;
+  /** Studio's theme on every browser (absent: each browser keeps its own choice). */
+  theme?: 'light' | 'dark' | 'system';
 }
+const THEMES = ['light', 'dark', 'system'];
 const SHORTCUT_ID = /^[a-z][a-z0-9.-]{0,39}$/;
 /** Modifiers then one key: mod+k, ctrl+space, shift+?, mod+shift+l. */
 const SHORTCUT_COMBO =
@@ -85,7 +88,11 @@ function cleanPreferences(v: unknown): MemberPreferences {
   if (s && typeof s === 'object')
     for (const [id, c] of Object.entries(s))
       if (SHORTCUT_ID.test(id) && (c === false || (typeof c === 'string' && SHORTCUT_COMBO.test(c)))) shortcuts[id] = c;
-  return { shortcuts };
+  const theme = (v as { theme?: unknown } | null)?.theme;
+  return {
+    shortcuts,
+    ...(typeof theme === 'string' && THEMES.includes(theme) && { theme: theme as MemberPreferences['theme'] }),
+  };
 }
 
 const isOwnerish = (a: AdminActor) => a.kind === 'service_key' || a.member?.role === 'owner';
@@ -520,13 +527,21 @@ export class MemberService {
     return cleanPreferences(r.rows[0]?.preferences);
   }
 
-  /** Replace the member's preferences: shortcuts turned off (false) or bound to other keys. */
+  /**
+   * Change the member's preferences: shortcuts turned off (false) or bound to other keys (the
+   * whole set, replaced), and the theme (null forgets it). A field left out keeps its value, except
+   * that a body without either clears the shortcuts, as before the theme was stored.
+   */
   async setPreferences(actor: AdminActor, input: unknown): Promise<MemberPreferences> {
     const m = signedInMember(actor);
-    const raw = (input ?? {}) as { shortcuts?: unknown };
+    const raw = (input ?? {}) as { shortcuts?: unknown; theme?: unknown };
     if (typeof raw !== 'object' || Array.isArray(raw))
       throw new ApiError(400, 'Preferences must be an object', 'invalid_preferences');
-    const s = raw.shortcuts ?? {};
+    if (raw.theme !== undefined && raw.theme !== null && !(typeof raw.theme === 'string' && THEMES.includes(raw.theme)))
+      throw new ApiError(400, 'theme must be light, dark or system (or null)', 'invalid_preferences');
+    const before = await this.preferences(actor);
+    const theme = raw.theme === undefined ? before.theme : (raw.theme ?? undefined);
+    const s = raw.shortcuts ?? (raw.theme !== undefined ? before.shortcuts : {});
     if (typeof s !== 'object' || s === null || Array.isArray(s))
       throw new ApiError(400, 'shortcuts must be an object of shortcut ids', 'invalid_preferences');
     const entries = Object.entries(s as Record<string, unknown>);
@@ -537,7 +552,7 @@ export class MemberService {
       if (v !== false && !(typeof v === 'string' && SHORTCUT_COMBO.test(v)))
         throw new ApiError(400, `${id}: use false to turn it off, or keys such as mod+shift+k`, 'invalid_preferences');
     }
-    const prefs = cleanPreferences({ shortcuts: s });
+    const prefs = cleanPreferences({ shortcuts: s, theme });
     await this.db.query(`UPDATE bauta.admin_members SET preferences = $2 WHERE id = $1`, [m.id, JSON.stringify(prefs)]);
     return prefs;
   }

@@ -128,6 +128,73 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
     return { service_role_key: await ctx.jwt.serviceKey };
   });
 
+  /**
+   * JWT secret rotation (item 479): where it stands. The secret itself is the root key of what
+   * Bauta seals (stored settings included), so it changes in the environment of every server;
+   * re-sealing what is stored is what `rotate-jwt-secret` does, and Studio can run it too.
+   */
+  app.get('/admin/v1/jwt-secret', async (req) => {
+    await requireService(ctx, req);
+    const { pendingReseal } = await import('../ops/secret-rotation.js');
+    const last = (
+      await ctx.db.query(`SELECT rotated_at, grace_until, actor FROM bauta.secret_rotations ORDER BY id DESC LIMIT 1`)
+    ).rows[0];
+    const previous = Boolean(ctx.cfg.jwtSecretPrevious);
+    return {
+      previous_set: previous,
+      vault_previous_set: Boolean(ctx.cfg.vaultKeyPrevious && ctx.cfg.vaultKeyPrevious !== ctx.cfg.vaultKey),
+      last_rotation: last
+        ? { rotated_at: last.rotated_at, grace_until: last.grace_until, actor: last.actor }
+        : null,
+      pending: await pendingReseal(ctx.cfg),
+      grace_over: Boolean(last && new Date(last.grace_until) < new Date()),
+    };
+  });
+
+  /**
+   * Re-seal every stored value with the current secret: the same as `rotate-jwt-secret`. Only an
+   * owner signed in with two-factor authentication (or the service key); refused without
+   * {"confirm": "reseal"}; `dry_run` does it all and rolls back. In the audit log.
+   */
+  app.post('/admin/v1/jwt-secret/reseal', async (req) => {
+    const claims = await requireService(ctx, req);
+    const a = req.adminActor;
+    if (a && !(a.kind === 'member' && a.member?.role === 'owner' && a.member.mfa === 'ok' && a.member.twoFactor))
+      throw new ApiError(
+        403,
+        'Only an owner signed in with two-factor authentication can re-seal stored secrets',
+        'owner_mfa_required',
+      );
+    const b = (req.body ?? {}) as { confirm?: unknown; dry_run?: unknown; grace_days?: unknown; force?: unknown };
+    const dryRun = b.dry_run === true;
+    if (!dryRun && b.confirm !== 'reseal')
+      throw new ApiError(400, 'Send {"confirm": "reseal"} (or {"dry_run": true} to try it)', 'confirmation_required');
+    const graceDays = b.grace_days === undefined ? 7 : Number(b.grace_days);
+    if (!Number.isInteger(graceDays) || graceDays < 1 || graceDays > 90)
+      throw new ApiError(400, 'grace_days must be a whole number from 1 to 90', 'invalid_grace_days');
+    const { rotateSecrets, RotationError } = await import('../ops/secret-rotation.js');
+    const actor = a?.label ?? String(claims.actor ?? claims.sub ?? claims.role);
+    let report;
+    try {
+      report = await rotateSecrets(ctx.cfg, { dryRun, graceDays, actor: `studio:${actor}`, force: b.force === true });
+    } catch (e) {
+      if (e instanceof RotationError) throw new ApiError(409, e.message, 'rotation_refused');
+      throw e;
+    }
+    if (!dryRun)
+      await audit(ctx, req, claims, 'jwt_secret.reseal', null, {
+        grace_until: report.graceUntil.toISOString(),
+        databases: report.databases.length,
+        failed: report.failed.map((f) => f.database),
+      });
+    return {
+      dry_run: report.dryRun,
+      grace_until: report.graceUntil.toISOString(),
+      databases: report.databases,
+      failed: report.failed,
+    };
+  });
+
   app.post('/admin/v1/api-keys', async (req, reply) => {
     const claims = await requireService(ctx, req);
     if (!ctx.apiKeys) throw new ApiError(503, 'API keys are unavailable');

@@ -164,6 +164,22 @@ export function dialog(title, build) {
   });
 }
 
+/**
+ * Deep links to "new" forms: when the hash carries `?new=true` (e.g. #/database/~indexes?new=true),
+ * open the page's create form once the page is on screen. The flag is dropped from the address
+ * (without a re-render), so reloading or going back does not open the form again.
+ * @param {() => unknown} open
+ */
+export function openIfLinked(open) {
+  const [path, qs = ''] = location.hash.split('?');
+  const q = new URLSearchParams(qs);
+  if (q.get('new') !== 'true') return;
+  q.delete('new');
+  const rest = q.toString();
+  history.replaceState(history.state, '', `${location.pathname}${location.search}${path}${rest ? `?${rest}` : ''}`);
+  setTimeout(() => void open(), 0);
+}
+
 /** @param {string | Node} message @param {string} [confirmLabel] */
 export function confirmDialog(message, confirmLabel = 'Delete') {
   return dialog('Are you sure?', (close) =>

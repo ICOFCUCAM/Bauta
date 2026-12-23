@@ -17,6 +17,8 @@ interface Row {
  */
 const LIVE_ROOTS = [
   'auth',
+  'dbPoolMax',
+  'authDbPoolMax',
   'accessTokenTtlSec',
   'refreshTokenTtlSec',
   'corsOrigins',
@@ -43,6 +45,18 @@ const LIVE_ROOTS = [
   'realtime',
   'observability',
   'ai',
+] as const;
+
+/**
+ * Single values inside roots that also hold state changed at runtime (the backups root carries the
+ * replication URL, which a failover or a password rotation rewrites): only these are copied.
+ */
+const LIVE_PATHS = [
+  'backups.schedule',
+  'backups.retentionCount',
+  'backups.retentionDays',
+  'backups.pitr.baseSchedule',
+  'backups.pitr.retentionDays',
 ] as const;
 
 /** Copy `from` into `into` keeping object identity, so services holding a sub-object see the change. */
@@ -160,6 +174,17 @@ export class SettingsStore {
       else if (Array.isArray(target[root]) && Array.isArray(src[root]))
         (target[root] as unknown[]).splice(0, (target[root] as unknown[]).length, ...(src[root] as unknown[]));
       else target[root] = src[root];
+    }
+    for (const path of LIVE_PATHS) {
+      const parts = path.split('.');
+      const last = parts.pop()!;
+      let into = target;
+      let from = src;
+      for (const p of parts) {
+        into = into?.[p] as Record<string, unknown>;
+        from = from?.[p] as Record<string, unknown>;
+      }
+      if (into && from) into[last] = from[last];
     }
     if (!boot && changed.length) this.onApplied?.(changed);
   }

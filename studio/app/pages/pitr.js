@@ -41,8 +41,34 @@ export async function pitrSection() {
       h(
         'p',
         { class: 'muted' },
-        'Off. Daily backups can lose up to a day of changes; point-in-time recovery can go back to any second. Set PITR_ENABLED=true (the database role needs REPLICATION). See docs/backups.md.',
+        'Off. Daily backups can lose up to a day of changes; point-in-time recovery can go back to any second. It is turned on in the environment, not here: it streams WAL from a replication slot, which needs database changes (some need a PostgreSQL restart), and a slot left behind keeps WAL on the database server.',
       ),
+      d.readiness
+        ? h(
+            'div',
+            { 'data-part': 'pitr-readiness' },
+            h(
+              'ul',
+              { class: 'checklist' },
+              d.readiness.checks.map((/** @type {any} */ c) =>
+                h(
+                  'li',
+                  null,
+                  h('span', { class: ['badge', c.ok ? 'good' : 'warn'] }, c.ok ? 'ready' : 'to do'),
+                  ' ',
+                  c.label,
+                ),
+              ),
+            ),
+            h('h3', null, 'To turn it on'),
+            h(
+              'ol',
+              null,
+              d.readiness.steps.map((/** @type {string} */ s) => h('li', null, s)),
+            ),
+            h('p', { class: 'fine' }, 'See docs/backups.md for the details.'),
+          )
+        : null,
       slot.exists && !slot.active
         ? h(
             'div',

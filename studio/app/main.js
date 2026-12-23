@@ -59,7 +59,7 @@ const ROUTES = [
   { pattern: /^database\/~([a-z-]+)$/, nav: 'database', render: databasePage },
   { pattern: /^auth$/, nav: 'auth', render: authPage },
   { pattern: /^auth\/~settings$/, nav: 'auth', render: authSettingsPage },
-  { pattern: /^auth\/~(security|templates|oauth-apps|sso|audit|import|data)$/, nav: 'auth', render: authAdminPage },
+  { pattern: /^auth\/~(security|hooks|templates|oauth-apps|sso|audit|import|data)$/, nav: 'auth', render: authAdminPage },
   { pattern: /^auth\/~risk(?:\/([0-9a-f-]{36}))?$/, nav: 'auth', render: riskPage },
   { pattern: /^auth\/([^/]+)$/, nav: 'auth', render: userPage },
   { pattern: /^storage$/, nav: 'storage', render: storagePage },
@@ -97,6 +97,7 @@ const ROUTES = [
   { pattern: /^observability\/~([a-z]+)$/, nav: 'observability', render: observabilityPage },
   { pattern: /^api$/, nav: 'api', render: apiPage },
   { pattern: /^api\/~([a-z]+)$/, nav: 'api', render: apiPage },
+  { pattern: /^api\/~(webhooks)\/([0-9a-f-]{36})$/, nav: 'api', render: apiPage },
   { pattern: /^mcp-consent$/, nav: 'account', render: mcpConsentPage },
   { pattern: /^cli-login$/, nav: 'account', render: cliLoginPage },
   { pattern: /^connect$/, nav: 'connect', render: connectPage },
@@ -190,7 +191,14 @@ export async function loadMe() {
   if (api.me?.kind === 'member' && api.me.member?.mfa === 'ok')
     await api
       .get('/admin/v1/me/preferences')
-      .then((p) => setShortcutChoices(p.shortcuts))
+      .then((p) => {
+        setShortcutChoices(p.shortcuts);
+        // The theme saved on the account wins over this browser's; without one, the browser's stays.
+        if (p.theme) {
+          savePrefs({ theme: p.theme === 'system' ? undefined : p.theme });
+          applyTheme();
+        }
+      })
       .catch(() => {});
   return NAV.find(([, , , p]) => canSee(p))?.[0] ?? 'overview';
 }
@@ -242,14 +250,21 @@ export function themePreference() {
   const t = prefs().theme;
   return t === 'light' || t === 'dark' ? t : null;
 }
-/** @param {'light' | 'dark' | null} theme */
-export function setTheme(theme) {
+/** Whether the theme is saved on the signed-in account (members), not only in this browser. */
+export const themeOnAccount = () => api.me?.kind === 'member' && api.me.member?.mfa === 'ok';
+/**
+ * Save the theme in this browser and, for members, on their account (so it follows them).
+ * @param {'light' | 'dark' | null} theme @returns {Promise<void>}
+ */
+export async function setTheme(theme) {
   savePrefs({ theme: theme ?? undefined });
   applyTheme();
+  if (themeOnAccount()) await api.put('/admin/v1/me/preferences', { theme: theme ?? 'system' });
 }
 export function toggleTheme() {
-  savePrefs({ theme: currentTheme() === 'dark' ? 'light' : 'dark' });
-  applyTheme();
+  void setTheme(currentTheme() === 'dark' ? 'light' : 'dark').catch(() => {
+    /* offline: the browser keeps the choice */
+  });
 }
 
 /** @param {string} [error] */

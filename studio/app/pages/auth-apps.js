@@ -5,7 +5,7 @@
  * that sign company users in by email domain.
  */
 import { api } from '../api.js';
-import { confirmDialog, dialog, empty, formDialog, h, pageHeader, toast, when } from '../dom.js';
+import { confirmDialog, dialog, empty, formDialog, h, openIfLinked, pageHeader, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { authTabs } from './auth-security.js';
 
@@ -250,6 +250,7 @@ export async function oauthAppsPage() {
       )
     : empty('No OAuth apps yet. Add one to let another app sign its users in with this project’s accounts.');
 
+  openIfLinked(create);
   return h(
     'div',
     { class: 'page' },

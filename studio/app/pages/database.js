@@ -17,6 +17,7 @@ import {
   replace,
   stat,
   toast,
+  openIfLinked,
   when,
 } from '../dom.js';
 import { refresh, reportError } from '../main.js';
@@ -683,6 +684,7 @@ async function functionsTab() {
       .join('\n');
     await change('New function', sql);
   };
+  openIfLinked(create);
   return h(
     'div',
     null,
@@ -807,6 +809,7 @@ async function triggersTab() {
       `CREATE TRIGGER ${qi(r.name)}\n${r.timing} ${ev} ON ${sqlName(ts, tn)}\nFOR EACH ${r.level}${cond && r.level === 'ROW' ? `\nWHEN (${cond})` : ''}\nEXECUTE FUNCTION ${sqlName(fs, fn)}();`,
     );
   };
+  openIfLinked(create);
   return h(
     'div',
     null,
@@ -915,6 +918,7 @@ async function indexesTab() {
       `CREATE ${r.unique ? 'UNIQUE ' : ''}INDEX ${r.concurrently ? 'CONCURRENTLY ' : ''}IF NOT EXISTS ${qi(name)}\nON ${sqlName(sc, tn)} USING ${r.method} (${colSql.join(', ')})${r.where ? `\nWHERE ${r.where}` : ''};`,
     );
   };
+  openIfLinked(create);
   return h(
     'div',
     null,
@@ -1080,6 +1084,7 @@ async function typesTab() {
         `ALTER TYPE ${sqlName(t.schema, t.name)} ADD VALUE IF NOT EXISTS ${lit(r.value)};`,
       );
   };
+  openIfLinked(create);
   return h(
     'div',
     null,
@@ -1295,6 +1300,7 @@ async function rolesTab() {
       `${grant ? 'GRANT' : 'REVOKE'} ${privs.join(', ') || 'SELECT'} ON ${on} ${grant ? 'TO' : 'FROM'} ${qi(r.role)};`,
     );
   };
+  openIfLinked(newRole);
   return h(
     'div',
     null,

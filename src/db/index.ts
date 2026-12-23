@@ -41,6 +41,14 @@ export const currentBranch = () => branchContext.getStore();
 /** Run `fn` on the main database, even inside a branch-scoped request. */
 export const onMain = <T>(fn: () => T): T => branchContext.exit(fn);
 
+/**
+ * Auth's requests (/auth/v1): with AUTH_DB_POOL_MAX set, their queries use Auth's own pool, so a
+ * busy Data API can't take every connection sign-ins need (and the other way round).
+ */
+export const authScope = new AsyncLocalStorage<true>();
+
+const optionsOf = (p: pg.Pool) => (p as unknown as { options: pg.PoolConfig }).options;
+
 export class Database {
   private own: pg.Pool;
   /** The main database: inside a branch-scoped request its queries go to the branch (set by the server). */
@@ -49,6 +57,8 @@ export class Database {
   private plain?: pg.Pool;
   /** The API login role's pool (DATABASE_API_URL): anon and authenticated requests run on it. */
   private api?: pg.Pool;
+  /** Auth's own pool (AUTH_DB_POOL_MAX), used inside authScope. */
+  private authPool?: pg.Pool;
 
   /** Observability hook: called after every query with its duration (design 07). */
   onQuery?: (sql: string, ms: number, error?: unknown) => void;
@@ -81,7 +91,42 @@ export class Database {
   /** The pool queries use: the branch's inside a branch-scoped request, else this database's. */
   get pool(): pg.Pool {
     const b = this.followsBranch ? branchContext.getStore() : undefined;
-    return b && b.db !== this ? b.db.pool : this.own;
+    if (b && b.db !== this) return b.db.pool;
+    return this.authPool && authScope.getStore() ? this.authPool : this.own;
+  }
+
+  /**
+   * Resize the pools at runtime (DB_POOL_MAX): pg checks the limit each time it opens a
+   * connection, so a larger pool applies at once and a smaller one as busy connections return.
+   */
+  setPoolMax(max: number) {
+    optionsOf(this.own).max = max;
+    if (this.api) optionsOf(this.api).max = max;
+  }
+
+  /** Give Auth its own pool of `max` connections (AUTH_DB_POOL_MAX), or share the main pool (0). */
+  setAuthPoolMax(max: number) {
+    if (max > 0 && this.authPool) optionsOf(this.authPool).max = max;
+    else if (max > 0) {
+      this.authPool = new pg.Pool({ ...optionsOf(this.own), max, application_name: 'bauta-auth' });
+      this.authPool.on('error', () => {});
+    } else if (this.authPool) {
+      // Queries already running finish; the pool closes its connections as they are returned.
+      const old = this.authPool;
+      this.authPool = undefined;
+      void old.end().catch(() => {});
+    }
+  }
+
+  /** Connection counts of the main pool and Auth's own (when it has one). */
+  poolStats() {
+    const s = (p: pg.Pool) => ({
+      max: optionsOf(p).max ?? 0,
+      open: p.totalCount,
+      idle: p.idleCount,
+      waiting: p.waitingCount,
+    });
+    return { main: s(this.own), auth: this.authPool ? s(this.authPool) : null };
   }
 
   /** Apply core migrations, then the project's own migrations from `appDir` if given. */
@@ -182,6 +227,8 @@ export class Database {
     const opts = (this.own as unknown as { options: pg.PoolConfig }).options;
     if (opts.connectionString !== undefined) opts.connectionString = url;
     if (this.plain) (this.plain as unknown as { options: pg.PoolConfig }).options.connectionString = url;
+    if (this.authPool && optionsOf(this.authPool).connectionString !== undefined)
+      optionsOf(this.authPool).connectionString = url;
   }
 
   /**
@@ -206,6 +253,12 @@ export class Database {
       this.api = new pg.Pool({ ...apiOpts, connectionString: next.toString() });
       this.api.on('error', () => {});
       void oldApi.end().catch(() => {});
+    }
+    if (this.authPool) {
+      const oldAuth = this.authPool;
+      this.authPool = new pg.Pool({ ...optionsOf(oldAuth), connectionString: url });
+      this.authPool.on('error', () => {});
+      void oldAuth.end().catch(() => {});
     }
     void old.end().catch(() => {});
     void oldPlain?.end().catch(() => {});
@@ -248,6 +301,7 @@ export class Database {
   }
 
   async close() {
+    await this.authPool?.end();
     await this.api?.end();
     await this.plain?.end();
     return this.own.end();

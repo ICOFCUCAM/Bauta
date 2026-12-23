@@ -169,6 +169,8 @@ export function backupRoutes(app: FastifyInstance, ctx: Ctx, backups: BackupServ
       bases: await pitr.bases(),
       recoveries: (await pitr.recoveries()).slice(0, 20),
       points: pitrCfg.enabled ? await pitr.points(50) : [],
+      // While it is off: what turning it on needs (it can't be switched on at runtime, see docs/backups.md).
+      readiness: pitrCfg.enabled ? null : await pitrReadiness(ctx),
     };
   });
 
@@ -310,4 +312,68 @@ export function backupRoutes(app: FastifyInstance, ctx: Ctx, backups: BackupServ
     await audit(ctx, req, admin, 'pitr.slot.drop', pitrCfg.slot);
     return reply.code(204).send();
   });
+}
+
+/**
+ * What turning point-in-time recovery on needs, checked against the database now. PITR is not a
+ * runtime switch: it streams WAL over a replication connection from a slot it creates, which
+ * needs wal_level = replica (a PostgreSQL restart) and a role with REPLICATION, and a slot left
+ * behind by switching it off keeps WAL on the database server until dropped. So it stays an
+ * environment setting (PITR_ENABLED), and Studio lists these checks and the exact steps.
+ */
+export async function pitrReadiness(ctx: Ctx) {
+  const { rows } = await ctx.db.query(
+    `SELECT current_setting('wal_level') AS wal_level,
+            current_setting('max_wal_senders')::int AS senders,
+            current_setting('max_replication_slots')::int AS slots,
+            (SELECT count(*)::int FROM pg_replication_slots) AS used_slots,
+            current_user AS me,
+            (SELECT rolreplication OR rolsuper FROM pg_roles WHERE rolname = current_user) AS replication`,
+  );
+  const r = rows[0] as {
+    wal_level: string;
+    senders: number;
+    slots: number;
+    used_slots: number;
+    me: string;
+    replication: boolean;
+  };
+  const separate = ctx.cfg.backups.pitr.replicationUrl !== ctx.cfg.databaseUrl;
+  const checks = [
+    {
+      id: 'wal_level',
+      ok: r.wal_level !== 'minimal',
+      label: `wal_level is ${r.wal_level}`,
+      fix: 'Set wal_level = replica in postgresql.conf, then restart PostgreSQL.',
+    },
+    {
+      id: 'wal_senders',
+      ok: r.senders >= 2,
+      label: `max_wal_senders is ${r.senders}`,
+      fix: 'Set max_wal_senders = 10 in postgresql.conf, then restart PostgreSQL.',
+    },
+    {
+      id: 'replication_slots',
+      ok: r.slots > r.used_slots,
+      label: `${r.used_slots} of ${r.slots} replication slots in use`,
+      fix: 'Raise max_replication_slots in postgresql.conf, then restart PostgreSQL.',
+    },
+    {
+      id: 'replication_role',
+      // A separate PITR_REPLICATION_URL logs in as its own role, checked when streaming starts.
+      ok: separate || r.replication,
+      label: separate
+        ? 'Streams with its own role (PITR_REPLICATION_URL)'
+        : `${r.me} ${r.replication ? 'may' : 'may not'} stream WAL (REPLICATION)`,
+      fix: `ALTER ROLE ${r.me} REPLICATION; (or set PITR_REPLICATION_URL to a role that has it), and allow it a replication line in pg_hba.conf.`,
+    },
+  ];
+  return {
+    checks,
+    steps: [
+      ...checks.filter((c) => !c.ok).map((c) => c.fix),
+      'Set PITR_ENABLED=true in the environment of every Bauta server (optionally PITR_BASE_SCHEDULE and PITR_RETENTION_DAYS, also in Project settings → Backups).',
+      'Restart Bauta. It creates the replication slot, starts streaming WAL and takes the first base backup at once.',
+    ],
+  };
 }

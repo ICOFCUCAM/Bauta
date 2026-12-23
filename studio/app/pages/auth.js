@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { activityCard } from './auth-audit.js';
 import { authTabs } from './auth-security.js';
 import { eraseUser, exportUser } from './auth-data.js';
-import { confirmDialog, empty, formDialog, h, icon, pageHeader, toast, when, emptyArt } from '../dom.js';
+import { confirmDialog, empty, formDialog, h, icon, openIfLinked, pageHeader, toast, when, emptyArt } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
 const PER_PAGE = 50;
@@ -116,6 +116,7 @@ export async function authPage() {
     }
   };
 
+  openIfLinked(create);
   return h(
     'div',
     null,

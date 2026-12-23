@@ -1141,6 +1141,11 @@ export class BackupService {
     return removed;
   }
 
+  /** The schedule changed (a runtime setting): work out the next run again. */
+  reschedule() {
+    this.nextScheduled = undefined;
+  }
+
   /** When the next scheduled backup is due (null when there is no schedule). */
   async nextRunAt(): Promise<Date | null> {
     if (!this.cfg.backups.enabled || !this.cfg.backups.schedule) return null;

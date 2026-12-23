@@ -1,7 +1,16 @@
 // @ts-check
 import { api } from '../api.js';
 import { confirmDialog, copyText, dialog, empty, formDialog, h, pageHeader, replace, toast, when } from '../dom.js';
-import { loadMe, refresh, reportError, setTheme, setUpMfa, showIdentity, themePreference } from '../main.js';
+import {
+  loadMe,
+  refresh,
+  reportError,
+  setTheme,
+  setUpMfa,
+  showIdentity,
+  themeOnAccount,
+  themePreference,
+} from '../main.js';
 import { tokensSection } from './tokens.js';
 import {
   SHORTCUTS,
@@ -114,8 +123,9 @@ export async function accountPage(params = []) {
         name: 'theme',
         onchange: (/** @type {Event} */ e) => {
           const v = /** @type {HTMLSelectElement} */ (e.target).value;
-          setTheme(v === 'light' || v === 'dark' ? v : null);
-          toast('Theme saved for this browser');
+          setTheme(v === 'light' || v === 'dark' ? v : null)
+            .then(() => toast(themeOnAccount() ? 'Theme saved on your account' : 'Theme saved for this browser'))
+            .catch(reportError);
         },
       },
       [
@@ -244,7 +254,9 @@ export async function accountPage(params = []) {
       h(
         'p',
         { class: 'fine' },
-        'Kept in this browser, like the sidebar groups you open and close. ',
+        themeOnAccount()
+          ? 'The theme is saved on your account and follows you to any browser (this browser keeps it too, for the sign-in screen). The sidebar groups you open and close stay in this browser. '
+          : 'Kept in this browser, like the sidebar groups you open and close. ',
         h('a', { href: '#/account/~shortcuts' }, 'Keyboard shortcuts'),
         ` follow you to any browser: ${shortcutLabel('palette')} searches pages, tables and actions.`,
       ),

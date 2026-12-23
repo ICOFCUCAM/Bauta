@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
@@ -14,7 +17,38 @@ import { UpdateChecker } from './updates.js';
  *   DELETE /admin/v1/licence         remove the active licence                          (licence:manage)
  *   GET    /admin/v1/licence/events  activation history                                 (project:read)
  *   GET    /admin/v1/licence/updates latest signed release, and whether it is authorised  (project:read)
+ *   GET    /admin/v1/documents       the licence and policy files that ship with Bauta    (project:read)
+ *   GET    /admin/v1/documents/:id   one of them, as plain text, from this installation    (project:read)
  */
+
+/**
+ * The repository's own licence and policy files, shipped with every installation (package files,
+ * the Docker image), so Studio shows them without reaching GitHub: offline and air-gapped
+ * installations included. Served exactly as written; only these files, by id.
+ */
+export const DOCUMENTS = [
+  { id: 'licence', file: 'LICENSE', title: 'Licence (LICENSE)', what: 'the terms the source code is under' },
+  {
+    id: 'security',
+    file: 'SECURITY.md',
+    title: 'Security policy',
+    what: 'supported versions, and how to report a vulnerability privately',
+  },
+  { id: 'code-of-conduct', file: 'CODE_OF_CONDUCT.md', title: 'Code of conduct', what: 'for contributors' },
+  {
+    id: 'contributing',
+    file: 'CONTRIBUTING.md',
+    title: 'Contributing',
+    what: 'how changes are proposed and reviewed',
+  },
+  { id: 'client-csharp', file: 'clients/csharp/LICENSE', title: 'C# client licence', what: 'clients/csharp' },
+  { id: 'client-dart', file: 'clients/dart/LICENSE', title: 'Dart client licence', what: 'clients/dart' },
+  { id: 'client-kotlin', file: 'clients/kotlin/LICENSE', title: 'Kotlin client licence', what: 'clients/kotlin' },
+  { id: 'client-swift', file: 'clients/swift/LICENSE', title: 'Swift client licence', what: 'clients/swift' },
+] as const;
+
+/** The installation's root: where package.json, LICENSE and the rest are. */
+const installRoot = () => path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export function licenceRoutes(
   app: FastifyInstance,
   ctx: Ctx,
@@ -32,6 +66,33 @@ export function licenceRoutes(
   app.get('/admin/v1/licence', async (req) => {
     await requireService(ctx, req);
     return licences.report();
+  });
+
+  const readDoc = async (file: string) => {
+    try {
+      return await readFile(path.join(installRoot(), file), 'utf8');
+    } catch {
+      return null;
+    }
+  };
+  app.get('/admin/v1/documents', async (req) => {
+    await requireService(ctx, req);
+    const items = [];
+    for (const d of DOCUMENTS)
+      items.push({ id: d.id, file: d.file, title: d.title, what: d.what, available: (await readDoc(d.file)) !== null });
+    return { items };
+  });
+  app.get('/admin/v1/documents/:id', async (req, reply) => {
+    await requireService(ctx, req);
+    const d = DOCUMENTS.find((x) => x.id === (req.params as { id: string }).id);
+    if (!d) throw new ApiError(404, 'No such document', 'document_not_found');
+    const text = await readDoc(d.file);
+    if (text === null)
+      throw new ApiError(404, `${d.file} is not part of this installation`, 'document_not_installed');
+    return reply
+      .header('content-type', 'text/plain; charset=utf-8')
+      .header('x-content-type-options', 'nosniff')
+      .send(text);
   });
 
   app.put('/admin/v1/licence', async (req) => {

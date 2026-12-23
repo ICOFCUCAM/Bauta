@@ -340,6 +340,14 @@ export function projectWebhookRoutes(app: FastifyInstance, ctx: Ctx, hooks: Proj
     await audit(ctx, req, claims, 'project_webhook.create', hook.name, { url: hook.url, events: hook.events });
     return reply.code(201).send(hook);
   });
+  /** One endpoint, with its last 7 days (Studio's #/api/~webhooks/<id>). */
+  app.get(`${P}/:id`, async (req) => {
+    await requireService(ctx, req);
+    const id = idOf(req);
+    const hook = (await hooks.list()).find((w) => w.id === id);
+    if (!hook) throw new ApiError(404, 'No such webhook');
+    return hook;
+  });
   app.patch(`${P}/:id`, async (req) => {
     const claims = await requireService(ctx, req);
     const hook = await hooks.update(idOf(req), (req.body ?? {}) as Record<string, unknown>);

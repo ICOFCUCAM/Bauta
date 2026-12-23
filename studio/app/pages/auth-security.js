@@ -8,18 +8,20 @@ import { confirmDialog, empty, h, icon, pageHeader, replace, toast, when } from 
 import { refresh, reportError } from '../main.js';
 import { oauthAppsPage, ssoPage } from './auth-apps.js';
 import { auditLogsPage } from './auth-audit.js';
+import { authHooksPage } from './auth-hooks.js';
 import { authImportPage } from './auth-import.js';
 import { dataRequestsPage } from './auth-data.js';
 
 /**
  * Tabs shared by the Authentication pages.
- * @param {'users' | 'security' | 'risk' | 'templates' | 'oauth-apps' | 'sso' | 'audit' | 'import' | 'data' | 'settings'} active
+ * @param {'users' | 'security' | 'hooks' | 'risk' | 'templates' | 'oauth-apps' | 'sso' | 'audit' | 'import' | 'data' | 'settings'} active
  */
 export function authTabs(active) {
   /** @type {[string, string, string][]} */
   const tabs = [
     ['users', 'Users', '#/auth'],
     ['security', 'Sign-in security', '#/auth/~security'],
+    ['hooks', 'Hooks', '#/auth/~hooks'],
     ['risk', 'User risk', '#/auth/~risk'],
     ['templates', 'Email templates', '#/auth/~templates'],
     ['oauth-apps', 'OAuth apps', '#/auth/~oauth-apps'],
@@ -40,6 +42,7 @@ export function authTabs(active) {
 
 /** @param {string[]} params */
 export async function authAdminPage(params) {
+  if (params[0] === 'hooks') return authHooksPage();
   if (params[0] === 'oauth-apps') return oauthAppsPage();
   if (params[0] === 'sso') return ssoPage();
   if (params[0] === 'audit') return auditLogsPage();
@@ -289,7 +292,12 @@ async function securityPage() {
             h('td', null, h('span', { class: 'badge good' }, 'instant')),
           ),
         ),
-        h('p', { class: 'fine' }, 'Hooks and CAPTCHA are configured with AUTH_HOOK_* and AUTH_CAPTCHA_* settings.'),
+        h(
+          'p',
+          { class: 'fine' },
+          h('a', { href: '#/auth/~hooks' }, 'Set up hooks'),
+          ' (Postgres functions or HTTPS endpoints). CAPTCHA is configured with the AUTH_CAPTCHA_* settings.',
+        ),
       ),
     ),
   );

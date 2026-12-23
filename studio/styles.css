@@ -3821,3 +3821,10 @@ dialog.dialog:has(.upgrade-form) {
   padding: 0.1rem 0.2rem 0.1rem 0.8rem;
   background: var(--panel);
 }
+
+/* Licence → Documents: a bundled licence or policy file. */
+pre.document-text {
+  white-space: pre-wrap;
+  max-height: 60vh;
+  overflow: auto;
+}

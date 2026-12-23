@@ -195,8 +195,10 @@ export async function batch9Lints(q: Query, add: Add, check: Check, cfg?: Config
       );
       if (!d) return;
       const pooler = cfg.pooler.port !== undefined || cfg.pooler.sessionPort !== undefined ? cfg.pooler.poolSize : 0;
-      // Per server: the API pool, a few listeners (realtime, notifications), and one pooler pool at least.
-      const perServer = cfg.dbPoolMax + 3 + pooler;
+      // Per server: the API pool, Auth's own pool if it has one, a few listeners (realtime,
+      // notifications), and one pooler pool at least.
+      const authPool = cfg.authDbPoolMax ?? 0;
+      const perServer = cfg.dbPoolMax + authPool + 3 + pooler;
       const budget = perServer * d.servers;
       const usable = d.max - d.reserved;
       if (budget > usable * 0.9)
@@ -206,7 +208,7 @@ export async function batch9Lints(q: Query, add: Add, check: Check, cfg?: Config
           category: 'configuration',
           level: budget > usable ? 'warn' : 'info',
           title: `${d.servers} server${d.servers === 1 ? '' : 's'} may open ${budget} database connections; ${usable} are available`,
-          detail: `Each server: DB_POOL_MAX ${cfg.dbPoolMax}${pooler ? `, pooler pool size ${pooler} per role and database` : ''} and 3 listeners. max_connections is ${d.max}, ${d.reserved} reserved for superusers. Lower DB_POOL_MAX (Project settings → Database), raise max_connections, or send apps through the pooler.`,
+          detail: `Each server: DB_POOL_MAX ${cfg.dbPoolMax}${authPool ? `, AUTH_DB_POOL_MAX ${authPool}` : ''}${pooler ? `, pooler pool size ${pooler} per role and database` : ''} and 3 listeners. max_connections is ${d.max}, ${d.reserved} reserved for superusers. Lower DB_POOL_MAX (Project settings → Database), raise max_connections, or send apps through the pooler.`,
         });
     });
   if (cfg && !cfg.backups.pitr.enabled)

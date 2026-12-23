@@ -60,6 +60,8 @@ export interface Config {
    */
   databaseApiUrl?: string;
   dbPoolMax: number;
+  /** Auth's own pool on each server (AUTH_DB_POOL_MAX); 0 shares the API pool. */
+  authDbPoolMax: number;
   /** Run SQL cron jobs (bauta.cron_jobs) on this server. */
   sqlCronEnabled: boolean;
   /** Run pipelines (change data capture to other databases and endpoints) on this server. */
@@ -1351,6 +1353,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     databaseUrl,
     databaseApiUrl,
     dbPoolMax: int('DB_POOL_MAX', 20, 1, 1000),
+    authDbPoolMax: int('AUTH_DB_POOL_MAX', 0, 0, 1000),
     sqlCronEnabled: bool('SQL_CRON_ENABLED', true),
     pipelinesEnabled: bool('PIPELINES_ENABLED', true),
     readReplicasEnabled: bool('READ_REPLICAS_ENABLED', true),
