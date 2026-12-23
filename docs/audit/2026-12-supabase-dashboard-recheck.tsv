@@ -458,7 +458,7 @@ n	title	verdict	evidence	missing
 457	Project availability	Done	#/settings/~general Restart (all servers in turn, or this one): POST /admin/v1/restart, coordinator restart message, exit code 75 for the supervisor; SERVER_RESTART_ENABLED, compose restart: unless-stopped	
 458	Pause project	Done	Settings → General → Pause project (MAINTENANCE_MODE): apps get 503 project_paused, Studio and admin credentials keep working; a strip on every page (project-general.js pauseCard, server.ts)	
 459	Transfer project	Cloud-only	Hosted transfer between orgs	Hosted-platform only; no self-hosted equivalent
-460	Delete project	Done	Settings → General → Pause or decommission: pause, final backup, settings export, then stop the servers and drop the database where it is hosted (Studio never drops it)	
+460	Delete project	Done	bauta deploy remove-project (src/cli/deploy-projects.ts:548, src/cli/index.ts deploy remove-project): refused without --yes and the name typed, refuses the last project without --last and main always; final backup to removed/<name>-<time>/ (pg_dump, roles, storage, functions, backups, env files) unless --no-backup, then compose down --volumes, folder and Caddy site removed, project list rewritten, Caddy reloaded. Studio Settings → General → Delete project (studio/app/pages/project-general.js:913) gives the steps and the exact command; test/integration/deploy-projects.test.ts:300 (refusals, failed backup removes nothing, success, --last, --no-backup, main)	Studio does not delete (by design: it cannot remove its own server, and no web request runs Docker)
 461	Log drains	Done	#/observability/~drains http/datadog/loki/otlp/s3 (observability.js:1746; /admin/v1/log-drains)	
 462	General	Done	Same as 452	
 463	API Keys	Done	#/api publishable/secret keys, create, revoke, last used (api.js:80-300; /admin/v1/api-keys)	
@@ -486,7 +486,7 @@ n	title	verdict	evidence	missing
 485	Explorer	Done	SQL editor, notebooks, assistant (sql.js, notebooks.js, assistant.js)	
 486	Secrets	Done	Function secrets with versions/rollback (functions.js:28-240; /admin/v1/function-secrets)	
 487	Connection string	Done	#/connect (connect.js; /admin/v1/connect)	
-488	Switch project	Cloud-only	One project per installation; no switcher needed	Hosted-platform only; no self-hosted equivalent
+488	Switch project	Done	Sidebar project picker (studio/app/pages/projects.js:298, studio/app/main.js) from GET /admin/v1/projects (src/admin/projects.ts:108, project:read, openapi) reading the deployment's project list registry/projects.json, written and mounted read-only by bauta deploy add-project (src/cli/deploy-projects.ts:455); switching opens the other project's Studio where you sign in there; test/integration/projects-list.test.ts:54,83,102; test/integration/deploy-projects.test.ts:226	No single sign-in across projects: each project keeps its own members (ST-ORG-01)
 489	Compute	Done	#/functions (functions.js) - assuming Compute is the functions/compute area	
 490	Explorer / Query / [id]	Done	Saved snippets linkable via #/sql?snippet=id (sql.js:716; /admin/v1/sql/snippets)	
 491	Explorer / Chat / [id]	Done	Batch 9 theme 6: /admin/v1/ai/chats (src/ai/routes.ts) saves conversations per person; assistant.js lists past chats, opens #/assistant/chat/<id>, deletes	
@@ -501,7 +501,7 @@ n	title	verdict	evidence	missing
 500	Audit Logs	Done	studio/app/pages/logs.js:7,86 (#/logs filters actor/action/date, pagination, export)	
 501	Audit Log Drains	Done	Batch 9 theme 6: log drains take source audit with action-prefix filters (src/observability/drains.ts); needs audit:read	
 502	Legal Documents	Done	#/licence Documents and support card: LICENSE, SECURITY.md, CODE_OF_CONDUCT.md, CONTRIBUTING.md and the client licences (licence.js documentsCard)	
-503	Projects	Cloud-only	one project per instance; #/overview, #/branches	Org project list is hosted multi-project; self-hosted equivalent is one instance per project plus branches
+503	Projects	Done	Studio #/projects page (studio/app/pages/projects.js:113): every listed project with domain, live status and version from its public /health, Open Studio link; GET /admin/v1/projects (src/admin/projects.ts:108); --unlisted keeps a project out; bauta deploy projects refreshes the list; test/integration/projects-list.test.ts:54,102; test/integration/deploy-projects.test.ts:226	
 504	Team	Done	studio/app/pages/access.js:230 (invite, roles, remove, reset MFA); /admin/v1/members	
 505	Integrations	Done	Integrations → GitHub: link a repo, preview branch per PR, deploy migrations on merge, commit status checks (src/integrations/github.ts); GitLab keeps the CI pipeline from bauta ci gitlab --preview-branches	
 506	Usage	Done	#/observability/~usage (/admin/v1/usage)	
@@ -524,7 +524,7 @@ n	title	verdict	evidence	missing
 523	Audit Logs	Done	Batch 9 theme 6: GET /admin/v1/me/audit and Account → Your activity (account.js activityPage), including entries under an earlier email	
 524	Account	Done	main.js:86 #/account -> account.js	
 525	Account / Tokens / Scoped	Done	studio/app/pages/access.js:80-93 per-permission scopes + expiry	
-526	New	Done	bauta init and bauta deploy init (src/cli/index.ts) create a project	
+526	New	Done	bauta init and bauta deploy init / deploy add-project (src/cli/index.ts) create a project; Studio Projects → New project (studio/app/pages/projects.js:68,207) builds the exact add-project command from a form, checked like the CLI; test/integration/deploy-projects.test.ts:420 runs the built command through the CLI	Creating runs on the server (Studio never runs Docker)
 527	Support / New	Done	SUPPORT_URL (Settings → General → Support contact) shown on #/licence, and the support bundle download on #/observability/~usage	
 528	Support / Link	Cloud-only	-	Hosted-platform only; no self-hosted equivalent
 529	Support / Csat	Cloud-only	-	Hosted-platform only; no self-hosted equivalent

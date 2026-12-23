@@ -4425,11 +4425,11 @@
       "what": "Switch between projects without leaving Studio.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "partial",
+      "verified": "Several projects per server (`bauta deploy add-project`, `remove-project`); Studio's project picker and Projects page list the deployment's projects (status, version) and open another project's Studio, where you sign in with that project's account. Open: one sign-in across projects (needs ST-ORG-01).",
       "phase": 5,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/deploy-projects.test.ts", "test/integration/projects-list.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {

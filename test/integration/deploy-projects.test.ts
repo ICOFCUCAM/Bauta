@@ -416,3 +416,65 @@ test('remove-project: refused by default; with --yes and the name, final backup,
   );
   assert.equal(m.calls.length, 0);
 });
+
+test('the command Studio builds (Projects → New project) is one the CLI runs as it is', async () => {
+  const { addProjectCommand, removeProjectCommand } = await import('../../studio/app/pages/projects.js');
+  const dir = path.join(work, 'from-studio');
+  const bad = addProjectCommand(
+    {
+      name: 'Main',
+      domain: 'nope',
+      siteUrl: 'http://x',
+      memory: 'lots',
+      dbMemory: '',
+      pitr: false,
+      unlisted: false,
+      dir,
+    },
+    [],
+  );
+  assert.equal(bad.problems.length, 4, bad.problems.join(' '));
+  const taken = addProjectCommand(
+    {
+      name: 'shop',
+      domain: 'api.shop.example',
+      siteUrl: '',
+      memory: '',
+      dbMemory: '',
+      pitr: false,
+      unlisted: false,
+      dir,
+    },
+    ['shop'],
+  );
+  assert.match(taken.problems.join(' '), /already a project/);
+  const r = addProjectCommand(
+    {
+      name: 'shop',
+      domain: 'https://API.shop.example/',
+      siteUrl: 'https://shop.example',
+      memory: '512m',
+      dbMemory: '2g',
+      pitr: true,
+      unlisted: true,
+      dir,
+    },
+    [],
+  );
+  assert.deepEqual(r.problems, []);
+  assert.equal(
+    r.command,
+    `bauta deploy add-project shop --domain api.shop.example --site-url https://shop.example --memory 512m --db-memory 2g --pitr --unlisted --dir ${dir}`,
+  );
+  const argv = r.command.split(' ').slice(1);
+  const io = capture();
+  assert.equal(await main(argv, io), 0, io.text());
+  const env = parseEnv(await readFile(path.join(dir, 'projects/shop/.env'), 'utf8'));
+  assert.equal(env.BAUTA_MEMORY, '512m');
+  assert.equal(env.BAUTA_PROJECT_LISTED, 'no');
+  // And the delete command it shows is the one remove-project expects (here: refused as the last one).
+  const del = removeProjectCommand('shop', dir).split(' ').slice(1);
+  const out = capture();
+  assert.equal(await main(del, out), 1);
+  assert.match(out.text(), /last project on this server/);
+});

@@ -201,6 +201,7 @@
 <tr><td><code>BIGQUERY_API_URL</code></td><td><code>https://bigquery.googleapis.com</code></td><td>Where pipelines to BigQuery call its API</td></tr>
 <tr><td><code>GOOGLE_TOKEN_URL</code></td><td><code>https://oauth2.googleapis.com/token</code></td><td>Where pipelines to BigQuery exchange the service account key for an access token</td></tr>
 <tr><td><code>SERVER_RESTART_ENABLED</code></td><td><code>false</code></td><td>Studio may restart the servers (Project settings → General). Each drains its requests and exits with code 75: only turn it on where a supervisor starts it again (the Compose file sets <code>restart: unless-stopped</code> and this to <code>true</code>; systemd <code>Restart=on-failure</code>; Kubernetes)</td></tr>
+<tr><td><code>BAUTA_PROJECTS_REGISTRY</code></td><td><code>/data/deployment/projects.json</code></td><td>The deployment's project list for Studio's project picker and Projects page, written by <code>bauta deploy add-project</code> and mounted read-only (names, domains and versions; no secrets). Missing: Studio shows this project alone</td></tr>
 <tr><td><code>SHUTDOWN_TIMEOUT</code></td><td><code>20</code></td><td>Seconds to drain before a forced exit</td></tr>
 </tbody>
 </table></div>
