@@ -40,9 +40,16 @@ const PROFILES: Record<string, Record<string, unknown>> = {
     },
   },
   facebook: {
-    '/v19.0/me': { id: 'fb-1', name: 'Face Book', email: 'FB@example.com', picture: { data: { url: 'https://fb.example/p.jpg' } } },
+    '/v19.0/me': {
+      id: 'fb-1',
+      name: 'Face Book',
+      email: 'FB@example.com',
+      picture: { data: { url: 'https://fb.example/p.jpg' } },
+    },
   },
-  figma: { '/v1/me': { id: 'fg-1', handle: 'figgy', email: 'figgy@example.com', img_url: 'https://figma.example/i.png' } },
+  figma: {
+    '/v1/me': { id: 'fg-1', handle: 'figgy', email: 'figgy@example.com', img_url: 'https://figma.example/i.png' },
+  },
   google: {
     '/v1/userinfo': {
       sub: 'g-1',

@@ -186,6 +186,8 @@
 </ul>
 <h3 id="changed">Changed</h3>
 <ul>
+<li><p>The SQL editor's template gallery marks the templates this database server can't run (dbdev without the <code>http</code> and <code>pg_tle</code> extensions; the query statistics templates without <code>pg_stat_statements</code> in <code>shared_preload_libraries</code>) and doesn't open them. <code>GET /admin/v1/database/extensions</code> also returns <code>shared_preload_libraries</code>.</p></li>
+<li><p>New publications are planned by the server (<code>POST /admin/v1/database/publications/sql</code>): bare table names are in <code>public</code>, unknown tables and unknown operations are refused. Studio uses it.</p></li>
 <li><p>Sentinel: with more than one server running, counters that aren't shared (<code>SENTINEL_STORE=memory</code>) are a critical posture finding and fail the <code>sentinel</code> deployment gate (they were a high finding and passed the gate).</p></li>
 <li><p>Sentinel's <code>sqli-time</code> rule no longer blocks a bare <code>sleep(…)</code> in JSON bodies (code in notes and snippets was blocked); <code>sleep()</code> and <code>benchmark()</code> count only after <code>AND</code>, <code>OR</code>, <code>SELECT</code>, <code>UNION</code> or <code>||</code>. <code>pg_sleep</code> still blocks.</p></li>
 <li><p>The security and deployment docs say plainly that Sentinel is an application-level guard and recommend a network-level DDoS provider in front of the server.</p></li>
@@ -332,6 +334,9 @@
 </ul>
 <h3 id="fixed">Fixed</h3>
 <ul>
+<li>The &quot;Most frequently invoked&quot;, &quot;Most time consuming&quot;, &quot;Slowest execution time&quot; and &quot;Reset query statistics&quot; SQL templates failed on a database without <code>pg_stat_statements</code> installed: they now create the extension first, as the report template does.</li>
+<li>The &quot;Stream text with Claude&quot; and &quot;Structured output with Claude&quot; function starters crashed at start: the SDK reads optional environment variables, and a variable the function wasn't given threw instead of reading as unset.</li>
+<li>The advisor's &quot;Users have no second factor&quot; rule ignored phone codes: with an SMS provider and phone MFA on, it is no longer reported.</li>
 <li>GraphQL: a to-one relationship is now nullable, even over a <code>NOT NULL</code> foreign key. Row level security can hide the related row, which used to fail the whole query.</li>
 <li>Two Sentinel signatures (<code>xss-handler</code> and <code>ssti</code>) were slow on input crafted from repeated <code>&lt;</code> or <code>{</code> characters: 1 MiB took a second. They now look for the event or template keyword first, and match the same attacks in a few milliseconds.</li>
 <li>The email templates page names all thirteen emails, and shows the variables security notices use.</li>

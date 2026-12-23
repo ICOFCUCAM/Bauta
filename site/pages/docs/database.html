@@ -232,7 +232,7 @@
 <li><code>mode: &quot;scratch&quot;</code> (the default) copies your schema into a throwaway database (<code>pg_dump --schema-only | psql</code>) and runs the SQL there. Your database takes no locks at all. This needs <code>pg_dump</code> and <code>psql</code> (<code>PG_BIN_DIR</code>) and a role with <code>CREATEDB</code>. If those are missing, Studio falls back to the static check.</li>
 <li><code>mode: &quot;live&quot;</code> runs the SQL on your database inside a transaction that is rolled back. It uses <code>lock_timeout</code> (2s by default, so it gives up rather than queue behind traffic) and <code>statement_timeout</code> (10s). This mode shows real row counts.</li>
 </ul>
-<p><strong>The SQL editor</strong> checks a query before it runs (unless <em>Read-only</em> is on). If a statement is destructive or table-wide, you must confirm it first.</p>
+<p><strong>The SQL editor</strong> checks a query before it runs (unless <em>Read-only</em> is on). If a statement is destructive or table-wide, you must confirm it first. Its <strong>Templates &amp; quickstarts</strong> gallery marks a template this database server can't run (an extension it doesn't have, such as <code>http</code> and <code>pg_tle</code> for dbdev, or <code>pg_stat_statements</code> missing from <code>shared_preload_libraries</code>) and won't open it; <code>GET /admin/v1/database/extensions</code> lists <code>shared_preload_libraries</code> for this.</p>
 <h2 id="migrations">Migrations</h2>
 <p>Migrations live in <code>bauta/migrations/NNNN_description.sql</code>. Each one is applied once, in its own transaction, and recorded with a checksum. Editing a migration that has already been applied is refused. See <a href="/docs/cli">cli.md</a>.</p>
 <h3 id="down-migrations-and-rollback">Down migrations and rollback</h3>
@@ -296,6 +296,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_customer_idx ON public.orders (cu
 <tr><td>Publications</td><td>Tables and operations</td><td>Create, add or remove tables, change which operations are sent, drop</td></tr>
 </tbody>
 </table></div>
+<p>A new publication's SQL comes from <code>POST /admin/v1/database/publications/sql {name, tables, publish, all_tables}</code>, which Studio shows for review before it runs: a table name without a schema is in <code>public</code>, a name that matches no table (or an unknown operation in <code>publish</code>) is refused rather than dropped, and every table needs <code>all_tables: true</code>.</p>
 <h2 id="policies-settings-cron-and-replication">Policies, settings, cron and replication</h2>
 <ul>
 <li><strong>Policies</strong> (<code>GET /admin/v1/database/policies?schema=&amp;q=</code>; Database → Policies): every row level security policy in every schema, grouped by table with the table's RLS state; tables readable through the API without RLS are listed at the top. Search covers table and policy names and the expressions.

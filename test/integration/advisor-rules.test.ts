@@ -191,7 +191,9 @@ test(
       await p.sampler.sample();
       const r = await admin(p, key, 'GET', '/admin/v1/health');
       assert.equal(r.statusCode, 200, r.body);
-      return (r.json().checks as { id: string; status: string; title: string }[]).find((c) => c.id === 'db-connections');
+      return (r.json().checks as { id: string; status: string; title: string }[]).find(
+        (c) => c.id === 'db-connections',
+      );
     };
     assert.deepEqual(await open('connections_near_limit', p, key), []);
     assert.equal((await health())?.status, 'ok');

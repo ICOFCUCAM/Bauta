@@ -63,7 +63,9 @@ async function extensionsOf(srv: Server, key: string) {
 function explained(t: Template, message: string) {
   if (!t.needs) return false;
   const named = [...(t.extensions ?? []), ...(t.preload ?? [])];
-  return named.some((x) => message.includes(x)) && /not available|shared_preload_libraries|does not exist/.test(message);
+  return (
+    named.some((x) => message.includes(x)) && /not available|shared_preload_libraries|does not exist/.test(message)
+  );
 }
 
 test('the gallery lists the templates the recheck names, each with SQL', () => {
@@ -151,7 +153,10 @@ test('install dbdev: refused for the missing extensions, and the gallery says so
     'Not available on this database server: the http and pg_tle extensions are not installed there.',
   );
   // With the extensions present (as on a server that ships them) it is offered.
-  assert.equal(templateUnavailable(t, { extensions: [...server.extensions, { name: 'http' }, { name: 'pg_tle' }] }), null);
+  assert.equal(
+    templateUnavailable(t, { extensions: [...server.extensions, { name: 'http' }, { name: 'pg_tle' }] }),
+    null,
+  );
   assert.match(
     templateUnavailable(t, { extensions: [...server.extensions, { name: 'pg_tle' }] })!,
     /the http extension is not installed/,

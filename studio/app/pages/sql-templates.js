@@ -1045,7 +1045,8 @@ export const SQL_TEMPLATE_GROUPS = ['Schema', 'Inspect', 'Performance', 'Auth', 
 export function templateUnavailable(t, server) {
   const available = new Set(server.extensions.map((e) => e.name));
   const missing = (t.extensions ?? []).filter((x) => !available.has(x));
-  const and = (/** @type {string[]} */ xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0]);
+  const and = (/** @type {string[]} */ xs) =>
+    xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0];
   if (missing.length)
     return `Not available on this database server: the ${and(missing)} extension${missing.length > 1 ? 's are' : ' is'} not installed there.`;
   const loaded = new Set(server.shared_preload_libraries ?? []);

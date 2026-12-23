@@ -73,7 +73,10 @@ test('new role (88): a login role with a password and its groups; unknown groups
   ]);
   assert.equal(rows[0].has, true);
   // A group (no login) gets no password even if one is typed.
-  const group = newRoleSql({ name: 'b11cov_editors', login: false, password: 'ignored-password', member_of: '' }, names);
+  const group = newRoleSql(
+    { name: 'b11cov_editors', login: false, password: 'ignored-password', member_of: '' },
+    names,
+  );
   assert.equal(group, 'CREATE ROLE "b11cov_editors" NOLOGIN;');
   await sql(group);
   assert.equal((await role('b11cov_editors'))?.login, false);
@@ -162,7 +165,10 @@ test('publications (71): bare names are in public, unknown tables are refused, a
   // Quotes typed around names are taken off; the name is quoted in the SQL.
   const quoted = await plan({ name: 'odd"name', tables: ['"orders"'] });
   assert.equal(quoted.json().sql, 'CREATE PUBLICATION "odd""name" FOR TABLE "public"."orders";');
-  assert.equal((await call(s, undefined, 'POST', '/admin/v1/database/publications/sql', { name: 'x' })).statusCode, 401);
+  assert.equal(
+    (await call(s, undefined, 'POST', '/admin/v1/database/publications/sql', { name: 'x' })).statusCode,
+    401,
+  );
 });
 
 test('query performance reset (298): refused without pg_stat_statements, and when it is not preloaded', async () => {
@@ -186,32 +192,36 @@ after(async () => {
   await pc?.stop();
 });
 
-test('query performance reset (298): statistics start from zero, and the reset is audited', { skip: noPrivateCluster }, async () => {
-  pc = await privateCluster(5473, { shared_preload_libraries: 'pg_stat_statements' });
-  const p = await pc.server('bauta_test_qperf_reset');
-  const key = await p.ctx.jwt.serviceKey;
-  await p.ctx.db.query(`CREATE EXTENSION pg_stat_statements`);
-  for (let i = 0; i < 5; i++) await p.ctx.db.query(`SELECT $1::int AS marker_before_reset`, [i]);
-  const marked = async () =>
-    (
-      (await call(p, key, 'GET', '/admin/v1/database/query-performance?sort=calls&limit=500')).json().statements as {
-        query: string;
-      }[]
-    ).filter((x) => x.query.includes('marker_before_reset'));
-  assert.equal((await marked()).length, 1);
-  const perf = (await call(p, key, 'GET', '/admin/v1/database/query-performance')).json();
-  assert.equal(perf.pg_stat_statements.preloaded, true);
-  // Only the service key (or a member allowed to write SQL) may reset.
-  assert.equal((await call(p, undefined, 'POST', '/admin/v1/database/query-performance/reset')).statusCode, 401);
-  const r = await call(p, key, 'POST', '/admin/v1/database/query-performance/reset');
-  assert.equal(r.statusCode, 200, r.body);
-  assert.deepEqual(r.json(), { reset: true });
-  assert.deepEqual(await marked(), []);
-  const { rows } = await p.ctx.db.query(
-    `SELECT target FROM bauta.audit_log WHERE action = 'database.statistics_reset' ORDER BY id DESC LIMIT 1`,
-  );
-  assert.equal(rows[0]?.target, 'pg_stat_statements');
-});
+test(
+  'query performance reset (298): statistics start from zero, and the reset is audited',
+  { skip: noPrivateCluster },
+  async () => {
+    pc = await privateCluster(5473, { shared_preload_libraries: 'pg_stat_statements' });
+    const p = await pc.server('bauta_test_qperf_reset');
+    const key = await p.ctx.jwt.serviceKey;
+    await p.ctx.db.query(`CREATE EXTENSION pg_stat_statements`);
+    for (let i = 0; i < 5; i++) await p.ctx.db.query(`SELECT $1::int AS marker_before_reset`, [i]);
+    const marked = async () =>
+      (
+        (await call(p, key, 'GET', '/admin/v1/database/query-performance?sort=calls&limit=500')).json().statements as {
+          query: string;
+        }[]
+      ).filter((x) => x.query.includes('marker_before_reset'));
+    assert.equal((await marked()).length, 1);
+    const perf = (await call(p, key, 'GET', '/admin/v1/database/query-performance')).json();
+    assert.equal(perf.pg_stat_statements.preloaded, true);
+    // Only the service key (or a member allowed to write SQL) may reset.
+    assert.equal((await call(p, undefined, 'POST', '/admin/v1/database/query-performance/reset')).statusCode, 401);
+    const r = await call(p, key, 'POST', '/admin/v1/database/query-performance/reset');
+    assert.equal(r.statusCode, 200, r.body);
+    assert.deepEqual(r.json(), { reset: true });
+    assert.deepEqual(await marked(), []);
+    const { rows } = await p.ctx.db.query(
+      `SELECT target FROM bauta.audit_log WHERE action = 'database.statistics_reset' ORDER BY id DESC LIMIT 1`,
+    );
+    assert.equal(rows[0]?.target, 'pg_stat_statements');
+  },
+);
 
 test('forgot password with MFA (539): after a reset the new password still needs the authenticator code', async () => {
   const { base32Decode, totp, currentStep } = await import('../../src/auth/mfa.js');
@@ -227,11 +237,21 @@ test('forgot password with MFA (539): after a reset the new password still needs
   const inv = await admin('POST', '/admin/v1/members', { email: 'mfa.reset@example.com', role: 'developer' });
   assert.equal(inv.statusCode, 201, inv.body);
   const invite = new URL(inv.json().invite_url).hash.split('token=')[1];
-  assert.equal((await anyone('POST', '/admin/v1/invites/accept', { token: invite, name: 'M', password: PASSWORD })).statusCode, 200);
-  const first = (await anyone('POST', '/admin/v1/session', { email: 'mfa.reset@example.com', password: PASSWORD })).json();
+  assert.equal(
+    (await anyone('POST', '/admin/v1/invites/accept', { token: invite, name: 'M', password: PASSWORD })).statusCode,
+    200,
+  );
+  const first = (
+    await anyone('POST', '/admin/v1/session', { email: 'mfa.reset@example.com', password: PASSWORD })
+  ).json();
   const setup = (await anyone('POST', '/admin/v1/me/mfa', undefined, first.access_token)).json();
   const secret = base32Decode(setup.secret);
-  const verify = await anyone('POST', '/admin/v1/me/mfa/verify', { code: totp(secret, currentStep()) }, first.access_token);
+  const verify = await anyone(
+    'POST',
+    '/admin/v1/me/mfa/verify',
+    { code: totp(secret, currentStep()) },
+    first.access_token,
+  );
   assert.equal(verify.statusCode, 200, verify.body);
 
   // Forgot password: the emailed link sets a new one.

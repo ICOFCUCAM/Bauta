@@ -13,8 +13,7 @@ import { createServer, type Server } from '../../src/server.js';
 
 const BIN = process.env.PG_BIN_DIR ?? '';
 /** Why private-cluster tests are skipped here, or false when they can run. */
-export const noPrivateCluster: string | false =
-  (!BIN || !existsSync(path.join(BIN, 'initdb'))) && 'PG_BIN_DIR not set';
+export const noPrivateCluster: string | false = (!BIN || !existsSync(path.join(BIN, 'initdb'))) && 'PG_BIN_DIR not set';
 
 export interface PrivateCluster {
   url: string;

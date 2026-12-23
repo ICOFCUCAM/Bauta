@@ -41,7 +41,8 @@ before(async () => {
       // Anthropic Messages API: a stream of server-sent events, or one message with a tool call.
       if (req.url === '/v1/messages' && json?.stream) {
         res.writeHead(200, { 'content-type': 'text/event-stream' });
-        const ev = (type: string, data: object) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+        const ev = (type: string, data: object) =>
+          res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
         ev('message_start', {
           message: {
             id: 'msg_1',
@@ -78,7 +79,12 @@ before(async () => {
                 type: 'tool_use',
                 id: 'tu_1',
                 name: 'recipe',
-                input: { title: 'Dal', servings: 2, ingredients: [{ item: 'lentils', amount: '200 g' }], steps: ['Cook'] },
+                input: {
+                  title: 'Dal',
+                  servings: 2,
+                  ingredients: [{ item: 'lentils', amount: '200 g' }],
+                  steps: ['Cook'],
+                },
               },
             ],
           }),
@@ -190,13 +196,18 @@ test('storage upload: the caller’s file lands in their own folder', async () =
   await deploy('storage-upload', source('storage-upload'));
   const form = new FormData();
   form.set('file', new Blob(['hello file'], { type: 'text/plain' }), 'notes v1.txt');
-  const r = await invoke('storage-upload', { method: 'POST', headers: { authorization: `Bearer ${ann.token}` }, body: form });
+  const r = await invoke('storage-upload', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${ann.token}` },
+    body: form,
+  });
   const j = await r.json();
   assert.equal(r.status, 200, JSON.stringify(j));
   assert.match(j.path, new RegExp(`^${ann.id}/[0-9a-f-]{36}-notes_v1\\.txt$`));
-  const { rows } = await s.ctx.db.query(`SELECT owner::text FROM storage.objects WHERE bucket_id = 'uploads' AND name = $1`, [
-    j.path,
-  ]);
+  const { rows } = await s.ctx.db.query(
+    `SELECT owner::text FROM storage.objects WHERE bucket_id = 'uploads' AND name = $1`,
+    [j.path],
+  );
   assert.equal(rows[0]?.owner, ann.id);
   // No session: refused before anything is stored.
   assert.equal((await invoke('storage-upload', { method: 'POST', body: form })).status, 401);
