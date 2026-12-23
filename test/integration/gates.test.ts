@@ -63,7 +63,10 @@ test('the document has a schema version, every gate, and honest results for a te
     byId(d, 'database-network-exposure').evidence.join(' '),
   );
   assert.equal(byId(d, 'audit-log-append-only').status, 'pass');
-  assert.equal(byId(d, 'rls-advisor').status, 'pass', byId(d, 'rls-advisor').evidence.join(' '));
+  // PostgreSQL 14 is past its end of life (November 2026): the advisor reports that, so the gate fails.
+  const major = (await s.ctx.db.query(`SELECT current_setting('server_version_num')::int / 10000 AS m`)).rows[0].m;
+  assert.equal(byId(d, 'rls-advisor').status, major < 15 ? 'fail' : 'pass', byId(d, 'rls-advisor').evidence.join(' '));
+  if (major < 15) assert.match(byId(d, 'rls-advisor').evidence.join(' '), /postgres_major_unsupported/);
   assert.equal(byId(d, 'secrets-in-logs').status, 'pass', byId(d, 'secrets-in-logs').evidence.join(' '));
   assert.equal(byId(d, 'sentinel').status, 'pass', byId(d, 'sentinel').evidence.join(' '));
   // Trust lines for 127.0.0.1 only are not a remote password-less login, and pass. CI's container

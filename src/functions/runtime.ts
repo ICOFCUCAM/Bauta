@@ -467,9 +467,29 @@ export class FunctionRuntime {
           clearTimeout(timer);
           limitMs = WS_MAX_MS;
           timer = setTimeout(onTimeout, limitMs);
+          // The function can send (or close) before the route has upgraded the connection and
+          // attached its handlers: hold those until then, so a hello sent on open isn't lost.
+          const early: (() => void)[] = [];
+          let onMessage: FunctionSocket['onMessage'] | undefined;
+          let onClose: FunctionSocket['onClose'] | undefined;
+          const flush = () => {
+            if (onMessage && onClose) for (const f of early.splice(0)) f();
+          };
           socket = {
-            onMessage: () => {},
-            onClose: () => {},
+            get onMessage(): FunctionSocket['onMessage'] {
+              return onMessage ?? ((data, binary) => early.push(() => onMessage!(data, binary)));
+            },
+            set onMessage(f) {
+              onMessage = f;
+              flush();
+            },
+            get onClose(): FunctionSocket['onClose'] {
+              return onClose ?? ((code, reason) => early.push(() => onClose!(code, reason)));
+            },
+            set onClose(f) {
+              onClose = f;
+              flush();
+            },
             send: (data, binary) => {
               const size = typeof data === 'string' ? Buffer.byteLength(data) : data.length;
               outcome.bytes += size;
