@@ -76,6 +76,19 @@ const b64 = (bytes) => {
 };
 const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
+// A variable the function was not given reads as unset, as it would in a process without it, instead
+// of throwing: SDKs probe optional variables (the Anthropic SDK reads ANTHROPIC_WEBHOOK_SIGNING_KEY
+// and others when it is created). The process still holds only the variables it was given.
+const envGet = Deno.env.get.bind(Deno.env);
+Deno.env.get = (name) => {
+  try {
+    return envGet(name);
+  } catch (e) {
+    if (e instanceof Deno.errors.NotCapable || e instanceof Deno.errors.PermissionDenied) return undefined;
+    throw e;
+  }
+};
+
 // fetch goes through the gateway (SSRF protection, allowed_hosts, logging).
 // Redirects are followed here one validated hop at a time.
 globalThis.fetch = async (resource, init) => {
