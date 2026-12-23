@@ -180,6 +180,98 @@ export async function serviceDashboard(db: Database, r: Range, service: string) 
   };
 }
 
+/**
+ * Storage report: what only Storage records (storage.access_log, one row per request, and the
+ * bucket statistics): objects and bytes per bucket, upload and download volume over time, error
+ * rate, operations with their latency, and the image transformation cache.
+ */
+export async function storageDashboard(db: Database, r: Range) {
+  const q = async (sql: string, vals: unknown[] = []) => (await db.query(sql, vals)).rows;
+  const where = `at >= $1 AND at < $2`;
+  const up = `(operation IN ('upload', 's3:PutObject', 's3:UploadPart') OR operation LIKE 'resumable:%')`;
+  const down = `operation IN ('download', 's3:GetObject', 'render')`;
+  const [buckets, series, totals, operations] = await Promise.all([
+    q(
+      `SELECT b.id AS bucket, coalesce(s.objects, 0)::bigint AS objects, coalesce(s.bytes, 0)::bigint AS bytes,
+              coalesce(t.uploaded, 0)::bigint AS bytes_uploaded, coalesce(t.downloaded, 0)::bigint AS bytes_downloaded,
+              coalesce(t.requests, 0)::int AS requests
+         FROM storage.buckets b LEFT JOIN storage.bucket_stats s ON s.bucket_id = b.id
+         LEFT JOIN (SELECT bucket_id, count(*) AS requests, sum(bytes_in) FILTER (WHERE ${up}) AS uploaded,
+                           sum(bytes_out) FILTER (WHERE ${down}) AS downloaded
+                      FROM storage.access_log WHERE ${where} GROUP BY 1) t ON t.bucket_id = b.id
+        ORDER BY 3 DESC, 1 LIMIT 25`,
+      [r.from, r.to],
+    ),
+    q(
+      `SELECT to_timestamp(floor(extract(epoch FROM at) / $3) * $3) AS t,
+              count(*) FILTER (WHERE ${up})::int AS uploads, count(*) FILTER (WHERE ${down})::int AS downloads,
+              coalesce(sum(bytes_in) FILTER (WHERE ${up}), 0)::bigint AS bytes_in,
+              coalesce(sum(bytes_out) FILTER (WHERE ${down}), 0)::bigint AS bytes_out,
+              count(*)::int AS requests, count(*) FILTER (WHERE status >= 500)::int AS errors,
+              count(*) FILTER (WHERE operation = 'render' AND cache = 'hit')::int AS transform_hits,
+              count(*) FILTER (WHERE operation = 'render' AND cache IN ('hit', 'miss'))::int AS transforms
+         FROM storage.access_log WHERE ${where} GROUP BY 1 ORDER BY 1`,
+      [r.from, r.to, r.step],
+    ),
+    q(
+      `SELECT count(*)::int AS requests, count(*) FILTER (WHERE status >= 500)::int AS errors,
+              count(*) FILTER (WHERE status BETWEEN 400 AND 499)::int AS client_errors,
+              coalesce(sum(bytes_in) FILTER (WHERE ${up}), 0)::bigint AS bytes_in,
+              coalesce(sum(bytes_out) FILTER (WHERE ${down}), 0)::bigint AS bytes_out,
+              count(*) FILTER (WHERE operation = 'render' AND cache = 'hit')::int AS transform_hits,
+              count(*) FILTER (WHERE operation = 'render' AND cache IN ('hit', 'miss'))::int AS transforms,
+              count(*) FILTER (WHERE cache = 'revalidated')::int AS revalidated
+         FROM storage.access_log WHERE ${where}`,
+      [r.from, r.to],
+    ),
+    q(
+      `SELECT operation, count(*)::int AS requests, count(*) FILTER (WHERE status >= 500)::int AS errors,
+              percentile_disc(0.95) WITHIN GROUP (ORDER BY duration_ms) AS p95_ms
+         FROM storage.access_log WHERE ${where} GROUP BY 1 ORDER BY 2 DESC LIMIT 15`,
+      [r.from, r.to],
+    ),
+  ]);
+  const t = totals[0] as Record<string, number | string>;
+  const n = (k: string) => Number(t[k] ?? 0);
+  return {
+    range: r,
+    totals: {
+      requests: n('requests'),
+      errors: n('errors'),
+      client_errors: n('client_errors'),
+      error_rate: n('requests') ? n('errors') / n('requests') : 0,
+      bytes_uploaded: n('bytes_in'),
+      bytes_downloaded: n('bytes_out'),
+      revalidated: n('revalidated'),
+      transform_cache: {
+        hits: n('transform_hits'),
+        renders: n('transforms'),
+        hit_rate: n('transforms') ? n('transform_hits') / n('transforms') : null,
+      },
+    },
+    buckets: buckets.map((b) => ({
+      bucket: b.bucket,
+      objects: Number(b.objects),
+      bytes: Number(b.bytes),
+      bytes_uploaded: Number(b.bytes_uploaded),
+      bytes_downloaded: Number(b.bytes_downloaded),
+      requests: b.requests,
+    })),
+    series: series.map((x) => ({
+      t: x.t,
+      uploads: x.uploads,
+      downloads: x.downloads,
+      bytes_in: Number(x.bytes_in),
+      bytes_out: Number(x.bytes_out),
+      requests: x.requests,
+      errors: x.errors,
+      transform_hits: x.transform_hits,
+      transforms: x.transforms,
+    })),
+    operations: operations.map((o) => ({ ...o, p95_ms: o.p95_ms === null ? null : Number(o.p95_ms) })),
+  };
+}
+
 /** Sign-ups, sign-ins by method (success and failure), refreshes, MFA, and the account funnel. */
 export async function authDashboard(db: Database, r: Range) {
   const rows = (

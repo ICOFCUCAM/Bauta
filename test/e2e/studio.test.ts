@@ -768,6 +768,7 @@ test('observability: health, logs with a request’s detail, dashboards, alerts,
   await page.waitForSelector('td code:has-text("GET /admin/v1/overview")');
   // Each dashboard links to its own logs, with the same time range.
   await go('observability/~api?service=storage&range=1h');
+  await page.waitForSelector('[data-part="storage-report"] svg.chart[aria-label^="Bytes stored by bucket"]');
   await page.getByRole('link', { name: 'Go to logs' }).click();
   await page.waitForFunction(() => location.hash.startsWith('#/observability/~logs?service=storage&range=1h'));
   await page.waitForSelector('td:text-is("storage")');

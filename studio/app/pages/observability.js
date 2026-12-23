@@ -860,7 +860,10 @@ async function services() {
   const q = query();
   const range = q.get('range') ?? '24h';
   const service = q.get('service') ?? 'api';
-  const d = await api.get(`/admin/v1/observability/services/${encodeURIComponent(service)}`, { range });
+  const [d, st] = await Promise.all([
+    api.get(`/admin/v1/observability/services/${encodeURIComponent(service)}`, { range }),
+    service === 'storage' ? api.get('/admin/v1/observability/storage', { range }) : null,
+  ]);
   const t = d.totals;
   return h(
     'div',
@@ -911,6 +914,7 @@ async function services() {
         (n) => `${n} ms`,
       ),
     ),
+    st ? storageReport(st, range) : null,
     h('h2', null, 'Routes'),
     d.routes.length
       ? h(
@@ -960,6 +964,94 @@ async function services() {
         h('span', { class: 'badge' }, `${s.class}: ${s.requests.toLocaleString()}`),
       ),
     ),
+  );
+}
+
+/**
+ * What only Storage records: objects and bytes per bucket, upload and download volume, the error
+ * rate and the image transformation cache (from storage.access_log and the bucket statistics).
+ * @param {any} st
+ * @param {string} range
+ */
+function storageReport(st, range) {
+  const t = st.totals;
+  const tc = t.transform_cache;
+  const at = (/** @type {any} */ x) => time(x.t, range);
+  return h(
+    'section',
+    { class: 'stack', 'data-part': 'storage-report' },
+    h('h2', null, 'Storage'),
+    h(
+      'div',
+      { class: 'stats' },
+      stat('Uploaded', bytes(t.bytes_uploaded)),
+      stat('Downloaded', bytes(t.bytes_downloaded)),
+      stat('Error rate', pct(t.error_rate), t.error_rate > 0.01 ? 'warn' : undefined),
+      stat('Image cache hits', tc.hit_rate === null ? '—' : `${pct(tc.hit_rate)} of ${tc.renders.toLocaleString()}`),
+    ),
+    h(
+      'div',
+      { class: 'chart-grid' },
+      barChart(
+        'Bytes stored by bucket',
+        st.buckets.map((/** @type {any} */ b) => ({ label: b.bucket, value: b.bytes })),
+        (n) => bytes(n),
+      ),
+      barChart(
+        'Objects by bucket',
+        st.buckets.map((/** @type {any} */ b) => ({ label: b.bucket, value: b.objects })),
+        (n) => n.toLocaleString(),
+      ),
+      barChart(
+        'Uploaded',
+        st.series.map((/** @type {any} */ x) => ({ label: at(x), value: x.bytes_in })),
+        (n) => bytes(n),
+      ),
+      barChart(
+        'Downloaded',
+        st.series.map((/** @type {any} */ x) => ({ label: at(x), value: x.bytes_out })),
+        (n) => bytes(n),
+      ),
+      barChart(
+        'Storage server errors',
+        st.series.map((/** @type {any} */ x) => ({ label: at(x), value: x.errors })),
+        (n) => n.toLocaleString(),
+      ),
+      barChart(
+        'Image transformation cache hits',
+        st.series.map((/** @type {any} */ x) => ({ label: at(x), value: x.transform_hits })),
+        (n) => n.toLocaleString(),
+      ),
+    ),
+    st.operations.length
+      ? h(
+          'table',
+          { class: 'grid compact', 'aria-label': 'Storage operations' },
+          h(
+            'thead',
+            null,
+            h(
+              'tr',
+              null,
+              ['Operation', 'Requests', 'Server errors', 'p95'].map((x) => h('th', null, x)),
+            ),
+          ),
+          h(
+            'tbody',
+            null,
+            st.operations.map((/** @type {any} */ o) =>
+              h(
+                'tr',
+                null,
+                h('td', null, h('code', null, o.operation)),
+                h('td', null, o.requests.toLocaleString()),
+                h('td', null, o.errors ? h('span', { class: 'badge bad' }, String(o.errors)) : '0'),
+                h('td', null, ms(o.p95_ms)),
+              ),
+            ),
+          ),
+        )
+      : empty('No storage requests in this period.'),
   );
 }
 

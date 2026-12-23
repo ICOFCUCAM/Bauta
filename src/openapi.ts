@@ -1604,6 +1604,21 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(400, 403) },
         }),
       },
+      '/admin/v1/observability/storage': {
+        get: op(
+          'Observability',
+          'Storage report: objects and bytes per bucket, upload and download volume, error rate, operations, image transformation cache',
+          SERVICE,
+          {
+            parameters: [
+              query('range', '15m, 1h, 6h, 24h, 7d, 28d, 30d or 90d'),
+              query('from', 'Start (ISO date)'),
+              query('to', 'End (ISO date)'),
+            ],
+            responses: { 200: ok('Result'), ...errors(400, 403) },
+          },
+        ),
+      },
       '/admin/v1/observability/realtime': {
         get: op('Observability', 'Connections, subscriptions and message rates', SERVICE, {
           parameters: [
