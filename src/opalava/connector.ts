@@ -711,10 +711,10 @@ export class OpalavaConnector {
     if (r.status === 401) return this.revoked('source_token_invalid');
     if (r.status === 409 && Number.isSafeInteger(r.json?.expected) && (r.json!.expected as number) >= 1) {
       const expected = r.json!.expected as number;
-      // OPALAVA has this batch already (or skipped past it): carry on after what it expects.
-      if (expected > seq) return this.accepted(seq, batch.payload.events.length, expected);
-      // OPALAVA lost batches it had accepted: send this one under the expected sequence, with the
-      // events of the lost batches counted as dropped.
+      // This batch goes again under the sequence OPALAVA expects (§5). When OPALAVA is ahead (this
+      // sequence was accepted with another payload, e.g. after Bauta's database was restored), it
+      // does not hold these events, and ignores any whose id it already has. When it is behind
+      // (it lost batches it had accepted), the events of the lost batches are counted as dropped.
       const lost = (
         await this.db.query(
           `SELECT coalesce(sum(events), 0)::int AS n FROM bauta.opalava_batches WHERE sequence >= $1 AND sequence < $2`,
