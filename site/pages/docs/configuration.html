@@ -539,6 +539,7 @@
 <tr><td><code>SENTINEL_BLOCK_SECONDS</code></td><td><code>900</code></td><td>Duration of automatic blocks</td></tr>
 <tr><td><code>SENTINEL_ALLOWLIST</code></td><td>—</td><td>Comma-separated IPs that are never limited or blocked</td></tr>
 <tr><td><code>SENTINEL_STORE</code></td><td><code>postgres</code></td><td>Where Sentinel’s counters are shared between servers: <code>postgres</code>, <code>redis</code> or <code>memory</code> (one server only)</td></tr>
+<tr><td><code>SENTINEL_REQUIRE_SHARED_STORE</code></td><td><code>false</code></td><td><code>true</code>: refuse to start when other servers of the project are running and <code>SENTINEL_STORE=memory</code> keeps the counters on each server. Without it, the posture audit and the <code>sentinel</code> gate report it</td></tr>
 <tr><td><code>REDIS_URL</code></td><td>—</td><td><code>redis://</code> or <code>rediss://</code> URL, for <code>SENTINEL_STORE=redis</code>. The server won’t start if it can’t reach it.</td></tr>
 <tr><td><code>SENTINEL_SYNC_MS</code></td><td><code>1000</code></td><td>How often each server shares its counts (100 to 60,000 ms)</td></tr>
 <tr><td><code>SENTINEL_RULE_FEED_URL</code></td><td>—</td><td>HTTPS URL of a signed rule feed</td></tr>

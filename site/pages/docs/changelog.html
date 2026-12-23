@@ -180,9 +180,17 @@
 <h2 id="unreleased">[Unreleased]</h2>
 <h3 id="added">Added</h3>
 <ul>
-<li><strong>OPALAVA connector</strong> (protocol <code>bauta-opalava/1</code>, off until an owner connects): Bauta sends metadata-only security events (pseudonymous users, no bodies, tokens, emails or file names) and fetches decisions signed by OPALAVA, which it checks, stores and applies only for classes an owner made automatic, or from the new <strong>Security decisions</strong> inbox, never before the owner has confirmed OPALAVA's key fingerprints. Blocks, rate limits, session revocation, MFA step-up, suspended exports and file quarantine, each capped, refusing protected addresses and accounts, and expiring on their own; disconnecting lifts them all. Studio → Settings → OPALAVA, <code>bauta opalava</code>, <code>/admin/v1/opalava</code>, <code>OPALAVA_*</code> settings. See <a href="/docs/security#opalava-connector">security.md</a>.</li>
+<li><strong>25 more Sentinel signatures (51 in all)</strong>, written for the attack classes of the OWASP Core Rule Set that Bauta didn't catch: more SQL injection forms (UNION probes of <code>pg_catalog</code> and <code>information_schema</code>, stacked <code>DROP</code>/<code>COPY … PROGRAM</code>, boolean and error-based blind, catalog probing), any HTML event handler and obfuscated <code>javascript:</code> URLs, local and remote file inclusion, PHP, Java, .NET and Node deserialization, XXE and XInclude, request smuggling and Unicode header injection, LDAP and XPath injection, server-side includes, Shellshock, session fixation, null bytes and overlong UTF-8. A clear SQL injection now blocks on its own; ambiguous forms are still only logged. The false-positive corpus grew to 55 realistic benign requests (PostgREST queries, auth, Markdown and code in JSON). See <a href="/docs/security#sentinel-detection-layers">Sentinel detection layers</a>.</li>
+<li><strong><code>SENTINEL_REQUIRE_SHARED_STORE</code></strong> (off by default): a server refuses to start when other servers are running and <code>SENTINEL_STORE=memory</code> keeps counters per server.</li>
 </ul>
 <h3 id="changed">Changed</h3>
+<ul>
+<li><p>Sentinel: with more than one server running, counters that aren't shared (<code>SENTINEL_STORE=memory</code>) are a critical posture finding and fail the <code>sentinel</code> deployment gate (they were a high finding and passed the gate).</p></li>
+<li><p>Sentinel's <code>sqli-time</code> rule no longer blocks a bare <code>sleep(…)</code> in JSON bodies (code in notes and snippets was blocked); <code>sleep()</code> and <code>benchmark()</code> count only after <code>AND</code>, <code>OR</code>, <code>SELECT</code>, <code>UNION</code> or <code>||</code>. <code>pg_sleep</code> still blocks.</p></li>
+<li><p>The security and deployment docs say plainly that Sentinel is an application-level guard and recommend a network-level DDoS provider in front of the server.</p></li>
+<li><p><strong>OPALAVA connector</strong> (protocol <code>bauta-opalava/1</code>, off until an owner connects): Bauta sends metadata-only security events (pseudonymous users, no bodies, tokens, emails or file names) and fetches decisions signed by OPALAVA, which it checks, stores and applies only for classes an owner made automatic, or from the new <strong>Security decisions</strong> inbox, never before the owner has confirmed OPALAVA's key fingerprints. Blocks, rate limits, session revocation, MFA step-up, suspended exports and file quarantine, each capped, refusing protected addresses and accounts, and expiring on their own; disconnecting lifts them all. Studio → Settings → OPALAVA, <code>bauta opalava</code>, <code>/admin/v1/opalava</code>, <code>OPALAVA_*</code> settings. See <a href="/docs/security#opalava-connector">security.md</a>.</p></li>
+</ul>
+<h3 id="changed-1">Changed</h3>
 <ul>
 <li><strong>Stopalava is now called Bauta.</strong> The name changed everywhere: the website, Studio, docs, messages, the <code>bauta</code> command, packages and client libraries (<code>@bauta/client</code>, Python <code>bauta</code>, Dart, Swift, Kotlin), the Docker image, settings (<code>BAUTA_*</code>), API headers (<code>x-bauta-*</code>), the database schema (<code>bauta</code>) and the licence format.
 <ul>
@@ -464,7 +472,7 @@
 </ul></li>
 <li><strong>The hard-drive platter hero is archived</strong> in <code>design/hero-platter/</code> (markup, stylesheet, screenshot and how to bring it back), next to the stepped foundation.</li>
 </ul>
-<h3 id="changed-1">Changed</h3>
+<h3 id="changed-2">Changed</h3>
 <ul>
 <li><p><strong>No more links to the private repository:</strong> the header's GitHub button and the footer's &quot;View the source on GitHub&quot;, GitHub, Roadmap, Support, Contributing and License links are removed (they led to GitHub's 404 page now that the repository is private), and the screenshots note no longer links the capture script.</p></li>
 <li><p><strong>Documentation on the website</strong> at <code>/docs</code>: 26 pages generated from the repository's Markdown by <code>scripts/site-pages.mjs</code> (with a small built-in Markdown renderer, <code>scripts/markdown.mjs</code>, that never passes raw HTML through):</p>
@@ -564,7 +572,7 @@
 <li><strong>Overview:</strong> recent activity from the audit log.</li>
 <li><strong>Database connection encryption:</strong> see whether connections use TLS (Database → Connections). <code>DATABASE_REQUIRE_TLS</code> refuses to start without it.</li>
 </ul>
-<h3 id="changed-2">Changed</h3>
+<h3 id="changed-3">Changed</h3>
 <ul>
 <li><strong>Function secrets</strong> are listed with more fields (<code>description</code>, <code>version</code>, <code>functions</code>, <code>last_used_at</code>, <code>previous_versions</code>).</li>
 <li><strong>Webhook deliveries</strong> carry an <code>x-bauta-idempotency-key</code> header.</li>
@@ -617,7 +625,7 @@
 <li>A record inspector with copy, edit, delete and links to referenced rows.</li>
 </ul></li>
 </ul>
-<h3 id="changed-3">Changed</h3>
+<h3 id="changed-4">Changed</h3>
 <ul>
 <li><strong>Functions can't call outside hosts by default in production.</strong> A function without <code>allowed_hosts</code> now reaches only this project's own API when <code>NODE_ENV=production</code> (<code>FUNCTIONS_DEFAULT_OUTBOUND=none</code>). List the hosts each function needs, or set <code>FUNCTIONS_DEFAULT_OUTBOUND=any</code> to keep the old behaviour.</li>
 <li><strong><code>CORS_ORIGINS=*</code> is refused in production</strong> with the <code>public</code>, <code>enterprise</code> and <code>high-risk</code> profiles. The default <code>standard</code> profile is unchanged.</li>
@@ -683,7 +691,7 @@
 <li><strong>CI pipelines:</strong> <code>bauta ci github|gitlab [--preview-branches]</code>.</li>
 <li><strong>Client:</strong> server-side rendering helpers <code>createServerClient</code>, <code>createBrowserClient</code>, <code>cookieStorage</code> and <code>serializeCookie</code>.</li>
 </ul>
-<h3 id="changed-4">Changed</h3>
+<h3 id="changed-5">Changed</h3>
 <ul>
 <li><strong>Numbers:</strong> REST and the realtime change feed return <code>bigint</code> and <code>numeric</code> values as JSON numbers, as PostgREST does. Integers beyond 2^53 stay strings. Code that compared these values as strings must compare numbers.</li>
 <li><strong>Error bodies</strong> also carry PostgREST's <code>code</code> (SQLSTATE or <code>PGRST…</code>), <code>details</code> and <code>hint</code>.</li>
@@ -737,7 +745,7 @@
 <li><code>bauta auth status</code>.</li>
 </ul></li>
 </ul>
-<h3 id="changed-5">Changed</h3>
+<h3 id="changed-6">Changed</h3>
 <ul>
 <li>Indexes on the platform's own foreign keys (<code>auth.identities</code>, <code>auth.refresh_tokens</code>, <code>auth.flow_state</code>, <code>auth.mfa_challenges</code>, <code>auth.webauthn_challenges</code>, <code>bauta.access_tokens</code>, <code>storage.lifecycle_rules</code>, <code>storage.uploads</code>; migration 0018). The advisor found them; deleting users, members and buckets no longer scans these tables.</li>
 <li>The performance advisor no longer reports Bauta's own tables.</li>
@@ -833,7 +841,7 @@
 <li><strong>Studio:</strong> an Observability section, plus a health card on the Overview page.</li>
 <li><strong>Permissions:</strong> <code>logs:read</code> (logs and traces contain user ids and IPs) and <code>alerts:write</code>.</li>
 </ul>
-<h3 id="changed-6">Changed</h3>
+<h3 id="changed-7">Changed</h3>
 <ul>
 <li><code>metrics:read</code> now also covers dashboards, health, usage and reading alert rules.</li>
 </ul>
@@ -868,7 +876,7 @@
 <li><strong>CLI:</strong> <code>bauta storage buckets | bucket create|delete | ls | cp | rm</code> (<code>ss:///bucket/path</code>).</li>
 <li><strong>Diagnostics:</strong> the replica and off-site bucket are reachable; off-site copies are encrypted; ffmpeg is available.</li>
 </ul>
-<h3 id="changed-7">Changed</h3>
+<h3 id="changed-8">Changed</h3>
 <ul>
 <li>New contents get a new id on every upload, so replacing a file is atomic. An object's <code>Id</code> therefore changes when it is replaced.</li>
 <li><code>copy-storage</code> also copies previous versions.</li>
@@ -949,7 +957,7 @@
 <li>Posture findings for per-server counters with several servers running, and for syncs failing over a minute.</li>
 <li><code>SENTINEL_SYNC_MS</code>, <code>SENTINEL_STORE</code> and <code>REDIS_URL</code> settings. CI also runs the multi-server tests against Redis.</li>
 </ul>
-<h3 id="changed-8">Changed</h3>
+<h3 id="changed-9">Changed</h3>
 <ul>
 <li>Login lockouts use 15-minute fixed windows (they were sliding), so <code>Retry-After</code> is the time until the window ends.</li>
 </ul>
@@ -1011,7 +1019,7 @@
 <li>Prometheus metrics, and posture findings for backups that are off, stale, failing or unencrypted.</li>
 <li><code>docs/roadmap/</code>: the external review, a verified register of 422 improvement items (<code>REGISTER.md</code>), and design notes. <code>npm run roadmap:check</code> keeps the register consistent.</li>
 </ul>
-<h3 id="changed-9">Changed</h3>
+<h3 id="changed-10">Changed</h3>
 <ul>
 <li>The Docker image now includes the PostgreSQL 17 client tools (<code>pg_dump</code>, <code>pg_restore</code>). The compose file adds a <code>backups-data</code> volume.</li>
 </ul>
@@ -1080,7 +1088,7 @@
 </ul></li>
 <li>Studio <strong>Edge Functions</strong> page: editor, deploy, test console, auto-refreshing logs, secrets.</li>
 </ul>
-<h3 id="changed-10">Changed</h3>
+<h3 id="changed-11">Changed</h3>
 <ul>
 <li>The Docker image is now based on Debian slim (<code>node:22-bookworm-slim</code>), because the Deno runtime needs glibc. Compose adds a <code>functions-data</code> volume.</li>
 </ul>
@@ -1127,7 +1135,7 @@
 <li><strong>TypeScript type generation</strong> (<code>/rest/v1/_types</code>, <code>npm run gen:types</code>).</li>
 <li>Client: typed <code>createClient&lt;Database&gt;()</code>, all new auth flows (OTP, OAuth with PKCE, MFA, sessions, admin), channels with presence, new storage operations.</li>
 </ul>
-<h3 id="changed-11">Changed</h3>
+<h3 id="changed-12">Changed</h3>
 <ul>
 <li><code>auth.signUp</code> in the client now resolves to <code>{ user, session }</code> (session is <code>null</code> while email confirmation is pending).</li>
 <li>Users may have no password (magic link, OAuth, invites) or no email (anonymous).</li>
@@ -1145,7 +1153,7 @@
 <li>Standard <code>RateLimit-Limit</code>, <code>RateLimit-Remaining</code> and <code>RateLimit-Reset</code> headers on every response.</li>
 <li>Type checking now covers tests, scripts and the client, not only server code.</li>
 </ul>
-<h3 id="changed-12">Changed</h3>
+<h3 id="changed-13">Changed</h3>
 <ul>
 <li><code>Retry-After</code> reports the real time until the rate-limit window resets, instead of a fixed 60 seconds.</li>
 <li>Dependabot no longer proposes TypeScript major upgrades until typescript-eslint supports them.</li>
@@ -1168,7 +1176,7 @@
 <li>Documentation: architecture, API reference, configuration, deployment and security model.</li>
 <li>Project governance: security policy, contributing guide, code of conduct, issue and PR templates, Dependabot, CodeQL and a release workflow.</li>
 </ul>
-<h3 id="changed-13">Changed</h3>
+<h3 id="changed-14">Changed</h3>
 <ul>
 <li>Credentials in URLs (<code>apikey</code>, <code>access_token</code>, <code>token</code>) and auth headers are redacted from logs.</li>
 <li>Error responses now include <code>request_id</code>.</li>

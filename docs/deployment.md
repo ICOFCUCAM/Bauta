@@ -111,6 +111,7 @@ bauta upgrade --rollback --restore-data   # ...and restore its safety backup
 - [ ] Bauta connects as a **dedicated, non-superuser** database role (see below).
 - [ ] PostgreSQL is not reachable from the internet.
 - [ ] TLS terminates at a reverse proxy or load balancer. `TRUST_PROXY=true` only if that proxy overwrites `X-Forwarded-For`.
+- [ ] A network-level DDoS provider (Cloudflare, AWS Shield with CloudFront, Google Cloud Armor, Fastly, Akamai or your host's filtering) is in front of the server. Sentinel guards the application: it limits and blocks HTTP requests that reach Bauta, but can't absorb a volumetric flood that fills the link or the server first. Set `TRUST_PROXY` to the provider's address ranges.
 - [ ] `CORS_ORIGINS` lists your web app's origins instead of `*`.
 - [ ] `/metrics` is scraped with the service key, and `/health/ready` is wired to the orchestrator.
 - [ ] `GET /sentinel/v1/audit` reports no critical or high findings.
@@ -197,10 +198,10 @@ On `SIGTERM`, Bauta stops background jobs and accepting connections, closes real
 Several instances can run behind a load balancer. With Docker, `bauta deploy add-app-server` sets one up: see [a second app server](#a-second-app-server).
 
 - **Migrations** are serialized with an advisory lock.
-- **Sentinel's limits are shared.** Rate limits, auth limits, password-guess lockouts, reputation and scan detection count requests on every server, so they mean the same with one server or twenty. By default the counters are shared through Postgres, with one small query per server per second (`SENTINEL_SYNC_MS`). For large deployments, `SENTINEL_STORE=redis` with `REDIS_URL` moves them to Redis.
+- **Sentinel's limits are shared, and the shared store is required.** Rate limits, auth limits, password-guess lockouts, reputation and scan detection count requests on every server, so they mean the same with one server or twenty. By default the counters are shared through Postgres, with one small query per server per second (`SENTINEL_SYNC_MS`). For large deployments, `SENTINEL_STORE=redis` with `REDIS_URL` moves them to Redis. `SENTINEL_STORE=memory` is for a single server only: with a second server running, the posture audit reports it as critical and the `sentinel` deployment gate fails. Set `SENTINEL_REQUIRE_SHARED_STORE=true` to make a server refuse to start in that state.
 - **Changes apply everywhere within a second:** IP blocks and unblocks, custom rules, revoked access tokens and ended sessions. They travel over Postgres `LISTEN`/`NOTIFY`.
 - **Connections:** every instance holds two `LISTEN` connections, one for realtime and one for coordination.
-- **Monitoring:** Studio's Security page and `/sentinel/v1/report` list the servers seen in the last minute. The posture audit warns when counters aren't shared or syncing fails. See [design 03](roadmap/designs/03-distributed-coordination.md).
+- **Monitoring:** Studio's Security page and `/sentinel/v1/report` list the servers seen in the last minute. The posture audit reports counters that aren't shared (critical) and syncing that fails (high). See [design 03](roadmap/designs/03-distributed-coordination.md).
 
 ## A second app server
 

@@ -480,7 +480,8 @@ export class Auditor {
       if (co.counters.store === 'memory' && co.coordinator.servers > 1) {
         f.push({
           id: 'sentinel-counters-not-shared',
-          level: 'high',
+          // Critical: the shared store is required once a second server runs, and the sentinel gate fails.
+          level: 'critical',
           title: `${co.coordinator.servers} servers run with per-server security counters`,
           detail: `With SENTINEL_STORE=memory, each server counts on its own: rate limits, password guesses and scan detection allow ${co.coordinator.servers} times as much.`,
           fix: 'Remove SENTINEL_STORE=memory (the default, postgres, shares counters), or use SENTINEL_STORE=redis with REDIS_URL.',

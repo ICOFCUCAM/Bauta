@@ -8,6 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **25 more Sentinel signatures (51 in all)**, written for the attack classes of the OWASP Core Rule Set that Bauta didn't catch: more SQL injection forms (UNION probes of `pg_catalog` and `information_schema`, stacked `DROP`/`COPY … PROGRAM`, boolean and error-based blind, catalog probing), any HTML event handler and obfuscated `javascript:` URLs, local and remote file inclusion, PHP, Java, .NET and Node deserialization, XXE and XInclude, request smuggling and Unicode header injection, LDAP and XPath injection, server-side includes, Shellshock, session fixation, null bytes and overlong UTF-8. A clear SQL injection now blocks on its own; ambiguous forms are still only logged. The false-positive corpus grew to 55 realistic benign requests (PostgREST queries, auth, Markdown and code in JSON). See [Sentinel detection layers](docs/security.md#sentinel-detection-layers).
+- **`SENTINEL_REQUIRE_SHARED_STORE`** (off by default): a server refuses to start when other servers are running and `SENTINEL_STORE=memory` keeps counters per server.
+
+### Changed
+
+- Sentinel: with more than one server running, counters that aren't shared (`SENTINEL_STORE=memory`) are a critical posture finding and fail the `sentinel` deployment gate (they were a high finding and passed the gate).
+- Sentinel's `sqli-time` rule no longer blocks a bare `sleep(…)` in JSON bodies (code in notes and snippets was blocked); `sleep()` and `benchmark()` count only after `AND`, `OR`, `SELECT`, `UNION` or `||`. `pg_sleep` still blocks.
+- The security and deployment docs say plainly that Sentinel is an application-level guard and recommend a network-level DDoS provider in front of the server.
+
 - **OPALAVA connector** (protocol `bauta-opalava/1`, off until an owner connects): Bauta sends metadata-only security events (pseudonymous users, no bodies, tokens, emails or file names) and fetches decisions signed by OPALAVA, which it checks, stores and applies only for classes an owner made automatic, or from the new **Security decisions** inbox, never before the owner has confirmed OPALAVA's key fingerprints. Blocks, rate limits, session revocation, MFA step-up, suspended exports and file quarantine, each capped, refusing protected addresses and accounts, and expiring on their own; disconnecting lifts them all. Studio → Settings → OPALAVA, `bauta opalava`, `/admin/v1/opalava`, `OPALAVA_*` settings. See [security.md](docs/security.md#opalava-connector).
 
 ### Changed
