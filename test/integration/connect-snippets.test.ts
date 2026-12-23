@@ -129,7 +129,7 @@ test(
         /exports\.createClient/,
         `TS ${major}`,
       );
-      assert.match(readFileSync(path.join(client, 'dist/index.js'), 'utf8'), /export \{ createClient/, `TS ${major}`);
+      assert.match(readFileSync(path.join(client, 'dist/index.js'), 'utf8'), /export function createClient/, `TS ${major}`);
     }
 
     // The other clients' install lines point at paths that exist in the clone.
