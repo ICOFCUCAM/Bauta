@@ -721,8 +721,8 @@ async function collect(
       hash: string | null;
     }>(
       `SELECT id::text, at, actor, action, target, detail->'keys' AS keys, hash
-         FROM bauta.audit_log WHERE at >= $1 AND at < $2 ORDER BY id`,
-      [p.from, p.to],
+         FROM bauta.audit_log WHERE at >= $1 AND at < $2 AND action ~ $3 ORDER BY id LIMIT $4`,
+      [p.from, p.to, CHANGE_ACTIONS.source, MAX_CHANGES + 1],
     );
     const picked = r.filter((e) => CHANGE_ACTIONS.test(e.action));
     return {
