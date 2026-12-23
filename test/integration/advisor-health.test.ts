@@ -185,3 +185,127 @@ test('issues: categories, a category filter, and a page per issue with its histo
   assert.equal((await admin('GET', '/admin/v1/issues/alert%3Aabc')).statusCode, 404);
   assert.equal((await admin('GET', '/admin/v1/issues/whatever')).statusCode, 404);
 });
+
+test('rules: database down, database not usable and firing alerts are advisor rules that raise issues', async () => {
+  const { Advisor } = await import('../../src/schema/advisor.js');
+  const { Database } = await import('../../src/db/index.js');
+  const { batch9Lints } = await import('../../src/schema/health-lints.js');
+  const kinds = ((await admin('GET', '/admin/v1/advisors/rules')).json() as { kind: string; type: string }[]).filter(
+    (r) => ['database_unreachable', 'database_not_usable', 'alerts_firing'].includes(r.kind),
+  );
+  assert.deepEqual(kinds.map((r) => [r.kind, r.type]).sort(), [
+    ['alerts_firing', 'health'],
+    ['database_not_usable', 'health'],
+    ['database_unreachable', 'health'],
+  ]);
+
+  // Infrastructure alerts firing: a live finding per incident, which the rule can turn off,
+  // and which then also keeps firing alerts out of Issues.
+  await s.ctx.db.query(`UPDATE bauta.alert_incidents SET resolved_at = now() WHERE resolved_at IS NULL`);
+  await s.ctx.db.query(
+    `INSERT INTO bauta.alert_incidents (rule_name, severity, message) VALUES ('Disk nearly full', 'critical', '95% used')`,
+  );
+  let health = (await admin('GET', '/admin/v1/advisors?type=health')).json();
+  const firing = health.findings.find(
+    (f: F & { resolved_at: string | null }) => f.kind === 'alerts_firing' && !f.resolved_at,
+  );
+  assert.ok(firing, JSON.stringify(health.findings.map((f: F) => f.kind)));
+  assert.equal(firing.level, 'error');
+  assert.match(firing.detail, /#\/observability\/~alerts/);
+  let issues = (await admin('GET', '/admin/v1/issues')).json();
+  assert.ok(issues.open.some((i: { title: string }) => i.title === 'Alert: Disk nearly full'));
+  // Listed once (as the alert), not again as its advisor finding.
+  assert.ok(!issues.open.some((i: { id: string }) => i.id.startsWith('advisor:alerts_firing')));
+  assert.equal((await admin('PUT', '/admin/v1/advisors/rules/alerts_firing', { enabled: false })).statusCode, 200);
+  issues = (await admin('GET', '/admin/v1/issues')).json();
+  assert.ok(!issues.open.some((i: { title: string }) => i.title === 'Alert: Disk nearly full'));
+  health = (await admin('GET', '/admin/v1/advisors?type=health')).json();
+  assert.ok(
+    !health.findings.some((f: F & { resolved_at: string | null }) => f.kind === 'alerts_firing' && !f.resolved_at),
+  );
+  await admin('PUT', '/admin/v1/advisors/rules/alerts_firing', { enabled: true });
+  await s.ctx.db.query(`UPDATE bauta.alert_incidents SET resolved_at = now() WHERE resolved_at IS NULL`);
+
+  // Database not usable: a connection with default_transaction_read_only on still stores the finding.
+  const url = s.ctx.cfg.databaseUrl;
+  const ro = new Database(url, 2, { default_transaction_read_only: 'on' });
+  try {
+    const a = new Advisor(ro, { intervalMs: 0, autoAnalyze: false, cfg: s.ctx.cfg });
+    const r = await a.runLive();
+    assert.ok(r && r.findings >= 1, JSON.stringify(r));
+    const row = (
+      await s.ctx.db.query(
+        `SELECT level, title, resolved_at FROM bauta.advisor_findings WHERE key = 'database_not_usable:database'`,
+      )
+    ).rows[0];
+    assert.equal(row.level, 'error');
+    assert.match(row.title, /read-only/);
+    assert.equal(row.resolved_at, null);
+    issues = (await admin('GET', '/admin/v1/issues')).json();
+    assert.ok(issues.open.some((i: { id: string }) => i.id === 'advisor:database_not_usable:database'));
+  } finally {
+    await ro.close();
+  }
+  // Writable again: the next live run resolves it.
+  await s.advisor.runLive();
+  assert.ok(
+    (await s.ctx.db.query(`SELECT resolved_at FROM bauta.advisor_findings WHERE key = 'database_not_usable:database'`))
+      .rows[0].resolved_at,
+  );
+  // Close to transaction ID wraparound (the age is not something a test can reach for real).
+  const found: { kind: string; level: string; title: string }[] = [];
+  await batch9Lints(
+    (async (sql: string) =>
+      sql.includes('pg_is_in_recovery') ? [{ recovery: false, ro: false, xid_age: '1700000000' }] : []) as never,
+    (f) => found.push(f),
+    async (name, fn) => (name === 'database usable' ? fn() : undefined),
+  );
+  assert.deepEqual(
+    found.map((f) => [f.kind, f.level]),
+    [['database_not_usable', 'error']],
+  );
+  assert.match(found[0].title, /79% of the way to wraparound/);
+
+  // Database process down: nothing answers, so the advisor keeps the outage, Issues shows it from
+  // memory, and it is stored as a resolved finding once the database is back.
+  const gone = new Database('postgres://postgres@127.0.0.1:1/postgres', 1);
+  const a = new Advisor(gone, { intervalMs: 0, autoAnalyze: false, cfg: s.ctx.cfg });
+  await assert.rejects(a.runLive());
+  const o = a.outage();
+  assert.equal(o?.kind, 'database_unreachable');
+  assert.match(o!.detail!, /ECONNREFUSED|connect/);
+  const { default: Fastify } = await import('fastify');
+  const { advisorRoutes } = await import('../../src/schema/advisor-routes.js');
+  const app = Fastify();
+  advisorRoutes(app, { ...s.ctx, db: gone } as typeof s.ctx, a);
+  try {
+    const down = await app.inject({ method: 'GET', url: '/admin/v1/issues', headers: { apikey: service } });
+    assert.equal(down.statusCode, 200, down.body);
+    assert.equal(down.json().database_unreachable, true);
+    assert.equal(down.json().open[0].id, 'advisor:database_unreachable:database');
+    assert.equal(down.json().open[0].severity, 'critical');
+  } finally {
+    await app.close();
+    await gone.close();
+  }
+  (a as unknown as { db: unknown }).db = s.ctx.db;
+  await a.runLive();
+  assert.equal(a.outage(), undefined);
+  const rec = (
+    await s.ctx.db.query(
+      `SELECT title, resolved_at FROM bauta.advisor_findings WHERE kind = 'database_unreachable' ORDER BY first_seen DESC`,
+    )
+  ).rows;
+  assert.equal(rec.length, 1);
+  assert.match(rec[0].title, /did not answer for about 1 minute/);
+  assert.ok(rec[0].resolved_at);
+  issues = (await admin('GET', '/admin/v1/issues?category=health')).json();
+  assert.ok(issues.resolved.some((i: { id: string }) => i.id.startsWith('advisor:database_unreachable:')));
+  // Turned off, an outage is not shown.
+  await admin('PUT', '/admin/v1/advisors/rules/database_unreachable', { enabled: false });
+  const b = new Advisor(s.ctx.db, { intervalMs: 0, autoAnalyze: false, cfg: s.ctx.cfg });
+  await b.runLive();
+  b.noteUnreachable(new Error('down'));
+  assert.equal(b.outage(), undefined);
+  await admin('PUT', '/admin/v1/advisors/rules/database_unreachable', { enabled: true });
+});

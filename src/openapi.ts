@@ -1615,6 +1615,21 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(400, 403) },
         }),
       },
+      '/admin/v1/observability/storage': {
+        get: op(
+          'Observability',
+          'Storage report: objects and bytes per bucket, upload and download volume, error rate, operations, image transformation cache',
+          SERVICE,
+          {
+            parameters: [
+              query('range', '15m, 1h, 6h, 24h, 7d, 28d, 30d or 90d'),
+              query('from', 'Start (ISO date)'),
+              query('to', 'End (ISO date)'),
+            ],
+            responses: { 200: ok('Result'), ...errors(400, 403) },
+          },
+        ),
+      },
       '/admin/v1/observability/realtime': {
         get: op('Observability', 'Connections, subscriptions and message rates', SERVICE, {
           parameters: [
@@ -3613,6 +3628,7 @@ export function openApiSpec(): Record<string, unknown> {
               query('until', 'Before this time (ISO 8601)'),
               query('status', '2xx, 3xx, 4xx, 5xx, error, or a status code'),
               query('trigger', 'http, schedule or preview'),
+              query('node', 'Only invocations run by this server (node id, as stats.nodes lists them)'),
               query('version', 'Function version', { type: 'integer' }),
               query('q', 'Text in the path, error, request id or console output'),
               query('before_id', 'Page: entries older than this id (from the x-next-before-id header)', {
@@ -3880,9 +3896,12 @@ export function openApiSpec(): Record<string, unknown> {
               query('range', '10m to 90d, e.g. 24h (default)'),
               query('from', 'Start (ISO date), instead of range'),
               query('to', 'End (ISO date)'),
+              query('node', 'Only invocations run by this server (node id)'),
             ],
             responses: {
-              200: ok('Totals, a series with one point per step, and counts by status'),
+              200: ok(
+                'Totals, a series with one point per step, counts by status, and the servers (nodes) that ran it',
+              ),
               ...errors(400, 404),
             },
           },
@@ -4439,7 +4458,7 @@ export function openApiSpec(): Record<string, unknown> {
           SERVICE,
           {
             description:
-              'Each issue has a category (security, performance or health); by_category counts the open ones.',
+              'Each issue has a category (security, performance or health); by_category counts the open ones. When the database does not answer, the list holds only the outage the advisor saw (database_unreachable: true). Firing alerts are left out while the alerts_firing rule is off.',
             parameters: [query('category', 'Only this category', { enum: ['security', 'performance', 'health'] })],
             responses: { 200: ok('Issues'), ...errors(400) },
           },

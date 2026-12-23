@@ -194,7 +194,9 @@ Studio shows the versions on each function's page, with **View source** and **Ro
 
 Each invocation is logged with its status, duration, `console.*` output and every outbound request. The logs are kept for 7 days. In Studio, each function's **Invocations** list filters by time range, status (2xx to 5xx, or errors), trigger (HTTP, scheduled or preview) and text in the path, error, request id or console output, and loads older entries on request. The same filters are query parameters of `GET /admin/v1/functions/<name>/logs`: `since`, `until`, `status` (`2xx`…`5xx`, `error`, or a code), `trigger`, `version`, `q` and `limit` (up to 500). When there are more, the `x-next-before-id` header gives the `before_id` for the next page.
 
-Each function's page in Studio also charts its invocations, errors, 95th-percentile duration and cold starts over the last hour, day, week or month, with totals, the median duration, WebSocket sessions and a count by status code. The same numbers are at `GET /admin/v1/functions/<name>/stats?range=24h` (or `from` and `to`).
+Each function's page in Studio also charts its invocations, errors, 95th-percentile duration and cold starts over the last hour, day, week, 28 days or 30 days, with totals, the median duration, WebSocket sessions and a count by status code. The same numbers are at `GET /admin/v1/functions/<name>/stats?range=24h` (or `from` and `to`).
+
+**Which server ran it.** Each invocation records the server (node id, as Observability → Servers lists it) that ran it: the self-hosted counterpart of the regions a hosted platform offers. When more than one server ran a function, its page offers a **server** filter for the metrics and the invocation list. `stats` returns `nodes` (each server with its invocations and errors) and takes `node=` to show one; `logs` takes `node=` too, and SQL over logs has a `node` column in `function_logs`. Invocations logged before this release have no server.
 
 ## Current limitations
 

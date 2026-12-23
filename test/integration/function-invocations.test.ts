@@ -95,3 +95,64 @@ test('invocation history pages with before_id', async () => {
     [...seen].sort((a, b) => b - a),
   );
 });
+
+test('each invocation records the server that ran it; stats and history filter by server', async () => {
+  const d = await fetch(`${base}/admin/v1/functions/where`, {
+    method: 'PUT',
+    headers: { apikey: service, 'content-type': 'application/json' },
+    body: JSON.stringify({ source: `export default { fetch: () => new Response('here') }`, verify_jwt: false }),
+  });
+  assert.ok(d.status < 300, await d.text());
+  assert.equal(await (await fetch(`${base}/functions/v1/where`)).text(), 'here');
+  const [me] = (await s.ctx.db.query(`SELECT id FROM sentinel.nodes ORDER BY last_seen DESC LIMIT 1`)).rows;
+  let rows: any[] = [];
+  for (let i = 0; i < 50 && !rows.length; i++) {
+    rows = await (await fetch(`${base}/admin/v1/functions/where/logs`, { headers: { apikey: service } })).json();
+    if (!rows.length) await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.equal(rows[0].node, me.id);
+
+  // Two more servers ran "where": the stats name both, and a server filter narrows stats and history.
+  await s.ctx.db.query(
+    `INSERT INTO bauta.function_logs (function, version, at, method, path, status, duration_ms, node)
+     SELECT 'where', 1, now() - make_interval(mins => i), 'GET', '/n/' || i, CASE WHEN i = 0 THEN 500 ELSE 200 END, 5,
+            CASE WHEN i % 4 = 0 THEN 'node-b' ELSE 'node-a' END
+       FROM generate_series(0, 7) i`,
+  );
+  const stats = async (q: string) =>
+    (await fetch(`${base}/admin/v1/functions/where/stats?range=1h${q}`, { headers: { apikey: service } })).json();
+  const all = await stats('');
+  assert.deepEqual(all.nodes, [
+    { node: 'node-a', invocations: 6, errors: 0 },
+    { node: 'node-b', invocations: 2, errors: 1 },
+    { node: me.id, invocations: 1, errors: 0 },
+  ]);
+  assert.equal(all.totals.invocations, 9);
+  const b = await stats('&node=node-b');
+  assert.equal(b.node, 'node-b');
+  assert.equal(b.totals.invocations, 2);
+  assert.equal(b.totals.errors, 1);
+  assert.equal(
+    b.series.reduce((n: number, x: { invocations: number }) => n + x.invocations, 0),
+    2,
+  );
+  const hist = {
+    rows: (await (
+      await fetch(`${base}/admin/v1/functions/where/logs?node=node-a&limit=500`, { headers: { apikey: service } })
+    ).json()) as any[],
+  };
+  assert.equal(hist.rows.length, 6);
+  assert.ok(hist.rows.every((r) => r.node === 'node-a'));
+  // SQL over logs sees the server too.
+  const sql = await fetch(`${base}/admin/v1/logs/sql`, {
+    method: 'POST',
+    headers: { apikey: service, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      sql: `select node, count(*)::int as n from function_logs where node like 'node-%' group by 1 order by 1`,
+    }),
+  });
+  assert.deepEqual((await sql.json()).rows, [
+    { node: 'node-a', n: 6 },
+    { node: 'node-b', n: 2 },
+  ]);
+});

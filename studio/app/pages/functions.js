@@ -605,12 +605,25 @@ function invocationHistory(name, panel) {
   const search = /** @type {HTMLInputElement} */ (
     h('input', { type: 'search', 'aria-label': 'Search invocations', placeholder: 'Search path, error, output' })
   );
+  // Offered when more than one server ran the function in the last 30 days.
+  const server = /** @type {HTMLSelectElement} */ (
+    h('select', { 'aria-label': 'Invocations from server', hidden: true }, h('option', { value: '' }, 'Any server'))
+  );
+  void api
+    .get(`/admin/v1/functions/${encodeURIComponent(name)}/stats`, { range: '30d' })
+    .then((/** @type {any} */ r) => {
+      const nodes = /** @type {{ node: string }[]} */ (r.nodes ?? []);
+      if (nodes.length < 2) return;
+      server.append(...nodes.map((n) => h('option', { value: n.node }, n.node)));
+      server.hidden = false;
+    })
+    .catch(() => {});
   /** @type {string | null} */
   let next = null;
   const more = /** @type {HTMLButtonElement} */ (
     h('button', { class: 'secondary', hidden: true, onclick: () => load(true) }, 'Load more')
   );
-  const filtered = () => Boolean(range.value || status.value || trigger.value || search.value.trim());
+  const filtered = () => Boolean(range.value || status.value || trigger.value || server.value || search.value.trim());
   /** @param {string | undefined} before */
   const fetchPage = async (before) => {
     const res = await api.request('GET', `/admin/v1/functions/${encodeURIComponent(name)}/logs`, {
@@ -620,6 +633,7 @@ function invocationHistory(name, panel) {
         since: range.value ? new Date(Date.now() - Number(range.value) * 3_600_000).toISOString() : undefined,
         status: status.value,
         trigger: trigger.value,
+        node: server.value || undefined,
         q: search.value.trim(),
         before_id: before,
       },
@@ -649,12 +663,12 @@ function invocationHistory(name, panel) {
   };
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
-  for (const el of [range, status, trigger]) el.addEventListener('change', () => load());
+  for (const el of [range, status, trigger, server]) el.addEventListener('change', () => load());
   search.addEventListener('input', () => {
     clearTimeout(timer);
     timer = setTimeout(() => load(), 300);
   });
-  const toolbar = h('div', { class: 'toolbar' }, range, status, trigger, search);
+  const toolbar = h('div', { class: 'toolbar' }, range, status, trigger, server, search);
   return { toolbar, more, render, fetch: fetchPage, filtered };
 }
 
@@ -669,6 +683,7 @@ function metricsCard(name) {
         ['1h', 'Last hour'],
         ['24h', 'Last 24 hours'],
         ['7d', 'Last 7 days'],
+        ['28d', 'Last 28 days'],
         ['30d', 'Last 30 days'],
       ].map(([v, l]) => h('option', { value: v, selected: v === '24h' }, l)),
     )
@@ -681,9 +696,31 @@ function metricsCard(name) {
       : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   };
   const ms = (/** @type {number | null} */ n) => (n === null || n === undefined ? '–' : `${Math.round(n)} ms`);
+  // With several servers: which one ran the invocations (the self-hosted counterpart of regions).
+  const server = /** @type {HTMLSelectElement} */ (
+    h('select', { 'aria-label': 'Server', hidden: true }, h('option', { value: '' }, 'All servers'))
+  );
   const load = async () => {
     try {
-      const r = await api.get(`/admin/v1/functions/${encodeURIComponent(name)}/stats`, { range: range.value });
+      const r = await api.get(`/admin/v1/functions/${encodeURIComponent(name)}/stats`, {
+        range: range.value,
+        node: server.value || undefined,
+      });
+      const chosen = server.value;
+      /** @type {{ node: string; invocations: number; errors: number }[]} */
+      const nodes = r.nodes ?? [];
+      server.hidden = nodes.length < 2 && !chosen;
+      replace(
+        server,
+        h('option', { value: '' }, 'All servers'),
+        ...nodes.map((n) =>
+          h(
+            'option',
+            { value: n.node, selected: n.node === chosen },
+            `${n.node} (${n.invocations.toLocaleString()}${n.errors ? `, ${n.errors} errors` : ''})`,
+          ),
+        ),
+      );
       const t = r.totals;
       /** @param {string} title @param {string} key @param {(n: number) => string} fmt */
       const chart = (title, key, fmt) =>
@@ -744,8 +781,14 @@ function metricsCard(name) {
     }
   };
   range.addEventListener('change', load);
+  server.addEventListener('change', load);
   void load();
-  return h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', null, 'Metrics'), range), body);
+  return h(
+    'div',
+    { class: 'card' },
+    h('div', { class: 'card-head' }, h('h2', null, 'Metrics'), h('div', { class: 'toolbar' }, server, range)),
+    body,
+  );
 }
 
 /** A schedule's run history. @param {any} s */
@@ -1009,6 +1052,7 @@ function logEntry(l) {
       blocked.length ? h('span', { class: 'badge bad' }, `${blocked.length} blocked fetch`) : null,
     ),
     l.error ? h('p', { class: 'error' }, l.error) : null,
+    l.node ? h('p', { class: 'muted small' }, `Server ${l.node}`) : null,
     l.logs.length
       ? h('pre', null, l.logs.map((/** @type {any} */ x) => `[${x.level}] ${x.msg}`).join('\n'))
       : h('p', { class: 'muted' }, 'No console output.'),

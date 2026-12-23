@@ -437,6 +437,22 @@ export function qi(name) {
   return '"' + String(name).replace(/"/g, '""') + '"';
 }
 
+/**
+ * Text with Studio's own links (`#/…`, as findings write them) made clickable. Only in-app hash
+ * links become anchors; anything else stays text. A link written in brackets keeps its brackets.
+ * @param {string} text
+ * @returns {Child[]}
+ */
+export function linkify(text) {
+  return String(text)
+    .split(/(#\/[^\s)]+)/)
+    .flatMap((part, i) => {
+      if (i % 2 === 0) return part ? [part] : [];
+      const href = part.replace(/[.,;:]+$/, '');
+      return [h('a', { href }, href), part.slice(href.length)];
+    });
+}
+
 /** @param {Child} title @param {Child} [actions] @param {Child} [subtitle] */
 export function pageHeader(title, actions, subtitle) {
   return h(

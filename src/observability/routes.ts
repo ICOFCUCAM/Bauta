@@ -8,6 +8,7 @@ import {
   databaseDashboard,
   functionsDashboard,
   infraDashboard,
+  storageDashboard,
   metricSeries,
   overview,
   parseRange,
@@ -101,6 +102,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     realtime: realtimeDashboard,
     webhooks: webhooksDashboard,
     infrastructure: infraDashboard,
+    storage: storageDashboard,
   };
   for (const [name, fn] of Object.entries(views))
     app.get(`/admin/v1/observability/${name}`, async (req) => {

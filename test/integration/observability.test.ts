@@ -206,6 +206,54 @@ test('metrics: samples, the metrics API, database, realtime, infrastructure and 
   assert.equal((await req('GET', '/admin/v1/usage?month=bad')).statusCode, 400);
 });
 
+test('storage report: bytes and objects per bucket, upload and download volume, errors, image cache', async () => {
+  const auth = { authorization: `Bearer ${service}` };
+  assert.equal((await req('POST', '/storage/v1/bucket', { id: 'pics', name: 'pics' }, auth)).statusCode, 200);
+  for (const [name, body] of [
+    ['a.txt', 'x'.repeat(1000)],
+    ['b.txt', 'y'.repeat(500)],
+  ])
+    assert.equal(
+      (await req('POST', `/storage/v1/object/pics/${name}`, body, { ...auth, 'content-type': 'text/plain' }))
+        .statusCode,
+      200,
+    );
+  assert.equal((await req('GET', '/storage/v1/object/pics/a.txt', undefined, auth)).statusCode, 200);
+  assert.equal((await req('GET', '/storage/v1/object/pics/missing.txt', undefined, auth)).statusCode, 404);
+  await s.storageLog.flush();
+  // Image renders say whether the transformation cache served them (x-transform-cache).
+  await s.ctx.db.query(`
+    INSERT INTO storage.access_log (at, request_id, method, operation, bucket_id, name, status, bytes_in, bytes_out, duration_ms, cache)
+    VALUES (now(), 'r1', 'GET', 'render', 'pics', 'p.png', 200, 0, 300, 40, 'miss'),
+           (now(), 'r2', 'GET', 'render', 'pics', 'p.png', 200, 0, 300, 2, 'hit'),
+           (now(), 'r3', 'GET', 'render', 'pics', 'p.png', 200, 0, 300, 2, 'hit'),
+           (now(), 'r4', 'GET', 'download', 'pics', 'a.txt', 503, 0, 0, 5, NULL)`);
+  const r = await req('GET', '/admin/v1/observability/storage?range=1h');
+  assert.equal(r.statusCode, 200, r.body);
+  const st = r.json();
+  const pics = st.buckets.find((b: { bucket: string }) => b.bucket === 'pics');
+  assert.equal(pics.objects, 2);
+  assert.equal(pics.bytes, 1500);
+  assert.equal(pics.bytes_uploaded, 1500);
+  assert.ok(pics.bytes_downloaded >= 1000 + 900, JSON.stringify(pics));
+  assert.equal(st.totals.bytes_uploaded, 1500);
+  assert.equal(st.totals.errors, 1);
+  assert.ok(st.totals.client_errors >= 1);
+  assert.ok(st.totals.error_rate > 0 && st.totals.error_rate < 1);
+  assert.deepEqual(st.totals.transform_cache, { hits: 2, renders: 3, hit_rate: 2 / 3 });
+  assert.equal(
+    st.series.reduce((n: number, x: { uploads: number }) => n + x.uploads, 0),
+    2,
+  );
+  assert.equal(
+    st.series.reduce((n: number, x: { transform_hits: number }) => n + x.transform_hits, 0),
+    2,
+  );
+  const up = st.operations.find((o: { operation: string }) => o.operation === 'upload');
+  assert.equal(up.requests, 2);
+  assert.equal((await req('GET', '/admin/v1/observability/storage?range=1y')).statusCode, 400);
+});
+
 test('webhook analytics: per-destination success, latency and the queue', async () => {
   await s.ctx.db.query(`CREATE TABLE public.orders (id serial PRIMARY KEY, total int)`);
   await s.ctx.schema.load();

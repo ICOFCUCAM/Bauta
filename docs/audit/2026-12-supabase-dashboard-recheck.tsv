@@ -266,7 +266,7 @@ n	title	verdict	evidence	missing
 265	Rule: No network restrictions	Done	src/schema/lints.ts:803 network_restrictions_unset	
 266	Rule: Minimum password length not set or inadequate	Done	src/schema/health-lints.ts:206 auth_password_min_length	
 267	Rule: PITR not enabled	Done	Advisor rule pitr_disabled (security) raised while point-in-time recovery is off (src/schema/health-lints.ts)	
-268	Rule: PITR archiving may be broken	Done	src/sentinel/auditor.ts:349-372 pitr-not-streaming/pitr-no-base/pitr-drill-failed; surfaced in Issues advisor-routes.ts:178	
+268	Rule: PITR archiving may be broken	Done	src/sentinel/auditor.ts:357 pitr-not-streaming, :365 pitr-no-base, :374 pitr-drill-failed; surfaced in Issues src/schema/advisor-routes.ts (source sentinel_audit); test/integration/pitr.test.ts:309 (not-streaming, orphaned slot) and :322 (no base, failed drill read from the recoveries directory)	
 269	Rule: Leaked Password Protection Disabled	Done	src/schema/lints.ts:776 auth_leaked_password_protection	
 270	Rule: Insufficient MFA Options	Done	src/schema/lints.ts:794 auth_insufficient_mfa_options	
 271	Rule: Password Policy Missing	Done	src/schema/health-lints.ts:216 auth_password_policy_missing	
@@ -280,14 +280,14 @@ n	title	verdict	evidence	missing
 279	Rule: Signed-In Users Can See Object in GraphQL Schema	Done	src/schema/health-lints.ts:238 graphql_authenticated_table_exposed	
 280	Rule: Public Can Execute SECURITY DEFINER Function	Done	src/schema/lints.ts:614 security_definer_function_executable (anon)	
 281	Rule: Signed-In Users Can Execute SECURITY DEFINER Function	Done	src/schema/lints.ts:614 security_definer_function_executable (authenticated)	
-282	Rule: Database process is down	Done	src/observability/health.ts:156 database not answering -> fail; advisors.js:85 fallback when DB down	
-283	Rule: Database not usable	Done	src/observability/health.ts:136-155 recovery/read-only/xid wraparound	
+282	Rule: Database process is down	Done	src/schema/health-lints.ts:64 rule database_unreachable (Advisors → Rules); src/schema/advisor.ts:425 noteUnreachable/outage() keep the outage in memory, recorded as a resolved finding when the DB answers; src/schema/advisor-routes.ts:152 Issues shows it while the DB is down; Health tab check kept (src/observability/health.ts); test/integration/advisor-health.test.ts:189	
+283	Rule: Database not usable	Done	src/schema/health-lints.ts:72 rule database_not_usable, live check :369 (standby, default_transaction_read_only, XID wraparound); advisor stores it with BEGIN READ WRITE; Health tab check kept; test/integration/advisor-health.test.ts:189	
 284	Rule: Database connection limit reached	Done	src/observability/health.ts:191 db_connections_percent (sampler.ts:205); advisor.ts:341 connections_near_limit	
 285	Rule: Data API error rate is persistently high	Done	src/schema/health-lints.ts:293 service error rates (api_error_rate_high) over request_stats; live re-run advisor.ts:433	
 286	Rule: Auth error rate is persistently high	Done	src/schema/health-lints.ts:293 service error rates (auth_error_rate_high) over request_stats; live re-run advisor.ts:433	
 287	Rule: Storage error rate is persistently high	Done	src/schema/health-lints.ts:293 service error rates (storage_error_rate_high) over request_stats; live re-run advisor.ts:433	
 288	Rule: Edge Function error rate is persistently high	Done	src/schema/health-lints.ts:293 service error rates (functions_error_rate_high) over request_stats; live re-run advisor.ts:433	
-289	Rule: Infrastructure alerts firing	Done	src/observability/health.ts:53-72 incidents check -> #/observability/~alerts	
+289	Rule: Infrastructure alerts firing	Done	src/schema/health-lints.ts:80 rule alerts_firing, live check :402 (one finding per firing incident); turning it off keeps firing alerts out of Issues (src/schema/advisor-routes.ts:192 and alert loop); test/integration/advisor-health.test.ts:189	
 290	Rule: Realtime authorization checks are slow	Done	src/schema/health-lints.ts:326 realtime_authz_p95_ms recorded at sampler.ts:109	
 291	Rule: Realtime Postgres Changes volume increased sharply	Done	src/schema/health-lints.ts:338 realtime_changes_per_min recorded at sampler.ts:103 (realtime/index.ts:237)	
 292	Rule: Realtime concurrent clients are close to the limit	Done	src/schema/health-lints.ts:359 realtime_connections_percent recorded at sampler.ts:104	
@@ -303,7 +303,7 @@ n	title	verdict	evidence	missing
 302	Data API	Done	studio/app/pages/observability.js:778 ?service=api; telemetry.ts:84	
 303	Auth	Done	studio/app/pages/observability.js:887; analytics.ts:184 authDashboard	
 304	Edge Functions	Done	studio/app/pages/observability.js:1206; analytics.ts:374 functionsDashboard (function_logs.cold_start migration 0016)	
-305	Storage	Done	studio/app/pages/observability.js:778 ?service=storage; telemetry.ts:86	
+305	Storage	Done	src/observability/analytics.ts:188 storageDashboard (bytes/objects per bucket, uploaded/downloaded per bucket and over time, error rate, operations p95, image transformation cache hits) at GET /admin/v1/observability/storage; studio/app/pages/observability.js:976 storageReport on ?service=storage; test/integration/observability.test.ts:209	
 306	Realtime	Done	studio/app/pages/observability.js:1272; analytics.ts:400 realtimeDashboard (every charted metric sampled, sampler.ts:95-113)	
 307	Observability	Done	src/observability/logs-routes.ts:91 POST /admin/v1/logs/events -> custom_logs view (migrations/0052_recheck_logs.sql:6); access.ts:396	
 308	Create Custom Report	Done	studio/app/pages/observability-more.js:315 New report; logs-routes.ts:270	
@@ -316,7 +316,7 @@ n	title	verdict	evidence	missing
 315	Observability / Api overview	Done	studio/app/pages/observability.js:778	
 316	Observability / Postgrest	Done	studio/app/pages/observability.js:778 ?service=api	
 317	Observability / Query performance	Done	studio/app/pages/database-more.js:659	
-318	Observability / Storage	Done	studio/app/pages/observability.js:778 ?service=storage	
+318	Observability / Storage	Done	Same as 305: studio/app/pages/observability.js:976 storage report charts on Observability → API & services (storage); test/integration/observability.test.ts:209	
 319	Time range: Last 10 minutes	Done	studio/app/pages/observability.js:39 RANGES 10m; analytics.ts:17 PRESETS	
 320	Time range: Last 30 minutes	Done	studio/app/pages/observability.js:39 RANGES 30m; analytics.ts:17 PRESETS	
 321	Time range: Last 60 minutes	Done	studio/app/pages/observability.js:39 RANGES 1h; analytics.ts:17 PRESETS	
@@ -324,24 +324,24 @@ n	title	verdict	evidence	missing
 323	Time range: Last 24 hours	Done	studio/app/pages/observability.js:39 RANGES 24h; analytics.ts:17 PRESETS	
 324	Time range: Last 7 days	Done	studio/app/pages/observability.js:39 RANGES 7d; analytics.ts:17 PRESETS	
 325	Time range: Last 14 days	Done	studio/app/pages/observability.js:39 RANGES 14d; analytics.ts:17 PRESETS	
-326	Time range: Last 28 days	Done	studio/app/pages/observability.js:39 RANGES 30d + custom range (:62); server accepts 28d (analytics.ts:27)	
-327	Edge Functions region filter: Tokyo	Cloud-only	src/functions/routes.ts:952 function_logs has no region; functions run on your own servers	
-328	Edge Functions region filter: Seoul	Cloud-only	src/functions/routes.ts:952 function_logs has no region; functions run on your own servers	
-329	Edge Functions region filter: Mumbai	Cloud-only	src/functions/routes.ts:952 function_logs has no region; functions run on your own servers	
-330	Edge Functions region filter: Singapore	Cloud-only	src/functions/routes.ts:952 function_logs has no region; functions run on your own servers	
-331	Edge Functions region filter: Sydney	Cloud-only	src/functions/routes.ts:952 function_logs has no region; functions run on your own servers	
-332	Edge Functions region filter: Canada Central	Cloud-only	src/functions/routes.ts:952 function_logs has no region; functions run on your own servers	
-333	Edge Functions region filter: N. Virginia	Cloud-only	src/functions/routes.ts:952 function_logs has no region; functions run on your own servers	
-334	Edge Functions region filter: N. California	Cloud-only	src/functions/routes.ts:952 function_logs has no region; functions run on your own servers	
-335	Edge Functions region filter: Oregon	Cloud-only	src/functions/routes.ts:952 function_logs has no region; functions run on your own servers	
-336	Edge Functions region filter: Frankfurt	Cloud-only	src/functions/routes.ts:952 function_logs has no region; functions run on your own servers	
-337	Edge Functions region filter: Ireland	Cloud-only	src/functions/routes.ts:952 function_logs has no region; functions run on your own servers	
-338	Edge Functions region filter: London	Cloud-only	src/functions/routes.ts:952 function_logs has no region; functions run on your own servers	
-339	Edge Functions region filter: Paris	Cloud-only	src/functions/routes.ts:952 function_logs has no region; functions run on your own servers	
-340	Edge Functions region filter: São Paulo	Cloud-only	src/functions/routes.ts:952 function_logs has no region; functions run on your own servers	
+326	Time range: Last 28 days	Done	studio/app/pages/observability.js:41 RANGES includes 28d (and 30d); studio/app/pages/functions.js metrics range has Last 28 days; server PRESETS 28d (src/observability/analytics.ts:27); test/e2e/studio.test.ts:776	
+327	Edge Functions region filter: Tokyo	Cloud-only	Regions are the hosting platform; self-hosted equivalent built: migrations/0069_function_log_node.sql function_logs.node; src/functions/routes.ts:1041 records the node id; :285 ?node= on stats with nodes list (:354), :387 ?node= on logs; studio/app/pages/functions.js:699 server filter on metrics and :608 on invocations, shown when more than one server ran the function; test/integration/function-invocations.test.ts:99	
+328	Edge Functions region filter: Seoul	Cloud-only	Regions are the hosting platform; self-hosted equivalent built: migrations/0069_function_log_node.sql function_logs.node; src/functions/routes.ts:1041 records the node id; :285 ?node= on stats with nodes list (:354), :387 ?node= on logs; studio/app/pages/functions.js:699 server filter on metrics and :608 on invocations, shown when more than one server ran the function; test/integration/function-invocations.test.ts:99	
+329	Edge Functions region filter: Mumbai	Cloud-only	Regions are the hosting platform; self-hosted equivalent built: migrations/0069_function_log_node.sql function_logs.node; src/functions/routes.ts:1041 records the node id; :285 ?node= on stats with nodes list (:354), :387 ?node= on logs; studio/app/pages/functions.js:699 server filter on metrics and :608 on invocations, shown when more than one server ran the function; test/integration/function-invocations.test.ts:99	
+330	Edge Functions region filter: Singapore	Cloud-only	Regions are the hosting platform; self-hosted equivalent built: migrations/0069_function_log_node.sql function_logs.node; src/functions/routes.ts:1041 records the node id; :285 ?node= on stats with nodes list (:354), :387 ?node= on logs; studio/app/pages/functions.js:699 server filter on metrics and :608 on invocations, shown when more than one server ran the function; test/integration/function-invocations.test.ts:99	
+331	Edge Functions region filter: Sydney	Cloud-only	Regions are the hosting platform; self-hosted equivalent built: migrations/0069_function_log_node.sql function_logs.node; src/functions/routes.ts:1041 records the node id; :285 ?node= on stats with nodes list (:354), :387 ?node= on logs; studio/app/pages/functions.js:699 server filter on metrics and :608 on invocations, shown when more than one server ran the function; test/integration/function-invocations.test.ts:99	
+332	Edge Functions region filter: Canada Central	Cloud-only	Regions are the hosting platform; self-hosted equivalent built: migrations/0069_function_log_node.sql function_logs.node; src/functions/routes.ts:1041 records the node id; :285 ?node= on stats with nodes list (:354), :387 ?node= on logs; studio/app/pages/functions.js:699 server filter on metrics and :608 on invocations, shown when more than one server ran the function; test/integration/function-invocations.test.ts:99	
+333	Edge Functions region filter: N. Virginia	Cloud-only	Regions are the hosting platform; self-hosted equivalent built: migrations/0069_function_log_node.sql function_logs.node; src/functions/routes.ts:1041 records the node id; :285 ?node= on stats with nodes list (:354), :387 ?node= on logs; studio/app/pages/functions.js:699 server filter on metrics and :608 on invocations, shown when more than one server ran the function; test/integration/function-invocations.test.ts:99	
+334	Edge Functions region filter: N. California	Cloud-only	Regions are the hosting platform; self-hosted equivalent built: migrations/0069_function_log_node.sql function_logs.node; src/functions/routes.ts:1041 records the node id; :285 ?node= on stats with nodes list (:354), :387 ?node= on logs; studio/app/pages/functions.js:699 server filter on metrics and :608 on invocations, shown when more than one server ran the function; test/integration/function-invocations.test.ts:99	
+335	Edge Functions region filter: Oregon	Cloud-only	Regions are the hosting platform; self-hosted equivalent built: migrations/0069_function_log_node.sql function_logs.node; src/functions/routes.ts:1041 records the node id; :285 ?node= on stats with nodes list (:354), :387 ?node= on logs; studio/app/pages/functions.js:699 server filter on metrics and :608 on invocations, shown when more than one server ran the function; test/integration/function-invocations.test.ts:99	
+336	Edge Functions region filter: Frankfurt	Cloud-only	Regions are the hosting platform; self-hosted equivalent built: migrations/0069_function_log_node.sql function_logs.node; src/functions/routes.ts:1041 records the node id; :285 ?node= on stats with nodes list (:354), :387 ?node= on logs; studio/app/pages/functions.js:699 server filter on metrics and :608 on invocations, shown when more than one server ran the function; test/integration/function-invocations.test.ts:99	
+337	Edge Functions region filter: Ireland	Cloud-only	Regions are the hosting platform; self-hosted equivalent built: migrations/0069_function_log_node.sql function_logs.node; src/functions/routes.ts:1041 records the node id; :285 ?node= on stats with nodes list (:354), :387 ?node= on logs; studio/app/pages/functions.js:699 server filter on metrics and :608 on invocations, shown when more than one server ran the function; test/integration/function-invocations.test.ts:99	
+338	Edge Functions region filter: London	Cloud-only	Regions are the hosting platform; self-hosted equivalent built: migrations/0069_function_log_node.sql function_logs.node; src/functions/routes.ts:1041 records the node id; :285 ?node= on stats with nodes list (:354), :387 ?node= on logs; studio/app/pages/functions.js:699 server filter on metrics and :608 on invocations, shown when more than one server ran the function; test/integration/function-invocations.test.ts:99	
+339	Edge Functions region filter: Paris	Cloud-only	Regions are the hosting platform; self-hosted equivalent built: migrations/0069_function_log_node.sql function_logs.node; src/functions/routes.ts:1041 records the node id; :285 ?node= on stats with nodes list (:354), :387 ?node= on logs; studio/app/pages/functions.js:699 server filter on metrics and :608 on invocations, shown when more than one server ran the function; test/integration/function-invocations.test.ts:99	
+340	Edge Functions region filter: São Paulo	Cloud-only	Regions are the hosting platform; self-hosted equivalent built: migrations/0069_function_log_node.sql function_logs.node; src/functions/routes.ts:1041 records the node id; :285 ?node= on stats with nodes list (:354), :387 ?node= on logs; studio/app/pages/functions.js:699 server filter on metrics and :608 on invocations, shown when more than one server ran the function; test/integration/function-invocations.test.ts:99	
 341	Reports	Done	studio/app/pages/observability-more.js:315 #/observability/~reports	
 342	API Reports	Done	studio/app/pages/observability.js:778	
-343	Storage Reports	Done	studio/app/pages/observability.js:778 ?service=storage	
+343	Storage Reports	Done	Same as 305: src/observability/analytics.ts:188, studio/app/pages/observability.js:976; test/integration/observability.test.ts:209	
 344	Database Reports	Done	studio/app/pages/observability.js:1041	
 345	Query Performance Reports	Done	studio/app/pages/database-more.js:659	
 346	API Gateway	Done	studio/app/pages/observability.js:378 logs (all services); explorer.ts:33	
@@ -363,14 +363,14 @@ n	title	verdict	evidence	missing
 362	Auth Logs	Done	studio/app/pages/observability.js:357 service=auth	
 363	Storage Logs	Done	studio/app/pages/observability.js:357 service=storage	
 364	Realtime Logs	Done	studio/app/pages/observability.js:357 service=realtime	
-365	Go to logs	Done	studio/app/pages/observability.js:378 ?service=auth	
+365	Go to logs	Done	studio/app/pages/observability.js:431 logsLink() "Go to logs" on API & services (studio/app/pages/observability.js:871, ?service=<svc>), Auth (studio/app/pages/observability.js:1066), Database, Functions, Realtime, Webhooks -> #/observability/~logs?service=…&range=…; test/e2e/studio.test.ts:772-779	
 366	Logs	Done	studio/app/main.js:93 #/observability/~logs; main.js:87 #/logs audit log	
 367	Logs page	Done	studio/app/main.js:93 #/observability/~logs	
 368	Database process is down	Done	src/observability/health.ts:161 database check links #/observability/~logs?service=postgres	
-369	Data API error rate is persistently high	Done	src/observability/health.ts:82 error-rate check -> #/observability/~logs?level=error; health-lints.ts:314 per-service link text	
-370	Auth error rate is persistently high	Done	src/observability/health.ts:82 error-rate check -> #/observability/~logs?level=error; health-lints.ts:314 per-service link text	
-371	Storage error rate is persistently high	Done	src/observability/health.ts:82 error-rate check -> #/observability/~logs?level=error; health-lints.ts:314 per-service link text	
-372	Edge Function error rate is persistently high	Done	src/observability/health.ts:82 error-rate check -> #/observability/~logs?level=error; health-lints.ts:314 per-service link text	
+369	Data API error rate is persistently high	Done	src/observability/health.ts:82 error-rate check -> #/observability/~logs?level=error; studio/app/dom.js:426 linkify() makes #/ links in finding details clickable; used in studio/app/pages/advisors.js:181 (findings), :447 and :551 (issues), observability.js health checks; studio/app/pages/advisors.js renders the detail’s #/observability/~logs?service=…&level=error as a link; test/e2e/studio.test.ts (advisors)	
+370	Auth error rate is persistently high	Done	src/observability/health.ts:82 error-rate check -> #/observability/~logs?level=error; studio/app/dom.js:426 linkify() makes #/ links in finding details clickable; used in studio/app/pages/advisors.js:181 (findings), :447 and :551 (issues), observability.js health checks; studio/app/pages/advisors.js renders the detail’s #/observability/~logs?service=…&level=error as a link; test/e2e/studio.test.ts (advisors)	
+371	Storage error rate is persistently high	Done	src/observability/health.ts:82 error-rate check -> #/observability/~logs?level=error; studio/app/dom.js:426 linkify() makes #/ links in finding details clickable; used in studio/app/pages/advisors.js:181 (findings), :447 and :551 (issues), observability.js health checks; studio/app/pages/advisors.js renders the detail’s #/observability/~logs?service=…&level=error as a link; test/e2e/studio.test.ts (advisors)	
+372	Edge Function error rate is persistently high	Done	src/observability/health.ts:82 error-rate check -> #/observability/~logs?level=error; studio/app/dom.js:426 linkify() makes #/ links in finding details clickable; used in studio/app/pages/advisors.js:181 (findings), :447 and :551 (issues), observability.js health checks; studio/app/pages/advisors.js renders the detail’s #/observability/~logs?service=…&level=error as a link; test/e2e/studio.test.ts (advisors)	
 373	Logs / Replication logs	Done	src/db/replicas.ts:166 service replicas; pglogs.ts:148 postgres.replication; log-sql.ts:383	
 374	Logs / Cron logs	Done	studio/app/pages/database-more.js:830; cron_runs view	
 375	Logs / Explorer / Templates	Done	studio/app/pages/observability-more.js:286 templates list; logs-routes.ts:139	
@@ -380,9 +380,9 @@ n	title	verdict	evidence	missing
 379	Query template: Metadata IP	Done	src/observability/log-sql.ts:192 top-ips	
 380	Query template: Requests by Geography	Done	src/observability/log-sql.ts:334 requests-by-geography; telemetry.ts:307 data.country	
 381	Query template: Slow Response Time	Done	src/observability/log-sql.ts:156 slowest-routes	
-382	Query template: 500 Request Codes	Done	src/observability/log-sql.ts:169 status-codes / :124 recent-errors	
+382	Query template: 500 Request Codes	Done	src/observability/log-sql.ts:180 server-errors (status 500-599 only); test/integration/logs-reports.test.ts:158	
 383	Query template: Top Paths	Done	src/observability/log-sql.ts:180 top-paths	
-384	Query template: REST Requests	Done	migrations/0035_logs_reports.sql:56 api_logs view; observability.js service=api	
+384	Query template: REST Requests	Done	src/observability/log-sql.ts:191 rest-requests (api_logs, path under /rest/v1, per table); test/integration/logs-reports.test.ts:158 runs it against seeded logs	
 385	Query template: Errors	Done	src/observability/log-sql.ts:124,134 recent-errors / errors-by-service	
 386	Query template: Error Count by User	Done	src/observability/log-sql.ts:323 error-count-by-user	
 387	Query template: Auth Endpoint Events	Done	src/observability/log-sql.ts:215 failed-sign-ins (auth.login.* from telemetry.ts:104), :226 sign-ups	
