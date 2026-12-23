@@ -1,6 +1,7 @@
 // Usage: node bauta-opalava-1.gen-vectors.mjs bauta-opalava-1.vectors.json
 // Generates bauta-opalava-1.vectors.json deterministically, and checks every
-// expected decision result against a small reference checker of section 6.2.
+// expected result against small reference checkers of sections 5 (events) and
+// 6.2 (decisions).
 import { createPrivateKey, createPublicKey, sign, verify, createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { isIP } from 'node:net';
@@ -30,6 +31,7 @@ const seeds = {
   bauta: '4261757461207465737420736565642030303030303030303030303030303031',
   opalava: '4f50414c415641207465737420736565642030303030303030303030303030ff',
   other: '6f7468657220746573742073656564203030303030303030303030303030303f',
+  announced: '616e6e6f756e63656420746573742073656564203030303030303030303030a1',
 };
 const priv = Object.fromEntries(Object.entries(seeds).map(([k, s]) => [k, keyFromSeed(s)]));
 const keys = Object.fromEntries(
@@ -120,18 +122,36 @@ const scopeOk = (a, s) => {
   }
   return false;
 };
+const TS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+// A timestamp is a real instant written exactly as toISOString writes it (§3).
+const isTs = (t) => {
+  if (typeof t !== 'string' || !TS.test(t)) return false;
+  const ms = Date.parse(t);
+  return Number.isFinite(ms) && new Date(ms).toISOString() === t;
+};
+const plain = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+// §6.2 check 1: the common and decision fields other than action and scope.
+const fieldsOk = (d) =>
+  typeof d.installationId === 'string' && UUID.test(d.installationId) &&
+  typeof d.keyId === 'string' && KEYID.test(d.keyId) &&
+  typeof d.decisionId === 'string' && UUID.test(d.decisionId) &&
+  Number.isSafeInteger(d.sequence) && d.sequence >= 1 &&
+  [d.issuedAt, d.notBefore, d.expiresAt].every(isTs) &&
+  typeof d.reason === 'string' && d.reason.length >= 1 && d.reason.length <= 500 &&
+  (d.caseRef === undefined || (typeof d.caseRef === 'string' && d.caseRef.length <= 100));
 const check = (msg, st) => {
-  const d = msg.payload;
-  if (d.protocol !== P || d.kind !== 'decision') return 'protocol_mismatch';
-  const key = st.pinned[d.keyId];
+  const d = plain(msg) && plain(msg.payload) ? msg.payload : null;
+  if (!d || d.protocol !== P || d.kind !== 'decision' || !fieldsOk(d)) return 'protocol_mismatch';
+  const key = Object.hasOwn(st.pinned, d.keyId) ? st.pinned[d.keyId] : undefined;
   if (!key) return 'unknown_key';
   let ok = false;
-  try { ok = verify(null, Buffer.from(canonical(d)), createPublicKey({ key: Buffer.from(key, 'base64'), format: 'der', type: 'spki' }), Buffer.from(msg.signature, 'base64url')); } catch { ok = false; }
+  try { ok = verify(null, Buffer.from(canonical(d)), createPublicKey({ key: Buffer.from(key.publicKey, 'base64'), format: 'der', type: 'spki' }), Buffer.from(msg.signature, 'base64url')); } catch { ok = false; }
   if (!ok) return 'bad_signature';
   if (d.installationId !== st.installationId) return 'wrong_installation';
   if (st.seen.includes(d.decisionId)) return 'replayed';
   if (!(d.sequence > st.lastSequence)) return 'sequence_regressed';
-  if (!(d.action in CEIL)) return 'unknown_action';
+  if (!key.confirmed) return 'held';
+  if (!Object.hasOwn(CEIL, d.action)) return 'unknown_action';
   if (!scopeOk(d.action, d.scope)) return 'bad_scope';
   const nb = Date.parse(d.notBefore), ex = Date.parse(d.expiresAt), now = Date.parse(st.checkAt);
   if (nb > ex || ex - nb > CEIL[d.action] * 1000) return 'lifetime_exceeds_ceiling';
@@ -193,10 +213,118 @@ add('notBefore after expiresAt', base({ notBefore: '2026-12-22T14:00:00.000Z', e
 add('expired', base({ issuedAt: '2026-12-22T08:00:00.000Z', notBefore: '2026-12-22T08:00:00.000Z', expiresAt: '2026-12-22T10:00:00.000Z' }), 'expired');
 add('more than 5 minutes in the future', base({ notBefore: '2026-12-22T12:30:00.000Z', expiresAt: '2026-12-22T13:30:00.000Z' }), 'not_yet_valid');
 
-const st = { installationId, lastSequence: state.lastSequence, seen: state.seenDecisionIds, checkAt, pinned: { [keys.opalava.keyId]: keys.opalava.publicKey } };
+
+// §6.2 check 1: malformed common and decision fields are protocol_mismatch, before any key is looked up.
+add('decisionId missing', base({ decisionId: undefined }), 'protocol_mismatch');
+add('decisionId in uppercase', base({ decisionId: '7A0C0000-0000-4000-8000-0000000000B1' }), 'protocol_mismatch');
+add('decisionId not a UUID', base({ decisionId: 'decision-1' }), 'protocol_mismatch');
+add('installationId in uppercase', base({ installationId: installationId.toUpperCase() }), 'protocol_mismatch');
+add('keyId with a space', base({ keyId: 'test opalava 1' }), 'protocol_mismatch');
+add('sequence zero', base({ sequence: 0 }), 'protocol_mismatch');
+add('sequence as a string', base({ sequence: '12' }), 'protocol_mismatch');
+add('reason empty', base({ reason: '' }), 'protocol_mismatch');
+add('reason of 501 characters', base({ reason: 'r'.repeat(501) }), 'protocol_mismatch');
+add('reason not a string', base({ reason: 42 }), 'protocol_mismatch');
+add('caseRef of 101 characters', base({ caseRef: 'C'.repeat(101) }), 'protocol_mismatch');
+add('caseRef null', base({ caseRef: null }), 'protocol_mismatch');
+add('issuedAt without milliseconds', base({ issuedAt: '2026-12-22T11:59:00Z' }), 'protocol_mismatch');
+add('notBefore with an offset', base({ notBefore: '2026-12-22T11:59:00.000+00:00' }), 'protocol_mismatch');
+add('expiresAt on 30 February', base({ expiresAt: '2027-02-30T00:00:00.000Z' }), 'protocol_mismatch');
+add('expiresAt missing', base({ expiresAt: undefined }), 'protocol_mismatch');
+add('malformed field signed by an unpinned key', base({ keyId: keys.other.keyId, reason: '' }), 'protocol_mismatch', { signer: priv.other });
+add('reason of exactly 500 characters', base({ reason: 'r'.repeat(500) }), 'valid');
+add('caseRef of exactly 100 characters', base({ caseRef: 'C'.repeat(100) }), 'valid');
+
+// Lowercase UUIDs inside scope (§3) and the quarantine limits (§6.1).
+add('withdraw with an uppercase decisionId', base({ action: 'withdraw', scope: { decisionId: '7A0C0000-0000-4000-8000-000000000001' }, expiresAt: '2026-12-22T12:59:00.000Z' }), 'bad_scope');
+add('revoke a session given in uppercase', base({ action: 'revoke_session', scope: { sessionId: '3D2C1B0A-0000-4000-8000-000000000123' }, expiresAt: '2026-12-22T12:59:00.000Z' }), 'bad_scope');
+add('quarantine with an empty bucket', base({ action: 'quarantine_object', scope: { bucket: '', name: 'a.pdf' } }), 'bad_scope');
+add('quarantine with a 101-character bucket', base({ action: 'quarantine_object', scope: { bucket: 'b'.repeat(101), name: 'a.pdf' } }), 'bad_scope');
+add('quarantine with a 1025-character name', base({ action: 'quarantine_object', scope: { bucket: 'uploads', name: 'n'.repeat(1025) } }), 'bad_scope');
+add('quarantine with a 100-character bucket and a 1024-character name', base({ action: 'quarantine_object', scope: { bucket: 'b'.repeat(100), name: 'n'.repeat(1024) } }), 'valid');
+
+// §6.2: a key that is pinned but not yet confirmed. Checks 1 to 6 run; then the decision is held.
+add('signed by a pinned key the owner has not confirmed', base({ keyId: keys.announced.keyId }), 'held', { signer: priv.announced });
+add('held even when its scope is bad: checked in full once confirmed', base({ keyId: keys.announced.keyId, scope: { cidr: '0.0.0.0/0' } }), 'held', { signer: priv.announced });
+add('unconfirmed key id, signed by another key', base({ keyId: keys.announced.keyId }), 'bad_signature', { signer: priv.other });
+add('unconfirmed key, another installation', base({ keyId: keys.announced.keyId, installationId: otherInstallation }), 'wrong_installation', { signer: priv.announced });
+add('unconfirmed key, decision id already received', base({ keyId: keys.announced.keyId, decisionId: '7a0c0000-0000-4000-8000-0000000000aa' }), 'replayed', { signer: priv.announced });
+add('unconfirmed key, sequence not after the last one', base({ keyId: keys.announced.keyId, sequence: 9 }), 'sequence_regressed', { signer: priv.announced });
+
+const st = {
+  installationId, lastSequence: state.lastSequence, seen: state.seenDecisionIds, checkAt,
+  pinned: {
+    [keys.opalava.keyId]: { publicKey: keys.opalava.publicKey, confirmed: true },
+    [keys.announced.keyId]: { publicKey: keys.announced.publicKey, confirmed: false },
+  },
+};
 for (const c of cases) {
   const got = check(c.message, st);
   if (got !== c.expected) throw new Error(`decision case "${c.name}": expected ${c.expected}, reference gives ${got}`);
+}
+
+// ---------- events (§5): what OPALAVA accepts in a batch
+const EVENT_TYPES = ['sentinel.blocked', 'sentinel.rule_match', 'sentinel.rate_limited', 'auth.sign_in_failed', 'auth.risky_sign_in',
+  'auth.refresh_token_reuse', 'auth.mfa_changed', 'admin.action', 'storage.mass_download', 'storage.upload_quarantined',
+  'functions.cpu_limit', 'posture.gates', 'decision.applied', 'decision.dismissed', 'decision.rejected', 'decision.expired', 'decision.lifted'];
+const SEVERITIES = ['info', 'low', 'medium', 'high', 'critical'];
+const EVENT_FIELDS = ['id', 'at', 'type', 'severity', 'ip', 'userRef', 'route', 'status', 'count', 'detail'];
+// §5 "What detail may contain": key words and value shapes that are refused.
+const FORBIDDEN_KEY_WORDS = ['email', 'password', 'token', 'cookie', 'header', 'body', 'query', 'name'];
+const EMAIL_LIKE = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+const JWT_LIKE = /eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\./;
+const eventOk = (e) => {
+  if (!plain(e) || !['id', 'at', 'type', 'severity'].every((k) => k in e) || Object.keys(e).some((k) => !EVENT_FIELDS.includes(k))) return false;
+  if (typeof e.id !== 'string' || !UUID.test(e.id) || !isTs(e.at) || !EVENT_TYPES.includes(e.type) || !SEVERITIES.includes(e.severity)) return false;
+  if ('ip' in e && (typeof e.ip !== 'string' || !isIP(e.ip) || e.ip.includes('%'))) return false;
+  if ('userRef' in e && (typeof e.userRef !== 'string' || !USERREF.test(e.userRef))) return false;
+  if ('route' in e && (typeof e.route !== 'string' || e.route.length > 300 || !ROUTE.test(e.route))) return false;
+  if ('status' in e && !(Number.isSafeInteger(e.status) && e.status >= 100 && e.status <= 599)) return false;
+  if ('count' in e && !(Number.isSafeInteger(e.count) && e.count >= 1)) return false;
+  if ('detail' in e) {
+    if (!plain(e.detail) || Object.keys(e.detail).length > 16) return false;
+    for (const [k, v] of Object.entries(e.detail)) {
+      const word = k.toLowerCase().replace(/[_-]/g, '');
+      if (FORBIDDEN_KEY_WORDS.some((w) => word.includes(w))) return false;
+      if (typeof v === 'string') { if (v.length > 200 || EMAIL_LIKE.test(v) || JWT_LIKE.test(v)) return false; }
+      else if (!(typeof v === 'boolean' || Number.isSafeInteger(v))) return false;
+    }
+  }
+  if (e.type.startsWith('decision.') && !(plain(e.detail) && typeof e.detail.decisionId === 'string' && UUID.test(e.detail.decisionId))) return false;
+  return true;
+};
+let en = 0;
+const ev = (over) => ({
+  id: `1c3e5a7b-0000-4000-8000-${String(100 + ++en).padStart(12, '0')}`, at: '2026-12-22T09:59:58.120Z',
+  type: 'sentinel.blocked', severity: 'medium', ip: '203.0.113.7', ...over,
+});
+const eventCases = [];
+const addEvent = (name, event, expected) => {
+  for (const k of Object.keys(event)) if (event[k] === undefined) delete event[k];
+  eventCases.push({ name, event, expected });
+};
+addEvent('an event with count 1', ev({ count: 1 }), 'accepted');
+addEvent('detail of identifiers, codes, integers and booleans', ev({ detail: { rule: 'credential_stuffing', category: 'auth', seconds: 600, blocked: true } }), 'accepted');
+addEvent('count zero', ev({ count: 0 }), 'invalid_batch');
+addEvent('id in uppercase', ev({ id: '1C3E5A7B-0000-4000-8000-0000000001FF' }), 'invalid_batch');
+addEvent('ip with a zone identifier', ev({ ip: 'fe80::1%eth0' }), 'invalid_batch');
+addEvent('detail key email', ev({ detail: { email: 'x' } }), 'invalid_batch');
+addEvent('detail key containing email', ev({ detail: { userEmail: 'x' } }), 'invalid_batch');
+addEvent('detail key password', ev({ detail: { password: 'x' } }), 'invalid_batch');
+addEvent('detail key containing token', ev({ detail: { refresh_token: 'x' } }), 'invalid_batch');
+addEvent('detail key cookie', ev({ detail: { Cookie: 'x' } }), 'invalid_batch');
+addEvent('detail key containing header', ev({ detail: { authHeader: 'x' } }), 'invalid_batch');
+addEvent('detail key body', ev({ detail: { body: 'x' } }), 'invalid_batch');
+addEvent('detail key containing query', ev({ detail: { queryString: 'x' } }), 'invalid_batch');
+addEvent('detail key name', ev({ detail: { name: 'x' } }), 'invalid_batch');
+addEvent('detail key filename', ev({ detail: { fileName: 'x' } }), 'invalid_batch');
+addEvent('detail value that is an email address', ev({ detail: { rule: 'ada@example.com' } }), 'invalid_batch');
+addEvent('detail value that is a JWT', ev({ detail: { rule: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl' } }), 'invalid_batch');
+addEvent('detail value of 201 characters', ev({ detail: { rule: 'r'.repeat(201) } }), 'invalid_batch');
+addEvent('detail with 17 keys', ev({ detail: Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`k${i}`, i])) }), 'invalid_batch');
+for (const c of eventCases) {
+  const got = eventOk(c.event) ? 'accepted' : 'invalid_batch';
+  if (got !== c.expected) throw new Error(`event case "${c.name}": expected ${c.expected}, reference gives ${got}`);
 }
 
 const out = {
@@ -209,11 +337,13 @@ const out = {
     events: { message: events, canonical: canonical(events.payload), signer: 'bauta' },
     heartbeat: { message: heartbeat, canonical: canonical(heartbeat.payload), signer: 'bauta' },
   },
+  events: { cases: eventCases },
   decisions: {
     checkAt, installationId, lastSequence: state.lastSequence, seenDecisionIds: state.seenDecisionIds,
     pinnedKeys: [keys.opalava.keyId],
+    pinnedUnconfirmedKeys: [keys.announced.keyId],
     cases,
   },
 };
 writeFileSync(process.argv[2], JSON.stringify(out, null, 2) + '\n');
-console.log('wrote', cases.length, 'decision cases,', canonicalCases.length, 'canonical cases');
+console.log('wrote', cases.length, 'decision cases,', eventCases.length, 'event cases,', canonicalCases.length, 'canonical cases');
