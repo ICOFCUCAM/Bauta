@@ -106,6 +106,46 @@ A risky sign-in is always recorded: a Sentinel `risky_sign_in` event, an `auth.r
 - `notify`: the user gets the **new sign-in** email (template `new_sign_in_notification` in Authentication → Email templates, with `{{ .IP }}`, `{{ .Device }}` and `{{ .Reasons }}`).
 - `mfa`: a user with a verified factor must pass MFA before the session works. Its tokens carry `step_up_required: true` and are refused with `403 mfa_step_up_required` everywhere except the MFA endpoints, `GET /auth/v1/user` and sign-out, including after a refresh, until the session reaches `aal2`. Users without a factor get the email instead. A passkey sign-in is already `aal2`.
 
+## User and session risk, adaptive MFA and containment
+
+`AUTH_RISK_MODE` (Authentication → Settings → User risk and adaptive MFA) is `off` by default, and then nothing below happens and every auth response is what it was. With `monitor`, users and sessions are scored and every decision that would have been taken is recorded (outcome `monitored`) and shown in Studio, with no effect on requests. With `enforce`, the decisions apply.
+
+**User risk score.** Each event that makes an account riskier is stored in `auth.risk_factors` with its weight and time. A user's score is the sum of the weights, each halved every `AUTH_RISK_HALF_LIFE` seconds (one day by default), at most 100; factors older than 30 days are pruned. Levels: low (below 30), medium (30–59), high (60–79), critical (80 and above). Weights can be changed with `AUTH_RISK_WEIGHTS`, a JSON object.
+
+| Factor                   | Weight | When                                                                                                   |
+| ------------------------ | ------ | ------------------------------------------------------------------------------------------------------ |
+| `failed_sign_in`         | 8      | A wrong password for an existing account                                                               |
+| `new_device`             | 20     | A sign-in from a device the user hasn't signed in from (needs a device on record, as above)            |
+| `new_network`            | 10     | A sign-in from outside every IP network (/24, /48) the user's devices were seen on                     |
+| `session_network_change` | 10     | A session refreshed from another IP network than its last use                                          |
+| `network_velocity`       | 30     | The same, within `AUTH_RISK_VELOCITY_WINDOW` seconds (600) of the session's last use                   |
+| `session_ua_change`      | 25     | A session refreshed from another browser or operating system (the user agent family, not its version)  |
+| `session_device_change`  | 30     | A session refreshed with another `X-Device-Id` than the device it was issued to                        |
+| `token_reuse`            | 50     | A rotated refresh token was used again (the session is revoked, as before)                             |
+| `mfa_removed`            | 20     | The user removed a verified MFA factor or a passkey                                                    |
+| `password_reset`         | 0      | A sign-in through password recovery (a marker for the next factor)                                     |
+| `reset_new_device`       | 30     | A sign-in from a new device within 24 hours of a password reset                                        |
+| `sentinel_event`         | 5      | Per severity point, for a Sentinel event about the user (other than `risky_sign_in` and `token_reuse`) |
+
+Networks are IP prefixes. Bauta uses no geolocation database, so there is no "sign-in from another country" factor; a GeoIP dataset is third-party data that needs the owner's approval first.
+
+**Session risk.** A factor tied to a session counts towards that session; a factor tied to none (failed sign-ins, token reuse, MFA removed, Sentinel events) towards all the user's sessions. A session is judged when it is issued and again on every refresh, against the network, user agent family and device it was last used with (`auth.session_risk`). In enforce mode:
+
+- At or above `AUTH_RISK_MFA_THRESHOLD` (60; 0 never), an `aal1` session must step up: its tokens carry `step_up_required: true` and work only on the MFA endpoints, `GET /user` and sign-out until it reaches `aal2`, as with `AUTH_SIGNIN_RISK_ACTION=mfa`.
+- At or above `AUTH_RISK_REVOKE_THRESHOLD` (0: never), the session ends on its next refresh with `401 session_risk_revoked`.
+
+**Adaptive MFA for sensitive actions.** At or above `AUTH_RISK_SENSITIVE_THRESHOLD` (30; 0 always), the actions in `AUTH_RISK_SENSITIVE_ACTIONS` need an `aal2` session and are otherwise refused with `403 insufficient_aal`: `email_change` (email or phone, `PUT /user`), `password_change`, `mfa_enroll` (`POST /factors`, passkey registration), `oauth_consent` (approving an OAuth app, which gives it tokens), `identity_unlink` and `data_export` (`GET /user/export`). Setting a new password from a recovery session in its first hour is never held back: it is how a user gets out of a risky state. Account deletion and project administration are not user actions in Bauta: administrators act from Studio, where `ADMIN_REQUIRE_MFA` applies.
+
+For a user with no verified factor or passkey, `AUTH_RISK_NO_FACTOR_ACTION` decides, both for step-up and for sensitive actions:
+
+- `allow` (default): let it through, recorded as `allowed_no_factor`.
+- `block`: refuse with `403 risk_blocked` (a risky refresh ends the session).
+- `email_otp`: a sensitive action needs a reauthentication code: `POST /reauthenticate`, then send the code as `nonce` in the body (or the `X-Reauthentication-Nonce` header); it works once. A risky sign-in must use a code sent by email or SMS (`403 risk_email_otp_required` for a password sign-in).
+
+**Automated containment.** Off until the owner turns responses on in `AUTH_RISK_CONTAINMENT`: `revoke_sessions`, `lock` (sign-ins and refreshes refused with `403 user_locked` for `AUTH_RISK_LOCK_DURATION` seconds, 0 until released) and `password_reset` (sign-ins refused with `403 password_reset_required` until the password is set again through recovery). They apply when the user's score reaches `AUTH_RISK_CONTAINMENT_THRESHOLD` (80), at most once an hour per user and `AUTH_RISK_CONTAINMENT_MAX_PER_HOUR` (10) times an hour for the project; beyond that they are recorded as `rate_capped`. Every response also ends the user's sessions, access tokens included. They are never applied to Studio owners and admins (by email), users with the `service_role` role, or users in `OPALAVA_PROTECTED_USERS` (recorded as `refused_protected`).
+
+**Visibility.** Every decision is in `auth.risk_actions` and Studio → Authentication → User risk (the riskiest users, each user's factors with what they contribute now, their sessions with their risk, and the decisions). Containment is also in the admin audit log (`user.risk.contain`, actor `risk-engine`) and the auth audit trail (`risk_contained`). Administrators can revoke sessions, lock, release, force a password reset, clear it and reset the score there or with `POST /admin/v1/auth/risk/users/{id}/actions` (`users:write`, audited as `user.risk.<action>`); reading needs `security:read`.
+
 ## Rotating the JWT secret
 
 `BAUTA_JWT_SECRET` signs the legacy API keys and HS256 user tokens, and it is the root of the keys that seal stored secrets (MFA and team TOTP secrets, auth signing keys, function secrets, S3 keys, webhook, drain, alert, replica and pipeline credentials; through `VAULT_KEY`, when that is not set, secret settings, the vault and the Stripe and GitHub connections). Changing it alone would make all of those unreadable, so a rotation has a grace period:

@@ -6,7 +6,8 @@ import { ApiError } from '../rest/query.js';
 import type { Jwt } from './jwt.js';
 import { publicUser, sha256, type DbLike, type UserRow } from './users.js';
 import { userActor, writeAuthAudit } from './audit-trail.js';
-import type { DeviceTrust } from './devices.js';
+import type { DeviceTrust, SignInDevice } from './devices.js';
+import type { RiskEngine } from './risk.js';
 
 export type Aal = 'aal1' | 'aal2';
 export interface AmrEntry {
@@ -64,6 +65,8 @@ export class SessionService {
   devices?: DeviceTrust;
   /** Must this user's sessions pass MFA (an OPALAVA require_mfa decision)? Set by the server. */
   mfaRequired?: (userId: string) => boolean;
+  /** User and session risk (SEC-08/09/11/12); set by the server. */
+  risk?: RiskEngine;
 
   constructor(
     private db: Database,
@@ -74,6 +77,8 @@ export class SessionService {
   async issue(client: DbLike, user: UserRow, opts: IssueOptions = {}) {
     // A new sign-in (not a refresh or an in-place MFA upgrade) can be vetoed by the before-login hook.
     if (opts.method && !opts.family && this.beforeLogin) await this.beforeLogin(user, opts.method, opts.req?.ip);
+    // A locked account (or one that must reset its password) gets no session; OAuth app grants included.
+    if (this.risk) await this.risk.checkState(client, user, opts.method, !!opts.family);
     const family = opts.family ?? randomUUID();
     const aal = opts.aal ?? 'aal1';
     const amr = [...(opts.amr ?? [])];
@@ -84,6 +89,7 @@ export class SessionService {
     let deviceId: string | null = null;
     let newDevice = false;
     let stepUp = false;
+    let signIn: SignInDevice | undefined;
     if (opts.family) {
       const prev = (
         await client.query(
@@ -98,6 +104,18 @@ export class SessionService {
       const d = await this.devices.signIn(client, user, opts.req, opts.method, aal);
       ({ deviceId, stepUp } = d);
       newDevice = d.isNew;
+      signIn = d;
+    }
+    // Session risk: judged at sign-in and again on every refresh (only while AUTH_RISK_MODE is on).
+    if (this.risk?.on && opts.req && !opts.clientId) {
+      const r = !opts.family
+        ? opts.method
+          ? await this.risk.onSignIn(client, user, { family, device: signIn, method: opts.method, req: opts.req, aal })
+          : { stepUp: false }
+        : !opts.method
+          ? await this.risk.onRefresh(client, user, { family, deviceId, req: opts.req, aal })
+          : { stepUp: false };
+      stepUp = stepUp || r.stepUp;
     }
     // require_mfa (OPALAVA): a new sign-in or a refresh below aal2 must step up, when the user has a
     // verified factor to step up with (without one there is nothing to ask for).

@@ -486,6 +486,7 @@ export function oauthRoutes(app: FastifyInstance, ctx: Ctx) {
   // Remove a linked identity, as long as the user keeps another way to sign in.
   app.delete('/auth/v1/user/identities/:id', async (req: FastifyRequest, reply) => {
     const c = await requireUser(ctx, req);
+    await ctx.auth.risk?.sensitive(req, c, 'identity_unlink');
     const { id } = req.params as { id: string };
     const user = await findUserById(db, c.sub);
     const others = await db.query(

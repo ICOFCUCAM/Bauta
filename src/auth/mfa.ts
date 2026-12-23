@@ -160,6 +160,8 @@ export function mfaRoutes(app: FastifyInstance, ctx: Ctx) {
     const c = await requireUser(ctx, req);
     await requireAal2IfEnrolled(c);
     const body = (req.body ?? {}) as Record<string, unknown>;
+    // Adaptive MFA: a risky session adding a factor (persistence for someone who took it over).
+    await ctx.auth.risk?.sensitive(req, c, 'mfa_enroll', { nonce: body.nonce });
     const type = body.factor_type ?? 'totp';
     if (type !== 'totp' && type !== 'phone') throw new ApiError(400, 'factor_type must be "totp" or "phone"');
     if (type === 'totp' && !cfg.auth.mfa.totpEnabled)
@@ -378,6 +380,9 @@ export function mfaRoutes(app: FastifyInstance, ctx: Ctx) {
     if (f.rows[0].status === 'verified') {
       const user = await findUserById(db, c.sub);
       if (user) ctx.auth.notices.send(user, 'mfa_factor_unenrolled', { factorType: f.rows[0].factor_type });
+      await ctx.auth.risk
+        ?.event(c.sub, 'mfa_removed', { factor_type: f.rows[0].factor_type })
+        .catch((err: Error) => ctx.log.warn(`risk: ${err.message}`));
     }
     return reply.code(204).send();
   });

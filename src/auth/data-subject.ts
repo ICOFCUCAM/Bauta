@@ -693,6 +693,7 @@ export function dataSubjectRoutes(app: FastifyInstance, ctx: Ctx, storage: Stora
   app.get('/auth/v1/user/export', async (req, reply) => {
     if (!ctx.cfg.auth.selfExport) throw new ApiError(404, 'Self-service export is not enabled', 'feature_disabled');
     const c = await requireUser(ctx, req);
+    await ctx.auth.risk?.sensitive(req, c, 'data_export');
     const hours = ctx.cfg.auth.selfExportIntervalHours;
     const ok = await ctx.db.query(
       `INSERT INTO bauta.self_exports (user_id) VALUES ($1)

@@ -8,6 +8,7 @@ import { tablesPage } from './pages/tables.js';
 import { SQL_STORAGE_KEYS, sqlPage } from './pages/sql.js';
 import { authPage, userPage } from './pages/auth.js';
 import { authAdminPage } from './pages/auth-security.js';
+import { riskPage } from './pages/auth-risk.js';
 import { storagePage, bucketPage } from './pages/storage.js';
 import { storageAdminPage } from './pages/storage-admin.js';
 import { observabilityPage } from './pages/observability.js';
@@ -58,6 +59,7 @@ const ROUTES = [
   { pattern: /^auth$/, nav: 'auth', render: authPage },
   { pattern: /^auth\/~settings$/, nav: 'auth', render: authSettingsPage },
   { pattern: /^auth\/~(security|templates|oauth-apps|sso|audit|import|data)$/, nav: 'auth', render: authAdminPage },
+  { pattern: /^auth\/~risk(?:\/([0-9a-f-]{36}))?$/, nav: 'auth', render: riskPage },
   { pattern: /^auth\/([^/]+)$/, nav: 'auth', render: userPage },
   { pattern: /^storage$/, nav: 'storage', render: storagePage },
   { pattern: /^storage\/~([a-z0-9]+)$/, nav: 'storage', render: storageAdminPage },

@@ -498,12 +498,71 @@ export interface AuthConfig {
     /** Failed sign-ins in the last hour that make the `recent_failures` signal. */
     riskFailures: number;
   };
+  /** User and session risk, adaptive MFA and automated containment (see RISK_FACTORS). */
+  risk: RiskConfig;
   /** Bauta as an OAuth 2.1 / OpenID Connect provider for other apps. */
   oauthServer: { enabled: boolean; authorizationPath: string; dynamicRegistration: boolean };
   /** SAML 2.0 single sign-on with organizations' identity providers. */
   saml: { enabled: boolean };
   /** Sign-in with a crypto wallet (Sign in with Ethereum / Solana). */
   web3: { ethereum: boolean; solana: boolean };
+}
+
+/** What raises a user's risk score, with the default weight of each (AUTH_RISK_WEIGHTS changes them). */
+export const RISK_FACTORS = {
+  failed_sign_in: 8,
+  new_device: 20,
+  new_network: 10,
+  session_network_change: 10,
+  network_velocity: 30,
+  session_ua_change: 25,
+  session_device_change: 30,
+  token_reuse: 50,
+  mfa_removed: 20,
+  password_reset: 0,
+  reset_new_device: 30,
+  sentinel_event: 5,
+} as const;
+export type RiskFactor = keyof typeof RISK_FACTORS;
+
+/** Actions that need an MFA-verified session (aal2) once the session's risk reaches AUTH_RISK_SENSITIVE_THRESHOLD. */
+export const RISK_SENSITIVE_ACTIONS = [
+  'email_change',
+  'password_change',
+  'mfa_enroll',
+  'oauth_consent',
+  'identity_unlink',
+  'data_export',
+] as const;
+
+/** Automatic responses to a user whose score reaches AUTH_RISK_CONTAINMENT_THRESHOLD (each opted into). */
+export const RISK_CONTAINMENT = ['revoke_sessions', 'lock', 'password_reset'] as const;
+
+export interface RiskConfig {
+  /** off: nothing is scored; monitor: scores and would-be actions are recorded only; enforce: they apply. */
+  mode: 'off' | 'monitor' | 'enforce';
+  /** Seconds after which a factor's weight has halved. */
+  halfLifeSec: number;
+  /** Factor weights (defaults in RISK_FACTORS). */
+  weights: Record<RiskFactor, number>;
+  /** A network change within this many seconds of the session's last use counts as network_velocity. */
+  velocityWindowSec: number;
+  /** Session risk at or above this: the session must pass MFA (aal2) before its tokens work. 0: never. */
+  mfaThreshold: number;
+  /** Session risk at or above this: sensitive actions need aal2. 0: always. */
+  sensitiveThreshold: number;
+  sensitiveActions: string[];
+  /** When MFA would be required but the user has no verified factor. */
+  noFactorAction: 'allow' | 'block' | 'email_otp';
+  /** Session risk at or above this ends the session on its next refresh. 0: never. */
+  revokeThreshold: number;
+  /** Automatic responses that are turned on (none by default). */
+  containment: string[];
+  containmentThreshold: number;
+  /** Automatic containments per hour for the whole project, at most. */
+  containmentMaxPerHour: number;
+  /** How long an automatic lock lasts, in seconds (0: until an administrator releases it). */
+  lockSec: number;
 }
 
 /** What can make a sign-in risky (AUTH_SIGNIN_RISK_SIGNALS). */
@@ -745,6 +804,30 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   for (const n of riskSignals)
     if (!SIGNIN_RISK_SIGNALS.includes(n as never))
       problems.push(`AUTH_SIGNIN_RISK_SIGNALS: "${n}" is not one of ${SIGNIN_RISK_SIGNALS.join(', ')}`);
+  const riskSensitive = list('AUTH_RISK_SENSITIVE_ACTIONS', [...RISK_SENSITIVE_ACTIONS]);
+  for (const n of riskSensitive)
+    if (!RISK_SENSITIVE_ACTIONS.includes(n as never))
+      problems.push(`AUTH_RISK_SENSITIVE_ACTIONS: "${n}" is not one of ${RISK_SENSITIVE_ACTIONS.join(', ')}`);
+  const riskContainment = list('AUTH_RISK_CONTAINMENT', []);
+  for (const n of riskContainment)
+    if (!RISK_CONTAINMENT.includes(n as never))
+      problems.push(`AUTH_RISK_CONTAINMENT: "${n}" is not one of ${RISK_CONTAINMENT.join(', ')}`);
+  const riskWeights: Record<RiskFactor, number> = { ...RISK_FACTORS };
+  const weightsRaw = opt('AUTH_RISK_WEIGHTS');
+  if (weightsRaw) {
+    try {
+      const w = JSON.parse(weightsRaw) as unknown;
+      if (!w || typeof w !== 'object' || Array.isArray(w)) throw new Error('not an object');
+      for (const [k, v] of Object.entries(w)) {
+        if (!(k in RISK_FACTORS)) throw new Error(`"${k}" is not one of ${Object.keys(RISK_FACTORS).join(', ')}`);
+        if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > 100)
+          throw new Error(`"${k}" must be a whole number from 0 to 100`);
+        riskWeights[k as RiskFactor] = v as number;
+      }
+    } catch (e) {
+      problems.push(`AUTH_RISK_WEIGHTS must be a JSON object of factor weights: ${(e as Error).message}`);
+    }
+  }
   const oauthAuthorizationPath = str('AUTH_OAUTH_SERVER_AUTHORIZATION_PATH', '/oauth/consent');
   if (!/^\/[\w\-./]*$/.test(oauthAuthorizationPath))
     problems.push('AUTH_OAUTH_SERVER_AUTHORIZATION_PATH must be a path on your site, e.g. /oauth/consent');
@@ -1370,6 +1453,21 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
         riskSignals,
         riskAction: oneOf('AUTH_SIGNIN_RISK_ACTION', 'none', ['none', 'notify', 'mfa'] as const),
         riskFailures: int('AUTH_SIGNIN_RISK_FAILURES', 3, 1, 1000),
+      },
+      risk: {
+        mode: oneOf('AUTH_RISK_MODE', 'off', ['off', 'monitor', 'enforce'] as const),
+        halfLifeSec: int('AUTH_RISK_HALF_LIFE', 86_400, 60, 365 * 86_400),
+        weights: riskWeights,
+        velocityWindowSec: int('AUTH_RISK_VELOCITY_WINDOW', 600, 0, 86_400),
+        mfaThreshold: int('AUTH_RISK_MFA_THRESHOLD', 60, 0, 100),
+        sensitiveThreshold: int('AUTH_RISK_SENSITIVE_THRESHOLD', 30, 0, 100),
+        sensitiveActions: riskSensitive,
+        noFactorAction: oneOf('AUTH_RISK_NO_FACTOR_ACTION', 'allow', ['allow', 'block', 'email_otp'] as const),
+        revokeThreshold: int('AUTH_RISK_REVOKE_THRESHOLD', 0, 0, 100),
+        containment: riskContainment,
+        containmentThreshold: int('AUTH_RISK_CONTAINMENT_THRESHOLD', 80, 1, 100),
+        containmentMaxPerHour: int('AUTH_RISK_CONTAINMENT_MAX_PER_HOUR', 10, 1, 10_000),
+        lockSec: int('AUTH_RISK_LOCK_DURATION', 86_400, 0, 365 * 86_400),
       },
       oauthServer: {
         enabled: bool('AUTH_OAUTH_SERVER_ENABLED', false),

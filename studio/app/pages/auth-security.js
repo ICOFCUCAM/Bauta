@@ -13,13 +13,14 @@ import { dataRequestsPage } from './auth-data.js';
 
 /**
  * Tabs shared by the Authentication pages.
- * @param {'users' | 'security' | 'templates' | 'oauth-apps' | 'sso' | 'audit' | 'import' | 'data' | 'settings'} active
+ * @param {'users' | 'security' | 'risk' | 'templates' | 'oauth-apps' | 'sso' | 'audit' | 'import' | 'data' | 'settings'} active
  */
 export function authTabs(active) {
   /** @type {[string, string, string][]} */
   const tabs = [
     ['users', 'Users', '#/auth'],
     ['security', 'Sign-in security', '#/auth/~security'],
+    ['risk', 'User risk', '#/auth/~risk'],
     ['templates', 'Email templates', '#/auth/~templates'],
     ['oauth-apps', 'OAuth apps', '#/auth/~oauth-apps'],
     ['sso', 'SSO', '#/auth/~sso'],

@@ -20,6 +20,7 @@ import {
 } from './otp.js';
 import { DUMMY_HASH, hashPassword, needsRehash, passwordCheck, verifyPassword } from './password.js';
 import { OAUTH_CLIENT, type AmrEntry } from './session.js';
+import { networkOf } from './devices.js';
 import { maskPhone, normPhone } from './sms.js';
 import {
   findUserByEmail,
@@ -354,6 +355,10 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     }
     if (!user || !ok) {
       sentinel.recordLoginFailure(req.ip, email, reqInfo(req));
+      if (user)
+        await ctx.auth.risk
+          ?.event(user.id, 'failed_sign_in', { network: networkOf(req.ip) })
+          .catch((err: Error) => ctx.log.warn(`risk: ${err.message}`));
       throw new ApiError(400, 'Invalid login credentials', 'invalid_credentials');
     }
     if (isBanned(user)) throw new ApiError(403, 'User is banned', 'user_banned');
@@ -400,6 +405,9 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
           detail: { user_id: tok.user_id },
         });
         sentinel.addReputation(req.ip, 5, 'refresh token reuse');
+        await ctx.auth.risk
+          ?.event(tok.user_id, 'token_reuse', { network: networkOf(req.ip) }, tok.family)
+          .catch((err: Error) => ctx.log.warn(`risk: ${err.message}`));
         throw new ApiError(401, 'Refresh token reuse detected; session revoked', 'refresh_token_reused');
       }
       // Session limits (Auth settings > Sessions): a fixed lifetime and an inactivity timeout.
@@ -773,6 +781,18 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     const c = await requireUser(ctx, req);
     const body = (req.body ?? {}) as Body;
     let before: UserRow | undefined;
+    // Adaptive MFA: with enough session risk, changing the email, phone or password needs aal2 (or,
+    // without a factor, what AUTH_RISK_NO_FACTOR_ACTION says; a reauthentication code is used once).
+    let reauthenticated = false;
+    const risk = ctx.auth.risk;
+    if (risk?.on) {
+      const changes = (k: 'email' | 'phone') =>
+        body[k] !== undefined && String(body[k]).trim().toLowerCase() !== String(c[k] ?? '').toLowerCase();
+      if (changes('email') || changes('phone'))
+        reauthenticated = (await risk.sensitive(req, c, 'email_change', { nonce: body.nonce })).reauthenticated;
+      if (body.password !== undefined && !reauthenticated)
+        reauthenticated = (await risk.sensitive(req, c, 'password_change', { nonce: body.nonce })).reauthenticated;
+    }
     const result = await tx(async (cl) => {
       const user = await findUserById(cl, c.sub);
       if (!user) throw new ApiError(404, 'User not found');
@@ -819,7 +839,9 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         }
         const problem = await passwordCheck(body.password, email, cfg.auth.password);
         if (problem) throw new ApiError(422, problem, 'weak_password');
-        if (body.nonce !== undefined) {
+        if (reauthenticated) {
+          // The reauthentication code was checked (and used) by the risk check above.
+        } else if (body.nonce !== undefined) {
           // The reauthentication code proves the person changing the password holds the account.
           const target: Target = user.email ? { email: user.email } : { phone: user.phone! };
           try {
@@ -873,7 +895,11 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
         },
       });
       const after = { id: before.id, email: (result.email as string | null) ?? null };
-      if (body.password !== undefined) ctx.auth.notices.send(after, 'password_changed');
+      if (body.password !== undefined) {
+        ctx.auth.notices.send(after, 'password_changed');
+        // A password reset forced by containment is done.
+        await risk?.passwordChanged(before.id).catch((err: Error) => ctx.log.warn(`risk: ${err.message}`));
+      }
       if (before.email && after.email && after.email !== before.email)
         ctx.auth.notices.send(after, 'email_changed', { oldEmail: before.email });
     }

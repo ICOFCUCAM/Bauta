@@ -117,6 +117,7 @@ Source: `src/auth/routes.ts`, `session.ts`, `jwt.ts`, `password.ts`, `otp.ts`, `
 - Claims include `sub`, `role`, `session_id`, `aal`, `amr` (sign-in methods used), `is_anonymous`, `phone` when set, and `device_id` when devices are recorded (`new_device` and `step_up_required` on the sign-ins they apply to).
 - Users can list their sessions (`GET /sessions`), revoke one (`DELETE /sessions/{id}`), and sign out with `scope=local`, `global` or `others`.
 - Devices: each sign-in records its device, recognised by the app's `X-Device-Id` header or, without one, its user agent (only an HMAC is stored). Users list and sign out devices (`GET`/`DELETE /devices`), admins in Studio. A sign-in from a new device, a new IP network or after failed attempts is recorded in Sentinel and can email the user or require MFA (`AUTH_SIGNIN_RISK_ACTION`). See [devices and sign-in risk](security.md#devices-and-sign-in-risk).
+- User and session risk (off by default): an explainable, decaying 0–100 score per user and per session, MFA step-up and `aal2` for sensitive actions when risk is high, and opt-in automatic containment (revoke sessions, lock, force a password reset), shown in Studio → Authentication → User risk. See [user and session risk](security.md#user-and-session-risk-adaptive-mfa-and-containment).
 - Signed-in users can read and update themselves (`GET`/`PUT /user`): metadata, email, phone or password. Email and phone changes take effect only after confirmation.
 
 ### Multi-factor authentication (TOTP)

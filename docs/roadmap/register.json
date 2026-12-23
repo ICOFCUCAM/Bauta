@@ -2377,7 +2377,7 @@
       "importance": "Nice-to-have",
       "effort": "Medium",
       "status": "open",
-      "verified": "",
+      "verified": "Needs owner approval: country or city from an IP address needs a GeoIP dataset, which is third-party data with its own licence. Until approved, SEC-08 uses IP-prefix novelty and network velocity within a session instead.",
       "phase": 3,
       "rank": null,
       "done_in": [],
@@ -2390,11 +2390,11 @@
       "what": "Evaluate identity and session risk based on behavior.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Per-user score 0-100 from explainable factors (auth.risk_factors: weight and time each), halved every AUTH_RISK_HALF_LIFE: failed sign-ins, new device, new IP network (/24, /48 prefix), network changes and velocity within a session, user agent family or device change, refresh-token reuse, MFA removed, password reset then a new device, Sentinel events about the user. No geolocation (see SEC-07). Studio → Authentication → User risk. AUTH_RISK_MODE off by default; monitor records only.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/risk-engine.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2404,11 +2404,11 @@
       "what": "Force reauthentication or revoke sessions when risk changes.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "Each session is judged at issue and on every refresh against its last IP prefix, user agent family and device (auth.session_risk). In enforce mode: step-up to aal2 from AUTH_RISK_MFA_THRESHOLD, the session ends on refresh from AUTH_RISK_REVOKE_THRESHOLD. Sessions and their risk shown per user in Studio.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/risk-engine.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2432,11 +2432,11 @@
       "what": "Require MFA based on risk or sensitive actions.",
       "importance": "Must-have",
       "effort": "Medium",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "In enforce mode, step-up from AUTH_RISK_MFA_THRESHOLD and aal2 for sensitive actions (email/phone or password change, adding a factor or passkey, OAuth consent, unlinking an identity, data export) from AUTH_RISK_SENSITIVE_THRESHOLD. Users without a factor: AUTH_RISK_NO_FACTOR_ACTION allow (recorded), block, or email_otp (reauthentication code; risky sign-ins need an email or SMS code). Admin actions are covered by ADMIN_REQUIRE_MFA in Studio. Off by default.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/risk-engine.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
@@ -2446,11 +2446,11 @@
       "what": "Safely block, revoke, rate-limit or quarantine according to policies.",
       "importance": "Must-have",
       "effort": "Large",
-      "status": "open",
-      "verified": "",
+      "status": "done",
+      "verified": "AUTH_RISK_CONTAINMENT (none by default): revoke_sessions, lock (until released or AUTH_RISK_LOCK_DURATION), password_reset (until reset through recovery), from AUTH_RISK_CONTAINMENT_THRESHOLD, once an hour per user and AUTH_RISK_CONTAINMENT_MAX_PER_HOUR per project. Never for Studio owners and admins, service_role users or OPALAVA_PROTECTED_USERS. Every decision in auth.risk_actions, the admin audit log and the auth audit trail; manual actions and lock release in Studio and /admin/v1/auth/risk.",
       "phase": 3,
       "rank": null,
-      "done_in": [],
+      "done_in": ["test/integration/risk-engine.test.ts"],
       "source": "ChatGPT review, November 2026"
     },
     {
