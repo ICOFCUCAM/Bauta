@@ -776,7 +776,7 @@ test('observability: health, logs with a request’s detail, dashboards, alerts,
   await page.waitForSelector('a.button[aria-pressed="true"]:text-is("28d")');
   await page.getByRole('link', { name: 'Go to logs' }).click();
   await page.waitForFunction(() => location.hash === '#/observability/~logs?service=auth&range=28d');
-  await page.waitForSelector('select[aria-label="All services"] option[value="auth"]:checked');
+  await page.waitForSelector('select[aria-label="All services"] option[value="auth"]:checked', { state: 'attached' });
   await go('observability/~database');
   await page.waitForSelector('h2:has-text("Advice")');
   await go('observability/~infrastructure');
@@ -1032,12 +1032,26 @@ test('advisors: security findings with a fix, level filter, rules and the issues
   await page.locator('tr[data-rule="sensitive_columns_exposed"] input.switch').click();
   await page.waitForLoadState('networkidle');
 
+  // A health finding's link to the logs is clickable: the Data API failed in three 5-minute windows.
+  await s.ctx.db.query(`
+    INSERT INTO bauta.request_stats (minute, service, route, method, status_class, count, buckets)
+    SELECT date_trunc('minute', now()) - make_interval(mins => m), 'api', '/rest/v1/e2e_fail', 'GET', 5, 50, '{}'
+      FROM (VALUES (1), (6), (11)) w(m)`);
+  await go('advisors/~health');
+  await page
+    .locator('li.finding[data-kind="api_error_rate_high"] a[href="#/observability/~logs?service=api&level=error"]')
+    .click();
+  await page.waitForFunction(() => location.hash === '#/observability/~logs?service=api&level=error');
+  await s.ctx.db.query(`DELETE FROM bauta.request_stats WHERE route = '/rest/v1/e2e_fail'`);
+  await go('advisors/~health');
+  await page.locator('li.finding[data-kind="api_error_rate_high"]', { hasText: 'resolved' }).waitFor();
+
   // Issues: advisor errors and alerts together, each linking to where it is handled.
   await s.ctx.db.query(
-    `INSERT INTO bauta.alert_incidents (rule_name, severity, message) VALUES ('Disk almost full', 'critical', '93% used')`,
+    `INSERT INTO bauta.alert_incidents (rule_name, severity, message) VALUES ('Disk nearly full', 'critical', '93% used')`,
   );
   await go('issues');
-  await page.locator('li.finding', { hasText: 'Alert: Disk almost full' }).waitFor();
+  await page.locator('li.finding', { hasText: 'Alert: Disk nearly full' }).waitFor();
   await page.locator('li.finding', { hasText: 'secret_token' }).getByRole('link', { name: 'Open' }).click();
   await page.locator('li.finding.focus').waitFor();
 
@@ -1045,15 +1059,15 @@ test('advisors: security findings with a fix, level filter, rules and the issues
   await go('issues');
   await page.getByRole('tab', { name: /^Health · / }).click();
   await page.waitForSelector('[role=tab][aria-selected="true"]:has-text("Health")');
-  await page.locator('li.finding', { hasText: 'Alert: Disk almost full' }).waitFor();
+  await page.locator('li.finding', { hasText: 'Alert: Disk nearly full' }).waitFor();
   assert.equal(await page.locator('li.finding', { hasText: 'secret_token' }).count(), 0);
   await page.getByRole('tab', { name: /^Security · / }).click();
   await page.waitForSelector('[role=tab][aria-selected="true"]:has-text("Security")');
   await page.locator('li.finding', { hasText: 'secret_token' }).first().waitFor();
   await page.getByRole('tab', { name: /^Health · / }).click();
   await page.waitForSelector('[role=tab][aria-selected="true"]:has-text("Health")');
-  await page.getByRole('link', { name: 'Alert: Disk almost full' }).click();
-  await page.waitForSelector('h1:text-is("Alert: Disk almost full")');
+  await page.getByRole('link', { name: 'Alert: Disk nearly full' }).click();
+  await page.waitForSelector('h1:text-is("Alert: Disk nearly full")');
   await page.locator('ol.timeline li', { hasText: 'Started firing' }).waitFor();
   await page.waitForSelector('h2:text-is("Every time this alert fired")');
   await shot('issue-detail');

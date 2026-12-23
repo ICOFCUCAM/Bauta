@@ -214,7 +214,8 @@ test('storage report: bytes and objects per bucket, upload and download volume, 
     ['b.txt', 'y'.repeat(500)],
   ])
     assert.equal(
-      (await req('POST', `/storage/v1/object/pics/${name}`, body, { ...auth, 'content-type': 'text/plain' })).statusCode,
+      (await req('POST', `/storage/v1/object/pics/${name}`, body, { ...auth, 'content-type': 'text/plain' }))
+        .statusCode,
       200,
     );
   assert.equal((await req('GET', '/storage/v1/object/pics/a.txt', undefined, auth)).statusCode, 200);
