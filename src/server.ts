@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import websocket from '@fastify/websocket';
 import { vaultSettings, type Config } from './config.js';
-import { apiLoginProblem, Database } from './db/index.js';
+import { apiLoginProblem, authScope, Database } from './db/index.js';
 import { Jwt } from './auth/jwt.js';
 import { SchemaCache } from './rest/schema.js';
 import { Sentinel } from './sentinel/index.js';
@@ -300,6 +300,14 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const settings = new SettingsStore(db, cfg, (m) => app.log.warn(m));
   await settings.load(true);
   await requireTls();
+  // Pool sizes are runtime settings (DB_POOL_MAX, AUTH_DB_POOL_MAX): apply the stored ones now.
+  db.setPoolMax(cfg.dbPoolMax);
+  db.setAuthPoolMax(cfg.authDbPoolMax);
+  // Auth's requests run in authScope, so they use Auth's own pool when it has one.
+  app.addHook('onRequest', (req, _reply, done) => {
+    if (req.url.startsWith('/auth/v1/')) authScope.run(true, done);
+    else done();
+  });
 
   const metrics = new Metrics();
   const jwt = new Jwt(cfg.jwtSecret, cfg.accessTokenTtlSec, cfg.jwtSecretPrevious);
@@ -552,6 +560,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     if (changed.some((k) => k === 'SMTP_URL' || k === 'MAIL_FROM'))
       auth.mailer.reconfigure({ transport: cfg.auth.mailTransport, from: cfg.auth.mailFrom });
     if (changed.includes('AUTH_THIRD_PARTY_ISSUERS')) jwt.trustIssuers(cfg.auth.thirdPartyIssuers);
+    if (changed.includes('DB_POOL_MAX')) db.setPoolMax(cfg.dbPoolMax);
+    if (changed.includes('AUTH_DB_POOL_MAX')) db.setAuthPoolMax(cfg.authDbPoolMax);
+    if (changed.includes('BACKUP_SCHEDULE')) backups.reschedule();
+    if (changed.includes('PITR_BASE_SCHEDULE')) pitr.reschedule();
     app.log.info({ keys: changed }, 'settings applied');
   };
 

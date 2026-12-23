@@ -94,6 +94,16 @@ Studio's **Settings → Licence → Updates** shows, when you choose **Check for
 signed release, whether it is newer than this server, whether your licence authorises it, and the
 release key's fingerprint. Bauta reads the release only when you ask (`UPDATE_CHECK_URL`, or `off`).
 
+## Documents
+
+**Settings → Licence → Documents and support** opens the repository's own `LICENSE`,
+`SECURITY.md`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md` and the C#, Dart, Kotlin and Swift client
+licences. They ship with every installation (the npm package and the Docker image include them)
+and are served by this server, exactly as written, so offline and air-gapped installations can open
+them: `GET /admin/v1/documents` lists them and `GET /admin/v1/documents/<id>` returns one as plain
+text (`project:read`). A link to `#/licence?doc=licence` (or `security`, `contributing`…) opens
+one directly.
+
 ## Move to new infrastructure
 
 Moving the database (a restore, an upgrade, new hardware) keeps the installation id, so the licence

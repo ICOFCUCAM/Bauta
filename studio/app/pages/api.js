@@ -13,6 +13,7 @@ import {
   formDialog,
   h,
   icon,
+  openIfLinked,
   pageHeader,
   replace,
   toast,
@@ -52,7 +53,8 @@ function apiTabs(active) {
 export async function apiPage(params = []) {
   if (params[0] === 'docs') return docsPage();
   if (params[0] === 'graphql') return graphqlPage();
-  if (params[0] === 'events') return eventsPage();
+  if (params[0] === 'webhooks' && params[1]) return webhookPage(params[1]);
+  if (params[0] === 'events' || params[0] === 'webhooks') return eventsPage();
   return keysPage();
 }
 
@@ -79,6 +81,130 @@ function showOnce(title, value, note) {
 }
 
 // ---------------------------------------------------------------------------- keys
+
+/**
+ * JWT secret rotation (item 479). The secret is the root key of what Bauta seals (stored settings
+ * included), so the new one goes in the environment of every server; re-sealing what is stored
+ * with it is the same as `rotate-jwt-secret`, and runs here with a confirmation and an audit entry.
+ */
+async function jwtSecretCard() {
+  /** @type {any} */
+  const s = await api.get('/admin/v1/jwt-secret').catch(() => null);
+  if (!s) return null;
+  const owner = api.me?.kind === 'service_key' || api.me?.member?.role === 'owner';
+  const pending = s.pending.reduce((/** @type {number} */ n, /** @type {any} */ p) => n + p.pending, 0);
+  const run = async (/** @type {boolean} */ dryRun) => {
+    const v = dryRun
+      ? { grace: '7' }
+      : await formDialog(
+          'Re-seal stored secrets',
+          [
+            {
+              name: 'grace',
+              label: 'Grace period (days)',
+              type: 'number',
+              value: 7,
+              hint: 'How long BAUTA_JWT_SECRET_PREVIOUS stays set: tokens signed with the old secret keep working until then.',
+            },
+            { name: 'confirm', label: 'Type reseal to confirm', required: true },
+          ],
+          'Re-seal',
+          {
+            intro:
+              'Every stored value sealed with the previous secret (MFA secrets, signing keys, stored settings, vault secrets…) is re-sealed with the current one, in one transaction per database. A value that opens with neither key stops it, and nothing changes.',
+            validate: (x) => (x.confirm === 'reseal' ? undefined : 'Type reseal to confirm'),
+          },
+        );
+    if (!v) return;
+    try {
+      const r = await api.post('/admin/v1/jwt-secret/reseal', {
+        ...(dryRun ? { dry_run: true } : { confirm: 'reseal' }),
+        grace_days: Number(v.grace),
+      });
+      const count = r.databases.reduce(
+        (/** @type {number} */ n, /** @type {any} */ d) =>
+          n + d.stores.reduce((/** @type {number} */ m, /** @type {any} */ x) => m + x.resealed, 0) + (d.vault ?? 0),
+        0,
+      );
+      toast(
+        dryRun
+          ? `Dry run: ${count} value(s) would be re-sealed; nothing was changed`
+          : `${count} value(s) re-sealed. Remove BAUTA_JWT_SECRET_PREVIOUS after ${new Date(r.grace_until).toLocaleDateString()}.`,
+        r.failed.length ? 'error' : 'ok',
+      );
+      if (!dryRun) refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  return h(
+    'div',
+    { class: 'card', 'data-card': 'jwt-secret' },
+    h('h2', null, 'JWT secret'),
+    h(
+      'p',
+      { class: 'muted' },
+      'BAUTA_JWT_SECRET signs the legacy keys and users’ tokens (unless a signing key does) and is the root key of everything Bauta stores sealed. It lives in the environment, not here, because the stored settings are sealed with it too.',
+    ),
+    h(
+      'ol',
+      { class: 'steps' },
+      h(
+        'li',
+        null,
+        'On every server: set BAUTA_JWT_SECRET to a new random value (at least 32 characters) and BAUTA_JWT_SECRET_PREVIOUS to the old one, then restart. Both keep working.',
+      ),
+      h(
+        'li',
+        null,
+        'Re-seal the stored secrets with the new one (below, or ',
+        h('code', null, 'rotate-jwt-secret'),
+        ' on the server).',
+      ),
+      h(
+        'li',
+        null,
+        'After the grace period, remove BAUTA_JWT_SECRET_PREVIOUS and restart. The legacy anon and service_role keys change with the secret: update apps that still use them.',
+      ),
+    ),
+    h(
+      'dl',
+      { class: 'kv' },
+      h('dt', null, 'Previous secret'),
+      h(
+        'dd',
+        null,
+        s.previous_set || s.vault_previous_set
+          ? h('span', { class: 'badge warn' }, 'set: a rotation is under way')
+          : h('span', { class: 'badge' }, 'not set'),
+      ),
+      h('dt', null, 'Still sealed with the previous key'),
+      h('dd', { 'data-part': 'pending' }, s.previous_set || s.vault_previous_set ? String(pending) : '—'),
+      h('dt', null, 'Last re-seal'),
+      h(
+        'dd',
+        null,
+        s.last_rotation
+          ? `${when(s.last_rotation.rotated_at)} by ${s.last_rotation.actor}; grace period until ${new Date(s.last_rotation.grace_until).toLocaleString()}${s.grace_over ? ' (over: remove BAUTA_JWT_SECRET_PREVIOUS)' : ''}`
+          : 'never',
+      ),
+    ),
+    owner && (s.previous_set || s.vault_previous_set)
+      ? h(
+          'div',
+          { class: 'toolbar' },
+          h('button', { class: 'secondary', onclick: () => run(true) }, 'Dry run'),
+          h(
+            'button',
+            { class: 'danger', 'data-action': 'reseal', onclick: () => run(false) },
+            'Re-seal stored secrets',
+          ),
+        )
+      : owner
+        ? h('p', { class: 'fine' }, 'Re-sealing is offered once BAUTA_JWT_SECRET_PREVIOUS is set (step 1).')
+        : h('p', { class: 'fine' }, 'Only an owner can re-seal stored secrets.'),
+  );
+}
 
 async function keysPage() {
   const origin = location.origin;
@@ -355,6 +481,7 @@ const { data, error } = await bauta.from('todos').select('*');`;
           ),
       api.can('security:read') ? h('p', null, h('a', { href: '#/settings/~api' }, 'API settings')) : null,
     ),
+    api.can('security:read') ? await jwtSecretCard() : null,
     revoked.length
       ? h(
           'details',
@@ -1093,6 +1220,252 @@ async function graphqlPage() {
 
 // ---------------------------------------------------------------------------- event webhooks
 
+/** Create or edit an event webhook. @param {any} hook @param {string[]} known event names seen so far */
+async function editWebhook(hook, known = []) {
+  const v = await formDialog(
+    hook ? `Edit ${hook.name}` : 'New event webhook',
+    [
+      { name: 'name', label: 'Name', required: true, value: hook?.name },
+      {
+        name: 'url',
+        label: 'Endpoint URL',
+        required: true,
+        type: 'url',
+        value: hook?.url,
+        placeholder: 'https://example.com/bauta-events',
+      },
+      {
+        name: 'events',
+        label: 'Events',
+        required: true,
+        value: hook?.events.join(', ') ?? '*',
+        hint: `Comma-separated: an event name, a group such as member.* or api_key.*, or * for every event.${known.length ? ` Seen so far: ${known.slice(0, 12).join(', ')}${known.length > 12 ? '…' : ''}` : ''}`,
+      },
+      { name: 'enabled', label: 'Enabled', type: 'checkbox', value: hook ? hook.enabled : true },
+    ],
+    hook ? 'Save' : 'Create webhook',
+  );
+  if (!v) return;
+  const body = {
+    ...v,
+    events: String(v.events)
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  };
+  try {
+    if (hook) {
+      await api.patch(`/admin/v1/project-webhooks/${hook.id}`, body);
+      toast('Saved');
+    } else {
+      const created = await api.post('/admin/v1/project-webhooks', body);
+      await showOnce(
+        'Signing secret',
+        created.secret,
+        'Copy it now: it is shown only once. Your endpoint checks the webhook-signature header with it.',
+      );
+    }
+    refresh();
+  } catch (e) {
+    reportError(e);
+  }
+}
+
+/** @param {any} hook */
+async function testWebhook(hook) {
+  try {
+    const r = await api.post(`/admin/v1/project-webhooks/${hook.id}/test`);
+    toast(r.ok ? `Delivered: HTTP ${r.status} in ${r.duration_ms} ms` : `Failed: ${r.error}`, r.ok ? 'ok' : 'error');
+  } catch (e) {
+    reportError(e);
+  }
+}
+
+/** @param {any} hook @param {any} d */
+async function redeliverWebhook(hook, d) {
+  try {
+    await api.post(`/admin/v1/project-webhooks/${hook.id}/deliveries/${d.id}/redeliver`);
+    toast('Queued again');
+  } catch (e) {
+    reportError(e);
+  }
+}
+
+/** @param {any} hook */
+async function rotateWebhookSecret(hook) {
+  if (
+    !(await confirmDialog(`Replace the signing secret of ${hook.name}? The old one stops working at once.`, 'Replace'))
+  )
+    return;
+  try {
+    const r = await api.post(`/admin/v1/project-webhooks/${hook.id}/rotate-secret`);
+    await showOnce('New signing secret', r.secret, 'Copy it now and update your endpoint: it is shown only once.');
+  } catch (e) {
+    reportError(e);
+  }
+}
+
+/** @param {any} hook @param {() => void} [after] */
+async function removeWebhook(hook, after = refresh) {
+  if (!(await confirmDialog(`Delete the webhook ${hook.name} and its delivery log?`))) return;
+  try {
+    await api.del(`/admin/v1/project-webhooks/${hook.id}`);
+    after();
+  } catch (e) {
+    reportError(e);
+  }
+}
+
+/**
+ * One event webhook endpoint (#/api/~webhooks/<id>, gap 482/518): its settings, the last 7 days,
+ * and its deliveries (?status=failed|pending|delivered), each with its payload and a redeliver.
+ * @param {string} id
+ */
+async function webhookPage(id) {
+  const status = new URLSearchParams(location.hash.split('?')[1] ?? '').get('status') ?? '';
+  const [hook, list] = await Promise.all([
+    api.get(`/admin/v1/project-webhooks/${encodeURIComponent(id)}`),
+    api.get(`/admin/v1/project-webhooks/${encodeURIComponent(id)}/deliveries`, {
+      limit: 100,
+      ...(status && { status }),
+    }),
+  ]);
+  const canWrite = api.can('webhooks:write');
+  const self = `#/api/~webhooks/${hook.id}`;
+  /** @type {any[]} */
+  const items = list.items;
+  const filter = h(
+    'nav',
+    { class: 'tabs', 'aria-label': 'Delivery status' },
+    [
+      ['', 'All'],
+      ['failed', 'Failed'],
+      ['pending', 'Pending'],
+      ['delivered', 'Delivered'],
+    ].map(([v, label]) =>
+      h(
+        'a',
+        {
+          href: v ? `${self}?status=${v}` : self,
+          class: ['tab', v === status && 'active'],
+          'aria-current': v === status ? 'page' : null,
+        },
+        label,
+      ),
+    ),
+  );
+  return h(
+    'div',
+    { 'data-webhook': hook.id },
+    pageHeader(
+      hook.name,
+      canWrite
+        ? [
+            h('button', { class: 'secondary', onclick: () => testWebhook(hook).then(refresh) }, 'Send test'),
+            h('button', { class: 'secondary', onclick: () => editWebhook(hook) }, 'Edit'),
+            h('button', { class: 'secondary', onclick: () => rotateWebhookSecret(hook) }, 'New secret'),
+            h(
+              'button',
+              {
+                class: 'danger',
+                onclick: () =>
+                  removeWebhook(hook, () => {
+                    location.hash = '#/api/~events';
+                  }),
+              },
+              'Delete',
+            ),
+          ]
+        : null,
+      'Event webhook',
+    ),
+    apiTabs('events'),
+    h('p', null, h('a', { href: '#/api/~events' }, '← All event webhooks')),
+    h(
+      'div',
+      { class: 'card' },
+      h(
+        'dl',
+        { class: 'kv' },
+        ...[
+          ['Endpoint', h('code', null, hook.url)],
+          ['Events', hook.events.map((/** @type {string} */ e) => h('code', { class: 'tag' }, e))],
+          ['State', hook.enabled ? h('span', { class: 'badge good' }, 'on') : h('span', { class: 'badge' }, 'off')],
+          [
+            'Last 7 days',
+            `${hook.last_7_days?.delivered ?? 0} delivered · ${hook.last_7_days?.failed ?? 0} failed · ${hook.last_7_days?.pending ?? 0} pending`,
+          ],
+          ['Created', when(hook.created_at)],
+        ].flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)]),
+      ),
+    ),
+    h('h2', null, 'Deliveries'),
+    filter,
+    items.length
+      ? h(
+          'div',
+          { class: 'grid-wrap' },
+          h(
+            'table',
+            { class: 'grid', 'aria-label': 'Deliveries' },
+            h(
+              'thead',
+              null,
+              h(
+                'tr',
+                null,
+                ['When', 'Event', 'Status', 'Attempts', 'Result', ''].map((x) => h('th', null, x)),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              items.map((d) =>
+                h(
+                  'tr',
+                  { 'data-delivery': d.id },
+                  h('td', null, when(d.created_at)),
+                  h(
+                    'td',
+                    null,
+                    h(
+                      'details',
+                      null,
+                      h('summary', null, h('code', null, d.event)),
+                      h('pre', { class: 'code' }, JSON.stringify(d.payload, null, 2)),
+                    ),
+                  ),
+                  h(
+                    'td',
+                    null,
+                    h(
+                      'span',
+                      { class: ['badge', d.status === 'delivered' ? 'good' : d.status === 'failed' ? 'bad' : ''] },
+                      d.status,
+                    ),
+                  ),
+                  h('td', null, String(d.attempts)),
+                  h('td', { class: 'fine' }, d.last_error ?? (d.last_status ? `HTTP ${d.last_status}` : '')),
+                  h(
+                    'td',
+                    null,
+                    canWrite && d.status !== 'pending'
+                      ? h(
+                          'button',
+                          { class: 'ghost small', onclick: () => redeliverWebhook(hook, d).then(refresh) },
+                          'Redeliver',
+                        )
+                      : null,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )
+      : empty(status ? `No ${status} deliveries.` : 'No deliveries yet.'),
+  );
+}
+
 async function eventsPage() {
   const [hooks, facets] = await Promise.all([
     api.get('/admin/v1/project-webhooks'),
@@ -1103,167 +1476,14 @@ async function eventsPage() {
   const items = hooks.items;
   /** @type {string[]} */
   const known = facets.actions.map((/** @type {any} */ a) => a.action);
-
-  const edit = async (/** @type {any} */ hook) => {
-    const v = await formDialog(
-      hook ? `Edit ${hook.name}` : 'New event webhook',
-      [
-        { name: 'name', label: 'Name', required: true, value: hook?.name },
-        {
-          name: 'url',
-          label: 'Endpoint URL',
-          required: true,
-          type: 'url',
-          value: hook?.url,
-          placeholder: 'https://example.com/bauta-events',
-        },
-        {
-          name: 'events',
-          label: 'Events',
-          required: true,
-          value: hook?.events.join(', ') ?? '*',
-          hint: `Comma-separated: an event name, a group such as member.* or api_key.*, or * for every event.${known.length ? ` Seen so far: ${known.slice(0, 12).join(', ')}${known.length > 12 ? '…' : ''}` : ''}`,
-        },
-        { name: 'enabled', label: 'Enabled', type: 'checkbox', value: hook ? hook.enabled : true },
-      ],
-      hook ? 'Save' : 'Create webhook',
-    );
-    if (!v) return;
-    const body = {
-      ...v,
-      events: String(v.events)
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
-    };
-    try {
-      if (hook) {
-        await api.patch(`/admin/v1/project-webhooks/${hook.id}`, body);
-        toast('Saved');
-      } else {
-        const created = await api.post('/admin/v1/project-webhooks', body);
-        await showOnce(
-          'Signing secret',
-          created.secret,
-          'Copy it now: it is shown only once. Your endpoint checks the webhook-signature header with it.',
-        );
-      }
-      refresh();
-    } catch (e) {
-      reportError(e);
-    }
-  };
-
-  const test = async (/** @type {any} */ hook) => {
-    try {
-      const r = await api.post(`/admin/v1/project-webhooks/${hook.id}/test`);
-      toast(r.ok ? `Delivered: HTTP ${r.status} in ${r.duration_ms} ms` : `Failed: ${r.error}`, r.ok ? 'ok' : 'error');
-    } catch (e) {
-      reportError(e);
-    }
-  };
-
-  const redeliver = async (/** @type {any} */ hook, /** @type {any} */ d) => {
-    try {
-      await api.post(`/admin/v1/project-webhooks/${hook.id}/deliveries/${d.id}/redeliver`);
-      toast('Queued again');
-    } catch (e) {
-      reportError(e);
-    }
-  };
-
-  const deliveries = async (/** @type {any} */ hook) => {
-    try {
-      const r = await api.get(`/admin/v1/project-webhooks/${hook.id}/deliveries`, { limit: 50 });
-      await dialog(`Deliveries: ${hook.name}`, (close) =>
-        h(
-          'div',
-          { class: 'form' },
-          r.items.length
-            ? h(
-                'table',
-                { class: 'grid compact' },
-                h(
-                  'thead',
-                  null,
-                  h(
-                    'tr',
-                    null,
-                    ['When', 'Event', 'Status', 'Attempts', 'Result', ''].map((x) => h('th', null, x)),
-                  ),
-                ),
-                h(
-                  'tbody',
-                  null,
-                  r.items.map((/** @type {any} */ d) =>
-                    h(
-                      'tr',
-                      null,
-                      h('td', null, when(d.created_at)),
-                      h('td', null, h('code', null, d.event)),
-                      h(
-                        'td',
-                        null,
-                        h(
-                          'span',
-                          { class: ['badge', d.status === 'delivered' ? 'good' : d.status === 'failed' ? 'bad' : ''] },
-                          d.status,
-                        ),
-                      ),
-                      h('td', null, String(d.attempts)),
-                      h('td', { class: 'fine' }, d.last_error ?? (d.last_status ? `HTTP ${d.last_status}` : '')),
-                      h(
-                        'td',
-                        null,
-                        canWrite && d.status !== 'pending'
-                          ? h('button', { class: 'ghost small', onclick: () => redeliver(hook, d) }, 'Redeliver')
-                          : null,
-                      ),
-                    ),
-                  ),
-                ),
-              )
-            : empty('No deliveries yet.'),
-          h('footer', null, h('button', { type: 'button', onclick: () => close(undefined) }, 'Close')),
-        ),
-      );
-    } catch (e) {
-      reportError(e);
-    }
-  };
-
-  const rotate = async (/** @type {any} */ hook) => {
-    if (
-      !(await confirmDialog(
-        `Replace the signing secret of ${hook.name}? The old one stops working at once.`,
-        'Replace',
-      ))
-    )
-      return;
-    try {
-      const r = await api.post(`/admin/v1/project-webhooks/${hook.id}/rotate-secret`);
-      await showOnce('New signing secret', r.secret, 'Copy it now and update your endpoint: it is shown only once.');
-    } catch (e) {
-      reportError(e);
-    }
-  };
-
-  const remove = async (/** @type {any} */ hook) => {
-    if (!(await confirmDialog(`Delete the webhook ${hook.name} and its delivery log?`))) return;
-    try {
-      await api.del(`/admin/v1/project-webhooks/${hook.id}`);
-      refresh();
-    } catch (e) {
-      reportError(e);
-    }
-  };
+  if (canWrite) openIfLinked(() => editWebhook(null, known));
 
   return h(
     'div',
     null,
     pageHeader(
       'API',
-      canWrite ? h('button', { onclick: () => edit(null) }, icon('plus'), 'New event webhook') : null,
+      canWrite ? h('button', { onclick: () => editWebhook(null, known) }, icon('plus'), 'New event webhook') : null,
       'Get told about changes to the project',
     ),
     apiTabs('events'),
@@ -1296,7 +1516,12 @@ async function eventsPage() {
                 h(
                   'tr',
                   null,
-                  h('td', null, h('strong', null, w.name), w.enabled ? null : h('span', { class: 'badge' }, 'off')),
+                  h(
+                    'td',
+                    null,
+                    h('a', { href: `#/api/~webhooks/${w.id}` }, h('strong', null, w.name)),
+                    w.enabled ? null : h('span', { class: 'badge' }, 'off'),
+                  ),
                   h('td', null, h('code', null, w.url)),
                   h(
                     'td',
@@ -1311,13 +1536,13 @@ async function eventsPage() {
                   h(
                     'td',
                     { class: 'row-actions' },
-                    h('button', { class: 'ghost small', onclick: () => deliveries(w) }, 'Deliveries'),
+                    h('a', { class: 'button ghost small', href: `#/api/~webhooks/${w.id}` }, 'Deliveries'),
                     canWrite
                       ? [
-                          h('button', { class: 'ghost small', onclick: () => test(w) }, 'Send test'),
-                          h('button', { class: 'ghost small', onclick: () => edit(w) }, 'Edit'),
-                          h('button', { class: 'ghost small', onclick: () => rotate(w) }, 'New secret'),
-                          h('button', { class: 'ghost small danger', onclick: () => remove(w) }, 'Delete'),
+                          h('button', { class: 'ghost small', onclick: () => testWebhook(w) }, 'Send test'),
+                          h('button', { class: 'ghost small', onclick: () => editWebhook(w, known) }, 'Edit'),
+                          h('button', { class: 'ghost small', onclick: () => rotateWebhookSecret(w) }, 'New secret'),
+                          h('button', { class: 'ghost small danger', onclick: () => removeWebhook(w) }, 'Delete'),
                         ]
                       : null,
                   ),

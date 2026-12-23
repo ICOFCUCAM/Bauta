@@ -257,6 +257,10 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Owners only (checked by the route), and never with an access token.
   if (route === '/admin/v1/api-keys/legacy/service-role') return method === 'POST' ? 'access:manage' : 'deny';
   if (route.startsWith('/admin/v1/api-keys')) return rw('project:read', 'access:manage');
+  // JWT secret rotation (item 479): the state is for security staff; re-sealing is owners only
+  // (checked by the route), and never with an access token.
+  if (route === '/admin/v1/jwt-secret') return read ? 'security:read' : undefined;
+  if (route === '/admin/v1/jwt-secret/reseal') return method === 'POST' ? 'security:write' : 'deny';
   if (route.startsWith('/admin/v1/project-webhooks')) return rw('webhooks:read', 'webhooks:write');
   // Diagnostics describe the infrastructure (hosts, versions, disks): for security and operations staff.
   if (route === '/admin/v1/diagnostics') return 'security:read';
@@ -286,6 +290,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Branches: reading them is project:read; creating, merging and deleting change databases.
   if (route.startsWith('/admin/v1/branches')) return read ? 'project:read' : 'sql:write';
   // Licensing: anyone who can see the project sees its licence status; changing it is separate.
+  // The licence and policy files that ship with Bauta: anyone who can see the project.
+  if (route === '/admin/v1/documents' || route === '/admin/v1/documents/:id') return read ? 'project:read' : undefined;
   if (route === '/admin/v1/licence' || route === '/admin/v1/licence/events' || route === '/admin/v1/licence/updates')
     return read ? 'project:read' : 'licence:manage';
   // The vault holds secrets (names are listed, values never returned); queues hold app data.

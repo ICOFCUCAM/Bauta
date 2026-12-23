@@ -16,9 +16,13 @@ Studio is Bauta's built-in admin dashboard. Open `http://localhost:8000/studio/`
   - security events;
   - log search;
   - theme;
-  - sign out.
+  - sign out;
+  - a "New …" form: table, index, database function, enumerated type, trigger, role, RLS policy, auth user, OAuth app, auth hook, storage bucket, Edge Function, database webhook, event webhook.
 
   Use ↑ ↓ to move and Enter to open.
+
+- **Links to "new" forms.** Each create form has an address you can share or bookmark: `#/tables/~new`, `#/database/~indexes?new=true` (also `~functions`, `~types`, `~triggers`, `~roles`, `~policies`, which takes `&table=schema.name`), `#/auth?new=true` (a new user), `#/auth/~oauth-apps?new=true`, `#/auth/~hooks?new=true` (or `?hook=send_sms` for one hook), `#/storage?new=true` (a bucket), `#/functions?new=true`, `#/webhooks?new=true` (a database webhook) and `#/api/~events?new=true` (an event webhook). The form opens once the page is there, and the flag is dropped from the address so a reload doesn't open it again.
+- **Theme.** For team members the light/dark choice is saved on the account (`PUT /admin/v1/me/preferences` with `{"theme": "light" | "dark" | "system"}`) and follows them to any browser; the browser keeps its own copy for the sign-in screen, and with the service key or an access token the choice stays in the browser.
 
 - **Account menu** (bottom of the sidebar). Says how you're signed in and what that allows. When you use the `service_role` key, it says that the key bypasses row level security and suggests a team account or a scoped token. The key itself is never displayed.
 - **Sentinel security** has its own dark workspace, so it's always clear when you're looking at security data.

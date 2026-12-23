@@ -218,6 +218,12 @@ The new sign-in email (`new_sign_in_notification`, with `{{ .IP }}`, `{{ .Device
 
 Each hook is either a `schema.function` taking and returning `jsonb`, or an `https://` URL signed with `AUTH_HOOK_SECRET`, like the other hooks.
 
+### Setting up hooks in Studio
+
+Authentication → Hooks (`#/auth/~hooks`) lists every hook (before user created, before user login, custom access token, password and MFA verification attempts, send email, send SMS) with what it runs now. **Add hook** picks one; **Set up** or **Change** (or a link to `#/auth/~hooks?hook=send_sms`, `?hook=send_email` and so on) asks whether it runs a Postgres function (`schema.name`, with this database's `jsonb` functions suggested) or an HTTPS endpoint, with the shared signing secret (left empty, Studio makes one and shows it once). It is saved as the `AUTH_HOOK_*` runtime setting, so it applies at once on every server and is in the audit log as `settings.update`; **Turn off** stores an empty value. With `SETTINGS_EDITABLE=false` the page is read-only.
+
+**SQL template** opens the hook's template in the SQL editor (`#/sql?template=<id>`). The send-email (`hook-send-email`) and send-SMS (`hook-send-sms`) templates write each message into an outbox table (`public.auth_email_outbox`, `public.auth_sms_outbox`) instead of SMTP or the SMS provider, and call `pg_notify` so your own worker can send and delete it. The tables hold one-time codes: row level security is on and `anon` and `authenticated` have no rights on them.
+
 The verification hooks receive:
 
 - `user_id`;

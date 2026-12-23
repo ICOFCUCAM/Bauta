@@ -3829,3 +3829,10 @@ dialog.dialog:has(.upgrade-form) {
   font: 500 12px/1.3 var(--mono);
   padding: 4px 6px;
 }
+
+/* Licence → Documents: a bundled licence or policy file. */
+pre.document-text {
+  white-space: pre-wrap;
+  max-height: 60vh;
+  overflow: auto;
+}

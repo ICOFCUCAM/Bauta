@@ -105,6 +105,12 @@ export const SECTIONS: SettingSection[] = [
     description: 'How Bauta connects to PostgreSQL. The connection itself is set in DATABASE_URL.',
   },
   {
+    id: 'backups',
+    title: 'Backups',
+    description:
+      'When scheduled backups and point-in-time base backups run and how long they are kept. Turning point-in-time recovery on needs database changes first (Backups page).',
+  },
+  {
     id: 'database.pooler',
     title: 'Connection pooling',
     description: 'The built-in pooler: how many database connections apps share, and how long they wait for one.',
@@ -766,12 +772,66 @@ const base: SettingDef[] = [
     key: 'DB_POOL_MAX',
     section: 'database',
     label: 'API connection pool size',
-    help: 'Database connections each Bauta server opens for the API, Auth, Storage and Realtime. All servers together, plus the pooler, must fit in max_connections (the advisor checks).',
+    help: 'Database connections each Bauta server opens for the API, Auth, Storage and Realtime. All servers together, plus the pooler, must fit in max_connections (the advisor checks). A larger pool applies at once; a smaller one as busy connections are returned.',
     type: 'int',
     min: 1,
     max: 1000,
     unit: 'connections',
-    restart: true,
+  },
+  {
+    key: 'AUTH_DB_POOL_MAX',
+    section: 'database',
+    label: 'Auth connection pool size',
+    help: 'Give Auth (/auth/v1) its own connections on each server, so a busy API cannot hold up sign-ins (and the other way round). 0: Auth shares the API pool. Counted in the connection budget.',
+    type: 'int',
+    min: 0,
+    max: 1000,
+    unit: 'connections',
+  },
+  // ---------------------------------------------------------------- backups
+  {
+    key: 'BACKUP_SCHEDULE',
+    section: 'backups',
+    label: 'Backup schedule (UTC)',
+    help: 'A cron expression (minute hour day month weekday) or @hourly, @daily, @weekly; off for manual backups only.',
+    type: 'string',
+    placeholder: '@daily',
+  },
+  {
+    key: 'BACKUP_RETENTION_COUNT',
+    section: 'backups',
+    label: 'Backups to keep',
+    help: 'The newest backups kept; the newest tested backup is always kept as well.',
+    type: 'int',
+    min: 1,
+    max: 10_000,
+  },
+  {
+    key: 'BACKUP_RETENTION_DAYS',
+    section: 'backups',
+    label: 'Keep backups for',
+    type: 'int',
+    min: 1,
+    max: 36_500,
+    unit: 'days',
+  },
+  {
+    key: 'PITR_BASE_SCHEDULE',
+    section: 'backups',
+    label: 'Point-in-time base backup schedule (UTC)',
+    help: 'How often a new base backup is taken while point-in-time recovery is on; recovery replays WAL from the newest one.',
+    type: 'string',
+    placeholder: '@weekly',
+  },
+  {
+    key: 'PITR_RETENTION_DAYS',
+    section: 'backups',
+    label: 'Point-in-time recovery window',
+    help: 'How far back you can recover; older WAL and base backups are removed.',
+    type: 'int',
+    min: 1,
+    max: 3650,
+    unit: 'days',
   },
   // ---------------------------------------------------------------- connection pooling
   {
@@ -1211,6 +1271,8 @@ const PROVIDER_NAMES: Record<string, string> = {
   spotify: 'Spotify',
   twitch: 'Twitch',
   twitter: 'X / Twitter (OAuth 2.0)',
+  twitter_legacy: 'Twitter (OAuth 1.0a, deprecated)',
+  slack_legacy: 'Slack (legacy, deprecated)',
   workos: 'WorkOS',
   zoom: 'Zoom',
 };
@@ -1292,10 +1354,17 @@ function providerDefs(): SettingDef[] {
   return out;
 }
 
+/** Sign-ins their provider has deprecated: what to use instead. */
+const DEPRECATED: Record<string, string> = {
+  twitter_legacy:
+    'Deprecated — prefer X / Twitter (OAuth 2.0). OAuth 1.0a: the client ID is the API key (consumer key), the secret its secret.',
+  slack_legacy: 'Deprecated — prefer Slack (OpenID Connect).',
+};
+
 export const PROVIDER_SECTIONS: SettingSection[] = BUILTIN_PROVIDERS.map((p) => ({
   id: `auth.providers.${p}`,
   title: PROVIDER_NAMES[p] ?? p,
-  description: `Sign in with ${PROVIDER_NAMES[p] ?? p}. Callback URL: <API URL>/auth/v1/callback`,
+  description: `${DEPRECATED[p] ? `${DEPRECATED[p]} ` : ''}Sign in with ${PROVIDER_NAMES[p] ?? p}. Callback URL: <API URL>/auth/v1/callback`,
 }));
 
 export const SETTINGS: SettingDef[] = [...base, ...providerDefs()];
@@ -1370,6 +1439,11 @@ const PATHS: Record<string, string> = {
   AUTH_ANONYMOUS_ENABLED: 'auth.anonymousEnabled',
   AUTH_EMAIL_CONFIRM: 'auth.emailConfirm',
   DB_POOL_MAX: 'dbPoolMax',
+  AUTH_DB_POOL_MAX: 'authDbPoolMax',
+  BACKUP_RETENTION_COUNT: 'backups.retentionCount',
+  BACKUP_RETENTION_DAYS: 'backups.retentionDays',
+  PITR_BASE_SCHEDULE: 'backups.pitr.baseSchedule',
+  PITR_RETENTION_DAYS: 'backups.pitr.retentionDays',
   AUTH_EMAIL_ENABLED: 'auth.emailEnabled',
   AUTH_SECURE_EMAIL_CHANGE: 'auth.secureEmailChange',
   AUTH_PHONE_CONFIRM: 'auth.phoneConfirm',
@@ -1516,7 +1590,7 @@ const PATHS: Record<string, string> = {
 
 /** The value in effect for a setting, read from the loaded configuration (undefined when unknown). */
 export function effectiveValue(def: SettingDef, cfg: object): unknown {
-  const m = /^AUTH_([A-Z]+)_(ENABLED|CLIENT_ID|EXTRA_CLIENT_IDS)$/.exec(def.key);
+  const m = /^AUTH_([A-Z_]+?)_(ENABLED|CLIENT_ID|EXTRA_CLIENT_IDS)$/.exec(def.key);
   if (m && def.section.startsWith('auth.providers.')) {
     const conf = (cfg as { auth: { oauth: Record<string, { clientId: string; extraClientIds: string[] }> } }).auth
       .oauth[m[1].toLowerCase()];

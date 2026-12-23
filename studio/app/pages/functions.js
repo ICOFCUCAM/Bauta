@@ -15,6 +15,7 @@ import {
   when,
   emptyArt,
   copyText,
+  openIfLinked,
   stat,
 } from '../dom.js';
 import { barChart } from '../charts.js';
@@ -106,6 +107,7 @@ export async function functionsPage() {
     }
   };
 
+  if (available) openIfLinked(create);
   return h(
     'div',
     null,

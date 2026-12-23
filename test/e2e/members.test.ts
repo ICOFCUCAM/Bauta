@@ -209,6 +209,22 @@ test('keyboard shortcuts follow the member; a leaked secret key is shown and rot
   await page.locator('tr[data-shortcut=palette] button:has-text("Reset to")').click();
   await page.waitForSelector('tr[data-shortcut=palette]:not(:has(button:has-text("Reset to")))');
 
+  // The theme is kept on the account too: another browser (here, cleared storage) picks it up.
+  await page.goto(`${base}/studio/#/account`);
+  await page.locator('select[name=theme]').selectOption('dark');
+  await page.waitForSelector('text=Theme saved on your account');
+  const withTheme = await s.ctx.db.query(
+    `SELECT preferences FROM bauta.admin_members WHERE email = 'grace@example.com'`,
+  );
+  assert.equal(withTheme.rows[0].preferences.theme, 'dark');
+  await page.evaluate(() => localStorage.removeItem('bauta.studio.prefs'));
+  await page.reload();
+  await page.waitForSelector('select[name=theme]');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+  assert.equal(await page.locator('select[name=theme]').inputValue(), 'dark');
+  await page.locator('select[name=theme]').selectOption('system');
+  await page.waitForSelector('text=Theme saved on your account');
+
   // A secret key sent from another site's page is marked leaked; rotating it revokes it.
   const service = await s.ctx.jwt.serviceKey;
   const made = await (

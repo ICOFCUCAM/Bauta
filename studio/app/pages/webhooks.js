@@ -12,6 +12,7 @@ import {
   when,
   emptyArt,
   copyText,
+  openIfLinked,
 } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 
@@ -89,6 +90,7 @@ export async function webhooksPage() {
     }
   };
 
+  openIfLinked(create);
   return h(
     'div',
     null,

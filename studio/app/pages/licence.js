@@ -1,6 +1,6 @@
 // @ts-check
 import { api } from '../api.js';
-import { confirmDialog, empty, formDialog, h, icon, pageHeader, toast, when } from '../dom.js';
+import { confirmDialog, dialog, empty, formDialog, h, icon, pageHeader, toast, when } from '../dom.js';
 import { canSee, refresh, reportError } from '../main.js';
 
 /**
@@ -42,13 +42,14 @@ const limit = (n) => (n === null ? 'Unlimited' : String(n));
 const day = (iso) => new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 
 export async function licencePage() {
-  const [r, events, support] = await Promise.all([
+  const [r, events, support, docs] = await Promise.all([
     api.get('/admin/v1/licence'),
     api.get('/admin/v1/licence/events'),
     api
       .get('/admin/v1/overview')
       .then((o) => o.support_url ?? null)
       .catch(() => null),
+    api.get('/admin/v1/documents').catch(() => ({ items: [] })),
   ]);
   const manage = canSee('licence:manage');
   const [label, tone] = STATE[/** @type {keyof typeof STATE} */ (r.state)] ?? [r.state, 'warn'];
@@ -230,7 +231,7 @@ export async function licencePage() {
             ),
           ),
     ),
-    documentsCard(support),
+    documentsCard(support, docs.items),
   );
 }
 
@@ -307,21 +308,45 @@ function updatesCard() {
   );
 }
 
-const REPO = 'https://github.com/ICOFCUCAM/stopalava/blob/main/';
+/**
+ * Open one of the bundled documents (#/licence?doc=<id>): the text comes from this installation.
+ * @param {{ id: string; title: string }} d
+ */
+async function showDocument(d) {
+  try {
+    const text = await api.request('GET', `/admin/v1/documents/${encodeURIComponent(d.id)}`, { as: 'text' });
+    await dialog(d.title, (close) =>
+      h(
+        'div',
+        { class: 'form', 'data-document': d.id },
+        h('pre', { class: 'code document-text' }, text),
+        h('footer', null, h('button', { type: 'button', onclick: () => close(undefined) }, 'Close')),
+      ),
+    );
+  } catch (e) {
+    reportError(e);
+  }
+}
 
 /**
- * The documents that come with Bauta, and where this project's team gets help. Only files in the
- * repository are linked; the support contact is the operator's own (Settings → General).
- * @param {string | null} support
+ * The documents that come with Bauta, and where this project's team gets help. The licence and
+ * policy files are served by this installation (no GitHub needed, so offline installations can
+ * open them); the support contact is the operator's own (Settings → General).
+ * @param {string | null} support @param {{ id: string; file: string; title: string; what: string; available: boolean }[]} docs
  */
-function documentsCard(support) {
-  const doc = (/** @type {string} */ file, /** @type {string} */ label, /** @type {string} */ what) =>
-    h(
-      'li',
-      null,
-      h('a', { href: REPO + file, target: '_blank', rel: 'noopener noreferrer' }, label),
-      h('span', { class: 'muted' }, ` — ${what}`),
-    );
+function documentsCard(support, docs) {
+  const own = docs.filter((d) => !d.id.startsWith('client-'));
+  const clients = docs.filter((d) => d.id.startsWith('client-') && d.available);
+  const link = (/** @type {(typeof docs)[number]} */ d) =>
+    d.available
+      ? h('a', { href: `#/licence?doc=${d.id}`, 'data-doc': d.id }, d.title)
+      : h('span', null, d.title, h('span', { class: 'badge warn' }, `${d.file} is not in this installation`));
+  // A link from elsewhere (#/licence?doc=licence) opens the document.
+  const wanted = docs.find((d) => d.id === new URLSearchParams(location.hash.split('?')[1] ?? '').get('doc'));
+  if (wanted?.available) {
+    window.history.replaceState(window.history.state, '', `${location.pathname}${location.search}#/licence`);
+    setTimeout(() => void showDocument(wanted), 0);
+  }
   return h(
     'div',
     { class: 'card', 'data-card': 'documents' },
@@ -329,14 +354,17 @@ function documentsCard(support) {
     h(
       'ul',
       null,
-      doc('LICENSE', 'Licence (LICENSE)', 'the terms the source code is under'),
-      doc('SECURITY.md', 'Security policy', 'supported versions, and how to report a vulnerability privately'),
-      doc('CODE_OF_CONDUCT.md', 'Code of conduct', 'for contributors'),
-      doc('CONTRIBUTING.md', 'Contributing', 'how changes are proposed and reviewed'),
-      doc(
-        'clients',
-        'Client library licences',
-        'the C#, Dart, Kotlin and Swift clients carry their own LICENSE file; the others fall under the repository’s LICENSE',
+      own.map((d) => h('li', null, link(d), h('span', { class: 'muted' }, ` — ${d.what}`))),
+      h(
+        'li',
+        null,
+        'Client library licences: ',
+        clients.length ? clients.map((d, i) => [i ? ', ' : '', link(d)]) : 'none in this installation',
+        h(
+          'span',
+          { class: 'muted' },
+          ' — the C#, Dart, Kotlin and Swift clients carry their own LICENSE file; the others fall under the repository’s LICENSE',
+        ),
       ),
     ),
     h('h3', null, 'Support'),

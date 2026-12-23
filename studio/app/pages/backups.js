@@ -24,6 +24,42 @@ function verificationBadge(v) {
   );
 }
 
+/**
+ * Schedule and retention are runtime settings (Project settings → Backups): saved here, they apply
+ * on every server at once. @param {any} settings
+ */
+async function editSchedule(settings) {
+  const v = await formDialog(
+    'Backup schedule',
+    [
+      {
+        name: 'schedule',
+        label: 'Schedule (UTC)',
+        value: settings.schedule ?? 'off',
+        hint: 'Cron (minute hour day month weekday), @hourly, @daily, @weekly, or off for manual backups only.',
+        required: true,
+      },
+      { name: 'count', label: 'Backups to keep', type: 'number', value: settings.retention.count, required: true },
+      { name: 'days', label: 'Keep for (days)', type: 'number', value: settings.retention.days, required: true },
+    ],
+    'Save',
+  );
+  if (!v) return;
+  try {
+    await api.patch('/admin/v1/settings', {
+      values: {
+        BACKUP_SCHEDULE: String(v.schedule).trim(),
+        BACKUP_RETENTION_COUNT: Number(v.count),
+        BACKUP_RETENTION_DAYS: Number(v.days),
+      },
+    });
+    toast('Backup schedule saved');
+  } catch (e) {
+    reportError(e);
+  }
+  refresh();
+}
+
 export async function backupsPage() {
   const data = await api.get('/admin/v1/backups');
   const { settings, backups, current } = data;
@@ -159,7 +195,12 @@ export async function backupsPage() {
     h(
       'div',
       { class: 'card' },
-      h('h2', null, 'Settings'),
+      h(
+        'div',
+        { class: 'card-head' },
+        h('h2', null, 'Settings'),
+        h('button', { class: 'secondary small', onclick: () => void editSchedule(settings) }, 'Change schedule'),
+      ),
       h(
         'dl',
         { class: 'kv' },
@@ -187,7 +228,7 @@ export async function backupsPage() {
       ),
     ),
     backups.length === 0
-      ? empty('No backups yet. Take one now, then set BACKUP_SCHEDULE so they happen automatically.')
+      ? empty('No backups yet. Take one now, then set a schedule (Change schedule) so they happen automatically.')
       : h(
           'div',
           { class: 'stack' },

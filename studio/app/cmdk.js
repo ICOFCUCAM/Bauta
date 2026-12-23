@@ -52,6 +52,26 @@ async function entries() {
         run: go(`#/tables/${encodeURIComponent(t.name)}`),
       });
   if (canSee('sql:read')) out.push({ group: 'Actions', label: 'New SQL query', icon: 'code', run: go('#/sql') });
+  // "New …" forms open from their deep links (?new=true), so each one is also a shareable address.
+  /** @type {[string, string, string][]} */
+  const NEW = [
+    ['New table', '#/tables/~new', 'data:read&project:read'],
+    ['New index', '#/database/~indexes?new=true', 'project:read'],
+    ['New database function', '#/database/~functions?new=true', 'project:read'],
+    ['New enumerated type', '#/database/~types?new=true', 'project:read'],
+    ['New database trigger', '#/database/~triggers?new=true', 'project:read'],
+    ['New database role', '#/database/~roles?new=true', 'project:read'],
+    ['New RLS policy', '#/database/~policies?new=true', 'project:read'],
+    ['Create auth user', '#/auth?new=true', 'users:read'],
+    ['New OAuth app', '#/auth/~oauth-apps?new=true', 'users:read'],
+    ['New auth hook', '#/auth/~hooks?new=true', 'security:read'],
+    ['New storage bucket', '#/storage?new=true', 'storage:read'],
+    ['New Edge Function', '#/functions?new=true', 'functions:read'],
+    ['New database webhook', '#/webhooks?new=true', 'webhooks:read'],
+    ['New event webhook', '#/api/~events?new=true', 'webhooks:read'],
+  ];
+  for (const [label, hash, perm] of NEW)
+    if (canSee(perm)) out.push({ group: 'Actions', label, icon: 'plus', run: go(hash) });
   if (canSee('security:read'))
     out.push({
       group: 'Actions',

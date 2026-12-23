@@ -107,6 +107,14 @@
     "studio",
     "site",
     "runtime",
+    "LICENSE",
+    "SECURITY.md",
+    "CODE_OF_CONDUCT.md",
+    "CONTRIBUTING.md",
+    "clients/csharp/LICENSE",
+    "clients/dart/LICENSE",
+    "clients/kotlin/LICENSE",
+    "clients/swift/LICENSE",
     "!studio/tsconfig.json"
   ]
 }

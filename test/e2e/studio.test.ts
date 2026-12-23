@@ -1555,8 +1555,16 @@ test('API: keys shown once and revoked, generated docs, GraphQL, event webhooks,
   await page.waitForSelector('td strong:text-is("Ops feed")');
   await page.waitForSelector('code.tag:text-is("member.*")');
   await shot('api-event-webhooks');
-  await page.getByRole('button', { name: 'Deliveries' }).click();
-  await page.locator('dialog[open] footer').getByRole('button', { name: 'Close' }).click();
+  // Each endpoint has its own page (#/api/~webhooks/<id>) with its deliveries.
+  await page.getByRole('link', { name: 'Deliveries' }).click();
+  await page.waitForSelector('h1:has-text("Ops feed")');
+  assert.match(page.url(), /#\/api\/~webhooks\/[0-9a-f-]{36}$/);
+  await page.waitForSelector('dd code:text-is("https://hooks.example.com/bauta")');
+  await page.getByRole('link', { name: 'Failed' }).click();
+  await page.waitForSelector('text=No failed deliveries.');
+  assert.match(page.url(), /\?status=failed$/);
+  await page.getByRole('link', { name: '← All event webhooks' }).click();
+  await page.waitForSelector('td strong:text-is("Ops feed")');
   await page.getByRole('button', { name: 'Delete' }).click();
   await page.locator('dialog[open]').getByRole('button', { name: 'Delete' }).click();
   await page.waitForSelector('text=No event webhooks yet');
@@ -2572,4 +2580,78 @@ test('narrow screens: no page runs past the right edge at 390px', async () => {
   }
   await page.setViewportSize({ width: 1360, height: 860 });
   assert.deepEqual(wide, []);
+});
+
+test('deep links open the "new" forms, a hook, a template and a bundled document', async () => {
+  // ?new=true (and #/tables/~new) open the form once, then leave the address without the flag.
+  const forms: [string, string][] = [
+    ['tables/~new', 'New table'],
+    ['database/~indexes?new=true', 'New index'],
+    ['database/~functions?new=true', 'New function'],
+    ['database/~types?new=true', 'New enum'],
+    ['database/~triggers?new=true', 'New trigger'],
+    ['database/~roles?new=true', 'New role'],
+    ['database/~policies?new=true', 'New policy'],
+    ['auth?new=true', 'Create user'],
+    ['auth/~oauth-apps?new=true', 'New OAuth app'],
+    ['auth/~hooks?new=true', 'Add a hook'],
+    ['storage?new=true', 'New bucket'],
+    ['webhooks?new=true', 'New webhook'],
+    ['api/~events?new=true', 'New event webhook'],
+  ];
+  // A trigger needs a trigger function to run.
+  await s.ctx.db.query(`CREATE OR REPLACE FUNCTION public.e2e_touch() RETURNS trigger
+    LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$`);
+  for (const [route, title] of forms) {
+    await go(route);
+    const dlg = page.locator('dialog[open]');
+    await dlg.locator('h2', { hasText: title }).waitFor();
+    if (route.includes('?')) assert.doesNotMatch(page.url(), /new=true/, route);
+    await dlg.getByRole('button', { name: 'Cancel' }).first().click();
+    await page.waitForSelector('dialog[open]', { state: 'detached' });
+  }
+
+  // The command palette has a "New …" entry for each of them.
+  await go('overview');
+  await page.keyboard.press('Control+k');
+  await page.waitForSelector('dialog.cmdk[open]');
+  await page.waitForTimeout(300);
+  await page.keyboard.type('New index');
+  await page.keyboard.press('Enter');
+  await page.locator('dialog[open] h2', { hasText: 'New index' }).waitFor();
+  assert.match(page.url(), /#\/database\/~indexes$/);
+  await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
+
+  // An email template by kind.
+  await go('auth/~templates?kind=recovery');
+  await page.waitForSelector('a.chip.active:has-text("Reset password")');
+  assert.match(await page.locator('input[aria-label="Subject"]').inputValue(), /\S/);
+
+  // The hook picker: ?hook= opens one hook; a Postgres function saves the setting at once.
+  await s.ctx.db.query(`CREATE OR REPLACE FUNCTION public.e2e_sms_hook(event jsonb) RETURNS jsonb
+    LANGUAGE sql AS $$ SELECT '{}'::jsonb $$`);
+  await go('auth/~hooks?hook=send_sms');
+  await page.locator('dialog[open] h2', { hasText: 'Send SMS' }).waitFor();
+  await fillDialog({ Run: 'Postgres function' }, 'Next');
+  await fillDialog({ 'Function (schema.name': 'public.e2e_sms_hook' }, 'Save hook');
+  await page.waitForSelector('tr[data-hook="send_sms"] code:text-is("public.e2e_sms_hook")');
+  assert.equal(s.ctx.cfg.auth.hooks.sendSms, 'public.e2e_sms_hook');
+  await page.locator('tr[data-hook="send_sms"]').getByRole('button', { name: 'Turn off' }).click();
+  await page.waitForSelector('tr[data-hook="send_sms"] .badge:text-is("off")');
+  assert.equal(s.ctx.cfg.auth.hooks.sendSms, undefined);
+  // Its SQL template opens in the SQL editor.
+  await page.locator('tr[data-hook="send_sms"]').getByRole('link', { name: 'SQL template' }).click();
+  await page.waitForFunction(() =>
+    /public\.send_sms_hook/.test(
+      (document.querySelector('textarea.sql-editor') as HTMLTextAreaElement | null)?.value ?? '',
+    ),
+  );
+  assert.doesNotMatch(page.url(), /template=/);
+
+  // The licence, served by this installation.
+  await go('licence?doc=licence');
+  await page.waitForSelector('dialog[open][data-document], dialog[open] [data-document="licence"]');
+  const text = await page.locator('dialog[open] pre.document-text').textContent();
+  assert.equal(text, readFileSync(new URL('../../LICENSE', import.meta.url), 'utf8'));
+  await page.locator('dialog[open] footer').getByRole('button', { name: 'Close' }).click();
 });

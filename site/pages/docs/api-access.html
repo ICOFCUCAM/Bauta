@@ -267,6 +267,7 @@ curl -X POST https://your-project.example.com/secret-scanning/v1/report \
 <li><p><strong>How deliveries are signed.</strong> Signatures follow <a href="https://www.standardwebhooks.com/">Standard Webhooks</a>. Each delivery carries <code>webhook-id</code>, <code>webhook-timestamp</code> and <code>webhook-signature: v1,&lt;base64&gt;</code>. The signature is an HMAC-SHA256 of <code>&lt;id&gt;.&lt;timestamp&gt;.&lt;body&gt;</code>, keyed with the base64 part of the <code>whsec_…</code> secret. Standard Webhooks libraries verify it unchanged.</p></li>
 <li><p><strong>The signing secret.</strong> It is shown once, when you create the webhook. <code>POST /admin/v1/project-webhooks/:id/rotate-secret</code> replaces it.</p></li>
 <li><p><strong>Retries.</strong> A failed delivery is retried 8 times. The wait starts at 30 seconds and doubles each time, up to 6 hours.</p></li>
+<li><p><strong>One endpoint's page.</strong> Studio → API → Event webhooks → an endpoint's name (or <strong>Deliveries</strong>) opens <code>#/api/~webhooks/&lt;id&gt;</code>: its settings, the last 7 days, and its deliveries with each payload, filtered by status (<code>?status=failed</code>, <code>pending</code>, <code>delivered</code>), with test, edit, new secret, redeliver and delete. The address can be shared. <code>GET /admin/v1/project-webhooks/:id</code> returns the endpoint.</p></li>
 <li><p><strong>Delivery log and testing.</strong></p>
 <ul>
 <li><code>GET …/deliveries</code> shows recent deliveries.</li>

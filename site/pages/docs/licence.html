@@ -150,6 +150,7 @@
               <li><a href="#activate-a-licence">Activate a licence</a></li>
               <li><a href="#status">Status</a></li>
               <li><a href="#updates">Updates</a></li>
+              <li><a href="#documents">Documents</a></li>
               <li><a href="#move-to-new-infrastructure">Move to new infrastructure</a></li>
               <li><a href="#history">History</a></li>
             </ol>
@@ -224,6 +225,14 @@ manifest is a plain request for a public file, with no installation id, licence 
 <p>Studio's <strong>Settings → Licence → Updates</strong> shows, when you choose <strong>Check for updates</strong>, the latest
 signed release, whether it is newer than this server, whether your licence authorises it, and the
 release key's fingerprint. Bauta reads the release only when you ask (<code>UPDATE_CHECK_URL</code>, or <code>off</code>).</p>
+<h2 id="documents">Documents</h2>
+<p><strong>Settings → Licence → Documents and support</strong> opens the repository's own <code>LICENSE</code>,
+<code>SECURITY.md</code>, <code>CODE_OF_CONDUCT.md</code>, <code>CONTRIBUTING.md</code> and the C#, Dart, Kotlin and Swift client
+licences. They ship with every installation (the npm package and the Docker image include them)
+and are served by this server, exactly as written, so offline and air-gapped installations can open
+them: <code>GET /admin/v1/documents</code> lists them and <code>GET /admin/v1/documents/&lt;id&gt;</code> returns one as plain
+text (<code>project:read</code>). A link to <code>#/licence?doc=licence</code> (or <code>security</code>, <code>contributing</code>…) opens
+one directly.</p>
 <h2 id="move-to-new-infrastructure">Move to new infrastructure</h2>
 <p>Moving the database (a restore, an upgrade, new hardware) keeps the installation id, so the licence
 moves with it. To move a licence to a different installation, remove it from the old one and ask

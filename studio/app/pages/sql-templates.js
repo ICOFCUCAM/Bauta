@@ -471,6 +471,91 @@ end;
 $$;`,
   },
   {
+    id: 'hook-send-email',
+    kind: 'template',
+    group: 'Auth',
+    title: 'Auth hook: send auth emails from your own outbox',
+    description:
+      'Auth emails (sign-up, magic link, recovery, email change) go into an outbox table instead of SMTP; your own worker sends and deletes them. Set AUTH_HOOK_SEND_EMAIL=public.send_email_hook.',
+    sql: `create table if not exists public.auth_email_outbox (
+  id bigint generated always as identity primary key,
+  user_id uuid not null,
+  email text not null,
+  action text not null,
+  token text,
+  token_hash text,
+  confirmation_url text,
+  redirect_to text,
+  created_at timestamptz not null default now()
+);
+-- One-time codes: only the hook and your worker (running as the database owner) read this table.
+alter table public.auth_email_outbox enable row level security;
+revoke all on public.auth_email_outbox from anon, authenticated;
+
+create or replace function public.send_email_hook(event jsonb)
+returns jsonb
+language plpgsql
+set search_path = ''
+as $$
+begin
+  insert into public.auth_email_outbox (user_id, email, action, token, token_hash, confirmation_url, redirect_to)
+  values (
+    (event -> 'user' ->> 'id')::uuid,
+    event -> 'user' ->> 'email',
+    event -> 'email_data' ->> 'email_action_type',
+    event -> 'email_data' ->> 'token',
+    event -> 'email_data' ->> 'token_hash',
+    event -> 'email_data' ->> 'confirmation_url',
+    event -> 'email_data' ->> 'redirect_to');
+  -- Wake a worker that LISTENs on this channel (it reads the row, sends it, then deletes it).
+  perform pg_notify('auth_email_outbox', '');
+  return '{}'::jsonb;
+end;
+$$;`,
+  },
+  {
+    id: 'hook-send-sms',
+    kind: 'template',
+    group: 'Auth',
+    title: 'Auth hook: send SMS codes from your own outbox',
+    description:
+      'One-time codes for phone sign-in and phone MFA go into an outbox table instead of the SMS provider; your own worker sends and deletes them. Set AUTH_HOOK_SEND_SMS=public.send_sms_hook.',
+    sql: `create table if not exists public.auth_sms_outbox (
+  id bigint generated always as identity primary key,
+  user_id uuid not null,
+  phone text not null,
+  otp text not null,
+  message text not null,
+  created_at timestamptz not null default now()
+);
+-- One-time codes: only the hook and your worker (running as the database owner) read this table.
+alter table public.auth_sms_outbox enable row level security;
+revoke all on public.auth_sms_outbox from anon, authenticated;
+
+create or replace function public.send_sms_hook(event jsonb)
+returns jsonb
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if coalesce(event -> 'user' ->> 'phone', '') !~ '^\\+[0-9]{8,15}$' then
+    return jsonb_build_object('error', jsonb_build_object(
+      'message', 'This phone number can not receive codes.',
+      'http_code', 422));
+  end if;
+  insert into public.auth_sms_outbox (user_id, phone, otp, message)
+  values (
+    (event -> 'user' ->> 'id')::uuid,
+    event -> 'user' ->> 'phone',
+    event -> 'sms' ->> 'otp',
+    event -> 'sms' ->> 'message');
+  -- Wake a worker that LISTENs on this channel (it reads the row, sends it, then deletes it).
+  perform pg_notify('auth_sms_outbox', '');
+  return '{}'::jsonb;
+end;
+$$;`,
+  },
+  {
     id: 'hook-password-verification',
     kind: 'template',
     group: 'Auth',

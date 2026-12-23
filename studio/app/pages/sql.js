@@ -702,6 +702,15 @@ export async function sqlPage() {
   };
   const wanted = new URLSearchParams(location.hash.split('?')[1] ?? '').get('templates');
   if (wanted !== null) setTimeout(() => void openGallery(wanted), 0);
+  // #/sql?template=<id> opens one template in a new tab (links from the auth hooks page and elsewhere).
+  const oneTemplate = SQL_TEMPLATES.find(
+    (t) => t.id === new URLSearchParams(location.hash.split('?')[1] ?? '').get('template'),
+  );
+  if (oneTemplate) {
+    // Drop the parameter so a reload doesn't open the template a second time.
+    window.history.replaceState(window.history.state, '', `${location.pathname}${location.search}#/sql`);
+    setTimeout(() => newTab(oneTemplate.sql, oneTemplate.title), 0);
+  }
 
   const search = h('input', {
     type: 'search',

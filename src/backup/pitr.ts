@@ -684,6 +684,11 @@ export class PitrService {
     await rm(path.join(this.baseDir, id), { recursive: true, force: true });
   }
 
+  /** The base backup schedule changed (a runtime setting): work out the next one again. */
+  reschedule() {
+    this.nextBase = undefined;
+  }
+
   async nextBaseAt(): Promise<Date | null> {
     if (!this.enabled) return null;
     if (!this.nextBase) {

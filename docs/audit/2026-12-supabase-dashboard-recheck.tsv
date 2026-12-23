@@ -9,7 +9,7 @@ n	title	verdict	evidence	missing
 8	No Primary Key	Done	src/schema/lints.ts:278 rule; src/schema/advisor.ts:168 finding	
 9	Editor	Done	studio/app/pages/tables.js:103; src/rest/routes.ts:134	
 10	Editor / [id]	Done	studio/app/main.js:53 tables/<name>; tables.js:114	
-11	Editor / New	Done	studio/app/pages/tables.js:116 #/tables/~new	
+11	Editor / New	Done	studio/app/pages/tables.js:115 #/tables/~new; palette "New table" studio/app/cmdk.js; verified by test/e2e/studio.test.ts:2585	
 12	Run SQL	Done	studio/app/pages/sql.js:210 newTab; api.sql -> POST /admin/v1/sql (src/admin/routes.ts:247; access.ts:339)	
 13	SQL Editor	Done	studio/app/main.js:54 #/sql; studio/app/pages/sql.js	
 14	Sql	Done	studio/app/main.js:54	
@@ -54,7 +54,7 @@ n	title	verdict	evidence	missing
 53	Roles	Done	Edit role writes only the attributes that changed, so non-superusers can edit; a connection limit of 0 is kept (studio/app/pages/database-more.js editRole)	
 54	Pipelines	Done	studio/app/main.js:84-86 #/integrations/pipelines; studio/app/pages/integrations.js:1083; access.ts:313	
 55	Backups	Done	studio/app/main.js:69 #/backups; studio/app/pages/backups.js:28; src/backup/routes.ts:19	
-56	Point in time recovery	Done	studio/app/pages/pitr.js:113-137 -> POST /admin/v1/backups/pitr/restore and /recover (src/backup/routes.ts:217,240; access.ts:345)	
+56	Point in time recovery	Done	studio/app/pages/pitr.js:113-137 restore/recover; PITR_BASE_SCHEDULE and PITR_RETENTION_DAYS runtime (src/settings/catalog.ts:819, src/backup/pitr.ts reschedule); enabling stays env (needs wal_level/REPLICATION/slot, restart) with a live readiness checklist: src/backup/routes.ts:324 pitrReadiness, studio/app/pages/pitr.js:49; test/integration/studio-depth.test.ts:213	
 57	Migrations	Done	studio/app/pages/database.js:1782 migrationsTab; src/admin/routes.ts:489,503; src/schema/routes.ts:668 rollback	
 58	View your schemas	Done	studio/app/pages/database.js:279 erd, :567 schemaTab	
 59	View and create functions	Done	studio/app/pages/database.js:649	
@@ -80,14 +80,14 @@ n	title	verdict	evidence	missing
 79	SSL configuration	Done	studio/app/pages/project-general.js:532 tlsCard; src/schema/routes.ts:158,167; enforced src/server.ts:252; src/settings/routes.ts:96	
 80	Network restrictions	Done	#/settings/~network studio/app/pages/settings.js:27; src/server.ts:502 (HTTP) and src/pooler/index.ts:368 (pooler)	
 81	Banned IPs	Done	studio/app/pages/project-general.js:461 bansView -> /admin/v1/database/pooler/bans (src/pooler/routes.ts:13,18); HTTP blocks security.js	
-82	Scheduled backups	Done	studio/app/pages/backups.js:28	
-83	Point in time	Done	Same as 56	
-84	Create Index	Done	studio/app/pages/database.js:864 New index (no ?new=true deep link)	
-85	Create Database Function	Done	studio/app/pages/database.js:651	
-86	Create Enumerated Type	Done	studio/app/pages/database.js:1052	
-87	Create Database Trigger	Done	studio/app/pages/database.js:750	
-88	Create Database Role	Done	studio/app/pages/database.js:1233 newRole	
-89	Create RLS Policy	Done	studio/app/pages/database-more.js:180 newPolicy	
+82	Scheduled backups	Done	studio/app/pages/backups.js:31 editSchedule (Change schedule) -> BACKUP_SCHEDULE/RETENTION runtime settings src/settings/catalog.ts:793, applied via backups.reschedule() in src/server.ts onApplied; test/integration/studio-depth.test.ts:213	
+83	Point in time	Done	Same as 56: runtime PITR schedule/retention, readiness checklist for turning it on (src/backup/routes.ts:324)	
+84	Create Index	Done	studio/app/pages/database.js:921 openIfLinked(create) -> #/database/~indexes?new=true (studio/app/dom.js:173); test/e2e/studio.test.ts:2585	
+85	Create Database Function	Done	studio/app/pages/database.js:687 #/database/~functions?new=true; test/e2e/studio.test.ts:2585	
+86	Create Enumerated Type	Done	studio/app/pages/database.js:1087 #/database/~types?new=true; test/e2e/studio.test.ts:2585	
+87	Create Database Trigger	Done	studio/app/pages/database.js:812 #/database/~triggers?new=true; test/e2e/studio.test.ts:2585	
+88	Create Database Role	Done	studio/app/pages/database.js:1303 #/database/~roles?new=true; test/e2e/studio.test.ts:2585	
+89	Create RLS Policy	Done	studio/app/pages/database-more.js:274 #/database/~policies?new=true(&table=); test/e2e/studio.test.ts:2585	
 90	Auth RLS Initialization Plan	Done	src/schema/lints.ts:230, emitted :467	
 91	RLS references user metadata	Done	src/schema/lints.ts:69, emitted :476	
 92	SSL not enforced	Done	src/schema/lints.ts:205, emitted :739	
@@ -115,8 +115,8 @@ n	title	verdict	evidence	missing
 114	SMS multi-factor authentication	Done	src/settings/catalog.ts:434 AUTH_MFA_PHONE_ENABLED; src/auth/mfa.ts:167,249	
 115	URL Configuration	Done	src/settings/catalog.ts:165 SITE_URL, AUTH_REDIRECT_URLS (auth root live)	
 116	Attack Protection	Done	src/settings/catalog.ts:386-416 password rules, leaked check, CAPTCHA; src/auth/hooks.ts:222 verifyCaptcha	
-117	Auth Hooks	Done	src/settings/catalog.ts:507-560; src/auth/hooks.ts:72-150; status studio/app/pages/auth-security.js:255	
-118	Auth Performance Settings	Done	src/settings/catalog.ts:606 DB_POOL_MAX (restart); src/schema/health-lints.ts:178 db_connection_budget	
+117	Auth Hooks	Done	Hook picker studio/app/pages/auth-hooks.js:83 configure (Postgres function or HTTPS + secret), :188 page, ?hook= deep link; runtime AUTH_HOOK_* settings src/settings/catalog.ts; test/e2e/studio.test.ts:2585; test/integration/studio-depth.test.ts:136	
+118	Auth Performance Settings	Done	DB_POOL_MAX runtime (src/settings/catalog.ts:772) and AUTH_DB_POOL_MAX Auth-only pool (catalog.ts:782, src/db/index.ts:108 setAuthPoolMax, src/server.ts authScope for /auth/v1); test/integration/studio-depth.test.ts:186	
 119	Overview	Done	studio/app/pages/observability.js:886 auth() -> src/observability/routes.ts:97	
 120	OAuth Apps	Done	studio/app/pages/auth-apps.js:70 -> src/auth/oauth-server.ts:574-650	
 121	Emails	Done	studio/app/pages/auth-security.js:291; src/auth/admin-security.ts:134	
@@ -124,18 +124,18 @@ n	title	verdict	evidence	missing
 123	OAuth Server	Done	src/settings/catalog.ts:457; src/auth/oauth-server.ts:136 conf() read per request	
 124	Multi-Factor	Done	src/settings/catalog.ts:419-434; src/auth/mfa.ts:165	
 125	Audit Logs	Done	studio/app/pages/auth-audit.js:137,191 -> src/auth/admin-security.ts:234; src/auth/audit-trail.ts:29; retention src/server.ts:924	
-126	Performance	Done	src/settings/catalog.ts:606 DB_POOL_MAX; src/schema/health-lints.ts:178	
+126	Performance	Done	Same as 118: runtime DB_POOL_MAX and AUTH_DB_POOL_MAX; connection budget counts both (src/schema/health-lints.ts)	
 127	Auth Users	Done	studio/app/pages/auth.js:20; src/auth/routes.ts:949	
 128	Auth	Done	studio/app/main.js:57; studio/app/pages/auth.js:20	
 129	Auth requests	Done	studio/app/pages/observability.js:886; src/observability/routes.ts:97	
-130	Create Auth User	Done	studio/app/pages/auth.js:76-95 -> src/auth/routes.ts:975	
-131	Create Auth Hook (SMS)	Done	src/settings/catalog.ts:536 AUTH_HOOK_SEND_SMS; src/server.ts:478-481; src/auth/hooks.ts:114	
-132	Create Auth Hook (Email)	Done	src/settings/catalog.ts:529 AUTH_HOOK_SEND_EMAIL; src/auth/routes.ts:118; src/auth/notices.ts:106	
+130	Create Auth User	Done	studio/app/pages/auth.js:119 #/auth?new=true; test/e2e/studio.test.ts:2585	
+131	Create Auth Hook (SMS)	Done	studio/app/pages/auth-hooks.js:188 #/auth/~hooks?hook=send_sms; SQL template hook-send-sms studio/app/pages/sql-templates.js:517 (#/sql?template=); test/integration/studio-depth.test.ts:136; test/e2e/studio.test.ts:2585	
+132	Create Auth Hook (Email)	Done	studio/app/pages/auth-hooks.js:188 ?hook=send_email; SQL template hook-send-email studio/app/pages/sql-templates.js:474; test/integration/studio-depth.test.ts:136	
 133	Create Auth Hook (Custom Access Token)	Done	src/settings/catalog.ts:507; src/server.ts:466; src/auth/hooks.ts:150	
 134	Create Auth Hook (MFA Verification Attempt)	Done	src/settings/catalog.ts:550; src/auth/mfa.ts:312	
 135	Create Auth Hook (Password Verification Attempt)	Done	src/settings/catalog.ts:543; src/auth/routes.ts:345	
 136	Create Auth Hook (Before User Created)	Done	src/settings/catalog.ts:515; src/auth/routes.ts:231,255,296; src/auth/oauth.ts:556	
-137	Create OAuth App	Done	studio/app/pages/auth-apps.js:102 -> src/auth/oauth-server.ts:589 clientFields:88	
+137	Create OAuth App	Done	studio/app/pages/auth-apps.js:253 #/auth/~oauth-apps?new=true; test/e2e/studio.test.ts:2585	
 138	Anonymous Sign-Ins Allowed	Done	src/schema/lints.ts:498 auth_anonymous_policies	
 139	Auth OTP Long Expiry	Done	src/schema/lints.ts:783 auth_otp_long_expiry (fix text matches catalog label src/settings/catalog.ts AUTH_OTP_TTL)	
 140	Auth OTP Short Length	Done	src/config.ts:1239 AUTH_OTP_LENGTH min 6; used src/auth/otp.ts:87, src/auth/mfa.ts:263	
@@ -145,7 +145,7 @@ n	title	verdict	evidence	missing
 144	Insufficient MFA Options	Done	src/schema/lints.ts:792 auth_insufficient_mfa_options	
 145	Password Policy Missing	Done	src/schema/health-lints.ts:217 auth_password_policy_missing	
 146	No Backup Admin Detected	Done	src/schema/lints.ts:719 no_backup_admin (Access page studio/app/main.js:101)	
-147	Auth / Templates / [templateId]	Done	studio/app/pages/auth-security.js:293,403 (#/auth/~templates?kind=)	
+147	Auth / Templates / [templateId]	Done	studio/app/pages/auth-security.js:293,403 (#/auth/~templates?kind=); verified by test/e2e/studio.test.ts:2626	
 148	Email (sign-in provider)	Done	src/settings/catalog.ts:122-182 sign-ups, confirm, SMTP, OTP	
 149	Phone (sign-in provider)	Done	src/settings/catalog.ts:228 SMS_PROVIDER etc.; src/auth/sms.ts:77 reads cfg live	
 150	Apple (sign-in provider)	Done	src/auth/providers.ts:118 apple; src/settings/catalog.ts:1048 section auth.providers.apple	
@@ -162,9 +162,9 @@ n	title	verdict	evidence	missing
 161	LinkedIn (OIDC) (sign-in provider)	Done	src/auth/providers.ts:170 linkedin; src/settings/catalog.ts:1048 section auth.providers.linkedin	
 162	Notion (sign-in provider)	Done	src/auth/providers.ts:288 notion; src/settings/catalog.ts:1048 section auth.providers.notion	
 163	Twitch (sign-in provider)	Done	src/auth/providers.ts:337 twitch; src/settings/catalog.ts:1048 section auth.providers.twitch	
-164	Twitter (Deprecated) (sign-in provider)	Missing	src/auth/providers.ts:361 twitter is OAuth 2.0 only	No OAuth 1.0a Twitter provider (deprecated by Supabase; X OAuth 2.0 is implemented)
+164	Twitter (Deprecated) (sign-in provider)	Done	twitter_legacy OAuth 1.0a: src/auth/oauth1.ts:43 HMAC-SHA1 (node:crypto), src/auth/providers.ts:415, flow src/auth/oauth.ts:272; off by default, Deprecated badge in studio/app/pages/auth-security.js; test/unit/oauth1.test.ts, test/integration/studio-depth.test.ts:306	
 165	X / Twitter (OAuth 2.0) (sign-in provider)	Done	src/auth/providers.ts:361 twitter; src/config.ts:34 alias x	
-166	Slack (Deprecated) (sign-in provider)	Missing	src/auth/providers.ts:164 slack is OIDC only	No legacy Slack OAuth provider (deprecated by Supabase; Slack OIDC is implemented)
+166	Slack (Deprecated) (sign-in provider)	Done	slack_legacy: src/auth/providers.ts:444 (user_scope, authed_user token, users.identity); off by default, marked Deprecated; test/integration/studio-depth.test.ts:348	
 167	Slack (OIDC) (sign-in provider)	Done	src/auth/providers.ts:164 slack; src/config.ts:32 alias slack_oidc	
 168	Spotify (sign-in provider)	Done	src/auth/providers.ts:313 spotify; src/settings/catalog.ts:1048	
 169	WorkOS (sign-in provider)	Done	src/auth/providers.ts:385 workos; src/config.ts:864 connection/organization/provider	
@@ -477,10 +477,10 @@ n	title	verdict	evidence	missing
 476	Settings	Done	#/settings (main.js:83, settings.js)	
 477	Settings / Api	Done	Same as 394	
 478	Settings / Infrastructure / Replica / [replicaId]	Done	#/database/~replicas per-replica check/edit (replicas.js; /admin/v1/replicas/:name/check)	
-479	Settings / Jwt / Legacy	Done	AUTH_LEGACY_SECRET_USER_TOKENS and API_LEGACY_KEYS_ENABLED (src/auth/jwt.ts); guarded rotation: BAUTA_JWT_SECRET_PREVIOUS grace period (jwt.ts verifyHs, SecretBox/KeyRing fallback, vault._decrypt in 0050) and node dist/index.js rotate-jwt-secret with --dry-run/--status/--grace-days re-sealing every store in SEALED_STORES (src/ops/secret-rotation.ts), branch databases and the vault; check warns until done (docs/security.md#rotating-the-jwt-secret). Revealing the secret in Studio is deliberately not offered.	
+479	Settings / Jwt / Legacy	Done	Legacy keys/HS256 switches (src/auth/jwt.ts) and rotate-jwt-secret; Studio JWT secret card studio/app/pages/api.js:90 -> GET /admin/v1/jwt-secret, POST /admin/v1/jwt-secret/reseal (src/admin/routes.ts:136,157; owner+MFA, typed confirm, audit jwt_secret.reseal); test/integration/studio-depth.test.ts:369. New secret itself stays env (it seals stored settings)	
 480	Settings / Billing / Usage	Done	Self-hosted equivalent: #/observability/~usage (/admin/v1/usage)	
 481	Settings / Api keys / Legacy	Done	#/api Legacy JWT keys card, API_LEGACY_KEYS_ENABLED; owners with 2FA reveal the service_role key (POST /admin/v1/api-keys/legacy/service-role, audited)	
-482	Settings / Webhooks / [endpointId]	Done	Event webhook deliveries dialog + redeliver (api.js:763-830)	
+482	Settings / Webhooks / [endpointId]	Done	studio/app/pages/api.js:1324 webhookPage at #/api/~webhooks/<id> (studio/app/main.js:104) with status filter, payloads, redeliver; GET src/admin/project-webhooks.ts:344; test/integration/studio-depth.test.ts:241; test/e2e/studio.test.ts (API test)	
 483	Overview	Done	#/observability overview (observability.js; /admin/v1/observability/overview)	
 484	Project Overview	Done	#/overview health, security, config, infrastructure, activity (overview.js)	
 485	Explorer	Done	SQL editor, notebooks, assistant (sql.js, notebooks.js, assistant.js)	
@@ -500,7 +500,7 @@ n	title	verdict	evidence	missing
 499	Webhooks	Done	#/api/~events project event webhooks (api.js:693)	
 500	Audit Logs	Done	studio/app/pages/logs.js:7,86 (#/logs filters actor/action/date, pagination, export)	
 501	Audit Log Drains	Done	Batch 9 theme 6: log drains take source audit with action-prefix filters (src/observability/drains.ts); needs audit:read	
-502	Legal Documents	Done	#/licence Documents and support card: LICENSE, SECURITY.md, CODE_OF_CONDUCT.md, CONTRIBUTING.md and the client licences (licence.js documentsCard)	
+502	Legal Documents	Done	Bundled docs served locally: src/licensing/routes.ts:21-29 GET /admin/v1/documents(/:id); studio/app/pages/licence.js:337 documentsCard (#/licence?doc=); Dockerfile and package.json files include them; test/integration/studio-depth.test.ts:285; test/e2e/studio.test.ts:2585	
 503	Projects	Done	Studio #/projects page (studio/app/pages/projects.js:113): every listed project with domain, live status and version from its public /health, Open Studio link; GET /admin/v1/projects (src/admin/projects.ts:108); --unlisted keeps a project out; bauta deploy projects refreshes the list; test/integration/projects-list.test.ts:54,102; test/integration/deploy-projects.test.ts:226	
 504	Team	Done	studio/app/pages/access.js:230 (invite, roles, remove, reset MFA); /admin/v1/members	
 505	Integrations	Done	Integrations → GitHub: link a repo, preview branch per PR, deploy migrations on merge, commit status checks (src/integrations/github.ts); GitLab keeps the CI pipeline from bauta ci gitlab --preview-branches	
@@ -515,9 +515,9 @@ n	title	verdict	evidence	missing
 514	Configure organization	Done	Same as 508	
 515	Apps	Done	Same as 497	
 516	Audit	Done	studio/app/pages/logs.js (#/logs)	
-517	Documents	Done	Same as 502: #/licence Documents and support	
-518	Webhooks / [endpointId]	Done	studio/app/pages/api.js:772-911 deliveries, redeliver, test, rotate secret	
-519	Preferences	Done	Batch 9 theme 6 profile, email change and theme; batch 9 theme 8: #/account/~shortcuts turns each Studio shortcut off or rebinds it, kept on the member account (GET/PUT /admin/v1/me/preferences, studio/app/shortcuts.js; test/e2e/members.test.ts)	
+517	Documents	Done	Same as 502	
+518	Webhooks / [endpointId]	Done	Same as 482: #/api/~webhooks/<id>	
+519	Preferences	Done	Theme saved on the member account: src/admin/members.ts:80 THEMES in preferences; studio/app/main.js:263 setTheme (browser fallback for keys/tokens); test/integration/studio-depth.test.ts:260; test/e2e/members.test.ts:215; shortcuts #/account/~shortcuts (batch 9)	
 520	Security	Done	studio/app/pages/account.js:67,118,162 (password, MFA, recovery codes, sessions)	
 521	Access Tokens	Done	Account > Access tokens tab (studio/app/pages/tokens.js, account.js #/account/~tokens): masked stp_pat_ + last4, filter, API/CLI docs links, Configure > Review with expiry 7d recommended/custom date/never (owners), scoped by group None/Read/Write or full access (legacy badge, dismissible notice), menu rename/allowed addresses/activity/regenerate with grace/revoke; PATCH, /regenerate, /activity routes; migration 0051; advisors never-expire/expiring; test/integration/access.test.ts, members.test.ts, e2e	
 522	OAuth Apps	Done	Same as 497; members see connected apps (MCP and registered) on the Account page	

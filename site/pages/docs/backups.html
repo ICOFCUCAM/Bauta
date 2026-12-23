@@ -175,6 +175,7 @@ BACKUP_ENCRYPTION_KEY=&lt;a long random passphrase&gt;</code></pre>
 <tr><td><code>PG_BIN_DIR</code></td><td>on <code>PATH</code></td><td>Folder with <code>pg_dump</code> and <code>pg_restore</code>. They must be at least as new as your PostgreSQL server. The Docker image includes version 17, which works for PostgreSQL 14 to 17.</td></tr>
 </tbody>
 </table></div>
+<p>The schedule and retention (<code>BACKUP_SCHEDULE</code>, <code>BACKUP_RETENTION_COUNT</code>, <code>BACKUP_RETENTION_DAYS</code>, and for point-in-time recovery <code>PITR_BASE_SCHEDULE</code> and <code>PITR_RETENTION_DAYS</code>) are also runtime settings: Backups → <strong>Change schedule</strong>, or Project settings → Backups. A change applies at once on every server (the next run is worked out again) and is in the audit log; the environment value comes back with <strong>Reset</strong>.</p>
 <p>Retention never deletes the newest backup, or the newest one that passed its restore test. Safety backups (taken just before an in-place restore or an upgrade) are not counted in <code>BACKUP_RETENTION_COUNT</code>, so they never push out a backup you may want to restore; they expire after <code>BACKUP_RETENTION_DAYS</code>.</p>
 <h2 id="what-is-in-a-backup">What is in a backup</h2>
 <ul>
@@ -275,6 +276,7 @@ BACKUP_ENCRYPTION_KEY=&lt;a long random passphrase&gt;     # strongly recommende
 </tbody>
 </table></div>
 <p>Point-in-time recovery uses <code>BACKUP_DIR</code>, <code>BACKUP_ENCRYPTION_KEY</code> and <code>PG_BIN_DIR</code> from the backup settings. <strong>Disk:</strong> plan for two or three base backups (each roughly the size of the whole PostgreSQL server, compressed) plus all WAL written in <code>PITR_RETENTION_DAYS</code>.</p>
+<p><strong>Why this is not a switch in Studio.</strong> Turning point-in-time recovery on starts a replication connection and creates a replication slot. That needs the database changes above (some only take effect after a PostgreSQL restart), and a slot left behind by switching it off makes the database server keep WAL until someone drops it. So <code>PITR_ENABLED</code> stays an environment setting. While it is off, the Backups page checks the database (<code>wal_level</code>, <code>max_wal_senders</code>, free replication slots, the role's <code>REPLICATION</code> right) and lists the exact steps still needed, then: set <code>PITR_ENABLED=true</code> on every server and restart. <code>GET /admin/v1/backups/pitr</code> returns the same checks as <code>readiness</code>.</p>
 <blockquote>
 <p><strong>Managed PostgreSQL</strong> (AWS RDS, Cloud SQL, Azure, Neon and others) usually doesn't allow outside replication connections, but has point-in-time recovery built in: turn it on there instead.</p>
 </blockquote>

@@ -44,6 +44,12 @@ COPY rules ./rules
 COPY studio ./studio
 COPY site ./site
 COPY runtime ./runtime
+# The licence and policy files, shown in Studio (Licence → Documents) without reaching GitHub.
+COPY LICENSE SECURITY.md CODE_OF_CONDUCT.md CONTRIBUTING.md ./
+COPY clients/csharp/LICENSE ./clients/csharp/LICENSE
+COPY clients/dart/LICENSE ./clients/dart/LICENSE
+COPY clients/kotlin/LICENSE ./clients/kotlin/LICENSE
+COPY clients/swift/LICENSE ./clients/swift/LICENSE
 RUN mkdir -p /data/storage /data/functions /data/backups && chown -R node:node /data
 USER node
 EXPOSE 8000 6543 5433

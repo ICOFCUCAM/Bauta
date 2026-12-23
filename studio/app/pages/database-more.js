@@ -5,7 +5,7 @@
  * Schema changes go through the same review flow as the rest of the Database page.
  */
 import { api } from '../api.js';
-import { confirmDialog, dialog, empty, formDialog, h, icon, qi, stat, toast, when } from '../dom.js';
+import { confirmDialog, dialog, empty, formDialog, h, icon, openIfLinked, qi, stat, toast, when } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { badge, change, code, grid, lit, query, sqlName, tabLink, tlsCard } from './database.js';
 import { removeEnumValueSql } from './enum-sql.js';
@@ -271,6 +271,7 @@ export async function policiesTab() {
     const k = `${p.schema}.${p.table}`;
     byTable.set(k, [...(byTable.get(k) ?? []), p]);
   }
+  openIfLinked(() => newPolicy(tables, query().get('table') ?? undefined));
   const filter = h(
     'form',
     {

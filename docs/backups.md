@@ -24,6 +24,8 @@ Keep a copy of `BACKUP_ENCRYPTION_KEY` somewhere safe and separate, such as a pa
 | `BACKUP_ENCRYPTION_KEY`  | —                                       | Encrypt backups (AES-256-GCM). Recommended; Sentinel flags its absence in production.                                                                                      |
 | `PG_BIN_DIR`             | on `PATH`                               | Folder with `pg_dump` and `pg_restore`. They must be at least as new as your PostgreSQL server. The Docker image includes version 17, which works for PostgreSQL 14 to 17. |
 
+The schedule and retention (`BACKUP_SCHEDULE`, `BACKUP_RETENTION_COUNT`, `BACKUP_RETENTION_DAYS`, and for point-in-time recovery `PITR_BASE_SCHEDULE` and `PITR_RETENTION_DAYS`) are also runtime settings: Backups → **Change schedule**, or Project settings → Backups. A change applies at once on every server (the next run is worked out again) and is in the audit log; the environment value comes back with **Reset**.
+
 Retention never deletes the newest backup, or the newest one that passed its restore test. Safety backups (taken just before an in-place restore or an upgrade) are not counted in `BACKUP_RETENTION_COUNT`, so they never push out a backup you may want to restore; they expire after `BACKUP_RETENTION_DAYS`.
 
 ## What is in a backup
@@ -135,6 +137,8 @@ The database server needs three things:
 | `PITR_RETENTION_DAYS`  | `7`            | How far back recovery must be possible                                       |
 
 Point-in-time recovery uses `BACKUP_DIR`, `BACKUP_ENCRYPTION_KEY` and `PG_BIN_DIR` from the backup settings. **Disk:** plan for two or three base backups (each roughly the size of the whole PostgreSQL server, compressed) plus all WAL written in `PITR_RETENTION_DAYS`.
+
+**Why this is not a switch in Studio.** Turning point-in-time recovery on starts a replication connection and creates a replication slot. That needs the database changes above (some only take effect after a PostgreSQL restart), and a slot left behind by switching it off makes the database server keep WAL until someone drops it. So `PITR_ENABLED` stays an environment setting. While it is off, the Backups page checks the database (`wal_level`, `max_wal_senders`, free replication slots, the role's `REPLICATION` right) and lists the exact steps still needed, then: set `PITR_ENABLED=true` on every server and restart. `GET /admin/v1/backups/pitr` returns the same checks as `readiness`.
 
 > **Managed PostgreSQL** (AWS RDS, Cloud SQL, Azure, Neon and others) usually doesn't allow outside replication connections, but has point-in-time recovery built in: turn it on there instead.
 

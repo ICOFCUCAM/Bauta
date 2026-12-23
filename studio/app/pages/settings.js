@@ -22,6 +22,7 @@ import { databaseCards, generalCards, teamCards } from './project-general.js';
 const PROJECT_TABS = /** @type {[string, string][]} */ ([
   ['general', 'General'],
   ['database', 'Database'],
+  ['backups', 'Backups'],
   ['team', 'Team access'],
   ['api', 'API'],
   ['network', 'Network restrictions'],
