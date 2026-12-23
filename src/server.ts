@@ -130,6 +130,7 @@ import { openApiSpec } from './openapi.js';
 import { Enforcer } from './opalava/enforce.js';
 import { OpalavaConnector } from './opalava/connector.js';
 import { opalavaRoutes } from './opalava/routes.js';
+import { complianceRoutes } from './compliance/routes.js';
 import { runGates } from './ops/gates.js';
 import { VERSION } from './version.js';
 
@@ -952,6 +953,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   });
   opalava.posture = () => runGates(ctx);
   opalavaRoutes(app, ctx, opalava);
+  complianceRoutes(app, ctx);
   await app.register(async (scope) => realtime.register(scope));
 
   // Metrics, alerts, drains, health.

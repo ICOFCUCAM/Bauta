@@ -308,6 +308,9 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // handlers) connect, confirm fingerprints, disconnect and choose what applies automatically.
   if (route === '/admin/v1/opalava' || route.startsWith('/admin/v1/opalava/'))
     return rw('security:read', 'security:write');
+  // Compliance evidence packs: owners and admins only (checked by the handlers); they describe the
+  // installation's security posture, so the route needs security permissions too.
+  if (route.startsWith('/admin/v1/compliance/')) return rw('security:read', 'security:write');
   if (route.startsWith('/admin/v1/security/configuration') || route.startsWith('/admin/v1/retention'))
     return rw('security:read', 'security:write');
   if (route === '/admin/v1/auth/security' || route.startsWith('/admin/v1/auth/signing-keys'))
