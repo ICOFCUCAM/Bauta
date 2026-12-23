@@ -149,6 +149,7 @@
               <li><a href="#sentinel-detection-layers">Sentinel detection layers</a></li>
               <li><a href="#sessions-and-tokens">Sessions and tokens</a></li>
               <li><a href="#devices-and-sign-in-risk">Devices and sign-in risk</a></li>
+              <li><a href="#user-and-session-risk-adaptive-mfa-and-containment">User and session risk, adaptive MFA and containment</a></li>
               <li><a href="#rotating-the-jwt-secret">Rotating the JWT secret</a></li>
               <li><a href="#configuration-drift-and-retention">Configuration drift and retention</a></li>
               <li><a href="#tamper-evident-audit-log">Tamper-evident audit log</a></li>
@@ -262,6 +263,41 @@
 <li><code>notify</code>: the user gets the <strong>new sign-in</strong> email (template <code>new_sign_in_notification</code> in Authentication → Email templates, with <code>{{ .IP }}</code>, <code>{{ .Device }}</code> and <code>{{ .Reasons }}</code>).</li>
 <li><code>mfa</code>: a user with a verified factor must pass MFA before the session works. Its tokens carry <code>step_up_required: true</code> and are refused with <code>403 mfa_step_up_required</code> everywhere except the MFA endpoints, <code>GET /auth/v1/user</code> and sign-out, including after a refresh, until the session reaches <code>aal2</code>. Users without a factor get the email instead. A passkey sign-in is already <code>aal2</code>.</li>
 </ul>
+<h2 id="user-and-session-risk-adaptive-mfa-and-containment">User and session risk, adaptive MFA and containment</h2>
+<p><code>AUTH_RISK_MODE</code> (Authentication → Settings → User risk and adaptive MFA) is <code>off</code> by default, and then nothing below happens and every auth response is what it was. With <code>monitor</code>, users and sessions are scored and every decision that would have been taken is recorded (outcome <code>monitored</code>) and shown in Studio, with no effect on requests. With <code>enforce</code>, the decisions apply.</p>
+<p><strong>User risk score.</strong> Each event that makes an account riskier is stored in <code>auth.risk_factors</code> with its weight and time. A user's score is the sum of the weights, each halved every <code>AUTH_RISK_HALF_LIFE</code> seconds (one day by default), at most 100; factors older than 30 days are pruned. Levels: low (below 30), medium (30–59), high (60–79), critical (80 and above). Weights can be changed with <code>AUTH_RISK_WEIGHTS</code>, a JSON object.</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Factor</th><th>Weight</th><th>When</th></tr></thead>
+<tbody>
+<tr><td><code>failed_sign_in</code></td><td>8</td><td>A wrong password for an existing account</td></tr>
+<tr><td><code>new_device</code></td><td>20</td><td>A sign-in from a device the user hasn't signed in from (needs a device on record, as above)</td></tr>
+<tr><td><code>new_network</code></td><td>10</td><td>A sign-in from outside every IP network (/24, /48) the user's devices were seen on</td></tr>
+<tr><td><code>session_network_change</code></td><td>10</td><td>A session refreshed from another IP network than its last use</td></tr>
+<tr><td><code>network_velocity</code></td><td>30</td><td>The same, within <code>AUTH_RISK_VELOCITY_WINDOW</code> seconds (600) of the session's last use</td></tr>
+<tr><td><code>session_ua_change</code></td><td>25</td><td>A session refreshed from another browser or operating system (the user agent family, not its version)</td></tr>
+<tr><td><code>session_device_change</code></td><td>30</td><td>A session refreshed with another <code>X-Device-Id</code> than the device it was issued to</td></tr>
+<tr><td><code>token_reuse</code></td><td>50</td><td>A rotated refresh token was used again (the session is revoked, as before)</td></tr>
+<tr><td><code>mfa_removed</code></td><td>20</td><td>The user removed a verified MFA factor or a passkey</td></tr>
+<tr><td><code>password_reset</code></td><td>0</td><td>A sign-in through password recovery (a marker for the next factor)</td></tr>
+<tr><td><code>reset_new_device</code></td><td>30</td><td>A sign-in from a new device within 24 hours of a password reset</td></tr>
+<tr><td><code>sentinel_event</code></td><td>5</td><td>Per severity point, for a Sentinel event about the user (other than <code>risky_sign_in</code> and <code>token_reuse</code>)</td></tr>
+</tbody>
+</table></div>
+<p>Networks are IP prefixes. Bauta uses no geolocation database, so there is no &quot;sign-in from another country&quot; factor; a GeoIP dataset is third-party data that needs the owner's approval first.</p>
+<p><strong>Session risk.</strong> A factor tied to a session counts towards that session; a factor tied to none (failed sign-ins, token reuse, MFA removed, Sentinel events) towards all the user's sessions. A session is judged when it is issued and again on every refresh, against the network, user agent family and device it was last used with (<code>auth.session_risk</code>). In enforce mode:</p>
+<ul>
+<li>At or above <code>AUTH_RISK_MFA_THRESHOLD</code> (60; 0 never), an <code>aal1</code> session must step up: its tokens carry <code>step_up_required: true</code> and work only on the MFA endpoints, <code>GET /user</code> and sign-out until it reaches <code>aal2</code>, as with <code>AUTH_SIGNIN_RISK_ACTION=mfa</code>.</li>
+<li>At or above <code>AUTH_RISK_REVOKE_THRESHOLD</code> (0: never), the session ends on its next refresh with <code>401 session_risk_revoked</code>.</li>
+</ul>
+<p><strong>Adaptive MFA for sensitive actions.</strong> At or above <code>AUTH_RISK_SENSITIVE_THRESHOLD</code> (30; 0 always), the actions in <code>AUTH_RISK_SENSITIVE_ACTIONS</code> need an <code>aal2</code> session and are otherwise refused with <code>403 insufficient_aal</code>: <code>email_change</code> (email or phone, <code>PUT /user</code>), <code>password_change</code>, <code>mfa_enroll</code> (<code>POST /factors</code>, passkey registration), <code>oauth_consent</code> (approving an OAuth app, which gives it tokens), <code>identity_unlink</code> and <code>data_export</code> (<code>GET /user/export</code>). Setting a new password from a recovery session in its first hour is never held back: it is how a user gets out of a risky state. Account deletion and project administration are not user actions in Bauta: administrators act from Studio, where <code>ADMIN_REQUIRE_MFA</code> applies.</p>
+<p>For a user with no verified factor or passkey, <code>AUTH_RISK_NO_FACTOR_ACTION</code> decides, both for step-up and for sensitive actions:</p>
+<ul>
+<li><code>allow</code> (default): let it through, recorded as <code>allowed_no_factor</code>.</li>
+<li><code>block</code>: refuse with <code>403 risk_blocked</code> (a risky refresh ends the session).</li>
+<li><code>email_otp</code>: a sensitive action needs a reauthentication code: <code>POST /reauthenticate</code>, then send the code as <code>nonce</code> in the body (or the <code>X-Reauthentication-Nonce</code> header); it works once. A risky sign-in must use a code sent by email or SMS (<code>403 risk_email_otp_required</code> for a password sign-in).</li>
+</ul>
+<p><strong>Automated containment.</strong> Off until the owner turns responses on in <code>AUTH_RISK_CONTAINMENT</code>: <code>revoke_sessions</code>, <code>lock</code> (sign-ins and refreshes refused with <code>403 user_locked</code> for <code>AUTH_RISK_LOCK_DURATION</code> seconds, 0 until released) and <code>password_reset</code> (sign-ins refused with <code>403 password_reset_required</code> until the password is set again through recovery). They apply when the user's score reaches <code>AUTH_RISK_CONTAINMENT_THRESHOLD</code> (80), at most once an hour per user and <code>AUTH_RISK_CONTAINMENT_MAX_PER_HOUR</code> (10) times an hour for the project; beyond that they are recorded as <code>rate_capped</code>. Every response also ends the user's sessions, access tokens included. They are never applied to Studio owners and admins (by email), users with the <code>service_role</code> role, or users in <code>OPALAVA_PROTECTED_USERS</code> (recorded as <code>refused_protected</code>).</p>
+<p><strong>Visibility.</strong> Every decision is in <code>auth.risk_actions</code> and Studio → Authentication → User risk (the riskiest users, each user's factors with what they contribute now, their sessions with their risk, and the decisions). Containment is also in the admin audit log (<code>user.risk.contain</code>, actor <code>risk-engine</code>) and the auth audit trail (<code>risk_contained</code>). Administrators can revoke sessions, lock, release, force a password reset, clear it and reset the score there or with <code>POST /admin/v1/auth/risk/users/{id}/actions</code> (<code>users:write</code>, audited as <code>user.risk.&lt;action&gt;</code>); reading needs <code>security:read</code>.</p>
 <h2 id="rotating-the-jwt-secret">Rotating the JWT secret</h2>
 <p><code>BAUTA_JWT_SECRET</code> signs the legacy API keys and HS256 user tokens, and it is the root of the keys that seal stored secrets (MFA and team TOTP secrets, auth signing keys, function secrets, S3 keys, webhook, drain, alert, replica and pipeline credentials; through <code>VAULT_KEY</code>, when that is not set, secret settings, the vault and the Stripe and GitHub connections). Changing it alone would make all of those unreadable, so a rotation has a grace period:</p>
 <ol>
