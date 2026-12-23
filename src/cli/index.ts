@@ -139,7 +139,7 @@ ${bold('Operations')}
   gates [--remote] [--json] [--accept id,…] [--strict]
                                  Deployment security gates: is this installation production-ready?
                                  (exit 1 when a gate fails; --strict: when any gate is not pass)
-  evidence export [--from d] [--to d] [--out f]   A signed compliance evidence pack for a period
+  evidence export [--remote] [--from d] [--to d] [--out f]   A signed compliance evidence pack for a period
                                  (default: the last 90 days; owners and admins)
   evidence verify <pack> [--fingerprint hex]   Check a pack offline: signature, key and every file
   deploy init --domain d [--email e] [--pitr] [--yes]   A secure production deployment (Docker + HTTPS)
@@ -588,7 +588,9 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
       }
       case 'evidence': {
         const { evidenceCommand } = await import('./evidence.js');
-        return await evidenceCommand(io, target, sub, rest, {
+        const { envTarget } = await import('./gates.js');
+        const t = async () => (remote && envTarget()) || (await target());
+        return await evidenceCommand(io, t, sub, rest, {
           from: o.from,
           to: o.to,
           out: o.out,

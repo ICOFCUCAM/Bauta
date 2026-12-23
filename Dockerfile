@@ -37,7 +37,8 @@ ENV NODE_ENV=production \
     PG_BIN_DIR=/usr/lib/postgresql/17/bin
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
-COPY package.json ./
+# The lockfile: the compliance evidence pack's SBOM is made from it (docs/compliance.md).
+COPY package.json package-lock.json ./
 COPY migrations ./migrations
 COPY rules ./rules
 COPY studio ./studio

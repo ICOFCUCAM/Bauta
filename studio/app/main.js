@@ -30,6 +30,7 @@ import { apiPage } from './pages/api.js';
 import { functionsPage, functionPage } from './pages/functions.js';
 import { backupsPage } from './pages/backups.js';
 import { licencePage } from './pages/licence.js';
+import { compliancePage } from './pages/compliance.js';
 import { decisionsPage, opalavaPage } from './pages/opalava.js';
 import { accessPage } from './pages/access.js';
 import { accountPage } from './pages/account.js';
@@ -104,6 +105,7 @@ const ROUTES = [
   { pattern: /^settings\/~([a-z]+)$/, nav: 'settings', render: projectSettingsPage },
   { pattern: /^licence$/, nav: 'licence', render: licencePage },
   { pattern: /^opalava$/, nav: 'opalava', render: opalavaPage },
+  { pattern: /^compliance$/, nav: 'compliance', render: compliancePage },
   { pattern: /^decisions(?:\/(\d+))?$/, nav: 'decisions', render: decisionsPage },
   { pattern: /^account$/, nav: 'account', render: accountPage },
   { pattern: /^account\/~(tokens|activity|shortcuts)$/, nav: 'account', render: accountPage },
@@ -168,6 +170,8 @@ export const NAV_GROUPS = [
       ['access', 'Access', 'lock', 'access:manage'],
       ['licence', 'Licence', 'shield', 'project:read'],
       ['opalava', 'OPALAVA', 'link', 'security:read'],
+      // Owners and admins: the only roles with licence:manage.
+      ['compliance', 'Compliance', 'check', 'licence:manage&security:write'],
     ],
   },
 ];

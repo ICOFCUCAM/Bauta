@@ -152,6 +152,7 @@ Typed and dependency-free, with automatic token refresh and realtime reconnectio
 | [Backups](docs/backups.md)                         | Scheduled, encrypted, test-restored backups; restore; point-in-time recovery with drills                  |
 | [Team & access](docs/access.md)                    | Team members with 2FA and roles; scoped, expiring access tokens; permissions                              |
 | [Security model](docs/security.md)                 | Threats covered, Sentinel layers, tuning, known limitations                                               |
+| [Compliance evidence](docs/compliance.md)          | Signed evidence packs for auditors: what they hold, how to verify them offline, the control mapping       |
 | [Features](docs/features.md)                       | Everything Bauta does today, with limits and defaults                                                     |
 | [Roadmap register](docs/roadmap/REGISTER.md)       | Every planned feature and its verified status, from the [external review](docs/roadmap/chatgpt-review.md) |
 | [Studio](docs/studio.md)                           | The admin dashboard                                                                                       |

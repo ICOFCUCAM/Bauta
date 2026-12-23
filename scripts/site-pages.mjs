@@ -1397,6 +1397,7 @@ const DOC_GROUPS = [
       ['access', 'Team and access', 'docs/access.md'],
       ['licence', 'Licence and activation', 'docs/licence.md'],
       ['security', 'Security model', 'docs/security.md'],
+      ['compliance', 'Compliance evidence', 'docs/compliance.md'],
       ['security-policy', 'Reporting a vulnerability', 'SECURITY.md'],
     ],
   ],
