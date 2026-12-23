@@ -300,6 +300,20 @@ The contract:
 - Content checks read the first 4 KiB of a file. They catch disguised programs and pages, not malware inside documents, archives or real programs: that takes the ClamAV scan.
 - The middle of a body longer than `SENTINEL_INSPECT_BYTES` is not inspected unless `SENTINEL_LARGE_BODIES=reject`. Raising the limit costs CPU: about 20 ms per MiB for ordinary JSON, and up to about 170 ms per MiB for input crafted to be slow.
 
+## Signed updates
+
+`bauta upgrade` installs only releases signed by Wankong LLC's release key (BEFORE-STRIPE L6):
+
+- **Signed manifest.** Each release publishes `release.json` (version, release sequence, image and its digest) and `release.json.sig`, an Ed25519 signature over `bauta-release-v1\n` followed by the exact bytes of `release.json`. `bauta upgrade` verifies it against the release keys **built into the `bauta` binary** (`src/ops/release-keys.ts`); nothing in configuration, flags or the network can add a key. A signature over another version or image does not count.
+- **Pinned by digest.** The image is pulled as `image@sha256:…` from the manifest, and the digest of what Docker fetched must equal it. The deployment then runs that digest (`BAUTA_IMAGE_DIGEST` in `.env`), whatever the tag points to later.
+- **Anti-rollback.** The highest release sequence accepted is kept in `.release-state.json`; an older release is refused unless `--allow-downgrade` is given (`--rollback` to undo the last upgrade needs none). The same sequence signed over a different image is refused too.
+- **Unsigned builds.** `--allow-unsigned` installs a build you made yourself on a development deployment, with a warning. A production deployment (`NODE_ENV=production` in `bauta.env`) refuses it, and a signature that is present must verify even with the flag.
+- **Licence.** On production deployments the licence must authorise updates (see [licence.md](licence.md#updates)). The check is local and sends nothing.
+- **Fingerprints.** The upgrade log, `.upgrade.json` and Studio's **Settings → Licence → Updates** show the key id and its fingerprint (`SHA256:…` of the raw public key) for each verified release.
+- **Provenance.** The release workflow also attaches GitHub build-provenance attestations (Sigstore) and an SBOM to the image. They remain as extra provenance you can check with your own tools; `bauta upgrade` does not need them.
+
+Until Wankong LLC's release key is listed in `src/ops/release-keys.ts`, no release verifies, so production deployments cannot upgrade with `bauta upgrade`. See [releasing.md](releasing.md#signed-releases).
+
 ## Reporting vulnerabilities
 
 See [SECURITY.md](../SECURITY.md).

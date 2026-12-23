@@ -226,16 +226,27 @@ ssh you@server 'cd deploy/projects/flyttgo &amp;&amp; docker compose exec bauta 
 <p>In the deployment folder:</p>
 <pre class="code"><code class="language-bash">bauta upgrade --to 0.18.0</code></pre>
 <ol>
+<li><strong>Signed release:</strong> the release's <code>release.json</code> is checked against the release keys built into <code>bauta</code> (see <a href="/docs/security#signed-updates">Signed updates</a>). An unsigned or altered release, one signed by another key, and a release older than one this deployment already accepted are refused before anything changes.</li>
+<li><strong>Licence:</strong> on a production deployment (<code>NODE_ENV=production</code> in <code>bauta.env</code>), the deployment's licence must authorise updates (see <a href="/docs/licence#updates">licence.md</a>). Only the upgrade command checks; the running backend is never affected.</li>
 <li><strong>Preflight:</strong> the server is healthy, and the diagnostics pass (<code>--force</code> to ignore failures).</li>
-<li><strong>Fetch:</strong> the new image is downloaded, so a missing release fails before anything changes.</li>
+<li><strong>Fetch:</strong> the image is downloaded <strong>by its signed digest</strong> (<code>ghcr.io/icofcucam/bauta@sha256:…</code>), never by a tag that can be moved, and the digest of what was downloaded must be the signed one.</li>
 <li><strong>Safety backup:</strong> a new backup, which must pass its restore test.</li>
 <li><strong>Rehearsal:</strong> the backup is restored into a scratch database, and the new version's migrations run against it. If they fail, the upgrade stops and nothing has changed.</li>
-<li><strong>Switch:</strong> the container is recreated with the new version, and the upgrade waits until <code>/health</code> reports the new release and <code>/health/ready</code> succeeds.</li>
+<li><strong>Switch:</strong> the container is recreated with the new version, pinned to its digest (<code>BAUTA_IMAGE_DIGEST</code> in <code>.env</code>), and the upgrade waits until <code>/health</code> reports the new release and <code>/health/ready</code> succeeds.</li>
 <li><strong>Automatic rollback:</strong> if the new version doesn't become ready, the previous one is started again. If even that can't start (the new migrations changed the schema), the safety backup is restored <strong>exactly</strong>: the database is replaced, and the replaced one is kept under a new name.</li>
 </ol>
 <p>Every step is recorded in <code>.upgrade.json</code>. To undo the last upgrade later:</p>
 <pre class="code"><code class="language-bash">bauta upgrade --rollback                  # start the previous version again
 bauta upgrade --rollback --restore-data   # ...and restore its safety backup</code></pre>
+<p>Options for the release check:</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Option</th><th>Use</th></tr></thead>
+<tbody>
+<tr><td><code>--manifest &lt;file or URL&gt;</code></td><td>Read <code>release.json</code> (and <code>release.json.sig</code> beside it) from a file or another HTTPS address, e.g. on a server that cannot reach GitHub. Default: <code>https://github.com/icofcucam/bauta/releases/download/vX.Y.Z/release.json</code></td></tr>
+<tr><td><code>--allow-downgrade</code></td><td>Install a release older than the highest this deployment accepted (kept in <code>.release-state.json</code>). <code>--rollback</code> needs no flag</td></tr>
+<tr><td><code>--allow-unsigned</code></td><td>Development deployments only: install an unsigned build (one you built yourself). Refused when <code>bauta.env</code> has <code>NODE_ENV=production</code></td></tr>
+</tbody>
+</table></div>
 <h2 id="checklist">Checklist</h2>
 <ul>
 <li class="task"><input type="checkbox" disabled /> <code>NODE_ENV=production</code>. The server refuses to start without a JWT secret, or with Sentinel disabled.</li>

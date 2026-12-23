@@ -148,6 +148,7 @@
               <li><a href="#your-installation-id">Your installation id</a></li>
               <li><a href="#activate-a-licence">Activate a licence</a></li>
               <li><a href="#status">Status</a></li>
+              <li><a href="#updates">Updates</a></li>
               <li><a href="#move-to-new-infrastructure">Move to new infrastructure</a></li>
               <li><a href="#history">History</a></li>
             </ol>
@@ -197,9 +198,31 @@ Activating needs the <code>licence:manage</code> permission, which owners and ad
 </table></div>
 <pre class="code"><code class="language-bash">docker compose exec bauta node dist/index.js licence status</code></pre>
 <p><code>GET /admin/v1/licence</code> returns the same, with the licence's entitlements (production
-installations, projects, Studio members and features) and whether updates are authorised. Anyone
+installations, projects, Studio members and features) and whether updates are authorised;
+<code>GET /admin/v1/licence/updates</code> checks the latest signed release. Anyone
 with <code>project:read</code> can see it. Studio and the server log note when a licence starts expiring,
 enters its grace period and expires.</p>
+<h2 id="updates">Updates</h2>
+<p><code>bauta upgrade</code> installs a new release on a <strong>production</strong> deployment (<code>NODE_ENV=production</code> in
+<code>bauta.env</code>) only when the licence authorises updates: it is active, expiring or in its grace
+period, its update entitlement (<code>updates_until</code>, normally the expiry date) covers the release, and
+it is for this installation. Otherwise the upgrade stops before anything changes and says why, for
+example that the licence expired and its grace period ended. Development deployments need no
+licence to upgrade.</p>
+<ul>
+<li><strong>Only the upgrade command checks.</strong> The running backend is never blocked or slowed: serving
+never depends on the licence.</li>
+<li><strong>Verified locally.</strong> The upgrade reads the active licence from the deployment's database and
+verifies its signature itself. A copy of the signed licence is kept in <code>.licence-cache.json</code>
+next to <code>.upgrade.json</code>; when the deployment's licence cannot be read, that copy is verified
+instead. With no valid licence, updates are not authorised: the check never falls back to
+&quot;authorised&quot;.</li>
+<li><strong>Nothing is sent.</strong> The licence check makes no network request. Downloading the release
+manifest is a plain request for a public file, with no installation id, licence or data.</li>
+</ul>
+<p>Studio's <strong>Settings → Licence → Updates</strong> shows, when you choose <strong>Check for updates</strong>, the latest
+signed release, whether it is newer than this server, whether your licence authorises it, and the
+release key's fingerprint. Bauta reads the release only when you ask (<code>UPDATE_CHECK_URL</code>, or <code>off</code>).</p>
 <h2 id="move-to-new-infrastructure">Move to new infrastructure</h2>
 <p>Moving the database (a restore, an upgrade, new hardware) keeps the installation id, so the licence
 moves with it. To move a licence to a different installation, remove it from the old one and ask

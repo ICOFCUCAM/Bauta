@@ -219,3 +219,53 @@ test('the compose runtime issues the expected docker commands and edits only BAU
   assert.match(env, /^BAUTA_VERSION=9\.0\.0$/m);
   assert.match(env, /^BAUTA_DOMAIN=api\.example\.com$/m, 'other settings untouched');
 });
+
+test('signed releases: the compose runtime pulls by digest, checks it, and pins it in .env', async () => {
+  const dir = path.join(work, 'deploy');
+  const D = `sha256:${'d'.repeat(64)}`;
+  const calls: string[] = [];
+  let repoDigests = `["ghcr.io/icofcucam/bauta@${D}"]\n`;
+  const exec: Exec = async (cmd, args) => {
+    const line = [cmd, ...args].join(' ');
+    calls.push(line);
+    if (line === `docker image inspect ghcr.io/icofcucam/bauta@${D}`) return { code: 1, output: 'No such image' };
+    if (line.includes('{{json .RepoDigests}}')) return { code: 0, output: repoDigests };
+    if (line.includes('SELECT installation_id')) return { code: 0, output: '0b9d5e8e-6b0e-4d3f-9a59-2f2a5d1c7e11\n' };
+    if (line.includes('FROM bauta.licences'))
+      return { code: 0, output: `${Buffer.from('-----BEGIN BAUTA LICENCE-----\nx.y\n').toString('base64')}\n` };
+    return { code: 0, output: 'ok' };
+  };
+  const rt = new ComposeRuntime(dir, exec);
+  assert.deepEqual(await rt.pull('9.2.0', D), { digest: D });
+  assert.equal(calls[1], `docker pull ghcr.io/icofcucam/bauta@${D}`, 'by digest, never by tag');
+  repoDigests = `["ghcr.io/icofcucam/bauta@sha256:${'e'.repeat(64)}"]`;
+  assert.deepEqual(await rt.pull('9.2.0', D), { digest: `sha256:${'e'.repeat(64)}` }, 'what was really fetched');
+
+  // Deployments from before signed releases: the image line gains the digest once.
+  const compose = path.join(dir, 'docker-compose.yml');
+  const { writeFile } = await import('node:fs/promises');
+  await writeFile(compose, (await readFile(compose, 'utf8')).replace('${BAUTA_IMAGE_DIGEST:-}', ''));
+  await rt.switchTo('9.2.0', D);
+  const yml = await readFile(compose, 'utf8');
+  assert.match(yml, /image: ghcr\.io\/icofcucam\/bauta:\$\{BAUTA_VERSION:\?\}\$\{BAUTA_IMAGE_DIGEST:-\}\n/);
+  assert.equal(yml.split('BAUTA_IMAGE_DIGEST').length, 2, 'patched once');
+  await rt.switchTo('9.2.0', D);
+  assert.equal((await readFile(compose, 'utf8')).split('BAUTA_IMAGE_DIGEST').length, 2);
+  let env = await readFile(path.join(dir, '.env'), 'utf8');
+  assert.match(env, /^BAUTA_VERSION=9\.2\.0$/m);
+  assert.match(env, new RegExp(`^BAUTA_IMAGE_DIGEST=@${D}$`, 'm'));
+  assert.equal(await rt.currentDigest(), D);
+  // An unsigned development build clears the pin.
+  await rt.switchTo('ci-2');
+  env = await readFile(path.join(dir, '.env'), 'utf8');
+  assert.match(env, /^BAUTA_IMAGE_DIGEST=$/m);
+  assert.equal(await rt.currentDigest(), undefined);
+  await assert.rejects(rt.switchTo('9.2.0', 'latest'), /Invalid digest/);
+
+  // The licence is read from the deployment's database, read-only.
+  const l = await rt.licenceSource().read();
+  assert.equal(l.installation_id, '0b9d5e8e-6b0e-4d3f-9a59-2f2a5d1c7e11');
+  assert.match(l.licence!, /^-----BEGIN BAUTA LICENCE-----/);
+  assert.ok(calls.filter((c) => c.includes('psql')).every((c) => /-c SELECT /.test(c)));
+  assert.equal(await rt.production(), true, 'deploy init writes NODE_ENV=production');
+});

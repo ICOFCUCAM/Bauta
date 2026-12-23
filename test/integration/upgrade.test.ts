@@ -11,6 +11,9 @@ import { applyMigrations, coreMigrationsDir, listMigrations } from '../../src/db
 import { createServer, type Server } from '../../src/server.js';
 import { rollback, upgrade, type Api, type UpgradeRuntime } from '../../src/ops/upgrade.js';
 import { freshServer } from './helpers.js';
+import { execFileSync } from 'node:child_process';
+import { generateSigningKey, signLicence } from '../../src/licensing/format.js';
+import { fetchRelease, readReleaseState } from '../../src/ops/release.js';
 
 /**
  * The upgrade's safety logic against real servers, backups and restores. Each "version" is the
@@ -70,9 +73,13 @@ class TestRuntime implements UpgradeRuntime {
   async currentVersion() {
     return this.version;
   }
-  async pull(v: string) {
+  /** The digest each pulled version turns out to have (a registry serving another image: change it). */
+  digestOf: (v: string, asked?: string) => string | undefined = (_v, asked) => asked;
+  switchedDigests: (string | undefined)[] = [];
+  async pull(v: string, digest?: string) {
     if (!VERSIONS[v]) throw new Error(`manifest for ${v} not found`);
     this.pulled.push(v);
+    return { digest: this.digestOf(v, digest) };
   }
   async rehearse(v: string, database: string) {
     const u = new URL(process.env.DATABASE_URL!);
@@ -97,7 +104,8 @@ class TestRuntime implements UpgradeRuntime {
     await c.end();
     this.dropped.push(name);
   }
-  async switchTo(v: string) {
+  async switchTo(v: string, digest?: string) {
+    this.switchedDigests.push(digest);
     await this.server?.close();
     this.server = null;
     this.version = v;
@@ -257,4 +265,210 @@ test('rollback on request starts the previous version again', async () => {
   const back = await rollback(rt, rt.api(), path.join(work, '.upgrade.json'), { readyTimeoutMs: 1500, pollMs: 50 });
   assert.equal(back.status, 'rolled_back');
   assert.equal(rt.version, '1.0.0');
+});
+
+// --- Signed releases (L6) and update authorisation (L10) --------------------------------------
+
+const IMAGE = 'ghcr.io/icofcucam/bauta';
+const digestFor = (v: string) => `sha256:${Buffer.from(v).toString('hex').padEnd(64, '0').slice(0, 64)}`;
+const script = path.resolve('scripts/sign-release.mjs');
+let releaseKey: { kid: string; raw: string; pem: string };
+let otherKey: typeof releaseKey;
+const lkey = generateSigningKey();
+const INSTALL = '0b9d5e8e-6b0e-4d3f-9a59-2f2a5d1c7e11';
+const DAY = 86_400_000;
+const licenceText = (expires: number) =>
+  signLicence(
+    {
+      v: 1,
+      kid: 'lic-upgrade',
+      id: 'lic_upgrade1234',
+      licensee: 'Acme Ltd',
+      plan: 'professional',
+      edition: 'self-hosted',
+      installations: [INSTALL],
+      entitlements: { production_installations: 1, projects: 5, studio_members: null, features: [] },
+      issued_at: new Date(Date.now() - 400 * DAY).toISOString(),
+      starts_at: new Date(Date.now() - 400 * DAY).toISOString(),
+      expires_at: new Date(expires).toISOString(),
+      grace_days: 30,
+    },
+    lkey.privateKeyPem,
+  );
+const keygen = (kid: string) => {
+  const pem = path.join(work, `${kid}.pem`);
+  const out = execFileSync('node', [script, 'keygen', '--out', pem, '--kid', kid], { encoding: 'utf8' });
+  return { kid, raw: /'([A-Za-z0-9_-]{43})'/.exec(out)![1], pem };
+};
+const sign = (v: string, key = releaseKey) => {
+  const out = path.join(work, 'releases', `${key.kid}-${v}.json`);
+  execFileSync('node', [script, 'sign', '--version', v, '--digest', digestFor(v), '--kid', key.kid, '--key', key.pem, '--out', out]);
+  return out;
+};
+
+let licence: string | null;
+let licenceDown = false;
+const signed = (
+  to: string,
+  o: {
+    manifest?: (v: string) => Promise<{ manifest: Buffer; signature: string } | null>;
+    production?: boolean;
+    allowUnsigned?: boolean;
+    allowDowngrade?: boolean;
+  } = {},
+) => ({
+  ...opts(to),
+  verify: {
+    fetch: o.manifest ?? ((v: string) => fetchRelease(sign(v))),
+    image: IMAGE,
+    releaseStateFile: path.join(work, '.release-state.json'),
+    production: o.production ?? true,
+    allowUnsigned: o.allowUnsigned,
+    allowDowngrade: o.allowDowngrade,
+    trusted: { [releaseKey.kid]: releaseKey.raw },
+  },
+  licence: {
+    required: o.production ?? true,
+    source: {
+      read: async () => {
+        if (licenceDown) throw new Error('connect ECONNREFUSED');
+        return { licence, installation_id: INSTALL };
+      },
+    },
+    cacheFile: path.join(work, '.licence-cache.json'),
+    trusted: { 'lic-upgrade': lkey.publicKey },
+  },
+});
+
+test('signed releases: a verified, licensed upgrade runs the image pinned by its signed digest', async () => {
+  await mkdir(path.join(work, 'releases'), { recursive: true });
+  releaseKey = keygen('test-release');
+  otherKey = keygen('other-release');
+  licence = licenceText(Date.now() + 300 * DAY);
+  assert.equal(rt.version, '1.0.0');
+  rt.switchedDigests = [];
+  const st = await upgrade(rt, rt.api(), signed('2.0.0'));
+  assert.equal(st.status, 'completed', JSON.stringify(st.steps));
+  assert.deepEqual(
+    st.steps.map((s) => s.step),
+    ['verify', 'licence', 'preflight', 'pull', 'backup', 'rehearsal', 'switch'],
+  );
+  assert.match(st.steps[0].detail, /signed release 2000000 \(key test-release, SHA256:/);
+  assert.match(st.steps[1].detail, /authorised by the licence lic_upgrade1234/);
+  assert.match(st.steps.find((s) => s.step === 'pull')!.detail, /digest verified/);
+  assert.deepEqual(rt.switchedDigests, [digestFor('2.0.0')], 'switched to the signed digest');
+  assert.equal(st.release!.digest, digestFor('2.0.0'));
+  assert.equal((await readReleaseState(path.join(work, '.release-state.json')))!.highest_sequence, 2_000_000);
+});
+
+test('signed releases: tampered manifests, unpinned keys and other digests change nothing', async () => {
+  const pulled = rt.pulled.length;
+  const tampered = async (v: string) => {
+    const f = (await fetchRelease(sign(v)))!;
+    return { ...f, manifest: Buffer.from(f.manifest.toString().replace(digestFor(v), digestFor('evil'))) };
+  };
+  let st = await upgrade(rt, rt.api(), signed('3.0.0', { manifest: tampered }));
+  assert.equal(st.status, 'aborted');
+  assert.equal(st.steps.at(-1)!.step, 'verify');
+  assert.match(st.steps.at(-1)!.detail, /signature is not valid/);
+
+  st = await upgrade(rt, rt.api(), signed('3.0.0', { manifest: (v) => fetchRelease(sign(v, otherKey)) }));
+  assert.equal(st.status, 'aborted');
+  assert.match(st.steps.at(-1)!.detail, /not signed by a release key this bauta trusts/);
+
+  st = await upgrade(rt, rt.api(), signed('3.0.0', { manifest: async () => null }));
+  assert.equal(st.status, 'aborted');
+  assert.match(st.steps.at(-1)!.detail, /is not a signed release/);
+  assert.equal(rt.pulled.length, pulled, 'nothing was even fetched');
+
+  // The registry serves another image than the one signed.
+  rt.digestOf = () => digestFor('something-else');
+  try {
+    st = await upgrade(rt, rt.api(), signed('4.0.0'));
+  } finally {
+    rt.digestOf = (_v, asked) => asked;
+  }
+  assert.equal(st.status, 'aborted');
+  assert.equal(st.steps.at(-1)!.step, 'pull');
+  assert.match(st.steps.at(-1)!.detail, /not the signed sha256:/);
+  assert.equal(rt.version, '2.0.0', 'still the old version');
+});
+
+test('signed releases: a downgrade is refused unless --allow-downgrade', async () => {
+  let st = await upgrade(rt, rt.api(), signed('1.0.0'));
+  assert.equal(st.status, 'aborted');
+  assert.match(st.steps.at(-1)!.detail, /older than 2\.0\.0 .* --allow-downgrade/);
+  assert.equal(rt.version, '2.0.0');
+  st = await upgrade(rt, rt.api(), signed('1.0.0', { allowDowngrade: true }));
+  assert.equal(st.status, 'completed', JSON.stringify(st.steps));
+  assert.equal(rt.version, '1.0.0');
+  assert.equal((await readReleaseState(path.join(work, '.release-state.json')))!.highest_sequence, 2_000_000);
+});
+
+test('update authorisation: an expired licence blocks the upgrade; an outage uses the cached licence', async () => {
+  const pulled = rt.pulled.length;
+  const good = licence;
+  licence = licenceText(Date.now() - 40 * DAY); // expired, grace (30 days) over
+  let st = await upgrade(rt, rt.api(), signed('2.0.0'));
+  assert.equal(st.status, 'aborted');
+  assert.equal(st.steps.at(-1)!.step, 'licence');
+  assert.match(st.steps.at(-1)!.detail, /grace period has ended\. Your backend keeps running/);
+  assert.equal(rt.pulled.length, pulled);
+  assert.ok((await rt.api().ready())?.ready, 'the running backend is untouched');
+
+  licence = null;
+  st = await upgrade(rt, rt.api(), signed('2.0.0'));
+  assert.equal(st.status, 'aborted');
+  assert.match(st.steps.at(-1)!.detail, /No licence is activated/);
+
+  // A good read caches the signed licence; then the deployment's licence can't be read.
+  licence = good;
+  st = await upgrade(rt, rt.api(), signed('9.9.9'));
+  assert.equal(st.steps.find((s) => s.step === 'licence')!.ok, true);
+  licenceDown = true;
+  try {
+    st = await upgrade(rt, rt.api(), signed('2.0.0'));
+  } finally {
+    licenceDown = false;
+  }
+  assert.equal(st.status, 'completed', JSON.stringify(st.steps));
+  assert.match(st.steps[1].detail, /cached licence lic_upgrade1234 .*ECONNREFUSED/);
+});
+
+test('--allow-unsigned: refused on production deployments, allowed for development builds', async () => {
+  let st = await upgrade(rt, rt.api(), signed('9.9.9', { allowUnsigned: true, manifest: async () => null }));
+  assert.equal(st.status, 'aborted');
+  assert.equal(st.steps.at(-1)!.step, 'verify');
+  assert.match(st.steps.at(-1)!.detail, /--allow-unsigned is for development builds only/);
+
+  const was = licence;
+  licence = null; // development deployments need no licence
+  try {
+    st = await upgrade(rt, rt.api(), signed('9.9.9', { allowUnsigned: true, production: false, manifest: async () => null }));
+  } finally {
+    licence = was;
+  }
+  assert.deepEqual(
+    st.steps.map((s) => [s.step, s.ok]),
+    [
+      ['verify', true],
+      ['licence', true],
+      ['preflight', true],
+      ['pull', false],
+    ],
+  );
+  assert.match(st.steps[0].detail, /UNSIGNED development build/);
+  assert.equal(st.release, null);
+  // Even with --allow-unsigned, a signature that is present must verify.
+  st = await upgrade(
+    rt,
+    rt.api(),
+    signed('3.0.0', {
+      allowUnsigned: true,
+      production: false,
+      manifest: async (v) => ({ ...(await fetchRelease(sign(v)))!, signature: 'A'.repeat(86) }),
+    }),
+  );
+  assert.equal(st.status, 'aborted');
+  assert.match(st.steps.at(-1)!.detail, /signature is not valid/);
 });

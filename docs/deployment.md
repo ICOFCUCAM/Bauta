@@ -90,12 +90,14 @@ In the deployment folder:
 bauta upgrade --to 0.18.0
 ```
 
-1. **Preflight:** the server is healthy, and the diagnostics pass (`--force` to ignore failures).
-2. **Fetch:** the new image is downloaded, so a missing release fails before anything changes.
-3. **Safety backup:** a new backup, which must pass its restore test.
-4. **Rehearsal:** the backup is restored into a scratch database, and the new version's migrations run against it. If they fail, the upgrade stops and nothing has changed.
-5. **Switch:** the container is recreated with the new version, and the upgrade waits until `/health` reports the new release and `/health/ready` succeeds.
-6. **Automatic rollback:** if the new version doesn't become ready, the previous one is started again. If even that can't start (the new migrations changed the schema), the safety backup is restored **exactly**: the database is replaced, and the replaced one is kept under a new name.
+1. **Signed release:** the release's `release.json` is checked against the release keys built into `bauta` (see [Signed updates](security.md#signed-updates)). An unsigned or altered release, one signed by another key, and a release older than one this deployment already accepted are refused before anything changes.
+2. **Licence:** on a production deployment (`NODE_ENV=production` in `bauta.env`), the deployment's licence must authorise updates (see [licence.md](licence.md#updates)). Only the upgrade command checks; the running backend is never affected.
+3. **Preflight:** the server is healthy, and the diagnostics pass (`--force` to ignore failures).
+4. **Fetch:** the image is downloaded **by its signed digest** (`ghcr.io/icofcucam/bauta@sha256:…`), never by a tag that can be moved, and the digest of what was downloaded must be the signed one.
+5. **Safety backup:** a new backup, which must pass its restore test.
+6. **Rehearsal:** the backup is restored into a scratch database, and the new version's migrations run against it. If they fail, the upgrade stops and nothing has changed.
+7. **Switch:** the container is recreated with the new version, pinned to its digest (`BAUTA_IMAGE_DIGEST` in `.env`), and the upgrade waits until `/health` reports the new release and `/health/ready` succeeds.
+8. **Automatic rollback:** if the new version doesn't become ready, the previous one is started again. If even that can't start (the new migrations changed the schema), the safety backup is restored **exactly**: the database is replaced, and the replaced one is kept under a new name.
 
 Every step is recorded in `.upgrade.json`. To undo the last upgrade later:
 
@@ -103,6 +105,14 @@ Every step is recorded in `.upgrade.json`. To undo the last upgrade later:
 bauta upgrade --rollback                  # start the previous version again
 bauta upgrade --rollback --restore-data   # ...and restore its safety backup
 ```
+
+Options for the release check:
+
+| Option                     | Use                                                                                                                                                                                                         |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--manifest <file or URL>` | Read `release.json` (and `release.json.sig` beside it) from a file or another HTTPS address, e.g. on a server that cannot reach GitHub. Default: `https://github.com/icofcucam/bauta/releases/download/vX.Y.Z/release.json` |
+| `--allow-downgrade`        | Install a release older than the highest this deployment accepted (kept in `.release-state.json`). `--rollback` needs no flag                                                                               |
+| `--allow-unsigned`         | Development deployments only: install an unsigned build (one you built yourself). Refused when `bauta.env` has `NODE_ENV=production`                                                                       |
 
 ## Checklist
 
