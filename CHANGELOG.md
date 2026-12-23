@@ -22,6 +22,8 @@ All notable changes to this project are documented here. The format follows
 - Connect's JavaScript install works on a fresh clone: it installs TypeScript into the clone before `npm pack` (the pack builds the client). The client builds with TypeScript 5.9, 6 and 7.
 - Connect's MCP setup for Factory, Antigravity, Devin Desktop, Kimi Code, Grok and Warp uses each client's own documented file and format (direct HTTP with the token header, or Kimi Code's `bearerTokenEnvVar`) instead of the `mcp-remote` bridge and placeholder file names.
 - Connect's Prisma snippet is for Prisma 7 (`prisma.config.ts` and the `pg` adapter); the Drizzle snippet's `drizzle-kit pull` names the dialect and URL; the .NET snippet says which Npgsql version older .NET versions need.
+- The SQL editor's template gallery marks the templates this database server can't run (dbdev without the `http` and `pg_tle` extensions; the query statistics templates without `pg_stat_statements` in `shared_preload_libraries`) and doesn't open them. `GET /admin/v1/database/extensions` also returns `shared_preload_libraries`.
+- New publications are planned by the server (`POST /admin/v1/database/publications/sql`): bare table names are in `public`, unknown tables and unknown operations are refused. Studio uses it.
 - Sentinel: with more than one server running, counters that aren't shared (`SENTINEL_STORE=memory`) are a critical posture finding and fail the `sentinel` deployment gate (they were a high finding and passed the gate).
 - Sentinel's `sqli-time` rule no longer blocks a bare `sleep(…)` in JSON bodies (code in notes and snippets was blocked); `sleep()` and `benchmark()` count only after `AND`, `OR`, `SELECT`, `UNION` or `||`. `pg_sleep` still blocks.
 - The security and deployment docs say plainly that Sentinel is an application-level guard and recommend a network-level DDoS provider in front of the server.
@@ -159,6 +161,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The "Most frequently invoked", "Most time consuming", "Slowest execution time" and "Reset query statistics" SQL templates failed on a database without `pg_stat_statements` installed: they now create the extension first, as the report template does.
+- The "Stream text with Claude" and "Structured output with Claude" function starters crashed at start: the SDK reads optional environment variables, and a variable the function wasn't given threw instead of reading as unset.
+- The advisor's "Users have no second factor" rule ignored phone codes: with an SMS provider and phone MFA on, it is no longer reported.
 - GraphQL: a to-one relationship is now nullable, even over a `NOT NULL` foreign key. Row level security can hide the related row, which used to fail the whole query.
 - Two Sentinel signatures (`xss-handler` and `ssti`) were slow on input crafted from repeated `<` or `{` characters: 1 MiB took a second. They now look for the event or template keyword first, and match the same attacks in a few milliseconds.
 - The email templates page names all thirteen emails, and shows the variables security notices use.

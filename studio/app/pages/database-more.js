@@ -9,6 +9,7 @@ import { confirmDialog, dialog, empty, formDialog, h, icon, openIfLinked, qi, st
 import { refresh, reportError } from '../main.js';
 import { badge, change, code, grid, lit, query, sqlName, tabLink, tlsCard } from './database.js';
 import { removeEnumValueSql } from './enum-sql.js';
+import { editRoleSql } from './role-sql.js';
 
 const API_ROLES = ['anon', 'authenticated', 'service_role'];
 /** A role in TO ...: PUBLIC is a keyword, not a role name. @param {string} r */
@@ -1102,30 +1103,12 @@ export async function editRole(r) {
     'Review SQL',
   );
   if (!v) return;
-  // Only what changed: CREATEDB, CREATEROLE and BYPASSRLS need a superuser (or, on PostgreSQL 16,
-  // those attributes on the role doing it), even when set to what they already are.
-  const flag = (/** @type {string} */ key, /** @type {string} */ word) =>
-    Boolean(v[key]) !== Boolean(r[key]) ? (v[key] ? word : `NO${word}`) : null;
-  const limit = v.connection_limit === '' || v.connection_limit === undefined ? -1 : Number(v.connection_limit);
-  const until = v.valid_until ? String(v.valid_until) : '';
-  const attrs = [
-    flag('login', 'LOGIN'),
-    flag('createdb', 'CREATEDB'),
-    flag('createrole', 'CREATEROLE'),
-    flag('bypassrls', 'BYPASSRLS'),
-    flag('inherit', 'INHERIT'),
-    Number.isFinite(limit) && limit !== Number(r.connection_limit ?? -1) ? `CONNECTION LIMIT ${limit}` : null,
-    until !== (r.valid_until ? String(r.valid_until).slice(0, 10) : '')
-      ? `VALID UNTIL ${until ? lit(until) : "'infinity'"}`
-      : null,
-  ].filter(Boolean);
-  const sql = attrs.length ? [`ALTER ROLE ${qi(r.name)} ${attrs.join(' ')};`] : [];
-  if (v.name !== r.name) sql.push(`ALTER ROLE ${qi(r.name)} RENAME TO ${qi(v.name)};`);
-  if (!sql.length) {
+  const sql = editRoleSql(r, v);
+  if (!sql) {
     toast('Nothing changed');
     return;
   }
-  await change(`Edit ${r.name}`, sql.join('\n'));
+  await change(`Edit ${r.name}`, sql);
 }
 
 /** Drop a role, giving what it owns to another. @param {any} r @param {string[]} names */

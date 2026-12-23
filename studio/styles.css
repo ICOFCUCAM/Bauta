@@ -3113,6 +3113,13 @@ dialog.dialog:has(.gallery) {
   color: var(--muted);
   line-height: 1.35;
 }
+.template-card.unavailable {
+  opacity: 0.7;
+}
+.template-card small.template-unavailable {
+  color: var(--warn);
+  font-weight: 500;
+}
 .template-card .tag {
   font-size: 11px;
   text-transform: uppercase;

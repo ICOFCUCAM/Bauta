@@ -16,42 +16,42 @@ n	title	verdict	evidence	missing
 15	Sql / [id]	Done	studio/app/pages/sql.js:717 #/sql?snippet=<id> -> GET /admin/v1/sql/snippets/:id (src/admin/snippets.ts:106)	
 16	Sql / Templates	Done	studio/app/pages/sql.js:703 #/sql?templates=, sql.js:1003 gallery	
 17	Sql / Examples	Done	studio/app/pages/sql.js:1004 #/sql?templates=Quickstarts; sql-templates.js:1010	
-18	Template: Create table	Done	studio/app/pages/sql-templates.js:15	
-19	Template: Add view	Done	studio/app/pages/sql-templates.js:36	
-20	Template: Add column	Done	studio/app/pages/sql-templates.js:48	
-21	Template: Add comments	Done	studio/app/pages/sql-templates.js:58	
-22	Template: Show extensions	Done	studio/app/pages/sql-templates.js:202	
-23	Template: Show version	Done	studio/app/pages/sql-templates.js:217	
-24	Template: Show active connections	Done	studio/app/pages/sql-templates.js:225	
-25	Template: Automatically update timestamps	Done	studio/app/pages/sql-templates.js:67	
-26	Template: Increment field value	Done	studio/app/pages/sql-templates.js:88	
-27	Template: pg_stat_statements report	Done	studio/app/pages/sql-templates.js:332	
+18	Template: Create table	Done	studio/app/pages/sql-templates.js:19; tested test/integration/sql-templates.test.ts:99 runs it through POST /admin/v1/sql on a fresh database	
+19	Template: Add view	Done	studio/app/pages/sql-templates.js:40; tested test/integration/sql-templates.test.ts:99 runs it through POST /admin/v1/sql on a fresh database	
+20	Template: Add column	Done	studio/app/pages/sql-templates.js:52; tested test/integration/sql-templates.test.ts:99 runs it through POST /admin/v1/sql on a fresh database	
+21	Template: Add comments	Done	studio/app/pages/sql-templates.js:62; tested test/integration/sql-templates.test.ts:99 runs it through POST /admin/v1/sql on a fresh database	
+22	Template: Show extensions	Done	studio/app/pages/sql-templates.js:206; tested test/integration/sql-templates.test.ts:99 runs it through POST /admin/v1/sql on a fresh database	
+23	Template: Show version	Done	studio/app/pages/sql-templates.js:221; tested test/integration/sql-templates.test.ts:99 runs it through POST /admin/v1/sql on a fresh database	
+24	Template: Show active connections	Done	studio/app/pages/sql-templates.js:229; tested test/integration/sql-templates.test.ts:99 runs it through POST /admin/v1/sql on a fresh database	
+25	Template: Automatically update timestamps	Done	studio/app/pages/sql-templates.js:71; tested test/integration/sql-templates.test.ts:99 runs it through POST /admin/v1/sql on a fresh database; trigger and counter checked after	
+26	Template: Increment field value	Done	studio/app/pages/sql-templates.js:92; tested test/integration/sql-templates.test.ts:99 runs it through POST /admin/v1/sql on a fresh database; trigger and counter checked after	
+27	Template: pg_stat_statements report	Done	studio/app/pages/sql-templates.js:336 (creates pg_stat_statements, needs it preloaded: marked unavailable otherwise, sql-templates.js:1045 templateUnavailable); tested test/integration/sql-templates.test.ts:171 on a preloaded cluster and test/integration/sql-templates.test.ts:99 on the stock one	
 28	Quickstart: Colors	Done	studio/app/pages/sql-templates.js:967	
 29	Quickstart: Slack Clone	Done	studio/app/pages/sql-templates.js:681 (Chat app)	
 30	Quickstart: Todo List	Done	studio/app/pages/sql-templates.js:597	
 31	Quickstart: Stripe Subscriptions	Done	studio/app/pages/sql-templates.js:753	
 32	Quickstart: User Management Starter	Done	studio/app/pages/sql-templates.js:627	
 33	Quickstart: NextAuth Schema Setup	Done	studio/app/pages/sql-templates.js:819	
-34	Template: Most frequently invoked	Done	studio/app/pages/sql-templates.js:349	
-35	Template: Most time consuming	Done	studio/app/pages/sql-templates.js:361	
-36	Template: Slowest execution time	Done	studio/app/pages/sql-templates.js:374	
-37	Template: Hit rate	Done	studio/app/pages/sql-templates.js:277	
+34	Template: Most frequently invoked	Done	studio/app/pages/sql-templates.js:355 (creates pg_stat_statements, needs it preloaded: marked unavailable otherwise, sql-templates.js:1045 templateUnavailable); tested test/integration/sql-templates.test.ts:171 on a preloaded cluster and test/integration/sql-templates.test.ts:99 on the stock one	
+35	Template: Most time consuming	Done	studio/app/pages/sql-templates.js:371 (creates pg_stat_statements, needs it preloaded: marked unavailable otherwise, sql-templates.js:1045 templateUnavailable); tested test/integration/sql-templates.test.ts:171 on a preloaded cluster and test/integration/sql-templates.test.ts:99 on the stock one	
+36	Template: Slowest execution time	Done	studio/app/pages/sql-templates.js:388 (creates pg_stat_statements, needs it preloaded: marked unavailable otherwise, sql-templates.js:1045 templateUnavailable); tested test/integration/sql-templates.test.ts:171 on a preloaded cluster and test/integration/sql-templates.test.ts:99 on the stock one	
+37	Template: Hit rate	Done	studio/app/pages/sql-templates.js:281; tested test/integration/sql-templates.test.ts:99 runs it through POST /admin/v1/sql on a fresh database	
 38	Quickstart: OpenAI Vector Search	Done	studio/app/pages/sql-templates.js:886	
-39	Template: Replication status report	Done	studio/app/pages/sql-templates.js:315	
+39	Template: Replication status report	Done	studio/app/pages/sql-templates.js:319; tested test/integration/sql-templates.test.ts:99 runs it through POST /admin/v1/sql on a fresh database	
 40	Quickstart: LangChain	Done	studio/app/pages/sql-templates.js:927	
-41	Template: Install dbdev	Done	studio/app/pages/sql-templates.js:563 (needs pg_tle/http; API key placeholder)	
-42	Template: Large objects	Done	studio/app/pages/sql-templates.js:291	
+41	Template: Install dbdev	Done	studio/app/pages/sql-templates.js:585 (extensions http, pg_tle); refused on a stock server, and the gallery marks it unavailable and won't open it (studio/app/pages/sql.js:1081); tested test/integration/sql-templates.test.ts:144 and test/e2e/coverage.test.ts:62	Needs pg_tle and http on the database server; Bauta's image ships neither
+42	Template: Large objects	Done	studio/app/pages/sql-templates.js:295; tested test/integration/sql-templates.test.ts:99 runs it through POST /admin/v1/sql on a fresh database	
 43	Template: Limit MFA verification attempts to one in 2 seconds	Done	studio/app/pages/sql-templates.js:521; src/auth/hooks.ts:133 (factor_id, valid); test/integration/auth-hook-templates.test.ts	
 44	Template: Add Auth Hook (Password Verification Attempt)	Done	studio/app/pages/sql-templates.js:474; src/auth/hooks.ts:126	
-45	Template: Add Auth Hook (Custom Access Token)	Done	studio/app/pages/sql-templates.js:423	
-46	Template: Add Auth Hook (General)	Done	studio/app/pages/sql-templates.js:423,452	
+45	Template: Add Auth Hook (Custom Access Token)	Done	studio/app/pages/sql-templates.js:445; tested test/integration/sql-templates.test.ts:99 runs it through POST /admin/v1/sql on a fresh database	
+46	Template: Add Auth Hook (General)	Done	studio/app/pages/sql-templates.js:474; tested test/integration/sql-templates.test.ts:99 runs it through POST /admin/v1/sql on a fresh database	
 47	Quickstart: Instruments	Done	studio/app/pages/sql-templates.js:992	
 48	Tables	Done	studio/app/pages/database.js:567 schemaTab (GET /admin/v1/database/snapshot src/schema/routes.ts:34); table editor tables.js	
 49	Triggers	Done	studio/app/pages/database.js:741 triggersTab; GET /admin/v1/database/triggers src/schema/routes.ts:225	
 50	Functions	Done	studio/app/pages/database.js:649 functionsTab; src/schema/routes.ts:207	
 51	Policies	Done	studio/app/pages/database-more.js:260 policiesTab; src/schema/database-depth.ts:209; tester src/ai/routes.ts:77 (access.ts:271)	
 52	Extensions	Done	studio/app/pages/database.js:1126; src/schema/routes.ts:286	
-53	Roles	Done	Edit role writes only the attributes that changed, so non-superusers can edit; a connection limit of 0 is kept (studio/app/pages/database-more.js editRole)	
+53	Roles	Done	studio/app/pages/role-sql.js editRoleSql (only changed attributes), used by database-more.js:1105; SQL run on a real database in test/integration/database-coverage.test.ts:85	
 54	Pipelines	Done	studio/app/main.js:84-86 #/integrations/pipelines; studio/app/pages/integrations.js:1083; access.ts:313	
 55	Backups	Done	studio/app/main.js:69 #/backups; studio/app/pages/backups.js:28; src/backup/routes.ts:19	
 56	Point in time recovery	Done	studio/app/pages/pitr.js:113-137 restore/recover; PITR_BASE_SCHEDULE and PITR_RETENTION_DAYS runtime (src/settings/catalog.ts:819, src/backup/pitr.ts reschedule); enabling stays env (needs wal_level/REPLICATION/slot, restart) with a live readiness checklist: src/backup/routes.ts:324 pitrReadiness, studio/app/pages/pitr.js:49; test/integration/studio-depth.test.ts:213	
@@ -69,7 +69,7 @@ n	title	verdict	evidence	missing
 68	Schema Visualizer	Done	studio/app/pages/database.js:279 erd; export src/schema/routes.ts:39	
 69	Enumerated Types	Done	studio/app/pages/database.js:1050	
 70	Indexes	Done	studio/app/pages/database.js:860	
-71	Publications	Done	New publication: bare names mean public.<name>, unknown names are refused instead of dropped (studio/app/pages/database.js publications)	
+71	Publications	Done	POST /admin/v1/database/publications/sql src/schema/routes.ts:378 (bare names are public.<name>, unknown tables or operations refused, every table only with all_tables); Studio database.js:1399 uses it; tested test/integration/database-coverage.test.ts:128	
 72	Column Privileges	Done	studio/app/pages/database.js:1230 (Roles > Column privileges); database-more.js:1167; src/schema/database-depth.ts:262	
 73	Settings	Done	Role settings show where they apply (this database or every database) and reset there; any setting already set can be reset (src/schema/database-depth.ts PUT /admin/v1/database/settings scope)	
 74	View policies	Done	studio/app/pages/database-more.js:260-264 ?schema=&q= -> GET /admin/v1/database/policies (database-depth.ts:209)	
@@ -86,12 +86,12 @@ n	title	verdict	evidence	missing
 85	Create Database Function	Done	studio/app/pages/database.js:687 #/database/~functions?new=true; test/e2e/studio.test.ts:2585	
 86	Create Enumerated Type	Done	studio/app/pages/database.js:1087 #/database/~types?new=true; test/e2e/studio.test.ts:2585	
 87	Create Database Trigger	Done	studio/app/pages/database.js:812 #/database/~triggers?new=true; test/e2e/studio.test.ts:2585	
-88	Create Database Role	Done	studio/app/pages/database.js:1303 #/database/~roles?new=true; test/e2e/studio.test.ts:2585	
+88	Create Database Role	Done	studio/app/pages/database.js:1303 #/database/~roles?new=true; test/e2e/studio.test.ts:2585; SQL run on a real database in test/integration/database-coverage.test.ts:55	
 89	Create RLS Policy	Done	studio/app/pages/database-more.js:274 #/database/~policies?new=true(&table=); test/e2e/studio.test.ts:2585	
 90	Auth RLS Initialization Plan	Done	src/schema/lints.ts:230, emitted :467	
 91	RLS references user metadata	Done	src/schema/lints.ts:69, emitted :476	
 92	SSL not enforced	Done	src/schema/lints.ts:205, emitted :739	
-93	No network restrictions	Done	src/schema/lints.ts:213, emitted :803 (production only)	
+93	No network restrictions	Done	src/schema/lints.ts:900 network_restrictions_unset (production only); fires and clears in test/integration/advisor-rules.test.ts:79	
 94	PITR not enabled	Done	src/sentinel/auditor.ts:386 pitr-off	
 95	PITR archiving may be broken	Done	src/sentinel/auditor.ts:352 pitr-not-streaming	
 96	Database not usable	Done	src/observability/health.ts:135; src/observability/alerts.ts:49 database_unavailable	
@@ -142,31 +142,31 @@ n	title	verdict	evidence	missing
 141	Auth Absolute Connection Management Strategy	Done	src/schema/health-lints.ts:180-206 db_connection_budget	
 142	Minimum password length not set or inadequate	Done	src/schema/health-lints.ts:207 auth_password_min_length	
 143	Leaked Password Protection Disabled	Done	src/schema/lints.ts:774 auth_leaked_password_protection	
-144	Insufficient MFA Options	Done	src/schema/lints.ts:792 auth_insufficient_mfa_options	
+144	Insufficient MFA Options	Done	src/schema/lints.ts:891 auth_insufficient_mfa_options (TOTP, phone codes with an SMS provider, or passkeys); fires and clears in test/integration/advisor-rules.test.ts:97	
 145	Password Policy Missing	Done	src/schema/health-lints.ts:217 auth_password_policy_missing	
-146	No Backup Admin Detected	Done	src/schema/lints.ts:719 no_backup_admin (Access page studio/app/main.js:101)	
+146	No Backup Admin Detected	Done	src/schema/lints.ts:821 no_backup_admin (Access page studio/app/main.js:105); fires and clears in test/integration/advisor-rules.test.ts:131	
 147	Auth / Templates / [templateId]	Done	studio/app/pages/auth-security.js:293,403 (#/auth/~templates?kind=); verified by test/e2e/studio.test.ts:2626	
 148	Email (sign-in provider)	Done	src/settings/catalog.ts:122-182 sign-ups, confirm, SMTP, OTP	
 149	Phone (sign-in provider)	Done	src/settings/catalog.ts:228 SMS_PROVIDER etc.; src/auth/sms.ts:77 reads cfg live	
 150	Apple (sign-in provider)	Done	src/auth/providers.ts:118 apple; src/settings/catalog.ts:1048 section auth.providers.apple	
 151	Azure (sign-in provider)	Done	src/auth/providers.ts:133 azure; src/settings/catalog.ts:1048 section auth.providers.azure	
-152	Bitbucket (sign-in provider)	Done	src/auth/providers.ts:199 bitbucket; src/settings/catalog.ts:1048 section auth.providers.bitbucket	
+152	Bitbucket (sign-in provider)	Done	src/auth/providers.ts:199 bitbucket; authorize parameters, token exchange and profile mapping against a local fake in test/integration/oauth-providers.test.ts:230	
 153	Discord (sign-in provider)	Done	src/auth/providers.ts:176 discord; src/settings/catalog.ts:1048 section auth.providers.discord	
-154	Facebook (sign-in provider)	Done	src/auth/providers.ts:225 facebook; src/settings/catalog.ts:1048 section auth.providers.facebook	
-155	Figma (sign-in provider)	Done	src/auth/providers.ts:250 figma; src/settings/catalog.ts:1048 section auth.providers.figma	
+154	Facebook (sign-in provider)	Done	src/auth/providers.ts:225 facebook; authorize parameters, token exchange and profile mapping against a local fake in test/integration/oauth-providers.test.ts:241	
+155	Figma (sign-in provider)	Done	src/auth/providers.ts:250 figma; authorize parameters, token exchange and profile mapping against a local fake in test/integration/oauth-providers.test.ts:250	
 156	GitHub (sign-in provider)	Done	src/auth/providers.ts:68 github; src/settings/catalog.ts:1048 section auth.providers.github	
-157	GitLab (sign-in provider)	Done	src/auth/providers.ts:158 gitlab; src/settings/catalog.ts:1048 section auth.providers.gitlab	
-158	Google (sign-in provider)	Done	src/auth/providers.ts:92 google; src/settings/catalog.ts:1048 section auth.providers.google	
-159	Kakao (sign-in provider)	Done	src/auth/providers.ts:275 kakao; src/settings/catalog.ts:1048 section auth.providers.kakao	
+157	GitLab (sign-in provider)	Done	src/auth/providers.ts:158 gitlab; authorize parameters, token exchange and profile mapping against a local fake in test/integration/oauth-providers.test.ts:317	
+158	Google (sign-in provider)	Done	src/auth/providers.ts:92 google; authorize parameters, token exchange and profile mapping against a local fake in test/integration/oauth-providers.test.ts:259	
+159	Kakao (sign-in provider)	Done	src/auth/providers.ts:275 kakao; authorize parameters, token exchange and profile mapping against a local fake in test/integration/oauth-providers.test.ts:332	
 160	KeyCloak (sign-in provider)	Done	src/auth/providers.ts:281 keycloak; src/settings/catalog.ts:1048 section auth.providers.keycloak	
-161	LinkedIn (OIDC) (sign-in provider)	Done	src/auth/providers.ts:170 linkedin; src/settings/catalog.ts:1048 section auth.providers.linkedin	
+161	LinkedIn (OIDC) (sign-in provider)	Done	src/auth/providers.ts:170 linkedin; authorize parameters, token exchange and profile mapping against a local fake in test/integration/oauth-providers.test.ts:347	
 162	Notion (sign-in provider)	Done	src/auth/providers.ts:288 notion; src/settings/catalog.ts:1048 section auth.providers.notion	
-163	Twitch (sign-in provider)	Done	src/auth/providers.ts:337 twitch; src/settings/catalog.ts:1048 section auth.providers.twitch	
+163	Twitch (sign-in provider)	Done	src/auth/providers.ts:337 twitch; authorize parameters, token exchange and profile mapping against a local fake in test/integration/oauth-providers.test.ts:276	
 164	Twitter (Deprecated) (sign-in provider)	Done	twitter_legacy OAuth 1.0a: src/auth/oauth1.ts:43 HMAC-SHA1 (node:crypto), src/auth/providers.ts:415, flow src/auth/oauth.ts:272; off by default, Deprecated badge in studio/app/pages/auth-security.js; test/unit/oauth1.test.ts, test/integration/studio-depth.test.ts:306	
 165	X / Twitter (OAuth 2.0) (sign-in provider)	Done	src/auth/providers.ts:361 twitter; src/config.ts:34 alias x	
 166	Slack (Deprecated) (sign-in provider)	Done	slack_legacy: src/auth/providers.ts:444 (user_scope, authed_user token, users.identity); off by default, marked Deprecated; test/integration/studio-depth.test.ts:348	
 167	Slack (OIDC) (sign-in provider)	Done	src/auth/providers.ts:164 slack; src/config.ts:32 alias slack_oidc	
-168	Spotify (sign-in provider)	Done	src/auth/providers.ts:313 spotify; src/settings/catalog.ts:1048	
+168	Spotify (sign-in provider)	Done	src/auth/providers.ts:313 spotify; authorize parameters, token exchange and profile mapping against a local fake in test/integration/oauth-providers.test.ts:288	
 169	WorkOS (sign-in provider)	Done	src/auth/providers.ts:385 workos; src/config.ts:864 connection/organization/provider	
 170	Zoom (sign-in provider)	Done	src/auth/providers.ts:410 zoom; src/settings/catalog.ts:1048	
 171	SAML 2.0 (sign-in provider)	Done	studio/app/pages/auth-apps.js:316 -> src/auth/sso.ts:476-568	
@@ -185,13 +185,13 @@ n	title	verdict	evidence	missing
 184	Create Storage Bucket (Vectors)	Done	studio/app/pages/storage-platform.js:53 -> src/storage/vectors.ts:574	
 185	Storage / Signing keys	Done	studio/app/pages/storage-platform.js:678 -> src/storage/signing-keys.ts:156-180; access src/admin/access.ts:373	
 186	Storage / S3	Done	studio/app/pages/storage-admin.js:769 -> src/storage/s3-api.ts:799-855	
-187	Storage / Vectors	Done	studio/app/pages/storage-platform.js:32 vectorsPage	
-188	Storage / Vectors / Buckets / [bucketId]	Done	studio/app/pages/storage-platform.js:152 vectorBucketPage (#/storage/~vectors?bucket=)	
+187	Storage / Vectors	Done	studio/app/pages/storage-platform.js:33 vectorsPage; browser test test/e2e/coverage.test.ts:88	
+188	Storage / Vectors / Buckets / [bucketId]	Done	studio/app/pages/storage-platform.js:152 vectorBucketPage, :321 vectorIndexPage; browser test test/e2e/coverage.test.ts:88	
 189	Storage / Files / Settings	Done	Same settings page as 180, now applied without a restart	
 190	Storage / Files / Policies	Done	studio/app/pages/scoped-policies.js:207 -> src/schema/database-depth.ts:209	
 191	Storage / Files / Buckets / [bucketId]	Done	studio/app/pages/storage.js:317 bucketPage	
 192	Storage / Analytics	Done	studio/app/pages/storage-platform.js:456 -> src/storage/iceberg.ts:1019	
-193	Storage / Analytics / Buckets / [bucketId]	Done	studio/app/pages/storage-platform.js:530 -> src/storage/iceberg.ts:1048	
+193	Storage / Analytics / Buckets / [bucketId]	Done	studio/app/pages/storage-platform.js:530 analyticsBucketPage -> src/storage/iceberg.ts; browser test test/e2e/coverage.test.ts:140	
 194	Overview	Done	studio/app/pages/functions.js:281 functionPage; src/functions/routes.ts:230 stats	
 195	Invocations	Done	studio/app/pages/functions.js:517,567 -> src/functions/routes.ts:291	
 196	Logs	Done	studio/app/pages/functions.js:517 -> src/functions/routes.ts:291	
@@ -209,17 +209,17 @@ n	title	verdict	evidence	missing
 208	Functions / [functionSlug] / Logs	Done	studio/app/pages/functions.js:517; src/functions/routes.ts:291	
 209	Functions / [functionSlug] / Invocations	Done	studio/app/pages/functions.js:517; src/functions/routes.ts:291	
 210	Functions / [functionSlug] / Details	Done	studio/app/pages/functions.js:309	
-211	Template: Simple Hello World	Done	studio/app/pages/function-templates.js:14	
-212	Template: Supabase Database Access	Done	studio/app/pages/function-templates.js:26	
-213	Template: Supabase Storage Upload	Done	studio/app/pages/function-templates.js:46	
-214	Template: Node Built-in API Example	Done	studio/app/pages/function-templates.js:81	
-215	Template: Express Server	Done	studio/app/pages/function-templates.js:99 (Hono router, Express-style)	
-216	Template: Stream text with AI SDK	Done	studio/app/pages/function-templates.js:120 (Anthropic SDK SSE)	
-217	Template: Generate recipes with AI SDK	Done	studio/app/pages/function-templates.js:159	
+211	Template: Simple Hello World	Done	studio/app/pages/function-templates.js:14; deployed and invoked in test/integration/function-templates.test.ts:152	
+212	Template: Supabase Database Access	Done	studio/app/pages/function-templates.js:26; deployed and invoked in test/integration/function-templates.test.ts:163	
+213	Template: Supabase Storage Upload	Done	studio/app/pages/function-templates.js:46; deployed and invoked in test/integration/function-templates.test.ts:189	
+214	Template: Node Built-in API Example	Done	studio/app/pages/function-templates.js:81; deployed and invoked in test/integration/function-templates.test.ts:217	
+215	Template: Express Server	Done	studio/app/pages/function-templates.js:99; deployed and invoked in test/integration/function-templates.test.ts:225	
+216	Template: Stream text with AI SDK	Done	studio/app/pages/function-templates.js:120; deployed and invoked in test/integration/function-templates.test.ts:240 against a fake Messages API (runtime/harness.js:83 undeclared env reads are unset)	
+217	Template: Generate recipes with AI SDK	Done	studio/app/pages/function-templates.js:159; deployed and invoked in test/integration/function-templates.test.ts:240 against a fake Messages API	
 218	Template: Stripe Webhook Example	Done	studio/app/pages/function-templates.js:200	
-219	Template: Send Emails	Done	studio/app/pages/function-templates.js:242	
-220	Template: Image Transformation	Done	studio/app/pages/function-templates.js:262	
-221	Template: WebSocket Server Example	Done	studio/app/pages/function-templates.js:286; src/functions/routes.ts:998	
+219	Template: Send Emails	Done	studio/app/pages/function-templates.js:242; deployed and invoked in test/integration/function-templates.test.ts:290 against a fake email API	
+220	Template: Image Transformation	Done	studio/app/pages/function-templates.js:262; deployed and invoked in test/integration/function-templates.test.ts:313	
+221	Template: WebSocket Server Example	Done	studio/app/pages/function-templates.js:286; deployed and invoked in test/integration/function-templates.test.ts:334	
 222	Inspector	Done	studio/app/pages/realtime-inspector.js:39,162,202 -> src/realtime/index.ts:324	
 223	Policies	Done	Realtime authorization probes broadcast and presence separately: presence SELECT lets a client join and receive presence, presence INSERT lets it track (src/realtime/channels.ts authorize)	
 224	Settings	Done	studio/app/pages/realtime-inspector.js:18 -> #/settings/~realtime; src/settings/catalog.ts:898+; src/realtime/channels.ts:146-236 read live	
@@ -245,7 +245,7 @@ n	title	verdict	evidence	missing
 244	Rule: Exposed Auth Users	Done	src/schema/lints.ts:542 auth_users_exposed (error = catalog :77)	
 245	Rule: Auth RLS Initialization Plan	Done	src/schema/lints.ts:467 auth_rls_initplan	
 246	Rule: No Primary Key	Done	src/schema/advisor.ts:168 no_primary_key	
-247	Rule: Unused Index	Done	src/observability/health.ts:383 unused_index (info = catalog)	
+247	Rule: Unused Index	Done	src/observability/health.ts:387 unused_index; fires and clears in test/integration/advisor-rules.test.ts:46	
 248	Rule: Multiple Permissive Policies	Done	src/schema/lints.ts:521 multiple_permissive_policies	
 249	Rule: Policy Exists RLS Disabled	Done	src/schema/lints.ts:430 policy_exists_rls_disabled	
 250	Rule: RLS Enabled No Policy	Done	src/schema/advisor.ts:242 rls_no_policies	
@@ -260,18 +260,18 @@ n	title	verdict	evidence	missing
 259	Rule: Auth Absolute Connection Management Strategy	Done	db_connection_budget is a scaled rule: by finding by default, fixed level as override	
 260	Rule: RLS references user metadata	Done	src/schema/lints.ts:476 rls_references_user_metadata	
 261	Rule: Materialized View in API	Done	src/schema/lints.ts:571 materialized_view_in_api	
-262	Rule: Foreign Table in API	Done	src/schema/lints.ts:571 foreign_table_in_api	
+262	Rule: Foreign Table in API	Done	src/schema/lints.ts:652 foreign_table_in_api; fires and clears in test/integration/advisor-rules.test.ts:63	
 263	Rule: Unsupported reg types	Done	src/schema/lints.ts:651 unsupported_reg_types	
 264	Rule: SSL not enforced	Done	ssl_not_enforced is a scaled rule: by finding by default, fixed level as override	
-265	Rule: No network restrictions	Done	src/schema/lints.ts:803 network_restrictions_unset	
+265	Rule: No network restrictions	Done	src/schema/lints.ts:900 network_restrictions_unset (production only); fires and clears in test/integration/advisor-rules.test.ts:79	
 266	Rule: Minimum password length not set or inadequate	Done	src/schema/health-lints.ts:206 auth_password_min_length	
 267	Rule: PITR not enabled	Done	Advisor rule pitr_disabled (security) raised while point-in-time recovery is off (src/schema/health-lints.ts)	
 268	Rule: PITR archiving may be broken	Done	src/sentinel/auditor.ts:357 pitr-not-streaming, :365 pitr-no-base, :374 pitr-drill-failed; surfaced in Issues src/schema/advisor-routes.ts (source sentinel_audit); test/integration/pitr.test.ts:309 (not-streaming, orphaned slot) and :322 (no base, failed drill read from the recoveries directory)	
 269	Rule: Leaked Password Protection Disabled	Done	src/schema/lints.ts:776 auth_leaked_password_protection	
-270	Rule: Insufficient MFA Options	Done	src/schema/lints.ts:794 auth_insufficient_mfa_options	
+270	Rule: Insufficient MFA Options	Done	src/schema/lints.ts:891 auth_insufficient_mfa_options (TOTP, phone codes with an SMS provider, or passkeys); fires and clears in test/integration/advisor-rules.test.ts:97	
 271	Rule: Password Policy Missing	Done	src/schema/health-lints.ts:216 auth_password_policy_missing	
 272	Rule: Leaked Service Key Detected	Done	src/schema/health-lints.ts:254 secret_key_exposed over security.secret_key_in_browser logged in src/context.ts:91	
-273	Rule: No Backup Admin Detected	Done	src/schema/lints.ts:726 no_backup_admin	
+273	Rule: No Backup Admin Detected	Done	src/schema/lints.ts:821 no_backup_admin; fires and clears in test/integration/advisor-rules.test.ts:131	
 274	Rule: Postgres version has security patches available	Done	src/schema/health-lints.ts:155 patchFinding, :248	
 275	Rule: Sensitive Columns Exposed	Done	src/schema/lints.ts:671 sensitive_columns_exposed	
 276	Rule: RLS Policy Always True	Done	src/schema/lints.ts:491 rls_policy_always_true	
@@ -282,11 +282,11 @@ n	title	verdict	evidence	missing
 281	Rule: Signed-In Users Can Execute SECURITY DEFINER Function	Done	src/schema/lints.ts:614 security_definer_function_executable (authenticated)	
 282	Rule: Database process is down	Done	src/schema/health-lints.ts:64 rule database_unreachable (Advisors → Rules); src/schema/advisor.ts:425 noteUnreachable/outage() keep the outage in memory, recorded as a resolved finding when the DB answers; src/schema/advisor-routes.ts:152 Issues shows it while the DB is down; Health tab check kept (src/observability/health.ts); test/integration/advisor-health.test.ts:189	
 283	Rule: Database not usable	Done	src/schema/health-lints.ts:72 rule database_not_usable, live check :369 (standby, default_transaction_read_only, XID wraparound); advisor stores it with BEGIN READ WRITE; Health tab check kept; test/integration/advisor-health.test.ts:189	
-284	Rule: Database connection limit reached	Done	src/observability/health.ts:191 db_connections_percent (sampler.ts:205); advisor.ts:341 connections_near_limit	
+284	Rule: Database connection limit reached	Done	src/schema/advisor.ts:341 connections_near_limit; src/observability/health.ts:193 db_connections_percent; both fire and clear in test/integration/advisor-rules.test.ts:181 on a cluster with max_connections 40	
 285	Rule: Data API error rate is persistently high	Done	src/schema/health-lints.ts:293 service error rates (api_error_rate_high) over request_stats; live re-run advisor.ts:433	
 286	Rule: Auth error rate is persistently high	Done	src/schema/health-lints.ts:293 service error rates (auth_error_rate_high) over request_stats; live re-run advisor.ts:433	
 287	Rule: Storage error rate is persistently high	Done	src/schema/health-lints.ts:293 service error rates (storage_error_rate_high) over request_stats; live re-run advisor.ts:433	
-288	Rule: Edge Function error rate is persistently high	Done	src/schema/health-lints.ts:293 service error rates (functions_error_rate_high) over request_stats; live re-run advisor.ts:433	
+288	Rule: Edge Function error rate is persistently high	Done	src/schema/health-lints.ts:43 functions_error_rate_high; fires and clears in test/integration/advisor-rules.test.ts:158	
 289	Rule: Infrastructure alerts firing	Done	src/schema/health-lints.ts:80 rule alerts_firing, live check :402 (one finding per firing incident); turning it off keeps firing alerts out of Issues (src/schema/advisor-routes.ts:192 and alert loop); test/integration/advisor-health.test.ts:189	
 290	Rule: Realtime authorization checks are slow	Done	src/schema/health-lints.ts:326 realtime_authz_p95_ms recorded at sampler.ts:109	
 291	Rule: Realtime Postgres Changes volume increased sharply	Done	src/schema/health-lints.ts:338 realtime_changes_per_min recorded at sampler.ts:103 (realtime/index.ts:237)	
@@ -296,7 +296,7 @@ n	title	verdict	evidence	missing
 295	Performance issues	Done	studio/app/pages/advisors.js:398 issuesPage category tabs; src/schema/advisor-routes.ts:222 ?category=	
 296	Issues	Done	studio/app/main.js:90; advisors.js:398; advisor-routes.ts:129; access.ts:316	
 297	Issues / [id]	Done	studio/app/main.js:91 + advisors.js:513 issuePage; advisor-routes.ts:250 GET /admin/v1/issues/:id	
-298	Query Performance	Done	studio/app/pages/database-more.js:659 performanceTab; src/schema/database-depth.ts:441	
+298	Query Performance	Done	studio/app/pages/database-more.js performanceTab; src/schema/database-depth.ts:457 GET, :501 reset; reset tested in test/integration/database-coverage.test.ts:174 (not installed, not preloaded) and :195 (preloaded cluster, audited)	
 299	API Gateway	Done	studio/app/pages/observability.js:778 services; analytics.ts:143 serviceDashboard	
 300	Database Connections	Done	studio/app/pages/observability.js:989 connectionsByClient, :1041 database; sampler.ts:199 db_connections_by_client	
 301	Database	Done	studio/app/pages/observability.js:1041; analytics.ts:297 databaseDashboard (all Studio series in names list)	
@@ -537,7 +537,7 @@ n	title	verdict	evidence	missing
 536	Forgot password	Done	signin.js:160; /admin/v1/session/reset	
 537	Sign in mfa	Done	signin.js:294; /admin/v1/session/mfa	
 538	Reset password	Done	signin.js:232; /admin/v1/session/reset/complete	
-539	Forgot password mfa	Done	src/admin/members.ts:311 (MFA still required after reset)	
+539	Forgot password mfa	Done	src/admin/members.ts:366 completeReset keeps the authenticator; sign-in after a reset is pending until the code (test/integration/database-coverage.test.ts:226)	
 540	Sign in partner	Cloud-only	-	Marketplace partner (Vercel/AWS) sign-in
 541	Sign up	Done	invite-only: signin.js:388 #/accept; src/cli/deploy.ts:203 invite-owner	
 542	Sign in sso	Done	signin.js:150; src/admin/member-sso.ts; /admin/v1/session/sso	

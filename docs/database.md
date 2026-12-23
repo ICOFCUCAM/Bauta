@@ -82,7 +82,7 @@ Nothing is kept:
 - `mode: "scratch"` (the default) copies your schema into a throwaway database (`pg_dump --schema-only | psql`) and runs the SQL there. Your database takes no locks at all. This needs `pg_dump` and `psql` (`PG_BIN_DIR`) and a role with `CREATEDB`. If those are missing, Studio falls back to the static check.
 - `mode: "live"` runs the SQL on your database inside a transaction that is rolled back. It uses `lock_timeout` (2s by default, so it gives up rather than queue behind traffic) and `statement_timeout` (10s). This mode shows real row counts.
 
-**The SQL editor** checks a query before it runs (unless _Read-only_ is on). If a statement is destructive or table-wide, you must confirm it first.
+**The SQL editor** checks a query before it runs (unless _Read-only_ is on). If a statement is destructive or table-wide, you must confirm it first. Its **Templates & quickstarts** gallery marks a template this database server can't run (an extension it doesn't have, such as `http` and `pg_tle` for dbdev, or `pg_stat_statements` missing from `shared_preload_libraries`) and won't open it; `GET /admin/v1/database/extensions` lists `shared_preload_libraries` for this.
 
 ## Migrations
 
@@ -159,6 +159,8 @@ Studio → Database has a tab for each kind of object. Every change goes through
 | Extensions   | Installed and available, version, update available, schema, whether you can install it (trusted or superuser)                     | Enable (relocatable ones into `extensions`), update, disable                                                                |
 | Roles        | Login, superuser, bypasses RLS, memberships; per role: schema, table and function privileges, with RLS-off warnings for API roles | New role, edit attributes, rename, new password, drop (what it owns goes to another role), grant, revoke, column privileges |
 | Publications | Tables and operations                                                                                                             | Create, add or remove tables, change which operations are sent, drop                                                        |
+
+A new publication's SQL comes from `POST /admin/v1/database/publications/sql {name, tables, publish, all_tables}`, which Studio shows for review before it runs: a table name without a schema is in `public`, a name that matches no table (or an unknown operation in `publish`) is refused rather than dropped, and every table needs `all_tables: true`.
 
 ## Policies, settings, cron and replication
 

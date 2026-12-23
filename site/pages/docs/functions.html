@@ -251,7 +251,7 @@
 <thead><tr><th>A function cannot</th><th>Because</th></tr></thead>
 <tbody>
 <tr><td>Read or write files (including other functions' code or the server's config)</td><td>No filesystem permission. It runs from an empty working directory, with read access to its own source file only.</td></tr>
-<tr><td>Read environment variables</td><td>Only the variables listed above are visible</td></tr>
+<tr><td>Read environment variables</td><td>Only the variables listed above are visible; any other name reads as unset (SDKs that look for optional variables keep working)</td></tr>
 <tr><td>Run programs, load native code or open ports</td><td>No subprocess, FFI or listen permission</td></tr>
 <tr><td>Reach the database, cloud metadata or anything on your internal network</td><td>Direct network access is denied. <code>fetch</code> goes through Bauta's egress gateway, which refuses private, loopback, link-local and metadata addresses in every notation, re-checks DNS at connection time (defeating DNS rebinding), and enforces <code>allowed_hosts</code>. Calls to this project's own API are allowed.</td></tr>
 <tr><td>Load code at runtime</td><td>Runs <code>--cached-only</code>, so only dependencies resolved at deploy time load</td></tr>
