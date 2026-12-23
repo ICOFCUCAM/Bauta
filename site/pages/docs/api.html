@@ -126,6 +126,7 @@
                 <li><a href="/docs/access">Team and access</a></li>
                 <li><a href="/docs/licence">Licence and activation</a></li>
                 <li><a href="/docs/security">Security model</a></li>
+                <li><a href="/docs/compliance">Compliance evidence</a></li>
                 <li><a href="/docs/security-policy">Reporting a vulnerability</a></li>
               </ul>
             </li>
@@ -153,6 +154,7 @@
               <li><a href="#webhooks-webhooksv1-service-key">Webhooks (/webhooks/v1, service key)</a></li>
               <li><a href="#edge-functions">Edge Functions</a></li>
               <li><a href="#diagnostics">Diagnostics</a></li>
+              <li><a href="#compliance-evidence">Compliance evidence</a></li>
               <li><a href="#opalava-connector-adminv1opalava">OPALAVA connector (/admin/v1/opalava)</a></li>
               <li><a href="#migrations-adminv1migrations">Migrations (/admin/v1/migrations)</a></li>
               <li><a href="#access-adminv1me-adminv1tokens">Access (/admin/v1/me, /admin/v1/tokens)</a></li>
@@ -596,6 +598,18 @@ mutation {
 <tbody>
 <tr><td><code>GET /admin/v1/diagnostics</code></td><td>Installation checks (<code>security:read</code>): <code>{version, checked_at, summary: {fail, warn, ok}, checks: [{id, area, status, title, detail?, fix?}]}</code></td></tr>
 <tr><td><code>GET /admin/v1/gates?accept=id,…</code></td><td>Deployment security gates (<code>security:read</code>): <code>{schema_version, kind, bauta_version, checked_at, environment, url, result, summary, gates: [{id, title, status, evidence, fix, accepted?, original_status?}]}</code>. See <a href="/docs/security#deployment-security-gates">deployment security gates</a>.</td></tr>
+</tbody>
+</table></div>
+<h2 id="compliance-evidence">Compliance evidence</h2>
+<p>Owners and admins only (the service key, an owner or admin member, or a token belonging to one; <code>security:read</code> to look, <code>security:write</code> to generate). Generating and downloading are audited. See <a href="/docs/compliance">compliance evidence</a>.</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Method &amp; path</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td><code>GET /admin/v1/compliance/evidence?limit=n</code></td><td><code>{signing_key: {key_id, fingerprint, created_at}, packs: [{id, period_from, period_to, created_at, created_by, key_id, key_fingerprint, manifest_sha256, archive_sha256, size_bytes, files, summary, available}]}</code>, newest first.</td></tr>
+<tr><td><code>POST /admin/v1/compliance/evidence</code></td><td><code>{from?, to?}</code> (ISO 8601; default the last 90 days, at most 400): collect, scan, sign and store a pack. <code>201</code> with its record; <code>400 invalid_period</code>; <code>500 evidence_scan_failed</code> if a file would have held a secret or personal data.</td></tr>
+<tr><td><code>GET /admin/v1/compliance/evidence/{id}</code></td><td>One pack's record.</td></tr>
+<tr><td><code>GET /admin/v1/compliance/evidence/{id}/download</code></td><td>The pack (<code>application/gzip</code>); <code>410</code> once its archive is no longer kept (the newest 50 are).</td></tr>
+<tr><td><code>POST /admin/v1/compliance/evidence/rotate-key</code></td><td>A new signing key for future packs: <code>{key_id, fingerprint, created_at}</code>.</td></tr>
 </tbody>
 </table></div>
 <h2 id="opalava-connector-adminv1opalava">OPALAVA connector (<code>/admin/v1/opalava</code>)</h2>

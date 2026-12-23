@@ -2073,7 +2073,11 @@ export function openApiSpec(): Record<string, unknown> {
                 to: { type: 'string', format: 'date-time', description: 'Default: now' },
               },
             }),
-            responses: { 201: ok('The pack: id, period, hashes and signing key'), ...errors(400, 403, 500) },
+            responses: {
+              201: ok('The pack: id, period, hashes and signing key'),
+              ...errors(400, 403),
+              500: ok('Not made: a file would have held a secret or personal data (evidence_scan_failed)'),
+            },
           },
         ),
       },

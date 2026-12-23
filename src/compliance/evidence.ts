@@ -24,7 +24,6 @@ import { cycloneDx, readLockfile } from './sbom.js';
  * the pack).
  */
 
-export const PURPOSE = 'compliance-evidence';
 /** Archives kept in the database; older packs keep their history row without the archive. */
 export const KEEP_ARCHIVES = 50;
 const MAX_PERIOD_DAYS = 400;
@@ -76,7 +75,8 @@ export function scanFiles(files: PackFile[], secrets: string[]): { file: string;
 function scrubber(memberIds: Map<string, string>, secrets: string[]) {
   const text = (s: string) => {
     let out = s.replace(EMAIL, (e) => memberIds.get(e.toLowerCase()) ?? '[email]');
-    for (const p of SECRET_PATTERNS) out = out.replace(new RegExp(p.re.source, `${p.re.flags.replace('g', '')}g`), '[redacted]');
+    for (const p of SECRET_PATTERNS)
+      out = out.replace(new RegExp(p.re.source, `${p.re.flags.replace('g', '')}g`), '[redacted]');
     for (const sec of secrets) if (out.includes(sec)) out = out.split(sec).join('[redacted]');
     return out;
   };
@@ -97,7 +97,7 @@ export class EvidenceService {
   constructor(private ctx: Ctx) {}
 
   private get box() {
-    return new SecretBox(this.ctx.cfg.vaultKey, PURPOSE);
+    return new SecretBox(this.ctx.cfg.vaultKey, 'compliance-evidence');
   }
 
   /** The current signing key, made and sealed on first use. */
@@ -326,8 +326,8 @@ async function collect(
           ])
         )[0].n,
     ),
-    oldest_entry_at: await source(
-      async () => iso((await q<{ at: Date | null }>(`SELECT min(at) AS at FROM bauta.audit_log`))[0].at),
+    oldest_entry_at: await source(async () =>
+      iso((await q<{ at: Date | null }>(`SELECT min(at) AS at FROM bauta.audit_log`))[0].at),
     ),
   });
 
@@ -470,7 +470,8 @@ async function collect(
         : null,
     },
   );
-  const tlsGate = 'gates' in (gates as GatesDocument) ? (gates as GatesDocument).gates.find((g) => g.id === 'tls') : null;
+  const tlsGate =
+    'gates' in (gates as GatesDocument) ? (gates as GatesDocument).gates.find((g) => g.id === 'tls') : null;
   add(
     'data-protection/encryption.json',
     'Configuration in effect, the database connection (pg_stat_ssl) and the vault (vault.secrets, counted).',
@@ -492,7 +493,8 @@ async function collect(
       at_rest: {
         vault: {
           algorithm: 'AES-256-GCM, a key per purpose derived with HKDF-SHA256',
-          key_source: ctx.cfg.vaultKey === vaultKeyFrom(ctx.cfg.jwtSecret) ? 'derived from the JWT secret' : 'VAULT_KEY',
+          key_source:
+            ctx.cfg.vaultKey === vaultKeyFrom(ctx.cfg.jwtSecret) ? 'derived from the JWT secret' : 'VAULT_KEY',
           key_rotation_in_progress: Boolean(ctx.cfg.vaultKeyPrevious),
           secrets: await source(
             async () => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM vault.secrets`))[0].n,
@@ -537,13 +539,19 @@ async function collect(
                     size_bytes: b.size_bytes,
                     offsite_copy_at: b.offsite?.at ?? null,
                     verification: b.verification
-                      ? { status: b.verification.status, at: b.verification.at, duration_ms: b.verification.duration_ms }
+                      ? {
+                          status: b.verification.status,
+                          at: b.verification.at,
+                          duration_ms: b.verification.duration_ms,
+                        }
                       : null,
                   }
                 : null;
             const inPeriod = all.filter((b) => b.started_at >= period.from && b.started_at < period.to);
             const restores = all
-              .flatMap((b) => b.restores.map((r) => ({ backup: b.id, at: r.at, mode: r.mode, duration_ms: r.duration_ms })))
+              .flatMap((b) =>
+                b.restores.map((r) => ({ backup: b.id, at: r.at, mode: r.mode, duration_ms: r.duration_ms })),
+              )
               .sort((x, y) => (x.at < y.at ? 1 : -1));
             return {
               last_backup: pick(all.find((b) => b.state === 'completed')),
@@ -585,9 +593,11 @@ async function collect(
   const sc = ctx.cfg.sentinel;
   const coreVersion = await source(async () => {
     const here = path.dirname(fileURLToPath(import.meta.url));
-    return (JSON.parse(await readFile(path.resolve(here, '..', '..', 'rules', 'core.json'), 'utf8')) as {
-      version: string;
-    }).version;
+    return (
+      JSON.parse(await readFile(path.resolve(here, '..', '..', 'rules', 'core.json'), 'utf8')) as {
+        version: string;
+      }
+    ).version;
   });
   const rules = ctx.sentinel.allRules;
   add(
@@ -618,9 +628,7 @@ async function collect(
       feed: await source(
         async () =>
           (
-            await q(
-              `SELECT version, fetched_at, last_success_at, failures FROM sentinel.rule_feed_state WHERE id = 1`,
-            )
+            await q(`SELECT version, fetched_at, last_success_at, failures FROM sentinel.rule_feed_state WHERE id = 1`)
           )[0] ?? null,
       ),
       events_by_kind: await source(async () =>
@@ -633,8 +641,8 @@ async function collect(
           ).map((r) => [r.kind, r.n]),
         ),
       ),
-      oldest_event_at: await source(
-        async () => iso((await q<{ at: Date | null }>(`SELECT min(at) AS at FROM sentinel.events`))[0].at),
+      oldest_event_at: await source(async () =>
+        iso((await q<{ at: Date | null }>(`SELECT min(at) AS at FROM sentinel.events`))[0].at),
       ),
       incidents_opened_in_period: await source(async () =>
         Object.fromEntries(
@@ -651,7 +659,11 @@ async function collect(
           `SELECT status, connected_at, last_batch_at FROM bauta.opalava_connection`,
         );
         return r[0]
-          ? { connected: r[0].status === 'active', connected_at: iso(r[0].connected_at), last_batch_at: iso(r[0].last_batch_at) }
+          ? {
+              connected: r[0].status === 'active',
+              connected_at: iso(r[0].connected_at),
+              last_batch_at: iso(r[0].last_batch_at),
+            }
           : { connected: false };
       }),
     },
@@ -678,7 +690,9 @@ async function collect(
     {
       bauta_version: VERSION,
       node_version: process.version,
-      postgres_version: await source(async () => (await q<{ server_version: string }>(`SHOW server_version`))[0].server_version),
+      postgres_version: await source(
+        async () => (await q<{ server_version: string }>(`SHOW server_version`))[0].server_version,
+      ),
       server_versions: await source(async () =>
         (
           await q<{ version: string; servers: number; first_started_at: Date; last_seen: Date }>(
@@ -697,7 +711,15 @@ async function collect(
     },
   );
   const changes = await source(async () => {
-    const r = await q<{ id: string; at: Date; actor: string; action: string; target: string | null; keys: unknown; hash: string | null }>(
+    const r = await q<{
+      id: string;
+      at: Date;
+      actor: string;
+      action: string;
+      target: string | null;
+      keys: unknown;
+      hash: string | null;
+    }>(
       `SELECT id::text, at, actor, action, target, detail->'keys' AS keys, hash
          FROM bauta.audit_log WHERE at >= $1 AND at < $2 ORDER BY id`,
       [p.from, p.to],
@@ -741,9 +763,7 @@ async function collect(
       (await q<{ installation_id: string }>(`SELECT installation_id::text FROM bauta.installation`))[0]
         ?.installation_id ?? null,
   );
-  const unknown = files
-    .filter((f) => JSON.stringify(f.value).includes('"status":"unknown"'))
-    .map((f) => f.name);
+  const unknown = files.filter((f) => JSON.stringify(f.value).includes('"status":"unknown"')).map((f) => f.name);
   const g = 'summary' in (gates as GatesDocument) ? (gates as GatesDocument) : null;
   const summary = {
     gates: g ? { result: g.result, ...g.summary } : null,

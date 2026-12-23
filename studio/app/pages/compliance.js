@@ -14,7 +14,8 @@ const groups = (fp) => (fp.slice(0, 32).match(/.{4}/g) ?? []).join(' ');
 /** @param {Date} d */
 const day = (d) => d.toISOString().slice(0, 10);
 /** @param {string} iso */
-const dateOf = (iso) => new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+const dateOf = (iso) =>
+  new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 
 const GATE_TONE = { pass: 'good', warn: 'warn', unknown: 'warn', fail: 'bad' };
 
@@ -47,8 +48,12 @@ export async function compliancePage() {
       value: day(new Date(now.getTime() - 90 * 86_400_000)),
     })
   );
-  const to = /** @type {HTMLInputElement} */ (h('input', { type: 'date', name: 'to', 'aria-label': 'To', value: day(now) }));
-  const go = /** @type {HTMLButtonElement} */ (h('button', { type: 'submit', class: 'primary' }, icon('archive'), ' Generate pack'));
+  const to = /** @type {HTMLInputElement} */ (
+    h('input', { type: 'date', name: 'to', 'aria-label': 'To', value: day(now) })
+  );
+  const go = /** @type {HTMLButtonElement} */ (
+    h('button', { type: 'submit', class: 'primary' }, icon('archive'), ' Generate pack')
+  );
 
   const generate = async (/** @type {Event} */ e) => {
     e.preventDefault();
@@ -58,7 +63,10 @@ export async function compliancePage() {
     end.setUTCDate(end.getUTCDate() + 1);
     go.disabled = true;
     try {
-      const p = await api.post('/admin/v1/compliance/evidence', { from: `${from.value}T00:00:00Z`, to: end.toISOString() });
+      const p = await api.post('/admin/v1/compliance/evidence', {
+        from: `${from.value}T00:00:00Z`,
+        to: end.toISOString(),
+      });
       toast(`Evidence pack ${p.id} generated`);
       await download(p);
       refresh();
@@ -189,7 +197,11 @@ export async function compliancePage() {
                     'tr',
                     null,
                     h('td', null, when(p.created_at)),
-                    h('td', null, `${dateOf(p.period_from)} – ${dateOf(new Date(new Date(p.period_to).getTime() - 1).toISOString())}`),
+                    h(
+                      'td',
+                      null,
+                      `${dateOf(p.period_from)} – ${dateOf(new Date(new Date(p.period_to).getTime() - 1).toISOString())}`,
+                    ),
                     h('td', null, p.created_by),
                     h(
                       'td',

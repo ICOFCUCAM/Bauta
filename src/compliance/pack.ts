@@ -144,7 +144,14 @@ export async function readPack(archive: Buffer): Promise<{ dir: string | null; f
  * extra, missing or changed file fails.
  */
 export async function verifyPack(archive: Buffer, opts: { fingerprint?: string } = {}): Promise<VerifyResult> {
-  const r: VerifyResult = { ok: false, pack_id: null, key_id: null, key_fingerprint: null, files_checked: 0, problems: [] };
+  const r: VerifyResult = {
+    ok: false,
+    pack_id: null,
+    key_id: null,
+    key_fingerprint: null,
+    files_checked: 0,
+    problems: [],
+  };
   let files: Map<string, Buffer>;
   try {
     ({ files } = await readPack(archive));
@@ -188,7 +195,9 @@ export async function verifyPack(archive: Buffer, opts: { fingerprint?: string }
     if (!/^[0-9a-f]{32,64}$/.test(want))
       r.problems.push('The expected fingerprint must be at least 32 hexadecimal characters');
     else if (!fp.startsWith(want))
-      r.problems.push(`The pack was signed with key ${fp}, not the expected ${want}: it may not come from your installation`);
+      r.problems.push(
+        `The pack was signed with key ${fp}, not the expected ${want}: it may not come from your installation`,
+      );
   }
   const listed = new Set<string>();
   for (const f of manifest.files) {

@@ -36,7 +36,11 @@ async function join(email: string, role: string) {
   const inv = await call('POST', '/admin/v1/members', service, { email, role });
   assert.equal(inv.statusCode, 201, inv.body);
   const token = new URL(json(inv).invite_url).hash.split('token=')[1];
-  const acc = await call('POST', '/admin/v1/invites/accept', undefined, { token, name: 'Person Name', password: PASSWORD });
+  const acc = await call('POST', '/admin/v1/invites/accept', undefined, {
+    token,
+    name: 'Person Name',
+    password: PASSWORD,
+  });
   assert.equal(acc.statusCode, 200, acc.body);
   const r = await call('POST', '/admin/v1/session', undefined, { email, password: PASSWORD });
   assert.equal(r.statusCode, 200, r.body);
@@ -44,6 +48,7 @@ async function join(email: string, role: string) {
 }
 
 before(async () => {
+  await rm('/tmp/bauta-test-backups-bauta_test_evidence_pack', { recursive: true, force: true });
   s = await freshServer('bauta_test_evidence_pack');
   service = await s.ctx.jwt.serviceKey;
   dir = await mkdtemp(path.join(tmpdir(), 'bauta-evidence-'));
@@ -83,6 +88,7 @@ before(async () => {
 after(async () => {
   await s?.close();
   await rm(dir, { recursive: true, force: true });
+  await rm('/tmp/bauta-test-backups-bauta_test_evidence_pack', { recursive: true, force: true });
 });
 
 let pack: PackRow;
@@ -145,7 +151,10 @@ test('the pack holds facts from every source, mapped to controls without claimin
     gates.gates.map((g: { id: string }) => g.id),
     [...GATE_IDS],
   );
-  assert.ok(gates.gates.some((g: { status: string }) => g.status === 'fail'), 'failing gates are reported as such');
+  assert.ok(
+    gates.gates.some((g: { status: string }) => g.status === 'fail'),
+    'failing gates are reported as such',
+  );
   assert.equal(read('posture/audit.json').runs_in_period.length >= 1, true);
 
   const chain = read('audit-log/chain.json');
@@ -264,7 +273,10 @@ test('tampering fails verification: a changed, added or removed file, a re-signe
   assert.match((await verifyPack(added)).problems.join(' '), /extra\.json is not listed/);
 
   const removed = await rebuild((f) => f.delete('access/members.json'));
-  assert.match((await verifyPack(removed)).problems.join(' '), /access\/members\.json is listed in the manifest but missing/);
+  assert.match(
+    (await verifyPack(removed)).problems.join(' '),
+    /access\/members\.json is listed in the manifest but missing/,
+  );
 
   // Changing a file and its manifest entry breaks the signature.
   const edited = await rebuild((f) => {
@@ -305,7 +317,10 @@ test('bauta evidence export and verify', async () => {
   const io = { out: (l: string) => lines.push(l), err: (l: string) => lines.push(l) };
   const addr = await s.app.listen({ port: 0, host: '127.0.0.1' });
   const tok = json(
-    await call('POST', '/admin/v1/tokens', owner.session, { name: 'auditor-cli', scopes: ['security:read', 'security:write'] }),
+    await call('POST', '/admin/v1/tokens', owner.session, {
+      name: 'auditor-cli',
+      scopes: ['security:read', 'security:write'],
+    }),
   ).token as string;
   Object.assign(process.env, { BAUTA_URL: addr, BAUTA_TOKEN: tok });
   const out = path.join(dir, 'pack.tar.gz');
@@ -339,7 +354,18 @@ test('bauta evidence export and verify', async () => {
     assert.match(
       execFileSync(
         'openssl',
-        ['pkeyutl', '-verify', '-pubin', '-inkey', 'public-key.pem', '-rawin', '-in', 'manifest.json', '-sigfile', 'manifest.sig'],
+        [
+          'pkeyutl',
+          '-verify',
+          '-pubin',
+          '-inkey',
+          'public-key.pem',
+          '-rawin',
+          '-in',
+          'manifest.json',
+          '-sigfile',
+          'manifest.sig',
+        ],
         opts,
       ),
       /Signature Verified Successfully/,
@@ -385,10 +411,14 @@ test('only owners and admins may generate, list or download packs', async () => 
 
   const ok = await call('POST', '/admin/v1/compliance/evidence', adm.session, { from: '2026-12-01', to: '2026-12-02' });
   assert.equal(ok.statusCode, 201, ok.body);
-  const bad = await call('POST', '/admin/v1/compliance/evidence', adm.session, { from: '2026-12-02', to: '2026-12-01' });
+  const bad = await call('POST', '/admin/v1/compliance/evidence', adm.session, {
+    from: '2026-12-02',
+    to: '2026-12-01',
+  });
   assert.equal(bad.statusCode, 400);
   assert.equal(
-    (await call('POST', '/admin/v1/compliance/evidence', adm.session, { from: '2020-01-01', to: '2026-01-01' })).statusCode,
+    (await call('POST', '/admin/v1/compliance/evidence', adm.session, { from: '2020-01-01', to: '2026-01-01' }))
+      .statusCode,
     400,
   );
   assert.equal((await call('GET', '/admin/v1/compliance/evidence/ev_nope/download', adm.session)).statusCode, 404);

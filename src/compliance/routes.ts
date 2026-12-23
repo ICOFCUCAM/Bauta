@@ -24,7 +24,11 @@ async function requireOwnerOrAdmin(ctx: Ctx, req: FastifyRequest) {
     role = r.rows[0]?.role;
   }
   if (role !== 'owner' && role !== 'admin')
-    throw new ApiError(403, 'Only an owner or an admin can generate and download evidence packs', 'owner_or_admin_required');
+    throw new ApiError(
+      403,
+      'Only an owner or an admin can generate and download evidence packs',
+      'owner_or_admin_required',
+    );
 }
 
 const by = (req: FastifyRequest) => req.adminActor?.label ?? 'service_role';

@@ -126,6 +126,7 @@
                 <li><a href="/docs/access">Team and access</a></li>
                 <li><a href="/docs/licence">Licence and activation</a></li>
                 <li><a href="/docs/security">Security model</a></li>
+                <li><a href="/docs/compliance">Compliance evidence</a></li>
                 <li><a href="/docs/security-policy">Reporting a vulnerability</a></li>
               </ul>
             </li>
@@ -180,6 +181,7 @@
 <h2 id="unreleased">[Unreleased]</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li><strong>Compliance evidence packs.</strong> One signed <code>.tar.gz</code> of facts collected from the running installation for a period, for auditors: the security gates (every pass, fail, warn and unknown) and the posture audit; the audit log's chain verification and head; members and roles, access tokens, API keys and their rotation (metadata only), two-factor, session and single sign-on settings; row level security for every exposed table, encryption, backups, the last passed restore test and point-in-time recovery; Sentinel's configuration, rule set and feed versions and events by kind; migrations, versions and configuration changes from the audit log; and a CycloneDX SBOM of Bauta's dependencies. Each file is mapped to SOC 2, ISO/IEC 27001:2022 and GDPR Article 32 controls as evidence relevant to them, never as a statement of compliance. A manifest lists every file's SHA-256 and is signed with an Ed25519 key sealed in the vault; <code>bauta evidence verify</code> (or openssl and sha256sum) checks a pack offline. Packs hold no secrets, personal data or rows: every file is scanned before signing. Owners and admins, audited: Studio → Settings → Compliance, <code>bauta evidence export</code>, <code>POST /admin/v1/compliance/evidence</code>. See <a href="/docs/compliance">compliance.md</a>.</li>
 <li><strong>OPALAVA connector</strong> (protocol <code>bauta-opalava/1</code>, off until an owner connects): Bauta sends metadata-only security events (pseudonymous users, no bodies, tokens, emails or file names) and fetches decisions signed by OPALAVA, which it checks, stores and applies only for classes an owner made automatic, or from the new <strong>Security decisions</strong> inbox, never before the owner has confirmed OPALAVA's key fingerprints. Blocks, rate limits, session revocation, MFA step-up, suspended exports and file quarantine, each capped, refusing protected addresses and accounts, and expiring on their own; disconnecting lifts them all. Studio → Settings → OPALAVA, <code>bauta opalava</code>, <code>/admin/v1/opalava</code>, <code>OPALAVA_*</code> settings. See <a href="/docs/security#opalava-connector">security.md</a>.</li>
 </ul>
 <h3 id="changed">Changed</h3>
