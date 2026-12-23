@@ -109,6 +109,46 @@ There is no SQL action, no "run this", no role or permission change, no key rota
 
 Testing goes through OPALAVA's existing authorization hard gate, unchanged. The connector is not a permission to test. A Bauta owner proves ownership with the DNS TXT or signed-statement method and approves a bounded, expiring scope. Bauta's `bauta gates --json` document can be sent as posture evidence, but it never replaces OPALAVA's own tests.
 
+## OPALAVA watching the server Bauta runs on
+
+Sentinel sees only what reaches Bauta as a request. OPALAVA's Linux endpoint agent (`apps/endpoint-agent`, `apps/endpoint-sensor`, `apps/endpoint-sensor-ebpf` in the OPALAVA repository, about 20,000 lines of Rust) runs beside Bauta in the operating system and covers attacks that never pass through Bauta: a stolen SSH key, a poisoned dependency, a reverse shell started from the database, a cryptominer, someone editing Bauta's files or settings.
+
+The rule above still holds. The agent enrolls into OPALAVA as an ordinary device with OPALAVA's own one-use token and device credential. It holds no Bauta key, credential or database access, Bauta does not know it is there, and nothing in Bauta changes.
+
+### What the agent does today (read 23 December 2026)
+
+All 334 agent tests pass (`cargo test`: 263 library, 71 daemon). The running daemon (`src/main.rs`) uses:
+
+| On the server       | How                                                                                                   | Use for a Bauta server                                                                  |
+| ------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| New processes       | procfs every 30 s, plus eBPF `exec`/`exit` events from the separate privileged sensor                 | A shell or downloader started by `postgres` or Bauta's `node` process; unknown binaries |
+| Network connections | procfs socket snapshots, plus eBPF `connect` events, linked to the process that made them             | `postgres` connecting out (data theft), mining pools, new listening ports               |
+| DNS answers         | AF_PACKET capture in the sensor (UDP/53 only)                                                         | Lookups of known-bad domains from the server                                            |
+| SSH sign-ins        | `sshd` lines from the journal, metadata only (policy switch `ssh_auth_monitoring`)                    | Brute force, sign-ins from new places, root sign-ins                                    |
+| File changes        | inotify on approved folders, plus a SHA-256 baseline compared over time                               | Changes to Bauta's program, `.env`, systemd units, `authorized_keys`, cron              |
+| Malware             | explicit ClamAV scan of one file, through a local `clamd`                                             | Checking a suspicious file found by the above                                           |
+| Its own trust       | Ed25519-signed policy and signed updates with anti-rollback, the same canonical JSON as this protocol | It cannot be retargeted by a forged policy or a downgraded binary                       |
+
+It sends metadata only: no file contents, command lines, environment variables or packet payloads. Detection logic runs in OPALAVA, not on the server.
+
+### What it does not do yet
+
+- **No response on the host.** `LinuxEnforcer::apply()` always refuses (`PrivilegedExecutionGate`). Isolating the device, killing a process or blocking a destination is planned and tested as a plan, never executed. On a Bauta server it is detect-only.
+- **Some collectors exist but are not wired into the daemon:** persistence checks (`persistence_collect.rs`), the resource budget (`resource_budget.rs`), and blocking files before they open (`file_open_guard.rs` is only a check helper).
+- **No CPU or memory caps.** The systemd units drop privileges and use `ProtectSystem=strict`, but set no `CPUQuota` or `MemoryMax`.
+- **Not production-ready by its own register.** `docs/ENDPOINT_INTELLIGENCE_GAP_REGISTER.md` says live DNS observation must not be called operational until runtime, end-to-end and deployment checks pass, and the README says a healthy heartbeat is not proof of protection. DNS over TCP, TLS or HTTPS is not captured. The local event spool is permission-protected and bounded but not encrypted at rest.
+
+### How to run it on a Bauta server
+
+1. **Detect only.** Even after host response ships, OPALAVA must not isolate a Bauta database server or kill `postgres` by itself: that is an outage. Host response for a Bauta server needs the two-person rule, and OPALAVA should prefer a connector decision (`block_ip`, `revoke_user_sessions`) that Bauta can check and apply.
+2. **A Bauta host policy in OPALAVA.** Watch Bauta's install folder, its environment file, systemd units, `/root/.ssh` and users' `authorized_keys`, cron. Exclude the Postgres data folder, the storage folder, function scratch folders and logs: they change constantly, add noise and cost CPU, and hold customer data.
+3. **Expected processes.** `node` (Bauta), `postgres`, Bauta's function workers, `clamd` if enabled. A shell, `curl`, `wget` or an interpreter started by `postgres` or `node` is the strongest signal on a Bauta server.
+4. **Caps before production.** Add `CPUQuota` and `MemoryMax` to the agent's units, or wire `resource_budget.rs`, so the agent cannot starve Postgres.
+5. **Link in OPALAVA only.** In OPALAVA, an operator links the device to the Bauta installation (backend source) of the same tenant. OPALAVA then puts host events and Bauta's events on one timeline. For example, Sentinel scores a SQL injection from an address, and a minute later the host shows `postgres` starting `/bin/sh`. Bauta is not told about the link and sends nothing new.
+6. **Shared ClamAV.** Bauta's upload scanning and the agent can use the same local `clamd`.
+
+Nothing here is built. Before it is offered for Bauta servers: steps 2–5 in OPALAVA, a soak test of the agent next to a busy Bauta and Postgres, and OPALAVA's own production gates for the agent.
+
 ## Naming clean-up needed in OPALAVA first
 
 OPALAVA still uses "BAUTA" as an internal name for its own ownership verification, left over from an earlier brand namespace. `docs/OPALAVA_INTEGRATION_LOG.md` says none remain, but they do:
