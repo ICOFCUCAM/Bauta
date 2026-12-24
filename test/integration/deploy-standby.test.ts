@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { pgServerBin } from './pg-server-bin.js';
 import { chmod, chown, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
@@ -125,10 +125,10 @@ test('a project on a shared server takes a standby too; hand-edited files are re
   assert.equal((await run('deploy', 'add-standby', '--dir', path.join(work, 'nowhere'))).code, 1);
 });
 
-const BIN = process.env.PG_BIN_DIR ?? '';
+const BIN = pgServerBin();
 test(
   'prepare-primary.sh makes a working replication login and slot, and can run twice',
-  { skip: (!BIN || !existsSync(path.join(BIN, 'pg_basebackup'))) && 'PG_BIN_DIR not set' },
+  { skip: !BIN && 'no PostgreSQL server programs (initdb, pg_ctl) installed' },
   async () => {
     const root = userInfo().uid === 0;
     const as = (cmd: string, args: string[], env: Record<string, string> = {}) =>

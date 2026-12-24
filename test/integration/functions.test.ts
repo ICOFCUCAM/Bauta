@@ -660,8 +660,9 @@ test('WebSockets: Deno.upgradeWebSocket, text and binary both ways, refusals, ke
       ws.on('unexpected-response', (_req, res) => reject(new Error(`HTTP ${res.statusCode}`)));
       ws.on('error', reject);
     });
+  // Up to 20 s: a function's first start on a busy CI runner can take several seconds.
   const until = async (fn: () => boolean) => {
-    for (let i = 0; i < 100 && !fn(); i++) await new Promise((r) => setTimeout(r, 50));
+    for (let i = 0; i < 400 && !fn(); i++) await new Promise((r) => setTimeout(r, 50));
     assert.ok(fn());
   };
 

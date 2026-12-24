@@ -343,7 +343,7 @@ test('WebSocket server: hello on open, each message echoed', async () => {
     ws.on('error', reject);
   });
   const until = async (n: number) => {
-    for (let i = 0; i < 100 && got.length < n; i++) await new Promise((r) => setTimeout(r, 50));
+    for (let i = 0; i < 400 && got.length < n; i++) await new Promise((r) => setTimeout(r, 50));
     assert.ok(got.length >= n, JSON.stringify(got));
   };
   await until(1);

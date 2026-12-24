@@ -221,13 +221,15 @@ test('storage report: bytes and objects per bucket, upload and download volume, 
   assert.equal((await req('GET', '/storage/v1/object/pics/a.txt', undefined, auth)).statusCode, 200);
   assert.equal((await req('GET', '/storage/v1/object/pics/missing.txt', undefined, auth)).statusCode, 404);
   await s.storageLog.flush();
-  // Image renders say whether the transformation cache served them (x-transform-cache).
+  // Image renders say whether the transformation cache served them (x-transform-cache). The report's
+  // window ends at the server's clock and these rows take the database's, which in CI's container can
+  // be a little ahead: they are dated a minute back, well inside the hour.
   await s.ctx.db.query(`
     INSERT INTO storage.access_log (at, request_id, method, operation, bucket_id, name, status, bytes_in, bytes_out, duration_ms, cache)
-    VALUES (now(), 'r1', 'GET', 'render', 'pics', 'p.png', 200, 0, 300, 40, 'miss'),
-           (now(), 'r2', 'GET', 'render', 'pics', 'p.png', 200, 0, 300, 2, 'hit'),
-           (now(), 'r3', 'GET', 'render', 'pics', 'p.png', 200, 0, 300, 2, 'hit'),
-           (now(), 'r4', 'GET', 'download', 'pics', 'a.txt', 503, 0, 0, 5, NULL)`);
+    VALUES (now() - interval '1 minute', 'r1', 'GET', 'render', 'pics', 'p.png', 200, 0, 300, 40, 'miss'),
+           (now() - interval '1 minute', 'r2', 'GET', 'render', 'pics', 'p.png', 200, 0, 300, 2, 'hit'),
+           (now() - interval '1 minute', 'r3', 'GET', 'render', 'pics', 'p.png', 200, 0, 300, 2, 'hit'),
+           (now() - interval '1 minute', 'r4', 'GET', 'download', 'pics', 'a.txt', 503, 0, 0, 5, NULL)`);
   const r = await req('GET', '/admin/v1/observability/storage?range=1h');
   assert.equal(r.statusCode, 200, r.body);
   const st = r.json();

@@ -19,8 +19,13 @@ type Template = {
   needs?: string;
   extensions?: string[];
   preload?: string[];
+  minVersion?: number;
 };
-type ServerExtensions = { extensions: { name: string }[]; shared_preload_libraries?: string[] };
+type ServerExtensions = {
+  extensions: { name: string }[];
+  shared_preload_libraries?: string[];
+  server_version?: number;
+};
 const { SQL_TEMPLATES, templateUnavailable } = (await import(studioModule)) as {
   SQL_TEMPLATES: Template[];
   templateUnavailable: (t: Template, server: ServerExtensions) => string | null;
@@ -62,9 +67,13 @@ async function extensionsOf(srv: Server, key: string) {
 /** Why a failure is the one the template's label warns about. */
 function explained(t: Template, message: string) {
   if (!t.needs) return false;
+  // A feature of a newer PostgreSQL: an older server doesn't know the option.
+  if (t.minVersion && /unrecognized parameter|syntax error/.test(message)) return true;
   const named = [...(t.extensions ?? []), ...(t.preload ?? [])];
   return (
-    named.some((x) => message.includes(x)) && /not available|shared_preload_libraries|does not exist/.test(message)
+    named.some((x) => message.includes(x)) &&
+    // PostgreSQL 15 and newer say "is not available"; 14 says it can't open the control file.
+    /not available|could not open extension control file|shared_preload_libraries|does not exist/.test(message)
   );
 }
 
@@ -93,7 +102,8 @@ test('the gallery lists the templates the recheck names, each with SQL', () => {
   ])
     assert.ok(titles.includes(want), want);
   // A label without a machine-checkable requirement could never be marked unavailable.
-  for (const t of SQL_TEMPLATES) if (t.needs) assert.ok(t.extensions?.length, `${t.id} names what it needs`);
+  for (const t of SQL_TEMPLATES)
+    if (t.needs) assert.ok(t.extensions?.length || t.minVersion, `${t.id} names what it needs`);
 });
 
 test('every template runs on a fresh database, or fails only for the reason its card gives', async () => {
@@ -123,7 +133,10 @@ test('every template runs on a fresh database, or fails only for the reason its 
             to_regprocedure('public.increment_views(bigint, integer)') is not null,
             to_regprocedure('public.custom_access_token_hook(jsonb)') is not null`,
   );
-  assert.deepEqual(check.results?.[0].rows[0], [true, 4, 'Projects people create and own.', true, true, true]);
+  // The view needs PostgreSQL 15 (security_invoker); on 14 its card says so and it isn't made.
+  const viewMade = outcomes['add-view'] === 'ran';
+  assert.equal(viewMade, (server.server_version ?? 0) >= 150000);
+  assert.deepEqual(check.results?.[0].rows[0], [viewMade, 4, 'Projects people create and own.', true, true, true]);
   // The trigger and the counter work.
   await s.ctx.db.query(`ALTER TABLE public.projects ALTER COLUMN owner_id DROP NOT NULL`);
   const row = await s.ctx.db.query(
@@ -145,7 +158,8 @@ test('install dbdev: refused for the missing extensions, and the gallery says so
   const t = TEMPLATES.find((x) => x.id === 'install-dbdev')!;
   assert.equal(t.needs, 'pg_tle and http extensions');
   const r = await runSql(s, service, t.sql);
-  assert.match(r.error!.message, /extension "http" is not available/);
+  // PostgreSQL 15 and newer: "is not available"; 14: it can't open the extension's control file.
+  assert.match(r.error!.message, /extension "http" is not available|extension\/http\.control/);
   const server = await extensionsOf(s, service);
   assert.ok(!server.extensions.some((e) => e.name === 'http' || e.name === 'pg_tle'));
   assert.equal(

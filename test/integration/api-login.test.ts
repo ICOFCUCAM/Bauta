@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { chmod, chown, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
@@ -12,16 +11,17 @@ import { loadConfig } from '../../src/config.js';
 import { apiLoginProblem } from '../../src/db/index.js';
 import { createServer } from '../../src/server.js';
 import { newIp } from './helpers.js';
+import { pgServerBin } from './pg-server-bin.js';
 
 /**
  * The API login role (DATABASE_API_URL): `bauta deploy init` creates bauta_api on a fresh
  * PostgreSQL, Bauta runs anon and authenticated requests as it, and SQL injected into a function
  * that escapes the request's role lands in a role without rights instead of the project owner.
  */
-const BIN = process.env.PG_BIN_DIR ?? '';
+const BIN = pgServerBin();
 test(
   'deploy init: user requests log in as bauta_api, and a role escape gains nothing',
-  { skip: (!BIN || !existsSync(path.join(BIN, 'initdb'))) && 'PG_BIN_DIR not set' },
+  { skip: !BIN && 'no PostgreSQL server programs (initdb, pg_ctl) installed' },
   async () => {
     const saved = { ...process.env };
     const root = userInfo().uid === 0;

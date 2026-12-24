@@ -89,7 +89,28 @@ export interface UpgradeOptions {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export async function upgrade(rt: UpgradeRuntime, api: Api, o: UpgradeOptions): Promise<UpgradeState> {
+/**
+ * The upgrade polls its own server, which may rate-limit it ("429 Too many requests"): wait and
+ * ask again, backing off up to 5 s a time and about a minute in all, rather than abort the upgrade.
+ */
+export function patientApi(api: Api, wait = sleep): Api {
+  return {
+    ready: () => api.ready(),
+    async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await api.request<T>(method, path, body);
+        } catch (e) {
+          if (!/: 429\b/.test((e as Error).message) || attempt >= 15) throw e;
+          await wait(Math.min(250 * 2 ** attempt, 5000));
+        }
+      }
+    },
+  };
+}
+
+export async function upgrade(rt: UpgradeRuntime, serverApi: Api, o: UpgradeOptions): Promise<UpgradeState> {
+  const api = patientApi(serverApi);
   const log = o.log ?? (() => {});
   const poll = o.pollMs ?? 1000;
   const from = await rt.currentVersion();

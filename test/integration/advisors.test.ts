@@ -11,6 +11,7 @@ import { freshServer } from './helpers.js';
 
 let s: Server;
 let service: string;
+let pg15 = true;
 
 before(async () => {
   s = await freshServer('bauta_test_advisors', {
@@ -19,6 +20,7 @@ before(async () => {
     ADVISOR_INTERVAL_MINUTES: '0',
   });
   service = await s.ctx.jwt.serviceKey;
+  pg15 = Number((await s.ctx.db.query(`SELECT current_setting('server_version_num') AS v`)).rows[0].v) >= 150000;
   await s.ctx.db.query(`
     -- Policies on a table with RLS off.
     CREATE TABLE public.notes (id serial PRIMARY KEY, user_id uuid, body text);
@@ -37,8 +39,13 @@ before(async () => {
     -- A view over auth.users (security definer by default).
     CREATE VIEW public.people AS SELECT id, email FROM auth.users;
     GRANT SELECT ON public.people TO anon, authenticated;
-    CREATE VIEW public.safe_people WITH (security_invoker = true) AS SELECT id FROM public.docs;
-    GRANT SELECT ON public.safe_people TO authenticated;
+    -- security_invoker views exist from PostgreSQL 15.
+    ${
+      pg15
+        ? `CREATE VIEW public.safe_people WITH (security_invoker = true) AS SELECT id FROM public.docs;
+    GRANT SELECT ON public.safe_people TO authenticated;`
+        : ''
+    }
     -- A materialized view in the API.
     CREATE MATERIALIZED VIEW public.stats AS SELECT count(*) AS n FROM public.docs;
     GRANT SELECT ON public.stats TO anon;
@@ -101,7 +108,12 @@ test('security lints find what the schema exposes', async () => {
   expect('rls_policy_always_true', 'public.docs:anyone_writes', 'warn');
   expect('auth_users_exposed', 'public.people', 'error');
   expect('security_definer_view', 'public.people', 'error');
-  assert.ok(!has(fs, 'security_definer_view', 'public.safe_people'), 'a security_invoker view is fine');
+  if (pg15) assert.ok(!has(fs, 'security_definer_view', 'public.safe_people'), 'a security_invoker view is fine');
+  // The suggested fix is one this server can run.
+  assert.match(
+    has(fs, 'security_definer_view', 'public.people')!.sql ?? '',
+    pg15 ? /SET \(security_invoker = true\)/ : /^REVOKE SELECT ON public\.people FROM anon, authenticated;$/,
+  );
   expect('materialized_view_in_api', 'public.stats');
   expect('function_search_path_mutable', 'public.loose(a integer)');
   assert.ok(!has(fs, 'function_search_path_mutable', 'public.pinned(a integer)'));
@@ -134,7 +146,7 @@ test('performance lints: per-row auth calls and overlapping permissive policies'
 test('fixing the schema resolves the findings on the next run', async () => {
   await s.ctx.db.query(`
     ALTER TABLE public.notes ENABLE ROW LEVEL SECURITY;
-    ALTER VIEW public.people SET (security_invoker = true);
+    ${pg15 ? 'ALTER VIEW public.people SET (security_invoker = true);' : 'DROP VIEW public.people;'}
     ALTER FUNCTION public.loose(int) SET search_path = '';
   `);
   const body = await run();

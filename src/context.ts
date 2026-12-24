@@ -208,8 +208,9 @@ async function auditOnMain(
       `INSERT INTO bauta.audit_log (actor, action, target, ip, request_id, detail) VALUES ($1, $2, $3, $4, $5, $6)`,
       [(claims.actor as string | undefined) ?? claims.sub ?? claims.role, action, target, req.ip, req.id, detail],
     );
-    // Every audited action is also a project event that webhooks can subscribe to.
-    void ctx.projectWebhooks?.emit(action, {
+    // Every audited action is also a project event that webhooks can subscribe to. Queued before the
+    // request returns, so the next delivery run sees it (emit never throws).
+    await ctx.projectWebhooks?.emit(action, {
       actor: (claims.actor as string | undefined) ?? claims.sub ?? claims.role,
       target,
       detail,

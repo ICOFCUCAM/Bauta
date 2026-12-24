@@ -82,7 +82,7 @@ Nothing is kept:
 - `mode: "scratch"` (the default) copies your schema into a throwaway database (`pg_dump --schema-only | psql`) and runs the SQL there. Your database takes no locks at all. This needs `pg_dump` and `psql` (`PG_BIN_DIR`) and a role with `CREATEDB`. If those are missing, Studio falls back to the static check.
 - `mode: "live"` runs the SQL on your database inside a transaction that is rolled back. It uses `lock_timeout` (2s by default, so it gives up rather than queue behind traffic) and `statement_timeout` (10s). This mode shows real row counts.
 
-**The SQL editor** checks a query before it runs (unless _Read-only_ is on). If a statement is destructive or table-wide, you must confirm it first. Its **Templates & quickstarts** gallery marks a template this database server can't run (an extension it doesn't have, such as `http` and `pg_tle` for dbdev, or `pg_stat_statements` missing from `shared_preload_libraries`) and won't open it; `GET /admin/v1/database/extensions` lists `shared_preload_libraries` for this.
+**The SQL editor** checks a query before it runs (unless _Read-only_ is on). If a statement is destructive or table-wide, you must confirm it first. Its **Templates & quickstarts** gallery marks a template this database server can't run (an extension it doesn't have, such as `http` and `pg_tle` for dbdev, `pg_stat_statements` missing from `shared_preload_libraries`, or a newer PostgreSQL, such as 15 for a `security_invoker` view) and won't open it; `GET /admin/v1/database/extensions` lists `shared_preload_libraries` for this.
 
 ## Migrations
 

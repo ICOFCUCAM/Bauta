@@ -79,7 +79,12 @@ test('every SQL quickstart runs, and the app can use it through the API as its p
     (t) => t.kind === 'quickstart',
   );
   assert.ok(quickstarts.length >= 9);
+  // The two vector templates need pgvector, which a plain PostgreSQL does not ship.
+  const hasPgvector =
+    (await sql(`select 1 from pg_available_extensions where name = 'vector'`)).results[0].rows.length === 1;
+  const VECTOR = ['qs-vector-search', 'qs-langchain'];
   for (const q of quickstarts) {
+    if (!hasPgvector && VECTOR.includes(q.id)) continue;
     // The two vector templates both create public.documents: run them one after the other.
     if (q.id === 'qs-langchain') await sql('drop function public.match_documents; drop table public.documents');
     const r = await sql(q.sql);
@@ -156,6 +161,7 @@ test('every SQL quickstart runs, and the app can use it through the API as its p
   assert.deepEqual(grants.results[0].rows[0], [true, false, false]);
 
   // Vector search (LangChain variant last): signed-in users search through the function.
+  if (!hasPgvector) return;
   const doc = await sql(`insert into public.documents (content, embedding)
                          values ('hello', array_fill(0.1, array[1536])::extensions.vector) returning id`);
   assert.equal(doc.error, undefined, JSON.stringify(doc.error));
