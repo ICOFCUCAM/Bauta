@@ -121,6 +121,10 @@ export interface Config {
   jwtSecretIsEphemeral: boolean;
   /** The JWT secret being rotated out (BAUTA_JWT_SECRET_PREVIOUS): it still verifies and opens sealed values. */
   jwtSecretPrevious?: string;
+  /** FUNCTION_SECRETS_KEY: Edge Function secrets' own key (M1.15); unset, they use the JWT secret. */
+  functionSecretsKey?: string;
+  /** FUNCTION_SECRETS_KEY_PREVIOUS: the key being replaced; values sealed with it are re-sealed at start. */
+  functionSecretsKeyPrevious?: string;
   accessTokenTtlSec: number;
   /** SCHEMA_CHECK_INTERVAL: seconds between checks for schema changes made outside Bauta. */
   schemaCheckIntervalSec: number;
@@ -707,6 +711,45 @@ export interface S3Target {
 }
 
 /**
+ * Settings that hold a secret, and so may be given as NAME_FILE: a path whose contents are the value.
+ * Matched by name, so provider secrets (AUTH_<PROVIDER>_SECRET) and storage keys are included.
+ */
+export const SECRET_SETTING =
+  /(^|_)(SECRET|SECRETS|PASSWORD|PASS|TOKEN|AUTH_TOKEN|API_KEY|API_SECRET|PRIVATE_KEY|ENCRYPTION_KEY|ENCRYPTION_KEYS|SECRET_ACCESS_KEY)(_PREVIOUS)?$|^(VAULT_KEY|FUNCTION_SECRETS_KEY|POOLER_TLS_KEY)(_PREVIOUS)?$|^(DATABASE|DATABASE_API|DATABASE_SQL|DATABASE_POOLER|DATABASE_POOLER_SESSION|REDIS|SMTP|PITR_REPLICATION)_URL$/;
+/** *_FILE settings with a meaning of their own: not "read NAME from this file". */
+const OWN_FILE_SETTINGS = new Set(['DATABASE_PASSWORD_FILE', 'DATABASE_FAILOVER_STATE_FILE', 'SSL_CERT_FILE']);
+
+/** Reads NAME from NAME_FILE for every secret setting given that way; the rest is passed through. */
+export function secretsFromFiles(source: NodeJS.ProcessEnv, problems: string[]): NodeJS.ProcessEnv {
+  let out = source;
+  for (const [fileVar, file] of Object.entries(source)) {
+    if (!fileVar.endsWith('_FILE') || !file || OWN_FILE_SETTINGS.has(fileVar)) continue;
+    const name = fileVar.slice(0, -'_FILE'.length);
+    if (!SECRET_SETTING.test(name)) continue;
+    if (source[name]) {
+      problems.push(`${name} and ${fileVar} are both set: use one`);
+      continue;
+    }
+    let value: string;
+    try {
+      value = readFileSync(file, 'utf8').replace(/\r?\n$/, '');
+    } catch (e) {
+      problems.push(`${fileVar}: can't read ${file} (${(e as NodeJS.ErrnoException).code ?? (e as Error).message})`);
+      continue;
+    }
+    if (!value) {
+      problems.push(`${fileVar}: ${file} is empty`);
+      continue;
+    }
+    if (out === source) out = { ...source };
+    out[name] = value;
+    // Read once: a reload (settings changed in Studio) sees the value, not both.
+    delete out[fileVar];
+  }
+  return out;
+}
+
+/**
  * Load configuration from environment variables. Every problem is collected
  * and reported together so a misconfigured deployment fails once, clearly.
  */
@@ -714,6 +757,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   const problems: string[] = [];
   // Settings named before the rename from Stopalava (STOPALAVA_*) still work, with a warning.
   const legacyEnv = adoptLegacyEnv(source);
+  // NAME_FILE (M1.15): any secret setting can come from a file, e.g. a Docker or Kubernetes secret.
+  source = secretsFromFiles(source, problems);
   const str = (name: string, fallback: string) => {
     const v = source[name];
     return v === undefined || v === '' ? fallback : v;
@@ -833,6 +878,20 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     problems.push('BAUTA_JWT_SECRET_PREVIOUS needs BAUTA_JWT_SECRET (the new secret)');
   if (jwtSecretPrevious && jwtSecretPrevious === jwtSecretRaw)
     problems.push('BAUTA_JWT_SECRET_PREVIOUS is the same as BAUTA_JWT_SECRET');
+  const functionSecretsKey = opt('FUNCTION_SECRETS_KEY');
+  const functionSecretsKeyPrevious = opt('FUNCTION_SECRETS_KEY_PREVIOUS');
+  for (const [name, v] of [
+    ['FUNCTION_SECRETS_KEY', functionSecretsKey],
+    ['FUNCTION_SECRETS_KEY_PREVIOUS', functionSecretsKeyPrevious],
+  ] as const) {
+    if (v && v.length < 32) problems.push(`${name} must be at least 32 characters`);
+    if (v && (v === jwtSecretRaw || v === jwtSecretPrevious))
+      problems.push(`${name} must not be the JWT secret: it is there to be a different key`);
+  }
+  if (functionSecretsKeyPrevious && !functionSecretsKey)
+    problems.push('FUNCTION_SECRETS_KEY_PREVIOUS needs FUNCTION_SECRETS_KEY (the new key)');
+  if (functionSecretsKeyPrevious && functionSecretsKeyPrevious === functionSecretsKey)
+    problems.push('FUNCTION_SECRETS_KEY_PREVIOUS is the same as FUNCTION_SECRETS_KEY');
   if (!jwtSecretRaw && env === 'production') {
     problems.push('BAUTA_JWT_SECRET is required when NODE_ENV=production (generate one: openssl rand -base64 48)');
   }
@@ -1436,6 +1495,9 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       : null,
     jwtSecretIsEphemeral: !jwtSecretRaw,
     jwtSecretPrevious: jwtSecretPrevious && jwtSecretPrevious !== jwtSecretRaw ? jwtSecretPrevious : undefined,
+    functionSecretsKey,
+    functionSecretsKeyPrevious:
+      functionSecretsKeyPrevious !== functionSecretsKey ? functionSecretsKeyPrevious : undefined,
     accessTokenTtlSec: int('ACCESS_TOKEN_TTL', byProfile(3600, { enterprise: 1800, 'high-risk': 900 }), 60, 86_400),
     schemaCheckIntervalSec: int('SCHEMA_CHECK_INTERVAL', 10, 1, 3600),
     refreshTokenTtlSec: int('REFRESH_TOKEN_TTL', 60 * 60 * 24 * 30, 300),

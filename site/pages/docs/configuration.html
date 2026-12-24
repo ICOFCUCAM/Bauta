@@ -166,6 +166,8 @@
             </ol>
           </nav>
 <p>All configuration is read from environment variables at startup and validated. If anything is invalid, Bauta prints every problem at once and exits with code 78.</p>
+<h3 id="secrets-from-files">Secrets from files</h3>
+<p>Any setting that holds a secret can be given as <code>NAME_FILE</code> instead: the path of a file whose contents are the value, such as a Docker or Kubernetes secret (<code>BAUTA_JWT_SECRET_FILE=/run/secrets/jwt</code>). A trailing newline is ignored. This works for the keys and passwords (names ending in <code>_SECRET</code>, <code>_PASSWORD</code>, <code>_PASS</code>, <code>_TOKEN</code>, <code>_API_KEY</code>, <code>_PRIVATE_KEY</code>, <code>_ENCRYPTION_KEY(S)</code>, <code>_SECRET_ACCESS_KEY</code>, and their <code>_PREVIOUS</code>), <code>VAULT_KEY</code>, <code>FUNCTION_SECRETS_KEY</code>, <code>POOLER_TLS_KEY</code>, and the connection URLs that carry a password (<code>DATABASE_URL</code>, <code>DATABASE_API_URL</code>, <code>DATABASE_SQL_URL</code>, the pooler URLs, <code>REDIS_URL</code>, <code>SMTP_URL</code>, <code>PITR_REPLICATION_URL</code>). Setting both <code>NAME</code> and <code>NAME_FILE</code>, or naming a file that can't be read or is empty, is a configuration error. <code>DATABASE_PASSWORD_FILE</code>, <code>DATABASE_FAILOVER_STATE_FILE</code> and <code>SSL_CERT_FILE</code> keep their own meaning.</p>
 <h2 id="core">Core</h2>
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Variable</th><th>Default</th><th>Description</th></tr></thead>
@@ -467,6 +469,8 @@
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Variable</th><th>Default</th><th>Description</th></tr></thead>
 <tbody>
+<tr><td><code>FUNCTION_SECRETS_KEY</code></td><td>unset (the key derived from <code>BAUTA_JWT_SECRET</code>)</td><td>A key of its own (32+ characters, not the JWT secret) for function secrets. At start, every value not yet sealed with it is re-sealed. <code>bauta deploy init</code> generates one. See <a href="/docs/functions#secrets">functions.md</a></td></tr>
+<tr><td><code>FUNCTION_SECRETS_KEY_PREVIOUS</code></td><td>unset</td><td>While changing <code>FUNCTION_SECRETS_KEY</code>: the old key. Values sealed with it are re-sealed with the new one at start; then remove it</td></tr>
 <tr><td><code>BACKUP_ENABLED</code></td><td><code>true</code></td><td>Scheduled backups and the backup API. See <a href="/docs/backups">backups.md</a>.</td></tr>
 <tr><td><code>BACKUP_SCHEDULE</code></td><td><code>@daily</code></td><td>Cron (UTC) for backups, or <code>off</code>. Also a runtime setting (Backups → Change schedule), like the retention and PITR schedule settings</td></tr>
 <tr><td><code>BACKUP_DIR</code></td><td><code>./backups</code></td><td>Where backups go: another disk or a network volume, shared by all servers</td></tr>

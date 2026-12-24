@@ -148,7 +148,7 @@ For a user with no verified factor or passkey, `AUTH_RISK_NO_FACTOR_ACTION` deci
 
 ## Rotating the JWT secret
 
-`BAUTA_JWT_SECRET` signs the legacy API keys and HS256 user tokens, and it is the root of the keys that seal stored secrets (MFA and team TOTP secrets, auth signing keys, function secrets, S3 keys, webhook, drain, alert, replica and pipeline credentials; through `VAULT_KEY`, when that is not set, secret settings, the vault and the Stripe and GitHub connections). Changing it alone would make all of those unreadable, so a rotation has a grace period:
+`BAUTA_JWT_SECRET` signs the legacy API keys and HS256 user tokens, and it is the root of the keys that seal stored secrets (MFA and team TOTP secrets, auth signing keys, function secrets unless they have [their own key](functions.md#secrets), S3 keys, webhook, drain, alert, replica and pipeline credentials; through `VAULT_KEY`, when that is not set, secret settings, the vault and the Stripe and GitHub connections). Changing it alone would make all of those unreadable, so a rotation has a grace period:
 
 1. Set `BAUTA_JWT_SECRET` to the new secret and `BAUTA_JWT_SECRET_PREVIOUS` to the old one, and restart every server. New tokens are signed with the new secret; tokens and signed URLs made with the old one still verify, and every sealed value still opens.
 2. Run `node dist/index.js rotate-jwt-secret --dry-run`. It re-seals everything and rolls back, and lists per store how many values it would re-seal. It stops, changing nothing, if a value opens with neither secret (pass `--force` to re-seal the rest and leave those).

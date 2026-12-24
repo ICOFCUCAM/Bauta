@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
 import { isAdminToken } from '../admin/access.js';
-import { SecretBox } from '../auth/mfa.js';
 import { audit, claimsFor, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import { parseRange } from '../observability/analytics.js';
@@ -16,6 +15,7 @@ import {
   type FunctionSocket,
   type InvokeOutcome,
 } from './runtime.js';
+import { FunctionSecretBox } from './secret-key.js';
 import { FunctionScheduler, type ScheduleRow } from './scheduler.js';
 
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
@@ -117,7 +117,7 @@ export function functionRoutes(
   nodeId?: string,
 ): FunctionScheduler {
   const { db } = ctx;
-  const box = new SecretBox(ctx.cfg.jwtSecret, 'function-secret-encryption');
+  const box = new FunctionSecretBox(ctx.cfg);
 
   const cleanup = setInterval(
     () =>

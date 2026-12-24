@@ -141,6 +141,7 @@ import { OpalavaConnector } from './opalava/connector.js';
 import { opalavaRoutes } from './opalava/routes.js';
 import { complianceRoutes } from './compliance/routes.js';
 import { runGates } from './ops/gates.js';
+import { resealFunctionSecrets } from './functions/secret-key.js';
 import { VERSION } from './version.js';
 
 export { VERSION };
@@ -343,6 +344,16 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       await db.close();
       throw new Error(`DATABASE_SQL_URL: ${problem}`);
     }
+  }
+  // FUNCTION_SECRETS_KEY (M1.15): function secrets still sealed with the JWT secret or the previous
+  // key are re-sealed with it before anything reads them.
+  if (cfg.functionSecretsKey) {
+    const r = await resealFunctionSecrets(db, cfg);
+    if (r.resealed) app.log.info(`Re-sealed ${r.resealed} Edge Function secret value(s) with FUNCTION_SECRETS_KEY`);
+    if (r.unreadable)
+      app.log.error(
+        `${r.unreadable} Edge Function secret value(s) open with no key (FUNCTION_SECRETS_KEY, FUNCTION_SECRETS_KEY_PREVIOUS or BAUTA_JWT_SECRET): set them again`,
+      );
   }
   // Settings changed in Studio replace environment variables (gap batch 2): applied before anything reads them.
   const settings = new SettingsStore(db, cfg, (m) => app.log.warn(m));

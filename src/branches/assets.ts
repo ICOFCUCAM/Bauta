@@ -6,6 +6,7 @@ import { parseFunctionDeploy } from '../functions/routes.js';
 import { FunctionRuntime, type FunctionRow } from '../functions/runtime.js';
 import { ApiError } from '../rest/query.js';
 import { SETTING_BY_KEY, decodeSetting, encodeSetting } from '../settings/catalog.js';
+import { FunctionSecretBox } from '../functions/secret-key.js';
 import type { SettingsStore } from '../settings/store.js';
 
 /**
@@ -55,7 +56,7 @@ const sha = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).diges
 const keyOf = (kind: AssetKind, name: string) => `${kind}:${name}`;
 
 export class BranchAssets {
-  private fnBox: SecretBox;
+  private fnBox: FunctionSecretBox;
   private settingsBox: SecretBox;
 
   constructor(
@@ -64,11 +65,11 @@ export class BranchAssets {
     private runtime: FunctionRuntime,
     private settings: SettingsStore,
   ) {
-    this.fnBox = new SecretBox(cfg.jwtSecret, 'function-secret-encryption');
+    this.fnBox = new FunctionSecretBox(cfg);
     this.settingsBox = new SecretBox(cfg.vaultKey, 'runtime-settings');
   }
 
-  private open(box: SecretBox, sealed: string): string | undefined {
+  private open(box: { open(s: string): Buffer }, sealed: string): string | undefined {
     try {
       return box.open(sealed).toString('utf8');
     } catch {

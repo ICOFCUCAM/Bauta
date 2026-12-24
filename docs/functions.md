@@ -178,6 +178,8 @@ At deploy, dependencies (`npm:`, `jsr:`, URL imports) are resolved and recorded 
 
 ## Secrets
 
+They are sealed with `FUNCTION_SECRETS_KEY` when it is set (`bauta deploy init` generates one), and otherwise with a key derived from `BAUTA_JWT_SECRET`. With a key of their own, the JWT secret (which the CLI and every token signer hold) can't open them, and a JWT secret rotation leaves them alone. To switch an existing server, set `FUNCTION_SECRETS_KEY` and restart: every value, earlier versions included, is re-sealed with it at start. To change the key, put the old one in `FUNCTION_SECRETS_KEY_PREVIOUS` and the new one in `FUNCTION_SECRETS_KEY`, restart, then remove the old one. A value that opens with no key is left as it is and logged; set it again. Keep the key with your backups' keys: a restored database's function secrets need it.
+
 Secrets are encrypted at rest and never returned. Each has a description, a version (earlier values are kept, encrypted, so a rotation can be undone with `POST /admin/v1/function-secrets/<name>/rollback {version}`), an optional list of the functions that may see it (`functions: ["payments"]`; others read it as unset), and when it was last given to an invocation.
 
 ## Versions and rollback

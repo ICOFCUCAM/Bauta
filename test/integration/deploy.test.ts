@@ -80,6 +80,8 @@ test('deploy init writes a secure deployment; secrets are private and valid prod
   // New deployments start with publishable and secret keys only (M1.14, D-11).
   assert.equal(app.API_LEGACY_KEYS_ENABLED, 'false');
   assert.equal(cfg.apiKeys.legacyEnabled, false);
+  // Edge Function secrets have their own key (M1.15).
+  assert.ok(cfg.functionSecretsKey && cfg.functionSecretsKey !== cfg.jwtSecret);
   assert.match(await readFile(path.join(dir, 'Caddyfile'), 'utf8'), /email ops@example\.com/);
   const local = path.join(work, 'local');
   assert.equal(await main(['deploy', 'init', local, '--domain', 'localhost', '--yes'], capture()), 0);

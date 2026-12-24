@@ -251,6 +251,8 @@ DATABASE_SQL_URL=postgres://bauta_sql:${o.sqlDbPassword}@db:5432/bauta
 `
     : ''
 }BAUTA_JWT_SECRET=${newSecret(48)}
+# Edge Function secrets have a key of their own, apart from the JWT secret.
+FUNCTION_SECRETS_KEY=${newSecret(48)}
 
 # Daily backups, encrypted and test-restored.
 BACKUP_SCHEDULE=@daily
