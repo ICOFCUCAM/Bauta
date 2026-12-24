@@ -62,6 +62,8 @@ export interface BaseBackup {
 export interface Recovery {
   id: string;
   kind: 'prepare' | 'drill' | 'restore';
+  /** drill: started by PITR_DRILL_SCHEDULE rather than by someone (M2.2). */
+  scheduled?: boolean;
   /** restore: where the recovered data went (gap batch 9). */
   mode?: 'new_database' | 'in_place';
   database?: string;
@@ -161,6 +163,8 @@ export class PitrService {
     receivedLsn: null as string | null,
     completedBases: 0,
     lastDrill: null as Recovery['state'] | null,
+    /** When the newest drill that proved recovery exact started (0: never). */
+    lastPassedDrillAt: 0,
     notStreamingSince: 0,
   };
   private leaderClient?: pg.Client;
@@ -326,6 +330,7 @@ export class PitrService {
       if (this.ticks++ % 12 === 0) {
         await this.refreshStats();
         await this.scheduledBase();
+        if (this.leaderClient) await this.scheduledDrill();
         if (this.leaderClient) await this.prune();
       }
     } catch (e) {
@@ -536,6 +541,10 @@ export class PitrService {
         receivedLsn: slot.restart_lsn,
         completedBases: bases.filter((b) => b.state === 'completed').length,
         lastDrill: drills[0]?.state ?? null,
+        lastPassedDrillAt: (() => {
+          const ok = drills.find((d) => d.state === 'completed');
+          return ok ? Date.parse(ok.started_at) : 0;
+        })(),
         notStreamingSince: streaming ? 0 : this.stats.notStreamingSince || Date.now(),
       };
     } catch (e) {
@@ -746,6 +755,35 @@ export class PitrService {
         );
     }
     return this.nextBase;
+  }
+
+  /**
+   * When the next scheduled drill is due (M2.2): PITR_DRILL_SCHEDULE after the last drill that ran
+   * on the schedule, or now when none has; null without a schedule or a base backup to drill from.
+   */
+  async nextDrillAt(): Promise<Date | null> {
+    const sched = this.cfg.backups.pitr.drillSchedule;
+    if (!this.enabled || !sched) return null;
+    if (!(await this.bases()).some((b) => b.state === 'completed')) return null;
+    const last = (await this.recoveries()).find((r) => r.kind === 'drill' && r.scheduled);
+    return last ? nextRun(parseCron(sched), new Date(last.started_at)) : new Date();
+  }
+
+  private async scheduledDrill() {
+    const due = await this.nextDrillAt();
+    if (!due || Date.now() < due.getTime() || this.current) return;
+    if (!(await this.slot()).active) return;
+    const { done } = await this.startDrill(newId(), { scheduled: true }).catch((e) => {
+      if ((e as ApiError).code !== 'pitr_busy') this.log.error({ err: e }, 'scheduled recovery drill could not start');
+      return { done: null };
+    });
+    if (!done) return;
+    void done
+      .then((d) => {
+        if (d.state !== 'completed')
+          this.log.warn({ id: d.id, state: d.state, error: d.error }, 'scheduled recovery drill did not pass');
+      })
+      .catch(() => {});
   }
 
   private async scheduledBase() {
@@ -1055,7 +1093,7 @@ export class PitrService {
     return (await this.startDrill(id)).done;
   }
 
-  async startDrill(id = newId()): Promise<{ id: string; done: Promise<Recovery> }> {
+  async startDrill(id = newId(), opts: { scheduled?: boolean } = {}): Promise<{ id: string; done: Promise<Recovery> }> {
     this.requireEnabled();
     await this.requireStreaming();
     const target0 = new Date();
@@ -1063,6 +1101,7 @@ export class PitrService {
     const rec: Recovery = {
       id,
       kind: 'drill',
+      ...(opts.scheduled && { scheduled: true }),
       state: 'running',
       target_time: target0.toISOString(),
       base: base.id,

@@ -268,6 +268,10 @@
 <tr><td><code>db_connections_percent</code>, <code>db_lock_waits</code>, <code>db_longest_query_seconds</code></td><td>Database saturation</td></tr>
 <tr><td><code>event_loop_delay</code></td><td>A server's event loop delay (p99, ms)</td></tr>
 <tr><td><code>backup_age_hours</code></td><td>Hours since the last successful backup</td></tr>
+<tr><td><code>pitr_streaming</code></td><td>1 while point-in-time recovery is on and its WAL stream is not running (threshold 0)</td></tr>
+<tr><td><code>wal_slot_retained_bytes</code></td><td>Bytes of WAL the database server keeps for the PITR replication slot (it grows while the stream is down)</td></tr>
+<tr><td><code>replica_lag_bytes</code></td><td>Bytes the furthest streaming replica is behind in replay (0 without replicas)</td></tr>
+<tr><td><code>drill_age_days</code></td><td>Days since a recovery drill last proved recovery exact (1000000 when none has)</td></tr>
 <tr><td><code>servers_down</code></td><td>Servers that stopped reporting</td></tr>
 <tr><td><code>db_size_bytes</code>, <code>storage_bytes</code>, <code>monthly_active_users</code>, <code>egress_bytes_month</code></td><td>Usage limits</td></tr>
 <tr><td><code>log_count</code> (<code>service</code>, <code>level</code>, <code>event</code>)</td><td>Log entries matching a filter, e.g. <code>event: &quot;security.blocked&quot;</code></td></tr>

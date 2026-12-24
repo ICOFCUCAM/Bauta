@@ -484,6 +484,7 @@
 <tr><td><code>PITR_REPLICATION_URL</code></td><td><code>DATABASE_URL</code></td><td>Connection for <code>pg_receivewal</code> and <code>pg_basebackup</code></td></tr>
 <tr><td><code>PITR_SLOT</code></td><td><code>bauta_pitr</code></td><td>Replication slot name</td></tr>
 <tr><td><code>PITR_BASE_SCHEDULE</code></td><td><code>@weekly</code></td><td>Cron (UTC) for base backups</td></tr>
+<tr><td><code>PITR_DRILL_SCHEDULE</code></td><td><code>@weekly</code></td><td>Cron (UTC) for recovery drills, run on one server (<code>off</code>: only when started)</td></tr>
 <tr><td><code>PITR_RETENTION_DAYS</code></td><td><code>7</code></td><td>How far back recovery must be possible</td></tr>
 <tr><td><code>ADMIN_REQUIRE_MFA</code></td><td><code>true</code> in production</td><td>Owners and admins must use two-factor authentication to sign in to Studio. See <a href="/docs/access">access.md</a>.</td></tr>
 <tr><td><code>ADMIN_SESSION_HOURS</code></td><td><code>12</code></td><td>How long a Studio session lasts after sign-in (1–720)</td></tr>

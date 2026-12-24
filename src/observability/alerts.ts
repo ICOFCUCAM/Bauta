@@ -34,6 +34,18 @@ export const RULE_KINDS: Record<
   db_longest_query_seconds: { label: 'Longest running query', unit: 's', direction: 'above' },
   event_loop_delay: { label: 'Event loop delay (p99)', unit: 'ms', direction: 'above' },
   backup_age_hours: { label: 'Hours since the last successful backup', unit: 'h', direction: 'above' },
+  pitr_streaming: {
+    label: 'Point-in-time recovery WAL stream down (1 while PITR is on and the stream is not running)',
+    unit: 'count',
+    direction: 'above',
+  },
+  wal_slot_retained_bytes: {
+    label: 'WAL kept on the database server for the PITR replication slot',
+    unit: 'bytes',
+    direction: 'above',
+  },
+  replica_lag_bytes: { label: 'Largest replay lag of a streaming replica', unit: 'bytes', direction: 'above' },
+  drill_age_days: { label: 'Days since a recovery drill last proved recovery exact', unit: 'd', direction: 'above' },
   servers_down: { label: 'Servers that stopped reporting', unit: 'count', direction: 'above' },
   db_size_bytes: { label: 'Database size', unit: 'bytes', direction: 'above' },
   storage_bytes: { label: 'Stored files', unit: 'bytes', direction: 'above' },
@@ -116,6 +128,8 @@ export class AlertEngine {
         data: Record<string, unknown>;
       }) => void;
       lastBackupAt: () => number | null;
+      /** Point-in-time recovery figures (M2.2); absent when PITR isn't wired in. */
+      pitr?: () => { enabled: boolean; streaming: boolean; retainedBytes: number; lastPassedDrillAt: number };
       pagerDutyUrl: string;
       siteUrl: string;
     },
@@ -241,6 +255,25 @@ export class AlertEngine {
       case 'backup_age_hours': {
         const last = this.deps.lastBackupAt();
         return last === null ? 1e6 : Math.round(((Date.now() - last) / 3_600_000) * 10) / 10;
+      }
+      case 'pitr_streaming': {
+        const s = this.deps.pitr?.();
+        return s?.enabled ? (s.streaming ? 0 : 1) : 0;
+      }
+      case 'wal_slot_retained_bytes': {
+        const s = this.deps.pitr?.();
+        return s?.enabled && s.retainedBytes >= 0 ? s.retainedBytes : 0;
+      }
+      case 'replica_lag_bytes':
+        // On the primary: how far behind the furthest streaming replica has replayed (0 without replicas).
+        return one(
+          `SELECT coalesce(max(pg_wal_lsn_diff(pg_current_wal_lsn(), coalesce(replay_lsn, flush_lsn, write_lsn, sent_lsn))), 0) AS v
+             FROM pg_stat_replication WHERE application_name <> 'bauta-pitr' AND state = 'streaming'`,
+        );
+      case 'drill_age_days': {
+        const s = this.deps.pitr?.();
+        if (!s?.enabled) return 0;
+        return s.lastPassedDrillAt ? Math.round(((Date.now() - s.lastPassedDrillAt) / 86_400_000) * 10) / 10 : 1e6;
       }
       case 'servers_down':
         return one(

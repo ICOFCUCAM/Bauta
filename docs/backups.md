@@ -135,6 +135,7 @@ The database server needs three things:
 | `PITR_REPLICATION_URL` | `DATABASE_URL` | Connection for `pg_receivewal` and `pg_basebackup`                           |
 | `PITR_SLOT`            | `bauta_pitr`   | Replication slot name (one per Bauta project on the same server)             |
 | `PITR_BASE_SCHEDULE`   | `@weekly`      | Cron (UTC) for base backups. More often means faster recovery and more disk. |
+| `PITR_DRILL_SCHEDULE`  | `@weekly`      | Cron (UTC) for recovery drills. `off`: only when someone starts one.         |
 | `PITR_RETENTION_DAYS`  | `7`            | How far back recovery must be possible                                       |
 
 Point-in-time recovery uses `BACKUP_DIR`, `BACKUP_ENCRYPTION_KEY` and `PG_BIN_DIR` from the backup settings. **Disk:** plan for two or three base backups (each roughly the size of the whole PostgreSQL server, compressed) plus all WAL written in `PITR_RETENTION_DAYS`.
@@ -180,12 +181,13 @@ Stored files are not part of point-in-time recovery: keep the current `STORAGE_D
 
 ### Drills
 
-Run **Run recovery drill** regularly, or `POST /admin/v1/backups/pitr/drill`. The drill starts PostgreSQL itself, so it needs PostgreSQL server binaries of the same major version on the Bauta host (`postgres` and `pg_ctl`, in `PG_BIN_DIR`, `/usr/lib/postgresql/<version>/bin` or on `PATH`), and must not run as root. Without them, the drill still prepares and checks the recovery, and reports **skipped** with the reason. The Docker image includes only the client tools; run drills from a host with the server binaries, or extend the image.
+Drills run on `PITR_DRILL_SCHEDULE` (weekly by default), on the server that streams WAL, once a base backup exists and while WAL is streaming; a scheduled drill is marked `scheduled: true`, and the next one is due a schedule step after it (`next_drill_at` in the PITR status). Start one any time with **Run recovery drill**, or `POST /admin/v1/backups/pitr/drill`. The drill starts PostgreSQL itself, so it needs PostgreSQL server binaries of the same major version on the Bauta host (`postgres` and `pg_ctl`, in `PG_BIN_DIR`, `/usr/lib/postgresql/<version>/bin` or on `PATH`), and must not run as root. Without them, the drill still prepares and checks the recovery, and reports **skipped** with the reason. The Docker image includes only the client tools; run drills from a host with the server binaries, or extend the image.
 
 ### Monitoring PITR
 
 - Studio shows whether WAL is streaming, the recoverable window, the last WAL received and how much WAL the database server is keeping for the slot.
 - The posture audit flags WAL streaming stopped for 5 minutes, no base backup, a failed drill, and a leftover slot after PITR is turned off (it makes the database server keep WAL until its disk fills up; drop it from Studio or with `DELETE /admin/v1/backups/pitr/slot`).
+- Alert rules (Observability → Alerts) for `pitr_streaming`, `wal_slot_retained_bytes`, `replica_lag_bytes` and `drill_age_days` page someone when the stream stops, WAL piles up on the database server, a replica falls behind, or no drill has passed for too long. See [Alerts](observability.md).
 - Prometheus: `bauta_pitr_streaming`, `bauta_pitr_last_wal_timestamp_seconds` and `bauta_pitr_slot_retained_bytes`. Alert on `bauta_pitr_streaming == 0` for 5 minutes.
 
 ### API

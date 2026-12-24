@@ -273,6 +273,7 @@ BACKUP_ENCRYPTION_KEY=&lt;a long random passphrase&gt;     # strongly recommende
 <tr><td><code>PITR_REPLICATION_URL</code></td><td><code>DATABASE_URL</code></td><td>Connection for <code>pg_receivewal</code> and <code>pg_basebackup</code></td></tr>
 <tr><td><code>PITR_SLOT</code></td><td><code>bauta_pitr</code></td><td>Replication slot name (one per Bauta project on the same server)</td></tr>
 <tr><td><code>PITR_BASE_SCHEDULE</code></td><td><code>@weekly</code></td><td>Cron (UTC) for base backups. More often means faster recovery and more disk.</td></tr>
+<tr><td><code>PITR_DRILL_SCHEDULE</code></td><td><code>@weekly</code></td><td>Cron (UTC) for recovery drills. <code>off</code>: only when someone starts one.</td></tr>
 <tr><td><code>PITR_RETENTION_DAYS</code></td><td><code>7</code></td><td>How far back recovery must be possible</td></tr>
 </tbody>
 </table></div>
@@ -304,11 +305,12 @@ BACKUP_ENCRYPTION_KEY=&lt;a long random passphrase&gt;     # strongly recommende
 <p><strong>Restore points</strong> mark moments by name (&quot;before the pricing migration&quot;). Create one in Studio, or with <code>POST /admin/v1/backups/pitr/points {&quot;name&quot;: &quot;…&quot;}</code>, just before a risky change. Recovering to a point gives the database exactly as it was just before the point was written.</p>
 <p>Stored files are not part of point-in-time recovery: keep the current <code>STORAGE_DIR</code>, or restore the files from the regular backup closest to the target.</p>
 <h3 id="drills">Drills</h3>
-<p>Run <strong>Run recovery drill</strong> regularly, or <code>POST /admin/v1/backups/pitr/drill</code>. The drill starts PostgreSQL itself, so it needs PostgreSQL server binaries of the same major version on the Bauta host (<code>postgres</code> and <code>pg_ctl</code>, in <code>PG_BIN_DIR</code>, <code>/usr/lib/postgresql/&lt;version&gt;/bin</code> or on <code>PATH</code>), and must not run as root. Without them, the drill still prepares and checks the recovery, and reports <strong>skipped</strong> with the reason. The Docker image includes only the client tools; run drills from a host with the server binaries, or extend the image.</p>
+<p>Drills run on <code>PITR_DRILL_SCHEDULE</code> (weekly by default), on the server that streams WAL, once a base backup exists and while WAL is streaming; a scheduled drill is marked <code>scheduled: true</code>, and the next one is due a schedule step after it (<code>next_drill_at</code> in the PITR status). Start one any time with <strong>Run recovery drill</strong>, or <code>POST /admin/v1/backups/pitr/drill</code>. The drill starts PostgreSQL itself, so it needs PostgreSQL server binaries of the same major version on the Bauta host (<code>postgres</code> and <code>pg_ctl</code>, in <code>PG_BIN_DIR</code>, <code>/usr/lib/postgresql/&lt;version&gt;/bin</code> or on <code>PATH</code>), and must not run as root. Without them, the drill still prepares and checks the recovery, and reports <strong>skipped</strong> with the reason. The Docker image includes only the client tools; run drills from a host with the server binaries, or extend the image.</p>
 <h3 id="monitoring-pitr">Monitoring PITR</h3>
 <ul>
 <li>Studio shows whether WAL is streaming, the recoverable window, the last WAL received and how much WAL the database server is keeping for the slot.</li>
 <li>The posture audit flags WAL streaming stopped for 5 minutes, no base backup, a failed drill, and a leftover slot after PITR is turned off (it makes the database server keep WAL until its disk fills up; drop it from Studio or with <code>DELETE /admin/v1/backups/pitr/slot</code>).</li>
+<li>Alert rules (Observability → Alerts) for <code>pitr_streaming</code>, <code>wal_slot_retained_bytes</code>, <code>replica_lag_bytes</code> and <code>drill_age_days</code> page someone when the stream stops, WAL piles up on the database server, a replica falls behind, or no drill has passed for too long. See <a href="/docs/observability">Alerts</a>.</li>
 <li>Prometheus: <code>bauta_pitr_streaming</code>, <code>bauta_pitr_last_wal_timestamp_seconds</code> and <code>bauta_pitr_slot_retained_bytes</code>. Alert on <code>bauta_pitr_streaming == 0</code> for 5 minutes.</li>
 </ul>
 <h3 id="api-1">API</h3>

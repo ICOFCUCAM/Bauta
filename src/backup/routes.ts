@@ -186,6 +186,8 @@ export function backupRoutes(
         slot: pitrCfg.slot,
         base_schedule: pitrCfg.baseSchedule,
         next_base_at: next?.toISOString() ?? null,
+        drill_schedule: pitrCfg.drillSchedule,
+        next_drill_at: (await pitr.nextDrillAt())?.toISOString() ?? null,
         retention_days: pitrCfg.retentionDays,
         encrypted: Boolean(cfg.encryptionKey),
         separate_replication_role: pitrCfg.replicationUrl !== ctx.cfg.databaseUrl,

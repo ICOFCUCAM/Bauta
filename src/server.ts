@@ -1179,6 +1179,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     fetch: outbound,
     log: (e) => telemetry.log({ service: 'system', ...e }),
     lastBackupAt: () => auditor.backups?.stats.lastSuccessAt ?? null,
+    pitr: () => ({
+      enabled: cfg.backups.pitr.enabled,
+      streaming: pitr.stats.slotActive,
+      retainedBytes: pitr.stats.retainedBytes,
+      lastPassedDrillAt: pitr.stats.lastPassedDrillAt,
+    }),
     pagerDutyUrl: cfg.observability.pagerDutyUrl,
     siteUrl: cfg.auth.externalUrl,
   });

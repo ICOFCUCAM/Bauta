@@ -656,6 +656,8 @@ export interface PitrConfig {
   slot: string;
   /** Cron (UTC) for physical base backups. */
   baseSchedule: string;
+  /** Cron (UTC) for recovery drills (M2.2), or null for manual drills only. */
+  drillSchedule: string | null;
   /** How far back recovery must be possible. */
   retentionDays: number;
 }
@@ -1323,11 +1325,22 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       replicationUrl: opt('PITR_REPLICATION_URL') ?? databaseUrl,
       slot: str('PITR_SLOT', 'bauta_pitr'),
       baseSchedule: str('PITR_BASE_SCHEDULE', '@weekly').trim(),
+      drillSchedule: (() => {
+        const v = str('PITR_DRILL_SCHEDULE', '@weekly').trim();
+        return ['off', 'none', ''].includes(v.toLowerCase()) ? null : v;
+      })(),
       retentionDays: int('PITR_RETENTION_DAYS', 7, 1, 3650),
     },
   };
   if (!/^[a-z0-9_]{1,63}$/.test(backups.pitr.slot)) {
     problems.push('PITR_SLOT must be 1-63 lowercase letters, digits or _');
+  }
+  if (backups.pitr.drillSchedule) {
+    try {
+      parseCron(backups.pitr.drillSchedule);
+    } catch (e) {
+      problems.push(`PITR_DRILL_SCHEDULE: ${(e as Error).message}`);
+    }
   }
   try {
     parseCron(backups.pitr.baseSchedule);

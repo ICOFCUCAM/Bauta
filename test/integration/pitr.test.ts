@@ -91,6 +91,8 @@ before(async () => {
     PITR_ENABLED: 'true',
     PITR_SLOT: SLOT,
     PITR_BASE_SCHEDULE: '@yearly',
+    // Drills run when a test asks; the scheduled drill test turns the schedule on itself.
+    PITR_DRILL_SCHEDULE: 'off',
     BACKUP_ENCRYPTION_KEY: KEY,
   });
   service = await s.ctx.jwt.serviceKey;
@@ -103,7 +105,8 @@ before(async () => {
 
 after(async () => {
   await s?.close();
-  for (const k of ['PITR_ENABLED', 'PITR_SLOT', 'PITR_BASE_SCHEDULE', 'BACKUP_ENCRYPTION_KEY']) delete process.env[k];
+  for (const k of ['PITR_ENABLED', 'PITR_SLOT', 'PITR_BASE_SCHEDULE', 'PITR_DRILL_SCHEDULE', 'BACKUP_ENCRYPTION_KEY'])
+    delete process.env[k];
   await until(
     'the WAL receiver to stop',
     async () => !(await s.pitr.slot().catch(() => ({ active: false }))).active,
@@ -307,6 +310,63 @@ test('the recovery drill proves recovery is exact, or says why it could not run'
     'drill markers are cleaned up',
   );
   assert.ok(!existsSync(path.join(DIR, 'pitr/drills', d.id)));
+});
+
+test('drills run on PITR_DRILL_SCHEDULE; the PITR alert kinds measure what they say (M2.2)', async () => {
+  const cfg = s.ctx.cfg.backups.pitr;
+  assert.equal(await s.pitr.nextDrillAt(), null, 'no schedule: no scheduled drill');
+  cfg.drillSchedule = '@daily';
+  try {
+    // No scheduled drill yet: one is due now, and the next tick starts it on this (the leader) server.
+    const due = await s.pitr.nextDrillAt();
+    assert.ok(due && due.getTime() <= Date.now());
+    const before = (await s.pitr.recoveries()).filter((r) => r.kind === 'drill').length;
+    await until(
+      'the scheduled drill',
+      async () => {
+        (s.pitr as unknown as { ticks: number }).ticks = 0; // the slow checks run on this tick
+        await s.pitr.tick();
+        const drills = (await s.pitr.recoveries()).filter((r) => r.kind === 'drill' && r.scheduled);
+        return drills.length > 0 && drills[0].state !== 'running';
+      },
+      120_000,
+    );
+    const drills = (await s.pitr.recoveries()).filter((r) => r.kind === 'drill');
+    assert.equal(drills.length, before + 1);
+    assert.ok(['completed', 'skipped'].includes(drills[0].state), drills[0].error);
+    // The next one is a day after it, not now.
+    const next = await s.pitr.nextDrillAt();
+    assert.ok(next && next.getTime() > Date.now(), String(next));
+  } finally {
+    cfg.drillSchedule = null;
+  }
+
+  const rule = (kind: string) => ({
+    id: 'r',
+    name: kind,
+    kind,
+    params: {},
+    threshold: 0,
+    window_min: 5,
+    severity: 'warning' as const,
+    channels: [],
+    enabled: true,
+    public: false,
+  });
+  await s.pitr.refreshStats();
+  assert.equal(await s.alerts.measure(rule('pitr_streaming')), 0, 'the stream is running');
+  const retained = await s.alerts.measure(rule('wal_slot_retained_bytes'));
+  assert.equal(retained, s.pitr.stats.retainedBytes);
+  assert.ok(retained! >= 0);
+  assert.equal(await s.alerts.measure(rule('replica_lag_bytes')), 0, 'no replicas here; the WAL receiver is not one');
+  const age = await s.alerts.measure(rule('drill_age_days'));
+  if (s.pitr.stats.lastPassedDrillAt) assert.ok(age! < 1, String(age));
+  else assert.equal(age, 1e6, 'no drill has passed (PostgreSQL could not be started here)');
+  // A stopped stream reads 1.
+  const saved = s.pitr.stats.slotActive;
+  s.pitr.stats.slotActive = false;
+  assert.equal(await s.alerts.measure(rule('pitr_streaming')), 1);
+  s.pitr.stats.slotActive = saved;
 });
 
 test('the API: status, validation, restore points, recover, audit; service key only', async () => {
