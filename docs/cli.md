@@ -78,6 +78,7 @@ bauta schema export --format mermaid --out schema.mmd   # markdown, mermaid, dbm
 - **Down migrations:** `NNNN_name.down.sql` undoes `NNNN_name.sql`. It is sent and stored when the migration is applied. `migration down --yes` rolls back the last applied migration with it, in one transaction.
 - **Dangerous migrations:** `migration up` refuses a pending migration that drops data, disables row level security or adds an unsafe `SECURITY DEFINER` function, and tells you why. Use `--allow-danger` once you have reviewed it.
 - **`-- bauta:no-transaction`** as the first line runs a migration statement by statement, outside a transaction. Use it for `CREATE INDEX CONCURRENTLY`. See [database.md](database.md#statements-that-cant-run-in-a-transaction).
+- **Locks.** Each migration statement waits at most `MIGRATION_LOCK_TIMEOUT` (default `10s`) for a lock. A migration stuck behind a long transaction then fails, with nothing recorded, instead of making every query on that table wait behind it. Run it again once that transaction ends (Database → Locks shows it). A migration can set its own limit with `SET LOCAL lock_timeout = '1min'`, and `0` waits forever.
 
 ## Branches
 
