@@ -50,6 +50,10 @@ COPY clients/csharp/LICENSE ./clients/csharp/LICENSE
 COPY clients/dart/LICENSE ./clients/dart/LICENSE
 COPY clients/kotlin/LICENSE ./clients/kotlin/LICENSE
 COPY clients/swift/LICENSE ./clients/swift/LICENSE
+# Nothing runs npm or corepack in the image (dependencies are installed in the build stage, and
+# Edge Functions use Deno): remove them, and the vulnerabilities their bundled packages bring.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 RUN mkdir -p /data/storage /data/functions /data/backups && chown -R node:node /data
 USER node
 EXPOSE 8000 6543 5433

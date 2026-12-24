@@ -159,6 +159,7 @@
               <li><a href="#operating-sentinel">Operating Sentinel</a></li>
               <li><a href="#tenant-isolation">Tenant isolation</a></li>
               <li><a href="#deployment-security-gates">Deployment security gates</a></li>
+              <li><a href="#supply-chain-checks-in-ci">Supply-chain checks in CI</a></li>
               <li><a href="#known-limitations">Known limitations</a></li>
               <li><a href="#signed-updates">Signed updates</a></li>
               <li><a href="#reporting-vulnerabilities">Reporting vulnerabilities</a></li>
@@ -494,6 +495,14 @@ BAUTA_URL=https://api.example.com BAUTA_TOKEN=stp_pat_… bauta gates --remote -
 <li><code>evidence</code> is a list of sentences for people: show it, don't parse it. <code>fix</code> is <code>null</code> exactly when <code>status</code> is <code>pass</code>.</li>
 <li>New gates and new fields may be added in the same schema version; decide on <code>id</code> and <code>status</code>, and ignore what you don't know. Removing or changing a field raises <code>schema_version</code>.</li>
 <li><code>bauta gates</code> exits with 0 unless a gate fails (1; <code>--strict</code>: unless every gate passes). Errors reaching the server also exit with 1, with no document.</li>
+</ul>
+<h2 id="supply-chain-checks-in-ci">Supply-chain checks in CI</h2>
+<p>Every change to Bauta itself goes through these, besides the tests, CodeQL and <code>npm audit</code>:</p>
+<ul>
+<li><strong>Secret scanning:</strong> <a href="https://github.com/gitleaks/gitleaks">gitleaks</a> checks the files and the new commits of every push and pull request, so a key added and removed again still fails. <code>.gitleaks.toml</code> lists what is known not to be a secret (test fixtures, published test vectors, Sentinel's attack corpus).</li>
+<li><strong>Image scanning:</strong> <a href="https://github.com/aquasecurity/trivy">Trivy</a> scans the built Docker image. A critical vulnerability that has a fix fails the build; high ones are listed in the job summary. The image carries no npm or corepack, which nothing in it uses.</li>
+<li><strong>Dependency review:</strong> a pull request that adds or changes a dependency with a known high or critical vulnerability fails.</li>
+<li><strong>Pinned actions:</strong> every GitHub Action is pinned to a full commit SHA (the version is in a comment), so a moved tag can't change what runs. gitleaks and Trivy are the release binaries, checked against their published checksums.</li>
 </ul>
 <h2 id="known-limitations">Known limitations</h2>
 <ul>

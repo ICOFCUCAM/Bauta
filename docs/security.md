@@ -367,6 +367,15 @@ The contract:
 - New gates and new fields may be added in the same schema version; decide on `id` and `status`, and ignore what you don't know. Removing or changing a field raises `schema_version`.
 - `bauta gates` exits with 0 unless a gate fails (1; `--strict`: unless every gate passes). Errors reaching the server also exit with 1, with no document.
 
+## Supply-chain checks in CI
+
+Every change to Bauta itself goes through these, besides the tests, CodeQL and `npm audit`:
+
+- **Secret scanning:** [gitleaks](https://github.com/gitleaks/gitleaks) checks the files and the new commits of every push and pull request, so a key added and removed again still fails. `.gitleaks.toml` lists what is known not to be a secret (test fixtures, published test vectors, Sentinel's attack corpus).
+- **Image scanning:** [Trivy](https://github.com/aquasecurity/trivy) scans the built Docker image. A critical vulnerability that has a fix fails the build; high ones are listed in the job summary. The image carries no npm or corepack, which nothing in it uses.
+- **Dependency review:** a pull request that adds or changes a dependency with a known high or critical vulnerability fails.
+- **Pinned actions:** every GitHub Action is pinned to a full commit SHA (the version is in a comment), so a moved tag can't change what runs. gitleaks and Trivy are the release binaries, checked against their published checksums.
+
 ## Known limitations
 
 - Sentinel reduces risk; it is not a guarantee. Strict RLS policies remain your primary control. Act on the audit's findings.

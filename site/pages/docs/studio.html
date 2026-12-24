@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Studio · Bauta docs</title>
-    <meta name="description" content="Studio is Bauta's built-in admin dashboard. Open http://localhost:8000/studio/ and sign in with your project's service_role key (node dist/keys.js on the…" />
+    <meta name="description" content="Studio is Bauta's built-in admin dashboard. Open http://localhost:8000/studio/ and sign in as a team member: the first owner gets a one-time invitation from…" />
     <meta name="theme-color" content="#f5f2ea" />
     <link rel="icon" href="/site/mark.svg" type="image/svg+xml" />
     <link rel="preload" href="/site/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin />
@@ -154,7 +154,7 @@
               <li><a href="#development">Development</a></li>
             </ol>
           </nav>
-<p>Studio is Bauta's built-in admin dashboard. Open <code>http://localhost:8000/studio/</code> and sign in with your project's <code>service_role</code> key (<code>node dist/keys.js</code> on the server, or <code>npm run keys</code> in a checkout).</p>
+<p>Studio is Bauta's built-in admin dashboard. Open <code>http://localhost:8000/studio/</code> and sign in as a team member: the first owner gets a one-time invitation from <code>invite-owner</code> (<a href="/docs/deployment">deployment.md</a>). In development you can also sign in with the project's <code>service_role</code> key (<code>npm run keys</code> in a checkout, <code>node dist/keys.js</code> on a server); in production the key is refused from a browser unless the glass is broken (<a href="#security">Security</a>).</p>
 <p><img src="/site/docs/studio-table-editor.webp" alt="Studio's table editor showing the rows of a tasks table, with filters, row actions and its RLS status" loading="lazy" decoding="async" /></p>
 <h2 id="finding-your-way">Finding your way</h2>
 <ul>

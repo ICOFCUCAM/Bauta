@@ -1,6 +1,6 @@
 # Studio
 
-Studio is Bauta's built-in admin dashboard. Open `http://localhost:8000/studio/` and sign in with your project's `service_role` key (`node dist/keys.js` on the server, or `npm run keys` in a checkout).
+Studio is Bauta's built-in admin dashboard. Open `http://localhost:8000/studio/` and sign in as a team member: the first owner gets a one-time invitation from `invite-owner` ([deployment.md](deployment.md)). In development you can also sign in with the project's `service_role` key (`npm run keys` in a checkout, `node dist/keys.js` on a server); in production the key is refused from a browser unless the glass is broken ([Security](#security)).
 
 ![Studio's table editor showing the rows of a tasks table, with filters, row actions and its RLS status](images/studio/table-editor.png)
 
