@@ -57,6 +57,11 @@ export class AuthHooks {
   constructor(
     private db: Database,
     private cfg: AuthConfig,
+    /**
+     * For HTTPS hooks: the server passes the guarded fetch, which refuses private and internal
+     * addresses (also after DNS answers change) unless WEBHOOK_ALLOW_PRIVATE_NETWORKS is set.
+     */
+    private fetcher: typeof fetch = fetch,
   ) {}
 
   get configured() {
@@ -191,7 +196,7 @@ export class AuthHooks {
       .digest('base64');
     let res: Response;
     try {
-      res = await fetch(url, {
+      res = await this.fetcher(url, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',

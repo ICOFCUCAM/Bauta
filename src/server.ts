@@ -520,7 +520,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     else if (m.type === 'settings')
       void settings.load().catch((e) => warn(`settings: reload failed: ${(e as Error).message}`));
   });
-  const hooks = new AuthHooks(db, cfg.auth);
+  const hooks = new AuthHooks(db, cfg.auth, guardedFetch(cfg.webhooks.allowPrivateNetworks, cfg.env === 'production'));
   const drift = new DriftDetector(db, cfg, keys);
   auditor.drift = drift;
   const retention = new Retention(db, cfg.retention, warn, {
