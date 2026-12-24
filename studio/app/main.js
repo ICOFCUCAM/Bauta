@@ -16,7 +16,8 @@ import { authAdminPage } from './pages/auth-security.js';
 import { riskPage } from './pages/auth-risk.js';
 import { storagePage, bucketPage } from './pages/storage.js';
 import { storageAdminPage } from './pages/storage-admin.js';
-import { observabilityPage } from './pages/observability.js';
+import { observabilityPage, usagePage } from './pages/observability.js';
+import { cliPage, systemHealthPage } from './pages/system.js';
 import { databasePage } from './pages/database.js';
 import { connectPage } from './pages/connect.js';
 import { assistantPage } from './pages/assistant.js';
@@ -61,6 +62,11 @@ const ROUTES = [
   { pattern: /^overview$/, nav: 'overview', render: overviewPage },
   { pattern: /^topology$/, nav: 'topology', render: topologyPage },
   { pattern: /^capacity$/, nav: 'capacity', render: capacityPage },
+  { pattern: /^health$/, nav: 'health', render: systemHealthPage },
+  { pattern: /^cli$/, nav: 'cli', render: cliPage },
+  { pattern: /^usage$/, nav: 'usage', render: () => usagePage() },
+  // Migrations: the Database page's tab, also reachable from Operations.
+  { pattern: /^migrations$/, nav: 'migrations', render: () => databasePage(['migrations']) },
   { pattern: /^projects$/, nav: 'projects', render: projectsPage },
   { pattern: /^tables(?:\/([^/]+))?$/, nav: 'tables', render: tablesPage },
   { pattern: /^sql$/, nav: 'sql', render: sqlPage },
@@ -137,9 +143,8 @@ const ROUTES = [
 
 /** The sidebar, in groups. @type {{ id: string; label: string; items: NavItem[] }[]} */
 export const NAV_GROUPS = [
-  // Transformation plan, phase F1: what is happening (Command), what you make (Build), what Bauta
-  // sees and advises (Intelligence), and how the project is run (Operations). Page ids and routes
-  // are unchanged; only the grouping is new.
+  // Master mandate M4.1 (docs/roadmap/MASTER-MANDATE.md 6.2): six domains. Page ids and addresses
+  // are unchanged; only the grouping is new, with System health, Migrations, CLI and Usage added.
   {
     id: 'command',
     label: 'Command',
@@ -148,8 +153,7 @@ export const NAV_GROUPS = [
       ['topology', 'Topology', 'topology', 'metrics:read'],
       ['capacity', 'Capacity', 'gauge', 'metrics:read'],
       ['issues', 'Issues', 'inspect', 'security:read'],
-      ['connect', 'Connect', 'plug', 'project:read'],
-      ['projects', 'Projects', 'columns', 'project:read'],
+      ['health', 'System health', 'zap', 'metrics:read'],
     ],
   },
   {
@@ -158,16 +162,13 @@ export const NAV_GROUPS = [
     items: [
       // The table editor reads the schema (project:read) as well as the rows (data:read).
       ['tables', 'Table editor', 'table', 'data:read&project:read'],
-      ['sql', 'SQL editor', 'code', 'sql:read'],
-      ['notebooks', 'Notebooks', 'notebook', 'sql:read'],
       ['database', 'Database', 'database', 'project:read'],
       ['auth', 'Authentication', 'users', 'users:read'],
       ['storage', 'Storage', 'folder', 'storage:read'],
       ['functions', 'Edge Functions', 'bolt', 'functions:read'],
-      ['workflows', 'Workflows', 'refresh', 'functions:read'],
       ['realtime', 'Realtime', 'radio', 'logs:read'],
       ['webhooks', 'Webhooks', 'hook', 'webhooks:read'],
-      ['api', 'API', 'key', 'project:read'],
+      ['workflows', 'Workflows', 'refresh', 'functions:read'],
       ['integrations', 'Integrations', 'link', 'sql:read'],
     ],
   },
@@ -176,7 +177,6 @@ export const NAV_GROUPS = [
     label: 'Intelligence',
     items: [
       ['advisors', 'Advisors', 'check', 'metrics:read'],
-      ['assistant', 'Assistant', 'spark', 'sql:read'],
       ['observability', 'Observability', 'chart', 'metrics:read'],
       ['security', 'Sentinel security', 'shield', 'security:read'],
       ['baselines', 'Baselines', 'gauge', 'security:read'],
@@ -188,16 +188,37 @@ export const NAV_GROUPS = [
     id: 'operations',
     label: 'Operations',
     items: [
+      ['projects', 'Projects', 'columns', 'project:read'],
       ['branches', 'Branches', 'branch', 'project:read'],
+      ['migrations', 'Migrations', 'index', 'project:read'],
       ['backups', 'Backup & recovery', 'archive', 'backups:read'],
       ['logs', 'Audit log', 'list', 'audit:read'],
-      ['settings', 'Project settings', 'sliders', 'security:read'],
-      ['access', 'Access', 'lock', 'access:manage'],
-      ['privileged', 'Privileged access', 'key', 'project:read'],
-      ['organisation', 'Organisation', 'users', 'project:read'],
-      ['licence', 'Licence', 'shield', 'project:read'],
       // Owners and admins: the only roles with licence:manage.
       ['compliance', 'Compliance', 'check', 'licence:manage&security:write'],
+    ],
+  },
+  {
+    id: 'developer',
+    label: 'Developer workspace',
+    items: [
+      ['sql', 'SQL editor', 'code', 'sql:read'],
+      ['notebooks', 'Notebooks', 'notebook', 'sql:read'],
+      ['api', 'API', 'key', 'project:read'],
+      ['connect', 'Connect', 'plug', 'project:read'],
+      ['assistant', 'Assistant', 'spark', 'sql:read'],
+      ['cli', 'CLI', 'book', 'project:read'],
+    ],
+  },
+  {
+    id: 'administration',
+    label: 'Administration',
+    items: [
+      ['organisation', 'Organisation', 'users', 'project:read'],
+      ['access', 'Access', 'lock', 'access:manage'],
+      ['privileged', 'Privileged access', 'key', 'project:read'],
+      ['usage', 'Usage', 'chart', 'metrics:read'],
+      ['licence', 'Licence', 'shield', 'project:read'],
+      ['settings', 'Project settings', 'sliders', 'security:read'],
     ],
   },
 ];

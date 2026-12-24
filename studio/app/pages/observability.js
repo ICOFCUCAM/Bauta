@@ -38,7 +38,6 @@ const TABS = [
   ['slos', 'SLOs'],
   ['errors', 'Errors'],
   ['drains', 'Log drains'],
-  ['usage', 'Usage'],
   ['diagnostics', 'Diagnostics'],
 ];
 const RANGES = ['10m', '30m', '1h', '3h', '6h', '24h', '7d', '14d', '28d', '30d'];
@@ -187,7 +186,7 @@ export async function observabilityPage(/** @type {string[]} */ params) {
       slosSection(pageHeader('Observability', [], 'Service level objectives and error budgets'), tabs('slos')),
     errors: () => errorsSection(pageHeader('Observability', [], 'Errors grouped by cause'), tabs('errors')),
     drains,
-    usage,
+    usage: () => usage(false),
     diagnostics,
   });
   const page = pages[section];
@@ -2347,7 +2346,15 @@ async function drains() {
 
 // ---------------------------------------------------------------------------- usage
 
-async function usage() {
+/**
+ * Usage (M4.1): its own page under Administration. The old address, #/observability/~usage, still
+ * opens it, inside Observability. @param {boolean} [standalone]
+ */
+export async function usagePage(standalone = true) {
+  return usage(standalone);
+}
+
+async function usage(standalone = false) {
   const month = query().get('month') ?? new Date().toISOString().slice(0, 7);
   const u = await api.get('/admin/v1/usage', { month });
   const bundle = async () => {
@@ -2373,13 +2380,13 @@ async function usage() {
     'div',
     null,
     pageHeader(
-      'Observability',
+      standalone ? 'Usage' : 'Observability',
       api.can('security:read')
         ? h('button', { class: 'secondary', onclick: bundle }, icon('download'), 'Support bundle')
         : null,
       'What the project used this month',
     ),
-    tabs('usage'),
+    standalone ? null : tabs('usage'),
     h(
       'div',
       { class: 'toolbar filters' },
@@ -2387,7 +2394,10 @@ async function usage() {
         'select',
         {
           'aria-label': 'Month',
-          onchange: (/** @type {any} */ e) => (location.hash = tabLink('usage', { month: e.target.value })),
+          onchange: (/** @type {any} */ e) =>
+            (location.hash = standalone
+              ? `#/usage?${new URLSearchParams({ month: e.target.value })}`
+              : tabLink('usage', { month: e.target.value })),
         },
         months.map((m) => h('option', { value: m, selected: m === month }, m)),
       ),

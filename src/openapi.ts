@@ -1756,6 +1756,12 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(400, 403) },
         }),
       },
+      '/admin/v1/cli': {
+        get: op('Platform', 'The CLI’s command reference (what `bauta help` prints), in sections', SERVICE, {
+          parameters: [],
+          responses: { 200: ok('Result'), ...errors(403) },
+        }),
+      },
       '/admin/v1/usage': {
         get: op(
           'Observability',

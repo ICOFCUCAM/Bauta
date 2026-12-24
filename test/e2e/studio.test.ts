@@ -1098,10 +1098,42 @@ test('workflows: create one, run it, and see each step of the run', async () => 
   await s.ctx.db.query('DELETE FROM bauta.workflows; DROP TABLE public.wf_log');
 });
 
-test('navigation: four groups, old addresses still work, the command menu reaches new pages', async () => {
+test('navigation: six domains, every page renders, old addresses still work, the command menu reaches new pages', async () => {
   await go('overview');
-  for (const g of ['Command', 'Build', 'Intelligence', 'Operations'])
+  for (const g of ['Command', 'Build', 'Intelligence', 'Operations', 'Developer workspace', 'Administration'])
     await page.locator('nav').getByRole('button', { name: g, exact: true }).waitFor();
+  // Every page in the sidebar opens without an error (M4.1).
+  const ids = await page.$$eval('nav a.nav-link[data-nav]', (as) => as.map((a) => a.getAttribute('data-nav') ?? ''));
+  for (const id of ['health', 'migrations', 'cli', 'usage']) assert.ok(ids.includes(id), id);
+  for (const id of ids) {
+    await go(id);
+    await page
+      .locator('nav a.active', { hasText: await page.locator(`nav a[data-nav="${id}"]`).innerText() })
+      .waitFor();
+    assert.equal(
+      await page.locator('.error-card').count(),
+      0,
+      `${id}: ${await page
+        .locator('.error-card')
+        .first()
+        .innerText()
+        .catch(() => '')}`,
+    );
+  }
+  // The new pages show real data.
+  await go('health');
+  await page.locator('h1', { hasText: 'System health' }).waitFor();
+  await page.locator('.stat-label', { hasText: 'Health score' }).waitFor();
+  await go('cli');
+  await page.locator('code', { hasText: 'bauta migration up [--dry-run]' }).waitFor();
+  await page.locator('code', { hasText: `bauta login ${base}` }).waitFor();
+  await go('usage');
+  await page.locator('h1', { hasText: 'Usage' }).waitFor();
+  // Usage left Observability's tabs, but its old address still opens it.
+  await go('observability/~usage');
+  await page.getByText('What the project used this month').waitFor();
+  await go('migrations');
+  await page.locator('nav a.active', { hasText: 'Migrations' }).waitFor();
   // Old addresses are unchanged.
   await go('backups');
   await page.waitForFunction(() => location.hash === '#/backups');

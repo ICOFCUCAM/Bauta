@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { cliReference } from '../cli/help.js';
 import { randomBytes } from 'node:crypto';
 import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
@@ -162,6 +163,12 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
   app.get('/admin/v1/health', async (req) => {
     await requireService(ctx, req);
     return healthReport(db, deps.health);
+  });
+
+  /** The CLI's command reference, from the same text `bauta help` prints (Studio's CLI page). */
+  app.get('/admin/v1/cli', async (req) => {
+    await requireService(ctx, req);
+    return cliReference();
   });
 
   /** A live map of this installation: each part with its measured status and traffic. */

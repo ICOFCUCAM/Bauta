@@ -524,6 +524,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
     ['/admin/v1/health', '/admin/v1/usage', '/admin/v1/topology', '/admin/v1/capacity'].includes(route)
   )
     return read ? 'metrics:read' : undefined;
+  // The CLI's command reference: the same text as `bauta help`, for anyone who can see the project.
+  if (route === '/admin/v1/cli') return read ? 'project:read' : undefined;
   if (route === '/status' || route === '/status.json') return 'open';
   if (route === '/realtime/v1/api/broadcast') return 'realtime:broadcast';
   // The channel debugger shows clients' addresses, users and public payloads, like the logs;

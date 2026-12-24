@@ -4264,3 +4264,21 @@ pre.document-text {
 tr.clickable {
   cursor: pointer;
 }
+
+/* CLI page: a command with its copy button. */
+.cli-line {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 12px;
+  max-width: 720px;
+}
+.cli-line pre {
+  flex: 1;
+  margin: 0;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  overflow-x: auto;
+}

@@ -6,11 +6,13 @@ Studio is Bauta's built-in admin dashboard. Open `http://localhost:8000/studio/`
 
 ## Finding your way
 
-- **Sidebar.** Pages are in four groups. Every page keeps its address, so old links and bookmarks still work.
-  - **Command:** what is happening now. Overview (the command centre), Topology, Capacity, Issues, Connect, Projects.
-  - **Build:** what you make. Table and SQL editors, Notebooks, Database, Authentication, Storage, Edge Functions, Workflows, Realtime, Webhooks, API, Integrations.
-  - **Intelligence:** what Bauta sees and advises. Advisors, Assistant, Observability, Sentinel security, Baselines, Security decisions, OPALAVA.
-  - **Operations:** how the project is run. Branches, Backup & recovery, Audit log, Project settings, Access, Privileged access, Organisation, Licence, Compliance.
+- **Sidebar.** Pages are in six domains. Every page keeps its address, so old links and bookmarks still work.
+  - **Command:** what is happening now. Overview (the command centre), Topology, Capacity, Issues, System health (the checks behind the health score, alerts firing and every server).
+  - **Build:** what you make. Table editor, Database, Authentication, Storage, Edge Functions, Realtime, Webhooks, Workflows, Integrations.
+  - **Intelligence:** what Bauta sees and advises. Advisors, Observability, Sentinel security, Baselines, Security decisions, OPALAVA.
+  - **Operations:** how the project is run. Projects, Branches, Migrations, Backup & recovery, Audit log, Compliance.
+  - **Developer workspace:** SQL editor, Notebooks, API, Connect, Assistant, CLI (how to install the CLI and sign in, and every command, from the same text as `bauta help`).
+  - **Administration:** Organisation, Access, Privileged access, Usage (moved here from Observability; `#/observability/~usage` still opens it), Licence, Project settings.
   - Collapse a group by clicking its title, or the whole sidebar into an icon rail.
   - Studio remembers both choices.
   - On a phone, the sidebar is a drawer opened from the top bar.
