@@ -259,3 +259,63 @@ test('a function step calls the Edge Function with the context and passes its JS
   const row = (await s.ctx.db.query(`SELECT payload FROM public.audit_trail WHERE note = 'double'`)).rows[0];
   assert.deepEqual(row.payload, { doubled: 42 });
 });
+
+test('review fixes: a taken-over run is not recorded twice, headers are hidden, a renamed table loses its trigger', async () => {
+  // A run whose lease ran out is taken over; the first attempt can no longer change it.
+  const made = await call('POST', '/admin/v1/workflows', {
+    name: 'slow',
+    trigger: { type: 'manual' },
+    max_attempts: 1,
+    steps: [{ name: 'wait', type: 'sql', query: 'SELECT pg_sleep(0.01)' }],
+  });
+  assert.equal(made.statusCode, 201, made.body);
+  const run = json(await call('POST', '/admin/v1/workflows/slow/run', {}));
+  // As if a server had claimed it and stopped: running, lease gone, attempts used up.
+  await s.ctx.db.query(
+    `UPDATE bauta.workflow_runs SET status = 'running', attempt = 1, lease_until = now() - interval '1 second' WHERE id = $1`,
+    [run.id],
+  );
+  const ended = await settle(run.id);
+  assert.equal(ended.status, 'failed');
+  assert.match(ended.error, /no attempts are left/);
+  assert.equal(ended.steps.length, 0, 'the step did not run again');
+
+  // HTTP headers are never shown, and saving the form unchanged keeps them.
+  const h = await call('POST', '/admin/v1/workflows', {
+    name: 'with-token',
+    trigger: { type: 'manual' },
+    steps: [
+      {
+        name: 'post',
+        type: 'http',
+        url: 'https://hooks.example.com/x',
+        headers: { authorization: 'Bearer secret-token' },
+      },
+    ],
+  });
+  assert.equal(h.statusCode, 201, h.body);
+  assert.ok(!h.body.includes('secret-token'));
+  const got = json(await call('GET', '/admin/v1/workflows/with-token'));
+  assert.ok(!JSON.stringify(got).includes('secret-token'));
+  assert.ok(!JSON.stringify(json(await call('GET', '/admin/v1/workflows'))).includes('secret-token'));
+  assert.equal(
+    (await call('PATCH', `/admin/v1/workflows/${got.id}`, { steps: got.steps, description: 'x' })).statusCode,
+    200,
+  );
+  const stored = (await s.ctx.db.query(`SELECT steps FROM bauta.workflows WHERE id = $1`, [got.id])).rows[0].steps;
+  assert.equal(stored[0].headers.authorization, 'Bearer secret-token');
+
+  // A table renamed after its workflow was made: deleting the workflow still removes the trigger.
+  await s.ctx.db.query(`CREATE TABLE public.renamed_src (id int)`);
+  await s.ctx.schema.load();
+  const t = await call('POST', '/admin/v1/workflows', {
+    name: 'on-renamed',
+    trigger: { type: 'database', table: 'renamed_src', events: ['INSERT'] },
+    steps: [{ name: 'x', type: 'sql', query: 'SELECT 1' }],
+  });
+  assert.equal(t.statusCode, 201, t.body);
+  await s.ctx.db.query(`ALTER TABLE public.renamed_src RENAME TO renamed_dst`);
+  await s.ctx.schema.load();
+  assert.equal((await call('DELETE', `/admin/v1/workflows/${t.json().id}`)).statusCode, 204);
+  await s.ctx.db.query(`INSERT INTO public.renamed_dst VALUES (1)`); // would fail if the trigger were left
+});

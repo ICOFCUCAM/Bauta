@@ -173,8 +173,11 @@ export const ROLES = {
 } satisfies Record<string, Permission[]>;
 export type RoleName = keyof typeof ROLES;
 
-/** Permissions a custom role may never hold: they would let its members grant themselves more. */
-export const CUSTOM_ROLE_EXCLUDED: Permission[] = ['access:manage', 'licence:manage'];
+/**
+ * Permissions a custom role may never hold: they would let its members grant themselves more.
+ * sql:write runs as the database owner, which can change bauta.admin_members itself.
+ */
+export const CUSTOM_ROLE_EXCLUDED: Permission[] = ['access:manage', 'licence:manage', 'sql:write'];
 /** Custom roles (phase D2), loaded from bauta.custom_roles by AccessService.loadCustomRoles(). */
 const customRoles = new Map<string, Permission[]>();
 export function setCustomRoles(rows: { name: string; permissions: string[] }[]) {

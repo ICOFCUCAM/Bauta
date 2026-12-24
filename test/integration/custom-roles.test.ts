@@ -24,6 +24,11 @@ const json = (r: { body: string }) => JSON.parse(r.body);
 test('a custom role from the permission list, assigned to a member, gives exactly its permissions', async () => {
   const bad = await call('POST', '/admin/v1/roles', service, { name: 'escalator', permissions: ['access:manage'] });
   assert.equal(bad.statusCode, 400);
+  // SQL runs as the database owner, so it could change the members table: not for custom roles.
+  assert.equal(
+    (await call('POST', '/admin/v1/roles', service, { name: 'sql_writer', permissions: ['sql:write'] })).statusCode,
+    400,
+  );
   assert.equal(
     (await call('POST', '/admin/v1/roles', service, { name: 'admin', permissions: ['logs:read'] })).statusCode,
     400,

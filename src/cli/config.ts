@@ -36,6 +36,8 @@ export interface Action {
   /** Field by field: [current, proposed]. */
   changes: Record<string, [unknown, unknown]>;
   note?: string;
+  /** Sent every time because the stored value can't be read back (secrets, webhook headers). */
+  blind?: boolean;
   steps: { method: string; path: string; body?: unknown }[];
 }
 
@@ -138,7 +140,13 @@ export async function planConfig(req: Req, file: ProjectFile): Promise<Action[]>
           kind: 'setting',
           name: c.key,
           changes: { value: [c.current, c.proposed] },
-          note: c.restart ? 'takes effect after a restart' : undefined,
+          note:
+            c.current === '(secret)'
+              ? 'a secret: sent every time, it can’t be compared'
+              : c.restart
+                ? 'takes effect after a restart'
+                : undefined,
+          blind: c.current === '(secret)',
           steps: [],
         });
       // One request for every setting, so they are checked together.
@@ -262,6 +270,7 @@ export async function planConfig(req: Req, file: ProjectFile): Promise<Action[]>
       }
       const changes = diffFields(cur, want, WEBHOOK_FIELDS);
       // Headers can hold secrets and are not shown back, so ones in the file are always sent.
+      const onlyHeaders = want.headers !== undefined && !Object.keys(changes).length;
       if (want.headers !== undefined) changes.headers = ['(not shown)', '(from the file)'];
       if (Object.keys(changes).length)
         actions.push({
@@ -269,6 +278,7 @@ export async function planConfig(req: Req, file: ProjectFile): Promise<Action[]>
           kind: 'webhook',
           name,
           changes,
+          blind: onlyHeaders,
           steps: [
             {
               method: 'PATCH',
@@ -292,7 +302,21 @@ export async function planConfig(req: Req, file: ProjectFile): Promise<Action[]>
   return actions;
 }
 
-const show = (v: unknown) => (v === null || v === undefined ? dim('(none)') : JSON.stringify(v));
+/** A URL's login and query can hold tokens: they are not printed (CI logs are often shared). */
+export function redact(v: unknown): unknown {
+  if (typeof v === 'string' && /^https?:\/\//i.test(v))
+    try {
+      const u = new URL(v);
+      if (!u.username && !u.password && !u.search) return v;
+      return `${u.protocol}//${u.username || u.password ? '…@' : ''}${u.host}${u.pathname}${u.search ? '?…' : ''}`;
+    } catch {
+      return v;
+    }
+  if (Array.isArray(v)) return v.map(redact);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redact(x)]));
+  return v;
+}
+const show = (v: unknown) => (v === null || v === undefined ? dim('(none)') : JSON.stringify(redact(v)));
 
 export function printPlan(io: Io, actions: Action[]) {
   if (!actions.length) {
@@ -379,7 +403,8 @@ export async function configCommand(
   const actions = await planConfig(req, file);
   io.out(dim(`${opts.file} against ${opts.where}:`));
   printPlan(io, actions);
-  if (sub === 'plan') return opts.check && actions.length ? 1 : 0;
+  // --check: drift is what can be compared; secrets and headers are always sent, so they don't count.
+  if (sub === 'plan') return opts.check && actions.some((a) => !a.blind) ? 1 : 0;
   if (!actions.length) return 0;
   if (!opts.yes) throw new CliError('Nothing was changed.', 'Run `bauta config apply --yes` to make these changes.');
   await applyConfig(io, req, actions);

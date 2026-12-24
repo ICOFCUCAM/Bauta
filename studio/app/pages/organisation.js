@@ -138,6 +138,10 @@ export async function organisationPage() {
       reportError(e);
     }
   };
+  if (manage && new URLSearchParams(location.hash.split('?')[1] ?? '').get('new') === 'true') {
+    window.history.replaceState(window.history.state, '', `${location.pathname}${location.search}#/organisation`);
+    setTimeout(() => void add(), 0);
+  }
   return h(
     'div',
     { class: 'page' },

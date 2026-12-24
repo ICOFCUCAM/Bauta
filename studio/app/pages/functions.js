@@ -111,11 +111,11 @@ export async function functionsPage() {
   return h(
     'div',
     null,
-    pageHeader(
-      'Edge Functions',
-      h('button', { onclick: create, disabled: !available }, icon('plus'), 'New function'),
-      'Server-side code in a locked-down Deno sandbox, at /functions/v1/<name>',
-    ),
+    pageHeader('Edge Functions', h('button', { onclick: create, disabled: !available }, icon('plus'), 'New function'), [
+      'Server-side code in a locked-down Deno sandbox, at /functions/v1/<name>. To run functions on a schedule, on a table change or from a queue, with SQL and HTTP steps between them, use ',
+      h('a', { href: '#/workflows' }, 'Workflows'),
+      '.',
+    ]),
     !available
       ? h(
           'div',

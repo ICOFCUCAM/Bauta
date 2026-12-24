@@ -24,8 +24,8 @@ Statuses: ⬜ Not started · 🔨 Being built · ✅ Done · ⏸ Waiting for app
 | B. Privileged access               | 4     | 4    | `53f1b93`   |
 | C. Intelligence                    | 2     | 2    | `1cf08a8`   |
 | D. Organisation layer              | 2     | 2    | `587944e`   |
-| E. Developer platform              | 3     | 3    | (this push) |
-| F. Studio information architecture | 2     | 0    |             |
+| E. Developer platform              | 3     | 3    | `fe28792`   |
+| F. Studio information architecture | 2     | 2    | (this push) |
 | Needs the owner's approval         | 5     | ⏸    |             |
 
 ## Phase A — Command centre
@@ -71,10 +71,10 @@ Statuses: ⬜ Not started · 🔨 Being built · ✅ Done · ⏸ Waiting for app
 
 ## Phase F — Studio information architecture
 
-| #   | Status | Item              | What it delivers                                                                       |
-| --- | ------ | ----------------- | -------------------------------------------------------------------------------------- |
-| F1  | ⬜     | New navigation    | Command · Build · Intelligence · Operations groups; every existing route keeps working |
-| F2  | ⬜     | Palette and links | Command palette entries and cross-links for every new page                             |
+| #   | Status | Item              | What it delivers                                                                                                                                                                                                 |
+| --- | ------ | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F1  | ✅     | New navigation    | Command · Build · Intelligence · Operations groups in `studio/app/main.js`; every route unchanged                                                                                                                |
+| F2  | ✅     | Palette and links | Command menu actions and deep links (`?new=true`, explorer `?method&path`) for the new pages; cross-links between API docs, explorer, Functions, Webhooks, Workflows, Access, Privileged access and Organisation |
 
 ## Needs the owner's approval
 

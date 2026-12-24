@@ -1100,6 +1100,37 @@ test('workflows: create one, run it, and see each step of the run', async () => 
   await s.ctx.db.query('DELETE FROM bauta.workflows; DROP TABLE public.wf_log');
 });
 
+test('navigation: four groups, old addresses still work, the command menu reaches new pages', async () => {
+  await go('overview');
+  for (const g of ['Command', 'Build', 'Intelligence', 'Operations'])
+    await page.locator('nav').getByRole('button', { name: g, exact: true }).waitFor();
+  // Old addresses are unchanged.
+  await go('backups');
+  await page.waitForFunction(() => location.hash === '#/backups');
+  await page.locator('nav a.active', { hasText: 'Backup & recovery' }).waitFor();
+  await shot('navigation');
+  // The command menu: an action for a new page, and its deep link.
+  await page.keyboard.press('Control+k');
+  await page.waitForSelector('dialog.cmdk[open]');
+  await page.waitForTimeout(300);
+  await page.keyboard.type('Try an API');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => location.hash === '#/api/~explorer');
+  // API docs → Try it fills in the request.
+  await go('api/~docs?t=table:projects&lang=js');
+  await page.locator('h2 a', { hasText: 'Try it' }).click();
+  await page.waitForFunction(() => location.hash.startsWith('#/api/~explorer?method=GET'));
+  await page.waitForFunction(() =>
+    (document.querySelector('input[aria-label="Path"]') as HTMLInputElement | null)?.value.startsWith(
+      '/rest/v1/projects',
+    ),
+  );
+  // New workflow from the menu opens its form.
+  await go('workflows?new=true');
+  await page.locator('dialog[open]').getByText('New workflow').waitFor();
+  await page.keyboard.press('Escape');
+});
+
 test('galleries: SQL templates and quickstarts, function starters, connect targets and MCP clients', async () => {
   // A quickstart opens in a new tab and runs.
   await go('sql');

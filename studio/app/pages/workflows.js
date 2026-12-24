@@ -185,13 +185,23 @@ async function runNow(w) {
 export async function workflowsPage() {
   const { workflows } = await api.get('/admin/v1/workflows');
   const write = api.can('functions:write');
+  if (write && new URLSearchParams(location.hash.split('?')[1] ?? '').get('new') === 'true') {
+    window.history.replaceState(window.history.state, '', `${location.pathname}${location.search}#/workflows`);
+    setTimeout(() => void editWorkflow(), 0);
+  }
   return h(
     'div',
     { class: 'page' },
     pageHeader(
       'Workflows',
       write ? h('button', { onclick: () => void editWorkflow() }, icon('plus'), 'New workflow') : null,
-      'Tie a trigger (by hand, a schedule, a table change or a queue message) to steps: Edge Functions, SQL, HTTP calls and queue messages. Every run keeps the result of each step; a failed run is tried again from the step that failed.',
+      [
+        'Tie a trigger (by hand, a schedule, a table change or a queue message) to steps: ',
+        h('a', { href: '#/functions' }, 'Edge Functions'),
+        ', SQL, HTTP calls and ',
+        h('a', { href: '#/database/~queues' }, 'queue'),
+        ' messages. Every run keeps the result of each step; a failed run is tried again from the step that failed.',
+      ],
     ),
     workflows.length
       ? h(

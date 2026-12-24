@@ -137,68 +137,65 @@ const ROUTES = [
 
 /** The sidebar, in groups. @type {{ id: string; label: string; items: NavItem[] }[]} */
 export const NAV_GROUPS = [
+  // Transformation plan, phase F1: what is happening (Command), what you make (Build), what Bauta
+  // sees and advises (Intelligence), and how the project is run (Operations). Page ids and routes
+  // are unchanged; only the grouping is new.
   {
-    id: 'project',
-    label: 'Project',
+    id: 'command',
+    label: 'Command',
     items: [
       ['overview', 'Overview', 'home', 'project:read'],
       ['topology', 'Topology', 'topology', 'metrics:read'],
       ['capacity', 'Capacity', 'gauge', 'metrics:read'],
+      ['issues', 'Issues', 'inspect', 'security:read'],
       ['connect', 'Connect', 'plug', 'project:read'],
       ['projects', 'Projects', 'columns', 'project:read'],
     ],
   },
   {
-    id: 'database',
-    label: 'Database',
+    id: 'build',
+    label: 'Build',
     items: [
       // The table editor reads the schema (project:read) as well as the rows (data:read).
       ['tables', 'Table editor', 'table', 'data:read&project:read'],
       ['sql', 'SQL editor', 'code', 'sql:read'],
       ['notebooks', 'Notebooks', 'notebook', 'sql:read'],
       ['database', 'Database', 'database', 'project:read'],
-      ['branches', 'Branches', 'branch', 'project:read'],
-      ['assistant', 'Assistant', 'spark', 'sql:read'],
-    ],
-  },
-  {
-    id: 'services',
-    label: 'Services',
-    items: [
       ['auth', 'Authentication', 'users', 'users:read'],
       ['storage', 'Storage', 'folder', 'storage:read'],
       ['functions', 'Edge Functions', 'bolt', 'functions:read'],
       ['workflows', 'Workflows', 'refresh', 'functions:read'],
-      ['webhooks', 'Webhooks', 'hook', 'webhooks:read'],
       ['realtime', 'Realtime', 'radio', 'logs:read'],
+      ['webhooks', 'Webhooks', 'hook', 'webhooks:read'],
+      ['api', 'API', 'key', 'project:read'],
       ['integrations', 'Integrations', 'link', 'sql:read'],
     ],
   },
   {
-    id: 'operate',
-    label: 'Operate',
+    id: 'intelligence',
+    label: 'Intelligence',
     items: [
-      ['issues', 'Issues', 'bolt', 'security:read'],
       ['advisors', 'Advisors', 'check', 'metrics:read'],
+      ['assistant', 'Assistant', 'spark', 'sql:read'],
+      ['observability', 'Observability', 'chart', 'metrics:read'],
       ['security', 'Sentinel security', 'shield', 'security:read'],
       ['baselines', 'Baselines', 'gauge', 'security:read'],
       ['decisions', 'Security decisions', 'check', 'security:read'],
-      ['observability', 'Observability', 'chart', 'metrics:read'],
-      ['backups', 'Backups', 'archive', 'backups:read'],
-      ['logs', 'Audit log', 'list', 'audit:read'],
+      ['opalava', 'OPALAVA', 'link', 'security:read'],
     ],
   },
   {
-    id: 'settings',
-    label: 'Settings',
+    id: 'operations',
+    label: 'Operations',
     items: [
+      ['branches', 'Branches', 'branch', 'project:read'],
+      ['backups', 'Backup & recovery', 'archive', 'backups:read'],
+      ['logs', 'Audit log', 'list', 'audit:read'],
       ['settings', 'Project settings', 'sliders', 'security:read'],
-      ['api', 'API', 'key', 'project:read'],
       ['access', 'Access', 'lock', 'access:manage'],
       ['privileged', 'Privileged access', 'key', 'project:read'],
       ['organisation', 'Organisation', 'users', 'project:read'],
       ['licence', 'Licence', 'shield', 'project:read'],
-      ['opalava', 'OPALAVA', 'link', 'security:read'],
       // Owners and admins: the only roles with licence:manage.
       ['compliance', 'Compliance', 'check', 'licence:manage&security:write'],
     ],

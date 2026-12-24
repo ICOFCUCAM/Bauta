@@ -94,11 +94,11 @@ export async function webhooksPage() {
   return h(
     'div',
     null,
-    pageHeader(
-      'Webhooks',
-      h('button', { onclick: create }, icon('plus'), 'New webhook'),
-      'Signed HTTP calls when rows change. Internal network addresses are blocked.',
-    ),
+    pageHeader('Webhooks', h('button', { onclick: create }, icon('plus'), 'New webhook'), [
+      'Signed HTTP calls when rows change. Internal network addresses are blocked. For several steps on a change (SQL, Edge Functions, queues), use ',
+      h('a', { href: '#/workflows' }, 'Workflows'),
+      '.',
+    ]),
     hooks.length === 0
       ? emptyArt(
           'webhooks',

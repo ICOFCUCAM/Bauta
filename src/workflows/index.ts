@@ -157,6 +157,30 @@ export async function validateWorkflow(
   return { trigger, steps };
 }
 
+/** HTTP step headers often hold tokens: they are never shown, only replaced. */
+export const HIDDEN = '••••••••';
+const masked = (steps: Step[]) =>
+  steps.map((st) =>
+    st.type === 'http' && st.headers
+      ? { ...st, headers: Object.fromEntries(Object.keys(st.headers).map((k) => [k, HIDDEN])) }
+      : st,
+  );
+/** A header sent back as HIDDEN (e.g. from Studio's edit form) keeps its stored value. */
+function keepHidden(steps: Step[], before: Step[]): Step[] {
+  return steps.map((st) => {
+    if (st.type !== 'http' || !st.headers) return st;
+    const old = before.find((b) => b.name === st.name && b.type === 'http') as
+      Extract<Step, { type: 'http' }> | undefined;
+    const headers = Object.fromEntries(
+      Object.entries(st.headers).flatMap(([k, v]) =>
+        v === HIDDEN ? (old?.headers?.[k] !== undefined ? [[k, old.headers[k]]] : []) : [[k, v]],
+      ),
+    );
+    return { ...st, headers };
+  });
+}
+const shown = <T extends { steps?: unknown }>(w: T): T => ({ ...w, steps: masked((w.steps ?? []) as Step[]) });
+
 const triggerName = (id: string) => `bauta_workflow_${id.replace(/-/g, '').slice(0, 16)}`;
 
 export class WorkflowEngine {
@@ -187,16 +211,18 @@ export class WorkflowEngine {
   }
 
   /** Make a database trigger match the workflow (or remove it). */
-  async syncTrigger(w: { id: string; trigger: Trigger; enabled: boolean }, previous?: Trigger) {
+  async syncTrigger(w: { id: string; trigger: Trigger; enabled: boolean }) {
     const db = this.ctx.db;
-    for (const t of [previous, w.trigger]) {
-      if (t?.type !== 'database') continue;
-      const table = await this.ctx.schema.table(t.table);
-      if (table)
-        await db.query(
-          `DROP TRIGGER IF EXISTS ${ident(triggerName(w.id))} ON ${ident(table.schema)}.${ident(table.name)}`,
-        );
-    }
+    // Found by its name, wherever it is: a table renamed since keeps the trigger, and a trigger left
+    // behind would make every write to that table fail once the workflow is gone.
+    const { rows } = await db.query<{ schema: string; table: string }>(
+      `SELECT n.nspname AS schema, c.relname AS table FROM pg_trigger t
+         JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE t.tgname = $1 AND NOT t.tgisinternal`,
+      [triggerName(w.id)],
+    );
+    for (const t of rows)
+      await db.query(`DROP TRIGGER IF EXISTS ${ident(triggerName(w.id))} ON ${ident(t.schema)}.${ident(t.table)}`);
     if (w.enabled && w.trigger.type === 'database') {
       const table = await this.ctx.schema.table(w.trigger.table);
       if (!table) throw new ApiError(400, `Unknown table "${w.trigger.table}"`);
@@ -314,7 +340,40 @@ export class WorkflowEngine {
     return rows;
   }
 
+  /** Change a run only while this attempt still holds it (false: another server took it over). */
+  private async update(r: RunRow, sets: string, params: unknown[]) {
+    const res = await this.ctx.db.query(
+      `UPDATE bauta.workflow_runs SET ${sets} WHERE id = $1 AND attempt = $2 AND status = 'running'`,
+      [r.id, r.attempt, ...params],
+    );
+    return (res.rowCount ?? 0) > 0;
+  }
+
   private async execute(r: RunRow) {
+    // Taken over after its server stopped, with no attempts left: it ends here.
+    if (r.attempt > r.max_attempts) {
+      await this.update(r, `status = 'failed', error = $3, finished_at = now(), lease_until = NULL`, [
+        'The server running it stopped and no attempts are left',
+      ]);
+      await this.finishQueueMessage(r);
+      return;
+    }
+    // Keep the lease while the run is going, however long its steps take.
+    const heartbeat = setInterval(
+      () => {
+        void this.update(r, `lease_until = now() + make_interval(secs => ${LEASE_SECONDS})`, []).catch(() => {});
+      },
+      (LEASE_SECONDS * 1000) / 5,
+    );
+    heartbeat.unref();
+    try {
+      await this.runSteps(r);
+    } finally {
+      clearInterval(heartbeat);
+    }
+  }
+
+  private async runSteps(r: RunRow) {
     // Steps that already succeeded (on an earlier attempt) are kept, and the run goes on after them.
     const done = r.steps.filter((s) => s.status === 'succeeded');
     const outputs: Record<string, unknown> = Object.fromEntries(done.map((s) => [s.name, s.output]));
@@ -340,10 +399,13 @@ export class WorkflowEngine {
         });
         outputs[step.name] = output;
         previous = output;
-        await this.ctx.db.query(`UPDATE bauta.workflow_runs SET steps = $2 WHERE id = $1`, [
-          r.id,
-          JSON.stringify(results),
-        ]);
+        // Lost the run to another server (this one was too slow to renew its lease): stop.
+        if (
+          !(await this.update(r, `steps = $3, lease_until = now() + make_interval(secs => ${LEASE_SECONDS})`, [
+            JSON.stringify(results),
+          ]))
+        )
+          return;
       } catch (e) {
         const error = (e as Error).message.slice(0, 2000);
         results.push({
@@ -354,31 +416,21 @@ export class WorkflowEngine {
           error,
         });
         const final = r.attempt >= r.max_attempts;
-        await this.ctx.db.query(
-          `UPDATE bauta.workflow_runs
-              SET steps = $2, error = $3, status = $4, lease_until = NULL,
-                  available_at = now() + make_interval(secs => $5), finished_at = CASE WHEN $4 = 'failed' THEN now() END
-            WHERE id = $1`,
-          [
-            r.id,
-            JSON.stringify(results),
-            `${step.name}: ${error}`,
-            final ? 'failed' : 'pending',
-            10 * 2 ** (r.attempt - 1),
-          ],
+        const recorded = await this.update(
+          r,
+          `steps = $3, error = $4, status = $5, lease_until = NULL,
+           available_at = now() + make_interval(secs => $6), finished_at = CASE WHEN $5 = 'failed' THEN now() END`,
+          [JSON.stringify(results), `${step.name}: ${error}`, final ? 'failed' : 'pending', 10 * 2 ** (r.attempt - 1)],
         );
-        if (final) {
+        if (recorded && final) {
           await this.finishQueueMessage(r);
           this.ctx.log.warn({ workflow: r.name, run: r.id, step: step.name, error }, 'workflow run failed');
         }
         return;
       }
     }
-    await this.ctx.db.query(
-      `UPDATE bauta.workflow_runs SET status = 'succeeded', error = NULL, finished_at = now(), lease_until = NULL WHERE id = $1`,
-      [r.id],
-    );
-    await this.finishQueueMessage(r);
+    if (await this.update(r, `status = 'succeeded', error = NULL, finished_at = now(), lease_until = NULL`, []))
+      await this.finishQueueMessage(r);
   }
 
   /** A queue message is deleted once its run has finished, succeeded or not (the run keeps it). */
@@ -471,7 +523,7 @@ export function workflowRoutes(app: FastifyInstance, ctx: Ctx, engine: WorkflowE
                    SELECT status, count(*)::int AS n FROM bauta.workflow_runs r
                     WHERE r.workflow_id = w.id AND r.created_at > now() - interval '24 hours' GROUP BY status) s) AS day
            FROM bauta.workflows w ORDER BY w.name`,
-      ),
+      ).then((rows) => rows.map(shown)),
     };
   });
 
@@ -508,7 +560,7 @@ export function workflowRoutes(app: FastifyInstance, ctx: Ctx, engine: WorkflowE
     await engine.syncTrigger({ id: w.id, trigger: v.trigger, enabled: w.enabled });
     await audit(ctx, req, admin, 'workflow.create', name, { trigger: v.trigger.type, steps: v.steps.length });
     reply.code(201);
-    return w;
+    return shown(w as { id: string; steps?: unknown });
   });
 
   app.get('/admin/v1/workflows/:id', async (req) => {
@@ -519,7 +571,7 @@ export function workflowRoutes(app: FastifyInstance, ctx: Ctx, engine: WorkflowE
          FROM bauta.workflow_runs WHERE workflow_id = $1 ORDER BY created_at DESC LIMIT 50`,
       [w.id],
     );
-    return { ...w, runs };
+    return { ...shown(w), runs };
   });
 
   app.patch('/admin/v1/workflows/:id', async (req) => {
@@ -530,7 +582,9 @@ export function workflowRoutes(app: FastifyInstance, ctx: Ctx, engine: WorkflowE
       b.trigger !== undefined || b.steps !== undefined
         ? await validateWorkflow(ctx, b.trigger ?? cur.trigger, b.steps ?? cur.steps, { allowPrivate, production })
         : { trigger: cur.trigger, steps: cur.steps };
-    if (b.steps !== undefined) checkSql(req, v.steps);
+    v.steps = keepHidden(v.steps, cur.steps);
+    // Steps sent back unchanged (Studio's form always sends them) don't need sql:write again.
+    if (JSON.stringify(v.steps) !== JSON.stringify(cur.steps)) checkSql(req, v.steps);
     const enabled = b.enabled === undefined ? cur.enabled : b.enabled === true;
     const attempts = b.max_attempts === undefined ? Number(cur.max_attempts) : Number(b.max_attempts);
     if (!Number.isInteger(attempts) || attempts < 1 || attempts > 10)
@@ -553,15 +607,15 @@ export function workflowRoutes(app: FastifyInstance, ctx: Ctx, engine: WorkflowE
         ],
       )
     )[0];
-    await engine.syncTrigger({ id: cur.id, trigger: v.trigger, enabled }, cur.trigger);
+    await engine.syncTrigger({ id: cur.id, trigger: v.trigger, enabled });
     await audit(ctx, req, admin, 'workflow.update', String(cur.name), { fields: Object.keys(b) });
-    return w;
+    return shown(w as { steps?: unknown });
   });
 
   app.delete('/admin/v1/workflows/:id', async (req, reply) => {
     const admin = await requireService(ctx, req);
     const cur = await get((req.params as { id: string }).id);
-    await engine.syncTrigger({ id: cur.id, trigger: { type: 'manual' }, enabled: false }, cur.trigger);
+    await engine.syncTrigger({ id: cur.id, trigger: { type: 'manual' }, enabled: false });
     await db.query(`DELETE FROM bauta.workflows WHERE id = $1`, [cur.id]);
     await audit(ctx, req, admin, 'workflow.delete', String(cur.name));
     reply.code(204);

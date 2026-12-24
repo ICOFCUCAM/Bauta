@@ -158,8 +158,12 @@
 <p><img src="/site/docs/studio-table-editor.webp" alt="Studio's table editor showing the rows of a tasks table, with filters, row actions and its RLS status" loading="lazy" decoding="async" /></p>
 <h2 id="finding-your-way">Finding your way</h2>
 <ul>
-<li><p><strong>Sidebar.</strong> Pages are grouped (Project, Database, Services, Operate, Settings).</p>
+<li><p><strong>Sidebar.</strong> Pages are in four groups. Every page keeps its address, so old links and bookmarks still work.</p>
 <ul>
+<li><strong>Command:</strong> what is happening now. Overview (the command centre), Topology, Capacity, Issues, Connect, Projects.</li>
+<li><strong>Build:</strong> what you make. Table and SQL editors, Notebooks, Database, Authentication, Storage, Edge Functions, Workflows, Realtime, Webhooks, API, Integrations.</li>
+<li><strong>Intelligence:</strong> what Bauta sees and advises. Advisors, Assistant, Observability, Sentinel security, Baselines, Security decisions, OPALAVA.</li>
+<li><strong>Operations:</strong> how the project is run. Branches, Backup &amp; recovery, Audit log, Project settings, Access, Privileged access, Organisation, Licence, Compliance.</li>
 <li>Collapse a group by clicking its title, or the whole sidebar into an icon rail.</li>
 <li>Studio remembers both choices.</li>
 <li>On a phone, the sidebar is a drawer opened from the top bar.</li>
@@ -172,7 +176,8 @@
 <li>log search;</li>
 <li>theme;</li>
 <li>sign out;</li>
-<li>a &quot;New …&quot; form: table, index, database function, enumerated type, trigger, role, RLS policy, auth user, OAuth app, auth hook, storage bucket, Edge Function, database webhook, event webhook.</li>
+<li>a &quot;New …&quot; form: table, index, database function, enumerated type, trigger, role, RLS policy, auth user, OAuth app, auth hook, storage bucket, Edge Function, database webhook, event webhook, workflow, organisation project;</li>
+<li>try an API request, index suggestions, capacity forecasts, topology, behavioural baselines, approvals and break-glass, custom roles, workflow runs.</li>
 </ul>
 <p>Use ↑ ↓ to move and Enter to open.</p></li>
 <li><p><strong>Links to &quot;new&quot; forms.</strong> Each create form has an address you can share or bookmark: <code>#/tables/~new</code>, <code>#/database/~indexes?new=true</code> (also <code>~functions</code>, <code>~types</code>, <code>~triggers</code>, <code>~roles</code>, <code>~policies</code>, which takes <code>&amp;table=schema.name</code>), <code>#/auth?new=true</code> (a new user), <code>#/auth/~oauth-apps?new=true</code>, <code>#/auth/~hooks?new=true</code> (or <code>?hook=send_sms</code> for one hook), <code>#/storage?new=true</code> (a bucket), <code>#/functions?new=true</code>, <code>#/webhooks?new=true</code> (a database webhook) and <code>#/api/~events?new=true</code> (an event webhook). The form opens once the page is there, and the flag is dropped from the address so a reload doesn't open it again.</p></li>

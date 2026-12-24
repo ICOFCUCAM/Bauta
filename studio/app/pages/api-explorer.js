@@ -54,6 +54,19 @@ function presets(schema) {
   return groups;
 }
 
+/**
+ * A path on this project's own REST, storage, GraphQL, functions or auth API, on this origin.
+ * @param {string} p
+ */
+export function apiPath(p) {
+  if (!/^\/(rest|storage|graphql|functions|auth)\/v1(\/|\?|$)/.test(p)) return false;
+  try {
+    return new URL(p, location.origin).origin === location.origin;
+  } catch {
+    return false;
+  }
+}
+
 export async function explorerPage() {
   const [schema, keys] = await Promise.all([
     api.get('/admin/v1/schema'),
@@ -162,6 +175,9 @@ export async function explorerPage() {
     send_.disabled = true;
     result.replaceChildren(h('p', { class: 'muted' }, 'Sending…'));
     try {
+      // Only this project's own APIs: a path like //other.example would send the key to another site.
+      if (!apiPath(path.value))
+        throw new Error('The path must be one of this project’s APIs, such as /rest/v1/<table>.');
       /** @type {Record<string, string>} */
       const headers = {};
       if (prefer.value) headers.prefer = prefer.value;
@@ -228,6 +244,14 @@ export async function explorerPage() {
   path.addEventListener('keydown', (e) => {
     if (/** @type {KeyboardEvent} */ (e).key === 'Enter') void send();
   });
+  // #/api/~explorer?method=GET&path=/rest/v1/… (from the API docs' Try it) fills in the request.
+  const wanted = new URLSearchParams(location.hash.split('?').slice(1).join('?'));
+  const wantedPath = wanted.get('path');
+  if (wantedPath && apiPath(wantedPath)) {
+    path.value = wantedPath;
+    const m = (wanted.get('method') ?? 'GET').toUpperCase();
+    if (['GET', 'POST', 'PATCH', 'PUT', 'DELETE'].includes(m)) method.value = m;
+  }
   showSnippet();
 
   return h(

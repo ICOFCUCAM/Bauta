@@ -6,7 +6,11 @@ Studio is Bauta's built-in admin dashboard. Open `http://localhost:8000/studio/`
 
 ## Finding your way
 
-- **Sidebar.** Pages are grouped (Project, Database, Services, Operate, Settings).
+- **Sidebar.** Pages are in four groups. Every page keeps its address, so old links and bookmarks still work.
+  - **Command:** what is happening now. Overview (the command centre), Topology, Capacity, Issues, Connect, Projects.
+  - **Build:** what you make. Table and SQL editors, Notebooks, Database, Authentication, Storage, Edge Functions, Workflows, Realtime, Webhooks, API, Integrations.
+  - **Intelligence:** what Bauta sees and advises. Advisors, Assistant, Observability, Sentinel security, Baselines, Security decisions, OPALAVA.
+  - **Operations:** how the project is run. Branches, Backup & recovery, Audit log, Project settings, Access, Privileged access, Organisation, Licence, Compliance.
   - Collapse a group by clicking its title, or the whole sidebar into an icon rail.
   - Studio remembers both choices.
   - On a phone, the sidebar is a drawer opened from the top bar.
@@ -17,7 +21,8 @@ Studio is Bauta's built-in admin dashboard. Open `http://localhost:8000/studio/`
   - log search;
   - theme;
   - sign out;
-  - a "New …" form: table, index, database function, enumerated type, trigger, role, RLS policy, auth user, OAuth app, auth hook, storage bucket, Edge Function, database webhook, event webhook.
+  - a "New …" form: table, index, database function, enumerated type, trigger, role, RLS policy, auth user, OAuth app, auth hook, storage bucket, Edge Function, database webhook, event webhook, workflow, organisation project;
+  - try an API request, index suggestions, capacity forecasts, topology, behavioural baselines, approvals and break-glass, custom roles, workflow runs.
 
   Use ↑ ↓ to move and Enter to open.
 

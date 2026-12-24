@@ -860,7 +860,23 @@ async function docsPage() {
     return h(
       'div',
       null,
-      h('h2', null, t.name, ' ', h('span', { class: 'badge' }, t.kind)),
+      h(
+        'h2',
+        null,
+        t.name,
+        ' ',
+        h('span', { class: 'badge' }, t.kind),
+        ' ',
+        h(
+          'a',
+          {
+            class: 'button ghost small',
+            href: `#/api/~explorer?method=GET&path=${encodeURIComponent(`/rest/v1/${t.name}?select=*&limit=10`)}`,
+          },
+          icon('play'),
+          'Try it',
+        ),
+      ),
       t.comment ? h('p', null, t.comment) : null,
       t.rls_enabled || view
         ? null
