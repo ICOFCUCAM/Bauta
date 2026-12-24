@@ -58,6 +58,8 @@ export function signInScreen(root, done, opts = {}) {
             e.preventDefault();
             api.save(key.value.trim());
             try {
+              // In the audit log; a service-key sign-in is also flagged as a security event.
+              await api.post('/admin/v1/me/sign-in', {});
               await done();
             } catch (x) {
               api.clear();

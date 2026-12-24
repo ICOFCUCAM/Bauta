@@ -352,3 +352,32 @@ test('TRUST_PROXY_SECRET: forwarded addresses count only from the proxy that sen
     process.env.TRUST_PROXY_SECRET = '';
   }
 });
+
+test('a Studio sign-in with the service key is audited, raised, and a posture finding; so are legacy keys', async () => {
+  const before = await findings();
+  assert.ok(
+    before.some((x) => x.id === 'legacy-keys-enabled'),
+    'the legacy JWT keys are on by default',
+  );
+  assert.ok(!before.some((x) => x.id === 'studio-service-key-sign-in'));
+  const r = await s.app.inject({
+    method: 'POST',
+    url: '/admin/v1/me/sign-in',
+    headers: { apikey: service },
+    payload: {},
+  });
+  assert.equal(r.statusCode, 200, r.body);
+  const row = (
+    await s.ctx.db.query(`SELECT detail FROM bauta.audit_log WHERE action = 'studio.sign_in' ORDER BY id DESC LIMIT 1`)
+  ).rows[0];
+  assert.equal(row.detail.credential, 'service_key');
+  const f = (await findings()).find((x) => x.id === 'studio-service-key-sign-in');
+  assert.ok(f, 'flagged');
+  assert.match(f!.detail, /1 sign-in/);
+  // Without a valid key nothing is recorded.
+  assert.equal(
+    (await s.app.inject({ method: 'POST', url: '/admin/v1/me/sign-in', headers: { apikey: 'nope' }, payload: {} }))
+      .statusCode,
+    401,
+  );
+});

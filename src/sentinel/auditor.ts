@@ -247,6 +247,35 @@ export class Auditor {
       });
     }
 
+    // The legacy JWT keys: the service_role one never expires, and anyone holding it has full access.
+    if (this.cfg.apiKeys.legacyEnabled) {
+      f.push({
+        id: 'legacy-keys-enabled',
+        level: 'medium',
+        title: 'The legacy JWT anon and service_role keys are enabled',
+        detail:
+          'The legacy service_role key is a JWT that never expires and can’t be revoked on its own: anyone who has a copy has full access until BAUTA_JWT_SECRET changes.',
+        fix: 'Create publishable and secret keys (API → API keys), move your apps and servers to them, then set API_LEGACY_KEYS_ENABLED=false.',
+      });
+    }
+    // Studio signed in to with the service key: no person is named in the audit log, and no MFA.
+    const keySignIns = await this.db
+      .query<{ n: number; last: Date | null }>(
+        `SELECT count(*)::int AS n, max(at) AS last FROM bauta.audit_log
+          WHERE action = 'studio.sign_in' AND detail->>'credential' = 'service_key' AND at > now() - interval '7 days'`,
+      )
+      .then((r) => r.rows[0])
+      .catch(() => ({ n: 0, last: null }));
+    if (keySignIns.n > 0) {
+      f.push({
+        id: 'studio-service-key-sign-in',
+        level: 'medium',
+        title: 'Studio was signed in to with the service key',
+        detail: `${keySignIns.n} sign-in(s) with the service_role key in the last 7 days, the last at ${keySignIns.last?.toISOString()}. They act with full access and no two-factor, and the audit log can’t say which person it was.`,
+        fix: 'Invite your team as members (Access → Members) and sign in with your own account; keep the service key for emergencies.',
+      });
+    }
+
     // 10. Public buckets.
     for (const b of await q(`SELECT id FROM storage.buckets WHERE public`)) {
       f.push({
@@ -516,7 +545,7 @@ export class Auditor {
         level: 'high',
         title: 'Clients can choose their own address',
         detail: `TRUST_PROXY=true believes X-Forwarded-For from anyone, and ${px.spoofable} recent requests reached Bauta from public addresses (e.g. ${px.spoofablePeer}) with that header. A client can send a new made-up address with each request and escape rate limits, lockouts and blocks.`,
-        fix: 'Set TRUST_PROXY to your proxy addresses or ranges (e.g. TRUST_PROXY=10.0.0.0/8) or to a hop count (TRUST_PROXY=1), or make sure only your proxy can reach the server.',
+        fix: 'Set TRUST_PROXY to your proxy addresses or ranges (e.g. TRUST_PROXY=10.0.0.0/8) or to a hop count (TRUST_PROXY=1), or set TRUST_PROXY_SECRET and have your proxy send it in X-Bauta-Proxy-Secret, or make sure only your proxy can reach the server.',
       });
     }
 

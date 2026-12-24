@@ -14,6 +14,7 @@ import {
   permissionsOf,
   ROLES,
   SERVICE_KEY_ACTOR,
+  claimsForActor,
   type AdminActor,
 } from './access.js';
 import { ApiError } from '../rest/query.js';
@@ -431,6 +432,25 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
     await requireService(ctx, req);
     return req.adminActor ?? SERVICE_KEY_ACTOR;
   };
+
+  /**
+   * Studio calls this once when someone signs in with a key (an access token or the service key):
+   * the sign-in is in the audit log, and a service-key sign-in is also raised as a security event.
+   */
+  app.post('/admin/v1/me/sign-in', async (req) => {
+    const actor = await actorOf(req);
+    const claims = claimsForActor(actor);
+    await audit(ctx, req, claims, 'studio.sign_in', actor.label, { credential: actor.kind });
+    if (actor.kind === 'service_key')
+      ctx.telemetry?.log({
+        service: 'security',
+        level: 'warn',
+        event: 'security.service_key_sign_in',
+        message: `Studio was signed in to with the service_role key from ${req.ip}`,
+        data: { ip: req.ip },
+      });
+    return { recorded: true };
+  });
 
   app.get('/admin/v1/me', async (req) => {
     const actor = await actorOf(req);
