@@ -635,6 +635,8 @@ Done: all nine items, each with the test in its right-hand column (`claude/maste
 
 ### M3. Observability and operations
 
+Done: all seven items, each with the test in its right-hand column (`claude/master-mandate`; see the changelog).
+
 | #    | Item                                                                                                                                                | Done when                                      |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
 | M3.1 | SLOs (availability and latency from `request_stats`), error budgets, burn-rate alerts; incidents with acknowledge, assignee, notes and runbook link | Tests and Studio pages                         |

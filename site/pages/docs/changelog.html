@@ -179,6 +179,22 @@
 <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>, and the project uses
 <a href="https://semver.org/">Semantic Versioning</a>.</p>
 <h2 id="unreleased">[Unreleased]</h2>
+<h3 id="observability-master-mandate-phase-m3">Observability (master mandate, phase M3)</h3>
+<p>Seven items from the observability and operations register (<code>docs/roadmap/MASTER-MANDATE.md</code>, M3).</p>
+<ul>
+<li><strong>SLOs and error budgets</strong> (M3.1, migration 0086): availability and latency objectives per service, measured from the request counts, with the budget left, burn rates over 1 hour, 6 hours and 3 days, and one-click fast and slow burn-rate alerts (<code>slo_burn_rate</code>). Observability → SLOs.</li>
+<li><strong>Incident handling</strong> (M3.1): acknowledge, assign, add notes, resolve; a runbook link from the rule. Incidents open in a dialog with their timeline.</li>
+<li><strong>Error tracking</strong> (M3.2, migration 0087): server 5xx errors and Edge Function errors are grouped by a fingerprint of their stack (in-app frames, without line numbers or install paths), with first and last seen, counts per hour and release, the last trace, and regressions when a resolved group comes back. Secrets are scrubbed before storing. Observability → Errors; alert kind <code>error_groups_new</code>.</li>
+<li><strong>More alert kinds and silences</strong> (M3.3, migration 0088): <code>queue_backlog</code>, <code>queue_oldest_age_seconds</code>, <code>workflow_failure_rate</code>, <code>cdn_purges_failing</code>. Silences mute a rule for up to 30 days with a reason; an incident still firing when the silence ends is notified then.</li>
+<li><strong>Traces carried further, and exported</strong> (M3.4, migration 0089): <code>traceparent</code> is allowed and exposed by CORS; a request's transaction sets <code>application_name</code> to its traceparent (visible in <code>pg_stat_activity</code> and the Postgres log); webhook deliveries send <code>traceparent</code> and are spans in the trace; Realtime joins are spans. Stored spans can be sent to an OpenTelemetry collector with the standard <code>OTEL_EXPORTER_OTLP_*</code> variables (<code>GET /admin/v1/observability/trace-export</code>).</li>
+<li><strong>Database server metrics and API breakdown</strong> (M3.5, migration 0090): WAL, checkpoints, disk I/O, temporary files, transaction ID age and dead rows on the Database dashboard, with alert kinds <code>db_xid_wraparound_percent</code>, <code>db_dead_rows_percent</code> and <code>db_temp_bytes_per_min</code>. Requests broken down by table, credential and client (<code>GET /admin/v1/observability/breakdown</code>). Each Edge Function invocation records its peak memory, and stats split cold from warm runs.</li>
+<li><strong>The assistant reads operations data</strong> (M3.6): read-only <code>search_logs</code>, <code>get_trace</code>, <code>list_error_groups</code> and <code>list_incidents</code> tools, for administrators who may read them, with personal data and secrets removed before anything reaches the model.</li>
+<li><strong>New telemetry tables are split by day</strong> (M3.7, D-18): SLO samples, error events and the API breakdown; retention drops whole days. Existing tables are unchanged.</li>
+</ul>
+<p>Fixed along the way:</p>
+<ul>
+<li>The caller's span id in an incoming <code>traceparent</code> was dropped, so a request appeared as a new root in outside tracers. It is now the request span's parent.</li>
+</ul>
 <h3 id="reliability-master-mandate-phase-m2">Reliability (master mandate, phase M2)</h3>
 <p>Nine items from the recovery and reliability register (<code>docs/roadmap/MASTER-MANDATE.md</code>, M2).</p>
 <ul>

@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Observability (master mandate, phase M3)
+
+Seven items from the observability and operations register (`docs/roadmap/MASTER-MANDATE.md`, M3).
+
+- **SLOs and error budgets** (M3.1, migration 0086): availability and latency objectives per service, measured from the request counts, with the budget left, burn rates over 1 hour, 6 hours and 3 days, and one-click fast and slow burn-rate alerts (`slo_burn_rate`). Observability → SLOs.
+- **Incident handling** (M3.1): acknowledge, assign, add notes, resolve; a runbook link from the rule. Incidents open in a dialog with their timeline.
+- **Error tracking** (M3.2, migration 0087): server 5xx errors and Edge Function errors are grouped by a fingerprint of their stack (in-app frames, without line numbers or install paths), with first and last seen, counts per hour and release, the last trace, and regressions when a resolved group comes back. Secrets are scrubbed before storing. Observability → Errors; alert kind `error_groups_new`.
+- **More alert kinds and silences** (M3.3, migration 0088): `queue_backlog`, `queue_oldest_age_seconds`, `workflow_failure_rate`, `cdn_purges_failing`. Silences mute a rule for up to 30 days with a reason; an incident still firing when the silence ends is notified then.
+- **Traces carried further, and exported** (M3.4, migration 0089): `traceparent` is allowed and exposed by CORS; a request's transaction sets `application_name` to its traceparent (visible in `pg_stat_activity` and the Postgres log); webhook deliveries send `traceparent` and are spans in the trace; Realtime joins are spans. Stored spans can be sent to an OpenTelemetry collector with the standard `OTEL_EXPORTER_OTLP_*` variables (`GET /admin/v1/observability/trace-export`).
+- **Database server metrics and API breakdown** (M3.5, migration 0090): WAL, checkpoints, disk I/O, temporary files, transaction ID age and dead rows on the Database dashboard, with alert kinds `db_xid_wraparound_percent`, `db_dead_rows_percent` and `db_temp_bytes_per_min`. Requests broken down by table, credential and client (`GET /admin/v1/observability/breakdown`). Each Edge Function invocation records its peak memory, and stats split cold from warm runs.
+- **The assistant reads operations data** (M3.6): read-only `search_logs`, `get_trace`, `list_error_groups` and `list_incidents` tools, for administrators who may read them, with personal data and secrets removed before anything reaches the model.
+- **New telemetry tables are split by day** (M3.7, D-18): SLO samples, error events and the API breakdown; retention drops whole days. Existing tables are unchanged.
+
+Fixed along the way:
+
+- The caller's span id in an incoming `traceparent` was dropped, so a request appeared as a new root in outside tracers. It is now the request span's parent.
+
 ### Reliability (master mandate, phase M2)
 
 Nine items from the recovery and reliability register (`docs/roadmap/MASTER-MANDATE.md`, M2).
