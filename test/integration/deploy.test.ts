@@ -86,6 +86,29 @@ test('deploy init writes a secure deployment; secrets are private and valid prod
   assert.equal(await main(['deploy', 'init', path.join(work, 'x'), '--domain', 'not a domain', '--yes'], capture()), 1);
 });
 
+test('deploy init --clamav runs ClamAV beside Bauta; without it, no scanner and no extra memory', async () => {
+  const dir = path.join(work, 'deploy-clamav');
+  assert.equal(await main(['deploy', 'init', dir, '--domain', 'api.example.com', '--clamav', '--yes'], capture()), 0);
+  const compose = await readFile(path.join(dir, 'docker-compose.yml'), 'utf8');
+  assert.match(compose, /\n {2}clamav:\n {4}image: clamav\/clamav:1\.4\n/);
+  assert.match(compose, /\n {2}clamav-data:\n/);
+  assert.doesNotMatch(compose.split('clamav:')[1].split('caddy:')[0], /ports:/, 'ClamAV is not published');
+  const cfg = loadConfig(parseEnv(await readFile(path.join(dir, 'bauta.env'), 'utf8')));
+  assert.equal(cfg.sentinel.uploads.clamav, 'clamav:3310');
+  assert.equal(cfg.sentinel.uploads.clamavMaxBytes, 100 * 1024 * 1024);
+  // Production: an upload is refused while the scan can't run (D-5).
+  assert.equal(cfg.sentinel.uploads.clamavOnError, 'reject');
+  const cfgCheck = spawnSync('docker', ['compose', 'config', '--quiet'], { cwd: dir });
+  if (!cfgCheck.error) assert.equal(cfgCheck.status, 0, cfgCheck.stderr?.toString());
+
+  const plain = await readFile(path.join(work, 'deploy', 'docker-compose.yml'), 'utf8');
+  assert.doesNotMatch(plain, /clamav/);
+  assert.equal(
+    loadConfig(parseEnv(await readFile(path.join(work, 'deploy', 'bauta.env'), 'utf8'))).sentinel.uploads.clamav,
+    '',
+  );
+});
+
 test('diagnostics: invalid settings, an unreachable database, and a healthy setup', async () => {
   const bad = await diagnoseEnv({
     DATABASE_URL: 'postgres://u@127.0.0.1:5432/x',

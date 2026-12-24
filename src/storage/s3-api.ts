@@ -4,7 +4,7 @@ import { SecretBox } from '../auth/mfa.js';
 import { audit, requireService, type Ctx } from '../context.js';
 import type { Claims } from '../db/index.js';
 import { ApiError } from '../rest/query.js';
-import { normalizeMime, validateCacheControl, type ObjectRow, type StorageEngine } from './engine.js';
+import { assertScanned, normalizeMime, validateCacheControl, type ObjectRow, type StorageEngine } from './engine.js';
 import { bucketId, objectName, parseRange, probeInsert } from './routes.js';
 import { encodeKey, xmlDecode, xmlEscape, xmlValue } from './s3.js';
 import { decodeChunked, verifyPlain, type ChunkSigning } from './s3-chunked.js';
@@ -530,6 +530,11 @@ export function s3Routes(app: FastifyInstance, ctx: Ctx, engine: StorageEngine, 
     head: boolean,
   ) {
     const r = await findObject(caller, b, name);
+    try {
+      assertScanned(r, caller.claims);
+    } catch (e) {
+      throw new S3ApiError(403, 'AccessDenied', (e as Error).message);
+    }
     const size = Number(r.size);
     const etag = `"${r.md5 ?? r.sha256.slice(0, 32)}"`;
     const inm = req.headers['if-none-match'];

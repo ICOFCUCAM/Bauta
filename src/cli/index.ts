@@ -145,7 +145,7 @@ ${bold('Operations')}
   evidence export [--remote] [--from d] [--to d] [--out f]   A signed compliance evidence pack for a period
                                  (default: the last 90 days; owners and admins)
   evidence verify <pack> [--fingerprint hex]   Check a pack offline: signature, key and every file
-  deploy init --domain d [--email e] [--pitr] [--yes]   A secure production deployment (Docker + HTTPS)
+  deploy init --domain d [--email e] [--pitr] [--clamav] [--yes]   A secure production deployment (Docker + HTTPS)
   deploy add-project <name> --domain d [--site-url u] [--memory 1g] [--db-memory 1g] [--pitr] [--unlisted] [--dir deploy]
                                  Another project on the same server: its own database and Bauta, one Caddy
   deploy projects [--dir deploy] The projects on this server (and refresh the list Studio shows)
@@ -225,6 +225,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         email: { type: 'string' },
         'site-url': { type: 'string' },
         pitr: { type: 'boolean' },
+        clamav: { type: 'boolean' },
         memory: { type: 'string' },
         'primary-ip': { type: 'string' },
         'app-ip': { type: 'string' },
@@ -554,6 +555,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
           email: o.email,
           siteUrl: o['site-url'],
           pitr: o.pitr,
+          clamav: o.clamav,
           version: o.version,
           yes: o.yes,
         });

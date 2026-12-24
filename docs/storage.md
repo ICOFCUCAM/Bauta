@@ -296,7 +296,7 @@ Sentinel refuses a file that contains malware (with `SENTINEL_CLAMAV`) or whose 
 - Storage → **Quarantine** lists the files. **Details** shows the metadata; the contents are never served, not even to administrators. **Release** stores the file in its bucket after all (under its name or another), as its uploader's file, without the checks that refused it; the bucket's other rules (size, types, quota, encryption, versioning) still apply. **Delete** removes it for good. Both are logged in the audit log (`storage.quarantine_release`, `storage.quarantine_delete`).
 - API: `GET /admin/v1/storage/quarantine` (filters `bucket`, `kind`), `GET /admin/v1/storage/quarantine/:id`, `POST /admin/v1/storage/quarantine/:id/release` (`{ "name": "…", "upsert": false }`) and `DELETE /admin/v1/storage/quarantine/:id`. They need the `storage:quarantine` permission, which `owner`, `admin` and `security` have.
 
-A scan that could not run (ClamAV down, a timeout, a file over `SENTINEL_CLAMAV_MAX_BYTES`) is not a finding: `SENTINEL_CLAMAV_ON_ERROR` still decides, and nothing is quarantined.
+A scan that could not run (ClamAV down, a timeout, a file over `SENTINEL_CLAMAV_MAX_BYTES`) is not a finding: `SENTINEL_CLAMAV_ON_ERROR` still decides, and nothing is quarantined. A file kept that way waits for a scan: only its owner and the service key can read it until the rescan finds it clean (see [security](security.md)). Files over the scan limit stay waiting, so raise `SENTINEL_CLAMAV_MAX_BYTES` (and clamd's `StreamMaxLength`) to at least your largest upload.
 
 ## Policies
 

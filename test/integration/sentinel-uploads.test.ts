@@ -208,6 +208,56 @@ test('ClamAV: malware is refused on every path, clean files pass, an outage foll
     const f = (await findings()).find((x) => x.id === 'virus-scan-unavailable');
     assert.ok(f, 'the posture audit reports the outage');
     assert.match(f.detail, /stored without a scan/);
+
+    // Stored that way, it waits for a scan: a signed link (anyone but its owner) gets 423.
+    const row = async (name: string) =>
+      (
+        await s.ctx.db.query(
+          `SELECT scan_status, scan_note FROM storage.objects WHERE bucket_id = 'files' AND name = $1`,
+          [name],
+        )
+      ).rows[0];
+    assert.equal((await row('down.txt')).scan_status, 'pending');
+    const signed = async (name: string) => {
+      const r = await s.app.inject({
+        method: 'POST',
+        url: `/storage/v1/object/sign/files/${name}`,
+        headers: { apikey: service },
+        payload: { expiresIn: 60 },
+      });
+      return s.app.inject({ method: 'GET', url: r.json().signedURL });
+    };
+    const waiting = await signed('down.txt');
+    assert.equal(waiting.statusCode, 423, waiting.body);
+    assert.equal(waiting.json().error, 'scan_pending');
+    // The service key still reads it.
+    const own = await s.app.inject({
+      method: 'GET',
+      url: '/storage/v1/object/authenticated/files/down.txt',
+      headers: { apikey: service },
+    });
+    assert.equal(own.statusCode, 200, own.body);
+    // A file with malware stored during the outage too.
+    assert.equal((await up('files/later-bad.txt', EICAR, 'text/plain')).statusCode, 200);
+    assert.equal((await row('later-bad.txt')).scan_status, 'pending');
+
+    // ClamAV is back: the rescan clears the clean file and withholds the infected one.
+    const back = await fakeClamd();
+    u.clamav = back.address;
+    try {
+      const done = await s.storage.rescanPending(10);
+      assert.deepEqual(done, { checked: 2, clean: 1, infected: 1 });
+      assert.equal((await row('down.txt')).scan_status, null);
+      assert.equal((await signed('down.txt')).statusCode, 200);
+      assert.equal((await row('later-bad.txt')).scan_status, 'infected');
+      const infected = await signed('later-bad.txt');
+      assert.equal(infected.statusCode, 423);
+      assert.equal(infected.json().error, 'malware_detected');
+      // Nothing left to rescan.
+      assert.deepEqual(await s.storage.rescanPending(10), { checked: 0, clean: 0, infected: 0 });
+    } finally {
+      await back.close();
+    }
   } finally {
     await clam.close().catch(() => {});
     u.clamav = '';

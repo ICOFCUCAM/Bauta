@@ -21,6 +21,8 @@ What you get:
 - **Generated secrets:** database passwords, a 64-character JWT secret, and a backup encryption key.
 - **Production defaults:** daily encrypted backups with restore tests, MFA required for owners and admins, `NODE_ENV=production`.
 - **The first owner** is created with a one-time invitation from `invite-owner`, so no key needs copying.
+- **Virus scanning, with `--clamav`:** a ClamAV container beside Bauta (not published, about 1.5 GB of memory) scans every upload up to 100 MiB. While it can't scan (for a few minutes on the first start, while it loads its signatures), uploads are refused.
+- **Only Caddy can name the client's address:** it sends `TRUST_PROXY_SECRET` with each request, so another container can't pretend to be any address and escape Sentinel's limits.
 
 CI deploys exactly this (with `--domain localhost`), checks HTTPS and the diagnostics, and runs an upgrade, on every push.
 

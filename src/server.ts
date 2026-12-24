@@ -450,6 +450,18 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     }),
   );
   if (cfg.sentinel.enabled) storage.inspector = uploadInspector;
+  // Files stored while the virus scan couldn't run are scanned again every minute.
+  const rescans =
+    cfg.sentinel.enabled && cfg.sentinel.uploads.clamav
+      ? setInterval(
+          () =>
+            void storage
+              .rescanPending()
+              .catch((e) => app.log.warn({ err: e }, 'rescanning files waiting for a virus scan failed')),
+          60_000,
+        )
+      : undefined;
+  rescans?.unref();
   // SENTINEL_UPLOAD_QUARANTINE: refused files are kept for review (read on each refusal).
   const quarantine = new Quarantine(db, storage);
   storage.quarantine = quarantine;
@@ -1267,6 +1279,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     opalava,
     async close() {
       schema.stopWatching();
+      if (rescans) clearInterval(rescans);
       clearInterval(housekeeping);
       clearInterval(baselines);
       clearInterval(rolesTimer);

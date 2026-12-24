@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { audit, claimsFor, requireService, type Ctx } from '../context.js';
 import type { Database } from '../db/index.js';
 import { ApiError } from '../rest/query.js';
-import type { BucketRow, ObjectRow, StorageEngine } from '../storage/engine.js';
+import { assertScanned, type BucketRow, type ObjectRow, type StorageEngine } from '../storage/engine.js';
 import { bucketTag, objectTag } from '../storage/workers.js';
 import { negotiateFormat, parseTransform, type ImageService, type TransformParams } from './service.js';
 import type { MediaTools } from './video.js';
@@ -124,6 +124,7 @@ export function imageRoutes(
     const { bucket, name } = names(req);
     const row = await publicRow(bucket, name);
     if (!row) throw new ApiError(404, 'Object not found', 'not_found');
+    assertScanned(row, undefined);
     return send(req, reply, row, await requested(req.query as Record<string, unknown>, row.b), true);
   });
 
@@ -137,6 +138,7 @@ export function imageRoutes(
           .rows,
     );
     if (!rows[0]) throw new ApiError(404, 'Object not found', 'not_found');
+    assertScanned(rows[0], claims);
     return rows[0];
   };
 
@@ -160,6 +162,7 @@ export function imageRoutes(
       name,
     ]);
     if (!rows[0]) throw new ApiError(404, 'Object not found', 'not_found');
+    assertScanned(rows[0], undefined);
     // Only the signed parameters count; query-string changes are ignored.
     return send(req, reply, rows[0], parseTransform(signed), false);
   });

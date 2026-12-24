@@ -13,6 +13,7 @@ import { ApiError } from '../rest/query.js';
 import { parseTransform } from '../images/service.js';
 import type { Claims, Database } from '../db/index.js';
 import {
+  assertScanned,
   normalizeMime,
   storageError,
   validateCacheControl,
@@ -325,6 +326,8 @@ export function storageRoutes(app: FastifyInstance, ctx: Ctx, engine: StorageEng
     obj: ObjectRow,
     opts: { cacheable?: boolean; bucket?: BucketRow; via?: DownloadVia; claims?: Claims } = {},
   ) {
+    // Not virus-scanned yet: its owner's only (public and signed links included); infected: nobody's.
+    assertScanned(obj, opts.claims);
     const etag = `"${obj.sha256}"`;
     const size = Number(obj.size);
     const modified = new Date(obj.updated_at);

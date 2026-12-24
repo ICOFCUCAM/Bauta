@@ -1708,9 +1708,11 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
         clamav: str('SENTINEL_CLAMAV', ''),
         clamavTimeoutMs: int('SENTINEL_CLAMAV_TIMEOUT_MS', 30_000, 100, 600_000),
         clamavMaxBytes: int('SENTINEL_CLAMAV_MAX_BYTES', 25 * 1024 * 1024, 1),
+        // In production a file is refused while the scan can't run (D-5); elsewhere it is stored as
+        // pending, readable only by its owner until a rescan passes.
         clamavOnError: str(
           'SENTINEL_CLAMAV_ON_ERROR',
-          byProfile('allow', { enterprise: 'reject', 'high-risk': 'reject' }),
+          env === 'production' ? 'reject' : byProfile('allow', { enterprise: 'reject', 'high-risk': 'reject' }),
         ) as 'allow' | 'reject',
         quarantine: bool('SENTINEL_UPLOAD_QUARANTINE', false),
       },
