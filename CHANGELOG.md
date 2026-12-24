@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Developer experience (master mandate, phase M5)
+
+Five developer-experience items (`docs/roadmap/MASTER-MANDATE.md`, M5). Every change is additive: no endpoint, response or default changed for valid requests.
+
+- **Supabase compatibility** (M5.1): `supabase-js` tests for `functions.invoke`, presence, OAuth with PKCE, MFA, one-time codes, resumable (TUS) uploads, image transforms, and a real `supabase/migrations` folder through `bauta migration up --dir`. Two known differences are listed in `docs/supabase-comparison.md`.
+- **Framework smoke apps** (M5.2): Next.js, React, Vue, SvelteKit, Astro, Nuxt and Angular apps install the client from the checkout, build, and run the Connect snippet against a test server; one CI job per framework. The SvelteKit snippet now targets SvelteKit 3; an Angular target was added to Connect.
+- **Examples** (M5.3): `examples/` with tested starters: a Next.js todo app (server actions, HttpOnly session cookies, row level security, checked in a browser as two users), a Python command-line app (ruff, mypy strict, pytest) and a Flutter app whose Dart core is analysed and tested in CI.
+- **Types for more languages** (M5.4): `GET /rest/v1/_types?lang=python|dart|swift|kotlin|csharp` and `bauta types --lang`. Names from the schema are escaped per language and made unique. Golden files in `test/golden/types/` are compiled in CI with each client's toolchain.
+- **Request validation** (M5.5): bodies of the admin groups are checked against `/openapi.json` before the handler runs; a body of the wrong shape gets `400 validation_failed` naming the field. Three spec entries were corrected to match their handlers (custom member roles, `expires_in_days: "never"`, function secret scopes).
+- **OpenAPI for your tables** (M5.5): `GET /rest/v1/` with `Accept: application/openapi+json` returns OpenAPI 3.1 for the tables, views and functions, with JSON Schema rows; tests check that returned rows match it.
+- **Fixed: WAL archiving paused during scheduled base backups** (found while checking M5): the point-in-time recovery loop waited for a scheduled base backup to finish, so on a large database finished WAL segments were neither archived nor copied off-site until it did. The scheduled backup now runs in the background, as off-site copies already did. The multipart path of off-site uploads (files over 16 MB) is now tested.
+
 ### Studio (master mandate, phase M4)
 
 The Studio redesign: one application shell with specialised working areas per module (`docs/roadmap/MASTER-MANDATE.md`, M4; `docs/roadmap/STUDIO-CONSOLE.md`). No page address, API or permission was removed; old addresses still open their pages.

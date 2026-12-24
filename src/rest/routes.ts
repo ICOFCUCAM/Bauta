@@ -8,6 +8,7 @@ import type { Claims, Database } from '../db/index.js';
 import { API_TYPES, ApiError, Params, setMaxRows, insertSql, qualified, updateSet, whereClause } from './query.js';
 import { planRead, topLevelQuery } from './embed.js';
 import { generateTypes } from './typegen.js';
+import { tablesOpenApi } from './openapi-tables.js';
 import { generateTypesFor, TYPE_LANGS, type TypeLang } from './typegen-langs.js';
 import type { SchemaCache, Table } from './schema.js';
 
@@ -169,9 +170,12 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
   }
 
   // OpenAPI-ish description of what is exposed (service role only — avoids handing attackers a map).
-  app.get('/rest/v1/', async (req) => {
+  app.get('/rest/v1/', async (req, reply) => {
     await requireService(ctx, req);
     await schemaNow().load();
+    // OpenAPI 3.1 for the tables, views and functions, when asked for as PostgREST does (M5.5).
+    if (/application\/openapi\+json/.test(String(req.headers.accept ?? '')))
+      return reply.type('application/openapi+json; charset=utf-8').send(tablesOpenApi(schemaNow()));
     return {
       tables: [...schemaNow().tables.values()].map((t) => ({
         name: t.name,

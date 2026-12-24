@@ -159,3 +159,99 @@ function hasPython() {
     return false;
   }
 }
+
+// M5.5: OpenAPI for the project's own tables, and the rows the API returns match it.
+type JSchema = {
+  type?: string | string[];
+  properties?: Record<string, JSchema>;
+  required?: string[];
+  items?: JSchema;
+  enum?: unknown[];
+  $ref?: string;
+};
+/** Where a value breaks the schema (types, required, enums, items), or [] when it matches. */
+function mismatches(v: unknown, sc: JSchema, defs: Record<string, JSchema>, at = '$'): string[] {
+  if (sc.$ref) return mismatches(v, defs[sc.$ref.split('/').pop()!], defs, at);
+  const types = [sc.type].flat().filter(Boolean) as string[];
+  const kind = v === null ? 'null' : Array.isArray(v) ? 'array' : Number.isInteger(v) ? 'integer' : typeof v;
+  if (types.length && !types.some((t) => t === kind || (t === 'number' && kind === 'integer')))
+    return [`${at}: ${kind} is not ${types.join('|')}`];
+  if (sc.enum && !sc.enum.includes(v)) return [`${at}: ${JSON.stringify(v)} is not one of ${sc.enum}`];
+  if (Array.isArray(v) && sc.items) return v.flatMap((x, i) => mismatches(x, sc.items!, defs, `${at}[${i}]`));
+  if (kind === 'object') {
+    const o = v as Record<string, unknown>;
+    return [
+      ...(sc.required ?? []).filter((k) => !(k in o)).map((k) => `${at}.${k}: missing`),
+      ...Object.entries(sc.properties ?? {}).flatMap(([k, p]) =>
+        k in o ? mismatches(o[k], p, defs, `${at}.${k}`) : [],
+      ),
+    ];
+  }
+  return [];
+}
+
+test('OpenAPI for the tables, views and functions; rows returned match it', async () => {
+  const key = await s.ctx.jwt.serviceKey;
+  const plain = await s.app.inject({ url: '/rest/v1/', remoteAddress: newIp(), headers: { apikey: key } });
+  assert.ok(Array.isArray(plain.json().tables), 'without the Accept header the listing is unchanged');
+
+  const r = await s.app.inject({
+    url: '/rest/v1/',
+    remoteAddress: newIp(),
+    headers: { apikey: key, accept: 'application/openapi+json' },
+  });
+  assert.equal(r.statusCode, 200);
+  assert.match(r.headers['content-type'] as string, /^application\/openapi\+json/);
+  const spec = r.json();
+  assert.equal(spec.openapi, '3.1.0');
+  assert.deepEqual(Object.keys(spec.paths).sort(), ['/happy_people', '/people', '/rpc/add', '/rpc/people_named']);
+  assert.deepEqual(Object.keys(spec.paths['/people']).sort(), ['delete', 'get', 'patch', 'post']);
+  assert.deepEqual(Object.keys(spec.paths['/happy_people']), ['get'], 'a view is read-only');
+  const people = spec.components.schemas.people;
+  assert.deepEqual(people.properties.mood, { type: 'string', enum: ['happy', 'sad'] });
+  assert.deepEqual(people.properties.nickname, { type: ['string', 'null'] });
+  assert.deepEqual(people.properties.tags, { type: 'array', items: { type: 'string' } });
+  assert.deepEqual(people.properties.born, { type: ['string', 'null'], format: 'date' });
+  const insert = spec.paths['/people'].post.requestBody.content['application/json'].schema.oneOf[0];
+  assert.deepEqual(insert.required, ['name'], 'columns with defaults or that take null may be left out');
+  assert.deepEqual(spec.paths['/rpc/add'].post.requestBody.content['application/json'].schema.required, ['a', 'b']);
+  for (const m of JSON.stringify(spec).match(/"#\/components\/schemas\/[^"]+"/g) ?? [])
+    assert.ok(spec.components.schemas[m.slice(22, -1)], m);
+
+  // Rows the API returns match the documented row schema.
+  await s.ctx.db.query(
+    `INSERT INTO public.people (name, nickname, mood, tags, profile, score, born, "weird name")
+     VALUES ('Ada', null, 'sad', '{a,b}', '{"x": [1]}', 12.5, '1815-12-10', 7), ('Bo', 'B', 'happy', '{}', null, null, null, null)`,
+  );
+  const rows = await s.app.inject({
+    url: '/rest/v1/people?select=*',
+    remoteAddress: newIp(),
+    headers: { apikey: key },
+  });
+  assert.equal(rows.statusCode, 200);
+  const schema = spec.paths['/people'].get.responses['200'].content['application/json'].schema;
+  assert.deepEqual(mismatches(rows.json(), schema, spec.components.schemas), []);
+  assert.equal(rows.json().length, 2);
+  const view = await s.app.inject({ url: '/rest/v1/happy_people', remoteAddress: newIp(), headers: { apikey: key } });
+  assert.deepEqual(
+    mismatches(
+      view.json(),
+      spec.paths['/happy_people'].get.responses['200'].content['application/json'].schema,
+      spec.components.schemas,
+    ),
+    [],
+  );
+  const sum = await s.app.inject({
+    method: 'POST',
+    url: '/rest/v1/rpc/add',
+    remoteAddress: newIp(),
+    headers: { apikey: key },
+    payload: { a: 2, b: 3 },
+  });
+  assert.deepEqual(
+    mismatches(sum.json(), spec.paths['/rpc/add'].post.responses['200'].content['application/json'].schema, {}),
+    [],
+  );
+  // A broken row would be caught: the checker is not a no-op.
+  assert.notDeepEqual(mismatches([{ id: 'one' }], schema, spec.components.schemas), []);
+});

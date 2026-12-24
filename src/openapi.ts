@@ -207,9 +207,23 @@ export function openApiSpec(): Record<string, unknown> {
 
       // ------------------------------------------------------------------ rest
       '/rest/v1/': {
-        get: op('REST', 'Describe exposed tables and functions', SERVICE, {
-          responses: { 200: ok('Schema'), ...errors(403) },
-        }),
+        get: op(
+          'REST',
+          'Describe exposed tables and functions; with Accept: application/openapi+json, as an OpenAPI 3.1 document',
+          SERVICE,
+          {
+            parameters: [
+              {
+                name: 'Accept',
+                in: 'header',
+                required: false,
+                description: 'application/openapi+json for OpenAPI 3.1 (paths per table, view and function)',
+                schema: { type: 'string' },
+              },
+            ],
+            responses: { 200: ok('Schema, or the OpenAPI document'), ...errors(403) },
+          },
+        ),
       },
       '/rest/v1/_reload': {
         post: op('REST', 'Reload the schema cache', SERVICE, { responses: { 200: ok('Reloaded'), ...errors(403) } }),
@@ -3584,7 +3598,11 @@ export function openApiSpec(): Record<string, unknown> {
             required: ['email', 'role'],
             properties: {
               email: { type: 'string' },
-              role: { enum: ['owner', 'admin', 'developer', 'security', 'read_only', 'billing'] },
+              role: {
+                type: 'string',
+                description:
+                  'owner, admin, developer, security, read_only, billing, or a custom role (POST /admin/v1/roles)',
+              },
             },
           }),
           responses: { 201: ok('The member, with invite_url and email_sent'), ...errors(400, 403, 409) },
@@ -3596,7 +3614,11 @@ export function openApiSpec(): Record<string, unknown> {
           requestBody: body({
             type: 'object',
             properties: {
-              role: { enum: ['owner', 'admin', 'developer', 'security', 'read_only', 'billing'] },
+              role: {
+                type: 'string',
+                description:
+                  'owner, admin, developer, security, read_only, billing, or a custom role (POST /admin/v1/roles)',
+              },
               status: { enum: ['active', 'disabled'] },
             },
           }),
@@ -3626,9 +3648,21 @@ export function openApiSpec(): Record<string, unknown> {
             properties: {
               name: { type: 'string', maxLength: 64 },
               scopes: { type: 'array', items: { type: 'string' } },
-              role: { enum: ['owner', 'admin', 'developer', 'security', 'read_only', 'billing'] },
+              role: {
+                type: 'string',
+                description:
+                  'owner, admin, developer, security, read_only, billing, or a custom role (POST /admin/v1/roles)',
+              },
               full_access: { type: 'boolean', default: false },
-              expires_in_days: { type: ['integer', 'null'], minimum: 1, maximum: 365, default: 90 },
+              expires_in_days: {
+                anyOf: [
+                  { type: 'integer', minimum: 1, maximum: 365 },
+                  { type: 'null' },
+                  { type: 'string', enum: ['never'] },
+                ],
+                default: 90,
+                description: 'Days, 1 to 365; null or "never" for a token that never expires (owners only)',
+              },
               expires_at: { type: 'string', format: 'date-time' },
               allowed_cidrs: { type: 'array', maxItems: 20, items: { type: 'string' } },
             },
@@ -3661,7 +3695,14 @@ export function openApiSpec(): Record<string, unknown> {
             type: 'object',
             properties: {
               grace_hours: { type: 'integer', minimum: 0, maximum: 168, default: 0 },
-              expires_in_days: { type: ['integer', 'null'], minimum: 1, maximum: 365 },
+              expires_in_days: {
+                anyOf: [
+                  { type: 'integer', minimum: 1, maximum: 365 },
+                  { type: 'null' },
+                  { type: 'string', enum: ['never'] },
+                ],
+                description: 'Days, 1 to 365; null or "never" for never (owners only)',
+              },
               expires_at: { type: 'string', format: 'date-time' },
             },
           }),
@@ -5966,7 +6007,22 @@ export function openApiSpec(): Record<string, unknown> {
       '/admin/v1/function-secrets/{name}': {
         parameters: [path('name', 'Secret name')],
         put: op('Edge Functions', 'Set a secret', SERVICE, {
-          requestBody: body({ type: 'object', required: ['value'], properties: { value: { type: 'string' } } }),
+          requestBody: body({
+            type: 'object',
+            properties: {
+              value: {
+                type: 'string',
+                maxLength: 16384,
+                description: 'Needed for a new secret; a new value keeps the old one as a version',
+              },
+              description: { type: 'string', maxLength: 300 },
+              functions: {
+                type: ['array', 'null'],
+                items: { type: 'string' },
+                description: 'Only these functions see it; null: every function',
+              },
+            },
+          }),
           responses: { 200: ok('Saved'), ...errors(400) },
         }),
         delete: op('Edge Functions', 'Delete a secret', SERVICE, { responses: { 204: ok('Deleted'), ...errors(404) } }),

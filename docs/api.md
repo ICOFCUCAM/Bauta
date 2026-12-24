@@ -13,6 +13,10 @@ Errors always have this shape:
 { "error": "machine_readable_code", "message": "Human readable message", "request_id": "…" }
 ```
 
+### Request validation
+
+Request bodies of the admin groups (Deployments, Organisation, Workflows, Webhooks, Project webhooks, Members, Access, Edge Functions, Backups, Settings) are checked against `/openapi.json` before the handler runs. Only the shape is checked: the types of fields, required fields and nested objects and lists. A body of the wrong shape gets `400` with the error `validation_failed` and a message naming the field, for example `Invalid request body: enabled must be boolean`. Extra fields are allowed, nothing is converted, and no defaults are filled in. Allowed values (enums, patterns, ranges) are still checked by each handler, which keeps its own error codes such as `invalid_expiry`. The check runs before sign-in is checked, so a request with no key and a body of the wrong shape gets `400` rather than `401`; it reveals nothing the public spec doesn't. Auth, REST, Storage and Realtime bodies are not validated this way.
+
 Every response carries an `X-Request-Id` header. Send your own `X-Request-Id` (8–128 characters from `A-Za-z0-9._-`) to correlate logs across services.
 
 Every response also carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds until the window resets), so clients can pace themselves. 429 responses include `Retry-After`.
@@ -274,6 +278,14 @@ For the other clients add `?lang=` (or `bauta types --lang <language>`). Each gi
 | `csharp` | Records with `JsonPropertyName`, enums with a converter                       | .NET 8 (C# 11), System.Text.Json |
 
 Dates and times are strings, as the API sends them; `numeric` is a floating-point number. The generated files are checked against golden files in `test/golden/types/`, and CI compiles each with its client's toolchain.
+
+### OpenAPI for your tables
+
+`GET /rest/v1/` with `Accept: application/openapi+json` (service key) returns an OpenAPI 3.1 document for the tables, views and functions this project exposes, as PostgREST does. Tables get `get`, `post` (one row or a list; `on_conflict` for upserts), `patch` and `delete`; views get `get`; functions get `POST /rpc/<name>`. Each column is a filter parameter (`?title=eq.Milk`). Row schemas are under `components.schemas`: enums list their values, columns that accept null have `"null"` in their type, and insert bodies leave out columns with a default or that accept null. Without the header, `GET /rest/v1/` returns the plain listing as before. Integration tests check that the rows the API returns match the document.
+
+```sh
+curl -H "apikey: $SERVICE_KEY" -H "Accept: application/openapi+json" http://localhost:54321/rest/v1/ > database.openapi.json
+```
 
 ## GraphQL (`/graphql/v1`)
 

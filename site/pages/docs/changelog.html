@@ -179,6 +179,17 @@
 <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>, and the project uses
 <a href="https://semver.org/">Semantic Versioning</a>.</p>
 <h2 id="unreleased">[Unreleased]</h2>
+<h3 id="developer-experience-master-mandate-phase-m5">Developer experience (master mandate, phase M5)</h3>
+<p>Five developer-experience items (<code>docs/roadmap/MASTER-MANDATE.md</code>, M5). Every change is additive: no endpoint, response or default changed for valid requests.</p>
+<ul>
+<li><strong>Supabase compatibility</strong> (M5.1): <code>supabase-js</code> tests for <code>functions.invoke</code>, presence, OAuth with PKCE, MFA, one-time codes, resumable (TUS) uploads, image transforms, and a real <code>supabase/migrations</code> folder through <code>bauta migration up --dir</code>. Two known differences are listed in <code>docs/supabase-comparison.md</code>.</li>
+<li><strong>Framework smoke apps</strong> (M5.2): Next.js, React, Vue, SvelteKit, Astro, Nuxt and Angular apps install the client from the checkout, build, and run the Connect snippet against a test server; one CI job per framework. The SvelteKit snippet now targets SvelteKit 3; an Angular target was added to Connect.</li>
+<li><strong>Examples</strong> (M5.3): <code>examples/</code> with tested starters: a Next.js todo app (server actions, HttpOnly session cookies, row level security, checked in a browser as two users), a Python command-line app (ruff, mypy strict, pytest) and a Flutter app whose Dart core is analysed and tested in CI.</li>
+<li><strong>Types for more languages</strong> (M5.4): <code>GET /rest/v1/_types?lang=python|dart|swift|kotlin|csharp</code> and <code>bauta types --lang</code>. Names from the schema are escaped per language and made unique. Golden files in <code>test/golden/types/</code> are compiled in CI with each client's toolchain.</li>
+<li><strong>Request validation</strong> (M5.5): bodies of the admin groups are checked against <code>/openapi.json</code> before the handler runs; a body of the wrong shape gets <code>400 validation_failed</code> naming the field. Three spec entries were corrected to match their handlers (custom member roles, <code>expires_in_days: &quot;never&quot;</code>, function secret scopes).</li>
+<li><strong>OpenAPI for your tables</strong> (M5.5): <code>GET /rest/v1/</code> with <code>Accept: application/openapi+json</code> returns OpenAPI 3.1 for the tables, views and functions, with JSON Schema rows; tests check that returned rows match it.</li>
+<li><strong>Fixed: WAL archiving paused during scheduled base backups</strong> (found while checking M5): the point-in-time recovery loop waited for a scheduled base backup to finish, so on a large database finished WAL segments were neither archived nor copied off-site until it did. The scheduled backup now runs in the background, as off-site copies already did. The multipart path of off-site uploads (files over 16 MB) is now tested.</li>
+</ul>
 <h3 id="studio-master-mandate-phase-m4">Studio (master mandate, phase M4)</h3>
 <p>The Studio redesign: one application shell with specialised working areas per module (<code>docs/roadmap/MASTER-MANDATE.md</code>, M4; <code>docs/roadmap/STUDIO-CONSOLE.md</code>). No page address, API or permission was removed; old addresses still open their pages.</p>
 <ul>

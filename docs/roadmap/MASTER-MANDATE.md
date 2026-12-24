@@ -146,12 +146,12 @@ Part 10. `D-n` points to a decision in Part 9.
 | --------------------------------- | ------ | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------- |
 | Generated REST API                | I + O  | `src/rest/routes.ts`, `query.ts`, `embed.ts`; tests `api.test.ts`, `supabase-compat.test.ts` | Schema cache never invalidated across servers or after outside DDL; 6–7 round trips a request; only `count=exact` | **M1.8**, M6.1 |
 | GraphQL                           | V + O  | `src/graphql/`; tests `graphql.test.ts`                                                      | To-many relations are N+1; no cost limit or subscriptions                                                         | M6.5           |
-| OpenAPI                           | I      | `src/openapi.ts` (platform routes, hand-written); test `platform.test.ts:20`                 | No OpenAPI for user tables; spec not checked against handlers                                                     | M5.5           |
+| OpenAPI                           | I      | `src/openapi.ts` (platform routes, hand-written); test `platform.test.ts:20`                 | No OpenAPI for user tables; spec not checked against handlers                                                     | M5.5 (done)    |
 | API key management                | V      | `src/admin/api-keys.ts`; tests `api-access.test.ts`, `leaked-keys.test.ts`                   | No scoped or expiring keys; legacy JWT keys never expire                                                          | D-11           |
 | JWT validation                    | V      | `src/auth/jwt.ts:171-252`; test `auth-security.test.ts`                                      | Own tokens not audience-checked                                                                                   | —              |
 | API versioning policy             | M      | `/v1` prefixes only                                                                          | No deprecation headers or contract-change gate                                                                    | M6.1, D-12     |
 | Rate limiting                     | I      | Sentinel per-IP fixed window, shared counters; tests `api.test.ts`, `coordination.test.ts`   | No per-key, per-user or per-route limits                                                                          | M6.8           |
-| Request validation                | A      | Hand-checked bodies; 2 MB limit                                                              | No schema validation                                                                                              | M5.5           |
+| Request validation                | A      | Hand-checked bodies; 2 MB limit                                                              | No schema validation                                                                                              | M5.5 (done)    |
 | API gateway                       | A      | One Fastify process plus Caddy                                                               | No per-route policy layer                                                                                         | D-1            |
 | Request tracing                   | I      | traceparent in and out, DB and function spans; test `observability.test.ts:154`              | Not carried into webhooks, Realtime or Postgres; `traceparent` missing from CORS headers; no OTLP trace export    | M3.4           |
 | API analytics                     | I      | `bauta.request_stats` rollups                                                                | No per-table, per-key or per-client breakdown                                                                     | M3.5           |
@@ -288,19 +288,19 @@ Part 10. `D-n` points to a decision in Part 9.
 
 The full Studio and SDK tables are in Part 6 and Part 7. In short:
 
-| Item                         | Status | Gap                                                                              | Plan |
-| ---------------------------- | ------ | -------------------------------------------------------------------------------- | ---- |
-| Six-domain navigation        | P      | Four groups; no Developer Workspace or Administration                            | M4.1 |
-| Design tokens                | I      | No spacing or type scale; dark theme defined twice; no reduced-motion rule       | M4.2 |
-| Charts                       | I      | No y-axis labels, legends, multi-series or keyboard tooltips                     | M4.3 |
-| Overview KPIs                | I      | No function, realtime or event-throughput tiles; no recent deployments; no costs | M4.4 |
-| Topology                     | A      | Fixed columns; no inspector, refresh, queues or external services                | M4.5 |
-| Deployment management page   | M      | Nothing in Studio                                                                | M4.6 |
-| Context navigation           | I      | One-level breadcrumbs; 25 flat Database tabs; one long function page             | M4.7 |
-| Framework quickstarts        | I      | Snippets never run                                                               | M5.2 |
-| SDKs                         | V      | JS, Python, Dart, Kotlin, Swift, C# in CI; no Go, Java, PHP                      | D-19 |
-| Supabase compatibility tests | I      | No functions, presence, OAuth, MFA, OTP, TUS, transforms                         | M5.1 |
-| Examples and tutorials       | M      | No `examples/`                                                                   | M5.3 |
+| Item                         | Status | Gap                                                                              | Plan        |
+| ---------------------------- | ------ | -------------------------------------------------------------------------------- | ----------- |
+| Six-domain navigation        | P      | Four groups; no Developer Workspace or Administration                            | M4.1        |
+| Design tokens                | I      | No spacing or type scale; dark theme defined twice; no reduced-motion rule       | M4.2        |
+| Charts                       | I      | No y-axis labels, legends, multi-series or keyboard tooltips                     | M4.3        |
+| Overview KPIs                | I      | No function, realtime or event-throughput tiles; no recent deployments; no costs | M4.4        |
+| Topology                     | A      | Fixed columns; no inspector, refresh, queues or external services                | M4.5        |
+| Deployment management page   | M      | Nothing in Studio                                                                | M4.6        |
+| Context navigation           | I      | One-level breadcrumbs; 25 flat Database tabs; one long function page             | M4.7        |
+| Framework quickstarts        | I      | Snippets never run                                                               | M5.2        |
+| SDKs                         | V      | JS, Python, Dart, Kotlin, Swift, C# in CI; no Go, Java, PHP                      | D-19        |
+| Supabase compatibility tests | I      | No functions, presence, OAuth, MFA, OTP, TUS, transforms                         | M5.1        |
+| Examples and tutorials       | M      | No `examples/`                                                                   | M5.3 (done) |
 
 ## Part 3. Competitive comparison
 
@@ -675,6 +675,14 @@ removed.
 | M4.C6 | Validation: every route, entry, module switch, project and environment switch, permissions per role, deep links, generated code, copy, both themes, 390 px                                                                                                | Full e2e and integration suites green                                                                       |
 
 ### M5. Developer experience
+
+Done: all five items, each with the test in its right-hand column (`claude/master-mandate`; see
+the changelog). Not covered: the Flutter screens of `examples/flutter-todos` are not built in CI
+(its pure-Dart core is), because that needs the Flutter SDK in CI; the Swift, Kotlin and C#
+golden files are compiled only in CI, as this workspace has no toolchain for them. Two
+differences from `supabase-js` are documented in `docs/supabase-comparison.md` and await an
+owner decision. Request validation checks the shape of bodies only; allowed values stay with
+the handlers.
 
 | #    | Item                                                                                          | Done when                                             |
 | ---- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------- |

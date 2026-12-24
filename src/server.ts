@@ -137,6 +137,7 @@ import { licenceRoutes } from './licensing/routes.js';
 import { projectRoutes } from './admin/project.js';
 import { projectsRoutes } from './admin/projects.js';
 import { openApiSpec } from './openapi.js';
+import { openApiPath, validatedBodies } from './openapi-validation.js';
 import { Enforcer } from './opalava/enforce.js';
 import { OpalavaConnector } from './opalava/connector.js';
 import { opalavaRoutes } from './opalava/routes.js';
@@ -272,6 +273,8 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
           )(cfg.sentinel.trustProxy)
         : cfg.sentinel.trustProxy,
     bodyLimit: 2 * 1024 * 1024,
+    // Body schemas (openapi-validation.ts) only check: no coercion, no defaults, nothing removed.
+    ajv: { customOptions: { coerceTypes: false, useDefaults: false, removeAdditional: false, strict: false } },
     // Reject __proto__ / constructor.prototype keys outright.
     onProtoPoisoning: 'error',
     onConstructorPoisoning: 'error',
@@ -315,6 +318,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const routes: string[] = [];
   app.addHook('onRoute', (r) => {
     for (const m of [r.method].flat()) routes.push(`${m} ${r.url}`);
+  });
+  // Request bodies of the validated route groups are checked against the OpenAPI spec (M5.5).
+  const bodySchemas = validatedBodies();
+  app.addHook('onRoute', (r) => {
+    const schema = bodySchemas.get(`${[r.method].flat()[0]} ${openApiPath(r.url)}`);
+    if (schema && !r.schema?.body) r.schema = { ...r.schema, body: schema };
   });
 
   // JWT secret rotation: values sealed with the previous secret keep opening until re-sealed.
@@ -890,6 +899,9 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
           request_id: req.id,
         });
       if (err instanceof ApiError) return send(err.status, err.code, err.message);
+      // A body that doesn't match the OpenAPI spec (openapi-validation.ts), e.g. "url must match format \"uri\"".
+      if ((err as { validation?: unknown }).validation)
+        return send(400, 'validation_failed', `Invalid request body: ${err.message.replace(/^body\/?/, '').trim()}`);
       const mapped = err.code ? pgStatus(err.code) : undefined;
       if (mapped) {
         // Repeated permission errors look like someone probing RLS boundaries.
