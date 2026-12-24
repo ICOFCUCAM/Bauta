@@ -47,6 +47,10 @@ The invitee opens the link, chooses a name and a password (the project's passwor
 - Nobody can change their own role or status.
 - The last active owner can't be demoted, disabled or removed.
 
+### Custom roles
+
+Besides the built-in roles, owners and admins can build roles from the permission list (Studio → Access → **Custom roles**, or `GET/POST /admin/v1/roles`, `PATCH/DELETE /admin/v1/roles/:name`). A custom role is assigned to members, and offered when inviting, like a built-in one; its members' tokens are capped by it in the same way. It cannot hold `access:manage`, `licence:manage` or `sql:write` (any SQL runs as the database owner, which could change the members table itself), so it never lets its members widen their own access; `sql:read` is allowed. Changing a role applies to its members at once on this server and within 30 seconds on the others; a role that members have can't be deleted. Its name is 3 to 31 lowercase letters, digits or `_`. Every change is audited (`role.create`, `role.update`, `role.delete`).
+
 ### Members API
 
 | Method & path                                                    | Description                                                                                                                                 |
@@ -77,6 +81,40 @@ The service key can do anything, never expires, and the audit log can only call 
 - **Named:** the audit log records `token:<name> (stp_pat_abcd…)`.
 
 Keep the service key for emergencies and server-side code that truly needs everything.
+
+## Privileged access
+
+Studio → **Privileged access** (`#/privileged`). Three controls for the operations that are hard to undo; every step is in the tamper-evident audit log (`privileged.*` actions).
+
+### Protected operations (two-person rule)
+
+Owners and admins choose which operations need a second person: restoring a backup, point-in-time restore and recovery, dropping the PITR slot, database failover, a PostgreSQL major upgrade, changing the database password, re-sealing secrets, activating or revoking a signing key, rotating an API key, changing a member's role or status, removing a member, resetting a member's two-factor, rotating the OPALAVA or evidence key, and purging a queue (`GET /admin/v1/privileged/policy` lists them). Protection needs at least two active owners or admins.
+
+A protected operation is refused with **428** `approval_required` until another owner or admin approves it:
+
+1. The member asks for that operation on that exact path, with a reason: Studio offers this when the operation is refused, or `POST /admin/v1/privileged/requests {"kind":"approval","method":"POST","path":"/admin/v1/backups/<id>/restore","reason":"..."}`.
+2. Another owner or admin who could do the operation themselves approves it (`POST /admin/v1/privileged/requests/:id/approve`, or reject with a note). Nobody decides on their own request.
+3. The requester repeats the action within an hour. Studio adds the approval by itself; over the API, send `X-Bauta-Approval: <request id>`. An approval works once, for that member and that path.
+
+Removing protection is itself protected: it needs an approval of `PUT /admin/v1/privileged/policy` (or a break-glass). Requests wait 24 hours for a decision.
+
+### Roles for a while (just-in-time elevation)
+
+A member asks for a higher role (admin, developer, security, read-only or billing) for up to 8 hours with a reason (`{"kind":"elevation","role":"admin","minutes":60,"reason":"..."}`). Once another owner or admin approves it, the member's Studio sessions have both roles' permissions; it ends by itself, or earlier with **End now** (`POST /admin/v1/privileged/requests/:id/end`). `GET /admin/v1/me` shows `member.elevated` while it lasts. It applies to Studio sessions, not to access tokens.
+
+### Break-glass
+
+In an emergency an owner, or the holder of the service key, opens a break-glass window of up to 60 minutes with a reason (`POST /admin/v1/privileged/break-glass {"reason":"...","minutes":30}`). Until it ends, that person's protected operations need no approval. Every owner is emailed at once, a `security.break_glass` error is written to the logs (alert rules can page on it), and every operation used under it is audited as `privileged.break_glass_used`. With the service key, a protected operation always needs a break-glass: the service key cannot ask for approvals.
+
+## Organisation
+
+One Bauta project can be the **organisation** that the others trust for their Studio sign-in (Studio → **Organisation**). It becomes an OpenID Connect provider for its own team members at `<its address>/org/v1`. A member then signs in to any of the organisation's projects with their organisation account and two-factor.
+
+1. In the organisation's Studio, **Add project** with its name and address (`POST /admin/v1/org/projects {"name","url","roles"}`), optionally limited to some of the organisation's roles. A client id and secret are made for it; the secret is shown once.
+2. In that project's Studio, open Settings → Team access → Single sign-on and enter the issuer, client id and secret shown. Choose its email domains (`*` lets in every member the organisation vouches for) and the role new people get there.
+3. Signing in there with **Organisation account** opens the organisation's Studio, where the member (signed in, two-factor done) approves that one sign-in.
+
+What crosses between projects is only a signed statement, valid for five minutes, that this member (email, name and their role in the organisation, in `bauta_org_role`) is signing in to the project they approved. The authorization code works once, within 60 seconds, with PKCE, and only for the project's registered address. Each project still decides who may enter and with which role, and keeps its own members, sessions and audit log (`org.sign_in` in the organisation's, `member.sign_in` in the project's). No password, session or key leaves either project. Removing a project from the organisation stops new sign-ins at once; sessions already open there last until they end or are revoked there. The provider is only offered while the organisation has at least one project.
 
 ## Create a token
 

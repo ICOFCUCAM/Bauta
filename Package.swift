@@ -1,6 +1,6 @@
 // swift-tools-version:5.10
 // Lets Swift Package Manager install the Swift client straight from this repository:
-//   .package(url: "https://github.com/ICOFCUCAM/stopalava", branch: "main")
+//   .package(url: "https://github.com/ICOFCUCAM/Bauta", branch: "main")
 // The client itself lives in clients/swift (with its own Package.swift for development and tests).
 import PackageDescription
 

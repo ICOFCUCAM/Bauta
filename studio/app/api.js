@@ -8,6 +8,8 @@ export class ApiError extends Error {
     this.status = status;
     this.code = code;
     this.requestId = requestId;
+    /** A protected operation that was refused (privileged access). @type {{ method: string; path: string } | undefined} */
+    this.operation = undefined;
   }
 }
 
@@ -145,7 +147,15 @@ export const api = {
             .map(([k, v]) => [k, String(v)]),
         )
       : '';
-    const res = await fetch(path + (qs === '?' ? '' : qs), { method, headers, body });
+    let res = await fetch(path + (qs === '?' ? '' : qs), { method, headers, body });
+    // A protected operation (privileged access): use this member's approval for it, if there is one.
+    if (res.status === 428 && this.me?.member && !headers['x-bauta-approval']) {
+      const mine = await this.approvalFor(method, path);
+      if (mine) {
+        headers['x-bauta-approval'] = mine;
+        res = await fetch(path + (qs === '?' ? '' : qs), { method, headers, body });
+      }
+    }
     if (opts.as === 'response') return res;
     if (!res.ok) {
       let payload = {};
@@ -157,17 +167,32 @@ export const api = {
       const p = /** @type {any} */ (payload);
       // The branch is gone (deleted, or merged and cleaned up): back to main.
       if (onBranch && p.error === 'branch_not_found') this.setBranch(null);
-      throw new ApiError(
+      const err = new ApiError(
         p.message ?? res.statusText,
         res.status,
         p.error ?? 'http_error',
         p.request_id ?? res.headers.get('x-request-id') ?? undefined,
       );
+      // What was refused, so Studio can offer to ask for an approval for exactly this.
+      if (p.error === 'approval_required') err.operation = { method, path };
+      throw err;
     }
     if (opts.as === 'text') return res.text();
     if (opts.as === 'blob') return res.blob();
     const text = await res.text();
     return text ? JSON.parse(text) : null;
+  },
+
+  /**
+   * The id of this member's approval for an operation on a path, still unused and in time.
+   * @param {string} method @param {string} path
+   */
+  async approvalFor(method, path) {
+    const r = await fetch('/admin/v1/privileged/requests?status=approved', { headers: { apikey: this.key ?? '' } });
+    if (!r.ok) return null;
+    const rows = /** @type {any[]} */ (await r.json());
+    const hit = rows.find((x) => x.method === method && x.path === path && x.requested_member === this.me?.member?.id);
+    return hit ? String(hit.id) : null;
   },
 
   /** @param {string} path @param {any} [query] */

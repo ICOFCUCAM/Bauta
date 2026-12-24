@@ -264,6 +264,20 @@ export class Database {
     void oldPlain?.end().catch(() => {});
   }
 
+  /** Run `fn` as the project owner in a transaction that is always rolled back (to try something out). */
+  async rolledBack<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+    const b = this.followsBranch ? branchContext.getStore() : undefined;
+    if (b && b.db !== this) return b.db.rolledBack(fn);
+    const c = await this.pool.connect();
+    try {
+      await c.query('BEGIN');
+      return await fn(c);
+    } finally {
+      await c.query('ROLLBACK').catch(() => undefined);
+      c.release();
+    }
+  }
+
   connectWithoutSecrets(): Promise<pg.PoolClient> {
     const b = this.followsBranch ? branchContext.getStore() : undefined;
     if (b && b.db !== this) return b.db.connectWithoutSecrets();

@@ -59,6 +59,11 @@ export function openApiSpec(): Record<string, unknown> {
       { name: 'Realtime' },
       { name: 'Webhooks' },
       { name: 'Edge Functions' },
+      { name: 'Workflows', description: 'A trigger and ordered steps, with the history of every run' },
+      {
+        name: 'Organisation',
+        description: 'One project signs its members in to the organisation’s other projects (OpenID Connect)',
+      },
       { name: 'Admin' },
       {
         name: 'Access',
@@ -4437,6 +4442,220 @@ export function openApiSpec(): Record<string, unknown> {
         get: op('Database', 'A cron job\u2019s run history (newest 200)', SERVICE, {
           parameters: [query('status', 'succeeded, failed or running')],
           responses: { 200: ok('Runs') },
+        }),
+      },
+      // Transformation plan, phases A–E.
+      '/admin/v1/topology': {
+        get: op(
+          'Observability',
+          'The installation as a map: services, databases, storage, backups, servers, with status',
+          SERVICE,
+          {
+            responses: { 200: ok('Nodes and links') },
+          },
+        ),
+      },
+      '/admin/v1/capacity': {
+        get: op(
+          'Observability',
+          'Free disk, connections, sizes, users and realtime: history, 30-day forecast and days left',
+          SERVICE,
+          {
+            responses: { 200: ok('Resources with forecasts') },
+          },
+        ),
+      },
+      '/admin/v1/advisors/indexes': {
+        get: op('Advisors', 'Index suggestions for the slowest statements, measured on a rolled-back copy', SERVICE, {
+          responses: { 200: ok('Suggestions') },
+        }),
+        post: op('Advisors', 'Index suggestions for one query', SERVICE, {
+          requestBody: body({ type: 'object', required: ['query'], properties: { query: { type: 'string' } } }),
+          responses: { 200: ok('Suggestions'), ...errors(400) },
+        }),
+      },
+      '/sentinel/v1/baselines': {
+        get: op('Sentinel', 'Behavioural baselines per credential and the anomalies found', SERVICE, {
+          responses: { 200: ok('Baselines and anomalies') },
+        }),
+      },
+      '/admin/v1/privileged/policy': {
+        get: op('Access', 'Which operations need approval', SERVICE, { responses: { 200: ok('The policy') } }),
+        put: op('Access', 'Protect or unprotect operations (removing protection itself needs approval)', SERVICE, {
+          requestBody: body({ type: 'object' }),
+          responses: { 200: ok('The policy'), ...errors(400) },
+        }),
+      },
+      '/admin/v1/privileged/requests': {
+        get: op('Access', 'Approval and elevation requests', SERVICE, {
+          parameters: [query('status', 'pending, approved, rejected, used, expired or ended')],
+          responses: { 200: ok('Requests') },
+        }),
+        post: op('Access', 'Ask for approval of an operation, or for a time-limited role', SERVICE, {
+          requestBody: body({ type: 'object' }),
+          responses: { 201: ok('The request'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/privileged/requests/{id}/approve': {
+        parameters: [path('id', 'Request id')],
+        post: op('Access', 'Approve a request (not your own)', SERVICE, {
+          responses: { 200: ok('The request'), ...errors(403, 409) },
+        }),
+      },
+      '/admin/v1/privileged/requests/{id}/reject': {
+        parameters: [path('id', 'Request id')],
+        post: op('Access', 'Reject a request', SERVICE, { responses: { 200: ok('The request'), ...errors(409) } }),
+      },
+      '/admin/v1/privileged/requests/{id}/end': {
+        parameters: [path('id', 'Request id')],
+        post: op('Access', 'End an elevation or break-glass early', SERVICE, { responses: { 200: ok('The request') } }),
+      },
+      '/admin/v1/privileged/break-glass': {
+        post: op('Access', 'Emergency access for an owner with two-factor; owners are told at once', SERVICE, {
+          requestBody: body({ type: 'object', required: ['reason'], properties: { reason: { type: 'string' } } }),
+          responses: { 201: ok('The break-glass session'), ...errors(400, 403) },
+        }),
+      },
+      '/admin/v1/roles': {
+        get: op('Access', 'Built-in and custom roles with their permissions', SERVICE, {
+          responses: { 200: ok('Roles') },
+        }),
+        post: op('Access', 'Create a custom role from the permission list', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['name', 'permissions'],
+            properties: {
+              name: { type: 'string' },
+              description: { type: 'string' },
+              permissions: { type: 'array', items: { type: 'string' } },
+            },
+          }),
+          responses: { 201: ok('The role'), ...errors(400, 409) },
+        }),
+      },
+      '/admin/v1/roles/{name}': {
+        parameters: [path('name', 'Role name')],
+        patch: op('Access', 'Change a custom role', SERVICE, {
+          responses: { 200: ok('The role'), ...errors(400, 404) },
+        }),
+        delete: op('Access', 'Delete a custom role nobody has', SERVICE, {
+          responses: { 204: ok('Deleted'), ...errors(404, 409) },
+        }),
+      },
+      '/org/v1/.well-known/openid-configuration': {
+        get: op('Organisation', 'OpenID Connect discovery (only once a project is registered)', NONE, {
+          responses: { 200: ok('Discovery document'), ...errors(404) },
+        }),
+      },
+      '/org/v1/jwks': {
+        get: op('Organisation', 'Public keys for the ID tokens', NONE, {
+          responses: { 200: ok('JWKS'), ...errors(404) },
+        }),
+      },
+      '/org/v1/authorize': {
+        get: op('Organisation', 'Start a sign-in (code flow with PKCE S256); redirects to the approval page', NONE, {
+          parameters: [
+            query('client_id', 'The project'),
+            query('redirect_uri', 'Exactly as registered'),
+            query('response_type', 'code'),
+            query('scope', 'Must include openid'),
+            query('state', 'Returned unchanged'),
+            query('nonce', 'Put in the ID token'),
+            query('code_challenge', 'S256 challenge'),
+            query('code_challenge_method', 'S256'),
+          ],
+          responses: { 302: ok('To the approval page'), ...errors(400) },
+        }),
+      },
+      '/org/v1/token': {
+        post: op('Organisation', 'Exchange a one-time code for an ID token (client secret and PKCE verifier)', NONE, {
+          responses: { 200: ok('ID token'), ...errors(400, 401) },
+        }),
+      },
+      '/admin/v1/org/requests/{id}': {
+        parameters: [path('id', 'Sign-in request id')],
+        get: op('Organisation', 'A pending sign-in: which project asks, and whether you may enter it', KEY, {
+          responses: { 200: ok('The request'), ...errors(401, 404) },
+        }),
+      },
+      '/admin/v1/org/requests/{id}/{decision}': {
+        parameters: [path('id', 'Sign-in request id'), path('decision', 'approve or deny')],
+        post: op('Organisation', 'Approve or deny a sign-in (a member session with two-factor)', KEY, {
+          responses: { 200: ok('Where to send the browser'), ...errors(401, 403, 404, 409) },
+        }),
+      },
+      '/admin/v1/org/projects': {
+        get: op('Organisation', 'The organisation’s projects and the issuer URL', SERVICE, {
+          responses: { 200: ok('Projects') },
+        }),
+        post: op('Organisation', 'Add a project; its client secret is shown once', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['name', 'url'],
+            properties: {
+              name: { type: 'string' },
+              url: { type: 'string' },
+              roles: { type: ['array', 'null'], items: { type: 'string' } },
+            },
+          }),
+          responses: { 201: ok('The project, its secret and its sign-on settings'), ...errors(400, 409) },
+        }),
+      },
+      '/admin/v1/org/projects/{id}': {
+        parameters: [path('id', 'Project id')],
+        delete: op('Organisation', 'Remove a project: new sign-ins stop at once', SERVICE, {
+          responses: { 204: ok('Removed') },
+        }),
+      },
+      '/admin/v1/workflows': {
+        get: op('Workflows', 'Workflows with their last run and the last 24 hours', SERVICE, {
+          responses: { 200: ok('Workflows') },
+        }),
+        post: op('Workflows', 'Create a workflow (SQL steps need sql:write)', SERVICE, {
+          requestBody: body({
+            type: 'object',
+            required: ['name', 'trigger', 'steps'],
+            properties: {
+              name: { type: 'string' },
+              description: { type: 'string' },
+              trigger: { type: 'object' },
+              steps: { type: 'array', items: { type: 'object' } },
+              enabled: { type: 'boolean' },
+              max_attempts: { type: 'integer', minimum: 1, maximum: 10 },
+            },
+          }),
+          responses: { 201: ok('The workflow'), ...errors(400, 403, 409) },
+        }),
+      },
+      '/admin/v1/workflows/{id}': {
+        parameters: [path('id', 'Workflow id or name')],
+        get: op('Workflows', 'A workflow and its newest 50 runs', SERVICE, {
+          responses: { 200: ok('The workflow'), ...errors(404) },
+        }),
+        patch: op('Workflows', 'Change a workflow', SERVICE, {
+          responses: { 200: ok('The workflow'), ...errors(400, 403, 404) },
+        }),
+        delete: op('Workflows', 'Delete a workflow and its runs', SERVICE, {
+          responses: { 204: ok('Deleted'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/workflows/{id}/run': {
+        parameters: [path('id', 'Workflow id or name')],
+        post: op('Workflows', 'Run a workflow now', SERVICE, {
+          requestBody: body({ type: 'object', properties: { input: {} } }, false),
+          responses: { 202: ok('The run, queued'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/workflows/runs/{run}': {
+        parameters: [path('run', 'Run id')],
+        get: op('Workflows', 'A run with the result of each step', SERVICE, {
+          responses: { 200: ok('The run'), ...errors(404) },
+        }),
+      },
+      '/admin/v1/workflows/runs/{run}/retry': {
+        parameters: [path('run', 'Run id')],
+        post: op('Workflows', 'Try a failed run again from the step that failed', SERVICE, {
+          responses: { 200: ok('The run'), ...errors(409) },
         }),
       },
       '/admin/v1/advisors': {

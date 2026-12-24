@@ -158,8 +158,12 @@
 <p><img src="/site/docs/studio-table-editor.webp" alt="Studio's table editor showing the rows of a tasks table, with filters, row actions and its RLS status" loading="lazy" decoding="async" /></p>
 <h2 id="finding-your-way">Finding your way</h2>
 <ul>
-<li><p><strong>Sidebar.</strong> Pages are grouped (Project, Database, Services, Operate, Settings).</p>
+<li><p><strong>Sidebar.</strong> Pages are in four groups. Every page keeps its address, so old links and bookmarks still work.</p>
 <ul>
+<li><strong>Command:</strong> what is happening now. Overview (the command centre), Topology, Capacity, Issues, Connect, Projects.</li>
+<li><strong>Build:</strong> what you make. Table and SQL editors, Notebooks, Database, Authentication, Storage, Edge Functions, Workflows, Realtime, Webhooks, API, Integrations.</li>
+<li><strong>Intelligence:</strong> what Bauta sees and advises. Advisors, Assistant, Observability, Sentinel security, Baselines, Security decisions, OPALAVA.</li>
+<li><strong>Operations:</strong> how the project is run. Branches, Backup &amp; recovery, Audit log, Project settings, Access, Privileged access, Organisation, Licence, Compliance.</li>
 <li>Collapse a group by clicking its title, or the whole sidebar into an icon rail.</li>
 <li>Studio remembers both choices.</li>
 <li>On a phone, the sidebar is a drawer opened from the top bar.</li>
@@ -172,7 +176,8 @@
 <li>log search;</li>
 <li>theme;</li>
 <li>sign out;</li>
-<li>a &quot;New …&quot; form: table, index, database function, enumerated type, trigger, role, RLS policy, auth user, OAuth app, auth hook, storage bucket, Edge Function, database webhook, event webhook.</li>
+<li>a &quot;New …&quot; form: table, index, database function, enumerated type, trigger, role, RLS policy, auth user, OAuth app, auth hook, storage bucket, Edge Function, database webhook, event webhook, workflow, organisation project;</li>
+<li>try an API request, index suggestions, capacity forecasts, topology, behavioural baselines, approvals and break-glass, custom roles, workflow runs.</li>
 </ul>
 <p>Use ↑ ↓ to move and Enter to open.</p></li>
 <li><p><strong>Links to &quot;new&quot; forms.</strong> Each create form has an address you can share or bookmark: <code>#/tables/~new</code>, <code>#/database/~indexes?new=true</code> (also <code>~functions</code>, <code>~types</code>, <code>~triggers</code>, <code>~roles</code>, <code>~policies</code>, which takes <code>&amp;table=schema.name</code>), <code>#/auth?new=true</code> (a new user), <code>#/auth/~oauth-apps?new=true</code>, <code>#/auth/~hooks?new=true</code> (or <code>?hook=send_sms</code> for one hook), <code>#/storage?new=true</code> (a bucket), <code>#/functions?new=true</code>, <code>#/webhooks?new=true</code> (a database webhook) and <code>#/api/~events?new=true</code> (an event webhook). The form opens once the page is there, and the flag is dropped from the address so a reload doesn't open it again.</p></li>
@@ -240,7 +245,9 @@
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Page</th><th>What you can do</th></tr></thead>
 <tbody>
-<tr><td><strong>Overview</strong></td><td>Users, sessions, tables, files and database size; security posture at a glance; auth and email configuration; recent activity from the audit log</td></tr>
+<tr><td><strong>Overview</strong></td><td>The <strong>command centre</strong>: requests, server and client error rates and p95 latency over 24 hours against the 24 hours before, requests per 15 minutes, every part of the installation with its measured status, and resources heading for a limit. Then users, sessions, tables, files and database size; security posture at a glance; auth and email configuration; recent activity from the audit log.</td></tr>
+<tr><td><strong>Topology</strong></td><td>A live map of the installation: the API gateway, each service, the pooler, the primary database and read replicas, Redis, the object store, backups, PITR and the off-site copy, Sentinel and OPALAVA, and the servers, each with its status and traffic, linked to its page. See <a href="/docs/observability#topology">observability.md</a>.</td></tr>
+<tr><td><strong>Capacity</strong></td><td>Where free disk, database connections, database size, stored files, users and realtime connections are heading, each with its history, a 30-day forecast and the days left before a limit. See <a href="/docs/observability#capacity-forecasts">observability.md</a></td></tr>
 <tr><td><strong>Table editor</strong></td><td>Browse, filter, sort and page through rows. Insert, edit and delete rows (forms that understand booleans, JSON and arrays). See columns, keys and foreign keys. Enable RLS and realtime, create and delete RLS policies, create tables, drop tables.</td></tr>
 <tr><td><strong>Assistant</strong></td><td>AI help grounded in your database: questions, SQL, security review, tested RLS policies, schema design, documentation, performance. Changes come back as proposals you review and run. See <a href="/docs/ai">ai.md</a>.</td></tr>
 <tr><td><strong>Connect</strong></td><td>Connect an app: pick a framework, language or ORM (Next.js, React, Vue, SvelteKit, Node, Flutter, Kotlin, Swift, Python, Prisma, Drizzle, SQLAlchemy) and get the install command, environment variables and code; database connection strings (direct, pooled, SSL) without the password; per-environment setup; instructions for AI coding assistants; MCP setup for AI agents (a read-only token and client configurations); copy all configuration.</td></tr>
@@ -257,7 +264,7 @@
 <tr><td><strong>Security</strong></td><td>Sentinel's threat report, posture audit with fixes, recent attacks, blocked IPs (block and unblock), active rules, a firewall tester for tuning false positives, the security configuration with drift from the approved baseline, and retention of security events and webhook history. <strong>Rules:</strong> stages (observe, enforce, off, roll back), a simulator over recorded traffic, false-positive exceptions and coverage. <strong>Incidents:</strong> evidence, timeline, containment and export. <strong>Posture history:</strong> the score over time and what changed. Mark any event as &quot;not an attack&quot; and export events as CSV.</td></tr>
 <tr><td><strong>Observability</strong></td><td>Health score and alerts; the log of every service (filters, live tail, export) with request details and trace waterfalls; dashboards for services and routes (latency percentiles, previous period), auth, database (with the performance advisor), functions, realtime, webhooks and servers; alert rules, channels and incidents; log drains; usage and the support bundle. See <a href="/docs/observability">observability.md</a>.</td></tr>
 <tr><td><strong>Audit log</strong></td><td>Every administrative action, including every query run in the SQL editor</td></tr>
-<tr><td><strong>API &amp; keys</strong></td><td>Project URL, anon key, client snippet, TypeScript types download, OpenAPI document</td></tr>
+<tr><td><strong>API &amp; keys</strong></td><td>Project URL, anon key, client snippet, TypeScript types download, OpenAPI document. <strong>Try it:</strong> send any REST request (presets for every table and function) as the public with the publishable key, as one of your users (a 15-minute read-only impersonation, audited) or with Studio's own access, and see the status, timing, headers, body and the same request as curl (Studio's own key never appears in it)</td></tr>
 <tr><td><strong>Compliance</strong></td><td>Settings → Compliance, for owners and admins: choose a period and generate a signed evidence pack (it downloads at once), see the signing key's fingerprint to give your auditor, replace the key, and download earlier packs with their gates result and audit chain status. See <a href="/docs/compliance">compliance.md</a>.</td></tr>
 </tbody>
 </table></div>

@@ -20,6 +20,8 @@ import {
 import { supportBundle } from './bundle.js';
 import { DRAIN_KINDS, DRAIN_SOURCES, type DrainShipper } from './drains.js';
 import { exportLogs, logHistogram, searchLogs, traceView, type LogFilter } from './explorer.js';
+import { capacity, topology, type TopologyProbes } from './command.js';
+import { indexAdvisor } from './indexes.js';
 import { healthReport, performanceAdvisor, statusPage, type HealthInputs } from './health.js';
 import { LEVELS } from './telemetry.js';
 
@@ -40,6 +42,8 @@ export interface ObservabilityDeps {
   diagnostics: () => Promise<unknown>;
   nodeId: string;
   allowPrivate: boolean;
+  /** What the topology map asks the running server (command.ts). */
+  probes: TopologyProbes;
 }
 
 export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: ObservabilityDeps) {
@@ -110,6 +114,18 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
       return fn(db, range(req));
     });
 
+  // Workload index advisor (phase C1): measured index suggestions.
+  app.get('/admin/v1/advisors/indexes', async (req) => {
+    await requireService(ctx, req);
+    return indexAdvisor(db);
+  });
+  app.post('/admin/v1/advisors/indexes', async (req) => {
+    await requireService(ctx, req);
+    const q = (req.body as { query?: unknown } | undefined)?.query;
+    if (typeof q !== 'string' || !q.trim() || q.length > 100_000)
+      throw new ApiError(400, 'query must be the SELECT statement to analyse');
+    return indexAdvisor(db, { query: q });
+  });
   app.get('/admin/v1/observability/performance', async (req) => {
     await requireService(ctx, req);
     return performanceAdvisor(db);
@@ -146,6 +162,18 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
   app.get('/admin/v1/health', async (req) => {
     await requireService(ctx, req);
     return healthReport(db, deps.health);
+  });
+
+  /** A live map of this installation: each part with its measured status and traffic. */
+  app.get('/admin/v1/topology', async (req) => {
+    await requireService(ctx, req);
+    return topology(db, cfg, deps.probes);
+  });
+
+  /** Capacity forecasts from the stored metric history. */
+  app.get('/admin/v1/capacity', async (req) => {
+    await requireService(ctx, req);
+    return capacity(db, cfg);
   });
 
   app.get('/admin/v1/usage', async (req) => {

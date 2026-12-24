@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { Jwt } from '../auth/jwt.js';
@@ -32,6 +33,7 @@ import { branchCommand } from './branches.js';
 import { compatCommand } from './compat.js';
 import { ciInit, templatesList } from './ci.js';
 import { bold, CliError, consoleIo, dim, green, red, yellow, type Io } from './out.js';
+import { CONFIG_FILE, configCommand } from './config.js';
 import { findProject, localDatabaseUrl, readLink, readToken, saveToken, writeLink } from './project.js';
 import { migrateCommand } from './migrate.js';
 import { login } from './login.js';
@@ -162,6 +164,12 @@ ${bold('Operations')}
 ${bold('Other')}
   types [--out file]             TypeScript types for your database
   keys                           The local anon and service keys
+
+${bold('Project as code')}
+  config plan [--remote] [-f file] [--check]   Compare bauta.config.json with the project (settings, buckets,
+                                 cron jobs, webhooks); --check exits 1 if anything would change
+  config apply [--remote] [-f file] --yes     Make the changes the plan lists
+  config export [--remote] [-o file]          Write the project as a starting bauta.config.json
   version
 
 Add ${bold('--remote')} to act on the linked project instead of the local stack.
@@ -225,6 +233,8 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         'db-memory': { type: 'string' },
         version: { type: 'string' },
         yes: { type: 'boolean', short: 'y' },
+        file: { type: 'string', short: 'f' },
+        check: { type: 'boolean' },
         to: { type: 'string' },
         dir: { type: 'string' },
         rollback: { type: 'boolean' },
@@ -682,6 +692,17 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
           io.err(green(`Wrote ${o.out}`));
         } else io.out(text);
         break;
+      }
+      case 'config': {
+        const p = await project();
+        const t = await resolveTarget(p, remote);
+        return await configCommand(io, sub, t.request, {
+          file: o.file ?? join(p.root, CONFIG_FILE),
+          yes: o.yes,
+          check: o.check,
+          out: o.out,
+          where: t.kind === 'remote' ? t.url : 'the local project',
+        });
       }
       case 'keys': {
         const p = await project();

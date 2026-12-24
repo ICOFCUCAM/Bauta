@@ -65,6 +65,10 @@ import { PitrService } from './backup/pitr.js';
 import { passkeyRoutes } from './auth/passkeys.js';
 import { OneTimeTokens } from './auth/otp.js';
 import { Mailer } from './auth/mailer.js';
+import { PrivilegedAccess, privilegedRoutes } from './admin/privileged.js';
+import { customRoleRoutes, loadCustomRoles } from './admin/custom-roles.js';
+import { orgRoutes } from './admin/org.js';
+import { WorkflowEngine, workflowRoutes } from './workflows/index.js';
 import { restRoutes } from './rest/routes.js';
 import { storageRoutes } from './storage/routes.js';
 import { securityOperationsRoutes } from './sentinel/operations.js';
@@ -90,6 +94,7 @@ import { Importer } from './storage/import.js';
 import { guardedFetch } from './storage/outbound.js';
 import { redact, Telemetry } from './observability/telemetry.js';
 import { MetricsSampler } from './observability/sampler.js';
+import { baselineRoutes, detectAnomalies } from './observability/baselines.js';
 import { AlertEngine } from './observability/alerts.js';
 import { DrainShipper } from './observability/drains.js';
 import { observabilityRoutes } from './observability/routes.js';
@@ -154,6 +159,7 @@ export interface Server {
   images: ImageService;
   realtime: Realtime;
   scheduler: FunctionScheduler;
+  workflows: WorkflowEngine;
   sqlCron: SqlCron;
   backups: BackupService;
   pitr: PitrService;
@@ -619,6 +625,16 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       throw new ApiError(403, `This credential lacks the ${need} permission`, 'insufficient_permission');
   });
 
+  // Privileged access (phase B): protected operations need an approval or a break-glass, whoever calls.
+  const privileged = new PrivilegedAccess(
+    db,
+    access,
+    () => auth.mailer,
+    (message, data) =>
+      telemetry.log({ service: 'security', level: 'error', event: 'security.break_glass', message, data }),
+  );
+  app.addHook('preHandler', async (req) => privileged.enforce(ctx, req));
+
   // Request id, security headers and CORS on every response.
   app.addHook('onRequest', async (req, reply) => {
     reply.header('X-Request-Id', req.id);
@@ -861,6 +877,34 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const members = new MemberService(db, cfg, access, sentinel);
   members.mailer = auth.mailer;
   memberRoutes(app, ctx, members);
+  privilegedRoutes(app, ctx, privileged);
+  customRoleRoutes(app, ctx);
+  orgRoutes(app, ctx);
+  // Workflows (phase E3): function steps go through the server like any call, with the service role.
+  const workflowService = await ctx.jwt.serviceKey;
+  const workflows = new WorkflowEngine(
+    ctx,
+    async (name, body) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/functions/v1/${encodeURIComponent(name)}`,
+        headers: {
+          apikey: workflowService,
+          authorization: `Bearer ${workflowService}`,
+          'user-agent': 'Bauta-Workflows',
+        },
+        payload: body as object,
+      });
+      return { status: r.statusCode, body: r.body };
+    },
+    cfg.webhooks.allowPrivateNetworks,
+  );
+  workflowRoutes(app, ctx, workflows, cfg.webhooks.allowPrivateNetworks);
+  workflows.start();
+  await loadCustomRoles(db).catch((e) => warn(`custom roles: ${(e as Error).message}`));
+  // Custom roles changed on another server reach this one within 30 seconds.
+  const rolesTimer = setInterval(() => void loadCustomRoles(db).catch(() => undefined), 30_000);
+  rolesTimer.unref();
   secretScanningRoutes(app, ctx);
   memberSsoRoutes(app, ctx, members);
   cliLoginRoutes(app, ctx);
@@ -1031,6 +1075,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       diagnosticsCache = { at: Date.now(), value: await diagnose(cfg) };
     return diagnosticsCache.value;
   };
+  baselineRoutes(app, ctx);
   observabilityRoutes(app, ctx, {
     alerts,
     drains,
@@ -1047,6 +1092,18 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       }),
       diagnostics: cachedDiagnostics,
       failover: () => failover.health(),
+    },
+    probes: {
+      realtimeListening: () => realtime.listening,
+      poolerEnabled: () => pooler.enabled,
+      backups: () => ({
+        enabled: cfg.backups.enabled && cfg.backups.schedule !== null,
+        lastSuccessAt: auditor.backups?.stats.lastSuccessAt ?? null,
+        lastVerifyStatus: auditor.backups?.stats.lastVerifyStatus ?? null,
+      }),
+      pitr: () => ({ enabled: pitr.enabled, lastWalAt: pitr.stats.lastWalAt, slotActive: pitr.stats.slotActive }),
+      findings: () => auditor.lastFindings,
+      opalava: () => opalava.status(),
     },
   });
   // PostgreSQL's server log in the logs explorer (service "postgres").
@@ -1068,9 +1125,32 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       await db.query(`DELETE FROM bauta.metric_points WHERE at < now() - make_interval(days => $1)`, [
         o.metricsRetentionDays,
       ]);
+      await db.query(`DELETE FROM bauta.credential_stats WHERE minute < now() - make_interval(days => $1)`, [
+        o.metricsRetentionDays,
+      ]);
+      await db.query(`DELETE FROM bauta.behaviour_anomalies WHERE detected_at < now() - make_interval(days => $1)`, [
+        o.metricsRetentionDays,
+      ]);
+      await db.query(
+        `DELETE FROM bauta.workflow_runs WHERE status IN ('succeeded', 'failed') AND finished_at < now() - make_interval(days => $1)`,
+        [o.logRetentionDays],
+      );
     })().catch((e) => warn(`observability retention: ${(e as Error).message}`));
   }, 3_600_000);
   housekeeping.unref();
+  // Behavioural baselines (phase C2): every 5 minutes, on one server.
+  const baselines = setInterval(() => {
+    if (!leader.isLeader) return;
+    void telemetry
+      .flushRollups()
+      .then(() =>
+        detectAnomalies(db, (level, message, data) =>
+          telemetry.log({ service: 'security', level, event: 'security.behaviour_anomaly', message, data }),
+        ),
+      )
+      .catch((e) => warn(`behavioural baselines: ${(e as Error).message}`));
+  }, 300_000);
+  baselines.unref();
   // With several servers on one database, one of them runs the jobs that must run once.
   const leader = new Leader(
     () => cfg.databaseUrl,
@@ -1124,6 +1204,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     images,
     realtime,
     scheduler,
+    workflows,
     sqlCron,
     functions,
     backups,
@@ -1147,6 +1228,8 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     opalava,
     async close() {
       clearInterval(housekeeping);
+      clearInterval(baselines);
+      clearInterval(rolesTimer);
       risk.stop();
       await risk.settled();
       await opalava.stop();
@@ -1174,6 +1257,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       await pitr.stop();
       webhooks.stop();
       await scheduler.stop();
+      await workflows.stop();
       await sqlCron.stop();
       await pipelines.stop();
       await replicas.stop();

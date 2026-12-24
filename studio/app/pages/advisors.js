@@ -12,6 +12,7 @@ import { reviewChange } from './database.js';
 const TABS = /** @type {[string, string][]} */ ([
   ['security', 'Security'],
   ['performance', 'Performance'],
+  ['indexes', 'Indexes'],
   ['health', 'Health'],
   ['rules', 'Rules'],
 ]);
@@ -26,7 +27,7 @@ const LEVEL_TONE = /** @type {Record<string, string>} */ ({ error: 'bad', warn: 
 
 const query = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
 
-/** #/advisors/~security, ~performance, ~health, ~rules. @param {string[]} params */
+/** #/advisors/~security, ~performance, ~indexes, ~health, ~rules. @param {string[]} params */
 export async function advisorsPage(params) {
   const tab = TABS.some(([id]) => id === params[0]) ? params[0] : 'security';
   const tabs = h(
@@ -44,7 +45,12 @@ export async function advisorsPage(params) {
       ),
     ),
   );
-  const body = tab === 'rules' ? await rulesView() : await findingsView(/** @type {any} */ (tab));
+  const body =
+    tab === 'rules'
+      ? await rulesView()
+      : tab === 'indexes'
+        ? await indexesView()
+        : await findingsView(/** @type {any} */ (tab));
   return h(
     'div',
     { class: 'page' },
@@ -57,6 +63,140 @@ export async function advisorsPage(params) {
     ),
     tabs,
     body,
+  );
+}
+
+/** @param {any} s */
+function suggestionCard(s) {
+  const gain = s.measured
+    ? h('span', { class: ['badge', s.gain_percent >= 50 ? 'good' : ''] }, `✓ ${s.gain_percent}% lower planner cost`)
+    : h('span', { class: 'badge' }, '? Gain not measured');
+  const share = s.queries.reduce((/** @type {number} */ t, /** @type {any} */ q) => t + (q.share_percent ?? 0), 0);
+  return h(
+    'article',
+    { class: 'card index-suggestion' },
+    h(
+      'header',
+      { class: 'row' },
+      h('h3', null, h('code', null, `${s.schema}.${s.table}`), ` (${s.columns.join(', ')})`),
+      gain,
+    ),
+    h(
+      'p',
+      { class: 'muted' },
+      `${s.rows.toLocaleString()} rows. `,
+      share ? `The statements it helps take ${Math.round(share * 10) / 10}% of database time. ` : '',
+      s.reason ?? '',
+    ),
+    h(
+      'table',
+      { class: 'grid' },
+      h(
+        'thead',
+        null,
+        h(
+          'tr',
+          null,
+          h('th', null, 'Statement'),
+          h('th', null, 'Calls'),
+          h('th', null, 'Cost now'),
+          h('th', null, 'With the index'),
+        ),
+      ),
+      h(
+        'tbody',
+        null,
+        s.queries.map((/** @type {any} */ q) =>
+          h(
+            'tr',
+            null,
+            h('td', null, h('code', { class: 'fine' }, q.query)),
+            h('td', null, q.calls ?? '—'),
+            h('td', null, q.cost_before !== undefined ? Math.round(q.cost_before).toLocaleString() : '—'),
+            h('td', null, q.cost_after !== undefined ? Math.round(q.cost_after).toLocaleString() : '—'),
+          ),
+        ),
+      ),
+    ),
+    h('pre', { class: 'code' }, s.sql),
+    h(
+      'div',
+      { class: 'row' },
+      h(
+        'button',
+        {
+          class: 'secondary small',
+          onclick: () => navigator.clipboard?.writeText(s.sql).then(() => toast('Copied')),
+        },
+        'Copy',
+      ),
+      api.can('sql:write')
+        ? h(
+            'button',
+            { class: 'small', onclick: () => reviewChange('Create the index', s.migration) },
+            'Review and apply',
+          )
+        : null,
+    ),
+  );
+}
+
+/** Measured index suggestions from the workload, and for one query. */
+async function indexesView() {
+  const r = await api.get('/admin/v1/advisors/indexes');
+  const out = h('div', { class: 'index-results', 'aria-live': 'polite' });
+  const area = /** @type {HTMLTextAreaElement} */ (
+    h('textarea', {
+      class: 'code',
+      rows: 4,
+      spellcheck: 'false',
+      'aria-label': 'Query to analyse',
+      placeholder: 'SELECT … FROM … WHERE …',
+    })
+  );
+  const analyse = async () => {
+    try {
+      const x = await api.post('/admin/v1/advisors/indexes', { query: area.value });
+      out.replaceChildren(
+        ...(x.suggestions.length
+          ? x.suggestions.map(suggestionCard)
+          : [
+              empty(
+                x.skipped[0]?.reason ??
+                  'No index would help this query: it uses an index already, or reads too few rows to matter.',
+              ),
+            ]),
+      );
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  return h(
+    'div',
+    null,
+    h(
+      'p',
+      { class: 'muted' },
+      'Bauta plans your slowest statements, finds full scans of tables filtered on columns, and tries each index inside a transaction that is rolled back to measure the planner cost with it. Nothing is changed until you apply it.',
+    ),
+    r.source === 'none'
+      ? h('p', { class: 'callout' }, r.skipped[0]?.reason)
+      : h('p', { class: 'fine muted' }, `${r.analysed} statements analysed from pg_stat_statements.`),
+    r.suggestions.length
+      ? r.suggestions.map(suggestionCard)
+      : r.source === 'none'
+        ? null
+        : empty('No index would help the current workload.'),
+    api.can('sql:read')
+      ? h(
+          'section',
+          { class: 'card' },
+          h('h2', null, 'Analyse a query'),
+          area,
+          h('div', { class: 'row' }, h('button', { onclick: analyse }, 'Analyse')),
+          out,
+        )
+      : null,
   );
 }
 

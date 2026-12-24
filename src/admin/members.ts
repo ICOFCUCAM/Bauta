@@ -9,7 +9,9 @@ import type { Sentinel } from '../sentinel/index.js';
 import { ApiError } from '../rest/query.js';
 import { qrDataUrl } from '../auth/qr.js';
 import {
+  customRoleNames,
   hashToken,
+  isRole,
   ROLES,
   sessionIdle,
   SESSION_PREFIX,
@@ -125,8 +127,12 @@ export class MemberService {
   }
 
   private checkRole(role: unknown): RoleName {
-    if (typeof role !== 'string' || !Object.hasOwn(ROLES, role))
-      throw new ApiError(400, `role must be one of ${Object.keys(ROLES).join(', ')}`, 'invalid_role');
+    if (typeof role !== 'string' || !isRole(role))
+      throw new ApiError(
+        400,
+        `role must be one of ${[...Object.keys(ROLES), ...customRoleNames()].join(', ')}`,
+        'invalid_role',
+      );
     return role as RoleName;
   }
 
@@ -411,7 +417,8 @@ export class MemberService {
     if (!sso) throw new ApiError(404, 'Single sign-on is not set up', 'sso_disabled');
     const email = p.email.toLowerCase();
     const domain = email.split('@')[1] ?? '';
-    if (!sso.domains.includes(domain))
+    // `*`: every verified email the provider vouches for (for a Bauta organisation as the provider).
+    if (!sso.domains.includes('*') && !sso.domains.includes(domain))
       throw new ApiError(403, `${domain} is not a domain allowed to sign in here`, 'sso_domain_not_allowed');
     let joined = false;
     let r = await this.db.query(

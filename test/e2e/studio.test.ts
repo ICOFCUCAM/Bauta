@@ -898,9 +898,7 @@ test('connect page, getting started checklist and infrastructure, database advis
   await go('connect');
   await page.waitForSelector('pre.code:has-text("NEXT_PUBLIC_BAUTA_URL")');
   await page.getByRole('link', { name: 'Python', exact: true }).click();
-  await page.waitForSelector(
-    'pre.code:has-text("git+https://github.com/ICOFCUCAM/stopalava#subdirectory=clients/python")',
-  );
+  await page.waitForSelector('pre.code:has-text("git+https://github.com/ICOFCUCAM/Bauta#subdirectory=clients/python")');
   await page.waitForSelector('pre.code:has-text("[YOUR-PASSWORD]")');
   await page.waitForSelector('pre.code:has-text("Only the anon (public) key goes into client code")');
   await shot('connect');
@@ -914,6 +912,221 @@ test('connect page, getting started checklist and infrastructure, database advis
   await page.waitForSelector('.stat:has-text("Warnings")');
   await page.waitForSelector('li.finding');
   await shot('database-advisor');
+});
+
+test('command centre: capacity forecasts, the topology map, overview traffic and parts', async () => {
+  // Two days of disk history falling 1 GB a day from 10 GB free: about 10 days left.
+  await s.ctx.db.query(
+    `INSERT INTO bauta.metric_points (at, node, name, labels, value)
+     SELECT now() - make_interval(hours => h), 'e2e-node', 'disk_free_bytes', '{"dir":"storage"}', 10e9 + (1e9 / 24) * h
+       FROM generate_series(0, 47) h`,
+  );
+  await s.telemetry.flush();
+  await s.telemetry.flushRollups();
+  await s.sampler.sample();
+
+  await go('capacity');
+  const disk = page.locator('.capacity-list .card', { hasText: 'Free disk (storage) on e2e-node' });
+  await disk.getByText(/reaches Disk full in about 1\d days/).waitFor();
+  await disk.getByText('Attention').waitFor();
+  await disk.getByRole('button', { name: 'Show table' }).click();
+  await disk.locator('td', { hasText: '(forecast)' }).waitFor();
+  await page
+    .locator('.capacity-list .card', { hasText: 'Users' })
+    .getByText('Needs at least 24 hours of history')
+    .waitFor();
+  await disk.getByRole('button', { name: 'Hide table' }).click();
+  await shot('capacity');
+
+  await go('topology');
+  await page.waitForSelector('h1:has-text("Infrastructure topology")');
+  await page
+    .locator('.topo-col', { hasText: 'Services' })
+    .locator('.topo-node', { hasText: 'Edge Functions' })
+    .getByText('Idle')
+    .waitFor();
+  await page.locator('.topo-col', { hasText: 'Recovery' }).getByText('Scheduled backups are off').waitFor();
+  // The lines are drawn between the cards once they are laid out.
+  await page.waitForFunction(() => document.querySelectorAll('.topo-links path').length > 5);
+  await shot('topology');
+
+  await page.getByRole('link', { name: 'Overview', exact: true }).click();
+  const centre = page.locator('.command-centre');
+  await centre.getByText('Requests (24 h)').waitFor();
+  await centre.locator('.command-strip .topo-node', { hasText: 'PostgreSQL (primary)' }).getByText('Healthy').waitFor();
+  await centre.getByText(/Free disk \(storage\) on e2e-node/).waitFor();
+  await shot('command-centre');
+});
+
+test('privileged access: the protection policy, and a break-glass that starts, shows and ends', async () => {
+  await go('privileged');
+  await page.getByText('Protection needs at least two').waitFor();
+  await page.getByRole('button', { name: 'Break the glass' }).click();
+  await fillDialog(
+    { 'What is the emergency': 'Studio end-to-end check', 'Minutes (up to 60)': '5' },
+    'Break the glass',
+  );
+  const row = page
+    .locator('section', { hasText: 'In force (1)' })
+    .locator('tr', { hasText: 'Break-glass for 5 minutes' });
+  await row.getByText('active').waitFor();
+  await shot('privileged-access');
+  await row.getByRole('button', { name: 'End now' }).click();
+  await page.locator('section', { hasText: 'History' }).getByText('ended').waitFor();
+});
+
+test('index advisor: a query on a large table gets a measured index suggestion', async () => {
+  await s.ctx.db.query(`
+    CREATE TABLE public.readings (id bigserial PRIMARY KEY, sensor int NOT NULL, at timestamptz NOT NULL);
+    INSERT INTO public.readings (sensor, at) SELECT g % 300, now() - g * interval '1 second' FROM generate_series(1, 40000) g;
+    ANALYZE public.readings;`);
+  await go('advisors/~indexes');
+  await page.getByLabel('Query to analyse').fill('SELECT * FROM public.readings WHERE sensor = 12');
+  await page.getByRole('button', { name: 'Analyse', exact: true }).click();
+  const card = page.locator('.index-suggestion', { hasText: 'public.readings' });
+  await card.getByText('lower planner cost').waitFor();
+  await card.getByText('CREATE INDEX CONCURRENTLY IF NOT EXISTS "readings_sensor_idx"').waitFor();
+  await shot('index-advisor');
+  await s.ctx.db.query('DROP TABLE public.readings');
+});
+
+test('behavioural baselines: a route’s norm and a burst that leaves it', async () => {
+  await s.ctx.db.query(`
+    INSERT INTO bauta.request_stats (minute, service, route, method, status_class, count, bytes_in, bytes_out, duration_sum, buckets)
+    SELECT date_trunc('minute', now()) - g * interval '1 minute', 'api', '/rest/v1/e2e_burst', 'GET', 2,
+           CASE WHEN g <= 5 THEN 300 ELSE 10 END, 0, 0, 50, '{}'
+      FROM generate_series(1, 2 * 24 * 60) g;`);
+  await go('baselines');
+  const row = page.locator('tr', { hasText: 'GET /rest/v1/e2e_burst' }).first();
+  await row.getByText('Unusual').waitFor();
+  await row.getByText(/requests in 15 minutes \(usually \d+\)/).waitFor();
+  await shot('baselines');
+  await s.ctx.db.query(`DELETE FROM bauta.request_stats WHERE route = '/rest/v1/e2e_burst'`);
+});
+
+test('custom roles: built from permissions, then offered when inviting', async () => {
+  await go('access');
+  await page.locator('.custom-roles').getByRole('button', { name: 'New role' }).click();
+  await fillDialog({ Name: 'support', 'users:read —': true, 'logs:read —': true }, 'Create role');
+  const row = page.locator('.custom-roles tr', { hasText: 'support' });
+  await row.getByText('users:read').waitFor();
+  await row.getByText('logs:read').waitFor();
+  await shot('custom-roles');
+  await page.getByRole('button', { name: 'Invite member' }).click();
+  await page
+    .locator('dialog[open] select')
+    .first()
+    .locator('option', { hasText: 'support' })
+    .waitFor({ state: 'attached' });
+  await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
+  await s.ctx.db.query(`DELETE FROM bauta.custom_roles WHERE name = 'support'`);
+});
+
+test('organisation: add a project, get its sign-on settings once, and the approval page', async () => {
+  await go('organisation');
+  await page.getByRole('button', { name: 'Add project' }).click();
+  await fillDialog({ Name: 'Shop', 'Its address': 'https://shop.example.com' }, 'Add project');
+  const settings = page.locator('dialog[open] pre.org-settings');
+  await settings.getByText('ADMIN_SSO_ISSUER=').waitFor();
+  await settings.getByText(/ADMIN_SSO_SECRET=bauta_orgsec_/).waitFor();
+  await shot('organisation-settings');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Done' }).click();
+  await page.locator('tr', { hasText: 'shop.example.com' }).getByText('Every active member').waitFor();
+  await shot('organisation');
+  // The approval page needs a member's own account, not the service key.
+  await go('org-signin?request=00000000-0000-0000-0000-000000000000');
+  await page.getByText('Sign in with your own member account').waitFor();
+  await s.ctx.db.query('DELETE FROM bauta.org_projects');
+});
+
+test('API explorer: send a request as the public and with full access', async () => {
+  await s.ctx.db.query(`CREATE TABLE IF NOT EXISTS public.explorer_notes (id serial PRIMARY KEY, body text);
+    INSERT INTO public.explorer_notes (body) VALUES ('hello');
+    ALTER TABLE public.explorer_notes ENABLE ROW LEVEL SECURITY;
+    GRANT SELECT ON public.explorer_notes TO anon;`);
+  await s.ctx.schema.load();
+  await go('api/~explorer');
+  await page
+    .getByRole('button', { name: /GET\s*Read rows/ })
+    .first()
+    .waitFor();
+  await page.getByLabel('Path').fill('/rest/v1/explorer_notes?select=*');
+  await page.getByRole('button', { name: 'Send' }).click();
+  // Row level security is on with no policy: the public sees nothing.
+  await page.locator('.explorer-status').getByText('200').waitFor();
+  await page.locator('.explorer-body').getByText('[]').waitFor();
+  await page.getByLabel('Send as').selectOption('studio');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await page.locator('.explorer-body').getByText('hello').waitFor();
+  await shot('api-explorer');
+  await s.ctx.db.query('DROP TABLE public.explorer_notes');
+});
+
+test('workflows: create one, run it, and see each step of the run', async () => {
+  await s.ctx.db.query(`CREATE TABLE IF NOT EXISTS public.wf_log (id serial PRIMARY KEY, payload jsonb)`);
+  await go('workflows');
+  await page.getByRole('button', { name: 'New workflow' }).click();
+  await fillDialog(
+    {
+      Name: 'log-it',
+      'Steps (JSON)': JSON.stringify([
+        {
+          name: 'save',
+          type: 'sql',
+          query: "INSERT INTO public.wf_log (payload) VALUES ($1::jsonb -> 'input') RETURNING id",
+        },
+        { name: 'check', type: 'sql', query: 'SELECT count(*) FROM public.wf_log' },
+      ]),
+    },
+    'Create workflow',
+  );
+  await page.locator('.pipeline').getByText('Run by hand or through the API').waitFor();
+  await page.getByRole('button', { name: 'Run' }).first().click();
+  await fillDialog({ 'Input (JSON)': '{"order": 7}' }, 'Run');
+  await s.workflows.tick();
+  for (let i = 0; i < 20; i++) {
+    const { rows } = await s.ctx.db.query(`SELECT status FROM bauta.workflow_runs`);
+    if (rows[0]?.status === 'succeeded') break;
+    await s.workflows.tick();
+    await page.waitForTimeout(200);
+  }
+  await go('workflows/log-it');
+  await page.locator('tbody .badge', { hasText: 'succeeded' }).first().waitFor();
+  await page.locator('tbody tr.clickable').first().click();
+  await page.locator('.run-step pre').first().getByText('"row_count": 1').waitFor();
+  await shot('workflow');
+  await s.ctx.db.query('DELETE FROM bauta.workflows; DROP TABLE public.wf_log');
+});
+
+test('navigation: four groups, old addresses still work, the command menu reaches new pages', async () => {
+  await go('overview');
+  for (const g of ['Command', 'Build', 'Intelligence', 'Operations'])
+    await page.locator('nav').getByRole('button', { name: g, exact: true }).waitFor();
+  // Old addresses are unchanged.
+  await go('backups');
+  await page.waitForFunction(() => location.hash === '#/backups');
+  await page.locator('nav a.active', { hasText: 'Backup & recovery' }).waitFor();
+  await shot('navigation');
+  // The command menu: an action for a new page, and its deep link.
+  await page.keyboard.press('Control+k');
+  await page.waitForSelector('dialog.cmdk[open]');
+  await page.waitForTimeout(300);
+  await page.keyboard.type('Try an API');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => location.hash === '#/api/~explorer');
+  // API docs → Try it fills in the request.
+  await go('api/~docs?t=table:projects&lang=js');
+  await page.locator('h2 a', { hasText: 'Try it' }).click();
+  await page.waitForFunction(() => location.hash.startsWith('#/api/~explorer?method=GET'));
+  await page.waitForFunction(() =>
+    (document.querySelector('input[aria-label="Path"]') as HTMLInputElement | null)?.value.startsWith(
+      '/rest/v1/projects',
+    ),
+  );
+  // New workflow from the menu opens its form.
+  await go('workflows?new=true');
+  await page.locator('dialog[open]').getByText('New workflow').waitFor();
+  await page.keyboard.press('Escape');
 });
 
 test('galleries: SQL templates and quickstarts, function starters, connect targets and MCP clients', async () => {

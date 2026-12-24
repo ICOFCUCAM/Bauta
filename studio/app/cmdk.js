@@ -69,6 +69,8 @@ async function entries() {
     ['New Edge Function', '#/functions?new=true', 'functions:read'],
     ['New database webhook', '#/webhooks?new=true', 'webhooks:read'],
     ['New event webhook', '#/api/~events?new=true', 'webhooks:read'],
+    ['New workflow', '#/workflows?new=true', 'functions:write'],
+    ['Add a project to the organisation', '#/organisation?new=true', 'access:manage'],
   ];
   for (const [label, hash, perm] of NEW)
     if (canSee(perm)) out.push({ group: 'Actions', label, icon: 'plus', run: go(hash) });
@@ -82,6 +84,20 @@ async function entries() {
     });
   if (canSee('metrics:read'))
     out.push({ group: 'Actions', label: 'Search logs', icon: 'search', run: go('#/observability/~logs') });
+  // The transformation plan's pages (phases A–E), under the words people look for.
+  /** @type {[string, string, Parameters<typeof icon>[0], string, string?][]} */
+  const MORE = [
+    ['Try an API request', '#/api/~explorer', 'play', 'project:read', 'API explorer'],
+    ['Suggest indexes for slow queries', '#/advisors/~indexes', 'index', 'metrics:read', 'Index advisor'],
+    ['Forecast capacity', '#/capacity', 'gauge', 'metrics:read', 'Days left before limits'],
+    ['See how the installation fits together', '#/topology', 'topology', 'metrics:read', 'Topology'],
+    ['Unusual activity by credential', '#/baselines', 'gauge', 'security:read', 'Behavioural baselines'],
+    ['Ask for approval or break glass', '#/privileged', 'key', 'project:read', 'Privileged access'],
+    ['Manage custom roles', '#/access', 'lock', 'access:manage', 'Access'],
+    ['Run a workflow', '#/workflows', 'refresh', 'functions:read', 'Workflows'],
+  ];
+  for (const [label, hash, ic, perm, hint] of MORE)
+    if (canSee(perm)) out.push({ group: 'Actions', label, hint, icon: ic, run: go(hash) });
   out.push({
     group: 'Actions',
     label: 'Switch light / dark',

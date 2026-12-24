@@ -205,3 +205,42 @@ Each function's page in Studio also charts its invocations, errors, 95th-percent
 - Schedules use UTC and have one-minute resolution.
 - Each function runs as its own operating-system process inside Deno's permission sandbox, on the server's kernel. There is no virtual machine per function, so the isolation is that of a process, not of a separate kernel.
 - CPU limits are enforced on Linux only.
+
+## Workflows
+
+A workflow ties one trigger to ordered steps, with the history of every run (Studio → **Workflows**, `/admin/v1/workflows`).
+
+| Trigger    | Runs when                                                                                                                           |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `manual`   | Someone runs it in Studio or with `POST /admin/v1/workflows/<name>/run {"input": …}`                                                |
+| `schedule` | Its cron expression comes due (`{"type": "schedule", "cron": "0 3 * * *"}`)                                                         |
+| `database` | Rows are inserted, updated or deleted in a table; the run is queued in the same transaction, so a rolled-back change starts nothing |
+| `queue`    | A message arrives in a queue; each message starts one run and is deleted when the run has finished                                  |
+
+| Step       | Does                                                                                                               |
+| ---------- | ------------------------------------------------------------------------------------------------------------------ |
+| `function` | Calls an Edge Function with the service role and the context as its JSON body; its JSON reply is the step's output |
+| `sql`      | Runs a statement as the database owner (30-second limit), with the context as `$1`; adding one needs `sql:write`   |
+| `http`     | POSTs the context to an address outside the server's own network (checked when it connects, too)                   |
+| `queue`    | Sends the context as a message to a queue                                                                          |
+
+Every step receives the same context: `{"trigger", "input", "previous", "steps": {"<name>": output}, "run": {"id", "attempt"}}`.
+
+```json
+{
+  "name": "ship-order",
+  "trigger": { "type": "database", "table": "orders", "events": ["INSERT"] },
+  "steps": [
+    {
+      "name": "reserve",
+      "type": "sql",
+      "query": "UPDATE stock SET held = held + 1 WHERE sku = $1::jsonb #>> '{input,record,sku}' RETURNING held"
+    },
+    { "name": "email", "type": "function", "function": "send-confirmation" },
+    { "name": "warehouse", "type": "http", "url": "https://wms.example.com/orders" }
+  ],
+  "max_attempts": 3
+}
+```
+
+A step that fails ends the attempt; the run is tried again after 10, 20, 40… seconds, from the step that failed (steps that succeeded don't run twice), until `max_attempts`. A failed run can be tried again from Studio or `POST /admin/v1/workflows/runs/<id>/retry`. Any number of servers can run workflows: runs are claimed with a lease, and a run whose server stopped is picked up when the lease ends. Reading workflows needs `functions:read`, changing and running them `functions:write`. Finished runs are kept as long as logs (`LOG_RETENTION_DAYS`).

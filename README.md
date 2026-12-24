@@ -6,8 +6,8 @@
 
 REST API · Auth · Realtime · Storage · Row Level Security · **Sentinel**: a built-in, self-updating security layer
 
-[![CI](https://github.com/ICOFCUCAM/stopalava/actions/workflows/ci.yml/badge.svg)](https://github.com/ICOFCUCAM/stopalava/actions/workflows/ci.yml)
-[![CodeQL](https://github.com/ICOFCUCAM/stopalava/actions/workflows/codeql.yml/badge.svg)](https://github.com/ICOFCUCAM/stopalava/actions/workflows/codeql.yml)
+[![CI](https://github.com/ICOFCUCAM/Bauta/actions/workflows/ci.yml/badge.svg)](https://github.com/ICOFCUCAM/Bauta/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/ICOFCUCAM/Bauta/actions/workflows/codeql.yml/badge.svg)](https://github.com/ICOFCUCAM/Bauta/actions/workflows/codeql.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![PostgreSQL 14–17](https://img.shields.io/badge/PostgreSQL-14%20%E2%80%93%2017-336791)
 
@@ -68,7 +68,7 @@ See the [feature-by-feature comparison with Supabase](docs/supabase-comparison.m
 ## Quick start
 
 ```bash
-git clone https://github.com/ICOFCUCAM/stopalava bauta && cd bauta
+git clone https://github.com/ICOFCUCAM/Bauta bauta && cd bauta
 cp .env.example .env
 # Set BAUTA_JWT_SECRET and POSTGRES_PASSWORD, e.g. with: openssl rand -base64 48
 docker compose up -d

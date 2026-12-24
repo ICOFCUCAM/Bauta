@@ -954,7 +954,7 @@ const base: SettingDef[] = [
     key: 'ADMIN_SSO_DOMAINS',
     section: 'team',
     label: 'Single sign-on: email domains',
-    help: 'Only people whose verified email is at one of these domains may sign in this way.',
+    help: 'Only people whose verified email is at one of these domains may sign in this way. * allows every email the provider vouches for: use it only when the provider is your Bauta organisation.',
     type: 'list',
     placeholder: 'example.com',
   },

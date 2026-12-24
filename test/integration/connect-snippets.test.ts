@@ -20,7 +20,7 @@ import * as connect from '../../studio/app/pages/connect.js';
 const run = promisify(execFile);
 const DB = 'bauta_test_connect_snippets';
 const ROOT = path.resolve(import.meta.dirname, '../..');
-const REPO = 'https://github.com/ICOFCUCAM/stopalava';
+const REPO = 'https://github.com/ICOFCUCAM/Bauta';
 const { TARGETS, JS_INSTALL, PY_INSTALL, DART_INSTALL, KOTLIN_INSTALL, mcpConfigs, npgsqlConnection } = connect;
 type Target = { install: string; code: string };
 const T = TARGETS as Record<string, Target>;
@@ -128,7 +128,7 @@ test(
   async () => {
     const dir = app('js-app', { type: 'module' });
     // The exact command from the page, with the clone made from this checkout.
-    await sh(JS_INSTALL.replace(REPO, `file://${source} stopalava`), dir);
+    await sh(JS_INSTALL.replace(REPO, `file://${source} Bauta`), dir);
     assert.ok(existsSync(path.join(dir, 'node_modules/@bauta/client/dist/cjs/index.js')));
     const query = `const c = createClient(process.env.BAUTA_URL, process.env.BAUTA_ANON_KEY);
     const { data, error } = await c.from('todos').select('id,title').order('id');
@@ -149,7 +149,7 @@ test(
 
     // The client's build also works with TypeScript 6 and 7 (7 doesn't export typescript/bin/tsc, 6
     // rejects an explicit node10 module resolution).
-    const client = path.join(dir, 'stopalava/packages/client');
+    const client = path.join(dir, 'Bauta/packages/client');
     for (const major of [6, 7]) {
       await sh(`npm install --no-save typescript@${major} && node build.mjs`, client);
       assert.match(
@@ -165,7 +165,7 @@ test(
     }
 
     // The other clients' install lines point at paths that exist in the clone.
-    const clone = path.join(dir, 'stopalava');
+    const clone = path.join(dir, 'Bauta');
     assert.match(PY_INSTALL, /#subdirectory=clients\/python"$/);
     assert.match(readFileSync(path.join(clone, 'clients/python/pyproject.toml'), 'utf8'), /^name = "bauta"$/m);
     assert.match(DART_INSTALL, /path: clients\/dart$/);
@@ -174,10 +174,10 @@ test(
     const [, group, artifact, version] = KOTLIN_INSTALL.match(/implementation\("([^:]+):([^:]+):([^"]+)"\)/)!;
     assert.ok(gradle.includes(`group = "${group}"`) && gradle.includes(`artifactId = "${artifact}"`), 'kotlin');
     assert.ok(gradle.includes(`version = "${version}"`), 'kotlin version');
-    assert.match(T.swift.install, /\.package\(url: "https:\/\/github\.com\/ICOFCUCAM\/stopalava"/);
+    assert.match(T.swift.install, /\.package\(url: "https:\/\/github\.com\/ICOFCUCAM\/Bauta"/);
     assert.match(readFileSync(path.join(clone, 'Package.swift'), 'utf8'), /\.library\(name: "Bauta"/);
     for (const id of ['csharp', 'aspnet', 'unity']) {
-      const csproj = T[id].install.match(/stopalava\/(clients\/csharp\/src\/Bauta)(\/Bauta\.csproj)?/)!;
+      const csproj = T[id].install.match(/Bauta\/(clients\/csharp\/src\/Bauta)(\/Bauta\.csproj)?/)!;
       assert.ok(existsSync(path.join(clone, csproj[1], 'Bauta.csproj')), id);
     }
     assert.match(readFileSync(path.join(clone, 'clients/csharp/src/Bauta/Bauta.csproj'), 'utf8'), /netstandard2\.1/);

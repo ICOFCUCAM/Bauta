@@ -1,9 +1,14 @@
 // @ts-check
 import { api, ApiError } from './api.js';
-import { append, h, icon, replace, toast } from './dom.js';
+import { append, formDialog, h, icon, replace, toast } from './dom.js';
 import { openPalette, installPalette } from './cmdk.js';
 import { setShortcutChoices, shortcutLabel } from './shortcuts.js';
 import { overviewPage } from './pages/overview.js';
+import { capacityPage, topologyPage } from './pages/command.js';
+import { privilegedPage } from './pages/privileged.js';
+import { baselinesPage } from './pages/baselines.js';
+import { organisationPage, orgSigninPage } from './pages/organisation.js';
+import { workflowPage, workflowsPage } from './pages/workflows.js';
 import { tablesPage } from './pages/tables.js';
 import { SQL_STORAGE_KEYS, sqlPage } from './pages/sql.js';
 import { authPage, userPage } from './pages/auth.js';
@@ -54,6 +59,8 @@ import { loadProjectSwitcher, projectsPage } from './pages/projects.js';
 /** @type {{ pattern: RegExp; nav: string; render: Page }[]} */
 const ROUTES = [
   { pattern: /^overview$/, nav: 'overview', render: overviewPage },
+  { pattern: /^topology$/, nav: 'topology', render: topologyPage },
+  { pattern: /^capacity$/, nav: 'capacity', render: capacityPage },
   { pattern: /^projects$/, nav: 'projects', render: projectsPage },
   { pattern: /^tables(?:\/([^/]+))?$/, nav: 'tables', render: tablesPage },
   { pattern: /^sql$/, nav: 'sql', render: sqlPage },
@@ -73,6 +80,8 @@ const ROUTES = [
   { pattern: /^storage\/([^/]+)$/, nav: 'storage', render: bucketPage },
   { pattern: /^webhooks$/, nav: 'webhooks', render: webhooksPage },
   { pattern: /^webhooks\/([^/]+)$/, nav: 'webhooks', render: webhookPage },
+  { pattern: /^workflows$/, nav: 'workflows', render: workflowsPage },
+  { pattern: /^workflows\/([a-z0-9_-]+)$/, nav: 'workflows', render: workflowPage },
   { pattern: /^functions$/, nav: 'functions', render: functionsPage },
   { pattern: /^functions\/([^/]+)$/, nav: 'functions', render: functionPage },
   { pattern: /^backups$/, nav: 'backups', render: backupsPage },
@@ -93,6 +102,7 @@ const ROUTES = [
   { pattern: /^integrations\/pipelines\/new$/, nav: 'integrations', render: (p) => pipelinesPage(p, true) },
   { pattern: /^integrations\/pipelines\/([^/]+)$/, nav: 'integrations', render: pipelinePage },
   { pattern: /^security$/, nav: 'security', render: securityPage },
+  { pattern: /^baselines$/, nav: 'baselines', render: baselinesPage },
   { pattern: /^security\/~(rules|incidents|history)(?:\/(\d+))?$/, nav: 'security', render: securityOpsPage },
   { pattern: /^logs$/, nav: 'logs', render: logsPage },
   { pattern: /^advisors$/, nav: 'advisors', render: advisorsPage },
@@ -110,6 +120,9 @@ const ROUTES = [
   { pattern: /^assistant$/, nav: 'assistant', render: assistantPage },
   { pattern: /^assistant\/chat\/([0-9a-f-]{36})$/, nav: 'assistant', render: assistantPage },
   { pattern: /^access$/, nav: 'access', render: accessPage },
+  { pattern: /^privileged$/, nav: 'privileged', render: privilegedPage },
+  { pattern: /^organisation$/, nav: 'organisation', render: organisationPage },
+  { pattern: /^org-signin$/, nav: 'organisation', render: orgSigninPage },
   { pattern: /^settings$/, nav: 'settings', render: projectSettingsPage },
   { pattern: /^settings\/~([a-z]+)$/, nav: 'settings', render: projectSettingsPage },
   { pattern: /^licence$/, nav: 'licence', render: licencePage },
@@ -124,62 +137,65 @@ const ROUTES = [
 
 /** The sidebar, in groups. @type {{ id: string; label: string; items: NavItem[] }[]} */
 export const NAV_GROUPS = [
+  // Transformation plan, phase F1: what is happening (Command), what you make (Build), what Bauta
+  // sees and advises (Intelligence), and how the project is run (Operations). Page ids and routes
+  // are unchanged; only the grouping is new.
   {
-    id: 'project',
-    label: 'Project',
+    id: 'command',
+    label: 'Command',
     items: [
       ['overview', 'Overview', 'home', 'project:read'],
+      ['topology', 'Topology', 'topology', 'metrics:read'],
+      ['capacity', 'Capacity', 'gauge', 'metrics:read'],
+      ['issues', 'Issues', 'inspect', 'security:read'],
       ['connect', 'Connect', 'plug', 'project:read'],
       ['projects', 'Projects', 'columns', 'project:read'],
     ],
   },
   {
-    id: 'database',
-    label: 'Database',
+    id: 'build',
+    label: 'Build',
     items: [
       // The table editor reads the schema (project:read) as well as the rows (data:read).
       ['tables', 'Table editor', 'table', 'data:read&project:read'],
       ['sql', 'SQL editor', 'code', 'sql:read'],
       ['notebooks', 'Notebooks', 'notebook', 'sql:read'],
       ['database', 'Database', 'database', 'project:read'],
-      ['branches', 'Branches', 'branch', 'project:read'],
-      ['assistant', 'Assistant', 'spark', 'sql:read'],
-    ],
-  },
-  {
-    id: 'services',
-    label: 'Services',
-    items: [
       ['auth', 'Authentication', 'users', 'users:read'],
       ['storage', 'Storage', 'folder', 'storage:read'],
       ['functions', 'Edge Functions', 'bolt', 'functions:read'],
-      ['webhooks', 'Webhooks', 'hook', 'webhooks:read'],
+      ['workflows', 'Workflows', 'refresh', 'functions:read'],
       ['realtime', 'Realtime', 'radio', 'logs:read'],
+      ['webhooks', 'Webhooks', 'hook', 'webhooks:read'],
+      ['api', 'API', 'key', 'project:read'],
       ['integrations', 'Integrations', 'link', 'sql:read'],
     ],
   },
   {
-    id: 'operate',
-    label: 'Operate',
+    id: 'intelligence',
+    label: 'Intelligence',
     items: [
-      ['issues', 'Issues', 'bolt', 'security:read'],
       ['advisors', 'Advisors', 'check', 'metrics:read'],
-      ['security', 'Sentinel security', 'shield', 'security:read'],
-      ['decisions', 'Security decisions', 'check', 'security:read'],
+      ['assistant', 'Assistant', 'spark', 'sql:read'],
       ['observability', 'Observability', 'chart', 'metrics:read'],
-      ['backups', 'Backups', 'archive', 'backups:read'],
-      ['logs', 'Audit log', 'list', 'audit:read'],
+      ['security', 'Sentinel security', 'shield', 'security:read'],
+      ['baselines', 'Baselines', 'gauge', 'security:read'],
+      ['decisions', 'Security decisions', 'check', 'security:read'],
+      ['opalava', 'OPALAVA', 'link', 'security:read'],
     ],
   },
   {
-    id: 'settings',
-    label: 'Settings',
+    id: 'operations',
+    label: 'Operations',
     items: [
+      ['branches', 'Branches', 'branch', 'project:read'],
+      ['backups', 'Backup & recovery', 'archive', 'backups:read'],
+      ['logs', 'Audit log', 'list', 'audit:read'],
       ['settings', 'Project settings', 'sliders', 'security:read'],
-      ['api', 'API', 'key', 'project:read'],
       ['access', 'Access', 'lock', 'access:manage'],
+      ['privileged', 'Privileged access', 'key', 'project:read'],
+      ['organisation', 'Organisation', 'users', 'project:read'],
       ['licence', 'Licence', 'shield', 'project:read'],
-      ['opalava', 'OPALAVA', 'link', 'security:read'],
       // Owners and admins: the only roles with licence:manage.
       ['compliance', 'Compliance', 'check', 'licence:manage&security:write'],
     ],
@@ -615,7 +631,7 @@ function shell() {
       'a',
       {
         class: 'button ghost icon-only docs-link',
-        href: 'https://github.com/ICOFCUCAM/stopalava/tree/main/docs',
+        href: 'https://github.com/ICOFCUCAM/Bauta/tree/main/docs',
         target: '_blank',
         rel: 'noopener noreferrer',
         title: 'Documentation',
@@ -797,6 +813,36 @@ export function refresh() {
 /** Report an API error to the user. @param {unknown} e */
 export function reportError(e) {
   const err = /** @type {ApiError} */ (e);
+  // A protected operation: offer to ask another member to approve exactly this (privileged access).
+  if (err.code === 'approval_required' && err.operation && api.me?.member) {
+    const op = err.operation;
+    void formDialog(
+      'Ask for approval',
+      [
+        {
+          name: 'reason',
+          label: 'Why',
+          type: 'textarea',
+          required: true,
+          hint: 'The approver and the audit log read this (at least 10 characters).',
+        },
+      ],
+      'Ask for approval',
+      {
+        intro: `${err.message} Another owner or admin approves it, and you then repeat the action within an hour.`,
+        validate: (v) => (String(v.reason).trim().length < 10 ? 'Give a reason of at least 10 characters.' : undefined),
+      },
+    ).then(async (v) => {
+      if (!v) return;
+      try {
+        await api.post('/admin/v1/privileged/requests', { kind: 'approval', ...op, reason: v.reason });
+        toast('Asked. You can repeat the action once it is approved (Privileged access).');
+      } catch (e2) {
+        toast(/** @type {Error} */ (e2).message, 'error');
+      }
+    });
+    return;
+  }
   toast(err.message ?? String(e), 'error');
 }
 

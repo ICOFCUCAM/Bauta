@@ -13,11 +13,12 @@ const copy = (text) => void copyText(text);
  */
 export async function accessPage() {
   const manage = api.can('access:manage');
-  const [{ roles }, tokens, members, apps] = await Promise.all([
+  const [{ roles, permissions }, tokens, members, apps, custom] = await Promise.all([
     api.get('/admin/v1/tokens'),
     tokensSection({ title: manage ? 'Access tokens' : 'Your access tokens' }),
     manage ? api.get('/admin/v1/members') : Promise.resolve(null),
     manage ? oauthAppsSection() : Promise.resolve(null),
+    api.get('/admin/v1/roles'),
   ]);
 
   const invite = async () => {
@@ -249,10 +250,147 @@ export async function accessPage() {
         { class: 'toolbar' },
         manage ? h('button', { class: 'secondary', onclick: invite }, icon('plus'), 'Invite member') : null,
       ),
-      'Team members, and scoped, expiring tokens for people and automation',
+      [
+        'Team members, custom roles, and scoped, expiring tokens for people and automation. Sensitive operations can need a second person: see ',
+        h('a', { href: '#/privileged' }, 'Privileged access'),
+        '. To sign members in to other projects with this one, see ',
+        h('a', { href: '#/organisation' }, 'Organisation'),
+        '.',
+      ],
     ),
     members ? membersSection(members, roles) : null,
+    rolesSection(custom, permissions, manage),
     tokens,
     apps,
+  );
+}
+
+/**
+ * Custom roles (transformation plan, phase D2): built from the permission list.
+ * @param {{ roles: any[]; excluded: string[] }} custom
+ * @param {{ name: string; description: string }[]} permissions
+ * @param {boolean} manage
+ */
+function rolesSection(custom, permissions, manage) {
+  const allowed = permissions.filter((p) => !custom.excluded.includes(p.name));
+  /** @param {any} [role] */
+  const edit = async (role) => {
+    const v = await formDialog(
+      role ? `Edit ${role.name}` : 'New role',
+      [
+        ...(role
+          ? []
+          : [
+              {
+                name: 'name',
+                label: 'Name',
+                required: true,
+                placeholder: 'support',
+                hint: 'Lowercase letters, digits and _',
+              },
+            ]),
+        { name: 'description', label: 'Description', value: role?.description ?? '' },
+        ...allowed.map((p) => ({
+          name: `perm:${p.name}`,
+          label: `${p.name} — ${p.description}`,
+          type: 'checkbox',
+          value: role ? role.permissions.includes(p.name) : false,
+        })),
+      ],
+      role ? 'Save' : 'Create role',
+      {
+        intro: `Choose what members with this role can do. ${custom.excluded.join(' and ')} stay with owners and admins.`,
+        validate: (x) =>
+          Object.entries(x).some(([k, val]) => k.startsWith('perm:') && val)
+            ? undefined
+            : 'Choose at least one permission.',
+      },
+    );
+    if (!v) return;
+    const perms = Object.entries(v)
+      .filter(([k, val]) => k.startsWith('perm:') && val)
+      .map(([k]) => k.slice(5));
+    try {
+      if (role) await api.patch(`/admin/v1/roles/${role.name}`, { description: v.description, permissions: perms });
+      else await api.post('/admin/v1/roles', { name: v.name, description: v.description, permissions: perms });
+      toast(role ? 'Role saved' : 'Role created');
+      await refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  return h(
+    'section',
+    { class: 'card custom-roles' },
+    h(
+      'div',
+      { class: 'row spread' },
+      h('h2', null, 'Custom roles'),
+      manage ? h('button', { class: 'secondary small', onclick: () => edit() }, icon('plus'), 'New role') : null,
+    ),
+    h('p', { class: 'muted' }, 'Roles built from Bauta’s permissions, assigned to members like the built-in ones.'),
+    custom.roles.length
+      ? h(
+          'table',
+          { class: 'grid' },
+          h(
+            'thead',
+            null,
+            h(
+              'tr',
+              null,
+              ['Role', 'Permissions', 'Members', ''].map((x) => h('th', null, x)),
+            ),
+          ),
+          h(
+            'tbody',
+            null,
+            custom.roles.map((r) =>
+              h(
+                'tr',
+                null,
+                h(
+                  'td',
+                  null,
+                  h('strong', null, r.name),
+                  r.description ? h('div', { class: 'muted fine' }, r.description) : null,
+                ),
+                h(
+                  'td',
+                  null,
+                  r.permissions.map((/** @type {string} */ p) => h('code', { class: 'tag' }, p)),
+                ),
+                h('td', null, String(r.members)),
+                h(
+                  'td',
+                  null,
+                  manage
+                    ? [
+                        h('button', { class: 'ghost small', onclick: () => edit(r) }, 'Edit'),
+                        h(
+                          'button',
+                          {
+                            class: 'ghost small',
+                            onclick: async () => {
+                              if (!(await confirmDialog(`Delete the role ${r.name}?`, 'Delete'))) return;
+                              try {
+                                await api.del(`/admin/v1/roles/${r.name}`);
+                                toast('Role deleted');
+                                await refresh();
+                              } catch (e) {
+                                reportError(e);
+                              }
+                            },
+                          },
+                          'Delete',
+                        ),
+                      ]
+                    : null,
+                ),
+              ),
+            ),
+          ),
+        )
+      : empty('No custom roles yet.'),
   );
 }

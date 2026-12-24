@@ -50,7 +50,7 @@ publishing {
             pom {
                 name.set("Bauta Kotlin client")
                 description.set("Kotlin/Android client for Bauta: database, auth, storage, realtime and Edge Functions")
-                url.set("https://github.com/ICOFCUCAM/stopalava")
+                url.set("https://github.com/ICOFCUCAM/Bauta")
                 licenses { license { name.set("Apache-2.0"); url.set("https://www.apache.org/licenses/LICENSE-2.0") } }
             }
         }

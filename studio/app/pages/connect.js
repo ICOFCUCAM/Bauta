@@ -36,16 +36,15 @@ function block(label, text) {
 // repository (a package built from a clone, or a git dependency), never by a bare registry name.
 // Packing builds the client, which needs TypeScript: it is installed into the clone only.
 export const JS_INSTALL =
-  'git clone --depth 1 https://github.com/ICOFCUCAM/stopalava && npm install --prefix stopalava/packages/client --no-save typescript@5 && npm pack ./stopalava/packages/client && npm install ./bauta-client-*.tgz';
-export const PY_INSTALL =
-  'pip install "bauta @ git+https://github.com/ICOFCUCAM/stopalava#subdirectory=clients/python"';
+  'git clone --depth 1 https://github.com/ICOFCUCAM/Bauta && npm install --prefix Bauta/packages/client --no-save typescript@5 && npm pack ./Bauta/packages/client && npm install ./bauta-client-*.tgz';
+export const PY_INSTALL = 'pip install "bauta @ git+https://github.com/ICOFCUCAM/Bauta#subdirectory=clients/python"';
 export const DART_INSTALL = `# pubspec.yaml
 dependencies:
   bauta:
     git:
-      url: https://github.com/ICOFCUCAM/stopalava
+      url: https://github.com/ICOFCUCAM/Bauta
       path: clients/dart`;
-export const KOTLIN_INSTALL = `# once: git clone https://github.com/ICOFCUCAM/stopalava && (cd stopalava/clients/kotlin && gradle publishToMavenLocal)
+export const KOTLIN_INSTALL = `# once: git clone https://github.com/ICOFCUCAM/Bauta && (cd Bauta/clients/kotlin && gradle publishToMavenLocal)
 // build.gradle.kts
 repositories { mavenLocal() }
 dependencies { implementation("io.github.icofcucam:bauta-kotlin:0.10.0") }`;
@@ -210,7 +209,7 @@ val todos = db.from("todos").select("id,title").execute().decodeList<Todo>()`,
   swift: {
     label: 'Swift / iOS',
     group: 'Mobile',
-    install: '.package(url: "https://github.com/ICOFCUCAM/stopalava", branch: "main")',
+    install: '.package(url: "https://github.com/ICOFCUCAM/Bauta", branch: "main")',
     envFile: 'Config.xcconfig (not committed)',
     env: (u, k) => `BAUTA_URL = ${u.replace('://', ':/$()/')}\nBAUTA_ANON_KEY = ${k}`,
     lang: 'swift',
@@ -240,7 +239,7 @@ todos = db.table("todos").select("id,title").order("id", desc=True).limit(10).ex
     label: '.NET (C#)',
     group: 'Languages',
     install:
-      'git clone --depth 1 https://github.com/ICOFCUCAM/stopalava && dotnet add reference stopalava/clients/csharp/src/Bauta/Bauta.csproj',
+      'git clone --depth 1 https://github.com/ICOFCUCAM/Bauta && dotnet add reference Bauta/clients/csharp/src/Bauta/Bauta.csproj',
     envFile: 'appsettings.json or environment variables',
     env: (u, k) => `BAUTA_URL=${u}\nBAUTA_ANON_KEY=${k}`,
     lang: 'csharp',
@@ -576,7 +575,7 @@ def todos():
     label: 'ASP.NET Core & Blazor (C#)',
     group: 'Frameworks',
     install:
-      'git clone --depth 1 https://github.com/ICOFCUCAM/stopalava && dotnet add reference stopalava/clients/csharp/src/Bauta/Bauta.csproj',
+      'git clone --depth 1 https://github.com/ICOFCUCAM/Bauta && dotnet add reference Bauta/clients/csharp/src/Bauta/Bauta.csproj',
     envFile: 'appsettings.json',
     env: (u, k) => `{\n  "Bauta": { "Url": "${u}", "AnonKey": "${k}" }\n}`,
     lang: 'csharp',
@@ -703,7 +702,7 @@ export class HomePage {
     label: 'Unity (C#)',
     group: 'Mobile',
     install:
-      'dotnet publish stopalava/clients/csharp/src/Bauta -c Release -f netstandard2.1 -o unity-plugins   # then copy the DLLs into Assets/Plugins (see the C# client README)',
+      'dotnet publish Bauta/clients/csharp/src/Bauta -c Release -f netstandard2.1 -o unity-plugins   # then copy the DLLs into Assets/Plugins (see the C# client README)',
     envFile: 'BautaConfig.cs',
     env: (u, k) =>
       `public static class BautaConfig {\n  public const string Url = "${u}";\n  public const string AnonKey = "${k}";\n}`,

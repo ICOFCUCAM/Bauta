@@ -1,17 +1,17 @@
 # Bauta for C# and .NET
 
-The C# client for [Bauta](https://github.com/ICOFCUCAM/stopalava): database queries, auth, storage, realtime and Edge Functions. One library for .NET 8+ (console apps, ASP.NET Core, Blazor, MAUI) and .NET Standard 2.1 (Unity 2021.2 and later, Xamarin, Mono). It uses only `HttpClient`, `ClientWebSocket` and `System.Text.Json`. Every network call is `async` and takes a `CancellationToken`.
+The C# client for [Bauta](https://github.com/ICOFCUCAM/Bauta): database queries, auth, storage, realtime and Edge Functions. One library for .NET 8+ (console apps, ASP.NET Core, Blazor, MAUI) and .NET Standard 2.1 (Unity 2021.2 and later, Xamarin, Mono). It uses only `HttpClient`, `ClientWebSocket` and `System.Text.Json`. Every network call is `async` and takes a `CancellationToken`.
 
 It is not on NuGet yet. Reference the project from a clone of the repository:
 
 ```bash
-dotnet add reference path/to/stopalava/clients/csharp/src/Bauta/Bauta.csproj
+dotnet add reference path/to/Bauta/clients/csharp/src/Bauta/Bauta.csproj
 ```
 
 Or build a package into a local folder and add it from there:
 
 ```bash
-dotnet pack path/to/stopalava/clients/csharp/src/Bauta -c Release -o ~/nuget-local
+dotnet pack path/to/Bauta/clients/csharp/src/Bauta -c Release -o ~/nuget-local
 ```
 
 ```bash
@@ -168,7 +168,7 @@ Realtime works in the browser too (`ClientWebSocket` is the browser's WebSocket 
 Unity 2021.2 and later load the .NET Standard 2.1 build. Build it and its dependencies into a folder:
 
 ```bash
-dotnet publish path/to/stopalava/clients/csharp/src/Bauta -c Release -f netstandard2.1 -o unity-plugins
+dotnet publish path/to/Bauta/clients/csharp/src/Bauta -c Release -f netstandard2.1 -o unity-plugins
 ```
 
 Copy `Bauta.dll`, `System.Text.Json.dll`, `System.Text.Encodings.Web.dll`, `Microsoft.Bcl.AsyncInterfaces.dll` and `System.Runtime.CompilerServices.Unsafe.dll` into `Assets/Plugins`. If Unity reports one of the other DLLs in the folder as missing, copy it too. Leave out any DLL that another package in your project already provides.

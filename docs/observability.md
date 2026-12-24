@@ -166,6 +166,41 @@ A drain can be limited to some services and a minimum level. It starts from the 
 
 The **advisor** compares each service's error rate in the last hour with its previous 24 hours and reports those failing much more than usual, with the failing routes and example requests.
 
+## Topology
+
+`GET /admin/v1/topology` (Studio → Topology, and the parts strip on the Overview): every part of this installation with a status, a sentence saying why, and its numbers.
+
+- **Entry and services**: the API gateway and each service (REST, Auth, Storage, Realtime, Edge Functions, Webhooks, Studio and the admin API, GraphQL and other routes), from the request statistics of the last 15 minutes: requests per minute, the share of 5xx responses (over 1% needs attention, over 5% is failing) and p95 latency. A service with no requests is **Idle**, not healthy. Realtime fails when its server is not listening.
+- **Data**: the connection pooler (clients, transactions, wait timeouts), the primary database (writable or not, connections against `max_connections`, size), each read replica (its last health check and lag), Redis when Sentinel shares counters through it, and the object store (free disk for local storage).
+- **Recovery**: backups (age of the last one and its restore test), point-in-time recovery (WAL streaming and the age of the last WAL) and the off-site copy.
+- **Security and servers**: Sentinel (findings, blocked IPs), OPALAVA (connected or not) and every server that reported in the last hour, with Bauta's CPU and memory on it.
+
+A part Bauta cannot measure says **Not measured** (for example the free space of an S3 bucket); nothing is shown as healthy without a measurement. The links between parts come with the response (`edges`), with requests per minute where Bauta counts them.
+
+## Capacity forecasts
+
+`GET /admin/v1/capacity` (Studio → Capacity, and the Overview): for free disk on each server and folder, database connections (hourly peaks against `max_connections`), database size, stored files, users and realtime connections (the busiest server against `REALTIME_MAX_CONNECTIONS`), a straight line fitted by least squares through hourly averages of the sampled metrics (up to 14 days, within the metrics retention). Each item has the current value, the change per day, the value projected in 30 days, and, where there is a limit, the days until it is reached: under 7 days is failing, under 30 needs attention. With less than 24 hours of history there is no forecast and the item says so. A forecast is a trend, not a promise: a launch, an import or a clean-up changes it.
+
+## Index advisor
+
+Advisors → **Indexes**, or `GET /admin/v1/advisors/indexes` (the workload) and `POST /admin/v1/advisors/indexes {"query": "SELECT ..."}` (one query; needs `sql:read`).
+
+Bauta plans the 50 statements that take the most time in `pg_stat_statements` (statements with `$1` parameters are planned generically, which needs PostgreSQL 16). Where a plan reads a table of 1,000 rows or more by a full scan with a filter, it proposes an index on the filtered columns: equality columns first, then one range column. Tables whose leading column is already indexed are skipped.
+
+The gain is measured, not guessed: the index is built inside a transaction that is always rolled back, the planner is asked again, and the costs before and after are shown. Suggestions under a 10% gain are left out. The trial build locks writes to that table while it runs (it gives up after 2 seconds of waiting for a lock), so it is skipped on tables over 256 MB, which are proposed without a measured gain. Each suggestion comes with `CREATE INDEX CONCURRENTLY` to run by hand, and **Review and apply** for a plain `CREATE INDEX`. Only `SELECT` statements are analysed; nothing else is planned.
+
+## Behavioural baselines
+
+Studio → **Baselines**, or `GET /sentinel/v1/baselines` (`security:read`).
+
+Bauta counts requests and failed requests per credential every minute: each admin token, member, API key and the service key, and end users by role (`credential_stats`). From the last 7 days in 15-minute windows (quiet windows count as zero), it learns each route's and each credential's usual volume, its spread and its usual error share, and compares the last 15 minutes with them:
+
+- **requests**: at least 4 spreads above the usual volume (the spread is never taken below the square root of the mean), and at least 30 requests and three times the usual; an error from 8 spreads;
+- **errors**: at least 10 failures, and a failing share of at least 20% that is twice the usual share and beyond its noise; an error from 50%;
+- **new**: a token or API key with no history that makes 100 requests in 15 minutes.
+
+A series is judged after 24 hours of history and shows **Learning** until then. Every 5 minutes one server records each new deviation (at most once an hour per series and metric) and logs a `security.behaviour_anomaly` event at `warn` or `error`, which alert rules and log drains can use. These complement Sentinel's fixed thresholds: they never block a request.
+
 ## Performance advisor
 
 Observability → Database, or `GET /admin/v1/observability/performance`:

@@ -158,11 +158,11 @@
               <li><a href="#development">Development</a></li>
             </ol>
           </nav>
-<p>The C# client for <a href="https://github.com/ICOFCUCAM/stopalava">Bauta</a>: database queries, auth, storage, realtime and Edge Functions. One library for .NET 8+ (console apps, ASP.NET Core, Blazor, MAUI) and .NET Standard 2.1 (Unity 2021.2 and later, Xamarin, Mono). It uses only <code>HttpClient</code>, <code>ClientWebSocket</code> and <code>System.Text.Json</code>. Every network call is <code>async</code> and takes a <code>CancellationToken</code>.</p>
+<p>The C# client for Bauta: database queries, auth, storage, realtime and Edge Functions. One library for .NET 8+ (console apps, ASP.NET Core, Blazor, MAUI) and .NET Standard 2.1 (Unity 2021.2 and later, Xamarin, Mono). It uses only <code>HttpClient</code>, <code>ClientWebSocket</code> and <code>System.Text.Json</code>. Every network call is <code>async</code> and takes a <code>CancellationToken</code>.</p>
 <p>It is not on NuGet yet. Reference the project from a clone of the repository:</p>
-<pre class="code"><code class="language-bash">dotnet add reference path/to/stopalava/clients/csharp/src/Bauta/Bauta.csproj</code></pre>
+<pre class="code"><code class="language-bash">dotnet add reference path/to/Bauta/clients/csharp/src/Bauta/Bauta.csproj</code></pre>
 <p>Or build a package into a local folder and add it from there:</p>
-<pre class="code"><code class="language-bash">dotnet pack path/to/stopalava/clients/csharp/src/Bauta -c Release -o ~/nuget-local</code></pre>
+<pre class="code"><code class="language-bash">dotnet pack path/to/Bauta/clients/csharp/src/Bauta -c Release -o ~/nuget-local</code></pre>
 <pre class="code"><code class="language-bash">dotnet add package Bauta --source ~/nuget-local</code></pre>
 <h2 id="quick-start">Quick start</h2>
 <pre class="code"><code class="language-csharp">using Bauta;
@@ -269,7 +269,7 @@ builder.Services.AddSingleton(sp =&gt; new BautaClient(url, anonKey,
 <p>Realtime works in the browser too (<code>ClientWebSocket</code> is the browser's WebSocket there).</p>
 <h2 id="unity">Unity</h2>
 <p>Unity 2021.2 and later load the .NET Standard 2.1 build. Build it and its dependencies into a folder:</p>
-<pre class="code"><code class="language-bash">dotnet publish path/to/stopalava/clients/csharp/src/Bauta -c Release -f netstandard2.1 -o unity-plugins</code></pre>
+<pre class="code"><code class="language-bash">dotnet publish path/to/Bauta/clients/csharp/src/Bauta -c Release -f netstandard2.1 -o unity-plugins</code></pre>
 <p>Copy <code>Bauta.dll</code>, <code>System.Text.Json.dll</code>, <code>System.Text.Encodings.Web.dll</code>, <code>Microsoft.Bcl.AsyncInterfaces.dll</code> and <code>System.Runtime.CompilerServices.Unsafe.dll</code> into <code>Assets/Plugins</code>. If Unity reports one of the other DLLs in the folder as missing, copy it too. Leave out any DLL that another package in your project already provides.</p>
 <pre class="code"><code class="language-csharp">#nullable enable
 using System.Threading.Tasks;

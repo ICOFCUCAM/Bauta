@@ -161,6 +161,7 @@
               <li><a href="#versions-and-rollback">Versions and rollback</a></li>
               <li><a href="#observability">Observability</a></li>
               <li><a href="#current-limitations">Current limitations</a></li>
+              <li><a href="#workflows">Workflows</a></li>
             </ol>
           </nav>
 <p><img src="/site/art/diagram-functions.svg" alt="Edge Functions run behind Sentinel and reach PostgreSQL through the same APIs and rules as your app" loading="lazy" decoding="async" /></p>
@@ -315,6 +316,42 @@
 <li>Each function runs as its own operating-system process inside Deno's permission sandbox, on the server's kernel. There is no virtual machine per function, so the isolation is that of a process, not of a separate kernel.</li>
 <li>CPU limits are enforced on Linux only.</li>
 </ul>
+<h2 id="workflows">Workflows</h2>
+<p>A workflow ties one trigger to ordered steps, with the history of every run (Studio → <strong>Workflows</strong>, <code>/admin/v1/workflows</code>).</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Trigger</th><th>Runs when</th></tr></thead>
+<tbody>
+<tr><td><code>manual</code></td><td>Someone runs it in Studio or with <code>POST /admin/v1/workflows/&lt;name&gt;/run {&quot;input&quot;: …}</code></td></tr>
+<tr><td><code>schedule</code></td><td>Its cron expression comes due (<code>{&quot;type&quot;: &quot;schedule&quot;, &quot;cron&quot;: &quot;0 3 * * *&quot;}</code>)</td></tr>
+<tr><td><code>database</code></td><td>Rows are inserted, updated or deleted in a table; the run is queued in the same transaction, so a rolled-back change starts nothing</td></tr>
+<tr><td><code>queue</code></td><td>A message arrives in a queue; each message starts one run and is deleted when the run has finished</td></tr>
+</tbody>
+</table></div>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Step</th><th>Does</th></tr></thead>
+<tbody>
+<tr><td><code>function</code></td><td>Calls an Edge Function with the service role and the context as its JSON body; its JSON reply is the step's output</td></tr>
+<tr><td><code>sql</code></td><td>Runs a statement as the database owner (30-second limit), with the context as <code>$1</code>; adding one needs <code>sql:write</code></td></tr>
+<tr><td><code>http</code></td><td>POSTs the context to an address outside the server's own network (checked when it connects, too)</td></tr>
+<tr><td><code>queue</code></td><td>Sends the context as a message to a queue</td></tr>
+</tbody>
+</table></div>
+<p>Every step receives the same context: <code>{&quot;trigger&quot;, &quot;input&quot;, &quot;previous&quot;, &quot;steps&quot;: {&quot;&lt;name&gt;&quot;: output}, &quot;run&quot;: {&quot;id&quot;, &quot;attempt&quot;}}</code>.</p>
+<pre class="code"><code class="language-json">{
+  &quot;name&quot;: &quot;ship-order&quot;,
+  &quot;trigger&quot;: { &quot;type&quot;: &quot;database&quot;, &quot;table&quot;: &quot;orders&quot;, &quot;events&quot;: [&quot;INSERT&quot;] },
+  &quot;steps&quot;: [
+    {
+      &quot;name&quot;: &quot;reserve&quot;,
+      &quot;type&quot;: &quot;sql&quot;,
+      &quot;query&quot;: &quot;UPDATE stock SET held = held + 1 WHERE sku = $1::jsonb #&gt;&gt; '{input,record,sku}' RETURNING held&quot;
+    },
+    { &quot;name&quot;: &quot;email&quot;, &quot;type&quot;: &quot;function&quot;, &quot;function&quot;: &quot;send-confirmation&quot; },
+    { &quot;name&quot;: &quot;warehouse&quot;, &quot;type&quot;: &quot;http&quot;, &quot;url&quot;: &quot;https://wms.example.com/orders&quot; }
+  ],
+  &quot;max_attempts&quot;: 3
+}</code></pre>
+<p>A step that fails ends the attempt; the run is tried again after 10, 20, 40… seconds, from the step that failed (steps that succeeded don't run twice), until <code>max_attempts</code>. A failed run can be tried again from Studio or <code>POST /admin/v1/workflows/runs/&lt;id&gt;/retry</code>. Any number of servers can run workflows: runs are claimed with a lease, and a run whose server stopped is picked up when the lease ends. Reading workflows needs <code>functions:read</code>, changing and running them <code>functions:write</code>. Finished runs are kept as long as logs (<code>LOG_RETENTION_DAYS</code>).</p>
           </div>
         </article>
       </div>

@@ -1,11 +1,11 @@
 # bauta (Python)
 
-The Python client for [Bauta](https://github.com/ICOFCUCAM/stopalava): database queries, auth, storage, realtime and Edge Functions.
+The Python client for [Bauta](https://github.com/ICOFCUCAM/Bauta): database queries, auth, storage, realtime and Edge Functions.
 
 Not yet on PyPI. Install it from the repository:
 
 ```bash
-pip install "bauta @ git+https://github.com/ICOFCUCAM/stopalava#subdirectory=clients/python"
+pip install "bauta @ git+https://github.com/ICOFCUCAM/Bauta#subdirectory=clients/python"
 ```
 
 Python 3.10+. Dependencies: `httpx` and `websockets`.

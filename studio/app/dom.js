@@ -75,6 +75,8 @@ const ICONS = {
   bolt: 'M13 2 4 14h7l-1 8 9-12h-7z',
   archive: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4',
   chart: 'M4 20V10M10 20V4M16 20v-7M21 20H3',
+  topology: 'M5 5h4v4H5zM15 5h4v4h-4zM10 15h4v4h-4zM9 7h6M7 9l5 6M17 9l-5 6',
+  gauge: 'M4 18a8 8 0 1 1 16 0M12 18l4-6M3 18h18',
   plug: 'M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5',
   spark: 'M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2zM19 3v4M17 5h4',
   database:

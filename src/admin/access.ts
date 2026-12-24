@@ -173,6 +173,34 @@ export const ROLES = {
 } satisfies Record<string, Permission[]>;
 export type RoleName = keyof typeof ROLES;
 
+/**
+ * Permissions a custom role may never hold: they would let its members grant themselves more.
+ * sql:write runs as the database owner, which can change bauta.admin_members itself.
+ */
+export const CUSTOM_ROLE_EXCLUDED: Permission[] = ['access:manage', 'licence:manage', 'sql:write'];
+/** Custom roles (phase D2), loaded from bauta.custom_roles by AccessService.loadCustomRoles(). */
+const customRoles = new Map<string, Permission[]>();
+export function setCustomRoles(rows: { name: string; permissions: string[] }[]) {
+  customRoles.clear();
+  for (const r of rows)
+    customRoles.set(
+      r.name,
+      r.permissions.filter(
+        (p): p is Permission =>
+          (PERMISSIONS as readonly string[]).includes(p) && !CUSTOM_ROLE_EXCLUDED.includes(p as Permission),
+      ),
+    );
+}
+export const isBuiltInRole = (role: string): role is RoleName => Object.hasOwn(ROLES, role);
+export const isRole = (role: string) => isBuiltInRole(role) || customRoles.has(role);
+/** What a role allows: a built-in role, a custom role, or nothing for a name that is neither. */
+export function permissionsOf(role: string | null | undefined): readonly Permission[] {
+  if (!role) return [];
+  if (isBuiltInRole(role)) return ROLES[role];
+  return customRoles.get(role) ?? [];
+}
+export const customRoleNames = () => [...customRoles.keys()];
+
 /** Who is acting with administrative power on this request. */
 export interface AdminActor {
   kind: 'service_key' | 'token' | 'member';
@@ -195,6 +223,8 @@ export interface AdminActor {
     mfa: 'ok' | 'pending' | 'setup';
     /** The member has a second factor (and this session passed it). */
     twoFactor?: boolean;
+    /** A time-limited role on top of their own, approved by another member (privileged access). */
+    elevated?: { role: RoleName; until: string };
   };
 }
 
@@ -236,6 +266,9 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Sign-in, invitations and one's own account: the handlers check who is asking.
   if (route === '/admin/v1/me' || route.startsWith('/admin/v1/me/')) return 'open';
   if (route.startsWith('/admin/v1/session') || route === '/admin/v1/invites/accept') return 'open';
+  // The organisation (phase D1): its OpenID provider is public; a member approves their own sign-in.
+  if (route.startsWith('/org/v1/') || route.startsWith('/admin/v1/org/requests/')) return 'open';
+  if (route.startsWith('/admin/v1/org/projects')) return read ? 'project:read' : 'access:manage';
   // `bauta login`: the CLI asks for a code and collects its token; a member approves in Studio (/me/).
   if (route === '/admin/v1/cli/device' || route === '/admin/v1/cli/device/token') return 'open';
   // OAuth for MCP clients (gap batch 7): public endpoints; the handlers check who is asking.
@@ -350,9 +383,13 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route.startsWith('/admin/v1/auth/email-templates'))
     return route.endsWith('/preview') ? 'users:read' : rw('users:read', 'users:write');
   if (route.startsWith('/admin/v1/queues')) return rw('data:read', 'data:write');
+  // Workflows (phase E3) run functions and send messages; SQL steps also need sql:write (checked there).
+  if (route.startsWith('/admin/v1/workflows')) return rw('functions:read', 'functions:write');
   // The advisor shows query text (slow queries, long transactions), like the performance dashboards.
   if (route === '/admin/v1/database/advisor') return read ? 'metrics:read' : undefined;
   // Advisors (gap batch 3): reading like the advisor; changing a rule changes what security reports.
+  // Index advice: the workload's, or one query's (planned, never run: as read-only SQL).
+  if (route === '/admin/v1/advisors/indexes') return read ? 'metrics:read' : 'sql:read';
   if (route === '/admin/v1/advisors') return read ? 'metrics:read' : undefined;
   if (route.startsWith('/admin/v1/advisors/rules')) return rw('metrics:read', 'security:write');
   // The Issues inbox includes Sentinel's audit and incidents.
@@ -384,6 +421,13 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   }
   // Members manage their own tokens; everyone's needs access:manage (checked in the handlers).
   if (route.startsWith('/admin/v1/tokens')) return 'open';
+  // Privileged access: any member may ask (the handler checks who may decide and break the glass).
+  if (route === '/admin/v1/privileged/policy') return read ? 'project:read' : 'access:manage';
+  if (route === '/admin/v1/privileged/requests/:id/approve' || route === '/admin/v1/privileged/requests/:id/reject')
+    return 'access:manage';
+  if (route.startsWith('/admin/v1/privileged/')) return read ? 'project:read' : 'open';
+  // Custom roles: everyone may see them; owners and admins make them.
+  if (route.startsWith('/admin/v1/roles')) return read ? 'project:read' : 'access:manage';
   if (route.startsWith('/admin/v1/members')) return 'access:manage';
   if (route.startsWith('/admin/v1/backups')) {
     if (read) return 'backups:read';
@@ -447,7 +491,10 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/support-bundle') return 'security:read';
   if (route.startsWith('/admin/v1/alerts') || route.startsWith('/admin/v1/log-drains'))
     return read ? 'metrics:read' : 'alerts:write';
-  if (route.startsWith('/admin/v1/observability') || route === '/admin/v1/health' || route === '/admin/v1/usage')
+  if (
+    route.startsWith('/admin/v1/observability') ||
+    ['/admin/v1/health', '/admin/v1/usage', '/admin/v1/topology', '/admin/v1/capacity'].includes(route)
+  )
     return read ? 'metrics:read' : undefined;
   if (route === '/status' || route === '/status.json') return 'open';
   if (route === '/realtime/v1/api/broadcast') return 'realtime:broadcast';
@@ -552,7 +599,7 @@ export class AccessService {
           'Only a signed-in member or the service key can make a full-access token',
           'full_access_not_allowed',
         );
-      scopes = [...(opts.by.member ? ROLES[opts.by.member.role] : PERMISSIONS)];
+      scopes = [...(opts.by.member ? permissionsOf(opts.by.member.role) : PERMISSIONS)];
     } else {
       if (!Array.isArray(opts.scopes) || opts.scopes.length === 0)
         throw new ApiError(400, 'scopes must be a non-empty list of permissions', 'invalid_scopes');
@@ -682,7 +729,7 @@ export class AccessService {
       (old.member_id ? (opts.by.member?.id ?? opts.by.ownerMemberId) === old.member_id : true);
     if (!own)
       throw new ApiError(403, 'You can only regenerate your own tokens; revoke this one instead', 'not_your_token');
-    const effective = old.full_access ? (role ? ROLES[role] : PERMISSIONS) : old.scopes;
+    const effective = old.full_access ? (role ? permissionsOf(role) : PERMISSIONS) : old.scopes;
     const missing = effective.filter((p) => !opts.by.permissions.has(p));
     if (missing.length)
       throw new ApiError(403, `This token has permissions you lack: ${missing.join(', ')}`, 'scope_escalation');
@@ -878,11 +925,11 @@ export class AccessService {
         if (t && t.member_id && t.status !== 'active') reason = 'member_disabled';
         else if (t && !t.revoked_at && !t.expired) {
           // A member's token never does more than the member's role allows now.
-          const allowed = t.member_id ? new Set<string>(ROLES[t.role as RoleName]) : null;
+          const allowed = t.member_id ? new Set<string>(permissionsOf(t.role)) : null;
           // A full-access token follows the member's role as it is now (every permission without a member).
           const scopes: readonly Permission[] = t.full_access
             ? allowed
-              ? ROLES[t.role as RoleName]
+              ? permissionsOf(t.role)
               : PERMISSIONS
             : t.scopes;
           actor = {
@@ -899,8 +946,13 @@ export class AccessService {
       } else if (SESSION_RE.test(token)) {
         const r = await this.db.query(
           `SELECT s.id AS session_id, s.mfa_pending, s.aal, s.expires_at, m.id, m.email, m.name, m.role,
-                  (m.totp_secret_enc IS NOT NULL) AS has_mfa
+                  (m.totp_secret_enc IS NOT NULL) AS has_mfa, e.role AS elevated_role, e.expires_at AS elevated_until
              FROM bauta.admin_sessions s JOIN bauta.admin_members m ON m.id = s.member_id
+             -- A time-limited role elevation another member approved (privileged access).
+             LEFT JOIN LATERAL (
+               SELECT role, expires_at FROM bauta.privileged_requests
+                WHERE kind = 'elevation' AND status = 'active' AND expires_at > now() AND requested_member = m.id
+                ORDER BY expires_at DESC LIMIT 1) e ON true
             WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
               AND s.last_seen_at > now() - interval '${sessionIdle(this.settings)}' AND m.status = 'active'`,
           [hash],
@@ -918,7 +970,11 @@ export class AccessService {
             name: m.name ?? m.email,
             label: `member:${m.email}`,
             // Until MFA is done (or set up where required), a session can do nothing but finish it.
-            permissions: new Set(mfa === 'ok' ? ROLES[m.role as RoleName] : []),
+            permissions: new Set(
+              mfa === 'ok'
+                ? [...permissionsOf(m.role), ...(m.elevated_role ? permissionsOf(m.elevated_role) : [])]
+                : [],
+            ),
             member: {
               id: m.id,
               email: m.email,
@@ -926,9 +982,13 @@ export class AccessService {
               sessionId: m.session_id,
               mfa,
               twoFactor: Boolean(m.has_mfa),
+              elevated: m.elevated_role
+                ? { role: m.elevated_role as RoleName, until: new Date(m.elevated_until).toISOString() }
+                : undefined,
             },
           };
           expires = Math.min(expires, new Date(m.expires_at).getTime());
+          if (m.elevated_until) expires = Math.min(expires, new Date(m.elevated_until).getTime());
         } else reason = 'session_ended';
       }
       this.cache.set(hash, { actor, at: now, expires });

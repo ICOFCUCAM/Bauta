@@ -1,6 +1,6 @@
 # bauta (Dart & Flutter)
 
-The Dart client for [Bauta](https://github.com/ICOFCUCAM/stopalava): database queries, auth, storage, realtime and Edge Functions. Pure Dart, so it works in Flutter apps (iOS, Android, web, desktop) and on the server.
+The Dart client for [Bauta](https://github.com/ICOFCUCAM/Bauta): database queries, auth, storage, realtime and Edge Functions. Pure Dart, so it works in Flutter apps (iOS, Android, web, desktop) and on the server.
 
 Not yet on pub.dev. Depend on it from the repository:
 
@@ -8,7 +8,7 @@ Not yet on pub.dev. Depend on it from the repository:
 dependencies:
   bauta:
     git:
-      url: https://github.com/ICOFCUCAM/stopalava
+      url: https://github.com/ICOFCUCAM/Bauta
       path: clients/dart
 ```
 

@@ -157,6 +157,8 @@ export class Telemetry {
   private buffer: LogEntry[] = [];
   private spans: (Span & { trace_id: string })[] = [];
   private rollups = new Map<string, Rollup>();
+  /** Requests and errors per credential per minute (behavioural baselines). */
+  private credentials = new Map<string, { minute: number; credential: string; requests: number; errors: number }>();
   private timers: NodeJS.Timeout[] = [];
   private flushing?: Promise<void>;
   readonly als = new AsyncLocalStorage<TraceContext>();
@@ -283,6 +285,7 @@ export class Telemetry {
     const bytesIn = len(req.headers['content-length']);
     const bytesOut = req.method === 'HEAD' ? 0 : len(reply.getHeader('content-length'));
     this.count(service, rollupRoute(route, req.url), req.method, status, duration, bytesIn, bytesOut);
+    this.countCredential(credentialOf(req), status);
     if (this.cfg.logRequests) {
       const uid = claims?.sub && /^[0-9a-f-]{36}$/.test(claims.sub) ? claims.sub : null;
       this.log({
@@ -330,6 +333,16 @@ export class Telemetry {
       });
       for (const s of ctx.spans) this.spans.push({ trace_id: ctx.traceId, ...s });
     }
+  }
+
+  private countCredential(credential: string | null, status: number) {
+    if (!credential) return;
+    const minute = Math.floor(Date.now() / 60_000) * 60_000;
+    const key = `${minute}|${credential}`;
+    let r = this.credentials.get(key);
+    if (!r) this.credentials.set(key, (r = { minute, credential, requests: 0, errors: 0 }));
+    r.requests++;
+    if (status >= 400) r.errors++;
   }
 
   private count(
@@ -414,6 +427,19 @@ export class Telemetry {
   }
 
   async flushRollups() {
+    if (this.credentials.size) {
+      const creds = [...this.credentials.values()];
+      this.credentials.clear();
+      await this.db
+        .query(
+          `INSERT INTO bauta.credential_stats AS s (minute, credential, requests, errors)
+           SELECT to_timestamp(minute / 1000.0), credential, requests, errors
+             FROM jsonb_to_recordset($1::jsonb) AS x(minute bigint, credential text, requests bigint, errors bigint)
+           ON CONFLICT (minute, credential) DO UPDATE SET requests = s.requests + EXCLUDED.requests, errors = s.errors + EXCLUDED.errors`,
+          [JSON.stringify(creds)],
+        )
+        .catch((e) => this.warn(`telemetry: credential statistics not written: ${(e as Error).message}`));
+    }
     if (!this.rollups.size) return;
     const rows = [...this.rollups.values()];
     this.rollups.clear();
@@ -449,6 +475,19 @@ export class Telemetry {
       this.warn(`telemetry: request statistics not written: ${(e as Error).message}`);
     }
   }
+}
+
+/**
+ * Who made a request, for per-credential baselines: an admin token or member, an API key, the
+ * service key, or the role of an end-user JWT (users are not tracked one by one).
+ */
+export function credentialOf(req: FastifyRequest): string | null {
+  const a = req.adminActor;
+  if (a) return a.kind === 'service_key' ? 'service_role' : a.id ? `${a.kind}:${a.id}` : null;
+  const c = req.callerClaims as { role?: string; api_key?: string } | undefined;
+  if (!c?.role) return null;
+  if (c.api_key && c.api_key !== 'internal') return `api_key:${c.api_key}`;
+  return c.role === 'service_role' ? 'service_role' : `role:${c.role}`;
 }
 
 /** Remove credentials from URLs before they are logged. */

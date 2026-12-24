@@ -155,6 +155,7 @@
               <li><a href="#edge-functions">Edge Functions</a></li>
               <li><a href="#storage">Storage</a></li>
               <li><a href="#working-with-a-server">Working with a server</a></li>
+              <li><a href="#project-as-code">Project as code</a></li>
               <li><a href="#operations">Operations</a></li>
               <li><a href="#other-commands">Other commands</a></li>
             </ol>
@@ -350,6 +351,25 @@ bauta functions deploy --remote</code></pre>
   env:
     BAUTA_URL: https://api.example.com
     BAUTA_TOKEN: ${{ secrets.BAUTA_TOKEN }}</code></pre>
+<h2 id="project-as-code">Project as code</h2>
+<p><code>bauta.config.json</code>, next to <code>bauta/</code> in the repository, describes the project: settings (auth providers, email, limits and the rest of Settings), storage buckets, cron jobs and database webhooks. Review it like code, and apply it to each environment.</p>
+<pre class="code"><code class="language-bash">bauta config export -o bauta.config.json --remote   # start from a project as it is
+bauta config plan --remote                          # what would change
+bauta config apply --remote --yes                   # make those changes</code></pre>
+<pre class="code"><code class="language-json">{
+  &quot;settings&quot;: { &quot;AUTH_SIGNUP_ENABLED&quot;: false, &quot;AUTH_GITHUB_CLIENT_SECRET&quot;: &quot;${env:GITHUB_SECRET}&quot; },
+  &quot;buckets&quot;: { &quot;avatars&quot;: { &quot;public&quot;: true, &quot;file_size_limit&quot;: 1048576, &quot;allowed_mime_types&quot;: [&quot;image/png&quot;] } },
+  &quot;cron&quot;: { &quot;nightly&quot;: { &quot;schedule&quot;: &quot;0 3 * * *&quot;, &quot;command&quot;: &quot;SELECT cleanup()&quot; } },
+  &quot;webhooks&quot;: { &quot;orders&quot;: { &quot;table&quot;: &quot;orders&quot;, &quot;events&quot;: [&quot;INSERT&quot;], &quot;url&quot;: &quot;https://hooks.example.com/orders&quot; } },
+  &quot;prune&quot;: { &quot;cron&quot;: true, &quot;webhooks&quot;: false }
+}</code></pre>
+<ul>
+<li><code>plan</code> reads only, and lists each change field by field (<code>+</code> create, <code>~</code> change, <code>-</code> delete, <code>±</code> replace). <code>--check</code> makes it exit 1 when anything would change, so CI can catch drift.</li>
+<li><code>apply</code> makes the changes through the admin API, the same way Studio does: each change needs the token's permissions, passes the same checks, and is audited. It stops at the first refusal and says how many changes were made before it.</li>
+<li>Secrets never go in the file. Write <code>${env:NAME}</code> and the value is read where the command runs; <code>export</code> writes such references for secret settings that are set. A secret, and a webhook's headers, can't be compared with what is stored, so they are sent every time they are in the file.</li>
+<li>Nothing is deleted unless <code>prune</code> asks for it, for cron jobs or webhooks. Buckets are never deleted: they hold files. A webhook whose table changes is removed and made again, with a new signing secret, shown once.</li>
+<li>Without <code>--remote</code> the commands act on the local stack; <code>-f</code> reads another file.</li>
+</ul>
 <h2 id="operations">Operations</h2>
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Command</th><th>Does</th></tr></thead>

@@ -6,7 +6,7 @@ The exact wire format is [`docs/protocols/bauta-opalava-1.md`](../../protocols/b
 
 ## The rule
 
-Bauta and OPALAVA are separate products in separate repositories (`ICOFCUCAM/stopalava`, now `ICOFCUCAM/Bauta`, and `ICOFCUCAM/Opalava`). They share **no code, no package, no database, no secret and no network trust**. The only thing they share is a written, versioned protocol with test vectors. Either product works fully without the other, and compromising one must not hand over the other.
+Bauta and OPALAVA are separate products in separate repositories (`ICOFCUCAM/Bauta`, now `ICOFCUCAM/Bauta`, and `ICOFCUCAM/Opalava`). They share **no code, no package, no database, no secret and no network trust**. The only thing they share is a written, versioned protocol with test vectors. Either product works fully without the other, and compromising one must not hand over the other.
 
 This follows the architecture document's section 4: Bauta enforces, OPALAVA advises, and OPALAVA never sits in the path of a request or a query.
 
