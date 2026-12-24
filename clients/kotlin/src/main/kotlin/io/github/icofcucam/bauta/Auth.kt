@@ -298,7 +298,7 @@ public class AuthClient internal constructor(
 
 /** Multi-factor authentication with authenticator apps (TOTP). */
 public class MfaApi internal constructor(private val http: Http, private val auth: AuthClient) {
-    /** Returns {id, totp: {secret, uri}}: show the uri as a QR code, then verify a code. */
+    /** Returns {id, totp: {qr_code, secret, uri}}: show qr_code (an SVG image) to scan, then verify a code. */
     public suspend fun enroll(friendlyName: String? = null, issuer: String? = null): JsonObject =
         http.requestJson("POST", "/auth/v1/factors", obj("factor_type" to "totp", "friendly_name" to friendlyName, "issuer" to issuer))!!.jsonObject
 

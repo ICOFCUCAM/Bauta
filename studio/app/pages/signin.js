@@ -341,7 +341,7 @@ function codeScreen(root, done) {
  */
 export async function mfaSetupScreen(root, done, required) {
   const err = h('p', { class: 'error', role: 'alert' });
-  /** @type {{ secret: string; uri: string }} */
+  /** @type {{ secret: string; uri: string; qr_code?: string }} */
   let setup;
   try {
     setup = await api.post('/admin/v1/me/mfa', {});
@@ -379,13 +379,32 @@ export async function mfaSetupScreen(root, done, required) {
         h(
           'li',
           null,
-          'In your authenticator app (1Password, Google Authenticator, Authy…), add an account with this key, or ',
-          h('a', { href: setup.uri }, 'open it on this device'),
-          ':',
+          'Scan this QR code with your authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Authy…):',
+          setup.qr_code
+            ? h('img', {
+                class: 'mfa-qr',
+                src: setup.qr_code,
+                width: 200,
+                height: 200,
+                alt: 'QR code for adding Bauta Studio to an authenticator app',
+              })
+            : null,
           h(
-            'div',
-            { class: 'copy-row' },
-            h('code', { class: 'key', 'data-secret': '' }, setup.secret.replace(/(.{4})/g, '$1 ').trim()),
+            'details',
+            { class: 'mfa-manual' },
+            h('summary', null, 'Can’t scan it?'),
+            h(
+              'p',
+              { class: 'muted' },
+              'On a phone, ',
+              h('a', { href: setup.uri }, 'open it in your authenticator app'),
+              '. Or type this key in (letters A–Z and digits 2–7 only: a 0 is the letter O, a 1 is the letter I):',
+            ),
+            h(
+              'div',
+              { class: 'copy-row' },
+              h('code', { class: 'key', 'data-secret': '' }, setup.secret.replace(/(.{4})/g, '$1 ').trim()),
+            ),
           ),
         ),
         h('li', null, 'Enter the 6-digit code it shows.'),
