@@ -515,6 +515,13 @@ SELECT * FROM pgmq.metrics('emails');</code></pre>
 <li><strong>In Studio:</strong> Database → Queues shows queue lengths and ages, peeks at messages, and sends, purges and drops.</li>
 <li><strong>Real pgmq:</strong> if the pgmq extension is installed, Bauta's queues aren't created and the extension is used.</li>
 </ul>
+<h3 id="dead-letter-queues">Dead-letter queues</h3>
+<p>A consumer that fails doesn't delete its message, so the message comes back when its visibility timeout runs out, and <code>read_ct</code> goes up each time it is read. Give a queue a dead-letter setting and a message read <code>max_reads</code> times that is visible again moves to the dead-letter queue: <code>PUT /admin/v1/queues/&lt;name&gt;/dead-letter</code> with <code>{&quot;max_reads&quot;: 5}</code> (the dead-letter queue is <code>&lt;name&gt;_dlq</code> unless you set <code>dead_letter_queue</code>). <code>{&quot;dead_letter&quot;: null}</code> removes the setting. Changes are audited (<code>queue.dead_letter.set</code>, <code>queue.dead_letter.remove</code>) and need <code>data:write</code>.</p>
+<ul>
+<li><strong>Checked every minute,</strong> on one server. A message a reader holds now (its visibility timeout hasn't run out) stays where it is. Each one is moved and deleted from its queue in one transaction.</li>
+<li><strong>What arrives in the dead-letter queue</strong> is <code>{&quot;message&quot;: …, &quot;queue&quot;: …, &quot;msg_id&quot;: …, &quot;read_ct&quot;: …, &quot;enqueued_at&quot;: …, &quot;error&quot;: …, &quot;failed_at&quot;: …}</code>: the same shape a failed <a href="/docs/functions#workflows">workflow</a> run leaves in its trigger's dead-letter queue.</li>
+<li><strong>Depth and age.</strong> Every minute, each queue's length, its oldest message's age and how many messages moved to dead letters are sampled and kept 14 days: <code>GET /admin/v1/queues/&lt;name&gt;/samples?hours=24</code>. <code>GET /admin/v1/queues</code> shows each queue's dead-letter setting.</li>
+</ul>
 <h2 id="connection-pooler">Connection pooler</h2>
 <p>Bauta has its own connection pooler, inside the server process: no PgBouncer or Supavisor container. It speaks PostgreSQL's protocol, so any driver, ORM or <code>psql</code> connects to it as to the database, and many clients share a few database connections. Turn it on with ports:</p>
 <div class="doc-table" tabindex="0"><table>

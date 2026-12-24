@@ -143,6 +143,7 @@ import { complianceRoutes } from './compliance/routes.js';
 import { runGates } from './ops/gates.js';
 import { resealFunctionSecrets } from './functions/secret-key.js';
 import { sealAuthAudit } from './auth/audit-chain.js';
+import { queueMinute } from './admin/queue-policies.js';
 import { VERSION } from './version.js';
 
 export { VERSION };
@@ -1259,6 +1260,17 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       .catch((e) => warn(`behavioural baselines: ${(e as Error).message}`));
   }, 300_000);
   baselines.unref();
+  // Queue dead-letter settings and depth/age samples (M2.5): every minute, on one server.
+  const queueJob = setInterval(() => {
+    if (!leader.isLeader) return;
+    void queueMinute(db)
+      .then((r) => {
+        for (const [queue, n] of Object.entries(r.moved))
+          app.log.warn({ queue, dead_lettered: n }, 'queue messages moved to the dead-letter queue');
+      })
+      .catch((e) => warn(`queue dead-letter sweep: ${(e as Error).message}`));
+  }, 60_000);
+  queueJob.unref();
   // With several servers on one database, one of them runs the jobs that must run once.
   const leader = new Leader(
     () => cfg.databaseUrl,
@@ -1340,6 +1352,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       clearInterval(housekeeping);
       clearInterval(baselines);
       clearInterval(rolesTimer);
+      clearInterval(queueJob);
       clearInterval(authChainTimer);
       risk.stop();
       await risk.settled();

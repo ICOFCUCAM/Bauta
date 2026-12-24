@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
+import { listPolicies, QUEUE_NAME } from './queue-policies.js';
 import { ApiError } from '../rest/query.js';
 
 /**
@@ -100,7 +101,11 @@ export function vaultQueueRoutes(app: FastifyInstance, ctx: Ctx) {
   app.get('/admin/v1/queues', async (req) => {
     await requireService(ctx, req);
     await needQueues();
-    return (await db.query(`SELECT * FROM pgmq.metrics_all()`)).rows;
+    const policies = new Map((await listPolicies(db)).map((x) => [x.queue_name, x]));
+    return (await db.query(`SELECT * FROM pgmq.metrics_all()`)).rows.map((r) => ({
+      ...r,
+      dead_letter: policies.get(r.queue_name) ?? null,
+    }));
   });
 
   app.post('/admin/v1/queues', async (req, reply) => {
@@ -168,7 +173,67 @@ export function vaultQueueRoutes(app: FastifyInstance, ctx: Ctx) {
     const name = queueName(req);
     const ok = (await db.query(`SELECT pgmq.drop_queue($1) AS ok`, [name])).rows[0].ok;
     if (!ok) throw new ApiError(404, 'No such queue', 'not_found');
+    await db.query(`DELETE FROM bauta.queue_policies WHERE queue_name = $1`, [name]);
     await audit(ctx, req, admin, 'queue.drop', name);
     return reply.code(204).send();
+  });
+
+  // Dead-letter settings (M2.5): after max_reads reads without a delete, a message moves to the
+  // dead-letter queue (checked every minute). PUT {max_reads, dead_letter_queue?} or {dead_letter: null}.
+  app.get('/admin/v1/queues/:name/dead-letter', async (req) => {
+    await requireService(ctx, req);
+    await needQueues();
+    const name = queueName(req);
+    return (await listPolicies(db)).find((x) => x.queue_name === name) ?? null;
+  });
+
+  app.put('/admin/v1/queues/:name/dead-letter', async (req) => {
+    const admin = await requireService(ctx, req);
+    await needQueues();
+    const name = queueName(req);
+    const exists = await db.query(`SELECT 1 FROM pgmq.metrics($1)`, [name]).catch(mapMissing);
+    if (!exists?.rowCount) throw new ApiError(404, 'No such queue', 'not_found');
+    const b = (req.body ?? {}) as { max_reads?: unknown; dead_letter_queue?: unknown; dead_letter?: unknown };
+    if (b.dead_letter === null) {
+      await db.query(`DELETE FROM bauta.queue_policies WHERE queue_name = $1`, [name]);
+      await audit(ctx, req, admin, 'queue.dead_letter.remove', name);
+      return null;
+    }
+    const max = Number(b.max_reads);
+    if (!Number.isInteger(max) || max < 1 || max > 1000)
+      throw new ApiError(400, 'max_reads must be a whole number from 1 to 1000');
+    const dlq = b.dead_letter_queue === undefined ? `${name}_dlq` : String(b.dead_letter_queue);
+    if (!QUEUE_NAME.test(dlq))
+      throw new ApiError(
+        400,
+        b.dead_letter_queue === undefined
+          ? 'The queue name is too long for the default dead-letter queue: set dead_letter_queue'
+          : 'dead_letter_queue must be a queue name',
+      );
+    if (dlq === name) throw new ApiError(400, 'dead_letter_queue must differ from the queue');
+    await db.query(`SELECT pgmq.create($1)`, [dlq]);
+    await db.query(
+      `INSERT INTO bauta.queue_policies (queue_name, max_reads, dead_letter_queue, updated_by)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (queue_name) DO UPDATE SET max_reads = $2, dead_letter_queue = $3, updated_by = $4, updated_at = now()`,
+      [name, max, dlq, (admin.actor as string | undefined) ?? admin.sub ?? admin.role],
+    );
+    await audit(ctx, req, admin, 'queue.dead_letter.set', name, { max_reads: max, dead_letter_queue: dlq });
+    return (await listPolicies(db)).find((x) => x.queue_name === name);
+  });
+
+  /** Depth, oldest message's age and dead-lettered count per minute, up to 14 days back. */
+  app.get('/admin/v1/queues/:name/samples', async (req) => {
+    await requireService(ctx, req);
+    await needQueues();
+    const name = queueName(req);
+    const hours = Math.max(1, Math.min(Number((req.query as { hours?: string }).hours) || 24, 24 * 14));
+    return (
+      await db.query(
+        `SELECT at, depth::int, oldest_age_secs, dead_lettered FROM bauta.queue_samples
+          WHERE queue_name = $1 AND at > now() - make_interval(hours => $2) ORDER BY at`,
+        [name, hours],
+      )
+    ).rows;
   });
 }

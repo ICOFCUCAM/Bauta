@@ -1503,6 +1503,22 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(403, 404, 501) },
         }),
       },
+      '/admin/v1/queues/{name}/dead-letter': {
+        get: op('Queues', "The queue's dead-letter setting, or null", SERVICE, {
+          parameters: [path('name', 'Queue')],
+          responses: { 200: ok('{queue_name, max_reads, dead_letter_queue} or null'), ...errors(403, 404, 501) },
+        }),
+        put: op('Queues', 'Set {max_reads, dead_letter_queue?}, or remove with {dead_letter: null}', SERVICE, {
+          parameters: [path('name', 'Queue')],
+          responses: { 200: ok('The setting'), ...errors(400, 403, 404, 501) },
+        }),
+      },
+      '/admin/v1/queues/{name}/samples': {
+        get: op('Queues', 'Depth, oldest age and dead-lettered count per minute (14 days kept)', SERVICE, {
+          parameters: [path('name', 'Queue'), query('hours', 'How far back, 1–336 (default 24)', { type: 'integer' })],
+          responses: { 200: ok('Samples, oldest first'), ...errors(403, 404, 501) },
+        }),
+      },
       '/admin/v1/queues/{name}/purge': {
         post: op('Queues', 'Delete every waiting message', SERVICE, {
           parameters: [path('name', 'Queue')],

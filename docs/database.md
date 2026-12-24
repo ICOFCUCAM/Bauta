@@ -400,6 +400,14 @@ SELECT * FROM pgmq.metrics('emails');
 - **In Studio:** Database → Queues shows queue lengths and ages, peeks at messages, and sends, purges and drops.
 - **Real pgmq:** if the pgmq extension is installed, Bauta's queues aren't created and the extension is used.
 
+### Dead-letter queues
+
+A consumer that fails doesn't delete its message, so the message comes back when its visibility timeout runs out, and `read_ct` goes up each time it is read. Give a queue a dead-letter setting and a message read `max_reads` times that is visible again moves to the dead-letter queue: `PUT /admin/v1/queues/<name>/dead-letter` with `{"max_reads": 5}` (the dead-letter queue is `<name>_dlq` unless you set `dead_letter_queue`). `{"dead_letter": null}` removes the setting. Changes are audited (`queue.dead_letter.set`, `queue.dead_letter.remove`) and need `data:write`.
+
+- **Checked every minute,** on one server. A message a reader holds now (its visibility timeout hasn't run out) stays where it is. Each one is moved and deleted from its queue in one transaction.
+- **What arrives in the dead-letter queue** is `{"message": …, "queue": …, "msg_id": …, "read_ct": …, "enqueued_at": …, "error": …, "failed_at": …}`: the same shape a failed [workflow](functions.md#workflows) run leaves in its trigger's dead-letter queue.
+- **Depth and age.** Every minute, each queue's length, its oldest message's age and how many messages moved to dead letters are sampled and kept 14 days: `GET /admin/v1/queues/<name>/samples?hours=24`. `GET /admin/v1/queues` shows each queue's dead-letter setting.
+
 ## Connection pooler
 
 Bauta has its own connection pooler, inside the server process: no PgBouncer or Supavisor container. It speaks PostgreSQL's protocol, so any driver, ORM or `psql` connects to it as to the database, and many clients share a few database connections. Turn it on with ports:
