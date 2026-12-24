@@ -600,7 +600,7 @@ namespace Bauta
             _auth = auth;
         }
 
-        /// <summary>Returns {id, totp: {secret, uri, qr_code}}: show the uri as a QR code, then verify a code.</summary>
+        /// <summary>Returns {id, totp: {qr_code, secret, uri}}: show qr_code (an SVG image) to scan, then verify a code.</summary>
         public Task<JsonElement> EnrollAsync(string? friendlyName = null, string? issuer = null, CancellationToken ct = default) =>
             _http.RequestJsonAsync("POST", "/auth/v1/factors", BautaJson.Obj(("factor_type", "totp"), ("friendly_name", friendlyName), ("issuer", issuer)), ct: ct);
 

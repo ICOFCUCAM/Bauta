@@ -533,11 +533,18 @@ export class MfaApi {
     private auth: AuthClient,
   ) {}
 
-  /** Start enrolling an authenticator app. Show `totp.uri` as a QR code (or `totp.secret` for manual entry). */
+  /**
+   * Start enrolling an authenticator app. `totp.qr_code` is a QR code image (an SVG data: URL) to
+   * put in an <img src>; `totp.secret` is for typing in by hand, and `totp.uri` opens the app directly.
+   */
   enroll(params: { factorType?: 'totp'; friendlyName?: string; issuer?: string } = {}) {
-    return this.http.request<Factor & { totp: { secret: string; uri: string } }>('POST', '/auth/v1/factors', {
-      body: { factor_type: params.factorType ?? 'totp', friendly_name: params.friendlyName, issuer: params.issuer },
-    });
+    return this.http.request<Factor & { totp: { qr_code: string; secret: string; uri: string } }>(
+      'POST',
+      '/auth/v1/factors',
+      {
+        body: { factor_type: params.factorType ?? 'totp', friendly_name: params.friendlyName, issuer: params.issuer },
+      },
+    );
   }
 
   challenge(params: { factorId: string }) {

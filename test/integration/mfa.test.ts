@@ -49,6 +49,7 @@ test('enroll, challenge, verify: the session is upgraded to aal2 and RLS unlocks
   assert.equal(enroll.statusCode, 200, enroll.body);
   const { id, totp: t } = enroll.json();
   assert.match(t.uri, /^otpauth:\/\/totp\/.+secret=/);
+  assert.match(t.qr_code, /^data:image\/svg\+xml;utf-8,<svg /); // as Supabase returns it
   assert.equal(
     (await s.ctx.db.query(`SELECT secret_enc FROM auth.mfa_factors WHERE id = $1`, [id])).rows[0].secret_enc.includes(
       t.secret,

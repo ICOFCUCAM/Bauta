@@ -7,6 +7,7 @@ import { base32Encode, SecretBox, verifyTotp } from '../auth/mfa.js';
 import { DUMMY_HASH, hashPassword, passwordProblem, verifyPassword } from '../auth/password.js';
 import type { Sentinel } from '../sentinel/index.js';
 import { ApiError } from '../rest/query.js';
+import { qrDataUrl } from '../auth/qr.js';
 import {
   hashToken,
   ROLES,
@@ -455,7 +456,7 @@ export class MemberService {
   }
 
   /** Start setting up TOTP: a new secret, confirmed by confirmMfa. */
-  async startMfa(actor: AdminActor): Promise<{ secret: string; uri: string }> {
+  async startMfa(actor: AdminActor): Promise<{ secret: string; uri: string; qr_code: string }> {
     const m = actor.member;
     if (!m || m.mfa === 'pending') throw new ApiError(403, 'Only a signed-in member can set up MFA', 'member_required');
     const secret = randomBytes(20);
@@ -467,7 +468,7 @@ export class MemberService {
     const uri =
       `otpauth://totp/${encodeURIComponent(ISSUER)}:${encodeURIComponent(m.email)}?` +
       new URLSearchParams({ secret: b32, issuer: ISSUER, algorithm: 'SHA1', digits: '6', period: '30' });
-    return { secret: b32, uri };
+    return { secret: b32, uri, qr_code: qrDataUrl(uri) };
   }
 
   async confirmMfa(actor: AdminActor, code: unknown, token: string | undefined) {
