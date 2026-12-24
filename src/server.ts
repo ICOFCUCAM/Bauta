@@ -396,6 +396,13 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   coordinator.on((m) => {
     if (m.type === 'access') access.forgetRemote(m);
   });
+  // Schema changes reach every server: the one that saw the change tells the others at once, and
+  // each checks every few seconds for DDL run outside Bauta (psql, a migration tool).
+  schema.onChange = () => void coordinator.publish({ type: 'schema' });
+  coordinator.on((m) => {
+    if (m.type === 'schema') void schema.reloadIfChanged().catch((e) => warn(`schema reload failed: ${e.message}`));
+  });
+  schema.watch(cfg.schemaCheckIntervalSec * 1000, (e) => warn(`schema check failed: ${(e as Error).message}`));
   await coordinator.start();
   // Counters kept per server multiply every limit by the number of servers (P16).
   if (cfg.sentinel.requireSharedStore && counters.store === 'memory' && coordinator.servers > 1) {
@@ -1259,6 +1266,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     leader,
     opalava,
     async close() {
+      schema.stopWatching();
       clearInterval(housekeeping);
       clearInterval(baselines);
       clearInterval(rolesTimer);

@@ -53,6 +53,11 @@ export class SchemaCache {
   version = 0;
   private loadedAt = 0;
   private loading?: Promise<void>;
+  /** A digest of the exposed schemas' definitions when last loaded (see fingerprint()). */
+  private fingerprintAtLoad?: string;
+  private watchTimer?: NodeJS.Timeout;
+  /** Called when a load finds the schema changed: the server tells the others (coordination). */
+  onChange?: () => void;
 
   constructor(
     private db: Database,
@@ -99,10 +104,64 @@ export class SchemaCache {
   async load(): Promise<void> {
     if (this.loading) return this.loading;
     const others = [...this.profiles.values(), ...this.studio.values()].filter((c) => c !== this);
-    this.loading = Promise.all([this.doLoad(), ...others.map((c) => c.load())])
-      .then(() => undefined)
+    this.loading = Promise.all([this.fingerprint(), this.doLoad(), ...others.map((c) => c.load())])
+      .then(([fp]) => {
+        const changed = this.fingerprintAtLoad !== undefined && fp !== this.fingerprintAtLoad;
+        this.fingerprintAtLoad = fp;
+        if (changed) this.onChange?.();
+      })
       .finally(() => (this.loading = undefined));
     return this.loading;
+  }
+
+  /**
+   * A digest of what the cache reads in the exposed schemas: relations, columns, constraints,
+   * functions and enum labels. Cheap enough to check every few seconds.
+   */
+  async fingerprint(): Promise<string> {
+    const { rows } = await this.db.query<{ fp: string }>(
+      `WITH ns AS (SELECT oid FROM pg_namespace WHERE nspname = ANY($1))
+       SELECT md5(coalesce(string_agg(x, ',' ORDER BY x), '')) AS fp FROM (
+         SELECT concat_ws(':', c.oid, c.relname, c.relkind, c.relrowsecurity) AS x
+           FROM pg_class c WHERE c.relnamespace IN (SELECT oid FROM ns)
+         UNION ALL
+         SELECT concat_ws(':', a.attrelid, a.attnum, a.attname, a.atttypid, a.atttypmod, a.attnotnull, a.atthasdef, a.attgenerated)
+           FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+          WHERE c.relnamespace IN (SELECT oid FROM ns) AND a.attnum > 0 AND NOT a.attisdropped
+         UNION ALL
+         SELECT concat_ws(':', k.oid, k.conname, k.contype, k.conkey::text, k.confrelid, k.confkey::text)
+           FROM pg_constraint k WHERE k.connamespace IN (SELECT oid FROM ns)
+         UNION ALL
+         SELECT concat_ws(':', p.oid, p.proname, p.proargtypes::text, p.prorettype, p.provolatile, p.proretset)
+           FROM pg_proc p WHERE p.pronamespace IN (SELECT oid FROM ns)
+         UNION ALL
+         SELECT concat_ws(':', e.oid, e.enumlabel, e.enumsortorder) FROM pg_enum e
+           JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typnamespace IN (SELECT oid FROM ns)
+       ) parts`,
+      [this.exposedNames],
+    );
+    return rows[0].fp;
+  }
+
+  /** Reload when the schema changed since the last load (DDL from psql, a migration, another server). */
+  async reloadIfChanged(): Promise<boolean> {
+    if (this.loading) return false;
+    const fp = await this.fingerprint();
+    if (fp === this.fingerprintAtLoad) return false;
+    await this.load();
+    return true;
+  }
+
+  /** Check for schema changes every `intervalMs` until stopWatching(). */
+  watch(intervalMs: number, onError: (e: unknown) => void) {
+    this.stopWatching();
+    this.watchTimer = setInterval(() => void this.reloadIfChanged().catch(onError), intervalMs);
+    this.watchTimer.unref();
+  }
+
+  stopWatching() {
+    if (this.watchTimer) clearInterval(this.watchTimer);
+    this.watchTimer = undefined;
   }
 
   private async doLoad() {

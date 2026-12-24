@@ -116,6 +116,8 @@ export interface Config {
   /** The JWT secret being rotated out (BAUTA_JWT_SECRET_PREVIOUS): it still verifies and opens sealed values. */
   jwtSecretPrevious?: string;
   accessTokenTtlSec: number;
+  /** SCHEMA_CHECK_INTERVAL: seconds between checks for schema changes made outside Bauta. */
+  schemaCheckIntervalSec: number;
   refreshTokenTtlSec: number;
   storageDir: string;
   /** Where object contents are stored (design 05): the local disk (STORAGE_DIR) or an S3-compatible bucket. */
@@ -1408,6 +1410,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     jwtSecretIsEphemeral: !jwtSecretRaw,
     jwtSecretPrevious: jwtSecretPrevious && jwtSecretPrevious !== jwtSecretRaw ? jwtSecretPrevious : undefined,
     accessTokenTtlSec: int('ACCESS_TOKEN_TTL', byProfile(3600, { enterprise: 1800, 'high-risk': 900 }), 60, 86_400),
+    schemaCheckIntervalSec: int('SCHEMA_CHECK_INTERVAL', 10, 1, 3600),
     refreshTokenTtlSec: int('REFRESH_TOKEN_TTL', 60 * 60 * 24 * 30, 300),
     storageDir: str('STORAGE_DIR', './storage-data'),
     storage: {
