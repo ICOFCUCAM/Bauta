@@ -27,6 +27,7 @@ import type { Database } from '../db/index.js';
 import { nextRun, parseCron } from '../functions/cron.js';
 import { ApiError } from '../rest/query.js';
 import { decryptStream, deriveKey, encryptStream, KDF } from './crypto.js';
+import { PitrOffsite } from './pitr-offsite.js';
 import { digest, pgEnvFromUrl, run, writeJsonAtomic, type BackupService } from './service.js';
 
 /**
@@ -174,6 +175,8 @@ export class PitrService {
   private stopped = false;
   private sweeping = false;
   private ticking = false;
+  private offsiteSync: Promise<unknown> | null = null;
+  private offsiteClient?: { target: object; client: PitrOffsite };
   private nextBase?: Date;
   private key?: Buffer | null;
 
@@ -202,6 +205,42 @@ export class PitrService {
   private get recoveriesDir() {
     return path.join(this.root, 'recoveries');
   }
+
+  /** Off-site copies of the archive (M2.1), in the off-site backup bucket when one is configured. */
+  get offsite(): PitrOffsite | null {
+    const t = this.cfg.backups.s3;
+    if (!t) return null;
+    if (this.offsiteClient?.target !== t)
+      this.offsiteClient = {
+        target: t,
+        client: new PitrOffsite(t, { root: this.root, wal: this.walDir, base: this.baseDir }),
+      };
+    return this.offsiteClient.client;
+  }
+
+  /**
+   * Upload what isn't off-site yet. One at a time: a call while a sync runs waits for it, then runs
+   * its own (so what it returns covers everything archived before it was called).
+   */
+  async syncOffsite() {
+    const off = this.offsite;
+    if (!off) return null;
+    const run = (this.offsiteSync ?? Promise.resolve())
+      .catch(() => {})
+      .then(async () => {
+        const completed = (await this.bases()).filter((b) => b.state === 'completed').map((b) => b.id);
+        return off.sync(completed);
+      });
+    this.offsiteSync = run;
+    try {
+      return await run;
+    } finally {
+      if (this.offsiteSync === run) this.offsiteSync = null;
+    }
+  }
+
+  /** What a recovery fetched from off-site before it started (shown in its details). */
+  private lastFetch: { wal: number; bases: string[]; key: boolean } | null = null;
 
   private bin(name: string) {
     return this.cfg.backups.pgBinDir ? path.join(this.cfg.backups.pgBinDir, name) : name;
@@ -278,6 +317,11 @@ export class PitrService {
         if (!this.child && Date.now() >= this.nextStartAt) await this.startReceiver();
         await this.sweep();
         await this.writeStreamState();
+        // Off-site copies in the background, so a large base backup upload doesn't hold up the WAL sweep.
+        if (this.offsite && !this.offsiteSync)
+          void this.syncOffsite().catch((e) =>
+            this.log.warn({ err: e }, 'point-in-time recovery: off-site copy failed'),
+          );
       }
       if (this.ticks++ % 12 === 0) {
         await this.refreshStats();
@@ -737,6 +781,7 @@ export class PitrService {
       removed.push(b.id);
     }
     let wal = 0;
+    const walRemoved: string[] = [];
     const kept = completed.filter((b) => keep.has(b.id));
     if (kept.length) {
       const size = kept[0].wal_segment_size;
@@ -751,10 +796,16 @@ export class PitrService {
         const name = f.replace(/\.gz(\.enc)?$/, '');
         if (SEGMENT_RE.test(name) && segmentNumber(name, size) < min) {
           await rm(path.join(this.walDir, f), { force: true });
+          walRemoved.push(f);
           wal++;
         }
       }
     }
+    // Off-site follows local retention; it is never emptied for any other reason.
+    if (this.offsite && (removed.length || walRemoved.length))
+      await this.offsite
+        .removed(removed, walRemoved)
+        .catch((e) => this.log.warn({ err: e }, 'point-in-time recovery: off-site retention failed'));
     return { bases: removed, wal };
   }
 
@@ -878,6 +929,15 @@ export class PitrService {
 
   /** The newest base backup that finished before `target`. */
   private async baseFor(target: Date): Promise<BaseBackup> {
+    // A base backup or WAL that is only off-site (the local archive was lost) is fetched back first.
+    this.lastFetch = null;
+    if (this.offsite) {
+      const got = await this.offsite.fetchMissing();
+      if (got.wal || got.bases.length || got.key) {
+        this.lastFetch = got;
+        this.log.warn(got, 'point-in-time recovery: fetched missing archive files from off-site');
+      }
+    }
     const ready = (await this.bases()).filter((b) => b.state === 'completed' && b.consistent_at);
     const base = ready.find((b) => Date.parse(b.consistent_at!) < target.getTime());
     if (!base) {
@@ -899,6 +959,10 @@ export class PitrService {
     await mkdir(directory, { recursive: true, mode: 0o700 });
     await chmod(directory, 0o700);
 
+    if (this.lastFetch)
+      rec.details.push(
+        `Fetched from off-site first: ${this.lastFetch.bases.length} base backup(s), ${this.lastFetch.wal} WAL file(s)${this.lastFetch.key ? ', the key salt' : ''}`,
+      );
     // 1. The base backup.
     const file = path.join(this.baseDir, base.id, base.file!.name);
     const d = digest();

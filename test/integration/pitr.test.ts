@@ -2,12 +2,13 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
 import type { Server } from '../../src/server.js';
 import { connectWhenReady, pgRecoveryTime } from '../../src/backup/pitr.js';
+import { startFakeS3 } from './fake-s3.js';
 import { freshServer, newIp } from './helpers.js';
 
 /**
@@ -213,6 +214,80 @@ test('recover to a named restore point', async () => {
     assert.equal(n, count);
   }
   await rm(dir, { recursive: true, force: true });
+});
+
+test('the archive is copied off-site, and recovery works after the local archive is deleted (M2.1)', async (t) => {
+  const s3 = await startFakeS3('pitr-offsite');
+  const cfg = s.ctx.cfg.backups;
+  cfg.s3 = {
+    backend: 's3',
+    endpoint: s3.url,
+    region: 'us-east-1',
+    bucket: s3.bucket,
+    accessKeyId: s3.accessKeyId,
+    secretAccessKey: s3.secretAccessKey,
+    forcePathStyle: true,
+    prefix: 'prod/',
+  };
+  const moved = `${DIR}-moved-aside`;
+  try {
+    await s.ctx.db.query(`INSERT INTO public.ledger (note) SELECT 'offsite ' || g FROM generate_series(1, 5) g`);
+    const expected = (await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.ledger`)).rows[0].n;
+    const target = (
+      await s.ctx.db.query(`SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS t`)
+    ).rows[0].t as string;
+    await new Promise((r) => setTimeout(r, 30));
+    await s.ctx.db.query(`DELETE FROM public.ledger`);
+    await admin('SELECT pg_switch_wal()');
+    await s.pitr.tick();
+    const state = await s.pitr.syncOffsite();
+    assert.equal(state?.error, null, JSON.stringify(state));
+    const keys = [...s3.objects.keys()];
+    assert.ok(
+      keys.some((k) => k.startsWith('prod/pitr/wal/') && k.endsWith('.gz.enc')),
+      keys.join(' '),
+    );
+    assert.ok(
+      keys.some((k) => /^prod\/pitr\/base\/[^/]+\/status\.json$/.test(k)),
+      keys.join(' '),
+    );
+    assert.ok(keys.includes('prod/pitr/key.json'));
+    // A second sync uploads nothing new.
+    const before = state!.uploaded_files;
+    assert.equal((await s.pitr.syncOffsite())!.uploaded_files, before);
+    const status = (await api('GET', '/admin/v1/backups/pitr')).json();
+    assert.equal(status.offsite.error, null);
+    assert.ok(status.offsite.wal_files >= 1 && status.offsite.bases >= 1, JSON.stringify(status.offsite));
+
+    // The server's disk loses the archive: the WAL, the base backups and the key salt.
+    await rm(moved, { recursive: true, force: true });
+    await mkdir(moved, { recursive: true });
+    for (const d of ['wal', 'base', 'key.json']) await rename(path.join(DIR, 'pitr', d), path.join(moved, d));
+    assert.equal((await s.pitr.bases()).length, 0);
+
+    const dir = `${DIR}-recovered-offsite`;
+    await rm(dir, { recursive: true, force: true });
+    const rec = await s.pitr.prepare({ target, directory: dir });
+    assert.equal(rec.state, 'completed', rec.error);
+    assert.match(
+      rec.details.join(' '),
+      /Fetched from off-site first: \d+ base backup\(s\), \d+ WAL file\(s\), the key salt/,
+    );
+    assert.ok((await s.pitr.bases()).length >= 1, 'the base backups are back locally');
+    if (!PG_CTL) t.diagnostic('not started: no same-version PostgreSQL server binaries, or running as root');
+    else {
+      const n = await withRecovered(
+        dir,
+        async (c) => (await c.query(`SELECT count(*)::int AS n FROM public.ledger`)).rows[0].n,
+      );
+      assert.equal(n, expected, 'recovered from the off-site copy alone');
+    }
+    await rm(dir, { recursive: true, force: true });
+  } finally {
+    cfg.s3 = null;
+    await rm(moved, { recursive: true, force: true });
+    await s3.close();
+  }
 });
 
 test('the recovery drill proves recovery is exact, or says why it could not run', async () => {

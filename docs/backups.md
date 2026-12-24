@@ -111,7 +111,8 @@ Daily backups take you back to the moment of a backup. Point-in-time recovery (P
 2. **WAL archive.** Completed WAL segments are compressed into `BACKUP_DIR/pitr/wal`, and encrypted with `BACKUP_ENCRYPTION_KEY` when it is set.
 3. **Base backups.** `pg_basebackup` copies the whole PostgreSQL server (every database on it) on `PITR_BASE_SCHEDULE`, weekly by default. The first one is taken as soon as WAL streams. Recovery starts from a base backup and replays WAL from there.
 4. **Recovery.** Bauta prepares a complete PostgreSQL data directory: it extracts the newest base backup taken before your target, copies every WAL segment needed (checking there are no gaps), and configures it to replay to the target time, stop, and open. **Nothing running is touched:** you start PostgreSQL on that directory, check the data, then switch over.
-5. **Drills.** A recovery drill writes two marker rows 50 ms apart, recovers to the moment between them into a temporary directory, starts PostgreSQL on it, and checks that the first marker is there and the second is not. That proves recovery is exact, and measures how long it takes.
+5. **Off-site.** With an [off-site bucket](#off-site-copies) set, the WAL archive, the base backups and the key salt (`key.json`, never the key) are copied to `<BACKUP_S3_PREFIX>pitr/` as they are written. See [Point-in-time recovery off-site](#point-in-time-recovery-off-site).
+6. **Drills.** A recovery drill writes two marker rows 50 ms apart, recovers to the moment between them into a temporary directory, starts PostgreSQL on it, and checks that the first marker is there and the second is not. That proves recovery is exact, and measures how long it takes.
 
 ### Turn it on
 
@@ -219,5 +220,14 @@ Set an S3-compatible bucket (AWS S3, Cloudflare R2, Backblaze B2, Wasabi, a self
 - Retention applies off-site too: deleting or pruning a backup deletes its copy.
 - **Set `BACKUP_ENCRYPTION_KEY`**: then copies are encrypted before they leave the server. Diagnostics warn when off-site copies are not encrypted.
 - **After losing the server's disk**: `GET /admin/v1/backups/offsite` lists the copies; `POST /admin/v1/backups/{id}/fetch` downloads one to `BACKUP_DIR` and checks every file against its manifest; then verify or restore it as usual.
+
+### Point-in-time recovery off-site
+
+With PITR on, the archive is copied to the same bucket, under `<prefix>pitr/`: `wal/` (each archived segment, a few seconds after it completes), `base/<id>/` (each completed base backup, `status.json` last) and `key.json` (the salt the encryption key is derived with; the passphrase never leaves the server).
+
+- Uploads run in the background on the server that streams the WAL, one at a time. A file already off-site at the same size is skipped, and each upload's size is checked. The status (`GET /admin/v1/backups/pitr` → `offsite`: last copy, WAL files and base backups off-site, or the last error) is retried every few seconds after a failure.
+- Retention applies off-site too: a base backup or WAL segment pruned locally is deleted off-site. Nothing else deletes off-site copies, so a lost local archive never empties the bucket.
+- **After losing the local archive** (or the whole disk), recover as usual: a recovery, drill or restore first fetches every base backup, WAL file and the key salt that is off-site but missing locally, and says so in its details. The same `BACKUP_ENCRYPTION_KEY` is needed to read them.
+- **What off-site can lose.** A WAL segment is copied once it is complete (16 MB of changes, or when PostgreSQL switches segments). The changes in the segment being written are on the server only, in `BACKUP_DIR/pitr/stream`, until it completes. On a quiet database that can be a long time; run `SELECT pg_switch_wal()` on a schedule (for example a [cron job](database.md#policies-settings-cron-and-replication)) to bound it.
 
 Use a bucket, ideally with another provider or region, that the server's own credentials can't delete from entirely (e.g. with object lock or versioning on the bucket), so a compromised server can't erase its backups.

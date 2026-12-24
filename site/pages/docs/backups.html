@@ -251,6 +251,7 @@ BACKUP_ENCRYPTION_KEY=&lt;a long random passphrase&gt;</code></pre>
 <li><strong>WAL archive.</strong> Completed WAL segments are compressed into <code>BACKUP_DIR/pitr/wal</code>, and encrypted with <code>BACKUP_ENCRYPTION_KEY</code> when it is set.</li>
 <li><strong>Base backups.</strong> <code>pg_basebackup</code> copies the whole PostgreSQL server (every database on it) on <code>PITR_BASE_SCHEDULE</code>, weekly by default. The first one is taken as soon as WAL streams. Recovery starts from a base backup and replays WAL from there.</li>
 <li><strong>Recovery.</strong> Bauta prepares a complete PostgreSQL data directory: it extracts the newest base backup taken before your target, copies every WAL segment needed (checking there are no gaps), and configures it to replay to the target time, stop, and open. <strong>Nothing running is touched:</strong> you start PostgreSQL on that directory, check the data, then switch over.</li>
+<li><strong>Off-site.</strong> With an <a href="#off-site-copies">off-site bucket</a> set, the WAL archive, the base backups and the key salt (<code>key.json</code>, never the key) are copied to <code>&lt;BACKUP_S3_PREFIX&gt;pitr/</code> as they are written. See <a href="#point-in-time-recovery-off-site">Point-in-time recovery off-site</a>.</li>
 <li><strong>Drills.</strong> A recovery drill writes two marker rows 50 ms apart, recovers to the moment between them into a temporary directory, starts PostgreSQL on it, and checks that the first marker is there and the second is not. That proves recovery is exact, and measures how long it takes.</li>
 </ol>
 <h3 id="turn-it-on-1">Turn it on</h3>
@@ -344,6 +345,14 @@ BACKUP_ENCRYPTION_KEY=&lt;a long random passphrase&gt;     # strongly recommende
 <li>Retention applies off-site too: deleting or pruning a backup deletes its copy.</li>
 <li><strong>Set <code>BACKUP_ENCRYPTION_KEY</code></strong>: then copies are encrypted before they leave the server. Diagnostics warn when off-site copies are not encrypted.</li>
 <li><strong>After losing the server's disk</strong>: <code>GET /admin/v1/backups/offsite</code> lists the copies; <code>POST /admin/v1/backups/{id}/fetch</code> downloads one to <code>BACKUP_DIR</code> and checks every file against its manifest; then verify or restore it as usual.</li>
+</ul>
+<h3 id="point-in-time-recovery-off-site">Point-in-time recovery off-site</h3>
+<p>With PITR on, the archive is copied to the same bucket, under <code>&lt;prefix&gt;pitr/</code>: <code>wal/</code> (each archived segment, a few seconds after it completes), <code>base/&lt;id&gt;/</code> (each completed base backup, <code>status.json</code> last) and <code>key.json</code> (the salt the encryption key is derived with; the passphrase never leaves the server).</p>
+<ul>
+<li>Uploads run in the background on the server that streams the WAL, one at a time. A file already off-site at the same size is skipped, and each upload's size is checked. The status (<code>GET /admin/v1/backups/pitr</code> → <code>offsite</code>: last copy, WAL files and base backups off-site, or the last error) is retried every few seconds after a failure.</li>
+<li>Retention applies off-site too: a base backup or WAL segment pruned locally is deleted off-site. Nothing else deletes off-site copies, so a lost local archive never empties the bucket.</li>
+<li><strong>After losing the local archive</strong> (or the whole disk), recover as usual: a recovery, drill or restore first fetches every base backup, WAL file and the key salt that is off-site but missing locally, and says so in its details. The same <code>BACKUP_ENCRYPTION_KEY</code> is needed to read them.</li>
+<li><strong>What off-site can lose.</strong> A WAL segment is copied once it is complete (16 MB of changes, or when PostgreSQL switches segments). The changes in the segment being written are on the server only, in <code>BACKUP_DIR/pitr/stream</code>, until it completes. On a quiet database that can be a long time; run <code>SELECT pg_switch_wal()</code> on a schedule (for example a <a href="/docs/database#policies-settings-cron-and-replication">cron job</a>) to bound it.</li>
 </ul>
 <p>Use a bucket, ideally with another provider or region, that the server's own credentials can't delete from entirely (e.g. with object lock or versioning on the bucket), so a compromised server can't erase its backups.</p>
           </div>

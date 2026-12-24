@@ -163,6 +163,7 @@ export function backupRoutes(app: FastifyInstance, ctx: Ctx, backups: BackupServ
         separate_replication_role: pitrCfg.replicationUrl !== ctx.cfg.databaseUrl,
       },
       stream: await pitr.streamState(),
+      offsite: pitr.offsite?.state ?? null,
       slot: await pitr.slot(),
       window: await pitr.window(),
       current: pitr.current,
