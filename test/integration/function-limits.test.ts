@@ -143,12 +143,38 @@ test('egress "none": the function cannot reach any outside host, only this proje
 
   // Its own project's API is still reachable.
   const self = await deploy('sealed-self', {
-    source: fetcher(`${s.ctx.cfg.auth.externalUrl}/admin/v1/functions/nope`),
+    source: fetcher(`${s.ctx.cfg.auth.externalUrl}/rest/v1/`),
     egress: 'none',
   });
   assert.equal(self.statusCode, 200, self.body);
   const rs = await call('sealed-self');
   assert.notEqual(rs.statusCode, 599, rs.body);
+});
+
+test('a function cannot reach the management API or MCP, however the path is written, even with the service key', async () => {
+  const base = s.ctx.cfg.auth.externalUrl;
+  for (const [i, path] of [
+    '/admin/v1/members',
+    '/%61dmin/v1/tokens',
+    '//admin/v1/sql',
+    '/ADMIN/v1/keys',
+    '/mcp',
+  ].entries()) {
+    const d = await deploy(`mgmt-${i}`, {
+      source: `Deno.serve(async () => {
+        try {
+          const key = Deno.env.get('BAUTA_SERVICE_ROLE_KEY') ?? '';
+          const r = await fetch('${base}${path}', { headers: { apikey: key, authorization: 'Bearer ' + key } });
+          return new Response(await r.text(), { status: r.status });
+        } catch (e) { return new Response(String(e), { status: 599 }); }
+      });`,
+      service_key: true,
+    });
+    assert.equal(d.statusCode, 200, d.body);
+    const r = await call(`mgmt-${i}`);
+    assert.equal(r.statusCode, 599, `${path}: ${r.body}`);
+    assert.match(r.body, /management API/, path);
+  }
 });
 
 test('egress "allow_list": listed hosts work, every other host is blocked', async () => {

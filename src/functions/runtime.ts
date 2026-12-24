@@ -809,6 +809,15 @@ export class FunctionRuntime {
     // Calls to this Bauta API are routed locally; everything else must be a public host.
     const apiBase = new URL(this.opts.apiBase());
     const toSelf = url.origin === new URL(this.ctx.cfg.auth.externalUrl).origin;
+    // The management API and MCP are never reachable from a function: with the service key a
+    // function could otherwise act as the project's owner (members, keys, settings, SQL).
+    if (toSelf && managementPath(url.pathname))
+      return this.blocked(
+        inv,
+        record,
+        `functions can't call this project's management API (${url.pathname.slice(0, 80)}); use the data APIs`,
+        deny,
+      );
     if (!toSelf) {
       const allow = inv.fn.allowed_hosts;
       // Without allowed_hosts, FUNCTIONS_DEFAULT_OUTBOUND decides: none (the production default) or any public host.
@@ -1185,4 +1194,16 @@ function lockContents(text: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Paths of the management plane (admin API, MCP), however a function spells them. */
+export function managementPath(pathname: string): boolean {
+  let p = pathname;
+  try {
+    p = decodeURIComponent(pathname);
+  } catch {
+    return true; // malformed escapes: refuse rather than guess
+  }
+  p = p.toLowerCase().replace(/\/+/g, '/');
+  return /^\/(admin|mcp)(\/|$)/.test(p);
 }
