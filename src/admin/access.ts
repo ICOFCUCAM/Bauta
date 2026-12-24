@@ -514,6 +514,7 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Custom reports: charts of metrics (blocks that query logs also need logs:read, checked per block).
   if (route.startsWith('/admin/v1/reports')) return rw('metrics:read', 'alerts:write');
   if (route === '/admin/v1/support-bundle') return 'security:read';
+  if (route.startsWith('/admin/v1/slos')) return rw('metrics:read', 'alerts:write');
   if (route.startsWith('/admin/v1/alerts') || route.startsWith('/admin/v1/log-drains'))
     return read ? 'metrics:read' : 'alerts:write';
   if (

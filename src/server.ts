@@ -144,6 +144,8 @@ import { runGates } from './ops/gates.js';
 import { resealFunctionSecrets } from './functions/secret-key.js';
 import { sealAuthAudit } from './auth/audit-chain.js';
 import { queueMinute } from './admin/queue-policies.js';
+import { SloService } from './observability/slos.js';
+import { sloRoutes } from './observability/slo-routes.js';
 import { AuditAnchors } from './sentinel/audit-anchor.js';
 import { anchorRoutes } from './sentinel/anchor-routes.js';
 import { OffsiteVerifier } from './backup/offsite-verify.js';
@@ -183,6 +185,8 @@ export interface Server {
   telemetry: Telemetry;
   sampler: MetricsSampler;
   alerts: AlertEngine;
+  /** SLOs and error budgets (M3.1). */
+  slos: SloService;
   drains: DrainShipper;
   advisor: Advisor;
   branches: Branches;
@@ -1189,7 +1193,17 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     },
     warn,
   );
+  // SLOs and error budgets (M3.1), sampled hourly on one server into a table split by day (M3.7).
+  const slos = new SloService(db, () => cfg.observability.metricsRetentionDays);
+  sloRoutes(app, ctx, slos);
+  const sloTimer = setInterval(() => {
+    if (!leader.isLeader) return;
+    void slos.tick().catch((e) => warn(`SLO sampling: ${(e as Error).message}`));
+  }, 300_000);
+  sloTimer.unref();
+  void slos.tick().catch((e) => warn(`SLO sampling: ${(e as Error).message}`));
   const alerts = new AlertEngine(db, cfg.jwtSecret, {
+    sloBurnRate: (slo, windowMin) => slos.burnRate(slo, windowMin),
     mailer: auth.mailer,
     fetch: outbound,
     log: (e) => telemetry.log({ service: 'system', ...e }),
@@ -1370,6 +1384,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     telemetry,
     sampler,
     alerts,
+    slos,
     drains,
     advisor,
     branches,
@@ -1384,6 +1399,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       clearInterval(rolesTimer);
       clearInterval(offsiteTimer);
       clearInterval(anchorTimer);
+      clearInterval(sloTimer);
       clearInterval(queueJob);
       clearInterval(authChainTimer);
       risk.stop();

@@ -18,6 +18,7 @@ import {
 } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { logQueries, rangeOf, reports } from './observability-more.js';
+import { incidentDialog, slosSection } from './observability-slos.js';
 
 /** Observability (design 07): health, logs, traces, dashboards, alerts, drains and usage. */
 
@@ -34,6 +35,7 @@ const TABS = [
   ['webhooks', 'Webhooks'],
   ['infrastructure', 'Servers'],
   ['alerts', 'Alerts'],
+  ['slos', 'SLOs'],
   ['drains', 'Log drains'],
   ['usage', 'Usage'],
   ['diagnostics', 'Diagnostics'],
@@ -180,6 +182,8 @@ export async function observabilityPage(/** @type {string[]} */ params) {
     webhooks,
     infrastructure,
     alerts,
+    slos: () =>
+      slosSection(pageHeader('Observability', [], 'Service level objectives and error budgets'), tabs('slos')),
     drains,
     usage,
     diagnostics,
@@ -1723,6 +1727,7 @@ async function alerts() {
           type: 'checkbox',
           value: r?.public ?? false,
         },
+        { name: 'runbook_url', label: 'Runbook link (copied onto its incidents)', value: r?.runbook_url ?? '' },
         { name: 'enabled', label: 'Enabled', type: 'checkbox', value: r?.enabled ?? true },
       ],
       r ? 'Save' : 'Create',
@@ -1743,8 +1748,18 @@ async function alerts() {
       channels: ids,
       public: v.public,
       enabled: v.enabled,
+      runbook_url: v.runbook_url.trim() || null,
       params:
-        v.kind === 'audit_actions' ? (v.action ? { action: v.action } : {}) : v.service ? { service: v.service } : {},
+        // SLO burn-rate rules are made from the SLOs tab and keep their SLO.
+        v.kind === 'slo_burn_rate'
+          ? { slo: r?.params?.slo ?? '' }
+          : v.kind === 'audit_actions'
+            ? v.action
+              ? { action: v.action }
+              : {}
+            : v.service
+              ? { service: v.service }
+              : {},
     };
     try {
       if (r) await api.put(`/admin/v1/alerts/rules/${r.id}`, body);
@@ -1823,8 +1838,16 @@ async function alerts() {
               null,
               h('span', { class: ['badge', i.severity === 'critical' ? 'bad' : 'warn'] }, i.severity),
               ' ',
-              i.message,
-              h('small', { class: 'muted' }, ` since ${when(i.started_at)}`),
+              h(
+                'a',
+                { href: '#', onclick: (/** @type {Event} */ e) => (e.preventDefault(), void incidentDialog(i.id)) },
+                i.message,
+              ),
+              h(
+                'small',
+                { class: 'muted' },
+                ` since ${when(i.started_at)}${i.acknowledged_at ? ` · acknowledged by ${i.acknowledged_by}` : ' · not acknowledged'}${i.assignee ? ` · ${i.assignee}` : ''}`,
+              ),
             ),
           ),
         )
@@ -1984,24 +2007,35 @@ async function alerts() {
             h(
               'tr',
               null,
-              ['Started', 'Resolved', 'Severity', 'What'].map((x) => h('th', null, x)),
+              ['Started', 'Resolved', 'Severity', 'What', 'Assignee'].map((x) => h('th', null, x)),
             ),
           ),
           h(
             'tbody',
             null,
-            incidents
-              .slice(0, 50)
-              .map((/** @type {any} */ i) =>
+            incidents.slice(0, 50).map((/** @type {any} */ i) =>
+              h(
+                'tr',
+                null,
+                h('td', null, when(i.started_at)),
+                h('td', null, i.resolved_at ? when(i.resolved_at) : 'ongoing'),
+                h('td', null, i.severity),
                 h(
-                  'tr',
+                  'td',
                   null,
-                  h('td', null, when(i.started_at)),
-                  h('td', null, i.resolved_at ? when(i.resolved_at) : 'ongoing'),
-                  h('td', null, i.severity),
-                  h('td', null, i.message),
+                  h(
+                    'a',
+                    {
+                      href: '#',
+                      onclick: (/** @type {Event} */ e) => (e.preventDefault(), void incidentDialog(i.id)),
+                    },
+                    i.message,
+                  ),
+                  i.notes?.length ? h('small', { class: 'muted' }, ` · ${i.notes.length} notes`) : null,
                 ),
+                h('td', null, i.assignee ?? ''),
               ),
+            ),
           ),
         )
       : h('p', { class: 'muted' }, 'No incidents yet.'),

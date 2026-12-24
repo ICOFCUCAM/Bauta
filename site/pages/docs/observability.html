@@ -152,6 +152,7 @@
               <li><a href="#dashboards">Dashboards</a></li>
               <li><a href="#metrics-api">Metrics API</a></li>
               <li><a href="#alerts">Alerts</a></li>
+              <li><a href="#slos">SLOs</a></li>
               <li><a href="#log-drains">Log drains</a></li>
               <li><a href="#health">Health</a></li>
               <li><a href="#topology">Topology</a></li>
@@ -281,6 +282,7 @@
 <tr><td><code>database_unavailable</code></td><td>1 when the database is unreachable, in recovery, read-only, or near transaction ID wraparound</td></tr>
 <tr><td><code>cron_failures</code></td><td>Failed SQL cron runs and scheduled function runs</td></tr>
 <tr><td><code>leaked_secret_keys</code></td><td>Secret API keys marked leaked and not yet revoked (<a href="/docs/api-access#leaked-secret-keys">api-access.md</a>)</td></tr>
+<tr><td><code>slo_burn_rate</code> (<code>slo</code>)</td><td>An SLO's error budget burn rate (<a href="#slos">SLOs</a>)</td></tr>
 </tbody>
 </table></div>
 <p>When a rule fires, an <strong>incident</strong> opens and its <strong>channels</strong> are told; while it keeps firing nothing more is sent; when it comes back, the incident resolves and the channels are told again. Channels:</p>
@@ -296,6 +298,26 @@
 </tbody>
 </table></div>
 <p>Targets are stored encrypted and never returned; URLs on private networks are refused (as for webhooks). <strong>Send a test</strong> checks a channel. Firing and resolution are also in the log (<code>alert.firing</code>, <code>alert.resolved</code>).</p>
+<h3 id="incidents">Incidents</h3>
+<p>An incident can be <strong>acknowledged</strong> (it records who and when, and assigns the incident to them if nobody is), <strong>assigned</strong> to someone else, given <strong>notes</strong> (a timeline of what was tried), and <strong>resolved</strong> by hand (if its rule still fires at the next check, a new incident opens). A rule's <strong>runbook link</strong> is copied onto each incident it opens and can be changed on the incident. Every change is in the audit log (<code>incident.acknowledge</code>, <code>incident.update</code>, <code>incident.note</code>, <code>incident.resolve</code>). Studio: Observability → Alerts, click an incident. API: <code>GET /admin/v1/alerts/incidents/{id}</code>, <code>POST …/acknowledge</code>, <code>PATCH</code> (<code>assignee</code>, <code>runbook_url</code>), <code>POST …/notes</code> (<code>text</code>), <code>POST …/resolve</code>.</p>
+<h2 id="slos">SLOs</h2>
+<p>A service level objective says what share of requests must be good over a rolling window (1 to 90 days, at most <code>METRICS_RETENTION_DAYS</code>):</p>
+<ul>
+<li><strong>availability</strong>: not answered with a server error (5xx);</li>
+<li><strong>latency</strong>: answered within <code>latency_ms</code>, one of the bounds the request histogram counts in (25, 50, 100, 250, 500, 1000, 2500, 5000 ms…).</li>
+</ul>
+<p>An SLO can cover all requests, one <code>service</code> (<code>rest</code>, <code>auth</code>, <code>storage</code>, <code>functions</code>…), or routes starting with a <code>route_prefix</code>. It is measured from the per-minute request counts every server records, so it covers every server.</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>Figure</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>SLI</td><td>% good over the window</td></tr>
+<tr><td>Error budget</td><td>The share allowed to be bad (100% − objective). <strong>Left</strong>: 1 − bad share ÷ budget (100% untouched, 0 spent, below 0 overspent)</td></tr>
+<tr><td>Requests left</td><td>Bad requests the budget still allows at the window's volume</td></tr>
+<tr><td>Burn rate (1h, 6h, 3d)</td><td>Bad share over that period ÷ budget. 1× spends the budget exactly over the window; 14.4× over an hour spends 2% of a 30-day budget in that hour</td></tr>
+</tbody>
+</table></div>
+<p><strong>Burn alerts</strong> adds the two rules the Google SRE workbook recommends: <strong>fast burn</strong>, 14.4× over 1 hour (critical), and <strong>slow burn</strong>, 6× over 6 hours (warning). An <code>slo_burn_rate</code> rule takes the lower of the burn over its window and over a twelfth of it, so a spike that has stopped does not keep paging, and a short blip does not page at all. Pick the rules' channels on the Alerts tab.</p>
+<p>One sample per SLO per hour is kept, for the budget history, in a table split by day (dropped whole when older than <code>METRICS_RETENTION_DAYS</code>). Studio: Observability → SLOs. API: <code>GET/POST /admin/v1/slos</code>, <code>GET/PATCH/DELETE /admin/v1/slos/{id}</code> (id or name; <code>GET</code> returns the hourly samples, <code>?hours=</code>), <code>POST /admin/v1/slos/{id}/burn-alerts</code>. Reading needs <code>metrics:read</code>, changing <code>alerts:write</code>.</p>
 <h2 id="log-drains">Log drains</h2>
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Kind</th><th>Settings</th><th>Format</th></tr></thead>

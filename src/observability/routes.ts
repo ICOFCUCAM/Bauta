@@ -247,6 +247,7 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
             'action',
             'actor',
             'target',
+            'slo',
           ].includes(k) ||
           (typeof v !== 'string' && typeof v !== 'number')
         )
@@ -263,6 +264,11 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
     }
     if (b.enabled !== undefined) out.enabled = b.enabled === true;
     if (b.public !== undefined) out.public = b.public === true;
+    if (b.runbook_url !== undefined) {
+      if (b.runbook_url !== null && (typeof b.runbook_url !== 'string' || !/^https?:\/\/\S+$/.test(b.runbook_url)))
+        throw new ApiError(400, 'runbook_url must be an http(s) URL');
+      out.runbook_url = b.runbook_url;
+    }
     return out;
   };
 

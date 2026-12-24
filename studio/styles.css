@@ -1733,6 +1733,32 @@ ol.steps {
 .meter span.bad {
   background: var(--bad);
 }
+.meter span.warn {
+  background: var(--warn);
+}
+/* SLO error budget left (observability → SLOs). */
+.budget {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.budget .meter {
+  width: 90px;
+  margin: 0;
+}
+span.bad-text,
+strong.bad-text {
+  color: var(--bad);
+}
+.incident .notes {
+  list-style: none;
+  padding: 0;
+}
+.incident .notes p {
+  margin: 2px 0 10px;
+  white-space: pre-wrap;
+}
 table.kv {
   border-collapse: collapse;
   width: 100%;

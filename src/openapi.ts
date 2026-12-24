@@ -1809,6 +1809,88 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(400, 403) },
         }),
       },
+      '/admin/v1/alerts/incidents/{id}': {
+        get: op('Observability', 'An incident with its notes, acknowledgement, assignee and rule', SERVICE, {
+          parameters: [path('id', 'Incident id')],
+          responses: { 200: ok('Result'), ...errors(400, 403, 404) },
+        }),
+        patch: op('Observability', 'Assign an incident or set its runbook link', SERVICE, {
+          parameters: [path('id', 'Incident id')],
+          requestBody: json({
+            type: 'object',
+            properties: {
+              assignee: { type: 'string', nullable: true },
+              runbook_url: { type: 'string', nullable: true },
+            },
+          }),
+          responses: { 200: ok('Result'), ...errors(400, 403, 404) },
+        }),
+      },
+      '/admin/v1/alerts/incidents/{id}/acknowledge': {
+        post: op('Observability', 'Acknowledge an incident (and take it, when nobody is assigned)', SERVICE, {
+          parameters: [path('id', 'Incident id')],
+          responses: { 200: ok('Result'), ...errors(400, 403, 404) },
+        }),
+      },
+      '/admin/v1/alerts/incidents/{id}/notes': {
+        post: op('Observability', 'Add a note to an incident', SERVICE, {
+          parameters: [path('id', 'Incident id')],
+          requestBody: json({ type: 'object', required: ['text'], properties: { text: { type: 'string' } } }),
+          responses: { 201: ok('Result'), ...errors(400, 403, 404) },
+        }),
+      },
+      '/admin/v1/alerts/incidents/{id}/resolve': {
+        post: op('Observability', 'Resolve an incident by hand', SERVICE, {
+          parameters: [path('id', 'Incident id')],
+          responses: { 200: ok('Result'), ...errors(400, 403, 404, 409) },
+        }),
+      },
+      '/admin/v1/slos': {
+        get: op('Observability', 'Service level objectives with their error budgets and burn rates', SERVICE, {
+          responses: { 200: ok('Result'), ...errors(403) },
+        }),
+        post: op('Observability', 'Create an SLO (availability or latency, measured from request counts)', SERVICE, {
+          requestBody: json({
+            type: 'object',
+            required: ['name', 'kind', 'objective'],
+            properties: {
+              name: { type: 'string' },
+              description: { type: 'string' },
+              service: { type: 'string', nullable: true },
+              route_prefix: { type: 'string', nullable: true },
+              kind: { type: 'string', enum: ['availability', 'latency'] },
+              objective: { type: 'number', description: 'Percent good, e.g. 99.9' },
+              latency_ms: { type: 'integer', description: 'For latency SLOs: a measured bucket bound' },
+              window_days: { type: 'integer', default: 28 },
+              runbook_url: { type: 'string', nullable: true },
+              enabled: { type: 'boolean' },
+            },
+          }),
+          responses: { 201: ok('Result'), ...errors(400, 403, 409) },
+        }),
+      },
+      '/admin/v1/slos/{id}': {
+        get: op('Observability', 'An SLO with its status and hourly budget history', SERVICE, {
+          parameters: [path('id', 'SLO id or name'), query('hours', 'History to return (default 168)')],
+          responses: { 200: ok('Result'), ...errors(403, 404) },
+        }),
+        patch: op('Observability', 'Change an SLO', SERVICE, {
+          parameters: [path('id', 'SLO id or name')],
+          requestBody: json({ type: 'object' }),
+          responses: { 200: ok('Result'), ...errors(400, 403, 404) },
+        }),
+        delete: op('Observability', 'Delete an SLO and its history', SERVICE, {
+          parameters: [path('id', 'SLO id or name')],
+          responses: { 204: { description: 'Deleted' }, ...errors(403, 404) },
+        }),
+      },
+      '/admin/v1/slos/{id}/burn-alerts': {
+        post: op('Observability', 'Add the fast (14.4× over 1h) and slow (6× over 6h) burn-rate alert rules', SERVICE, {
+          requestBody: json({ type: 'object', properties: { channels: { type: 'array', items: { type: 'string' } } } }),
+          parameters: [path('id', 'SLO id or name')],
+          responses: { 201: ok('Result'), ...errors(403, 404) },
+        }),
+      },
       '/admin/v1/alerts/channels': {
         get: op('Observability', 'Alert channels (targets are never returned)', SERVICE, {
           parameters: [],

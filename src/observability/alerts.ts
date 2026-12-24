@@ -75,6 +75,12 @@ export const RULE_KINDS: Record<
     direction: 'above',
     params: ['action', 'actor', 'target'],
   },
+  slo_burn_rate: {
+    label: 'SLO error budget burn rate (the lower of the window and a twelfth of it)',
+    unit: 'x',
+    direction: 'above',
+    params: ['slo'],
+  },
   log_count: {
     label: 'Log entries matching (service, level, event)',
     unit: 'count',
@@ -96,6 +102,7 @@ export interface AlertRule {
   channels: string[];
   enabled: boolean;
   public: boolean;
+  runbook_url?: string | null;
 }
 
 export interface Incident {
@@ -130,6 +137,8 @@ export class AlertEngine {
       lastBackupAt: () => number | null;
       /** Point-in-time recovery figures (M2.2); absent when PITR isn't wired in. */
       pitr?: () => { enabled: boolean; streaming: boolean; retainedBytes: number; lastPassedDrillAt: number };
+      /** SLO burn rates (M3.1). */
+      sloBurnRate?: (slo: string, windowMin: number) => Promise<number>;
       pagerDutyUrl: string;
       siteUrl: string;
     },
@@ -319,6 +328,10 @@ export class AlertEngine {
              AND ($3::text IS NULL OR actor = $3) AND ($4::text IS NULL OR target = $4)`,
           [w, p.action ? String(p.action) : null, p.actor ? String(p.actor) : null, p.target ? String(p.target) : null],
         );
+      case 'slo_burn_rate': {
+        if (!this.deps.sloBurnRate || !p.slo) return null;
+        return this.deps.sloBurnRate(String(p.slo), w);
+      }
       case 'log_count': {
         const levels = ['debug', 'info', 'warn', 'error'];
         const lvl = p.level ? levels.slice(levels.indexOf(String(p.level))) : null;
@@ -379,9 +392,9 @@ export class AlertEngine {
             const message = `${rule.name}: ${RULE_KINDS[rule.kind]?.label ?? rule.kind} is ${format(value!, rule.kind)} (threshold ${format(rule.threshold, rule.kind)})`;
             const inc = (
               await this.db.query<Incident>(
-                `INSERT INTO bauta.alert_incidents (rule_id, rule_name, severity, peak_value, last_value, message)
-                 VALUES ($1, $2, $3, $4, $4, $5) RETURNING *`,
-                [rule.id, rule.name, rule.severity, value, message],
+                `INSERT INTO bauta.alert_incidents (rule_id, rule_name, severity, peak_value, last_value, message, runbook_url)
+                 VALUES ($1, $2, $3, $4, $4, $5, $6) RETURNING *`,
+                [rule.id, rule.name, rule.severity, value, message, rule.runbook_url ?? null],
               )
             ).rows[0];
             opened.push(inc.id);
