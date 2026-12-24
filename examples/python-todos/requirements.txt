@@ -1,0 +1,1 @@
+bauta @ git+https://github.com/ICOFCUCAM/Bauta#subdirectory=clients/python

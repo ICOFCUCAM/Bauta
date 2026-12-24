@@ -1,0 +1,14 @@
+name: todos_core
+description: The data layer of the Flutter todos starter, in plain Dart so it is tested without Flutter.
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  bauta:
+    path: ../../../../clients/dart
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0

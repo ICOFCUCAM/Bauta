@@ -138,7 +138,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        framework: [next, react, vue, svelte, astro, nuxt, angular]
+        # "examples" builds and drives the Next.js starter in examples/ (M5.3).
+        framework: [next, react, vue, svelte, astro, nuxt, angular, examples]
     services:
       postgres:
         image: postgres:16
@@ -256,6 +257,9 @@ jobs:
       # The generated Python types (GET /rest/v1/_types?lang=python) type-check strictly.
       - run: .venv/bin/mypy --strict ../../test/golden/types/database.py
       - run: .venv/bin/pytest -q
+      # The Python starter in examples/ (M5.3), against a real server.
+      - run: V=../../clients/python/.venv/bin && $V/ruff check . && $V/ruff format --check . && $V/mypy && $V/pytest -q
+        working-directory: examples/python-todos
 
   dart-client:
     name: Dart client
@@ -287,7 +291,11 @@ jobs:
       - run: dart format --set-exit-if-changed -l 120 lib test
       - run: dart test
       # The generated Dart types (lang=dart) compile against this SDK.
-      - run: cp ../../test/golden/types/database.dart lib/golden_types.dart && dart analyze --no-fatal-warnings lib/golden_types.dart
+      - run: cp ../../test/golden/types/database.dart lib/golden_types.dart && dart analyze --fatal-infos lib/golden_types.dart
+      # The Flutter starter's data layer (M5.3), against a real server. It is plain Dart, so it
+      # runs without the Flutter SDK; the screens in examples/flutter-todos/lib are not built here.
+      - run: dart pub get && dart analyze --fatal-infos && dart format --set-exit-if-changed -l 120 lib test && dart test
+        working-directory: examples/flutter-todos/packages/todos_core
 
   kotlin-client:
     name: Kotlin client

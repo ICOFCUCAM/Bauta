@@ -134,6 +134,8 @@ bauta.realtime.subscribe({ table: 'todos' }, (change) => render(change));
 
 Typed and dependency-free, with automatic token refresh and realtime reconnection. See [packages/client](packages/client/README.md).
 
+Starters for Next.js, Python and Flutter, each tested in CI against a real server, are in [examples/](examples/README.md).
+
 ## Documentation
 
 | Guide                                              |                                                                                                           |

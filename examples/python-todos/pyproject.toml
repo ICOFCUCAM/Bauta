@@ -1,0 +1,11 @@
+# Tool settings for the starter (it is a script, not a package): `ruff check .`, `mypy`, `pytest`.
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.mypy]
+files = ["todos.py", "tests"]
+strict = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

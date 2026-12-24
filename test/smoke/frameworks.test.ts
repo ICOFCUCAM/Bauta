@@ -202,7 +202,7 @@ before(async () => {
     GRANT SELECT ON public.todos TO anon;`);
   await s.ctx.schema.load();
   work = mkdtempSync(path.join(tmpdir(), 'bauta-smoke-'));
-  if (!online || (ONLY && !ONLY.length)) return;
+  if (!online || (ONLY && ONLY.every((n) => n === 'examples'))) return; // examples.test.ts runs those
   // The client, installed with the page's own command from a clone of this checkout, then packed
   // once so every app installs the same build.
   const src = path.join(work, 'source');

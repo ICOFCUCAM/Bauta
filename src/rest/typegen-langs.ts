@@ -235,7 +235,9 @@ ${fs.map(({ prop, t }) => `  final ${t} ${prop};`).join('\n')}
 ${fs
   .map(({ f, prop }) => {
     const v = `json[${dq(f.name)}]`;
-    return `        ${prop}: ${f.nullable || f.optional ? `${v} == null ? null : ` : ''}${from(f.kind, v)},`;
+    // JSON values pass through as they are, null included.
+    const guard = (f.nullable || f.optional) && f.kind.k !== 'json' && f.kind.k !== 'unknown';
+    return `        ${prop}: ${guard ? `${v} == null ? null : ` : ''}${from(f.kind, v)},`;
   })
   .join('\n')}
       );
