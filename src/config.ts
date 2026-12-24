@@ -362,6 +362,13 @@ export interface Config {
      * number of hops, or a list of proxy addresses and CIDR ranges.
      */
     trustProxy: boolean | number | string[];
+    /**
+     * TRUST_PROXY_SECRET: when set, forwarded addresses (X-Forwarded-For and the like) are believed
+     * only on requests carrying this value in X-Bauta-Proxy-Secret, which the generated Caddy adds.
+     * Other containers on a shared network can then reach Bauta without being able to pick their
+     * client address. Unset: TRUST_PROXY alone decides.
+     */
+    proxySecret: string | null;
     /** Largest part of a request body the WAF inspects, in bytes. */
     inspectBytes: number;
     /** Bodies longer than inspectBytes: inspect the start and end and log it, or refuse them (413). */
@@ -1685,6 +1692,11 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       ruleFeedIntervalSec: int('SENTINEL_RULE_FEED_INTERVAL', 3600, 60),
       auditIntervalSec: int('SENTINEL_AUDIT_INTERVAL', 900, 30),
       trustProxy,
+      proxySecret: (() => {
+        const v = (source.TRUST_PROXY_SECRET ?? '').trim();
+        if (v && v.length < 24) problems.push('TRUST_PROXY_SECRET must be at least 24 characters');
+        return v || null;
+      })(),
       inspectBytes: int('SENTINEL_INSPECT_BYTES', 256 * 1024, 4096, 16 * 1024 * 1024),
       largeBodies: str('SENTINEL_LARGE_BODIES', byProfile('inspect', { 'high-risk': 'reject' })) as
         'inspect' | 'reject',

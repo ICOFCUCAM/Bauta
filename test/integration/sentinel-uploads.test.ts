@@ -326,3 +326,29 @@ test('TRUST_PROXY with a range list or a hop count: the client address comes fro
   assert.equal(await seen('1', '10.2.3.4', '1.2.3.4, 198.51.100.22'), '198.51.100.22');
   process.env.TRUST_PROXY = '';
 });
+
+test('TRUST_PROXY_SECRET: forwarded addresses count only from the proxy that sends the secret', async () => {
+  const secret = 'proxy-secret-for-the-test-0123456789';
+  const t = await freshServer(`${DB}_proxy_secret`, {
+    TRUST_PROXY: 'true',
+    TRUST_PROXY_SECRET: secret,
+    SENTINEL_STORE: 'memory',
+  });
+  const seen = async (headers: Record<string, string>) => {
+    await t.app.inject({ method: 'GET', url: '/wp-login.php', headers, remoteAddress: '172.30.0.9' });
+    await t.ctx.sentinel.flush();
+    const { rows } = await t.ctx.db.query(`SELECT ip FROM sentinel.events ORDER BY id DESC LIMIT 1`);
+    return rows[0].ip as string;
+  };
+  try {
+    // Caddy, with the secret: the client address it reports is used.
+    assert.equal(await seen({ 'x-forwarded-for': '198.51.100.30', 'x-bauta-proxy-secret': secret }), '198.51.100.30');
+    // Another container on the same network, without it (or with a wrong one), can't pick an address.
+    assert.equal(await seen({ 'x-forwarded-for': '198.51.100.31' }), '172.30.0.9');
+    assert.equal(await seen({ 'x-forwarded-for': '198.51.100.32', 'x-bauta-proxy-secret': 'wrong' }), '172.30.0.9');
+  } finally {
+    await t.close();
+    process.env.TRUST_PROXY = '';
+    process.env.TRUST_PROXY_SECRET = '';
+  }
+});

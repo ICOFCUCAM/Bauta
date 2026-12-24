@@ -19,7 +19,9 @@ import { parseEnv } from './project.js';
 const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 /** The reverse_proxy block `bauta deploy init` and `add-project` write. */
 const SINGLE_PROXY =
-  /\treverse_proxy (bauta(?:-[a-z0-9-]+)?:8000) \{\n\t\thealth_uri \/health\/live\n\t\thealth_interval 5s\n\t\}\n/;
+  /\treverse_proxy (bauta(?:-[a-z0-9-]+)?:8000) \{\n(?:\t\theader_up X-Bauta-Proxy-Secret "([A-Za-z0-9_-]+)"\n)?\t\thealth_uri \/health\/live\n\t\thealth_interval 5s\n\t\}\n/;
+/** The secret Caddy proves itself with (TRUST_PROXY_SECRET), in a block this file wrote. */
+const PROXY_SECRET = /\theader_up X-Bauta-Proxy-Secret "([A-Za-z0-9_-]+)"\n/;
 const BEGIN = '\t# bauta app servers: begin (bauta deploy add-app-server)\n';
 const END = '\t# bauta app servers: end\n';
 const UPSTREAMS = /\t# upstreams: (.+)\n/;
@@ -35,8 +37,10 @@ export interface AddAppServerOptions {
 }
 
 /** Caddy's load-balanced site body for these upstreams (the first is this server's own Bauta). */
-export function appServersCaddy(upstreams: string[]): string {
-  const proxy = (policy: string) => `reverse_proxy ${upstreams.join(' ')} {
+export function appServersCaddy(upstreams: string[], proxySecret?: string): string {
+  // Every server's Bauta has the same TRUST_PROXY_SECRET (bauta.env is copied), so Caddy sends it to all.
+  const secret = proxySecret ? `\n\t\t\theader_up X-Bauta-Proxy-Secret "${proxySecret}"` : '';
+  const proxy = (policy: string) => `reverse_proxy ${upstreams.join(' ')} {${secret}
 			lb_policy ${policy}
 			# Passive failover: a request that can't reach a server is retried on another, and that
 			# server is skipped for 30 s. Active: each server's /health/live every 5 s.
@@ -154,11 +158,13 @@ export async function addAppServer(io: Io, o: AddAppServerOptions) {
   if (!existsSync(caddyPath)) throw new CliError(`${caddyPath} is missing: can't add the server to Caddy`);
   let caddy = await readFile(caddyPath, 'utf8');
   let upstreams: string[];
+  let proxySecret: string | undefined;
   const begin = caddy.indexOf(BEGIN);
   const end = caddy.indexOf(END);
   if (begin >= 0 && end > begin) {
     upstreams = UPSTREAMS.exec(caddy.slice(begin, end))?.[1].split(' ') ?? [];
     if (!upstreams.length) throw new CliError(`${caddyPath} was changed by hand: can't find its upstreams`);
+    proxySecret = PROXY_SECRET.exec(caddy.slice(begin, end))?.[1];
   } else {
     const m = SINGLE_PROXY.exec(caddy);
     if (!m)
@@ -167,6 +173,7 @@ export async function addAppServer(io: Io, o: AddAppServerOptions) {
         'See docs/deployment.md#a-second-app-server for the change to make by hand.',
       );
     upstreams = [m[1]];
+    proxySecret = m[2];
   }
   const upstream = `${appIp}:${port}`;
   if (upstreams.some((u) => u.startsWith(`${appIp}:`)))
@@ -272,8 +279,8 @@ export async function addAppServer(io: Io, o: AddAppServerOptions) {
   const all = [...upstreams, upstream];
   caddy =
     begin >= 0 && end > begin
-      ? `${caddy.slice(0, begin)}${appServersCaddy(all)}${caddy.slice(end + END.length)}`
-      : caddy.replace(SINGLE_PROXY, appServersCaddy(all));
+      ? `${caddy.slice(0, begin)}${appServersCaddy(all, proxySecret)}${caddy.slice(end + END.length)}`
+      : caddy.replace(SINGLE_PROXY, appServersCaddy(all, proxySecret));
   await writeFile(caddyPath, caddy);
   await writeFile(composePath, compose);
   if (first !== app) {

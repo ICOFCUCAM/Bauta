@@ -7,7 +7,7 @@ import { StripeSync, stripeSyncRoutes } from './integrations/stripe-sync.js';
 import { GitHubConnection, githubRoutes } from './integrations/github.js';
 import { PipelineManager, pipelineRoutes } from './pipelines/index.js';
 import { ReplicaSet, replicaRoutes } from './db/replicas.js';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import websocket from '@fastify/websocket';
 import { vaultSettings, type Config } from './config.js';
@@ -262,6 +262,29 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       return typeof incoming === 'string' && REQUEST_ID_RE.test(incoming) ? incoming : randomUUID();
     },
   });
+
+  // TRUST_PROXY_SECRET: believe forwarded addresses only from the proxy that knows the secret. This
+  // hook is registered first, so nothing reads the client address before it has decided.
+  if (cfg.sentinel.proxySecret) {
+    const secret = Buffer.from(cfg.sentinel.proxySecret);
+    app.addHook('onRequest', (req, _reply, done) => {
+      const got = req.headers['x-bauta-proxy-secret'];
+      const given = Buffer.from(typeof got === 'string' ? got : '');
+      const ok = given.length === secret.length && timingSafeEqual(given, secret);
+      delete req.headers['x-bauta-proxy-secret'];
+      if (!ok)
+        for (const h of [
+          'x-forwarded-for',
+          'x-forwarded-host',
+          'x-forwarded-proto',
+          'x-forwarded-port',
+          'x-real-ip',
+          'forwarded',
+        ])
+          delete req.headers[h];
+      done();
+    });
+  }
 
   const routes: string[] = [];
   app.addHook('onRoute', (r) => {

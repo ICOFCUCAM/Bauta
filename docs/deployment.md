@@ -236,7 +236,7 @@ What it changes:
 
 Then: start the database (`docker compose up -d db`), run the `pg_hba.conf` script, start the new server (`docker compose up -d` in its folder), and reload Caddy (`docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`). Run the command again with another `--app-ip` for a third server. For a project on a shared server (`--dir deploy/projects/<name>`), its site in `sites/<name>.Caddyfile` is changed; give each project's app server its own `--port`.
 
-Keep port 5432 on the first server and the app port on the second reachable only over the private network: traffic between the servers isn't encrypted, and the second server trusts `X-Forwarded-For` (`TRUST_PROXY=true`) because only Caddy should reach it.
+Keep port 5432 on the first server and the app port on the second reachable only over the private network: traffic between the servers isn't encrypted, and the second server believes `X-Forwarded-For` only from Caddy, which proves itself with `TRUST_PROXY_SECRET` (both servers' `bauta.env` have the same value, and `add-app-server` copies it into Caddy's blocks).
 
 What already works across servers, with nothing to set:
 
