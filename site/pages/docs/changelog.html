@@ -190,6 +190,7 @@
 <li><strong>Database server metrics and API breakdown</strong> (M3.5, migration 0090): WAL, checkpoints, disk I/O, temporary files, transaction ID age and dead rows on the Database dashboard, with alert kinds <code>db_xid_wraparound_percent</code>, <code>db_dead_rows_percent</code> and <code>db_temp_bytes_per_min</code>. Requests broken down by table, credential and client (<code>GET /admin/v1/observability/breakdown</code>). Each Edge Function invocation records its peak memory, and stats split cold from warm runs.</li>
 <li><strong>The assistant reads operations data</strong> (M3.6): read-only <code>search_logs</code>, <code>get_trace</code>, <code>list_error_groups</code> and <code>list_incidents</code> tools, for administrators who may read them, with personal data and secrets removed before anything reaches the model.</li>
 <li><strong>New telemetry tables are split by day</strong> (M3.7, D-18): SLO samples, error events and the API breakdown; retention drops whole days. Existing tables are unchanged.</li>
+<li><strong>In-place restores work with partitioned tables</strong> (M3.7): a <code>--clean</code> restore no longer tries to drop what a partition inherits from its table (its copy of the primary key, its attached indexes), which Postgres refuses. When psql stops on an error, pg_restore is now stopped too, so a failed restore reports the error instead of waiting forever.</li>
 </ul>
 <p>Fixed along the way:</p>
 <ul>

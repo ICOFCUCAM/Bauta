@@ -18,6 +18,7 @@ Seven items from the observability and operations register (`docs/roadmap/MASTER
 - **Database server metrics and API breakdown** (M3.5, migration 0090): WAL, checkpoints, disk I/O, temporary files, transaction ID age and dead rows on the Database dashboard, with alert kinds `db_xid_wraparound_percent`, `db_dead_rows_percent` and `db_temp_bytes_per_min`. Requests broken down by table, credential and client (`GET /admin/v1/observability/breakdown`). Each Edge Function invocation records its peak memory, and stats split cold from warm runs.
 - **The assistant reads operations data** (M3.6): read-only `search_logs`, `get_trace`, `list_error_groups` and `list_incidents` tools, for administrators who may read them, with personal data and secrets removed before anything reaches the model.
 - **New telemetry tables are split by day** (M3.7, D-18): SLO samples, error events and the API breakdown; retention drops whole days. Existing tables are unchanged.
+- **In-place restores work with partitioned tables** (M3.7): a `--clean` restore no longer tries to drop what a partition inherits from its table (its copy of the primary key, its attached indexes), which Postgres refuses. When psql stops on an error, pg_restore is now stopped too, so a failed restore reports the error instead of waiting forever.
 
 Fixed along the way:
 
