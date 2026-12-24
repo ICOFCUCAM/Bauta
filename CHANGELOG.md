@@ -20,7 +20,11 @@ Nine items from the recovery and reliability register (`docs/roadmap/MASTER-MAND
 - **Edge Functions run in an OS sandbox** (M2.8, D-10): bubblewrap namespaces with a read-only file system holding only what the function needs, as another user (65534) when the server runs as root, with limits on open files, file size and core dumps. `FUNCTIONS_SANDBOX=auto` uses it when the host allows user namespaces and says so in the posture audit when it cannot. The Docker image installs bubblewrap.
 - **Audit anchors** (M2.9, D-20, migration 0085): both audit chains' heads, signed, written hourly to a bucket with S3 Object Lock (`AUDIT_ANCHOR_S3_*`) and checked daily against the database. A rebuilt or shortened chain raises a critical finding.
 
-Fixed along the way: scheduled off-site checks (M2.3) never started, because a schedule that had never run was never due.
+Fixed along the way:
+
+- **Edge Functions run the dependency versions their lockfile pins.** They ran without the lockfile recorded and verified at deploy (`--no-lock`), so when another function brought a newer version of the same package into the shared cache, a function could run that version instead, or fail to start. They now run with their lockfile, frozen.
+- Scheduled off-site checks (M2.3) never started, because a schedule that had never run was never due.
+- The CI files `bauta` generates asked for a token with `sql:write`; applying migrations needs `sql:owner` since M1.13.
 
 ### Security (master mandate, phase M1)
 

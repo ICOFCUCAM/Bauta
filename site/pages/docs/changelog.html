@@ -192,7 +192,12 @@
 <li><strong>Edge Functions run in an OS sandbox</strong> (M2.8, D-10): bubblewrap namespaces with a read-only file system holding only what the function needs, as another user (65534) when the server runs as root, with limits on open files, file size and core dumps. <code>FUNCTIONS_SANDBOX=auto</code> uses it when the host allows user namespaces and says so in the posture audit when it cannot. The Docker image installs bubblewrap.</li>
 <li><strong>Audit anchors</strong> (M2.9, D-20, migration 0085): both audit chains' heads, signed, written hourly to a bucket with S3 Object Lock (<code>AUDIT_ANCHOR_S3_*</code>) and checked daily against the database. A rebuilt or shortened chain raises a critical finding.</li>
 </ul>
-<p>Fixed along the way: scheduled off-site checks (M2.3) never started, because a schedule that had never run was never due.</p>
+<p>Fixed along the way:</p>
+<ul>
+<li><strong>Edge Functions run the dependency versions their lockfile pins.</strong> They ran without the lockfile recorded and verified at deploy (<code>--no-lock</code>), so when another function brought a newer version of the same package into the shared cache, a function could run that version instead, or fail to start. They now run with their lockfile, frozen.</li>
+<li>Scheduled off-site checks (M2.3) never started, because a schedule that had never run was never due.</li>
+<li>The CI files <code>bauta</code> generates asked for a token with <code>sql:write</code>; applying migrations needs <code>sql:owner</code> since M1.13.</li>
+</ul>
 <h3 id="security-master-mandate-phase-m1">Security (master mandate, phase M1)</h3>
 <p>Seventeen fixes from the security and correctness audit (<code>docs/roadmap/MASTER-MANDATE.md</code>, register M1).</p>
 <ul>

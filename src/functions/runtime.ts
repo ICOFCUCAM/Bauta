@@ -642,11 +642,16 @@ export class FunctionRuntime {
 
   private spawn(fn: FunctionRow, env: Record<string, string>, key: string): Instance {
     const file = this.fileFor(fn);
+    // The lockfile recorded and verified at deploy, frozen: without it, Deno would resolve each
+    // import against whatever versions the shared cache has, so another function's deploy could
+    // change the version this one runs (or leave it unable to start).
+    const lock = `${file}.lock`;
+    const hasLock = existsSync(lock);
     const args = [
       'run',
       '--no-prompt',
       '--no-config',
-      '--no-lock',
+      ...(hasLock ? [`--lock=${lock}`, '--frozen'] : ['--no-lock']),
       '--cached-only',
       `--allow-net=127.0.0.1:${this.gatewayPort}`,
       `--allow-read=${file}`,
@@ -661,8 +666,15 @@ export class FunctionRuntime {
     let argv = args;
     if (this.sandbox.state.active) {
       // The sandbox user reads the code file when the server runs as root and switches user.
-      if (this.sandbox.switchesUser) chmodSync(file, 0o644);
-      ({ cmd, args: argv } = this.sandbox.wrap(this.deno!, args, [...this.sandboxBinds, file]));
+      if (this.sandbox.switchesUser) {
+        chmodSync(file, 0o644);
+        if (hasLock) chmodSync(lock, 0o644);
+      }
+      ({ cmd, args: argv } = this.sandbox.wrap(this.deno!, args, [
+        ...this.sandboxBinds,
+        file,
+        ...(hasLock ? [lock] : []),
+      ]));
     }
     const inst = new Instance(cmd, argv, childEnv, this.sandboxCwd, fn, key);
     this.instances.add(inst);

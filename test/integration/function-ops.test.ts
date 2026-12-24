@@ -85,6 +85,33 @@ test(
   },
 );
 
+test(
+  'a function runs the versions its lockfile pins, whatever other functions put in the shared cache',
+  { skip },
+  async () => {
+    // A lockfile that resolves `npm:ms` (any version) to 2.1.2, with the registry's own integrity.
+    const meta = (await (await fetch('https://registry.npmjs.org/ms/2.1.2')).json()) as { dist: { integrity: string } };
+    const lockfile = JSON.stringify({
+      version: '5',
+      specifiers: { 'npm:ms@*': '2.1.2' },
+      npm: { 'ms@2.1.2': { integrity: meta.dist.integrity } },
+    });
+    const src = `import ms from "npm:ms";
+Deno.serve(() => Response.json({ at: import.meta.resolve("npm:ms"), s: ms(1000) }));`;
+    const d = await admin('PUT', '/admin/v1/functions/pinned', { source: src, lockfile });
+    assert.equal(d.status, 200, d.text);
+    // Another function brings a newer version into the same cache.
+    const n = await admin('PUT', '/admin/v1/functions/newer', {
+      source: `import ms from "npm:ms@2.1.3"; Deno.serve(() => new Response(ms(1000)));`,
+    });
+    assert.equal(n.status, 200, n.text);
+    const r = await (await call('pinned')).json();
+    assert.equal(r.s, '1s');
+    // Before, functions ran with --no-lock and picked the newest cached version here.
+    assert.match(r.at, /\/ms\/2\.1\.2\//, r.at);
+  },
+);
+
 test('previews run beside production until promoted; promotion runs the saved tests first', { skip }, async () => {
   const v1 = `Deno.serve(() => Response.json({ greeting: "hello" }));`;
   assert.equal((await admin('PUT', '/admin/v1/functions/greeter', { source: v1, verify_jwt: false })).status, 200);
