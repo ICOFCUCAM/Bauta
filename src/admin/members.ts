@@ -9,7 +9,9 @@ import type { Sentinel } from '../sentinel/index.js';
 import { ApiError } from '../rest/query.js';
 import { qrDataUrl } from '../auth/qr.js';
 import {
+  customRoleNames,
   hashToken,
+  isRole,
   ROLES,
   sessionIdle,
   SESSION_PREFIX,
@@ -125,8 +127,12 @@ export class MemberService {
   }
 
   private checkRole(role: unknown): RoleName {
-    if (typeof role !== 'string' || !Object.hasOwn(ROLES, role))
-      throw new ApiError(400, `role must be one of ${Object.keys(ROLES).join(', ')}`, 'invalid_role');
+    if (typeof role !== 'string' || !isRole(role))
+      throw new ApiError(
+        400,
+        `role must be one of ${[...Object.keys(ROLES), ...customRoleNames()].join(', ')}`,
+        'invalid_role',
+      );
     return role as RoleName;
   }
 

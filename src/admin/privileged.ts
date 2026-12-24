@@ -4,7 +4,14 @@ import type { Database } from '../db/index.js';
 import type { Mailer } from '../auth/mailer.js';
 import { ApiError } from '../rest/query.js';
 import { decodedPath } from '../storage/cors.js';
-import { policyFor, ROLES, SERVICE_KEY_ACTOR, type AdminActor, type AccessService, type RoleName } from './access.js';
+import {
+  permissionsOf,
+  policyFor,
+  SERVICE_KEY_ACTOR,
+  type AdminActor,
+  type AccessService,
+  type RoleName,
+} from './access.js';
 
 /**
  * Privileged access (transformation plan, phase B).
@@ -272,7 +279,7 @@ export class PrivilegedAccess {
       if (!ELEVATABLE.includes(role)) throw new ApiError(400, `role must be one of ${ELEVATABLE.join(', ')}`);
       if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_ELEVATION_MINUTES)
         throw new ApiError(400, `minutes must be 1 to ${MAX_ELEVATION_MINUTES}`);
-      if (ROLES[role].every((p) => actor.permissions.has(p)))
+      if (permissionsOf(role).every((p) => actor.permissions.has(p)))
         throw new ApiError(400, `You already have everything the ${role} role allows`);
       const row = (
         await this.db.query(

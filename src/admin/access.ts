@@ -173,6 +173,31 @@ export const ROLES = {
 } satisfies Record<string, Permission[]>;
 export type RoleName = keyof typeof ROLES;
 
+/** Permissions a custom role may never hold: they would let its members grant themselves more. */
+export const CUSTOM_ROLE_EXCLUDED: Permission[] = ['access:manage', 'licence:manage'];
+/** Custom roles (phase D2), loaded from bauta.custom_roles by AccessService.loadCustomRoles(). */
+const customRoles = new Map<string, Permission[]>();
+export function setCustomRoles(rows: { name: string; permissions: string[] }[]) {
+  customRoles.clear();
+  for (const r of rows)
+    customRoles.set(
+      r.name,
+      r.permissions.filter(
+        (p): p is Permission =>
+          (PERMISSIONS as readonly string[]).includes(p) && !CUSTOM_ROLE_EXCLUDED.includes(p as Permission),
+      ),
+    );
+}
+export const isBuiltInRole = (role: string): role is RoleName => Object.hasOwn(ROLES, role);
+export const isRole = (role: string) => isBuiltInRole(role) || customRoles.has(role);
+/** What a role allows: a built-in role, a custom role, or nothing for a name that is neither. */
+export function permissionsOf(role: string | null | undefined): readonly Permission[] {
+  if (!role) return [];
+  if (isBuiltInRole(role)) return ROLES[role];
+  return customRoles.get(role) ?? [];
+}
+export const customRoleNames = () => [...customRoles.keys()];
+
 /** Who is acting with administrative power on this request. */
 export interface AdminActor {
   kind: 'service_key' | 'token' | 'member';
@@ -393,6 +418,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/privileged/requests/:id/approve' || route === '/admin/v1/privileged/requests/:id/reject')
     return 'access:manage';
   if (route.startsWith('/admin/v1/privileged/')) return read ? 'project:read' : 'open';
+  // Custom roles: everyone may see them; owners and admins make them.
+  if (route.startsWith('/admin/v1/roles')) return read ? 'project:read' : 'access:manage';
   if (route.startsWith('/admin/v1/members')) return 'access:manage';
   if (route.startsWith('/admin/v1/backups')) {
     if (read) return 'backups:read';
@@ -564,7 +591,7 @@ export class AccessService {
           'Only a signed-in member or the service key can make a full-access token',
           'full_access_not_allowed',
         );
-      scopes = [...(opts.by.member ? ROLES[opts.by.member.role] : PERMISSIONS)];
+      scopes = [...(opts.by.member ? permissionsOf(opts.by.member.role) : PERMISSIONS)];
     } else {
       if (!Array.isArray(opts.scopes) || opts.scopes.length === 0)
         throw new ApiError(400, 'scopes must be a non-empty list of permissions', 'invalid_scopes');
@@ -694,7 +721,7 @@ export class AccessService {
       (old.member_id ? (opts.by.member?.id ?? opts.by.ownerMemberId) === old.member_id : true);
     if (!own)
       throw new ApiError(403, 'You can only regenerate your own tokens; revoke this one instead', 'not_your_token');
-    const effective = old.full_access ? (role ? ROLES[role] : PERMISSIONS) : old.scopes;
+    const effective = old.full_access ? (role ? permissionsOf(role) : PERMISSIONS) : old.scopes;
     const missing = effective.filter((p) => !opts.by.permissions.has(p));
     if (missing.length)
       throw new ApiError(403, `This token has permissions you lack: ${missing.join(', ')}`, 'scope_escalation');
@@ -890,11 +917,11 @@ export class AccessService {
         if (t && t.member_id && t.status !== 'active') reason = 'member_disabled';
         else if (t && !t.revoked_at && !t.expired) {
           // A member's token never does more than the member's role allows now.
-          const allowed = t.member_id ? new Set<string>(ROLES[t.role as RoleName]) : null;
+          const allowed = t.member_id ? new Set<string>(permissionsOf(t.role)) : null;
           // A full-access token follows the member's role as it is now (every permission without a member).
           const scopes: readonly Permission[] = t.full_access
             ? allowed
-              ? ROLES[t.role as RoleName]
+              ? permissionsOf(t.role)
               : PERMISSIONS
             : t.scopes;
           actor = {
@@ -937,7 +964,7 @@ export class AccessService {
             // Until MFA is done (or set up where required), a session can do nothing but finish it.
             permissions: new Set(
               mfa === 'ok'
-                ? [...ROLES[m.role as RoleName], ...(m.elevated_role ? ROLES[m.elevated_role as RoleName] : [])]
+                ? [...permissionsOf(m.role), ...(m.elevated_role ? permissionsOf(m.elevated_role) : [])]
                 : [],
             ),
             member: {

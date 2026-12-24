@@ -2,7 +2,14 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
-import { hashToken, PERMISSIONS, ROLES, type AdminActor, type Permission, type RoleName } from '../admin/access.js';
+import {
+  hashToken,
+  PERMISSIONS,
+  permissionsOf,
+  type AdminActor,
+  type Permission,
+  type RoleName,
+} from '../admin/access.js';
 
 /**
  * Sign-in for MCP clients (gap batch 7): Claude.ai, ChatGPT and other AI apps connect to /mcp
@@ -84,7 +91,7 @@ export function checkRedirect(raw: unknown): string {
 
 /** The permissions a connection gets: the member's role, or only its read permissions. */
 export function mcpPermissions(role: RoleName, readOnly: boolean): Permission[] {
-  const all = ROLES[role] as readonly Permission[];
+  const all = permissionsOf(role) as readonly Permission[];
   return readOnly ? all.filter((p) => p.endsWith(':read')) : [...all];
 }
 
@@ -227,7 +234,7 @@ export function mcpOAuthRoutes(app: FastifyInstance, ctx: Ctx) {
   /** The permissions a member grants: what was asked, within their role, read-only if chosen. */
   const granted = (client: Client, scope: string, role: RoleName, readOnly: boolean): Permission[] => {
     if (client.kind === 'mcp') return mcpPermissions(role, readOnly);
-    const allowed = new Set<string>(ROLES[role]);
+    const allowed = new Set<string>(permissionsOf(role));
     return scope
       .split(' ')
       .filter((p) => allowed.has(p) && (client.allowed_scopes ?? []).includes(p))
@@ -501,7 +508,7 @@ export function mcpOAuthRoutes(app: FastifyInstance, ctx: Ctx) {
           throw new OAuthError('invalid_grant', 'The token was issued to another client');
         // The member's role may have changed since: a connection never does more than the role allows now.
         const role = (await db.query(`SELECT role FROM bauta.admin_members WHERE id = $1`, [g.member_id])).rows[0].role;
-        const allowed = new Set<string>(ROLES[role as RoleName]);
+        const allowed = new Set<string>(permissionsOf(role));
         // So does an app whose permissions an owner narrowed.
         const scopes = (g.scopes as string[]).filter(
           (p) => allowed.has(p) && (g.kind !== 'app' || (g.allowed_scopes ?? []).includes(p)),

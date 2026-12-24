@@ -18,15 +18,15 @@ Statuses: ⬜ Not started · 🔨 Being built · ✅ Done · ⏸ Waiting for app
 
 ## Progress
 
-| Phase                              | Items | Done | Pushed in   |
-| ---------------------------------- | ----- | ---- | ----------- |
-| A. Command centre                  | 3     | 3    | `53f1b93`   |
-| B. Privileged access               | 4     | 4    | `53f1b93`   |
-| C. Intelligence                    | 2     | 2    | (this push) |
-| D. Organisation layer              | 2     | 0    |             |
-| E. Developer platform              | 3     | 0    |             |
-| F. Studio information architecture | 2     | 0    |             |
-| Needs the owner's approval         | 5     | ⏸    |             |
+| Phase                              | Items | Done | Pushed in |
+| ---------------------------------- | ----- | ---- | --------- |
+| A. Command centre                  | 3     | 3    | `53f1b93` |
+| B. Privileged access               | 4     | 4    | `53f1b93` |
+| C. Intelligence                    | 2     | 2    | `1cf08a8` |
+| D. Organisation layer              | 2     | 1    |           |
+| E. Developer platform              | 3     | 0    |           |
+| F. Studio information architecture | 2     | 0    |           |
+| Needs the owner's approval         | 5     | ⏸    |           |
 
 ## Phase A — Command centre
 
@@ -56,10 +56,10 @@ Statuses: ⬜ Not started · 🔨 Being built · ✅ Done · ⏸ Waiting for app
 
 ## Phase D — Organisation layer
 
-| #   | Status | Item                        | What it delivers                                                                             |
-| --- | ------ | --------------------------- | -------------------------------------------------------------------------------------------- |
-| D1  | ⬜     | Organisation above projects | The projects of a deployment as one organisation, with members whose roles apply across them |
-| D2  | ⬜     | Custom roles                | Roles built from Bauta's existing permission list, assigned like the built-in ones           |
+| #   | Status | Item                        | What it delivers                                                                                                                                          | Done in                                                                                                  |
+| --- | ------ | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| D1  | ⏸      | Organisation above projects | Waiting for the owner's decision: it changes the rule that nothing crosses between projects                                                               |                                                                                                          |
+| D2  | ✅     | Custom roles                | Roles built from the permission list (never `access:manage` or `licence:manage`), assigned and invited like built-in ones; Studio → Access → Custom roles | `src/admin/custom-roles.ts`, `migrations/0072_custom_roles.sql`, `test/integration/custom-roles.test.ts` |
 
 ## Phase E — Developer platform
 

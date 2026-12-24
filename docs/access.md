@@ -47,6 +47,10 @@ The invitee opens the link, chooses a name and a password (the project's passwor
 - Nobody can change their own role or status.
 - The last active owner can't be demoted, disabled or removed.
 
+### Custom roles
+
+Besides the built-in roles, owners and admins can build roles from the permission list (Studio → Access → **Custom roles**, or `GET/POST /admin/v1/roles`, `PATCH/DELETE /admin/v1/roles/:name`). A custom role is assigned to members, and offered when inviting, like a built-in one; its members' tokens are capped by it in the same way. It cannot hold `access:manage` or `licence:manage`, so it never lets its members widen their own access. Changing a role applies to its members at once on this server and within 30 seconds on the others; a role that members have can't be deleted. Its name is 3 to 31 lowercase letters, digits or `_`. Every change is audited (`role.create`, `role.update`, `role.delete`).
+
 ### Members API
 
 | Method & path                                                    | Description                                                                                                                                 |

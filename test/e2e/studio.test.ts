@@ -1006,6 +1006,24 @@ test('behavioural baselines: a route’s norm and a burst that leaves it', async
   await s.ctx.db.query(`DELETE FROM bauta.request_stats WHERE route = '/rest/v1/e2e_burst'`);
 });
 
+test('custom roles: built from permissions, then offered when inviting', async () => {
+  await go('access');
+  await page.locator('.custom-roles').getByRole('button', { name: 'New role' }).click();
+  await fillDialog({ Name: 'support', 'users:read —': true, 'logs:read —': true }, 'Create role');
+  const row = page.locator('.custom-roles tr', { hasText: 'support' });
+  await row.getByText('users:read').waitFor();
+  await row.getByText('logs:read').waitFor();
+  await shot('custom-roles');
+  await page.getByRole('button', { name: 'Invite member' }).click();
+  await page
+    .locator('dialog[open] select')
+    .first()
+    .locator('option', { hasText: 'support' })
+    .waitFor({ state: 'attached' });
+  await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
+  await s.ctx.db.query(`DELETE FROM bauta.custom_roles WHERE name = 'support'`);
+});
+
 test('galleries: SQL templates and quickstarts, function starters, connect targets and MCP clients', async () => {
   // A quickstart opens in a new tab and runs.
   await go('sql');

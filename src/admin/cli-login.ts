@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
 import { SecretBox } from '../auth/mfa.js';
 import { ApiError } from '../rest/query.js';
-import { ROLES, type AdminActor, type Permission, type RoleName } from './access.js';
+import { permissionsOf, type AdminActor, type Permission, type RoleName } from './access.js';
 
 /**
  * `bauta login` (batch 9 theme 6): device authorization in the style of RFC 8628, so nobody copies
@@ -155,8 +155,8 @@ export function cliLoginRoutes(app: FastifyInstance, ctx: Ctx) {
     return {
       ...p,
       role,
-      permissions: [...ROLES[role]],
-      suggested: ROLES[role].filter((x) => !x.startsWith('licence') && !x.startsWith('access')),
+      permissions: [...permissionsOf(role)],
+      suggested: permissionsOf(role).filter((x) => !x.startsWith('licence') && !x.startsWith('access')),
     };
   });
 
@@ -174,7 +174,7 @@ export function cliLoginRoutes(app: FastifyInstance, ctx: Ctx) {
       });
       return { approved: false };
     }
-    const scopes = Array.isArray(b.scopes) && b.scopes.length ? b.scopes : [...ROLES[actor.member.role as RoleName]];
+    const scopes = Array.isArray(b.scopes) && b.scopes.length ? b.scopes : [...permissionsOf(actor.member.role)];
     const { token, record } = await ctx.access.create({
       name: `cli: ${p.client_name}`.replace(/[^\w .@:-]/g, '').slice(0, 64),
       scopes,

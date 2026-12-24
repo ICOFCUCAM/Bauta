@@ -4030,3 +4030,17 @@ pre.document-text {
   align-items: center;
   gap: 8px;
 }
+
+.custom-roles > .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.custom-roles code.tag {
+  display: inline-block;
+  margin: 2px 6px 2px 0;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}

@@ -8,6 +8,9 @@ import {
   PERMISSION_GROUPS,
   PERMISSION_INFO,
   PERMISSIONS,
+  customRoleNames,
+  isRole,
+  permissionsOf,
   ROLES,
   SERVICE_KEY_ACTOR,
   type AdminActor,
@@ -464,7 +467,8 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
       tokens: await ctx.access.list(tokenScope(actor)),
       permissions: PERMISSIONS.map((p) => ({ name: p, description: PERMISSION_INFO[p] })),
       groups: PERMISSION_GROUPS,
-      roles: ROLES,
+      roles: { ...ROLES, ...Object.fromEntries(customRoleNames().map((r) => [r, permissionsOf(r)])) },
+      custom_roles: customRoleNames(),
       limits: {
         max_days: MAX_DAYS,
         max_grace_hours: MAX_GRACE_HOURS,
@@ -489,8 +493,8 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
     };
     let scopes = b.scopes;
     if (scopes === undefined && typeof b.role === 'string') {
-      if (!Object.hasOwn(ROLES, b.role)) throw new ApiError(400, `Unknown role ${b.role}`, 'invalid_role');
-      scopes = ROLES[b.role as keyof typeof ROLES];
+      if (!isRole(b.role)) throw new ApiError(400, `Unknown role ${b.role}`, 'invalid_role');
+      scopes = [...permissionsOf(b.role)];
     }
     const { token, record } = await ctx.access.create({
       name: String(b.name ?? ''),
