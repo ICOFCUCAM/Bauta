@@ -631,7 +631,7 @@ function shell() {
       'a',
       {
         class: 'button ghost icon-only docs-link',
-        href: 'https://github.com/ICOFCUCAM/stopalava/tree/main/docs',
+        href: 'https://github.com/ICOFCUCAM/Bauta/tree/main/docs',
         target: '_blank',
         rel: 'noopener noreferrer',
         title: 'Documentation',

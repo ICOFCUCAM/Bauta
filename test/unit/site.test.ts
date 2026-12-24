@@ -8,7 +8,7 @@ import { VERSION } from '../../src/version.js';
 
 const html = readFileSync(path.join(siteDir(), 'index.html'), 'utf8');
 const repoRoot = path.resolve(siteDir(), '..');
-const REPO = 'https://github.com/ICOFCUCAM/stopalava';
+const REPO = 'https://github.com/ICOFCUCAM/Bauta';
 
 async function app(opts: { studio: boolean; statusPage: boolean }) {
   const a = Fastify();

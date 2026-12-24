@@ -37,11 +37,11 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ICOFCUCAM/stopalava.git"
+    "url": "git+https://github.com/ICOFCUCAM/Bauta.git"
   },
-  "homepage": "https://github.com/ICOFCUCAM/stopalava#readme",
+  "homepage": "https://github.com/ICOFCUCAM/Bauta#readme",
   "bugs": {
-    "url": "https://github.com/ICOFCUCAM/stopalava/issues"
+    "url": "https://github.com/ICOFCUCAM/Bauta/issues"
   },
   "publishConfig": {
     "access": "public",

@@ -19,7 +19,7 @@
     <Description>The C# client for Bauta: database queries, auth, storage, realtime and Edge Functions, for .NET, ASP.NET Core, Blazor and Unity.</Description>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <RepositoryUrl>https://github.com/ICOFCUCAM/stopalava</RepositoryUrl>
+    <RepositoryUrl>https://github.com/ICOFCUCAM/Bauta</RepositoryUrl>
     <PackageTags>bauta;postgres;rest;realtime;auth;storage;unity;blazor</PackageTags>
   </PropertyGroup>
 

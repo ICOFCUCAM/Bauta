@@ -21,7 +21,7 @@ classifiers = [
 dev = ["pytest>=8", "mypy>=1.10", "ruff>=0.6"]
 
 [project.urls]
-Source = "https://github.com/ICOFCUCAM/stopalava"
+Source = "https://github.com/ICOFCUCAM/Bauta"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/bauta"]

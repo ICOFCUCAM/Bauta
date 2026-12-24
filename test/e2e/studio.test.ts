@@ -898,9 +898,7 @@ test('connect page, getting started checklist and infrastructure, database advis
   await go('connect');
   await page.waitForSelector('pre.code:has-text("NEXT_PUBLIC_BAUTA_URL")');
   await page.getByRole('link', { name: 'Python', exact: true }).click();
-  await page.waitForSelector(
-    'pre.code:has-text("git+https://github.com/ICOFCUCAM/stopalava#subdirectory=clients/python")',
-  );
+  await page.waitForSelector('pre.code:has-text("git+https://github.com/ICOFCUCAM/Bauta#subdirectory=clients/python")');
   await page.waitForSelector('pre.code:has-text("[YOUR-PASSWORD]")');
   await page.waitForSelector('pre.code:has-text("Only the anon (public) key goes into client code")');
   await shot('connect');

@@ -55,7 +55,7 @@ All notable changes to this project are documented here. The format follows
   - **Existing installations need no changes.** On the first start, the database's `stopalava` schema, and the functions, triggers and constraints that name it, are renamed to `bauta` in one transaction; migrations already applied are recognised, not run again.
   - **Settings named `STOPALAVA_*` keep working.** The server logs which ones to rename to `BAUTA_*`.
   - **Keys and links already issued stay valid** until they expire: API keys, access tokens and signed storage URLs. Encrypted data (two-factor secrets, signing keys, vault secrets) is unaffected.
-  - The GitHub repository keeps its address (`ICOFCUCAM/stopalava`) until it is renamed.
+  - The GitHub repository keeps its address (`ICOFCUCAM/Bauta`) until it is renamed.
 
 ### Added
 

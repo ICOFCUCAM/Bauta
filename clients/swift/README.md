@@ -1,10 +1,10 @@
 # Bauta for Swift
 
-The Swift client for [Bauta](https://github.com/ICOFCUCAM/stopalava): database queries, auth, storage, realtime and Edge Functions, with `async`/`await`. iOS 15+, macOS 12+, tvOS 15+, watchOS 8+ and Linux. No dependencies beyond Foundation.
+The Swift client for [Bauta](https://github.com/ICOFCUCAM/Bauta): database queries, auth, storage, realtime and Edge Functions, with `async`/`await`. iOS 15+, macOS 12+, tvOS 15+, watchOS 8+ and Linux. No dependencies beyond Foundation.
 
 ```swift
 // Package.swift
-.package(url: "https://github.com/ICOFCUCAM/stopalava", branch: "main")
+.package(url: "https://github.com/ICOFCUCAM/Bauta", branch: "main")
 ```
 
 ## Quick start
