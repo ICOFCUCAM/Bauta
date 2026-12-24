@@ -263,6 +263,9 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Sign-in, invitations and one's own account: the handlers check who is asking.
   if (route === '/admin/v1/me' || route.startsWith('/admin/v1/me/')) return 'open';
   if (route.startsWith('/admin/v1/session') || route === '/admin/v1/invites/accept') return 'open';
+  // The organisation (phase D1): its OpenID provider is public; a member approves their own sign-in.
+  if (route.startsWith('/org/v1/') || route.startsWith('/admin/v1/org/requests/')) return 'open';
+  if (route.startsWith('/admin/v1/org/projects')) return read ? 'project:read' : 'access:manage';
   // `bauta login`: the CLI asks for a code and collects its token; a member approves in Studio (/me/).
   if (route === '/admin/v1/cli/device' || route === '/admin/v1/cli/device/token') return 'open';
   // OAuth for MCP clients (gap batch 7): public endpoints; the handlers check who is asking.

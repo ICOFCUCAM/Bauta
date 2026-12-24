@@ -1024,6 +1024,23 @@ test('custom roles: built from permissions, then offered when inviting', async (
   await s.ctx.db.query(`DELETE FROM bauta.custom_roles WHERE name = 'support'`);
 });
 
+test('organisation: add a project, get its sign-on settings once, and the approval page', async () => {
+  await go('organisation');
+  await page.getByRole('button', { name: 'Add project' }).click();
+  await fillDialog({ Name: 'Shop', 'Its address': 'https://shop.example.com' }, 'Add project');
+  const settings = page.locator('dialog[open] pre.org-settings');
+  await settings.getByText('ADMIN_SSO_ISSUER=').waitFor();
+  await settings.getByText(/ADMIN_SSO_SECRET=bauta_orgsec_/).waitFor();
+  await shot('organisation-settings');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Done' }).click();
+  await page.locator('tr', { hasText: 'shop.example.com' }).getByText('Every active member').waitFor();
+  await shot('organisation');
+  // The approval page needs a member's own account, not the service key.
+  await go('org-signin?request=00000000-0000-0000-0000-000000000000');
+  await page.getByText('Sign in with your own member account').waitFor();
+  await s.ctx.db.query('DELETE FROM bauta.org_projects');
+});
+
 test('galleries: SQL templates and quickstarts, function starters, connect targets and MCP clients', async () => {
   // A quickstart opens in a new tab and runs.
   await go('sql');

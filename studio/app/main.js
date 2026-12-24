@@ -7,6 +7,7 @@ import { overviewPage } from './pages/overview.js';
 import { capacityPage, topologyPage } from './pages/command.js';
 import { privilegedPage } from './pages/privileged.js';
 import { baselinesPage } from './pages/baselines.js';
+import { organisationPage, orgSigninPage } from './pages/organisation.js';
 import { tablesPage } from './pages/tables.js';
 import { SQL_STORAGE_KEYS, sqlPage } from './pages/sql.js';
 import { authPage, userPage } from './pages/auth.js';
@@ -117,6 +118,8 @@ const ROUTES = [
   { pattern: /^assistant\/chat\/([0-9a-f-]{36})$/, nav: 'assistant', render: assistantPage },
   { pattern: /^access$/, nav: 'access', render: accessPage },
   { pattern: /^privileged$/, nav: 'privileged', render: privilegedPage },
+  { pattern: /^organisation$/, nav: 'organisation', render: organisationPage },
+  { pattern: /^org-signin$/, nav: 'organisation', render: orgSigninPage },
   { pattern: /^settings$/, nav: 'settings', render: projectSettingsPage },
   { pattern: /^settings\/~([a-z]+)$/, nav: 'settings', render: projectSettingsPage },
   { pattern: /^licence$/, nav: 'licence', render: licencePage },
@@ -189,6 +192,7 @@ export const NAV_GROUPS = [
       ['api', 'API', 'key', 'project:read'],
       ['access', 'Access', 'lock', 'access:manage'],
       ['privileged', 'Privileged access', 'key', 'project:read'],
+      ['organisation', 'Organisation', 'users', 'project:read'],
       ['licence', 'Licence', 'shield', 'project:read'],
       ['opalava', 'OPALAVA', 'link', 'security:read'],
       // Owners and admins: the only roles with licence:manage.

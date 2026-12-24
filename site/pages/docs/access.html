@@ -149,6 +149,7 @@
               <li><a href="#team-members">Team members</a></li>
               <li><a href="#access-tokens">Access tokens</a></li>
               <li><a href="#privileged-access">Privileged access</a></li>
+              <li><a href="#organisation">Organisation</a></li>
               <li><a href="#create-a-token">Create a token</a></li>
               <li><a href="#use-a-token">Use a token</a></li>
               <li><a href="#permissions">Permissions</a></li>
@@ -247,6 +248,14 @@
 <p>A member asks for a higher role (admin, developer, security, read-only or billing) for up to 8 hours with a reason (<code>{&quot;kind&quot;:&quot;elevation&quot;,&quot;role&quot;:&quot;admin&quot;,&quot;minutes&quot;:60,&quot;reason&quot;:&quot;...&quot;}</code>). Once another owner or admin approves it, the member's Studio sessions have both roles' permissions; it ends by itself, or earlier with <strong>End now</strong> (<code>POST /admin/v1/privileged/requests/:id/end</code>). <code>GET /admin/v1/me</code> shows <code>member.elevated</code> while it lasts. It applies to Studio sessions, not to access tokens.</p>
 <h3 id="break-glass">Break-glass</h3>
 <p>In an emergency an owner, or the holder of the service key, opens a break-glass window of up to 60 minutes with a reason (<code>POST /admin/v1/privileged/break-glass {&quot;reason&quot;:&quot;...&quot;,&quot;minutes&quot;:30}</code>). Until it ends, that person's protected operations need no approval. Every owner is emailed at once, a <code>security.break_glass</code> error is written to the logs (alert rules can page on it), and every operation used under it is audited as <code>privileged.break_glass_used</code>. With the service key, a protected operation always needs a break-glass: the service key cannot ask for approvals.</p>
+<h2 id="organisation">Organisation</h2>
+<p>One Bauta project can be the <strong>organisation</strong> that the others trust for their Studio sign-in (Studio → <strong>Organisation</strong>). It becomes an OpenID Connect provider for its own team members at <code>&lt;its address&gt;/org/v1</code>. A member then signs in to any of the organisation's projects with their organisation account and two-factor.</p>
+<ol>
+<li>In the organisation's Studio, <strong>Add project</strong> with its name and address (<code>POST /admin/v1/org/projects {&quot;name&quot;,&quot;url&quot;,&quot;roles&quot;}</code>), optionally limited to some of the organisation's roles. A client id and secret are made for it; the secret is shown once.</li>
+<li>In that project's Studio, open Settings → Team access → Single sign-on and enter the issuer, client id and secret shown. Choose its email domains (<code>*</code> lets in every member the organisation vouches for) and the role new people get there.</li>
+<li>Signing in there with <strong>Organisation account</strong> opens the organisation's Studio, where the member (signed in, two-factor done) approves that one sign-in.</li>
+</ol>
+<p>What crosses between projects is only a signed statement, valid for five minutes, that this member (email, name and their role in the organisation, in <code>bauta_org_role</code>) is signing in to the project they approved. The authorization code works once, within 60 seconds, with PKCE, and only for the project's registered address. Each project still decides who may enter and with which role, and keeps its own members, sessions and audit log (<code>org.sign_in</code> in the organisation's, <code>member.sign_in</code> in the project's). No password, session or key leaves either project. Removing a project from the organisation stops new sign-ins at once; sessions already open there last until they end or are revoked there. The provider is only offered while the organisation has at least one project.</p>
 <h2 id="create-a-token">Create a token</h2>
 <p>Every member can create tokens for their own scripts, limited to their role, and see and revoke only their own. With <code>access:manage</code>, you see and revoke everyone's.</p>
 <p>In <strong>Studio → Your account → Access tokens → Generate new token</strong> (or on the Access page), there are two steps:</p>

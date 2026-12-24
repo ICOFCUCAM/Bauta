@@ -34,6 +34,14 @@ export interface SealedStore {
  */
 export const SEALED_STORES: SealedStore[] = [
   {
+    table: 'bauta.org_keys',
+    key: ['kid'],
+    column: 'private_enc',
+    purpose: 'org-id-token-key',
+    master: 'jwt',
+    label: 'Organisation sign-in signing keys',
+  },
+  {
     table: 'auth.mfa_factors',
     key: ['id'],
     column: 'secret_enc',

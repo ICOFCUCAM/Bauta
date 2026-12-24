@@ -18,15 +18,15 @@ Statuses: ⬜ Not started · 🔨 Being built · ✅ Done · ⏸ Waiting for app
 
 ## Progress
 
-| Phase                              | Items | Done | Pushed in |
-| ---------------------------------- | ----- | ---- | --------- |
-| A. Command centre                  | 3     | 3    | `53f1b93` |
-| B. Privileged access               | 4     | 4    | `53f1b93` |
-| C. Intelligence                    | 2     | 2    | `1cf08a8` |
-| D. Organisation layer              | 2     | 1    |           |
-| E. Developer platform              | 3     | 0    |           |
-| F. Studio information architecture | 2     | 0    |           |
-| Needs the owner's approval         | 5     | ⏸    |           |
+| Phase                              | Items | Done | Pushed in   |
+| ---------------------------------- | ----- | ---- | ----------- |
+| A. Command centre                  | 3     | 3    | `53f1b93`   |
+| B. Privileged access               | 4     | 4    | `53f1b93`   |
+| C. Intelligence                    | 2     | 2    | `1cf08a8`   |
+| D. Organisation layer              | 2     | 2    | (this push) |
+| E. Developer platform              | 3     | 0    |             |
+| F. Studio information architecture | 2     | 0    |             |
+| Needs the owner's approval         | 5     | ⏸    |             |
 
 ## Phase A — Command centre
 

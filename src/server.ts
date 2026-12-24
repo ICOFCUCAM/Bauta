@@ -67,6 +67,7 @@ import { OneTimeTokens } from './auth/otp.js';
 import { Mailer } from './auth/mailer.js';
 import { PrivilegedAccess, privilegedRoutes } from './admin/privileged.js';
 import { customRoleRoutes, loadCustomRoles } from './admin/custom-roles.js';
+import { orgRoutes } from './admin/org.js';
 import { restRoutes } from './rest/routes.js';
 import { storageRoutes } from './storage/routes.js';
 import { securityOperationsRoutes } from './sentinel/operations.js';
@@ -876,6 +877,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   memberRoutes(app, ctx, members);
   privilegedRoutes(app, ctx, privileged);
   customRoleRoutes(app, ctx);
+  orgRoutes(app, ctx);
   await loadCustomRoles(db).catch((e) => warn(`custom roles: ${(e as Error).message}`));
   // Custom roles changed on another server reach this one within 30 seconds.
   const rolesTimer = setInterval(() => void loadCustomRoles(db).catch(() => undefined), 30_000);

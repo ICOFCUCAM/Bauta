@@ -417,7 +417,8 @@ export class MemberService {
     if (!sso) throw new ApiError(404, 'Single sign-on is not set up', 'sso_disabled');
     const email = p.email.toLowerCase();
     const domain = email.split('@')[1] ?? '';
-    if (!sso.domains.includes(domain))
+    // `*`: every verified email the provider vouches for (for a Bauta organisation as the provider).
+    if (!sso.domains.includes('*') && !sso.domains.includes(domain))
       throw new ApiError(403, `${domain} is not a domain allowed to sign in here`, 'sso_domain_not_allowed');
     let joined = false;
     let r = await this.db.query(
