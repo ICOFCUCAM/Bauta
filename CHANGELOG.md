@@ -162,6 +162,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **`bauta upgrade`:** when its own server rate-limits it ("429 Too many requests") while it waits for the safety backup or the rehearsal, it now waits and asks again instead of aborting the upgrade.
 - **Backups:** a backup's manifest is written atomically. A status request that arrived while it was being written read half a file and answered 500, which made `bauta upgrade` abort its safety backup.
 - **Edge Functions WebSockets:** a message a function sent as soon as the connection opened (a "hello") could be lost, because it arrived before the connection was bridged to the client. Such messages, and an early close, are now held until the bridge is ready.
 - On PostgreSQL 14 the advisor's fix for a view that runs with its owner's rights was `ALTER VIEW … SET (security_invoker = true)`, which PostgreSQL 14 doesn't have (it came in 15): there it now suggests revoking the view from `anon` and `authenticated`, or forcing row level security on the tables underneath. The SQL editor's _Add view_ template is marked as needing PostgreSQL 15.
