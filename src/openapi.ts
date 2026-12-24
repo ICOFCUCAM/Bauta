@@ -5504,6 +5504,14 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('OK'), ...errors(404) },
         }),
       },
+      '/auth/v1/admin/audit/verify': {
+        get: op('Auth admin', "Check the Auth audit trail's hash chain from its base to its head", SERVICE, {
+          responses: {
+            200: ok('ok, entries, erased, unchained, base, head, and the first problem if any'),
+            ...errors(),
+          },
+        }),
+      },
       '/auth/v1/admin/audit': {
         get: op('Auth admin', 'The Auth audit trail (auth.audit_log_entries), newest first', SERVICE, {
           parameters: [

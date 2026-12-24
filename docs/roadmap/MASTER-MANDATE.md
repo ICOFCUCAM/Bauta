@@ -179,7 +179,7 @@ Part 10. `D-n` points to a decision in Part 9.
 | Custom claims                     | V      | `hooks.ts:150`; test `auth-flows.test.ts:114`                                         | —                                                                          | —             |
 | Auth hooks                        | S      | `src/auth/hooks.ts:194,236` plain `fetch`                                             | Skips the SSRF guard; follows redirects                                    | **M1.4**      |
 | Account recovery                  | V      | `/recover`; tests `auth-flows.test.ts:166`                                            | No self-service after losing an MFA factor                                 | M1.12         |
-| Auth audit trail                  | I      | `auth.audit_log_entries`; test `auth-audit-trail.test.ts`                             | Not hash-chained or append-only                                            | M1.10         |
+| Auth audit trail                  | I      | `auth.audit_log_entries`; test `auth-audit-trail.test.ts`                             | Not hash-chained or append-only (done in M1.17)                            | M1.17         |
 
 ### E. Storage
 
@@ -615,6 +615,7 @@ marked ⏸ wait for a decision in Part 9.
 | M1.14 | Service key refused as an interactive Studio sign-in in production unless break-glass is active; members use an HttpOnly, SameSite=strict session cookie; new deployments get opaque keys with legacy JWT keys off (D-11)                             | Tests per item; existing deployments keep their keys                                                                                                |
 | M1.15 | Function secrets sealed with their own key, not one derived from `JWT_SECRET`, with re-encryption on start; every secret setting also read from `NAME_FILE` (D-15)                                                                                    | Tests: old secrets still open after the switch; `*_FILE` read                                                                                       |
 | M1.16 | gitleaks, Trivy and dependency review in CI; actions pinned by SHA (D-21)                                                                                                                                                                             | CI jobs green                                                                                                                                       |
+| M1.17 | Auth audit trail append-only and hash-chained, with erasure and retention kept verifiable; verify endpoint                                                                                                                                            | Tests: chain verifies; changes, deletes and truncate refused; erasure keeps the chain; tampering found; retention moves the base                    |
 
 ### M2. Recovery and reliability
 

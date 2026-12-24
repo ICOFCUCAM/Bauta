@@ -493,6 +493,7 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
 
   // An identity provider vouches for every account in its domains: security staff only.
   if (route.startsWith('/auth/v1/admin/sso/')) return rw('security:read', 'security:write');
+  if (route === '/auth/v1/admin/audit/verify') return 'security:read';
   if (route.startsWith('/auth/v1/admin/') || route === '/auth/v1/invite') return rw('users:read', 'users:write');
   // Everything else under /auth/v1 acts for a signed-in user, which an admin token is not.
   if (route.startsWith('/auth/v1/')) return 'deny';

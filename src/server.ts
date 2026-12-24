@@ -142,6 +142,7 @@ import { opalavaRoutes } from './opalava/routes.js';
 import { complianceRoutes } from './compliance/routes.js';
 import { runGates } from './ops/gates.js';
 import { resealFunctionSecrets } from './functions/secret-key.js';
+import { sealAuthAudit } from './auth/audit-chain.js';
 import { VERSION } from './version.js';
 
 export { VERSION };
@@ -1003,6 +1004,9 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   // Custom roles changed on another server reach this one within 30 seconds.
   const rolesTimer = setInterval(() => void loadCustomRoles(db).catch(() => undefined), 30_000);
   rolesTimer.unref();
+  // The Auth audit trail's hash chain (0081): new entries are chained every few seconds, on any server.
+  const authChainTimer = setInterval(() => void sealAuthAudit(db).catch(() => undefined), 5_000);
+  authChainTimer.unref();
   secretScanningRoutes(app, ctx);
   memberSsoRoutes(app, ctx, members);
   cliLoginRoutes(app, ctx);
@@ -1336,6 +1340,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       clearInterval(housekeeping);
       clearInterval(baselines);
       clearInterval(rolesTimer);
+      clearInterval(authChainTimer);
       risk.stop();
       await risk.settled();
       await opalava.stop();

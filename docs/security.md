@@ -176,6 +176,16 @@ The audit log (`bauta.audit_log`) is append-only: a trigger refuses updates, del
 - **Verifying.** `GET /sentinel/v1/audit-log/verify` recomputes every hash in Bauta's own code, not in the database, so a replaced trigger or function can't vouch for itself. It reports the first entry that doesn't fit and why: changed, an entry before it removed, the first entries removed, or the newest entries removed (the chain head names an entry that is gone). The same check is `bauta audit verify` (exit code 1 if the chain is broken) and the **Verify chain** button on Studio's **Audit log** page. All need `audit:read`.
 - **Anchors.** Someone with owner access could rebuild the whole chain after a change, which is consistent again. Keep anchors outside the database to catch this: the newest entry's id and hash, shown on Studio's Audit log page, at `GET /sentinel/v1/audit-log/chain` and printed by `bauta audit verify`. Every entry sent by an [audit log drain](observability.md#log-drains) carries its `prev_hash` and `hash`, and so do exports, so the drain's destination holds a copy of every anchor. Check an anchor with `bauta audit verify --anchor <id>:<hash>` (or `anchor_id` and `anchor_hash` on the verify endpoint): it fails if that entry's hash changed.
 
+### Auth audit trail
+
+The Auth audit trail (`auth.audit_log_entries`, Authentication → Audit logs) is append-only and hash-chained too (migration 0081). Sign-ins and token refreshes write to it constantly, so it is chained a few seconds after each entry is written, not while the auth request waits:
+
+- **When an entry is written,** a trigger stores `payload_hash`, the SHA-256 of the entry's `payload` text, `|`, and its `ip_address` (`~` for a missing value). The chain columns can't be set by the writer.
+- **Every 5 seconds,** on whichever server gets the chain head's lock first, new entries are chained in `created_at` order: `chain_pos` is the next position, `prev_hash` the previous entry's hash (64 zeros for the first), and `hash` the SHA-256 of `prev_hash|chain_pos|id|created_at|payload_hash` (`created_at` in UTC, `YYYY-MM-DDTHH:MI:SS.USZ`). An entry's position is fixed the first time it is chained.
+- **Changes the trigger allows:** chaining (once); a [data erasure](compliance.md) replacing who and from where (the entry then reads as erased, and its chain hash still holds); and retention deleting the oldest chained entries, which moves the chain's base (`auth.audit_chain_head`). Retention never deletes the newest entry, so a 90-day trail with no new sign-ins keeps its last entry. A legal hold stops retention here as well. Anything else, including `TRUNCATE`, is refused.
+- **Verifying.** `GET /auth/v1/admin/audit/verify` (`security:read`) chains what's new, then recomputes the chain from its base to its head in Bauta's own code. It reports the first problem: an entry changed, one missing from the middle, one left before the base, or entries removed from the end (the head remembers where the chain ended). It also counts erased entries and entries written in the last few seconds that aren't chained yet.
+- **Limits.** An erased entry's who-and-where can't be checked (that's what erasure removes); its time, action and place in the chain can. Someone with owner access could rebuild the whole chain; this trail has no external anchors yet, unlike the admin audit log.
+
 ### Audit retention and archives
 
 Each audit stream has its own retention, set in Studio (**Security → Retention → Change**) or with `PUT /admin/v1/retention/policies/<stream>` (`security:write`); a value set there wins over the environment, and `null` returns to it. Retention runs hourly on one server, and **Apply now** runs it at once.
@@ -183,7 +193,7 @@ Each audit stream has its own retention, set in Studio (**Security → Retention
 | Stream              | What                                                             | Default (environment)                       | Archived first              |
 | ------------------- | ---------------------------------------------------------------- | ------------------------------------------- | --------------------------- |
 | `admin_audit`       | `bauta.audit_log`                                                | forever (`AUDIT_LOG_RETENTION_DAYS`)        | always, as a signed archive |
-| `auth_audit`        | `auth.audit_log_entries`                                         | 90 days (`AUTH_AUDIT_LOG_RETENTION_DAYS`)   | when chosen                 |
+| `auth_audit`        | `auth.audit_log_entries` (oldest chained entries only)           | 90 days (`AUTH_AUDIT_LOG_RETENTION_DAYS`)   | when chosen                 |
 | `security_events`   | `sentinel.events`                                                | 90 days, 365 with a strict profile          | `SECURITY_EVENT_ARCHIVE`    |
 | `opalava_decisions` | settled OPALAVA decisions (dismissed, rejected, expired, lifted) | forever (`OPALAVA_DECISION_RETENTION_DAYS`) | yes, unless turned off      |
 

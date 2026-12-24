@@ -6,6 +6,7 @@ import { noticeTemplate, type NoticeEvent } from './notices.js';
 import { EMAIL_KINDS, renderMail, type EmailKind, type EmailVars } from './hooks.js';
 import type { KeyAlgorithm } from './keys.js';
 import { authEmail } from './mailer.js';
+import { sealAuthAudit, verifyAuthAudit } from './audit-chain.js';
 import { findUserById, isBanned } from './users.js';
 
 /**
@@ -234,6 +235,13 @@ export function authSecurityRoutes(app: FastifyInstance, ctx: Ctx) {
    * user an admin acted on), action, text (actor, action, IP) and time; page with the x-next-cursor
    * header's value as `cursor`.
    */
+  /** Check the trail's hash chain (0081): chain what's new, then recompute it from base to head. */
+  app.get('/auth/v1/admin/audit/verify', async (req) => {
+    await requireService(ctx, req);
+    await sealAuthAudit(ctx.db);
+    return verifyAuthAudit(ctx.db);
+  });
+
   app.get('/auth/v1/admin/audit', async (req, reply) => {
     await requireService(ctx, req);
     const q = req.query as Record<string, string | undefined>;
