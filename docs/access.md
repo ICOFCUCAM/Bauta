@@ -104,7 +104,7 @@ A member asks for a higher role (admin, developer, security, read-only or billin
 
 ### Break-glass
 
-In an emergency an owner, or the holder of the service key, opens a break-glass window of up to 60 minutes with a reason (`POST /admin/v1/privileged/break-glass {"reason":"...","minutes":30}`). Until it ends, that person's protected operations need no approval. Every owner is emailed at once, a `security.break_glass` error is written to the logs (alert rules can page on it), and every operation used under it is audited as `privileged.break_glass_used`. With the service key, a protected operation always needs a break-glass: the service key cannot ask for approvals.
+In an emergency an owner, or the holder of the service key, opens a break-glass window of up to 60 minutes with a reason (`POST /admin/v1/privileged/break-glass {"reason":"...","minutes":30}`). Until it ends, that person's protected operations need no approval. Every owner is emailed at once, a `security.break_glass` error is written to the logs (alert rules can page on it), and every operation used under it is audited as `privileged.break_glass_used`. With the service key, a protected operation always needs a break-glass: the service key cannot ask for approvals. In production, a break-glass opened with the service key is also what lets the key be used from a browser, Studio included (see [Studio security](studio.md#security)); it can be started from the browser, and it ends early with `POST /admin/v1/privileged/requests/:id/end`.
 
 ## Organisation
 

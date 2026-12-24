@@ -259,6 +259,10 @@ PITR_ENABLED=${o.pitr}
 
 # Owners and admins must use two-factor authentication.
 ADMIN_REQUIRE_MFA=true
+
+# Apps use publishable and secret keys (Studio → API keys); the old JWT anon and service_role keys
+# are off. Set to true to turn them back on, e.g. for an app moved from another server.
+API_LEGACY_KEYS_ENABLED=false
 ${
   o.clamav
     ? `

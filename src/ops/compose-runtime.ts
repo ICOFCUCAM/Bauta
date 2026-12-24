@@ -5,6 +5,7 @@ import { Jwt } from '../auth/jwt.js';
 import { IMAGE } from '../cli/deploy.js';
 import { parseEnv } from '../cli/project.js';
 import type { Api, UpgradeRuntime } from './upgrade.js';
+import { internalApiKeys } from '../admin/api-keys.js';
 import type { LicenceSource } from './update-licence.js';
 
 /** Runs a command; never through a shell. */
@@ -197,9 +198,13 @@ export class ComposeRuntime implements UpgradeRuntime {
   /** The deployment's API, reached at its domain (or `url`), with its service key. */
   async api(url?: string): Promise<Api> {
     const base = (url ?? `https://${(await this.env('.env')).BAUTA_DOMAIN}`).replace(/\/+$/, '');
-    const secret = (await this.env('bauta.env')).BAUTA_JWT_SECRET;
+    const env = await this.env('bauta.env');
+    const secret = env.BAUTA_JWT_SECRET;
     if (!secret) throw new Error('BAUTA_JWT_SECRET is missing from bauta.env');
-    const key = await new Jwt(secret, 3600).serviceKey;
+    // With legacy JWT keys off (new deployments), the server's own secret key, derived the same way.
+    const key = /^(false|0|no|off)$/i.test(env.API_LEGACY_KEYS_ENABLED ?? '')
+      ? internalApiKeys(secret).secret
+      : await new Jwt(secret, 3600).serviceKey;
     return httpApi(base, key);
   }
 }

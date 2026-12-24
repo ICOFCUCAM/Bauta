@@ -5,6 +5,7 @@ import { SecretBox } from '../auth/mfa.js';
 import { Oidc, type Http, type ProviderDef } from '../auth/providers.js';
 import type { OAuthProviderConfig } from '../config.js';
 import { ApiError } from '../rest/query.js';
+import { setStudioCookie, wantsCookie } from './studio-cookie.js';
 import type { MemberService } from './members.js';
 
 /**
@@ -189,7 +190,7 @@ export function memberSsoRoutes(app: FastifyInstance, ctx: Ctx, members: MemberS
   });
 
   /** Studio trades the one-time code for the session. */
-  app.post('/admin/v1/session/sso/exchange', async (req) => {
+  app.post('/admin/v1/session/sso/exchange', async (req, reply) => {
     const code = String(((req.body ?? {}) as { code?: unknown }).code ?? '');
     const bad = new ApiError(400, 'This sign-in code expired: sign in again', 'invalid_code');
     if (!/^[A-Za-z0-9_-]{43}$/.test(code)) throw bad;
@@ -199,6 +200,10 @@ export function memberSsoRoutes(app: FastifyInstance, ctx: Ctx, members: MemberS
     );
     if (!r.rowCount) throw bad;
     const s = JSON.parse(box.open(r.rows[0].verifier).toString('utf8')) as { t: string; e: string; m: string };
+    if (wantsCookie(req)) {
+      setStudioCookie(reply, req, s.t);
+      return { cookie: true, expires_at: s.e, mfa: s.m };
+    }
     return { access_token: s.t, expires_at: s.e, mfa: s.m };
   });
 }

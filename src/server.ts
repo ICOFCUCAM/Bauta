@@ -77,6 +77,7 @@ import { Realtime } from './realtime/index.js';
 import { Metrics } from './metrics.js';
 import { claimsFor, requireService, type Ctx } from './context.js';
 import { AccessService, adminTokenOf, claimsForActor, isAdminToken, policyFor } from './admin/access.js';
+import { useStudioCookie } from './admin/studio-cookie.js';
 import { MemberService } from './admin/members.js';
 import { createBackend } from './storage/backends.js';
 import { StorageEngine } from './storage/engine.js';
@@ -261,6 +262,13 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       const incoming = req.headers['x-request-id'];
       return typeof incoming === 'string' && REQUEST_ID_RE.test(incoming) ? incoming : randomUUID();
     },
+  });
+
+  // Studio's member session comes in an HttpOnly cookie; it becomes the request's credential only with
+  // Studio's own header (M1.14). Not in the CORS allow-list, so other sites can't send it.
+  app.addHook('onRequest', (req, _reply, done) => {
+    useStudioCookie(req);
+    done();
   });
 
   // TRUST_PROXY_SECRET: believe forwarded addresses only from the proxy that knows the secret. This
@@ -689,6 +697,26 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   );
   app.addHook('preHandler', async (req) => privileged.enforce(ctx, req));
 
+  // In production the service key is for servers, not for a person in a browser (M1.14, D-11): a
+  // browser request to the admin API with it is refused unless a break-glass is open for it. Starting
+  // the break-glass is allowed, so the alert reaches every owner. Browsers mark every request with
+  // Sec-Fetch-Site (or Origin); servers, the CLI and Edge Functions don't.
+  if (cfg.env === 'production')
+    app.addHook('preHandler', async (req) => {
+      const route = req.routeOptions.url;
+      if (!route?.startsWith('/admin/v1/') || adminTokenOf(req)) return;
+      if (req.headers['sec-fetch-site'] === undefined && req.headers.origin === undefined) return;
+      if (route === '/admin/v1/privileged/break-glass') return;
+      const c = await claimsFor(ctx, req, { optional: true }).catch(() => undefined);
+      if (c?.role !== 'service_role' || req.adminActor) return;
+      if (await privileged.serviceKeyGlassOpen()) return;
+      throw new ApiError(
+        403,
+        'The service_role key can’t be used from a browser in production. Sign in to Studio as a team member, or break the glass with the key (every owner is alerted).',
+        'service_key_interactive_disabled',
+      );
+    });
+
   // Request id, security headers and CORS on every response.
   app.addHook('onRequest', async (req, reply) => {
     reply.header('X-Request-Id', req.id);
@@ -938,7 +966,9 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   customRoleRoutes(app, ctx);
   orgRoutes(app, ctx);
   // Workflows (phase E3): function steps go through the server like any call, with the service role.
-  const workflowService = await ctx.jwt.serviceKey;
+  // With legacy JWT keys turned off, the server's own secret key (the one Edge Functions get).
+  const workflowService =
+    cfg.apiKeys.legacyEnabled || !ctx.apiKeys ? await ctx.jwt.serviceKey : ctx.apiKeys.internal.secret;
   const workflows = new WorkflowEngine(
     ctx,
     async (name, body) => {

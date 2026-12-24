@@ -124,12 +124,14 @@ New tables are created **with row level security enabled** and an owner-only pol
 
 ## Security
 
-Studio holds the `service_role` key, which bypasses row level security, so it's locked down:
+Team members sign in to Studio with their email and password (or single sign-on). An access token or the `service_role` key also work, but the key bypasses row level security, so Studio is locked down:
 
 - **Production default:** Studio is **off when `NODE_ENV=production`** unless you set `STUDIO_ENABLED=true`. When you do enable it, keep it behind a VPN, an SSO proxy or an IP allow-list.
 - **Strict Content-Security-Policy:** scripts load only from Bauta itself, with no inline code, no `eval`, no third-party connections, and no framing (clickjacking).
 - **No HTML from strings:** all data is shown with text nodes. A row containing `<script>` is displayed, never executed. ESLint rules forbid `innerHTML`, `eval` and similar APIs in Studio code, and the browser tests seed such payloads to prove it.
-- **Key storage:** the key lives in **tab session storage only**. It's gone when the tab closes and is never written to `localStorage`. Signing out also erases the SQL editor's draft and history.
+- **Member sessions in an HttpOnly cookie:** a team member's session token is never given to the page. It comes back as an `HttpOnly`, `SameSite=Strict` cookie (`Secure` over HTTPS) that scripts can't read, so a script injected into the page couldn't take it away. The cookie only counts on a request that also carries Studio's `x-bauta-studio: cookie` header, which other sites can't send (it isn't in the CORS allow-list), and never from another site (`Sec-Fetch-Site`). Signing out ends the session and clears the cookie. API clients that sign in to `POST /admin/v1/session` without the header still get the token in the response.
+- **The service key in production:** with `NODE_ENV=production`, the admin API refuses the `service_role` key from a browser (`403 service_key_interactive_disabled`), so Studio can't be signed in to with it. Servers, the CLI and Edge Functions are unaffected. In an emergency, [break the glass](access.md#break-glass) with the key (this is allowed from Studio too, and every owner is alerted): while it's open, the key works in Studio.
+- **Key storage:** an access token or key you sign in with lives in **tab session storage only**. It's gone when the tab closes and is never written to `localStorage`. Signing out also erases the SQL editor's draft and history.
 - **Auditing:** every SQL query and every admin action is recorded in the append-only audit log.
 - **WAF exemption:** the firewall skips inspecting SQL in request bodies only for requests that carry a verified `service_role` key. Anyone else's attack payloads are still blocked.
 

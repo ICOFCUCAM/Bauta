@@ -305,10 +305,10 @@ async function signedIn() {
 
 export async function signOut() {
   // Forgotten here first (so nothing can reuse it), then ended on the server too.
-  const member = api.me?.kind === 'member' ? api.key : null;
+  const member = api.me?.kind === 'member' ? api.authHeaders() : null;
   api.clear();
-  if (member)
-    await api.request('DELETE', '/admin/v1/session', { anonymous: true, headers: { apikey: member } }).catch(() => {});
+  // With the cookie session, this also tells the browser to forget the cookie.
+  if (member) await api.request('DELETE', '/admin/v1/session', { anonymous: true, headers: member }).catch(() => {});
   // SQL drafts and history may contain sensitive queries: don't leave them behind.
   try {
     for (const k of SQL_STORAGE_KEYS) localStorage.removeItem(k);

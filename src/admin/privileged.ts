@@ -488,6 +488,7 @@ export class PrivilegedAccess {
   /** Withdraw one's own pending request, or end one's own elevation or break-glass early. */
   async end(ctx: Ctx, req: FastifyRequest, actor: AdminActor, id: string) {
     const holder = holderOf(actor);
+    this.glassCache.at = 0;
     const r = (
       await this.db.query(
         `UPDATE bauta.privileged_requests
@@ -504,6 +505,18 @@ export class PrivilegedAccess {
       request: id,
     });
     return r;
+  }
+
+  /** Whether a break-glass started with the service key is open now (cached for five seconds). */
+  private glassCache = { at: 0, open: false };
+  async serviceKeyGlassOpen() {
+    if (Date.now() - this.glassCache.at < 5000) return this.glassCache.open;
+    const r = await this.db.query(
+      `SELECT 1 FROM bauta.privileged_requests
+        WHERE kind = 'break_glass' AND status = 'active' AND expires_at > now() AND requested_member IS NULL LIMIT 1`,
+    );
+    this.glassCache = { at: Date.now(), open: !!r.rowCount };
+    return this.glassCache.open;
   }
 
   /** Open a break-glass window: owners (or the service key) only, alerts every owner at once. */
@@ -524,6 +537,7 @@ export class PrivilegedAccess {
         [minutes, reason, actor.label, actor.member?.id ?? null],
       )
     ).rows[0];
+    this.glassCache.at = 0;
     await audit(ctx, req, { role: 'service_role', actor: actor.label }, 'privileged.break_glass_started', null, {
       request: row.id,
       minutes,

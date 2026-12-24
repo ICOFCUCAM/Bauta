@@ -331,7 +331,12 @@ export class Realtime {
     app.post('/admin/v1/realtime/inspector-token', async (req) => {
       const c = await requireService(this.ctx, req);
       const role = String((req.body as { role?: unknown } | undefined)?.role ?? '');
-      if (role === 'anon') return { role, access_token: await this.ctx.jwt.anonKey, expires_at: null };
+      if (role === 'anon') {
+        // With legacy JWT keys turned off, the server's own publishable key.
+        const legacy = this.ctx.cfg.apiKeys.legacyEnabled || !this.ctx.apiKeys;
+        const key = legacy ? await this.ctx.jwt.anonKey : this.ctx.apiKeys!.internal.publishable;
+        return { role, access_token: key, expires_at: null };
+      }
       if (role !== 'service_role') throw new ApiError(400, 'role must be anon or service_role');
       const ttl = 600;
       const token = await this.ctx.jwt.signClaims({ role: 'service_role', inspector: true }, ttl);

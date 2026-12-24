@@ -14,6 +14,11 @@ export class ApiError extends Error {
 }
 
 const KEY = 'bauta.studio.key';
+/**
+ * Stored in place of a team member's session token: the token itself is in an HttpOnly cookie that
+ * scripts can't read (M1.14), and requests say "use the cookie" with this header.
+ */
+export const COOKIE_SESSION = 'cookie';
 /** The requests the server runs on the selected branch (src/branches/scope.ts lists them). */
 const BRANCHED = /^\/(rest\/v1\/|admin\/v1\/(sql$|schema$|migrations|database\/))/;
 
@@ -38,6 +43,19 @@ export const api = {
       this.key = null;
     }
     return this.key;
+  },
+
+  /**
+   * The credential headers for a request: the cookie marker, or the key or token itself.
+   * @returns {Record<string, string>}
+   */
+  authHeaders() {
+    return this.key === COOKIE_SESSION ? { 'x-bauta-studio': 'cookie' } : { apikey: this.key ?? '' };
+  },
+
+  /** Whether the credential is a team member's session in the cookie. */
+  get cookieSession() {
+    return this.key === COOKIE_SESSION;
   },
 
   /** @param {string} key */
@@ -128,7 +146,7 @@ export const api = {
    */
   async request(method, path, opts = {}) {
     /** @type {Record<string, string>} */
-    const headers = opts.anonymous ? { ...opts.headers } : { apikey: this.key ?? '', ...opts.headers };
+    const headers = opts.anonymous ? { ...opts.headers } : { ...this.authHeaders(), ...opts.headers };
     const imp = opts.anonymous ? null : this.acting();
     if (imp && /^\/(rest|storage|graphql)\/v1\//.test(path)) headers.authorization = `Bearer ${imp.token}`;
     // On a branch: administrators' requests follow it, also while acting as one of the app's users.
@@ -191,7 +209,7 @@ export const api = {
    * @param {string} method @param {string} path @returns {Promise<string[]>}
    */
   async approvalsFor(method, path) {
-    const r = await fetch('/admin/v1/privileged/requests?status=approved', { headers: { apikey: this.key ?? '' } });
+    const r = await fetch('/admin/v1/privileged/requests?status=approved', { headers: this.authHeaders() });
     if (!r.ok) return [];
     const rows = /** @type {any[]} */ (await r.json());
     return rows

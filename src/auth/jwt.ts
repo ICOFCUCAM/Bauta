@@ -186,7 +186,13 @@ export class Jwt {
       throw new ApiError(401, 'Token has an invalid role', 'invalid_token');
     }
     // A JWT API key (no user): legacy once publishable and secret keys took over.
-    if (!payload.sub && (role === 'anon' || role === 'service_role') && !this.legacyKeysEnabled())
+    // Studio's 10-minute channel-inspector token is not a key: it still works.
+    if (
+      !payload.sub &&
+      (role === 'anon' || role === 'service_role') &&
+      payload.inspector !== true &&
+      !this.legacyKeysEnabled()
+    )
       throw new ApiError(
         401,
         'Legacy JWT API keys are turned off: use a publishable or secret key',
