@@ -181,6 +181,8 @@ Stored files are not part of point-in-time recovery: keep the current `STORAGE_D
 
 ### Drills
 
+The whole recovery plan (levels of protection, scenarios, rehearsals, and the measured RPO and RTO in Studio) is in [Disaster recovery](operations/disaster-recovery.md).
+
 Drills run on `PITR_DRILL_SCHEDULE` (weekly by default), on the server that streams WAL, once a base backup exists and while WAL is streaming; a scheduled drill is marked `scheduled: true`, and the next one is due a schedule step after it (`next_drill_at` in the PITR status). Start one any time with **Run recovery drill**, or `POST /admin/v1/backups/pitr/drill`. The drill starts PostgreSQL itself, so it needs PostgreSQL server binaries of the same major version on the Bauta host (`postgres` and `pg_ctl`, in `PG_BIN_DIR`, `/usr/lib/postgresql/<version>/bin` or on `PATH`), and must not run as root. Without them, the drill still prepares and checks the recovery, and reports **skipped** with the reason. The Docker image includes only the client tools; run drills from a host with the server binaries, or extend the image.
 
 ### Monitoring PITR

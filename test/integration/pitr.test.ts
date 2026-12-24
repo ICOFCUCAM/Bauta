@@ -369,6 +369,27 @@ test('drills run on PITR_DRILL_SCHEDULE; the PITR alert kinds measure what they 
   s.pitr.stats.slotActive = saved;
 });
 
+test('measured recovery objectives come from the live stream and real drills (M2.4)', async () => {
+  const st = (
+    await s.app.inject({
+      method: 'GET',
+      url: '/admin/v1/backups/pitr',
+      headers: { authorization: `Bearer ${service}` },
+    })
+  ).json();
+  const o = st.objectives;
+  assert.ok(o, JSON.stringify(st).slice(0, 300));
+  assert.equal(typeof o.rpo.local_seconds, 'number', 'the stream is up, so its lag is measured');
+  assert.ok(o.rpo.local_seconds >= 0 && o.rpo.local_seconds < 60, String(o.rpo.local_seconds));
+  const passed = (await s.pitr.recoveries()).filter((r) => r.kind === 'drill' && r.state === 'completed');
+  if (passed.length) {
+    assert.equal(o.rto.drills, Math.min(10, passed.length));
+    assert.equal(o.rto.last_ms, passed[0].duration_ms);
+    assert.ok(o.rto.median_ms > 0 && o.rto.max_ms >= o.rto.median_ms);
+  } else assert.equal(o.rto, null, 'no drill passed here (no PostgreSQL server binaries)');
+  assert.equal(o.rpo.offsite_seconds, null, 'off-site copies are off in this test now');
+});
+
 test('the API: status, validation, restore points, recover, audit; service key only', async () => {
   const anon = await s.ctx.jwt.anonKey;
   assert.equal((await api('GET', '/admin/v1/backups/pitr', undefined, anon)).statusCode, 403);

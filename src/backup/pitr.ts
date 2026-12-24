@@ -526,6 +526,51 @@ export class PitrService {
     };
   }
 
+  /**
+   * Recovery objectives as measured here (M2.4), never targets:
+   * - RPO local: how far the WAL receiver is behind the database right now (flush_lag of its
+   *   replication connection; 0 when it has caught up, null while the stream is down).
+   * - RPO off-site: how long ago the last off-site copy finished: what losing this host loses.
+   * - RTO: how long the last completed drills took (base backup to a running recovered server).
+   */
+  async objectives() {
+    let local: number | null = null;
+    let lagBytes: number | null = null;
+    if ((await this.slot()).active) {
+      const r = await this.db.query(
+        `SELECT extract(epoch FROM coalesce(flush_lag, interval '0'))::float8 AS lag,
+                pg_wal_lsn_diff(pg_current_wal_lsn(), coalesce(flush_lsn, write_lsn, sent_lsn))::float8 AS bytes
+           FROM pg_stat_replication WHERE application_name = 'bauta-pitr' ORDER BY backend_start DESC LIMIT 1`,
+      );
+      if (r.rowCount) {
+        local = Math.round(Number(r.rows[0].lag) * 1000) / 1000;
+        lagBytes = r.rows[0].bytes === null ? null : Math.max(0, Number(r.rows[0].bytes));
+      }
+    }
+    const off = this.offsite?.state;
+    const drills = (await this.recoveries())
+      .filter((r) => r.kind === 'drill' && r.state === 'completed' && typeof r.duration_ms === 'number')
+      .slice(0, 10);
+    const ms = drills.map((d) => d.duration_ms!).sort((a, b) => a - b);
+    return {
+      rpo: {
+        local_seconds: local,
+        local_bytes: lagBytes,
+        offsite_seconds: off?.at && !off.error ? Math.round((Date.now() - Date.parse(off.at)) / 1000) : null,
+      },
+      rto: drills.length
+        ? {
+            drills: drills.length,
+            last_ms: drills[0].duration_ms!,
+            last_at: drills[0].started_at,
+            median_ms: ms[Math.floor((ms.length - 1) / 2)],
+            max_ms: ms[ms.length - 1],
+            wal_segments: drills[0].wal_segments ?? null,
+          }
+        : null,
+    };
+  }
+
   async refreshStats() {
     try {
       const slot = await this.slot();

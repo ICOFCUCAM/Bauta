@@ -194,6 +194,7 @@ export function backupRoutes(
       },
       stream: await pitr.streamState(),
       offsite: pitr.offsite?.state ?? null,
+      objectives: pitrCfg.enabled ? await pitr.objectives() : null,
       slot: await pitr.slot(),
       window: await pitr.window(),
       current: pitr.current,
