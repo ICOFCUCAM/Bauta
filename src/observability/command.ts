@@ -553,9 +553,7 @@ export async function topology(db: Database, cfg: Config, probes: TopologyProbes
       metrics: [{ label: 'Providers', value: providers.length }],
       link: '#/auth/~settings?s=auth.thirdparty',
     });
-  const fdw = await one<{ servers: number }>(
-    `SELECT count(*)::int AS servers FROM pg_foreign_server`,
-  );
+  const fdw = await one<{ servers: number }>(`SELECT count(*)::int AS servers FROM pg_foreign_server`);
   if (fdw && fdw.servers > 0)
     add({
       id: 'wrappers',
