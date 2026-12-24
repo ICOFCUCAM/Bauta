@@ -278,7 +278,7 @@ export class WebhookWorker {
                 SELECT id FROM bauta.webhook_deliveries
                  WHERE status = 'pending' AND next_attempt_at <= now()
                  ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED)
-        RETURNING d.id, d.event, d.attempts, d.replays, d.webhook_id,
+        RETURNING d.id, d.event, d.attempts, d.replays, d.webhook_id, d.traceparent,
                   (SELECT row_to_json(w) FROM bauta.webhooks w WHERE w.id = d.webhook_id) AS hook`,
         [BATCH],
       );
@@ -298,6 +298,7 @@ export class WebhookWorker {
     attempts: number;
     replays: number;
     hook: HookRow;
+    traceparent?: string | null;
   }) {
     let hook: HookRow;
     try {
@@ -309,6 +310,11 @@ export class WebhookWorker {
     }
     const timestamp = Math.floor(Date.now() / 1000);
     const { body, headers } = deliveryRequest(hook, row.event, Number(row.id), timestamp, { replay: row.replays });
+    // The delivery continues the trace of the request whose change queued it (M3.4): its own span,
+    // whose parent is that request's span.
+    const tp = /^00-([0-9a-f]{32})-([0-9a-f]{16})-0([01])$/.exec(row.traceparent ?? '');
+    const spanId = randomBytes(8).toString('hex');
+    if (tp) headers.traceparent = `00-${tp[1]}-${spanId}-0${tp[3]}`;
     let status = 0;
     let error: string | null = null;
     const started = performance.now();
@@ -327,7 +333,20 @@ export class WebhookWorker {
 
     const ms = Math.round(performance.now() - started);
     const dead = !!error && row.attempts >= hook.max_attempts;
+    // Stored like the request's own spans: when it was sampled, or when the delivery failed.
+    if (tp && (tp[3] === '1' || error))
+      this.ctx.telemetry?.addDetachedSpan(tp[1], {
+        span_id: spanId,
+        parent_id: tp[2],
+        name: `webhook ${hook.name}`,
+        service: 'webhooks',
+        start: started,
+        duration_ms: ms,
+        status: error ? 'error' : 'ok',
+        attrs: { delivery_id: Number(row.id), attempt: row.attempts, status, host: safeHost(hook.url) },
+      });
     this.ctx.telemetry?.log({
+      ...(tp ? { trace_id: tp[1] } : {}),
       service: 'webhooks',
       level: error ? (dead ? 'error' : 'warn') : 'info',
       event: error ? (dead ? 'webhook.dead' : 'webhook.failed') : 'webhook.delivered',

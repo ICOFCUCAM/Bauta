@@ -81,6 +81,19 @@ Each request carries a [W3C trace context](https://www.w3.org/TR/trace-context/)
 
 Spans are stored for requests that failed (5xx), took `TRACE_SLOW_MS` (1 s) or longer, were sampled (`TRACE_SAMPLE_RATE`, 1%), arrived with the sampled flag set, or were sent with `X-Bauta-Trace: 1` by an administrator. `GET /admin/v1/traces/{trace id or request id}` returns the spans (Studio shows them as a waterfall) and every log entry of the request.
 
+The trace is carried further:
+
+- **Browsers** may send `traceparent` and `tracestate` (allowed by CORS), and can read the `traceparent` answered.
+- **Postgres**: a request's transaction has `application_name` set to `bauta 00-<trace>-<span>-<flags>`, so a slow or blocked query in `pg_stat_activity`, Database → Queries, or the Postgres log (`%a` in `log_line_prefix`) can be tied to its request. Your SQL can read it with `current_setting('application_name')`.
+- **Database webhooks**: a delivery queued by a request's change records that request's `traceparent`, sends a `traceparent` header continuing the trace, and is a `webhook <name>` span in it (stored when the trace is sampled or the delivery fails). Changes made outside a request (jobs, SQL from psql) start no trace.
+- **Realtime**: each channel join is a `realtime join <topic>` span in the trace of the request that opened the connection.
+
+A request span's parent is the caller's span, when the caller sent one.
+
+### OTLP export
+
+Stored spans can also be sent to an OpenTelemetry collector (Jaeger, Tempo, Honeycomb, Datadog, Grafana Cloud…) over OTLP/HTTP JSON, set with the standard variables: `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` (the full URL), or `OTEL_EXPORTER_OTLP_ENDPOINT` (`/v1/traces` is added); `OTEL_EXPORTER_OTLP_HEADERS` (`key=value,…`, values URL-encoded, e.g. `x-honeycomb-team=…`); `OTEL_SERVICE_NAME` (`bauta`). Each server sends its own spans every 5 seconds in batches; when the collector fails they are kept for the next attempt (up to 10,000; older ones are dropped and counted). The same spans are exported as are stored, so `TRACE_SAMPLE_RATE` and the other rules above decide both. `GET /admin/v1/observability/trace-export` shows whether it is on, what was sent, what is queued or dropped, and the last error (the endpoint without credentials).
+
 ## Dashboards
 
 Each has a time range (15 minutes to 90 days, or `from`/`to`) and, for requests, the same figures for the previous period of equal length.

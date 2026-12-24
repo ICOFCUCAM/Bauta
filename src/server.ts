@@ -146,6 +146,7 @@ import { sealAuthAudit } from './auth/audit-chain.js';
 import { queueMinute } from './admin/queue-policies.js';
 import { SloService } from './observability/slos.js';
 import { ErrorTracker } from './observability/errors.js';
+import { OtlpTraceExporter } from './observability/otlp-traces.js';
 import { errorRoutes } from './observability/error-routes.js';
 import { sloRoutes } from './observability/slo-routes.js';
 import { AuditAnchors } from './sentinel/audit-anchor.js';
@@ -189,6 +190,8 @@ export interface Server {
   alerts: AlertEngine;
   /** SLOs and error budgets (M3.1). */
   slos: SloService;
+  /** OTLP trace export (M3.4). */
+  otlp: OtlpTraceExporter;
   drains: DrainShipper;
   advisor: Advisor;
   branches: Branches;
@@ -661,6 +664,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   // first, so every request (refused ones included) is logged, and its trace covers every hook.
   const telemetry = new Telemetry(db, cfg.observability, warn);
   ctx.telemetry = telemetry;
+  // OTLP trace export (M3.4): the spans stored are also sent to an OpenTelemetry collector.
+  const otlp = new OtlpTraceExporter(cfg.observability.otlpTraces, VERSION, fetch, warn);
+  if (otlp.enabled) telemetry.exporter = otlp;
+  otlp.start();
   const errors = new ErrorTracker(db, {
     retentionDays: () => cfg.observability.logRetentionDays,
     release: VERSION,
@@ -677,6 +684,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     });
   errors.start();
   db.onQuery = (sql, ms, err) => telemetry.query(sql, ms, err);
+  db.traceparent = () => {
+    const t = telemetry.current();
+    return t ? `00-${t.traceId}-${t.spanId}-0${t.keep ? 1 : 0}` : undefined;
+  };
   app.addHook('onRequest', async (req, reply) => telemetry.beginRequest(req, reply));
   // Network restrictions (NETWORK_ALLOWLIST, changeable in Studio): addresses outside the list
   // are refused before anything else runs. Health probes stay open for load balancers.
@@ -765,7 +776,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     }
     reply.header(
       'Access-Control-Expose-Headers',
-      'Content-Range, Content-Length, Accept-Ranges, ETag, Last-Modified, Location, X-Request-Id, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, Retry-After, Upload-Offset, Upload-Length, Upload-Expires, Tus-Resumable, Tus-Version, Tus-Extension, Tus-Max-Size',
+      'Content-Range, Content-Length, Accept-Ranges, ETag, Last-Modified, Location, X-Request-Id, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, Retry-After, Upload-Offset, Upload-Length, Upload-Expires, Tus-Resumable, Tus-Version, Tus-Extension, Tus-Max-Size, Traceparent',
     );
   });
 
@@ -837,7 +848,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
         .header('Access-Control-Allow-Methods', 'GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS')
         .header(
           'Access-Control-Allow-Headers',
-          'authorization,apikey,content-type,prefer,accept,range,x-upsert,x-request-id,cache-control,if-none-match,if-match,if-range,upload-length,upload-metadata,upload-offset,upload-defer-length,tus-resumable,x-http-method-override,x-device-id',
+          'authorization,apikey,content-type,prefer,accept,range,x-upsert,x-request-id,cache-control,if-none-match,if-match,if-range,upload-length,upload-metadata,upload-offset,upload-defer-length,tus-resumable,x-http-method-override,x-device-id,traceparent,tracestate',
         )
         .header('Access-Control-Max-Age', '86400');
       if (req.url.startsWith('/storage/v1/upload/resumable'))
@@ -1223,6 +1234,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   // SLOs and error budgets (M3.1), sampled hourly on one server into a table split by day (M3.7).
   const slos = new SloService(db, () => cfg.observability.metricsRetentionDays);
   sloRoutes(app, ctx, slos);
+  app.get('/admin/v1/observability/trace-export', async (req) => {
+    await requireService(ctx, req);
+    return otlp.status();
+  });
   errorRoutes(app, ctx, errors);
   const sloTimer = setInterval(() => {
     if (!leader.isLeader) return;
@@ -1416,6 +1431,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     sampler,
     alerts,
     slos,
+    otlp,
     drains,
     advisor,
     branches,
@@ -1473,6 +1489,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       await sentinel.stop();
       await coordinator.stop();
       await telemetry.stop();
+      await otlp.stop();
       await errors.stop();
       await db.close();
     },

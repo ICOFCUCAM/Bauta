@@ -161,7 +161,8 @@ test('traces: a traced request records its database queries; incoming traceparen
   assert.match(String(r.headers.traceparent), new RegExp(`^00-${traceId}-[0-9a-f]{16}-01$`));
   await flush();
   const t = (await req('GET', `/admin/v1/traces/${traceId}`)).json();
-  const root = t.spans.find((x: { parent_id: string | null }) => x.parent_id === null);
+  // The request span's parent is the caller's span (W3C trace context).
+  const root = t.spans.find((x: { parent_id: string | null }) => x.parent_id === 'b'.repeat(16));
   assert.equal(root.name, 'GET /admin/v1/overview');
   assert.ok(root.attrs.db_queries >= 4, JSON.stringify(root.attrs));
   // The same trace by request id.

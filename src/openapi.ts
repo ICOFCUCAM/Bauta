@@ -1872,6 +1872,16 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(400, 403, 404, 409) },
         }),
       },
+      '/admin/v1/observability/trace-export': {
+        get: op(
+          'Observability',
+          'OTLP trace export: on or off, spans sent, queued, dropped and the last error',
+          SERVICE,
+          {
+            responses: { 200: ok('Result'), ...errors(403) },
+          },
+        ),
+      },
       '/admin/v1/errors': {
         get: op(
           'Observability',

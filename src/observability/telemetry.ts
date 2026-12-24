@@ -64,6 +64,8 @@ export interface TraceContext {
   db: { count: number; ms: number; slowest: { sql: string; ms: number }[] };
   /** Store this trace whatever happens (asked for by an administrator, or sampled). */
   keep: boolean;
+  /** The caller's span, from its traceparent: the request span's parent (M3.4). */
+  parentId?: string;
 }
 
 /** The service a route belongs to. */
@@ -164,6 +166,8 @@ export class Telemetry {
   readonly als = new AsyncLocalStorage<TraceContext>();
   /** Called with each new log row (live tail, alerts). */
   private listeners: ((e: LogEntry) => void)[] = [];
+  /** Stored spans are also handed here (OTLP trace export, M3.4). */
+  exporter?: { add(spans: import('./otlp-traces.js').ExportSpan[]): void };
 
   constructor(
     private db: Database,
@@ -208,6 +212,7 @@ export class Telemetry {
     const ctx: TraceContext = {
       traceId,
       spanId: hex(8),
+      ...(m && m[1] !== '0'.repeat(32) && m[2] !== '0'.repeat(16) ? { parentId: m[2] } : {}),
       start: performance.now(),
       spans: [],
       db: { count: 0, ms: 0, slowest: [] },
@@ -317,7 +322,7 @@ export class Telemetry {
       this.spans.push({
         trace_id: ctx.traceId,
         span_id: ctx.spanId,
-        parent_id: null,
+        parent_id: ctx.parentId ?? null,
         name: `${req.method} ${route}`,
         service,
         start: ctx.start,
@@ -406,6 +411,7 @@ export class Telemetry {
           );
         if (spans.length) {
           const origin = Date.now() - performance.now();
+          this.exporter?.add(spans.map((s) => ({ ...s, start_ms: origin + s.start })));
           await this.db.query(
             `INSERT INTO bauta.spans (trace_id, span_id, parent_id, name, service, start_at, duration_ms, status, attrs)
              SELECT trace_id, span_id, parent_id, name, service, to_timestamp(start_ms / 1000.0), duration_ms, status, attrs

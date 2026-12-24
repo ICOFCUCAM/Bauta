@@ -312,6 +312,8 @@ export interface Config {
     pagerDutyUrl: string;
     /** Log drains only send entries at least this old (commit ordering). */
     drainSettleSeconds: number;
+    /** OTLP/HTTP trace export (M3.4): the standard OpenTelemetry variables; '' for off. */
+    otlpTraces: { endpoint: string; headers: Record<string, string>; serviceName: string };
   };
   /** Refuse to start when the database connection isn't encrypted (design 12). */
   databaseRequireTls: boolean;
@@ -1810,6 +1812,37 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       statusPage: bool('STATUS_PAGE', false),
       pagerDutyUrl: str('PAGERDUTY_EVENTS_URL', 'https://events.pagerduty.com/v2/enqueue'),
       drainSettleSeconds: int('LOG_DRAIN_SETTLE_SECONDS', 5, 0, 600),
+      otlpTraces: (() => {
+        // OTEL_EXPORTER_OTLP_TRACES_ENDPOINT is the full URL; OTEL_EXPORTER_OTLP_ENDPOINT gets /v1/traces.
+        const full = str('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', '').trim();
+        const base = str('OTEL_EXPORTER_OTLP_ENDPOINT', '').trim().replace(/\/+$/, '');
+        const endpoint = full || (base ? `${base}/v1/traces` : '');
+        if (endpoint && !/^https?:\/\/[^\s]+$/.test(endpoint))
+          problems.push('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT / OTEL_EXPORTER_OTLP_ENDPOINT must be an http(s) URL');
+        const headers: Record<string, string> = {};
+        // "key=value,key2=value2", values URL-encoded (the OpenTelemetry format).
+        for (const part of (str('OTEL_EXPORTER_OTLP_TRACES_HEADERS', '') || str('OTEL_EXPORTER_OTLP_HEADERS', ''))
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean)) {
+          const i = part.indexOf('=');
+          const k = part.slice(0, i).trim().toLowerCase();
+          if (i < 1 || !/^[a-z0-9-]{1,64}$/.test(k)) {
+            problems.push('OTEL_EXPORTER_OTLP_HEADERS must be key=value pairs separated by commas');
+            continue;
+          }
+          try {
+            headers[k] = decodeURIComponent(part.slice(i + 1).trim());
+          } catch {
+            headers[k] = part.slice(i + 1).trim();
+          }
+        }
+        return {
+          endpoint: /^https?:\/\//.test(endpoint) ? endpoint : '',
+          headers,
+          serviceName: str('OTEL_SERVICE_NAME', 'bauta').trim() || 'bauta',
+        };
+      })(),
     },
     functions: {
       dir: str('FUNCTIONS_DIR', './functions-data'),

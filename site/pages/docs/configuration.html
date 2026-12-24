@@ -427,6 +427,10 @@
 <tr><td><code>LOG_RETENTION_DAYS</code></td><td><code>7</code></td><td>How long log entries and traces are kept</td></tr>
 <tr><td><code>METRICS_RETENTION_DAYS</code></td><td><code>90</code></td><td>How long request statistics and metric samples are kept</td></tr>
 <tr><td><code>TRACE_SAMPLE_RATE</code></td><td><code>0.01</code></td><td>Fraction (0–1) of ordinary requests whose trace is stored</td></tr>
+<tr><td><code>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</code></td><td>(off)</td><td>Send stored spans to this OTLP/HTTP URL (<a href="/docs/observability#otlp-export">observability.md</a>)</td></tr>
+<tr><td><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></td><td>(off)</td><td>The collector's base URL; <code>/v1/traces</code> is added</td></tr>
+<tr><td><code>OTEL_EXPORTER_OTLP_HEADERS</code></td><td></td><td>Headers for the collector: <code>key=value,…</code>, values URL-encoded (<code>OTEL_EXPORTER_OTLP_TRACES_HEADERS</code> wins)</td></tr>
+<tr><td><code>OTEL_SERVICE_NAME</code></td><td><code>bauta</code></td><td><code>service.name</code> of the exported spans</td></tr>
 <tr><td><code>TRACE_SLOW_MS</code></td><td><code>1000</code></td><td>Requests at least this slow have their trace stored</td></tr>
 <tr><td><code>STATUS_PAGE</code></td><td><code>false</code></td><td>Serve a public status page at <code>/status</code> and <code>/status.json</code></td></tr>
 <tr><td><code>PAGERDUTY_EVENTS_URL</code></td><td>PagerDuty's Events API v2</td><td>Where PagerDuty alert channels send events</td></tr>

@@ -1,7 +1,7 @@
 import { recordAuthz } from './stats.js';
 import { debugLog, preview } from './debug.js';
 import { deliver } from './pressure.js';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import type { Ctx } from '../context.js';
 import type { Claims } from '../db/index.js';
@@ -18,6 +18,8 @@ export interface ChannelConn {
   bucket: { tokens: number; at: number };
   /** Token bucket for presence updates from this client (created on first use). */
   presenceBucket?: { tokens: number; at: number };
+  /** The trace of the request that opened the connection (M3.4): joins are spans in it. */
+  trace?: { traceId: string; spanId: string; keep: boolean };
 }
 
 interface Join {
@@ -165,7 +167,35 @@ export class Channels {
 
   // ------------------------------------------------------------------ client messages
 
+  /** Join a channel; the join (and its policy check) is a span in the connection's trace. */
   async join(conn: ChannelConn, msg: Record<string, any>): Promise<Record<string, unknown>> {
+    const start = performance.now();
+    let failed: Error | undefined;
+    try {
+      return await this.joinChannel(conn, msg);
+    } catch (e) {
+      failed = e as Error;
+      throw e;
+    } finally {
+      const t = conn.trace;
+      if (t && (t.keep || failed))
+        this.ctx.telemetry?.addDetachedSpan(t.traceId, {
+          span_id: randomBytes(8).toString('hex'),
+          parent_id: t.spanId,
+          name: `realtime join ${String(msg.topic ?? '').slice(0, 100)}`,
+          service: 'realtime',
+          start,
+          duration_ms: performance.now() - start,
+          status: failed ? 'error' : 'ok',
+          attrs: {
+            private: (msg.config as { private?: boolean } | undefined)?.private === true,
+            ...(failed ? { error: failed.message.slice(0, 200) } : {}),
+          },
+        });
+    }
+  }
+
+  private async joinChannel(conn: ChannelConn, msg: Record<string, any>): Promise<Record<string, unknown>> {
     const topic = String(msg.topic ?? '');
     if (!TOPIC_RE.test(topic)) throw new ApiError(400, 'Invalid topic');
     if (conn.joins.size >= this.ctx.cfg.realtime.maxChannelsPerConnection && !conn.joins.has(topic))

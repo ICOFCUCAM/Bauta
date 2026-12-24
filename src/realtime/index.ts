@@ -418,6 +418,7 @@ export class Realtime {
         protocol: session ? 'phoenix' : 'bauta',
         connectedAt: new Date(),
         messagesIn: 0,
+        trace: (req as typeof req & { trace?: { traceId: string; spanId: string; keep: boolean } }).trace,
       };
       tagSocket(socket, conn.id);
       tagSocket(conn.ws, conn.id);

@@ -66,6 +66,8 @@ export class Database {
 
   /** Observability hook: called after every query with its duration (design 07). */
   onQuery?: (sql: string, ms: number, error?: unknown) => void;
+  /** The current request's W3C traceparent, put in application_name for request transactions (M3.4). */
+  traceparent?: () => string | undefined;
 
   /**
    * `settings` are set on every connection at start-up (e.g. the vault key, design 10): they live
@@ -167,7 +169,15 @@ export class Database {
         await client.query(`SET LOCAL ROLE ${role}`); // role is whitelisted above
         await client.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)]);
       }
-      await client.query(`SET LOCAL statement_timeout = '15s'`);
+      // The request's trace goes into application_name (pg_stat_activity, the server log's %a), so a
+      // slow or locked query can be tied to its request. Set with the timeout: no extra round trip.
+      const tp = this.traceparent?.();
+      if (tp && /^00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]$/.test(tp))
+        await client.query(
+          `SELECT set_config('statement_timeout', '15s', true), set_config('application_name', $1, true)`,
+          [`bauta ${tp}`],
+        );
+      else await client.query(`SET LOCAL statement_timeout = '15s'`);
       if (opts.searchPath?.length)
         await client.query(`SET LOCAL search_path TO ${opts.searchPath.map((s) => ident(s)).join(', ')}`);
       const result = await fn(this.timed(client));

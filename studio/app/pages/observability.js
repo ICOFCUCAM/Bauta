@@ -810,8 +810,14 @@ export async function traceDialog(/** @type {string} */ id) {
       walk(s.span_id, depth + 1);
     }
   };
-  walk(null, 0);
-  // Spans whose parent is outside this trace (e.g. a function's) are shown at the top level.
+  // Roots: spans without a parent, or whose parent is outside this trace (the caller's span, when
+  // the request continued an outside trace; a function's), each with its children under it.
+  const ids = new Set(spans.map((/** @type {any} */ s) => s.span_id));
+  for (const s of spans)
+    if (!s.parent_id || !ids.has(s.parent_id)) {
+      ordered.push({ ...s, depth: 0 });
+      walk(s.span_id, 1);
+    }
   for (const s of spans) if (!ordered.some((o) => o.span_id === s.span_id)) ordered.push({ ...s, depth: 0 });
   await dialog(`Trace ${t.trace_id ?? id}`, () =>
     h(
