@@ -2158,7 +2158,28 @@ table.kv td {
 .command-strip .topo-node {
   padding: var(--space-2) var(--space-3);
 }
+.topo-map[data-cols='5'] {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-6);
+}
+.topo-links .rate {
+  font-size: 11px;
+  fill: var(--muted);
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 4px;
+}
+.topo-section {
+  margin-top: var(--space-6);
+}
+.topo-inspector .kv {
+  margin: var(--space-3) 0;
+}
+.topo-inspector .topo-trend {
+  margin: var(--space-4) 0;
+}
 @media (max-width: 900px) {
+  .topo-map[data-cols],
   .topo-map {
     grid-template-columns: 1fr;
     gap: var(--space-4);

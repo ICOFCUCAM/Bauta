@@ -14,8 +14,11 @@ export type Status = 'ok' | 'warn' | 'fail' | 'idle' | 'off' | 'unknown';
 export interface TopologyNode {
   id: string;
   label: string;
-  /** Column of the map: 0 entry, 1 services, 2 data, 3 recovery. Security and servers sit apart. */
-  layer: 0 | 1 | 2 | 3 | 'security' | 'servers';
+  /**
+   * Column of the map: 0 entry, 1 services, 2 data, 3 recovery. Security and servers sit apart, as
+   * do background jobs, external services and client applications (M4.5).
+   */
+  layer: 0 | 1 | 2 | 3 | 'security' | 'servers' | 'jobs' | 'external' | 'clients';
   status: Status;
   detail: string;
   metrics: { label: string; value: number | string | null; unit?: 'bytes' | 'percent' | 'ms' | 'per_min' | 's' }[];
@@ -440,6 +443,220 @@ export async function topology(db: Database, cfg: Config, probes: TopologyProbes
       link: '#/observability/~infrastructure',
     });
   }
+
+  // ---------------------------------------------------------------- jobs, external services, clients (M4.5)
+  // Each part is shown only where it exists here; a table or extension that is missing leaves it out.
+  const one = async <T extends Record<string, unknown>>(sql: string, vals: unknown[] = []) =>
+    (await safely(async () => (await db.query<T>(sql, vals)).rows[0])) ?? null;
+
+  const hasPgmq = await one<{ ok: boolean }>(`SELECT to_regnamespace('pgmq') IS NOT NULL AS ok`);
+  if (hasPgmq?.ok) {
+    const q = await one<{ queues: number; depth: string | null; oldest: number | null }>(
+      `SELECT count(*)::int AS queues, sum(queue_length) AS depth, max(oldest_msg_age_sec)::int AS oldest
+         FROM pgmq.metrics_all()`,
+    );
+    if (q && q.queues > 0) {
+      const oldest = q.oldest ?? 0;
+      add({
+        id: 'queues',
+        label: 'Queues',
+        layer: 'jobs',
+        status: oldest > 3600 ? 'warn' : 'ok',
+        detail:
+          oldest > 3600
+            ? `A message has waited ${Math.round(oldest / 60)} min`
+            : `${q.queues} queue${q.queues === 1 ? '' : 's'}`,
+        metrics: [
+          { label: 'Queues', value: q.queues },
+          { label: 'Messages waiting', value: Number(q.depth ?? 0) },
+          { label: 'Oldest message', value: q.oldest, unit: 's' },
+        ],
+        link: '#/database/~queues',
+      });
+    }
+  }
+
+  const cron = await one<{ jobs: number; failing: number; last: Date | null }>(
+    `SELECT count(*) FILTER (WHERE enabled)::int AS jobs,
+            count(*) FILTER (WHERE enabled AND last_status = 'failed')::int AS failing, max(last_run_at) AS last
+       FROM bauta.cron_jobs`,
+  );
+  const sched = await one<{ jobs: number; failing: number }>(
+    `SELECT count(*) FILTER (WHERE enabled)::int AS jobs,
+            count(*) FILTER (WHERE enabled AND last_status >= 500)::int AS failing
+       FROM bauta.function_schedules`,
+  );
+  if ((cron?.jobs ?? 0) + (sched?.jobs ?? 0) > 0) {
+    const failing = (cron?.failing ?? 0) + (sched?.failing ?? 0);
+    add({
+      id: 'schedules',
+      label: 'Scheduled jobs',
+      layer: 'jobs',
+      status: failing ? 'warn' : 'ok',
+      detail: failing ? `${failing} failed on their last run` : 'Every job succeeded on its last run',
+      metrics: [
+        { label: 'Cron jobs', value: cron?.jobs ?? 0 },
+        { label: 'Function schedules', value: sched?.jobs ?? 0 },
+        { label: 'Failing', value: failing },
+      ],
+      link: cron?.jobs ? '#/database/~cron' : '#/functions',
+    });
+  }
+
+  const wf = await one<{ workflows: number; runs: number; failed: number }>(
+    `SELECT (SELECT count(*) FROM bauta.workflows WHERE enabled)::int AS workflows,
+            count(r.id)::int AS runs, count(r.id) FILTER (WHERE r.status = 'failed')::int AS failed
+       FROM bauta.workflow_runs r WHERE r.created_at > now() - interval '24 hours'`,
+  );
+  if (wf && wf.workflows > 0)
+    add({
+      id: 'workflows',
+      label: 'Workflows',
+      layer: 'jobs',
+      status: wf.failed ? 'warn' : wf.runs ? 'ok' : 'idle',
+      detail: wf.runs ? `${wf.runs} runs, ${wf.failed} failed (24 h)` : 'No runs in 24 hours',
+      metrics: [
+        { label: 'Workflows', value: wf.workflows },
+        { label: 'Runs (24 h)', value: wf.runs },
+        { label: 'Failed (24 h)', value: wf.failed },
+      ],
+      link: '#/workflows',
+    });
+
+  // External services: only the host is shown, never a credential or a full URL.
+  const smtp = cfg.auth.mailTransport.startsWith('smtp')
+    ? (() => {
+        try {
+          return new URL(cfg.auth.mailTransport).hostname;
+        } catch {
+          return null;
+        }
+      })()
+    : null;
+  add({
+    id: 'smtp',
+    label: 'Email (SMTP)',
+    layer: 'external',
+    status: smtp ? 'unknown' : 'off',
+    detail: smtp ? `Sends through ${smtp}; delivery is not probed` : `Not configured (${cfg.auth.mailTransport})`,
+    metrics: [],
+    link: '#/auth/~settings?s=auth.email',
+  });
+  const providers = Object.keys(cfg.auth.oauth);
+  if (providers.length)
+    add({
+      id: 'oauth-providers',
+      label: 'Sign-in providers',
+      layer: 'external',
+      status: 'unknown',
+      detail: providers.join(', '),
+      metrics: [{ label: 'Providers', value: providers.length }],
+      link: '#/auth/~settings?s=auth.thirdparty',
+    });
+  const fdw = await one<{ servers: number }>(
+    `SELECT count(*)::int AS servers FROM pg_foreign_server`,
+  );
+  if (fdw && fdw.servers > 0)
+    add({
+      id: 'wrappers',
+      label: 'Foreign data wrappers',
+      layer: 'external',
+      status: 'unknown',
+      detail: `${fdw.servers} foreign server${fdw.servers === 1 ? '' : 's'}; reached only when queried`,
+      metrics: [{ label: 'Servers', value: fdw.servers }],
+      link: '#/integrations/wrappers',
+    });
+  const pipes = await one<{ total: number; failed: number; retrying: number; paused: number }>(
+    `SELECT count(*)::int AS total, count(*) FILTER (WHERE status = 'failed')::int AS failed,
+            count(*) FILTER (WHERE status = 'retrying')::int AS retrying,
+            count(*) FILTER (WHERE status = 'paused' OR NOT enabled)::int AS paused
+       FROM bauta.pipelines`,
+  );
+  if (pipes && pipes.total > 0)
+    add({
+      id: 'pipelines',
+      label: 'Pipelines',
+      layer: 'external',
+      status: pipes.failed ? 'fail' : pipes.retrying ? 'warn' : pipes.paused === pipes.total ? 'off' : 'ok',
+      detail: pipes.failed
+        ? `${pipes.failed} failed`
+        : pipes.retrying
+          ? `${pipes.retrying} retrying`
+          : `${pipes.total - pipes.paused} streaming`,
+      metrics: [
+        { label: 'Pipelines', value: pipes.total },
+        { label: 'Failed', value: pipes.failed },
+        { label: 'Paused', value: pipes.paused },
+      ],
+      link: '#/integrations/pipelines',
+    });
+  const gh = await one<{ repo: string; last: string | null; at: Date | null }>(
+    `SELECT c.repo, r.status AS last, r.started_at AS at FROM bauta.github_connection c
+       LEFT JOIN LATERAL (SELECT status, started_at FROM bauta.github_runs ORDER BY started_at DESC LIMIT 1) r ON true`,
+  );
+  if (gh)
+    add({
+      id: 'github',
+      label: 'GitHub',
+      layer: 'external',
+      status: gh.last === 'failure' ? 'warn' : 'ok',
+      detail: `${gh.repo}${gh.last ? ` · last run ${gh.last}` : ''}`,
+      metrics: [],
+      link: '#/integrations/github',
+    });
+  const stripe = await one<{ events: string; last: Date | null }>(
+    `SELECT events_received AS events, last_event_at AS last FROM bauta.stripe_sync`,
+  );
+  if (stripe)
+    add({
+      id: 'stripe',
+      label: 'Stripe sync',
+      layer: 'external',
+      status: stripe.last ? 'ok' : 'idle',
+      detail: stripe.last ? `Last event ${new Date(stripe.last).toISOString()}` : 'No events yet',
+      metrics: [{ label: 'Events received', value: Number(stripe.events) }],
+      link: '#/integrations/stripe-sync',
+    });
+
+  // Client applications: registered OAuth apps and access tokens used in the last 24 hours.
+  const apps = await one<{ apps: number; active: number }>(
+    `SELECT count(*)::int AS apps,
+            (SELECT count(DISTINCT client_id) FROM auth.oauth_authorizations
+              WHERE created_at > now() - interval '24 hours')::int AS active
+       FROM auth.oauth_clients`,
+  );
+  if (apps && apps.apps > 0)
+    add({
+      id: 'oauth-apps',
+      label: 'OAuth applications',
+      layer: 'clients',
+      status: apps.active ? 'ok' : 'idle',
+      detail: `${apps.active} of ${apps.apps} signed users in during the last 24 hours`,
+      metrics: [
+        { label: 'Applications', value: apps.apps },
+        { label: 'Active (24 h)', value: apps.active },
+      ],
+      link: '#/auth/~oauth-apps',
+    });
+  const tokens = await one<{ tokens: number; used: number }>(
+    `SELECT count(*) FILTER (WHERE revoked_at IS NULL AND expires_at > now())::int AS tokens,
+            count(*) FILTER (WHERE last_used_at > now() - interval '24 hours')::int AS used
+       FROM bauta.access_tokens`,
+  );
+  if (tokens && tokens.tokens > 0)
+    add({
+      id: 'access-tokens',
+      label: 'Access tokens',
+      layer: 'clients',
+      status: tokens.used ? 'ok' : 'idle',
+      detail: `${tokens.used} of ${tokens.tokens} used in the last 24 hours`,
+      metrics: [
+        { label: 'Valid tokens', value: tokens.tokens },
+        { label: 'Used (24 h)', value: tokens.used },
+      ],
+      link: '#/settings',
+    });
+  for (const n of nodes.filter((x) => x.layer === 'clients')) edges.push({ from: n.id, to: 'gateway' });
 
   const counted = nodes;
   return {

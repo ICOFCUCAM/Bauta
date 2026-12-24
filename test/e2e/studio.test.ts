@@ -993,6 +993,37 @@ test('command centre: capacity forecasts, the topology map, overview traffic and
   // The lines are drawn between the cards once they are laid out.
   await page.waitForFunction(() => document.querySelectorAll('.topo-links path').length > 5);
   await shot('topology');
+  // M4.5: a busy link carries its rate; the external services sit beside the map.
+  await page.locator('.topo-links text.rate').first().waitFor({ state: 'attached' });
+  await page.locator('[data-layer="external"] .topo-node[data-node="smtp"]').getByText('Off').waitFor();
+  // Selecting a part opens the inspector with its metrics and 24-hour trend, not another page.
+  await page.locator('.topo-node[data-node="gateway"]').click();
+  const insp = page.locator('dialog.topo-inspector[open]');
+  await insp.locator('h2', { hasText: 'API gateway' }).waitFor();
+  await insp.locator('dt', { hasText: 'Requests' }).first().waitFor();
+  await insp.locator('figure.chart-card svg.chart.trend').waitFor();
+  await insp.getByRole('link', { name: 'Open API gateway' }).waitFor();
+  await page.keyboard.press('Escape');
+  await insp.waitFor({ state: 'detached' });
+  assert.ok(page.url().endsWith('#/topology'), page.url());
+  // Arrow keys move between parts: right from the gateway lands in the services column.
+  await page.locator('.topo-node[data-node="gateway"]').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.closest('[data-layer]')?.getAttribute('data-layer')),
+    '1',
+  );
+  await page.keyboard.press('ArrowDown');
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.closest('[data-layer]')?.getAttribute('data-layer')),
+    '1',
+  );
+  // The layer filter shows one layer and keeps it in the address.
+  await page.getByRole('combobox', { name: 'Show layer' }).selectOption('external');
+  await page.waitForFunction(() => location.hash === '#/topology?layer=external');
+  assert.equal(await page.locator('.topo-map').count(), 0);
+  await page.locator('[data-layer="external"]:not([hidden])').waitFor();
+  await page.getByRole('combobox', { name: 'Show layer' }).selectOption('all');
 
   await page.locator('.rail a[data-module="overview"]').click();
   const centre = page.locator('.command-centre');
