@@ -13,6 +13,10 @@ export interface FakeS3 {
   secretAccessKey: string;
   objects: Map<string, { body: Buffer; type: string; lock?: { mode: string; until: string } }>;
   requests: string[];
+  /** Keys whose upload was completed as a multipart upload. */
+  multipartCompleted: string[];
+  /** Multipart uploads started and neither completed nor aborted. */
+  openUploads(): number;
   close(): Promise<void>;
 }
 
@@ -32,6 +36,9 @@ export async function startFakeS3(bucket = 'bauta-test', opts: { objectLock?: bo
     return !!l && new Date(l.until).getTime() > Date.now();
   };
   const requests: string[] = [];
+  const uploads = new Map<string, { key: string; type: string; parts: Map<number, { body: Buffer; etag: string }> }>();
+  const multipartCompleted: string[] = [];
+  let uploadSeq = 0;
 
   const readBody = (req: IncomingMessage) =>
     new Promise<Buffer>((resolve) => {
@@ -115,6 +122,58 @@ export async function startFakeS3(bucket = 'bauta-test', opts: { objectLock?: bo
       }
       return error(400, 'NotImplemented');
     }
+    // Multipart uploads, as S3 does them: create, parts, complete (the parts must be listed in
+    // order with their ETags), abort.
+    const uploadId = url.searchParams.get('uploadId');
+    if (req.method === 'POST' && url.searchParams.has('uploads')) {
+      const id = `upload-${++uploadSeq}`;
+      uploads.set(id, {
+        key,
+        type: String(req.headers['content-type'] ?? 'application/octet-stream'),
+        parts: new Map(),
+      });
+      return send(
+        200,
+        `<?xml version="1.0"?><InitiateMultipartUploadResult><Bucket>${xml(bucket)}</Bucket><Key>${xml(key)}</Key><UploadId>${id}</UploadId></InitiateMultipartUploadResult>`,
+        { 'content-type': 'application/xml' },
+      );
+    }
+    if (uploadId !== null) {
+      const u = uploads.get(uploadId);
+      if (!u || u.key !== key) return error(404, 'NoSuchUpload');
+      if (req.method === 'PUT') {
+        const n = Number(url.searchParams.get('partNumber'));
+        if (!Number.isInteger(n) || n < 1 || n > 10000) return error(400, 'InvalidArgument');
+        const etag = `"${createHash('md5').update(body).digest('hex')}"`;
+        u.parts.set(n, { body, etag });
+        return send(200, '', { etag });
+      }
+      if (req.method === 'DELETE') {
+        uploads.delete(uploadId);
+        return send(204);
+      }
+      if (req.method === 'POST') {
+        const listed = [...body.toString().matchAll(/<PartNumber>(\d+)<\/PartNumber>\s*<ETag>([^<]+)<\/ETag>/g)].map(
+          (m) => ({ n: Number(m[1]), etag: m[2].replace(/&quot;/g, '"') }),
+        );
+        if (!listed.length) return error(400, 'MalformedXML');
+        for (let i = 0; i < listed.length; i++) {
+          const part = u.parts.get(listed[i].n);
+          if (!part || part.etag !== listed[i].etag) return error(400, 'InvalidPart');
+          if (i > 0 && listed[i].n <= listed[i - 1].n) return error(400, 'InvalidPartOrder');
+        }
+        if (lockedNow(key)) return error(403, 'AccessDenied');
+        objects.set(key, { body: Buffer.concat(listed.map((p) => u.parts.get(p.n)!.body)), type: u.type });
+        uploads.delete(uploadId);
+        multipartCompleted.push(key);
+        return send(
+          200,
+          `<?xml version="1.0"?><CompleteMultipartUploadResult><Key>${xml(key)}</Key><ETag>"x-${listed.length}"</ETag></CompleteMultipartUploadResult>`,
+          { 'content-type': 'application/xml' },
+        );
+      }
+      return error(405, 'MethodNotAllowed');
+    }
     if (req.method === 'PUT') {
       const source = req.headers['x-amz-copy-source'];
       if (source) {
@@ -164,6 +223,8 @@ export async function startFakeS3(bucket = 'bauta-test', opts: { objectLock?: bo
     secretAccessKey,
     objects,
     requests,
+    multipartCompleted,
+    openUploads: () => uploads.size,
     close: () => new Promise((r) => server.close(() => r())),
   };
 }

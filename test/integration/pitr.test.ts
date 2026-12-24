@@ -150,6 +150,17 @@ test('WAL streams through the replication slot into an encrypted archive', async
 });
 
 test('a base backup is taken from the WAL stream, encrypted and checksummed', async () => {
+  // The first base backup starts by itself once WAL streams (in the background, so the WAL test
+  // above kept archiving meanwhile); a second one is refused until it finishes.
+  await until(
+    'the automatic first base backup',
+    async () => {
+      await s.pitr.tick();
+      const all = await s.pitr.bases();
+      return all.length > 0 && all.every((b) => b.state !== 'running');
+    },
+    600_000,
+  );
   const b = await s.pitr.createBase('manual');
   assert.equal(b.state, 'completed', b.error);
   assert.equal(b.file!.name, 'base.tar.gz.enc');

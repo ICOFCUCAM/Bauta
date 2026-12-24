@@ -180,6 +180,7 @@ export class PitrService {
   private sweeping = false;
   private ticking = false;
   private offsiteSync: Promise<unknown> | null = null;
+  private scheduledBaseRun: Promise<unknown> | null = null;
   private offsiteClient?: { target: object; client: PitrOffsite };
   private nextBase?: Date;
   private key?: Buffer | null;
@@ -329,7 +330,16 @@ export class PitrService {
       }
       if (this.ticks++ % 12 === 0) {
         await this.refreshStats();
-        await this.scheduledBase();
+        // In the background too: a base backup of a large database takes a long time, and the WAL
+        // sweep and off-site copies must keep running meanwhile.
+        if (!this.scheduledBaseRun) {
+          const run = this.scheduledBase()
+            .catch((e) => this.log.error({ err: e }, 'point-in-time recovery: scheduled base backup failed'))
+            .finally(() => {
+              if (this.scheduledBaseRun === run) this.scheduledBaseRun = null;
+            });
+          this.scheduledBaseRun = run;
+        }
         if (this.leaderClient) await this.scheduledDrill();
         if (this.leaderClient) await this.prune();
       }
