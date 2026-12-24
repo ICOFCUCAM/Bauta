@@ -500,6 +500,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route.startsWith('/auth/v1/')) return 'deny';
 
   if (route === '/sentinel/v1/audit-log/export') return 'audit:export';
+  // Writing or checking an audit anchor (M2.9) acts outside the database: a security change.
+  if (route.startsWith('/sentinel/v1/audit-log/anchors')) return rw('audit:read', 'security:write');
   if (route.startsWith('/sentinel/v1/audit-log')) return 'audit:read';
   if (route === '/sentinel/v1/test') return 'security:read'; // the firewall tester changes nothing
   if (route.startsWith('/sentinel/v1/')) return rw('security:read', 'security:write');

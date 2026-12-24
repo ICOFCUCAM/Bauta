@@ -36,6 +36,8 @@ Without them, the backups cannot be used:
 
 Check all three at least once a quarter, in the rehearsal below.
 
+If the audit logs matter to you (an investigation, a regulator), also keep the **audit anchor bucket** ([security.md](../security.md#audit-anchors)) at a different provider or account from the server. After a restore, the restored database's audit chains end before the newest anchors: run `POST /sentinel/v1/audit-log/anchors/check` and expect entries after the restore point to be reported as removed. That is the restore, not tampering; write a new anchor once the restore is checked.
+
 ## Scenarios
 
 ### A. Someone deleted or broke data (a bad migration, a wrong `DELETE`)

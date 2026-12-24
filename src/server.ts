@@ -144,6 +144,8 @@ import { runGates } from './ops/gates.js';
 import { resealFunctionSecrets } from './functions/secret-key.js';
 import { sealAuthAudit } from './auth/audit-chain.js';
 import { queueMinute } from './admin/queue-policies.js';
+import { AuditAnchors } from './sentinel/audit-anchor.js';
+import { anchorRoutes } from './sentinel/anchor-routes.js';
 import { OffsiteVerifier } from './backup/offsite-verify.js';
 import { scheduleRoutes } from './admin/schedules.js';
 import { VERSION } from './version.js';
@@ -973,11 +975,20 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   });
   adminRoutes(app, ctx);
   settingsRoutes(app, ctx, settings, coordinator);
+  // Audit chain heads anchored in a locked bucket on AUDIT_ANCHOR_SCHEDULE (M2.9), on one server.
+  const anchors = new AuditAnchors(db, new AuditSigner(cfg.jwtSecret), () => cfg.auditAnchors, app.log);
   // Off-site copies read back and checked on BACKUP_OFFSITE_VERIFY_SCHEDULE (M2.3), on one server.
   const offsiteVerifier = new OffsiteVerifier(db, backups, pitr, () => cfg.backups.offsiteVerifySchedule, app.log);
   auditor.offsiteVerifier = offsiteVerifier;
   backupRoutes(app, ctx, backups, pitr, offsiteVerifier);
-  scheduleRoutes(app, ctx, { backups, pitr, offsite: offsiteVerifier });
+  scheduleRoutes(app, ctx, { backups, pitr, offsite: offsiteVerifier, anchors });
+  auditor.anchors = anchors;
+  anchorRoutes(app, ctx, anchors);
+  const anchorTimer = setInterval(() => {
+    if (!leader.isLeader) return;
+    void anchors.tick().catch((e) => warn(`audit anchor: ${(e as Error).message}`));
+  }, 60_000);
+  anchorTimer.unref();
   const offsiteTimer = setInterval(() => {
     if (!leader.isLeader) return;
     void offsiteVerifier.tick().catch((e) => warn(`off-site backup check: ${(e as Error).message}`));
@@ -1372,6 +1383,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       clearInterval(baselines);
       clearInterval(rolesTimer);
       clearInterval(offsiteTimer);
+      clearInterval(anchorTimer);
       clearInterval(queueJob);
       clearInterval(authChainTimer);
       risk.stop();

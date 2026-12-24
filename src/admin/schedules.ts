@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { BackupService } from '../backup/service.js';
 import type { PitrService } from '../backup/pitr.js';
 import type { OffsiteVerifier } from '../backup/offsite-verify.js';
+import type { AuditAnchors } from '../sentinel/audit-anchor.js';
 import { requireService, type Ctx } from '../context.js';
 
 /** One row of the shared scheduler view (M2.7). */
@@ -33,7 +34,7 @@ const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOStrin
 export function scheduleRoutes(
   app: FastifyInstance,
   ctx: Ctx,
-  deps: { backups: BackupService; pitr: PitrService; offsite: OffsiteVerifier },
+  deps: { backups: BackupService; pitr: PitrService; offsite: OffsiteVerifier; anchors?: AuditAnchors },
 ) {
   app.get('/admin/v1/schedules', async (req) => {
     await requireService(ctx, req);
@@ -116,7 +117,7 @@ export function scheduleRoutes(
       });
 
     // Bauta's own schedules: shown so that everything that runs by itself is in one place.
-    const { backups, pitr, offsite } = deps;
+    const { backups, pitr, offsite, anchors } = deps;
     const bk = ctx.cfg.backups;
     if (bk.enabled && bk.schedule)
       out.push({
@@ -149,6 +150,30 @@ export function scheduleRoutes(
         last_run_at: iso(last?.started_at),
         last_status: last?.finished_at ? (last.ok ? 'succeeded' : 'failed') : null,
       });
+    }
+    if (anchors?.configured) {
+      const a = anchors.cfg();
+      const [w] = await anchors.history(1, 'write').catch(() => []);
+      const [c] = await anchors.history(1, 'check').catch(() => []);
+      if (a.schedule)
+        out.push({
+          ...system('audit-anchor', 'Audit anchors to the locked bucket', a.schedule, '#/sentinel'),
+          next_run_at: iso(await anchors.nextWriteAt().catch(() => null)),
+          last_run_at: iso(w?.created_at),
+          last_status: w ? (w.ok ? 'succeeded' : 'failed') : null,
+        });
+      if (a.checkSchedule)
+        out.push({
+          ...system(
+            'audit-anchor-check',
+            'Audit chains checked against the newest anchor',
+            a.checkSchedule,
+            '#/sentinel',
+          ),
+          next_run_at: iso(await anchors.nextCheckAt().catch(() => null)),
+          last_run_at: iso(c?.created_at),
+          last_status: c && c.ok !== null ? (c.ok ? 'succeeded' : 'failed') : null,
+        });
     }
     return { schedules: out };
   });

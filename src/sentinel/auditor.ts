@@ -50,6 +50,8 @@ export class Auditor {
   pitr?: PitrService;
   /** Set by the server: scheduled re-checks of off-site copies (M2.3). */
   offsiteVerifier?: OffsiteVerifier;
+  /** Set by the server: audit chain heads anchored in a locked bucket (M2.9). */
+  anchors?: import('./audit-anchor.js').AuditAnchors;
   /** Set by the server: how security counters are shared between servers. */
   coordination?: { counters: SharedCounters; coordinator: Coordinator };
   /** Set by the server: the upload checks (virus-scan health). */
@@ -398,6 +400,51 @@ export class Auditor {
         title: 'Edge Functions run without the OS sandbox',
         detail: `Function processes are held by Deno's permissions only: ${sb.reason}. A flaw in Deno would give a function the server's files and user.`,
         fix: 'Install bubblewrap (apt-get install bubblewrap) and allow user namespaces where Bauta runs, then restart. See docs/functions.md, "OS sandbox".',
+      });
+    }
+    // Audit anchors (M2.9): the chains against the newest anchor, and whether anchors are being kept.
+    if (this.anchors?.configured) {
+      const [check] = await this.anchors.history(1, 'check').catch(() => []);
+      const probs = (check?.detail?.problems as { what: string; detail: string }[] | undefined) ?? [];
+      const chainProbs = probs.filter((p) => p.what !== 'lock');
+      if (check?.ok === false && chainProbs.length)
+        f.push({
+          id: 'audit-anchor-mismatch',
+          level: 'critical',
+          title: 'The audit logs do not match the anchor kept outside the database',
+          detail: `Checked ${new Date(check.created_at).toISOString()} against ${check.object_key}: ${chainProbs.map((p) => p.detail).join('; ')}. Someone with write access to the database may have changed or rebuilt the audit history.`,
+          fix: 'Treat this as an incident: keep the bucket and a copy of the database as they are, compare the anchor with GET /sentinel/v1/audit-log/verify, and see docs/operations/disaster-recovery.md.',
+        });
+      const [w] = await this.anchors.history(1, 'write').catch(() => []);
+      if (w && !w.ok)
+        f.push({
+          id: 'audit-anchors-unlocked',
+          level: 'medium',
+          title: 'Audit anchors are not being kept in a locked bucket',
+          detail: w.error ?? 'The last anchor was written without Object Lock retention',
+          fix: 'Use a bucket created with S3 Object Lock (AUDIT_ANCHOR_S3_BUCKET), with keys allowed to PutObject and PutObjectRetention. See docs/security.md, "Audit anchors".',
+        });
+      const sched = this.anchors.cfg().schedule;
+      if (sched && w?.ok) {
+        const age = Date.now() - new Date(w.created_at).getTime();
+        const next = await this.anchors.nextWriteAt().catch(() => null);
+        if (next && Date.now() - next.getTime() > 3 * 3_600_000)
+          f.push({
+            id: 'audit-anchors-stale',
+            level: 'medium',
+            title: 'Audit anchors are overdue',
+            detail: `The last anchor was written ${Math.round(age / 3_600_000)} hours ago (AUDIT_ANCHOR_SCHEDULE ${sched}).`,
+            fix: 'Check the server log for "audit anchor" errors and that the bucket is reachable.',
+          });
+      }
+    } else if (this.cfg.env === 'production') {
+      f.push({
+        id: 'audit-anchors-off',
+        level: 'low',
+        title: 'The audit chains are not anchored outside the database',
+        detail:
+          'The audit logs are hash chains, but someone with write access to the database could rebuild them. An anchor in a locked bucket shows that.',
+        fix: 'Set AUDIT_ANCHOR_S3_BUCKET (and its endpoint and keys) to a bucket with S3 Object Lock. See docs/security.md, "Audit anchors".',
       });
     }
     // Off-site copies read back and checked (M2.3): the latest finished check.

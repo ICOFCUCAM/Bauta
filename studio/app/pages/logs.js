@@ -116,15 +116,80 @@ function chainPanel(head) {
   return box;
 }
 
+/**
+ * Audit anchors (M2.9): the chain heads kept in a locked bucket, and the last check against them.
+ * @param {any} a
+ */
+function anchorsPanel(a) {
+  if (!a?.configured)
+    return h(
+      'p',
+      { class: 'fine', 'data-part': 'audit-anchors' },
+      'Audit anchors are off: set AUDIT_ANCHOR_S3_BUCKET to a bucket with S3 Object Lock to keep the chain heads where the database cannot change them (docs/security.md, "Audit anchors").',
+    );
+  const w = a.writes?.[0];
+  const c = a.checks?.[0];
+  const bad = c?.ok === false || (w && !w.ok);
+  const at = (/** @type {string | null | undefined} */ t) => (t ? new Date(t).toLocaleString() : 'never');
+  const run = (/** @type {string} */ path, /** @type {string} */ done) => async (/** @type {Event} */ e) => {
+    const b = /** @type {HTMLButtonElement} */ (e.currentTarget);
+    b.disabled = true;
+    try {
+      const r = await api.post(path);
+      toast(r.ok ? done : (r.error ?? 'Problems found: see the list'));
+      refresh();
+    } catch (err) {
+      reportError(err);
+      b.disabled = false;
+    }
+  };
+  /** @type {{ what: string, detail: string }[]} */
+  const problems = c?.detail?.problems ?? [];
+  return h(
+    'div',
+    { class: `callout${bad ? ' bad' : c?.ok ? ' good' : ''}`, 'data-part': 'audit-anchors' },
+    h(
+      'div',
+      { class: 'toolbar' },
+      h('strong', null, 'Audit anchors'),
+      h(
+        'span',
+        null,
+        `${a.location}, ${a.lock_mode} lock for ${a.retain_days} days. Last written ${at(w?.created_at)}${w && !w.ok ? ` (failed: ${w.error})` : ''}; last checked ${at(c?.created_at)}${c ? (c.ok ? ': matches' : c.ok === false ? ': does not match' : `: ${c.error ?? 'not checked'}`) : ''}.`,
+      ),
+      api.can('security:write')
+        ? h(
+            'button',
+            {
+              class: 'secondary',
+              onclick: run('/sentinel/v1/audit-log/anchors/check', 'Both chains match the anchor'),
+            },
+            icon('check'),
+            'Check now',
+          )
+        : null,
+      api.can('security:write')
+        ? h(
+            'button',
+            { class: 'ghost', onclick: run('/sentinel/v1/audit-log/anchors', 'Anchor written') },
+            'Write anchor',
+          )
+        : null,
+    ),
+    problems.length ? h('ul', null, ...problems.map((p) => h('li', null, `${p.what}: ${p.detail}`))) : null,
+  );
+}
+
 export async function logsPage() {
   const params = new URLSearchParams(location.hash.split('?')[1] ?? '');
   /** @type {Record<string, string>} */
   const f = {};
   for (const k of FILTERS) if (params.get(k)) f[k] = /** @type {string} */ (params.get(k));
-  const [entries, facets, chain, saved] = await Promise.all([
+  const [entries, facets, chain, anchors, saved] = await Promise.all([
     api.get('/sentinel/v1/audit-log', { limit: PAGE, ...f }),
     api.get('/sentinel/v1/audit-log/facets').catch(() => ({ actions: [], actors: [] })),
     api.get('/sentinel/v1/audit-log/chain').catch(() => null),
+    api.get('/sentinel/v1/audit-log/anchors', { limit: 1 }).catch(() => null),
     api.get('/sentinel/v1/audit-log/filters').catch(() => []),
   ]);
   const canExport = api.can('audit:export');
@@ -241,6 +306,7 @@ export async function logsPage() {
       'Every administrative action. Entries cannot be edited, each one is hash-chained to the one before it, and old entries leave only through signed archives. Exports carry a signed proof (check one with bauta audit verify --export) and are recorded too.',
     ),
     chain ? chainPanel(chain.head) : null,
+    anchors ? anchorsPanel(anchors) : null,
     h(
       'form',
       { class: 'toolbar filters', role: 'search', 'aria-label': 'Search the audit log', onsubmit: apply },

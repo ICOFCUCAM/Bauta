@@ -11,17 +11,26 @@ export interface FakeS3 {
   bucket: string;
   accessKeyId: string;
   secretAccessKey: string;
-  objects: Map<string, { body: Buffer; type: string }>;
+  objects: Map<string, { body: Buffer; type: string; lock?: { mode: string; until: string } }>;
   requests: string[];
   close(): Promise<void>;
 }
 
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export async function startFakeS3(bucket = 'bauta-test'): Promise<FakeS3> {
+/**
+ * With `objectLock`, the bucket behaves as one created with S3 Object Lock: it reports its lock
+ * configuration, PUTs with retention headers must carry Content-MD5, and an object under retention
+ * can be neither overwritten nor deleted until its date.
+ */
+export async function startFakeS3(bucket = 'bauta-test', opts: { objectLock?: boolean } = {}): Promise<FakeS3> {
   const accessKeyId = 'FAKEACCESSKEY';
   const secretAccessKey = 'fake-secret-key-for-tests';
-  const objects = new Map<string, { body: Buffer; type: string }>();
+  const objects: FakeS3['objects'] = new Map();
+  const lockedNow = (k: string) => {
+    const l = objects.get(k)?.lock;
+    return !!l && new Date(l.until).getTime() > Date.now();
+  };
   const requests: string[] = [];
 
   const readBody = (req: IncomingMessage) =>
@@ -75,6 +84,14 @@ export async function startFakeS3(bucket = 'bauta-test'): Promise<FakeS3> {
 
     if (!key) {
       if (req.method === 'HEAD') return send(200);
+      if (req.method === 'GET' && url.searchParams.has('object-lock'))
+        return opts.objectLock
+          ? send(
+              200,
+              '<?xml version="1.0"?><ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled></ObjectLockConfiguration>',
+              { 'content-type': 'application/xml' },
+            )
+          : error(404, 'ObjectLockConfigurationNotFoundError');
       if (req.method === 'GET' && url.searchParams.get('list-type') === '2') {
         const prefix = url.searchParams.get('prefix') ?? '';
         const max = Number(url.searchParams.get('max-keys') ?? 1000);
@@ -107,16 +124,34 @@ export async function startFakeS3(bucket = 'bauta-test'): Promise<FakeS3> {
         objects.set(key, { ...o });
         return send(200, '<?xml version="1.0"?><CopyObjectResult><ETag>"x"</ETag></CopyObjectResult>');
       }
-      objects.set(key, { body, type: String(req.headers['content-type'] ?? 'application/octet-stream') });
+      if (lockedNow(key)) return error(403, 'AccessDenied');
+      if (req.headers['if-none-match'] === '*' && objects.has(key)) return error(412, 'PreconditionFailed');
+      const mode = req.headers['x-amz-object-lock-mode'];
+      let lock: { mode: string; until: string } | undefined;
+      if (mode) {
+        if (!opts.objectLock) return error(400, 'InvalidRequest');
+        const md5 = req.headers['content-md5'];
+        if (!md5) return error(400, 'InvalidRequest');
+        if (md5 !== createHash('md5').update(body).digest('base64')) return error(400, 'BadDigest');
+        const until = String(req.headers['x-amz-object-lock-retain-until-date'] ?? '');
+        if (!['COMPLIANCE', 'GOVERNANCE'].includes(String(mode)) || Number.isNaN(Date.parse(until)))
+          return error(400, 'InvalidArgument');
+        lock = { mode: String(mode), until };
+      }
+      objects.set(key, { body, type: String(req.headers['content-type'] ?? 'application/octet-stream'), lock });
       return send(200, '', { etag: '"x"' });
     }
     const o = objects.get(key);
     if (req.method === 'DELETE') {
+      if (lockedNow(key)) return error(403, 'AccessDenied');
       objects.delete(key);
       return send(204);
     }
     if (!o) return req.method === 'HEAD' ? send(404) : error(404, 'NoSuchKey');
-    if (req.method === 'HEAD') return send(200, '', { 'content-length': String(o.body.length) });
+    const lockHeaders: Record<string, string> = o.lock
+      ? { 'x-amz-object-lock-mode': o.lock.mode, 'x-amz-object-lock-retain-until-date': o.lock.until }
+      : {};
+    if (req.method === 'HEAD') return send(200, '', { 'content-length': String(o.body.length), ...lockHeaders });
     if (req.method === 'GET') return send(200, o.body as unknown as string, { 'content-type': o.type });
     return error(405, 'MethodNotAllowed');
   });

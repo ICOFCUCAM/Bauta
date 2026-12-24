@@ -86,10 +86,15 @@ export interface AuthChainReport {
   head: { pos: string; hash: string };
   /** The first problem found, if any. */
   problem?: { pos: string | null; id: string | null; reason: string };
+  /** With an anchor (a position and hash kept outside the database): whether that entry still has it. */
+  anchor?: { pos: string; hash: string; ok: boolean; reason?: string };
 }
 
 /** Recompute the chain from its base to its head and check every entry's content. */
-export async function verifyAuthAudit(db: Database): Promise<AuthChainReport> {
+export async function verifyAuthAudit(
+  db: Database,
+  opts: { anchor?: { pos: string; hash: string } } = {},
+): Promise<AuthChainReport> {
   const head = (
     await db.query<{ last_pos: string; hash: string; base_pos: string; base_hash: string }>(
       `SELECT last_pos::text, hash, base_pos::text, base_hash FROM auth.audit_chain_head WHERE one`,
@@ -153,6 +158,11 @@ export async function verifyAuthAudit(db: Database): Promise<AuthChainReport> {
         if (!erasure) return fail(r.pos, r.id, 'the entry’s content was changed');
         report.erased++;
       }
+      if (opts.anchor && r.pos === opts.anchor.pos)
+        report.anchor =
+          r.hash === opts.anchor.hash
+            ? { ...opts.anchor, ok: true }
+            : { ...opts.anchor, ok: false, reason: `The entry's hash is now ${r.hash}` };
       prev = r.hash;
       report.entries++;
     }

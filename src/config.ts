@@ -295,6 +295,8 @@ export interface Config {
     maxInputBytes: number;
   };
   backups: BackupConfig;
+  /** Audit chain heads anchored in a locked bucket (M2.9, src/sentinel/audit-anchor.ts). */
+  auditAnchors: import('./sentinel/audit-anchor.js').AnchorConfig;
   /** Logs, metrics, traces and alerts (design 07). */
   observability: {
     logRequests: boolean;
@@ -1356,6 +1358,28 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       problems.push(`BACKUP_SCHEDULE: ${(e as Error).message}`);
     }
   }
+  const anchorSched = (name: string, def: string) => {
+    const v = str(name, def).trim();
+    if (['off', 'none', ''].includes(v.toLowerCase())) return null;
+    try {
+      parseCron(v);
+    } catch (e) {
+      problems.push(`${name}: ${(e as Error).message}`);
+    }
+    return v;
+  };
+  const auditAnchors = {
+    target: s3Target('AUDIT_ANCHOR_S3_', 'Audit anchors (AUDIT_ANCHOR_S3_BUCKET)'),
+    schedule: anchorSched('AUDIT_ANCHOR_SCHEDULE', '@hourly'),
+    checkSchedule: anchorSched('AUDIT_ANCHOR_CHECK_SCHEDULE', '@daily'),
+    lockMode: (() => {
+      const m = str('AUDIT_ANCHOR_LOCK_MODE', 'COMPLIANCE').toUpperCase();
+      if (m !== 'COMPLIANCE' && m !== 'GOVERNANCE')
+        problems.push('AUDIT_ANCHOR_LOCK_MODE must be COMPLIANCE or GOVERNANCE');
+      return (m === 'GOVERNANCE' ? 'GOVERNANCE' : 'COMPLIANCE') as 'COMPLIANCE' | 'GOVERNANCE';
+    })(),
+    retainDays: int('AUDIT_ANCHOR_RETAIN_DAYS', 400, 1, 36_500),
+  };
   if (backups.offsiteVerifySchedule) {
     try {
       parseCron(backups.offsiteVerifySchedule);
@@ -1763,6 +1787,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       maxInputBytes: int('IMAGE_MAX_INPUT_BYTES', 25 * 1024 * 1024, 1024, 200 * 1024 * 1024),
     },
     backups,
+    auditAnchors,
     observability: {
       logRequests: bool('LOG_REQUESTS', true),
       logIps: bool('LOG_IPS', true),

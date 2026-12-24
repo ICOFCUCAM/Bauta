@@ -90,9 +90,10 @@ export class OffsiteVerifier {
   }
 
   /** Run it when due (call on one server). */
-  async tick(now = new Date()) {
+  async tick(now?: Date) {
     const due = await this.nextAt();
-    if (!due || now < due || this.running) return null;
+    // The clock is read after the due time: a schedule that never ran is due "now".
+    if (!due || (now ?? new Date()) < due || this.running) return null;
     return this.run('scheduled');
   }
 

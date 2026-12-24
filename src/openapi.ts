@@ -2975,6 +2975,30 @@ export function openApiSpec(): Record<string, unknown> {
           },
         ),
       },
+      '/sentinel/v1/audit-log/anchors': {
+        get: op(
+          'Sentinel',
+          'Audit anchors: the signed chain heads written to a locked bucket, and the checks against them',
+          SERVICE,
+          {
+            parameters: [query('limit', 'Writes and checks to return (default 20)')],
+            responses: {
+              200: ok(
+                'configured, location, schedule, check_schedule, lock_mode, retain_days, bucket_object_lock, next_write_at, next_check_at, writes, checks',
+              ),
+              ...errors(403),
+            },
+          },
+        ),
+        post: op('Sentinel', 'Write an audit anchor now (needs security:write)', SERVICE, {
+          responses: { 200: ok('The anchor written'), ...errors(400, 403, 409) },
+        }),
+      },
+      '/sentinel/v1/audit-log/anchors/check': {
+        post: op('Sentinel', 'Check both audit chains against the newest anchor in the bucket now', SERVICE, {
+          responses: { 200: ok('The check, with any problems in detail.problems'), ...errors(400, 403, 409) },
+        }),
+      },
       '/sentinel/v1/audit-log/signing-key': {
         get: op('Sentinel', "The installation's audit signing key (Ed25519), to check exports offline", SERVICE, {
           responses: { 200: ok('key_id, algorithm, public_key'), ...errors(403) },

@@ -172,6 +172,14 @@ test('off-site copies are read back and checked; a damaged copy is reported (M2.
     }
     throw new Error('the check did not finish');
   };
+  // The schedule has never run here, so the first tick starts one straight away.
+  const verifier = (
+    s.ctx.auditor as unknown as { offsiteVerifier: import('../../src/backup/offsite-verify.js').OffsiteVerifier }
+  ).offsiteVerifier;
+  const scheduled = await verifier.tick();
+  assert.equal(scheduled?.kind, 'scheduled');
+  assert.equal(scheduled?.ok, true, JSON.stringify(scheduled));
+  assert.equal(await verifier.tick(), null, 'not due again until the next @weekly time');
   const first = await req('POST', '/admin/v1/backups/offsite/verify');
   assert.equal(first.statusCode, 202, first.body);
   const ok = await latest();

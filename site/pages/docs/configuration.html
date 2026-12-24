@@ -533,6 +533,11 @@
 <tr><td><code>AUDIT_LOG_RETENTION_DAYS</code></td><td><code>0</code></td><td>Days to keep admin audit log entries; <code>0</code> keeps them forever. Older entries are pruned only through signed archives (<a href="/docs/security#audit-retention-and-archives">security.md</a>)</td></tr>
 <tr><td><code>OPALAVA_DECISION_RETENTION_DAYS</code></td><td><code>0</code></td><td>Days to keep settled OPALAVA decisions (dismissed, rejected, expired, lifted), archived first; <code>0</code> keeps them forever</td></tr>
 <tr><td><code>RETENTION_ARCHIVE_DIR</code></td><td><code>$BACKUP_DIR/archive</code></td><td>Where archives are written</td></tr>
+<tr><td><code>AUDIT_ANCHOR_S3_BUCKET</code></td><td></td><td>A bucket with S3 Object Lock for audit anchors; with <code>AUDIT_ANCHOR_S3_ENDPOINT</code>, <code>_REGION</code>, <code>_ACCESS_KEY_ID</code>, <code>_SECRET_ACCESS_KEY</code>, <code>_PREFIX</code>, <code>_FORCE_PATH_STYLE</code>. See <a href="/docs/security#audit-anchors">audit anchors</a></td></tr>
+<tr><td><code>AUDIT_ANCHOR_SCHEDULE</code></td><td><code>@hourly</code></td><td>Cron (UTC) for writing anchors; <code>off</code> stops</td></tr>
+<tr><td><code>AUDIT_ANCHOR_CHECK_SCHEDULE</code></td><td><code>@daily</code></td><td>Cron (UTC) for checking both chains against the newest anchor; <code>off</code> stops</td></tr>
+<tr><td><code>AUDIT_ANCHOR_LOCK_MODE</code></td><td><code>COMPLIANCE</code></td><td>Object Lock mode for each anchor: <code>COMPLIANCE</code> or <code>GOVERNANCE</code></td></tr>
+<tr><td><code>AUDIT_ANCHOR_RETAIN_DAYS</code></td><td><code>400</code></td><td>Days each anchor is locked</td></tr>
 </tbody>
 </table></div>
 <p>Retention runs a minute after start and then hourly, deleting in batches. Each audit stream's period and archiving can also be set in Studio (Security → Retention) or the API, which wins over these values; <code>AUTH_AUDIT_LOG_RETENTION_DAYS</code> sets the auth audit trail's. A legal hold pauses every deletion from the audit streams. Archives are copied to the off-site backup bucket when <code>BACKUP_S3_BUCKET</code> is set. See <a href="/docs/security#audit-retention-and-archives">audit retention and archives</a>.</p>
