@@ -249,6 +249,9 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
             'target',
             'slo',
             'source',
+            'queue',
+            'workflow',
+            'min_runs',
           ].includes(k) ||
           (typeof v !== 'string' && typeof v !== 'number')
         )

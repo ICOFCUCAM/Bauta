@@ -511,3 +511,87 @@ async function errorDialog(/** @type {string} */ fp) {
     ),
   );
 }
+
+/** Silences on the Alerts tab: while one covers a rule, its incidents are recorded but nobody is told. */
+export async function silencesPanel(/** @type {any[]} */ rules) {
+  const silences = await api.get('/admin/v1/alerts/silences');
+  const create = async () => {
+    const every = 'every rule';
+    const v = await formDialog(
+      'Silence alerts',
+      [
+        { name: 'rule', label: 'Rule', type: 'select', options: [every, ...rules.map((r) => r.name)], value: every },
+        {
+          name: 'severity',
+          label: 'Only this severity',
+          type: 'select',
+          options: ['any', 'critical', 'warning', 'info'],
+          value: 'any',
+        },
+        { name: 'duration_minutes', label: 'For (minutes)', type: 'number', value: 60, required: true },
+        { name: 'reason', label: 'Reason', required: true, placeholder: 'Database upgrade, 22:00–23:00' },
+      ],
+      'Silence',
+      {
+        intro:
+          'Incidents still open and are recorded; channels are not told. If a rule still fires when the silence ends, its channels are told then.',
+      },
+    );
+    if (!v) return;
+    try {
+      await api.post('/admin/v1/alerts/silences', {
+        rule_id: v.rule === every ? null : (rules.find((r) => r.name === v.rule)?.id ?? null),
+        severity: v.severity === 'any' ? null : v.severity,
+        duration_minutes: Number(v.duration_minutes),
+        reason: v.reason,
+      });
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  return h(
+    'section',
+    null,
+    h(
+      'div',
+      { class: 'toolbar' },
+      h('h2', null, `Silences (${silences.length})`),
+      h('button', { class: 'secondary', onclick: create }, 'New silence'),
+    ),
+    silences.length
+      ? h(
+          'ul',
+          null,
+          silences.map((/** @type {any} */ x) =>
+            h(
+              'li',
+              null,
+              h('span', { class: ['badge', x.active ? 'warn' : ''] }, x.active ? 'active' : 'scheduled'),
+              ' ',
+              h('strong', null, x.rule_name ?? 'Every rule'),
+              x.severity ? ` (${x.severity})` : '',
+              ` until ${when(x.ends_at)}: ${x.reason}`,
+              h('small', { class: 'muted' }, ` · ${x.created_by ?? ''}`),
+              ' ',
+              h(
+                'button',
+                {
+                  class: 'ghost',
+                  onclick: async () => {
+                    try {
+                      await api.del(`/admin/v1/alerts/silences/${x.id}`);
+                      refresh();
+                    } catch (e) {
+                      reportError(e);
+                    }
+                  },
+                },
+                'End now',
+              ),
+            ),
+          ),
+        )
+      : h('p', { class: 'muted' }, 'No silences. Silence alerts during planned maintenance so nobody is paged for it.'),
+  );
+}

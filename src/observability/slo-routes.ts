@@ -76,6 +76,68 @@ export function sloRoutes(app: FastifyInstance, ctx: Ctx, slos: SloService) {
     return reply.code(201).send(made);
   });
 
+  // ------------------------------------------------------------------ silences (M3.3)
+
+  app.get('/admin/v1/alerts/silences', async (req) => {
+    await requireService(ctx, req);
+    const all = (req.query as { all?: string }).all === 'true';
+    return (
+      await db.query(
+        `SELECT s.*, r.name AS rule_name, s.starts_at <= now() AND s.ends_at > now() AS active
+           FROM bauta.alert_silences s LEFT JOIN bauta.alert_rules r ON r.id = s.rule_id
+          WHERE $1 OR s.ends_at > now() ORDER BY s.ends_at DESC LIMIT 200`,
+        [all],
+      )
+    ).rows;
+  });
+
+  app.post('/admin/v1/alerts/silences', async (req, reply) => {
+    const claims = await requireService(ctx, req);
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const ruleId = b.rule_id ?? null;
+    if (ruleId !== null && (typeof ruleId !== 'string' || !/^[0-9a-f-]{36}$/i.test(ruleId)))
+      throw new ApiError(400, 'rule_id must be a rule id (or null for every rule)');
+    const severity = b.severity ?? null;
+    if (severity !== null && !['info', 'warning', 'critical'].includes(String(severity)))
+      throw new ApiError(400, 'severity must be info, warning or critical (or null for every severity)');
+    const starts = b.starts_at === undefined ? new Date() : new Date(String(b.starts_at));
+    const ends =
+      b.ends_at !== undefined
+        ? new Date(String(b.ends_at))
+        : new Date(starts.getTime() + Number(b.duration_minutes ?? NaN) * 60_000);
+    if (Number.isNaN(starts.getTime()) || Number.isNaN(ends.getTime()))
+      throw new ApiError(400, 'Give ends_at (a time) or duration_minutes, and optionally starts_at');
+    if (ends <= starts) throw new ApiError(400, 'A silence must end after it starts');
+    if (ends.getTime() - starts.getTime() > 30 * 86_400_000)
+      throw new ApiError(400, 'A silence lasts at most 30 days: turn the rule off instead');
+    const reason = String(b.reason ?? '').trim();
+    if (!reason || reason.length > 500) throw new ApiError(400, 'reason is required (at most 500 characters)');
+    if (ruleId && !(await db.query(`SELECT 1 FROM bauta.alert_rules WHERE id = $1`, [ruleId])).rowCount)
+      throw new ApiError(404, 'No such alert rule');
+    const r = await db.query(
+      `INSERT INTO bauta.alert_silences (rule_id, severity, starts_at, ends_at, reason, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+      [ruleId, severity, starts, ends, reason, actor(claims)],
+    );
+    await audit(ctx, req, claims, 'alert.silence', r.rows[0].id, { rule_id: ruleId, severity, ends_at: ends, reason });
+    return reply.code(201).send(r.rows[0]);
+  });
+
+  /** End a silence now (it stays in the history). */
+  app.delete('/admin/v1/alerts/silences/:id', async (req, reply) => {
+    const claims = await requireService(ctx, req);
+    const id = (req.params as { id: string }).id;
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ApiError(400, 'A silence id is a uuid');
+    const r = await db.query(
+      `UPDATE bauta.alert_silences SET ends_at = greatest(starts_at + interval '1 millisecond', least(ends_at, now()))
+        WHERE id = $1 RETURNING id`,
+      [id],
+    );
+    if (!r.rowCount) throw new ApiError(404, 'No such silence');
+    await audit(ctx, req, claims, 'alert.unsilence', id);
+    return reply.code(204).send();
+  });
+
   // ------------------------------------------------------------------ incidents
 
   const incident = async (id: string) => {

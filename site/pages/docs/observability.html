@@ -285,6 +285,9 @@
 <tr><td><code>leaked_secret_keys</code></td><td>Secret API keys marked leaked and not yet revoked (<a href="/docs/api-access#leaked-secret-keys">api-access.md</a>)</td></tr>
 <tr><td><code>slo_burn_rate</code> (<code>slo</code>)</td><td>An SLO's error budget burn rate (<a href="#slos">SLOs</a>)</td></tr>
 <tr><td><code>error_groups_new</code> (<code>source</code>)</td><td>Error groups new or regressed in the window (<a href="#errors">Errors</a>)</td></tr>
+<tr><td><code>queue_backlog</code>, <code>queue_oldest_age_seconds</code> (<code>queue</code>)</td><td>Messages waiting in the deepest queue (or the one named) / age of its oldest message, from the per-minute queue samples</td></tr>
+<tr><td><code>workflow_failure_rate</code> (<code>workflow</code>, <code>min_runs</code>)</td><td>% of finished workflow runs that failed (not judged until <code>min_runs</code>, 5 by default, have finished)</td></tr>
+<tr><td><code>cdn_purges_failing</code></td><td>CDN purges that failed and are waiting to be retried</td></tr>
 </tbody>
 </table></div>
 <p>When a rule fires, an <strong>incident</strong> opens and its <strong>channels</strong> are told; while it keeps firing nothing more is sent; when it comes back, the incident resolves and the channels are told again. Channels:</p>
@@ -300,6 +303,8 @@
 </tbody>
 </table></div>
 <p>Targets are stored encrypted and never returned; URLs on private networks are refused (as for webhooks). <strong>Send a test</strong> checks a channel. Firing and resolution are also in the log (<code>alert.firing</code>, <code>alert.resolved</code>).</p>
+<h3 id="silences">Silences</h3>
+<p>A <strong>silence</strong> keeps the channels quiet for one rule, every rule of a severity, or every rule, for up to 30 days (planned maintenance, a known outage at a provider). While it lasts, incidents still open and are recorded (marked silenced, logged as <code>alert.silenced</code>), but nobody is told. If a rule still fires when its silence ends, its channels are told then; an incident that opens and resolves inside a silence sends nothing. A silence needs a reason, can start later, and can be ended early; both are in the audit log (<code>alert.silence</code>, <code>alert.unsilence</code>). Studio: Observability → Alerts → New silence. API: <code>GET /admin/v1/alerts/silences</code> (<code>all=true</code> for past ones), <code>POST</code> (<code>rule_id</code> or <code>severity</code> or neither, <code>duration_minutes</code> or <code>ends_at</code>, <code>starts_at</code>, <code>reason</code>), <code>DELETE /admin/v1/alerts/silences/{id}</code>.</p>
 <h3 id="incidents">Incidents</h3>
 <p>An incident can be <strong>acknowledged</strong> (it records who and when, and assigns the incident to them if nobody is), <strong>assigned</strong> to someone else, given <strong>notes</strong> (a timeline of what was tried), and <strong>resolved</strong> by hand (if its rule still fires at the next check, a new incident opens). A rule's <strong>runbook link</strong> is copied onto each incident it opens and can be changed on the incident. Every change is in the audit log (<code>incident.acknowledge</code>, <code>incident.update</code>, <code>incident.note</code>, <code>incident.resolve</code>). Studio: Observability → Alerts, click an incident. API: <code>GET /admin/v1/alerts/incidents/{id}</code>, <code>POST …/acknowledge</code>, <code>PATCH</code> (<code>assignee</code>, <code>runbook_url</code>), <code>POST …/notes</code> (<code>text</code>), <code>POST …/resolve</code>.</p>
 <h2 id="slos">SLOs</h2>

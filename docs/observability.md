@@ -111,33 +111,36 @@ Each server samples every minute (`bauta.metric_points`): `process_cpu_percent`,
 
 A rule measures something over a window and fires when it crosses its threshold (above, or below for free disk space). Rules are checked every minute by one server.
 
-| Kind                                                                           | Measures                                                                                                 |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| `error_rate` (`service`, `min_requests`)                                       | % of requests answered 5xx                                                                               |
-| `latency_p95` (`service`)                                                      | p95 latency in ms                                                                                        |
-| `failed_logins`                                                                | Failed sign-ins                                                                                          |
-| `security_events` (`min_severity`, 4 by default)                               | Sentinel events at or above a severity                                                                   |
-| `function_errors` (`function`)                                                 | Failed invocations                                                                                       |
-| `webhook_dead`, `webhook_backlog`                                              | Deliveries given up / waiting                                                                            |
-| `disk_free_percent`                                                            | Lowest free disk space (below the threshold fires)                                                       |
-| `db_connections_percent`, `db_lock_waits`, `db_longest_query_seconds`          | Database saturation                                                                                      |
-| `event_loop_delay`                                                             | A server's event loop delay (p99, ms)                                                                    |
-| `backup_age_hours`                                                             | Hours since the last successful backup                                                                   |
-| `pitr_streaming`                                                               | 1 while point-in-time recovery is on and its WAL stream is not running (threshold 0)                     |
-| `wal_slot_retained_bytes`                                                      | Bytes of WAL the database server keeps for the PITR replication slot (it grows while the stream is down) |
-| `replica_lag_bytes`                                                            | Bytes the furthest streaming replica is behind in replay (0 without replicas)                            |
-| `drill_age_days`                                                               | Days since a recovery drill last proved recovery exact (1000000 when none has)                           |
-| `servers_down`                                                                 | Servers that stopped reporting                                                                           |
-| `db_size_bytes`, `storage_bytes`, `monthly_active_users`, `egress_bytes_month` | Usage limits                                                                                             |
-| `log_count` (`service`, `level`, `event`)                                      | Log entries matching a filter, e.g. `event: "security.blocked"`                                          |
-| `audit_actions` (`action`, `actor`, `target`)                                  | Audit log entries matching, e.g. `action: "member.role.*"` with threshold 0 (any); needs `audit:read`    |
-| `realtime_connections_percent`                                                 | Realtime connections as a % of the limit                                                                 |
-| `realtime_authz_p95`, `realtime_authz_denied`                                  | Channel authorization time (p95, ms) / refused joins                                                     |
-| `database_unavailable`                                                         | 1 when the database is unreachable, in recovery, read-only, or near transaction ID wraparound            |
-| `cron_failures`                                                                | Failed SQL cron runs and scheduled function runs                                                         |
-| `leaked_secret_keys`                                                           | Secret API keys marked leaked and not yet revoked ([api-access.md](api-access.md#leaked-secret-keys))    |
-| `slo_burn_rate` (`slo`)                                                        | An SLO's error budget burn rate ([SLOs](#slos))                                                          |
-| `error_groups_new` (`source`)                                                  | Error groups new or regressed in the window ([Errors](#errors))                                          |
+| Kind                                                                           | Measures                                                                                                                |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `error_rate` (`service`, `min_requests`)                                       | % of requests answered 5xx                                                                                              |
+| `latency_p95` (`service`)                                                      | p95 latency in ms                                                                                                       |
+| `failed_logins`                                                                | Failed sign-ins                                                                                                         |
+| `security_events` (`min_severity`, 4 by default)                               | Sentinel events at or above a severity                                                                                  |
+| `function_errors` (`function`)                                                 | Failed invocations                                                                                                      |
+| `webhook_dead`, `webhook_backlog`                                              | Deliveries given up / waiting                                                                                           |
+| `disk_free_percent`                                                            | Lowest free disk space (below the threshold fires)                                                                      |
+| `db_connections_percent`, `db_lock_waits`, `db_longest_query_seconds`          | Database saturation                                                                                                     |
+| `event_loop_delay`                                                             | A server's event loop delay (p99, ms)                                                                                   |
+| `backup_age_hours`                                                             | Hours since the last successful backup                                                                                  |
+| `pitr_streaming`                                                               | 1 while point-in-time recovery is on and its WAL stream is not running (threshold 0)                                    |
+| `wal_slot_retained_bytes`                                                      | Bytes of WAL the database server keeps for the PITR replication slot (it grows while the stream is down)                |
+| `replica_lag_bytes`                                                            | Bytes the furthest streaming replica is behind in replay (0 without replicas)                                           |
+| `drill_age_days`                                                               | Days since a recovery drill last proved recovery exact (1000000 when none has)                                          |
+| `servers_down`                                                                 | Servers that stopped reporting                                                                                          |
+| `db_size_bytes`, `storage_bytes`, `monthly_active_users`, `egress_bytes_month` | Usage limits                                                                                                            |
+| `log_count` (`service`, `level`, `event`)                                      | Log entries matching a filter, e.g. `event: "security.blocked"`                                                         |
+| `audit_actions` (`action`, `actor`, `target`)                                  | Audit log entries matching, e.g. `action: "member.role.*"` with threshold 0 (any); needs `audit:read`                   |
+| `realtime_connections_percent`                                                 | Realtime connections as a % of the limit                                                                                |
+| `realtime_authz_p95`, `realtime_authz_denied`                                  | Channel authorization time (p95, ms) / refused joins                                                                    |
+| `database_unavailable`                                                         | 1 when the database is unreachable, in recovery, read-only, or near transaction ID wraparound                           |
+| `cron_failures`                                                                | Failed SQL cron runs and scheduled function runs                                                                        |
+| `leaked_secret_keys`                                                           | Secret API keys marked leaked and not yet revoked ([api-access.md](api-access.md#leaked-secret-keys))                   |
+| `slo_burn_rate` (`slo`)                                                        | An SLO's error budget burn rate ([SLOs](#slos))                                                                         |
+| `error_groups_new` (`source`)                                                  | Error groups new or regressed in the window ([Errors](#errors))                                                         |
+| `queue_backlog`, `queue_oldest_age_seconds` (`queue`)                          | Messages waiting in the deepest queue (or the one named) / age of its oldest message, from the per-minute queue samples |
+| `workflow_failure_rate` (`workflow`, `min_runs`)                               | % of finished workflow runs that failed (not judged until `min_runs`, 5 by default, have finished)                      |
+| `cdn_purges_failing`                                                           | CDN purges that failed and are waiting to be retried                                                                    |
 
 When a rule fires, an **incident** opens and its **channels** are told; while it keeps firing nothing more is sent; when it comes back, the incident resolves and the channels are told again. Channels:
 
@@ -151,6 +154,10 @@ When a rule fires, an **incident** opens and its **channels** are told; while it
 | `pagerduty` | Integration (routing) key | Events API v2: trigger, then resolve (same dedup key)                                                              |
 
 Targets are stored encrypted and never returned; URLs on private networks are refused (as for webhooks). **Send a test** checks a channel. Firing and resolution are also in the log (`alert.firing`, `alert.resolved`).
+
+### Silences
+
+A **silence** keeps the channels quiet for one rule, every rule of a severity, or every rule, for up to 30 days (planned maintenance, a known outage at a provider). While it lasts, incidents still open and are recorded (marked silenced, logged as `alert.silenced`), but nobody is told. If a rule still fires when its silence ends, its channels are told then; an incident that opens and resolves inside a silence sends nothing. A silence needs a reason, can start later, and can be ended early; both are in the audit log (`alert.silence`, `alert.unsilence`). Studio: Observability → Alerts → New silence. API: `GET /admin/v1/alerts/silences` (`all=true` for past ones), `POST` (`rule_id` or `severity` or neither, `duration_minutes` or `ends_at`, `starts_at`, `reason`), `DELETE /admin/v1/alerts/silences/{id}`.
 
 ### Incidents
 

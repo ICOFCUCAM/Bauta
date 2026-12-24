@@ -18,7 +18,7 @@ import {
 } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { logQueries, rangeOf, reports } from './observability-more.js';
-import { errorsSection, incidentDialog, slosSection } from './observability-slos.js';
+import { errorsSection, incidentDialog, silencesPanel, slosSection } from './observability-slos.js';
 
 /** Observability (design 07): health, logs, traces, dashboards, alerts, drains and usage. */
 
@@ -1682,6 +1682,7 @@ async function alerts() {
     api.get('/admin/v1/alerts/kinds'),
   ]);
   const channelNames = new Map(channels.map((/** @type {any} */ c) => [c.id, c.name]));
+  const silences = await silencesPanel(rules);
   const ruleForm = async (/** @type {any} */ r) => {
     const kindOptions = Object.keys(kinds.rules);
     const v = await formDialog(
@@ -1998,6 +1999,7 @@ async function alerts() {
           ),
         )
       : empty('No channels. Alerts can go to e-mail, a signed webhook, Slack, Discord, Microsoft Teams or PagerDuty.'),
+    silences,
     h('h2', null, 'History'),
     incidents.length
       ? h(

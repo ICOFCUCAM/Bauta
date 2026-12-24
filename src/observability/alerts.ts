@@ -75,6 +75,29 @@ export const RULE_KINDS: Record<
     direction: 'above',
     params: ['action', 'actor', 'target'],
   },
+  queue_backlog: {
+    label: 'Messages waiting in a queue (the deepest, or the one named)',
+    unit: 'count',
+    direction: 'above',
+    params: ['queue'],
+  },
+  queue_oldest_age_seconds: {
+    label: 'Age of the oldest message waiting in a queue',
+    unit: 's',
+    direction: 'above',
+    params: ['queue'],
+  },
+  workflow_failure_rate: {
+    label: 'Workflow runs that failed (% of finished runs; min_runs, 5 by default)',
+    unit: '%',
+    direction: 'above',
+    params: ['workflow', 'min_runs'],
+  },
+  cdn_purges_failing: {
+    label: 'CDN purges that failed and are waiting to be retried',
+    unit: 'count',
+    direction: 'above',
+  },
   error_groups_new: {
     label: 'New or regressed error groups (source: server or function)',
     unit: 'count',
@@ -120,6 +143,9 @@ export interface Incident {
   resolved_at: Date | null;
   message: string;
   last_value: number | null;
+  notified_at?: Date | null;
+  /** Opened while a silence covered its rule: nobody was told (M3.3). */
+  silenced?: boolean;
 }
 
 const LOCK = 0x414c5254; // "ALRT"
@@ -336,6 +362,33 @@ export class AlertEngine {
              AND ($3::text IS NULL OR actor = $3) AND ($4::text IS NULL OR target = $4)`,
           [w, p.action ? String(p.action) : null, p.actor ? String(p.actor) : null, p.target ? String(p.target) : null],
         );
+      case 'queue_backlog':
+      case 'queue_oldest_age_seconds': {
+        // The latest sample of each queue in the window (sampled every minute on one server).
+        const col = rule.kind === 'queue_backlog' ? 'depth' : 'coalesce(oldest_age_secs, 0)';
+        return one(
+          `SELECT coalesce(max(v), 0) AS v FROM (SELECT DISTINCT ON (queue_name) ${col} AS v FROM bauta.queue_samples
+             WHERE at > now() - make_interval(mins => $1) AND ($2::text IS NULL OR queue_name = $2)
+             ORDER BY queue_name, at DESC) x`,
+          [Math.max(w, 2), p.queue ? String(p.queue) : null],
+        );
+      }
+      case 'workflow_failure_rate': {
+        const r = (
+          await this.db.query(
+            `SELECT count(*) FILTER (WHERE r.status IN ('succeeded', 'failed')) AS finished,
+                    count(*) FILTER (WHERE r.status = 'failed') AS failed
+               FROM bauta.workflow_runs r JOIN bauta.workflows w ON w.id = r.workflow_id
+              WHERE r.finished_at > now() - make_interval(mins => $1) AND ($2::text IS NULL OR w.name = $2)`,
+            [w, p.workflow ? String(p.workflow) : null],
+          )
+        ).rows[0];
+        const finished = Number(r.finished);
+        if (finished < Number(p.min_runs ?? 5)) return 0;
+        return Math.round((Number(r.failed) / finished) * 10000) / 100;
+      }
+      case 'cdn_purges_failing':
+        return one(`SELECT count(*) AS v FROM storage.cdn_purges WHERE attempts > 0`, []);
       case 'error_groups_new':
         return this.deps.newErrorGroups ? this.deps.newErrorGroups(w, p.source ? String(p.source) : undefined) : null;
       case 'slo_burn_rate': {
@@ -398,29 +451,41 @@ export class AlertEngine {
             )
           ).rows[0];
           const fire = this.firing(rule, value);
+          const silence = fire ? await this.silenceFor(rule) : null;
           if (fire && !open) {
             const message = `${rule.name}: ${RULE_KINDS[rule.kind]?.label ?? rule.kind} is ${format(value!, rule.kind)} (threshold ${format(rule.threshold, rule.kind)})`;
             const inc = (
               await this.db.query<Incident>(
-                `INSERT INTO bauta.alert_incidents (rule_id, rule_name, severity, peak_value, last_value, message, runbook_url)
-                 VALUES ($1, $2, $3, $4, $4, $5, $6) RETURNING *`,
-                [rule.id, rule.name, rule.severity, value, message, rule.runbook_url ?? null],
+                `INSERT INTO bauta.alert_incidents (rule_id, rule_name, severity, peak_value, last_value, message, runbook_url, silenced)
+                 VALUES ($1, $2, $3, $4, $4, $5, $6, $7) RETURNING *`,
+                [rule.id, rule.name, rule.severity, value, message, rule.runbook_url ?? null, silence !== null],
               )
             ).rows[0];
             opened.push(inc.id);
             this.deps.log({
               level: rule.severity === 'critical' ? 'error' : 'warn',
-              event: 'alert.firing',
-              message,
-              data: { rule: rule.id, incident: Number(inc.id), value },
+              event: silence ? 'alert.silenced' : 'alert.firing',
+              message: silence ? `${message} (silenced: ${silence.reason || 'no reason given'})` : message,
+              data: { rule: rule.id, incident: Number(inc.id), value, ...(silence ? { silence: silence.id } : {}) },
             });
-            await this.notify(rule, inc, 'firing');
+            if (!silence) await this.notify(rule, inc, 'firing');
           } else if (open && fire) {
             await this.db.query(
               `UPDATE bauta.alert_incidents SET last_value = $2,
                       peak_value = CASE WHEN $3 = 'below' THEN least(peak_value, $2) ELSE greatest(peak_value, $2) END WHERE id = $1`,
               [open.id, value, RULE_KINDS[rule.kind]?.direction ?? 'above'],
             );
+            // The silence ended while it still fires: tell the channels now.
+            if (open.silenced && !silence) {
+              await this.db.query(`UPDATE bauta.alert_incidents SET silenced = false WHERE id = $1`, [open.id]);
+              this.deps.log({
+                level: rule.severity === 'critical' ? 'error' : 'warn',
+                event: 'alert.firing',
+                message: `${open.message} (silence ended)`,
+                data: { rule: rule.id, incident: Number(open.id), value },
+              });
+              await this.notify(rule, open, 'firing');
+            }
           } else if (open && !fire) {
             const inc = (
               await this.db.query<Incident>(
@@ -435,7 +500,8 @@ export class AlertEngine {
               message: `${rule.name}: resolved`,
               data: { rule: rule.id, incident: Number(inc.id), value },
             });
-            await this.notify(rule, inc, 'resolved');
+            // Channels never told it fired (it was silenced throughout) are not told it resolved.
+            if (!open.silenced) await this.notify(rule, inc, 'resolved');
           }
         }
         // Incidents of deleted or disabled rules resolve.
@@ -453,6 +519,21 @@ export class AlertEngine {
   }
 
   // ------------------------------------------------------------------ delivery
+
+  /** The active silence covering a rule, if any (M3.3). */
+  async silenceFor(rule: Pick<AlertRule, 'id' | 'severity'>): Promise<{ id: string; reason: string } | null> {
+    return (
+      (
+        await this.db.query<{ id: string; reason: string }>(
+          `SELECT id, reason FROM bauta.alert_silences
+            WHERE starts_at <= now() AND ends_at > now()
+              AND (rule_id IS NULL OR rule_id = $1) AND (severity IS NULL OR severity = $2)
+            ORDER BY ends_at DESC LIMIT 1`,
+          [rule.id, rule.severity],
+        )
+      ).rows[0] ?? null
+    );
+  }
 
   private async notify(rule: AlertRule, inc: Incident, state: 'firing' | 'resolved') {
     if (!rule.channels.length) return;

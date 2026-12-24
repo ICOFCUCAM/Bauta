@@ -1809,6 +1809,33 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(400, 403) },
         }),
       },
+      '/admin/v1/alerts/silences': {
+        get: op('Observability', 'Silences that have not ended (all=true: also past ones)', SERVICE, {
+          parameters: [query('all', 'true: include ended silences')],
+          responses: { 200: ok('Result'), ...errors(403) },
+        }),
+        post: op('Observability', 'Silence one rule, a severity, or every rule for a while', SERVICE, {
+          requestBody: json({
+            type: 'object',
+            required: ['reason'],
+            properties: {
+              rule_id: { type: 'string', nullable: true },
+              severity: { type: 'string', nullable: true, enum: ['info', 'warning', 'critical'] },
+              starts_at: { type: 'string', format: 'date-time' },
+              ends_at: { type: 'string', format: 'date-time' },
+              duration_minutes: { type: 'integer' },
+              reason: { type: 'string' },
+            },
+          }),
+          responses: { 201: ok('Result'), ...errors(400, 403, 404) },
+        }),
+      },
+      '/admin/v1/alerts/silences/{id}': {
+        delete: op('Observability', 'End a silence now', SERVICE, {
+          parameters: [path('id', 'Silence id')],
+          responses: { 204: { description: 'Ended' }, ...errors(400, 403, 404) },
+        }),
+      },
       '/admin/v1/alerts/incidents/{id}': {
         get: op('Observability', 'An incident with its notes, acknowledgement, assignee and rule', SERVICE, {
           parameters: [path('id', 'Incident id')],
