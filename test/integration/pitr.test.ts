@@ -255,8 +255,16 @@ test('the archive is copied off-site, and recovery works after the local archive
       keys.join(' '),
     );
     assert.ok(keys.includes('prod/pitr/key.json'));
-    // A second sync uploads nothing new.
-    const before = state!.uploaded_files;
+    // A sync with nothing new locally uploads nothing. The switched segment can finish archiving
+    // just after the first sync, so let the archive settle first.
+    let before = state!.uploaded_files;
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      await s.pitr.tick();
+      const now = (await s.pitr.syncOffsite())!.uploaded_files;
+      if (now === before) break;
+      before = now;
+    }
     assert.equal((await s.pitr.syncOffsite())!.uploaded_files, before);
     const status = (await api('GET', '/admin/v1/backups/pitr')).json();
     assert.equal(status.offsite.error, null);

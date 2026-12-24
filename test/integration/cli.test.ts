@@ -355,7 +355,8 @@ test('link to a project with a scoped token; --remote commands; insufficient per
   assert.match((await run('migration', 'list', '--remote')).text, /Up to date/);
   const denied = await run('migration', 'up', '--remote');
   assert.equal(denied.code, 1);
-  assert.match(denied.text, /sql:write/);
+  // Applying migrations runs as the database owner (M1.13, D-4).
+  assert.match(denied.text, /sql:owner/);
   assert.match(denied.text, /Studio → Access/);
 
   const deployer = await mk(['functions:read', 'functions:write', 'project:read']);
