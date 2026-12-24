@@ -149,3 +149,74 @@ test('challenges expire after too many wrong codes', async () => {
   const after5 = await call('POST', `/auth/v1/factors/${id}/verify`, token, { challenge_id: ch.id, code: '123456' });
   assert.equal(after5.json().error, 'mfa_challenge_expired');
 });
+
+test('recovery codes: shown once, each works once in place of the factor, and only with MFA on', async () => {
+  const email = 'recover@example.com';
+  const password = 'amber kettle orchard 4';
+  let token = (await call('POST', '/auth/v1/signup', undefined, { email, password })).json().access_token as string;
+  // Without a verified factor there is nothing to stand in for.
+  assert.equal((await call('POST', '/auth/v1/factors/recovery-codes', token)).json().error, 'mfa_not_enabled');
+
+  const { id, totp: t } = (await call('POST', '/auth/v1/factors', token, { factor_type: 'totp' })).json();
+  const ch = (await call('POST', `/auth/v1/factors/${id}/challenge`, token)).json();
+  token = (
+    await call('POST', `/auth/v1/factors/${id}/verify`, token, { challenge_id: ch.id, code: codeFor(t.secret) })
+  ).json().access_token;
+  const made = await call('POST', '/auth/v1/factors/recovery-codes', token);
+  assert.equal(made.statusCode, 200, made.body);
+  const codes = made.json().codes as string[];
+  assert.equal(codes.length, 10);
+  assert.equal(new Set(codes).size, 10);
+  for (const c of codes) assert.match(c, /^[a-z2-9]{5}-[a-z2-9]{5}$/);
+  const stored = await s.ctx.db.query(
+    `SELECT code_hash FROM auth.mfa_recovery_codes r JOIN auth.users u ON u.id = r.user_id WHERE u.email = $1`,
+    [email],
+  );
+  assert.equal(stored.rowCount, 10);
+  assert.ok(!stored.rows.some((r) => codes.some((c) => r.code_hash.includes(c.replace('-', '')))), 'only hashes');
+
+  // A new password sign-in is aal1; an aal1 session can't make new codes.
+  const signIn = async () =>
+    (await call('POST', '/auth/v1/token?grant_type=password', undefined, { email, password })).json()
+      .access_token as string;
+  let fresh = await signIn();
+  assert.equal(claimsOf(fresh).aal, 'aal1');
+  assert.equal((await call('POST', '/auth/v1/factors/recovery-codes', fresh)).json().error, 'insufficient_aal');
+  assert.equal((await call('POST', '/auth/v1/factors/recovery', fresh, { code: 'aaaaa-bbbbb' })).statusCode, 422);
+
+  // Typed with spaces and capitals: still the code. The session becomes aal2.
+  const used = await call('POST', '/auth/v1/factors/recovery', fresh, {
+    code: ` ${codes[0].toUpperCase().replace('-', ' ')} `,
+  });
+  assert.equal(used.statusCode, 200, used.body);
+  assert.equal(used.json().recovery_codes_remaining, 9);
+  const upgraded = claimsOf(used.json().access_token);
+  assert.equal(upgraded.aal, 'aal2');
+  assert.equal(upgraded.session_id, claimsOf(fresh).session_id, 'the same session, upgraded');
+  assert.ok(upgraded.amr.some((a: { method: string }) => a.method === 'mfa/recovery'));
+  assert.equal((await call('GET', '/rest/v1/vault', used.json().access_token)).json().length, 1);
+  const left = (await call('GET', '/auth/v1/factors/recovery-codes', used.json().access_token)).json();
+  assert.deepEqual([left.total, left.remaining], [10, 9]);
+
+  // A spent code doesn't work again.
+  fresh = await signIn();
+  const again = await call('POST', '/auth/v1/factors/recovery', fresh, { code: codes[0] });
+  assert.equal(again.json().error, 'mfa_verification_failed');
+
+  // New codes replace the old ones.
+  const renewed = (await call('POST', '/auth/v1/factors/recovery-codes', used.json().access_token)).json().codes;
+  fresh = await signIn();
+  assert.equal((await call('POST', '/auth/v1/factors/recovery', fresh, { code: codes[1] })).statusCode, 422);
+
+  // Removing the last factor ends MFA: the codes no longer give aal2.
+  assert.equal((await call('DELETE', `/auth/v1/factors/${id}`, used.json().access_token)).statusCode, 204);
+  fresh = await signIn();
+  assert.equal((await call('POST', '/auth/v1/factors/recovery', fresh, { code: renewed[0] })).statusCode, 422);
+
+  const trail = await s.ctx.db.query(
+    `SELECT payload->>'action' AS action FROM auth.audit_log_entries WHERE payload->>'actor_username' = $1`,
+    [email],
+  );
+  const actions = trail.rows.map((r) => r.action);
+  assert.ok(actions.includes('recovery_codes_generated') && actions.includes('recovery_code_used'), String(actions));
+});

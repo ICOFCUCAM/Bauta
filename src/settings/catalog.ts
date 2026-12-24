@@ -144,6 +144,13 @@ const base: SettingDef[] = [
     type: 'bool',
   },
   {
+    key: 'AUTH_MANUAL_LINKING',
+    section: 'auth.signups',
+    label: 'Allow manual identity linking',
+    help: 'A signed-in user can add another sign-in provider to their account (supabase.auth.linkIdentity). Needs an aal2 session once they use MFA.',
+    type: 'bool',
+  },
+  {
     key: 'AUTH_ANONYMOUS_ENABLED',
     section: 'auth.signups',
     label: 'Allow anonymous sign-ins',
@@ -460,7 +467,7 @@ const base: SettingDef[] = [
     key: 'AUTH_SECURITY_NOTIFICATIONS',
     section: 'auth.notices',
     label: 'Email the user when',
-    help: 'password_changed, email_changed, phone_changed, identity_linked, identity_unlinked, mfa_factor_enrolled, mfa_factor_unenrolled. One per line.',
+    help: 'password_changed, email_changed, phone_changed, identity_linked, identity_unlinked, mfa_factor_enrolled, mfa_factor_unenrolled, mfa_recovery_code_used. One per line.',
     type: 'list',
   },
   {

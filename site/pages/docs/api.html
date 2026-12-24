@@ -219,6 +219,7 @@
 <tr><td><code>DELETE /sessions/{id}</code></td><td>user</td><td>Revoke one session</td></tr>
 <tr><td><code>GET /devices</code></td><td>user</td><td>Devices the user signed in from (<code>id</code>, <code>identified</code>, <code>first_seen_at</code>, <code>last_seen_at</code>, <code>ip</code>, <code>user_agent</code>, <code>sessions</code>, <code>current</code>)</td></tr>
 <tr><td><code>DELETE /devices/{id}</code></td><td>user</td><td>Sign a device out: ends its sessions at once and forgets it</td></tr>
+<tr><td><code>GET /user/identities/authorize?provider=…</code></td><td>user</td><td>Link another OAuth provider to this account (supabase-js <code>linkIdentity</code>): with <code>skip_http_redirect=true</code> the answer is <code>{url}</code>, else a redirect. Only with <code>AUTH_MANUAL_LINKING=true</code>; needs <code>aal2</code> once the user has MFA. An identity already on another account is refused (<code>identity_already_exists</code>).</td></tr>
 <tr><td><code>DELETE /user/identities/{id}</code></td><td>user</td><td>Unlink an OAuth identity (one sign-in method must remain)</td></tr>
 <tr><td><code>GET /user/export</code></td><td>user</td><td>Download what Bauta holds about you, as JSON; only with <code>AUTH_SELF_EXPORT=true</code>, once every <code>AUTH_SELF_EXPORT_INTERVAL_HOURS</code></td></tr>
 </tbody>
@@ -236,6 +237,9 @@
 <tr><td><code>GET /factors/aal</code></td><td>user</td><td><code>{current_level, next_level, current_amr}</code></td></tr>
 <tr><td><code>POST /factors/{id}/challenge</code></td><td>user</td><td>→ <code>{id, expires_at}</code> (5 minutes)</td></tr>
 <tr><td><code>POST /factors/{id}/verify</code></td><td>user</td><td><code>{challenge_id, code}</code> → a new session at <code>aal2</code> (same session id)</td></tr>
+<tr><td><code>POST /factors/recovery-codes</code></td><td>user</td><td>→ <code>{codes, created_at}</code>: 10 one-time recovery codes, shown only now; earlier codes stop working. Needs a verified factor and <code>aal2</code>.</td></tr>
+<tr><td><code>GET /factors/recovery-codes</code></td><td>user</td><td><code>{total, remaining, created_at}</code></td></tr>
+<tr><td><code>POST /factors/recovery</code></td><td>user</td><td><code>{code}</code> → this session at <code>aal2</code> (amr <code>mfa/recovery</code>) and <code>recovery_codes_remaining</code>. Each code works once, and only while the user has a verified factor.</td></tr>
 <tr><td><code>DELETE /factors/{id}</code></td><td>user</td><td>Remove a factor (<code>aal2</code> required for verified factors)</td></tr>
 </tbody>
 </table></div>

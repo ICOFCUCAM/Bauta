@@ -1,4 +1,4 @@
-import { authAudit } from './audit-trail.js';
+import { authAudit, writeAuthAudit } from './audit-trail.js';
 import {
   createCipheriv,
   createDecipheriv,
@@ -138,6 +138,11 @@ export class SecretBox {
 const CHALLENGE_TTL_SEC = 300;
 const MAX_CHALLENGE_ATTEMPTS = 5;
 
+const RECOVERY_CODES = 10;
+const RECOVERY_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+/** A recovery code as typed: case, spaces and the dash don't matter. */
+const normRecoveryCode = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
 export function mfaRoutes(app: FastifyInstance, ctx: Ctx) {
   const { db, sentinel, cfg } = ctx;
   const box = new SecretBox(cfg.jwtSecret);
@@ -273,6 +278,121 @@ export function mfaRoutes(app: FastifyInstance, ctx: Ctx) {
     return { ...rows[0], type: 'phone', phone: maskPhone(factor.phone) };
   });
 
+  /**
+   * Make this session aal2 inside the caller's transaction: a new refresh token in the same session,
+   * older ones revoked (an in-place upgrade, so not recorded as a revocation).
+   */
+  async function upgradeSession(
+    client: import('pg').PoolClient,
+    c: { sub: string; session_id?: unknown },
+    method: string,
+    req: import('fastify').FastifyRequest,
+  ) {
+    const prev = await client.query(`SELECT amr FROM auth.refresh_tokens WHERE family = $1 ORDER BY id DESC LIMIT 1`, [
+      c.session_id ?? null,
+    ]);
+    await client.query(`SET LOCAL bauta.session_upgrade = 'on'`);
+    await client.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE family = $1`, [c.session_id ?? null]);
+    await client.query(`SET LOCAL bauta.session_upgrade = 'off'`);
+    const user = await findUserById(client, c.sub);
+    if (!user) throw new ApiError(404, 'User not found');
+    const session = await ctx.auth.sessions.issue(client, user, {
+      family: (c.session_id as string | undefined) ?? undefined,
+      aal: 'aal2',
+      amr: (prev.rows[0]?.amr as AmrEntry[] | undefined) ?? [],
+      method,
+      req,
+    });
+    return { user, session };
+  }
+
+  // ------------------------------------------------------------------ recovery codes (M1.12)
+
+  /** New recovery codes; the old ones stop working. Needs an aal2 session with a verified factor. */
+  app.post('/auth/v1/factors/recovery-codes', async (req) => {
+    const c = await requireUser(ctx, req);
+    if ((await verifiedFactorCount(c.sub)) === 0)
+      throw new ApiError(409, 'Add a verification method first: recovery codes stand in for it', 'mfa_not_enabled');
+    await requireAal2IfEnrolled(c);
+    await ctx.auth.risk?.sensitive(req, c, 'mfa_recovery_codes', { nonce: (req.body as { nonce?: unknown })?.nonce });
+    const codes = Array.from({ length: RECOVERY_CODES }, () => {
+      const c10 = [...randomBytes(10)].map((x) => RECOVERY_ALPHABET[x % RECOVERY_ALPHABET.length]).join('');
+      return `${c10.slice(0, 5)}-${c10.slice(5)}`;
+    });
+    // One statement: the old codes go and the new ones arrive together.
+    const r = await db.query(
+      `WITH gone AS (DELETE FROM auth.mfa_recovery_codes WHERE user_id = $1)
+       INSERT INTO auth.mfa_recovery_codes (user_id, code_hash) SELECT $1, unnest($2::text[]) RETURNING created_at`,
+      [c.sub, codes.map((x) => sha256(normRecoveryCode(x)))],
+    );
+    await authAudit(ctx, req, {
+      action: 'recovery_codes_generated',
+      logType: 'factor',
+      actorId: c.sub,
+      actorUsername: String(c.email ?? c.phone ?? ''),
+      traits: { count: codes.length },
+    });
+    return { codes, created_at: r.rows[0].created_at };
+  });
+
+  app.get('/auth/v1/factors/recovery-codes', async (req) => {
+    const c = await requireUser(ctx, req);
+    const r = await db.query(
+      `SELECT count(*)::int AS total, count(*) FILTER (WHERE used_at IS NULL)::int AS remaining, max(created_at) AS created_at
+         FROM auth.mfa_recovery_codes WHERE user_id = $1`,
+      [c.sub],
+    );
+    return r.rows[0];
+  });
+
+  /** Verify with a recovery code instead of a factor: the session becomes aal2 and the code is spent. */
+  app.post('/auth/v1/factors/recovery', async (req) => {
+    const c = await requireUser(ctx, req);
+    const code = normRecoveryCode(String((req.body as { code?: unknown })?.code ?? ''));
+    const lockKey = `mfa:${c.sub}`;
+    const wait = sentinel.loginLockedFor(req.ip, lockKey);
+    if (wait > 0) throw new ApiError(429, `Too many failed MFA attempts. Try again in ${wait}s.`, 'too_many_attempts');
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Codes only count while the user still has a verified factor (removing the last one ends MFA).
+      const used =
+        code.length === 10
+          ? await client.query(
+              `UPDATE auth.mfa_recovery_codes SET used_at = now()
+                WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL
+                  AND EXISTS (SELECT 1 FROM auth.mfa_factors WHERE user_id = $1 AND status = 'verified')
+                RETURNING (SELECT count(*)::int - 1 FROM auth.mfa_recovery_codes
+                            WHERE user_id = $1 AND used_at IS NULL) AS remaining`,
+              [c.sub, sha256(code)],
+            )
+          : { rowCount: 0, rows: [] };
+      if (!used.rowCount) {
+        await client.query('ROLLBACK');
+        sentinel.recordLoginFailure(req.ip, lockKey, { method: req.method, path: '/auth/v1/factors/recovery' });
+        throw new ApiError(422, 'Invalid or used recovery code', 'mfa_verification_failed');
+      }
+      const { user, session } = await upgradeSession(client, c, 'mfa/recovery', req);
+      // In the same transaction as the code being spent.
+      await writeAuthAudit(client, cfg, req, {
+        action: 'recovery_code_used',
+        logType: 'factor',
+        actorId: c.sub,
+        actorUsername: user.email ?? user.phone ?? '',
+        traits: { remaining: used.rows[0].remaining },
+      });
+      await client.query('COMMIT');
+      sentinel.recordLoginSuccess(lockKey);
+      ctx.auth.notices.send(user, 'mfa_recovery_code_used', {});
+      return { ...session, recovery_codes_remaining: used.rows[0].remaining };
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw e;
+    } finally {
+      client.release();
+    }
+  });
+
   app.post('/auth/v1/factors/:id/verify', async (req) => {
     const c = await requireUser(ctx, req);
     const { id } = req.params as { id: string };
@@ -331,23 +451,12 @@ export function mfaRoutes(app: FastifyInstance, ctx: Ctx) {
         [id, step],
       );
       // Upgrade this session to aal2: new refresh token in the same session, older ones revoked.
-      const prev = await client.query(
-        `SELECT amr FROM auth.refresh_tokens WHERE family = $1 ORDER BY id DESC LIMIT 1`,
-        [c.session_id ?? null],
-      );
-      // An in-place upgrade: the session continues, so this isn't recorded as a revocation.
-      await client.query(`SET LOCAL bauta.session_upgrade = 'on'`);
-      await client.query(`UPDATE auth.refresh_tokens SET revoked = true WHERE family = $1`, [c.session_id ?? null]);
-      await client.query(`SET LOCAL bauta.session_upgrade = 'off'`);
-      const user = await findUserById(client, c.sub);
-      if (!user) throw new ApiError(404, 'User not found');
-      const session = await ctx.auth.sessions.issue(client, user, {
-        family: (c.session_id as string | undefined) ?? undefined,
-        aal: 'aal2',
-        amr: (prev.rows[0]?.amr as AmrEntry[] | undefined) ?? [],
-        method: row.factor_type === 'phone' ? 'mfa/phone' : 'totp',
+      const { user, session } = await upgradeSession(
+        client,
+        c,
+        row.factor_type === 'phone' ? 'mfa/phone' : 'totp',
         req,
-      });
+      );
       await client.query('COMMIT');
       sentinel.recordLoginSuccess(lockKey);
       if (row.status === 'unverified')

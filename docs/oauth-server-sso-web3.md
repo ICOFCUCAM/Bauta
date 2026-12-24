@@ -190,15 +190,16 @@ With `AUTH_SECURE_PASSWORD_CHANGE=true`, a password change needs that code when 
 
 `AUTH_SECURITY_NOTIFICATIONS` lists the account changes users are told about by email:
 
-| Event                   | Sent when                                                 |
-| ----------------------- | --------------------------------------------------------- |
-| `password_changed`      | The password changes                                      |
-| `email_changed`         | The address changes. The email goes to the old address.   |
-| `phone_changed`         | The phone number changes                                  |
-| `identity_linked`       | A social or SSO identity is linked to an existing account |
-| `identity_unlinked`     | An identity is removed                                    |
-| `mfa_factor_enrolled`   | A second factor is added                                  |
-| `mfa_factor_unenrolled` | A second factor is removed                                |
+| Event                    | Sent when                                                 |
+| ------------------------ | --------------------------------------------------------- |
+| `password_changed`       | The password changes                                      |
+| `email_changed`          | The address changes. The email goes to the old address.   |
+| `phone_changed`          | The phone number changes                                  |
+| `identity_linked`        | A social or SSO identity is linked to an existing account |
+| `identity_unlinked`      | An identity is removed                                    |
+| `mfa_factor_enrolled`    | A second factor is added                                  |
+| `mfa_factor_unenrolled`  | A second factor is removed                                |
+| `mfa_recovery_code_used` | A recovery code was used instead of the second factor     |
 
 Each has an editable template in Authentication → Email templates (`<event>_notification`). The templates can use:
 

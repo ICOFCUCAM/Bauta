@@ -30,6 +30,7 @@ export const EMAIL_KINDS = [
   'identity_unlinked_notification',
   'mfa_factor_enrolled_notification',
   'mfa_factor_unenrolled_notification',
+  'mfa_recovery_code_used_notification',
   'new_sign_in_notification',
 ] as const;
 export type EmailKind = (typeof EMAIL_KINDS)[number];

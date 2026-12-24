@@ -18,6 +18,7 @@ export type NoticeEvent =
   | 'identity_unlinked'
   | 'mfa_factor_enrolled'
   | 'mfa_factor_unenrolled'
+  | 'mfa_recovery_code_used'
   | 'new_sign_in';
 
 export interface NoticeDetail {
@@ -58,6 +59,11 @@ export const NOTICE_COPY: Record<NoticeEvent, { subject: string; message: string
   mfa_factor_unenrolled: {
     subject: 'A verification method was removed',
     message: 'A verification method ({{ .FactorType }}) was removed from your account.',
+  },
+  mfa_recovery_code_used: {
+    subject: 'A recovery code was used',
+    message:
+      'A recovery code was used instead of your verification method to sign in to your account. If this was not you, change your password and create new recovery codes.',
   },
   new_sign_in: {
     subject: 'New sign-in to your account',

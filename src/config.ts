@@ -461,6 +461,8 @@ export interface AuthConfig {
   /** An email change is confirmed from both the current and the new address (AUTH_SECURE_EMAIL_CHANGE). */
   secureEmailChange: boolean;
   anonymousEnabled: boolean;
+  /** Signed-in users may link another OAuth identity to their account (GET /auth/v1/user/identities/authorize). */
+  manualLinking: boolean;
   /** smtp(s)://user:pass@host:port, "log" or "memory". */
   mailTransport: string;
   mailFrom: string;
@@ -603,6 +605,7 @@ export const SECURITY_NOTICES = [
   'identity_unlinked',
   'mfa_factor_enrolled',
   'mfa_factor_unenrolled',
+  'mfa_recovery_code_used',
 ] as const;
 
 export interface PasswordPolicy {
@@ -1439,6 +1442,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       emailEnabled: bool('AUTH_EMAIL_ENABLED', true),
       secureEmailChange: bool('AUTH_SECURE_EMAIL_CHANGE', true),
       anonymousEnabled: bool('AUTH_ANONYMOUS_ENABLED', false),
+      manualLinking: bool('AUTH_MANUAL_LINKING', false),
       mailTransport,
       mailFrom: str('MAIL_FROM', 'Bauta <no-reply@localhost>'),
       otpTtlSec: int('AUTH_OTP_TTL', 3600, 60, 86_400),
