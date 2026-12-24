@@ -153,7 +153,7 @@ export const NAV_GROUPS = [
       ['topology', 'Topology', 'topology', 'metrics:read'],
       ['capacity', 'Capacity', 'gauge', 'metrics:read'],
       ['issues', 'Issues', 'inspect', 'security:read'],
-      ['health', 'System health', 'zap', 'metrics:read'],
+      ['health', 'System health', 'pulse', 'metrics:read'],
     ],
   },
   {
@@ -179,9 +179,9 @@ export const NAV_GROUPS = [
       ['advisors', 'Advisors', 'check', 'metrics:read'],
       ['observability', 'Observability', 'chart', 'metrics:read'],
       ['security', 'Sentinel security', 'shield', 'security:read'],
-      ['baselines', 'Baselines', 'gauge', 'security:read'],
-      ['decisions', 'Security decisions', 'check', 'security:read'],
-      ['opalava', 'OPALAVA', 'link', 'security:read'],
+      ['baselines', 'Baselines', 'wave', 'security:read'],
+      ['decisions', 'Security decisions', 'scale', 'security:read'],
+      ['opalava', 'OPALAVA', 'radar', 'security:read'],
     ],
   },
   {
@@ -194,7 +194,7 @@ export const NAV_GROUPS = [
       ['backups', 'Backup & recovery', 'archive', 'backups:read'],
       ['logs', 'Audit log', 'list', 'audit:read'],
       // Owners and admins: the only roles with licence:manage.
-      ['compliance', 'Compliance', 'check', 'licence:manage&security:write'],
+      ['compliance', 'Compliance', 'clipboard', 'licence:manage&security:write'],
     ],
   },
   {
@@ -213,11 +213,11 @@ export const NAV_GROUPS = [
     id: 'administration',
     label: 'Administration',
     items: [
-      ['organisation', 'Organisation', 'users', 'project:read'],
+      ['organisation', 'Organisation', 'building', 'project:read'],
       ['access', 'Access', 'lock', 'access:manage'],
-      ['privileged', 'Privileged access', 'key', 'project:read'],
-      ['usage', 'Usage', 'chart', 'metrics:read'],
-      ['licence', 'Licence', 'shield', 'project:read'],
+      ['privileged', 'Privileged access', 'keyhole', 'project:read'],
+      ['usage', 'Usage', 'meter', 'metrics:read'],
+      ['licence', 'Licence', 'certificate', 'project:read'],
       ['settings', 'Project settings', 'sliders', 'security:read'],
     ],
   },
@@ -277,17 +277,15 @@ function savePrefs(patch) {
     /* private mode: preferences just don't persist */
   }
 }
+const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+/** Write the theme shown to data-theme: the saved choice, or the system's. The CSS has one dark block. */
 function applyTheme() {
-  const t = prefs().theme;
-  if (t) document.documentElement.dataset.theme = t;
-  else delete document.documentElement.dataset.theme;
+  document.documentElement.dataset.theme = themePreference() ?? (systemDark.matches ? 'dark' : 'light');
 }
 applyTheme();
+systemDark.addEventListener('change', applyTheme);
 function currentTheme() {
-  return (
-    document.documentElement.dataset.theme ??
-    (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-  );
+  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 }
 /** The chosen theme: 'light', 'dark', or null to follow the system. */
 export function themePreference() {

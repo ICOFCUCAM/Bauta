@@ -1108,17 +1108,13 @@ test('navigation: six domains, every page renders, old addresses still work, the
   for (const id of ids) {
     await go(id);
     await page
-      .locator('nav a.active', { hasText: await page.locator(`nav a[data-nav="${id}"]`).innerText() })
-      .waitFor();
-    assert.equal(
-      await page.locator('.error-card').count(),
-      0,
-      `${id}: ${await page
-        .locator('.error-card')
-        .first()
-        .innerText()
-        .catch(() => '')}`,
-    );
+      .locator(`nav a.active[data-nav="${id}"]`)
+      .waitFor({ timeout: 15_000 })
+      .catch((e: Error) => {
+        throw new Error(`${id}: the sidebar entry did not become active (#/${id}): ${e.message.split('\n')[0]}`);
+      });
+    if (await page.locator('.error-card').count())
+      assert.fail(`${id}: ${await page.locator('.error-card').first().innerText()}`);
   }
   // The new pages show real data.
   await go('health');
@@ -1133,11 +1129,11 @@ test('navigation: six domains, every page renders, old addresses still work, the
   await go('observability/~usage');
   await page.getByText('What the project used this month').waitFor();
   await go('migrations');
-  await page.locator('nav a.active', { hasText: 'Migrations' }).waitFor();
+  await page.locator('nav a.active[data-nav="migrations"]').waitFor();
   // Old addresses are unchanged.
   await go('backups');
   await page.waitForFunction(() => location.hash === '#/backups');
-  await page.locator('nav a.active', { hasText: 'Backup & recovery' }).waitFor();
+  await page.locator('nav a.active[data-nav="backups"]').waitFor();
   await shot('navigation');
   // The command menu: an action for a new page, and its deep link.
   await page.keyboard.press('Control+k');

@@ -145,7 +145,9 @@ The SQL endpoint runs in a transaction with a 30-second statement timeout and re
 
 ## Development
 
-Studio is plain JavaScript modules in `studio/app/`, with no build step and no dependencies. They're type-checked by TypeScript through JSDoc (`npm run typecheck`). Browser tests live in `test/e2e/studio.test.ts`:
+Studio is plain JavaScript modules in `studio/app/`, with no build step and no dependencies. They're type-checked by TypeScript through JSDoc (`npm run typecheck`).
+
+Styles use the design tokens at the top of `studio/styles.css`: spacing on a 4 px scale (`--space-1` … `--space-8` = 4, 8, 12, 16, 20, 24, 32, 40 px), a type scale (`--fs-xs` 11.5 px … `--fs-2xl` 22 px, line heights `--lh` 1.5 and `--lh-tight` 1.3), two elevations (`--shadow-1` for cards, `--shadow-2` for drawers and menus; the dark theme draws borders instead), and motion (`--ease`, `--dur-fast` 120 ms, `--dur` 200 ms), which `prefers-reduced-motion` turns off. The dark theme is one block, `:root[data-theme='dark']`: Studio always writes the theme it shows to `data-theme`, the saved choice or the system's, and follows system changes. Each sidebar entry has its own icon (`test/unit/studio-icons.test.ts`). Browser tests live in `test/e2e/studio.test.ts`:
 
 ```bash
 npm run test:e2e                                    # needs Chromium (npx playwright install chromium)
