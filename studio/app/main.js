@@ -1,6 +1,6 @@
 // @ts-check
 import { api, ApiError } from './api.js';
-import { append, formDialog, h, icon, replace, toast } from './dom.js';
+import { append, bytes, formDialog, h, icon, replace, toast, when } from './dom.js';
 import { openPalette, installPalette } from './cmdk.js';
 import { setShortcutChoices, shortcutLabel } from './shortcuts.js';
 import { overviewPage } from './pages/overview.js';
@@ -34,6 +34,7 @@ import { securityOpsPage } from './pages/security-ops.js';
 import { securityPage } from './pages/security.js';
 import { logsPage } from './pages/logs.js';
 import { apiPage } from './pages/api.js';
+import { librariesPage } from './pages/libraries.js';
 import { functionsPage, functionPage } from './pages/functions.js';
 import { backupsPage } from './pages/backups.js';
 import { licencePage } from './pages/licence.js';
@@ -118,6 +119,7 @@ const ROUTES = [
   { pattern: /^issues\/(.+)$/, nav: 'issues', render: issuePage },
   { pattern: /^observability$/, nav: 'observability', render: observabilityPage },
   { pattern: /^observability\/~([a-z]+)$/, nav: 'observability', render: observabilityPage },
+  { pattern: /^api\/~libraries$/, nav: 'libraries', render: librariesPage },
   { pattern: /^api$/, nav: 'api', render: apiPage },
   { pattern: /^api\/~([a-z]+)$/, nav: 'api', render: apiPage },
   { pattern: /^api\/~(webhooks)\/([0-9a-f-]{36})$/, nav: 'api', render: apiPage },
@@ -312,6 +314,16 @@ function shell() {
   const p = prefs();
   const content = h('main', { class: 'content', id: 'content', tabindex: '-1' });
   const who = identity();
+  // Pages draw (and redraw) their own tab bars after the route; check each one as it appears.
+  let foldQueued = false;
+  new MutationObserver(() => {
+    if (foldQueued) return;
+    foldQueued = true;
+    requestAnimationFrame(() => {
+      foldQueued = false;
+      foldTabs();
+    });
+  }).observe(content, { childList: true, subtree: true });
 
   // ---------------------------------------------------------------- module rail (global)
   const rail = h(
@@ -722,6 +734,10 @@ function shell() {
     api
       .get('/admin/v1/overview')
       .then((o) => {
+        overview = o;
+        overviewAt = Date.now();
+        const facts = document.querySelector('[data-facts]');
+        if (facts) replace(facts, moduleFacts(facts.getAttribute('data-facts') ?? ''));
         replace(env, h('span', { class: ['env-dot', o.env] }), o.env);
         env.title = `Environment ${o.env} · Bauta v${o.version}`;
         // Maintenance mode: a strip above every page, so nobody forgets the project is paused.
@@ -764,6 +780,8 @@ function shell() {
   if (onBranchChanged) document.removeEventListener('bauta:branch-changed', onBranchChanged);
   onBranchChanged = () => {
     showBranch();
+    const facts = document.querySelector('[data-facts]');
+    if (facts) replace(facts, moduleFacts(facts.getAttribute('data-facts') ?? ''));
     branchSelect.value = api.branch ?? 'main';
     if (branchBox) void loadBranches();
     route();
@@ -771,6 +789,7 @@ function shell() {
   document.addEventListener('bauta:branch-changed', onBranchChanged);
   if (branchBox) void loadBranches();
   if (canSee('project:read')) {
+    reloadOverview = loadProject;
     loadProject();
     // A saved project name shows in the sidebar and the browser tab without a reload.
     if (onSettingsSaved) document.removeEventListener('bauta:settings-saved', onSettingsSaved);
@@ -796,6 +815,74 @@ let pingTimer = null;
 let bellTimer = null;
 /** @type {((e: MouseEvent) => void) | null} */
 let onDocClick = null;
+
+/** The last /admin/v1/overview answer, for the module headers. @type {any} */
+let overview = null;
+let overviewAt = 0;
+/** Fetch the overview again (set by the shell). @type {(() => void) | null} */
+let reloadOverview = null;
+
+/**
+ * What a module manages, in a line or two under its name: real figures from the overview (never
+ * placeholders). Modules without such figures show none. On a branch, the database figures are
+ * main's, so the Database line says which branch the editors work on instead.
+ * @param {string} id @returns {(string | HTMLElement)[]}
+ */
+function moduleFacts(id) {
+  const o = overview;
+  if (!o) return [];
+  /** @param {string} t @param {string} [tone] */
+  const fact = (t, tone) => h('span', { class: ['fact', tone] }, t);
+  const n = (/** @type {number} */ v, /** @type {string} */ one, /** @type {string} */ many) =>
+    `${v.toLocaleString()} ${v === 1 ? one : many}`;
+  switch (id) {
+    case 'tables':
+    case 'database':
+    case 'sql':
+      if (api.branch) return [fact(`Branch ${api.branch}`, 'info')];
+      return [
+        fact(`PostgreSQL ${String(o.database?.version ?? '').split(' ')[0]}`),
+        fact(bytes(Number(o.database?.size ?? 0))),
+        fact(n(o.counts?.tables ?? 0, 'table', 'tables')),
+      ];
+    case 'auth':
+      return [
+        fact(n(o.counts?.users ?? 0, 'user', 'users')),
+        fact(`${(o.counts?.users_7d ?? 0).toLocaleString()} new this week`),
+        fact(n(o.counts?.sessions ?? 0, 'active session', 'active sessions')),
+      ];
+    case 'storage':
+      return [
+        fact(n(o.counts?.buckets ?? 0, 'bucket', 'buckets')),
+        fact(n(o.counts?.objects ?? 0, 'object', 'objects')),
+        fact(bytes(Number(o.counts?.storage_bytes ?? 0))),
+      ];
+    case 'webhooks':
+      return [
+        fact(n(o.webhooks?.hooks ?? 0, 'webhook', 'webhooks')),
+        o.webhooks?.dead_deliveries
+          ? fact(n(o.webhooks.dead_deliveries, 'failed delivery', 'failed deliveries'), 'bad')
+          : fact('No failed deliveries'),
+      ];
+    case 'security': {
+      const f = o.security?.findings ?? {};
+      const urgent = (f.critical ?? 0) + (f.high ?? 0);
+      return [
+        urgent
+          ? fact(n(urgent, 'critical or high finding', 'critical or high findings'), 'bad')
+          : fact('No critical findings'),
+        fact(n(o.security?.active_blocks ?? 0, 'blocked address', 'blocked addresses')),
+      ];
+    }
+    case 'backups':
+      return [
+        o.backups?.schedule ? fact(`Schedule ${o.backups.schedule}`) : fact('Scheduled backups are off', 'warn'),
+        o.backups?.last_success_at ? fact(`Last ${when(o.backups.last_success_at)}`) : fact('No backup yet'),
+      ];
+    default:
+      return [];
+  }
+}
 
 /**
  * Draw the contextual sidebar for a module: its name, then its sections, each collapsible.
@@ -823,6 +910,7 @@ function renderContext(mod) {
       { class: 'context-head' },
       area ? h('span', { class: 'context-area' }, area.label) : null,
       h('h2', null, mod.label),
+      h('div', { class: 'context-facts', 'data-facts': mod.id }, moduleFacts(mod.id)),
     ),
     h(
       'div',
@@ -867,12 +955,40 @@ function renderContext(mod) {
   ]);
 }
 
+/**
+ * A page's own tab bar repeats its module's sidebar once every tab is in the sidebar too. Mark
+ * such a bar `.covered` (the styles hide it while the sidebar shows); a bar with even one tab
+ * the sidebar lacks stays, so no section is ever out of reach.
+ */
+function foldTabs() {
+  const ctx = document.getElementById('context');
+  const content = document.getElementById('content');
+  if (!ctx || !content) return;
+  const path = (/** @type {string} */ href) => href.replace(/\?.*$/, '');
+  const inSidebar = new Set([...ctx.querySelectorAll('a.ctx-link')].map((a) => path(a.getAttribute('href') ?? '')));
+  const here = moduleFor(location.hash)?.id;
+  // A tab is in reach if the sidebar has it, or it belongs to another module (on the rail): a page
+  // a module borrows (Authentication's Auth report) keeps its old home's tabs, which lead elsewhere.
+  const reachable = (/** @type {string} */ href) => inSidebar.has(path(href)) || moduleFor(href)?.id !== here;
+  for (const bar of content.querySelectorAll('nav.tabs')) {
+    const links = [...bar.querySelectorAll('a[href^="#/"]')];
+    // The first tab is usually the page's own address too (#/advisors is #/advisors/~security).
+    const first = path(links[0]?.getAttribute('href') ?? '').replace(/\/~[^/]*$/, '');
+    const covered =
+      links.length > 0 &&
+      links.every((a, i) => reachable(a.getAttribute('href') ?? '') || (i === 0 && inSidebar.has(first)));
+    bar.classList.toggle('covered', covered);
+  }
+}
+
 /** Mark the active module in the rail and the active entry in its sidebar. @param {string} routeNav */
 function markActive(routeNav) {
   const mod = moduleFor(location.hash);
   if ((mod?.id ?? null) !== shownModule) {
     renderContext(mod);
     shownModule = mod?.id ?? null;
+    // Figures in the module header are at most 15 seconds old when you open a module.
+    if (overview && Date.now() - overviewAt > 15_000) reloadOverview?.();
   }
   const item = mod ? itemFor(mod, location.hash) : null;
   for (const a of document.querySelectorAll('.rail-link')) {

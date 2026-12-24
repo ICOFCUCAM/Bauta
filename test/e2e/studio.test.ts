@@ -1155,6 +1155,37 @@ test('navigation: module rail and contextual sidebars, every entry renders, old 
     1,
   );
   assert.match(await page.locator('#crumbs').innerText(), /Services.*Authentication.*Password policies/s);
+  // Each module's header names what it manages, from the database's own counts.
+  // (A reload, so the figures are fetched now and not up to 15 seconds ago.)
+  await page.reload();
+  const users = (await s.ctx.db.query('SELECT count(*)::int AS n FROM auth.users')).rows[0].n as number;
+  await page.locator('[data-facts="auth"]', { hasText: `${users.toLocaleString()} user` }).waitFor();
+  await page.goto(`${base}/studio/#/storage`);
+  await page.reload();
+  const buckets = (await s.ctx.db.query('SELECT count(*)::int AS n FROM storage.buckets')).rows[0].n as number;
+  await page.locator('[data-facts="storage"]', { hasText: `${buckets.toLocaleString()} bucket` }).waitFor();
+  // Client libraries: every SDK with its install line and this project's address (M4.C3).
+  await page.click('.rail a[data-module=libraries]');
+  await page.locator('h1', { hasText: 'Client libraries' }).waitFor();
+  assert.equal(await page.locator('[data-library]').count(), 6);
+  await page.locator('[data-library="python"] pre', { hasText: 'git+https://github.com/ICOFCUCAM/Bauta' }).waitFor();
+  await page.locator('[data-library="js"] pre', { hasText: `BAUTA_URL=${base}` }).waitFor();
+  assert.equal(await page.locator('[data-library] pre', { hasText: 'supabase' }).count(), 0);
+  await shot('client-libraries');
+  // A page's own tab bar that the sidebar fully covers is hidden while the sidebar shows, and
+  // comes back when the sidebar is hidden (M4.C3).
+  await go('auth');
+  const authTabs = page.locator('#content nav.tabs[aria-label="Authentication"]');
+  await page.waitForFunction(() => document.querySelector('#content nav.tabs')?.classList.contains('covered'));
+  assert.equal(await authTabs.isVisible(), false);
+  await page.getByRole('button', { name: 'Hide the module menu' }).click();
+  await authTabs.waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'Hide the module menu' }).click();
+  await authTabs.waitFor({ state: 'hidden' });
+  // A bar with a tab of its own module that the sidebar lacks stays visible: the Database tab bar
+  // on Migrations (a module without a sidebar of its own) is still there.
+  await go('migrations');
+  await page.locator('#content nav.tabs[aria-label="Database sections"]').waitFor({ state: 'visible' });
   // The new pages show real data.
   await go('health');
   await page.locator('h1', { hasText: 'System health' }).waitFor();
@@ -1551,7 +1582,9 @@ test('settings: auth sign-up switch, password rules, test email, providers and p
   await page.locator('[data-setting="GRAPHQL_INTROSPECTION"] input.switch').click();
   await saveSettings();
   assert.equal(s.ctx.cfg.graphql.introspection, false);
-  await page.locator('nav.tabs').getByRole('link', { name: 'Realtime' }).click();
+  // Realtime's settings live in the Realtime module now: rail, then its sidebar (M4.C3).
+  await page.click('.rail a[data-module=realtime]');
+  await page.locator('#context a[href="#/settings/~realtime"]').click();
   await page.locator('[data-setting="REALTIME_MAX_CONNECTIONS"]').waitFor();
   await shot('project-settings');
 
@@ -1586,7 +1619,8 @@ test('settings: auth sign-up switch, password rules, test email, providers and p
   await shot('settings-general');
 
   // Database: TLS status, the certificate (none: ssl is off here), the password reset.
-  await page.locator('nav.tabs').getByRole('link', { name: 'Database' }).click();
+  await page.click('.rail a[data-module=database]');
+  await page.locator('#context a[href="#/settings/~database"]').click();
   await page.locator('[data-setting="DATABASE_REQUIRE_TLS"]').waitFor();
   await page.locator('[data-card="tls"]').waitFor();
   assert.equal(await page.getByRole('button', { name: 'Download certificate' }).isDisabled(), true);

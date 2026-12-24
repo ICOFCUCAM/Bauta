@@ -103,6 +103,7 @@ const ICONS = {
   index: 'M4 6h10M4 12h16M4 18h7M18 4v6M15 7h6',
   zap: 'M13 2 4 14h7l-1 8 9-12h-7z',
   inspect: 'M4 4h16v12H4zM8 20h8M12 16v4',
+  package: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
   bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
   help: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01',
   logs: 'M4 6h2M9 6h11M4 12h2M9 12h11M4 18h2M9 18h7',

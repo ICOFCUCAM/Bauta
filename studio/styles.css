@@ -728,6 +728,31 @@ kbd {
   text-transform: uppercase;
   color: var(--side-muted);
 }
+.context-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-2);
+  margin-top: var(--space-1);
+  font: 500 var(--fs-xs) / var(--lh-tight) var(--mono);
+  color: var(--side-muted);
+}
+.context-facts:empty {
+  display: none;
+}
+.context-facts .fact + .fact::before {
+  content: '·';
+  margin-right: var(--space-2);
+  color: var(--faint);
+}
+.context-facts .fact.bad {
+  color: var(--bad);
+}
+.context-facts .fact.warn {
+  color: var(--warn);
+}
+.context-facts .fact.info {
+  color: var(--accent);
+}
 .context-head h2 {
   margin: 0;
   font-size: var(--fs-lg);
@@ -912,6 +937,13 @@ kbd {
   gap: var(--space-1) var(--space-2);
   align-items: center;
 }
+/* A page's tab bar whose every tab is in the module's sidebar (see foldTabs in main.js). */
+@media (min-width: 861px) {
+  .layout:not(.context-hidden):not(.no-context) nav.tabs.covered {
+    display: none;
+  }
+}
+
 /* Under the header: where you are, and the button that hides the module menu. */
 .subbar {
   position: sticky;
@@ -4470,4 +4502,29 @@ tr.clickable {
 :root:not([data-theme]) body {
   background: Canvas;
   color: CanvasText;
+}
+
+/* Client libraries (M4.C3). */
+.lib-list {
+  display: grid;
+  gap: var(--space-4);
+}
+.lib h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+}
+.lib p {
+  margin: var(--space-1) 0 0;
+}
+.lib .code-block {
+  margin-top: var(--space-3);
+}
+.lib-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.lib-links {
+  margin-top: var(--space-3);
+  font-size: var(--fs-sm);
 }

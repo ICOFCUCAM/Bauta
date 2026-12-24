@@ -264,6 +264,7 @@ export const AREAS = [
             label: 'Configuration',
             items: [
               { label: 'Access', href: '#/storage/~access' },
+              { label: 'S3 and delivery', href: '#/storage/~s3' },
               { label: 'Image presets', href: '#/storage/~presets' },
               { label: 'Lifecycle', href: '#/storage/~lifecycle' },
               { label: 'File limits and uploads', href: '#/settings/~storage', perm: SET },
@@ -362,6 +363,13 @@ export const AREAS = [
             ],
           },
         ],
+      },
+      {
+        id: 'libraries',
+        label: 'Client libraries',
+        icon: 'package',
+        perm: 'project:read',
+        href: '#/api/~libraries',
       },
       {
         id: 'integrations',
