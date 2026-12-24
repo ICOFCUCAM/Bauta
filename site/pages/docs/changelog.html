@@ -179,6 +179,33 @@
 <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>, and the project uses
 <a href="https://semver.org/">Semantic Versioning</a>.</p>
 <h2 id="unreleased">[Unreleased]</h2>
+<h3 id="security-master-mandate-phase-m1">Security (master mandate, phase M1)</h3>
+<p>Seventeen fixes from the security and correctness audit (<code>docs/roadmap/MASTER-MANDATE.md</code>, register M1).</p>
+<ul>
+<li><strong>SQL editor</strong> (M1.1): its own connection pool; every connection's session settings are reset when it goes back; only the rows shown (1,000) are read from the server.</li>
+<li><strong>AI policy tester</strong> (M1.2): setup SQL from the assistant is limited to policies, RLS, table grants, policy comments and test rows, and runs on the connection without the vault key; with <code>AI_ALLOW_DATA=false</code> database errors that can quote data reach the model as their SQLSTATE only; the <code>ai.chat</code> audit entry records every statement the model ran.</li>
+<li><strong>Edge Functions can't call the management API or MCP</strong> (M1.3), including through the project's own address.</li>
+<li><strong>HTTPS auth hooks</strong> (M1.4) go through the same address guard as webhooks and don't follow redirects.</li>
+<li><strong>Broadcasts larger than 8,000 bytes are delivered</strong> (M1.5): the payload is stored and only its id is sent through <code>NOTIFY</code> (migration 0075).</li>
+<li><strong>Generated deployments trust only Caddy</strong> to say who the client is (M1.6): <code>TRUST_PROXY_SECRET</code>, sent by Caddy; other containers on the shared network can't choose a client address.</li>
+<li><strong>Database webhook signing secrets and headers are sealed at rest</strong> (M1.7, migration 0076); the plain columns stay until you drop them.</li>
+<li><strong>Schema changes reach every server's schema cache</strong> (M1.8), including changes made outside Bauta (<code>SCHEMA_CHECK_INTERVAL</code>).</li>
+<li><strong>Failed queue messages go to a dead-letter queue</strong> (M1.9): when a queue-triggered workflow run fails for good, its message moves to <code>&lt;queue&gt;_dlq</code> (or a queue you name; <code>false</code> keeps the old delete) with the run's error.</li>
+<li><strong>Privileged access</strong> (M1.10): SQL writes to <code>bauta.*</code>, user erasure, releasing a legal hold and full-access tokens can need a second person, bound to the exact request body (<code>body_sha256</code>, migration 0077). Service-key sign-ins to Studio are audited; posture findings for them and for legacy JWT keys.</li>
+<li><strong>Files that couldn't be virus-scanned</strong> (over the scan size, or during a scanner outage) are held as pending, readable only by their owner and the service key, and rescanned (M1.11, migration 0078); in production uploads are refused while the scanner is down (D-5). <code>bauta deploy init --clamav</code> adds ClamAV.</li>
+<li><strong>End users</strong> (M1.12, migration 0079): MFA recovery codes (10 one-time codes, stored hashed); linking another sign-in method by hand (<code>AUTH_MANUAL_LINKING=true</code>, off by default); identities carry <code>identity_id</code> and <code>user_id</code>, as <code>unlinkIdentity()</code> expects.</li>
+<li><strong>Developers can no longer become owners</strong> (M1.13, D-4): <code>sql:write</code> now runs on a restricted database role (<code>bauta_sql</code>, <code>DATABASE_SQL_URL</code>); full SQL is the new <code>sql:owner</code>; Edge Functions with the service key need the new <code>functions:privileged</code>. Neither can be put in a custom role. New deployments protect the dangerous operations by default.</li>
+<li><strong>Studio</strong> (M1.14, D-11): member sessions live in an <code>HttpOnly</code>, <code>SameSite=Strict</code> cookie, not in <code>sessionStorage</code>; in production a browser can't use the service key for the management API unless break-glass is open; new deployments start with legacy JWT keys off (<code>API_LEGACY_KEYS_ENABLED=false</code>).</li>
+<li><strong>Edge Function secrets get their own key</strong> (M1.15, D-15): <code>FUNCTION_SECRETS_KEY</code> (generated for new deployments), with <code>FUNCTION_SECRETS_KEY_PREVIOUS</code> for rotation and re-sealing on start. Every secret setting can be read from a file (<code>NAME_FILE</code>).</li>
+<li><strong>CI</strong> (M1.16, D-21): secret scanning (gitleaks) over files and commits, image scanning (Trivy; critical findings with a fix fail), dependency review on pull requests, and every action pinned to a commit. The runtime image no longer contains npm, npx or corepack.</li>
+<li><strong>The Auth audit trail is append-only and hash-chained</strong> (M1.17, migration 0081), with <code>GET /auth/v1/admin/audit/verify</code>; erasure and retention keep it verifiable.</li>
+</ul>
+<h3 id="changed-master-mandate-phase-m1">Changed (master mandate, phase M1)</h3>
+<ul>
+<li><code>sql:write</code> means the restricted SQL role; members who need owner SQL need <code>sql:owner</code> (owners and admins have it). Existing deployments need the <code>bauta_sql</code> role to give <code>sql:write</code> anything (<a href="/docs/deployment#the-sql-role-for-developers">how</a>).</li>
+<li>In production (<code>NODE_ENV=production</code>), Studio refuses a service-key sign-in from a browser (<code>service_key_interactive_disabled</code>); sign in as a team member. The CLI and server-to-server calls are unchanged.</li>
+<li>Retention never deletes the newest Auth audit entry.</li>
+</ul>
 <h3 id="added">Added</h3>
 <ul>
 <li><strong>Studio navigation</strong> (transformation plan, phase F). The sidebar is now Command · Build · Intelligence · Operations; every page keeps its address. The command menu reaches the new pages (API explorer, index suggestions, capacity, topology, baselines, approvals, custom roles, workflows, organisation), and related pages link to each other (API docs → Try it, Functions and Webhooks → Workflows, Access → Privileged access and Organisation).</li>

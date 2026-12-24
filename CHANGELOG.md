@@ -6,6 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security (master mandate, phase M1)
+
+Seventeen fixes from the security and correctness audit (`docs/roadmap/MASTER-MANDATE.md`, register M1).
+
+- **SQL editor** (M1.1): its own connection pool; every connection's session settings are reset when it goes back; only the rows shown (1,000) are read from the server.
+- **AI policy tester** (M1.2): setup SQL from the assistant is limited to policies, RLS, table grants, policy comments and test rows, and runs on the connection without the vault key; with `AI_ALLOW_DATA=false` database errors that can quote data reach the model as their SQLSTATE only; the `ai.chat` audit entry records every statement the model ran.
+- **Edge Functions can't call the management API or MCP** (M1.3), including through the project's own address.
+- **HTTPS auth hooks** (M1.4) go through the same address guard as webhooks and don't follow redirects.
+- **Broadcasts larger than 8,000 bytes are delivered** (M1.5): the payload is stored and only its id is sent through `NOTIFY` (migration 0075).
+- **Generated deployments trust only Caddy** to say who the client is (M1.6): `TRUST_PROXY_SECRET`, sent by Caddy; other containers on the shared network can't choose a client address.
+- **Database webhook signing secrets and headers are sealed at rest** (M1.7, migration 0076); the plain columns stay until you drop them.
+- **Schema changes reach every server's schema cache** (M1.8), including changes made outside Bauta (`SCHEMA_CHECK_INTERVAL`).
+- **Failed queue messages go to a dead-letter queue** (M1.9): when a queue-triggered workflow run fails for good, its message moves to `<queue>_dlq` (or a queue you name; `false` keeps the old delete) with the run's error.
+- **Privileged access** (M1.10): SQL writes to `bauta.*`, user erasure, releasing a legal hold and full-access tokens can need a second person, bound to the exact request body (`body_sha256`, migration 0077). Service-key sign-ins to Studio are audited; posture findings for them and for legacy JWT keys.
+- **Files that couldn't be virus-scanned** (over the scan size, or during a scanner outage) are held as pending, readable only by their owner and the service key, and rescanned (M1.11, migration 0078); in production uploads are refused while the scanner is down (D-5). `bauta deploy init --clamav` adds ClamAV.
+- **End users** (M1.12, migration 0079): MFA recovery codes (10 one-time codes, stored hashed); linking another sign-in method by hand (`AUTH_MANUAL_LINKING=true`, off by default); identities carry `identity_id` and `user_id`, as `unlinkIdentity()` expects.
+- **Developers can no longer become owners** (M1.13, D-4): `sql:write` now runs on a restricted database role (`bauta_sql`, `DATABASE_SQL_URL`); full SQL is the new `sql:owner`; Edge Functions with the service key need the new `functions:privileged`. Neither can be put in a custom role. New deployments protect the dangerous operations by default.
+- **Studio** (M1.14, D-11): member sessions live in an `HttpOnly`, `SameSite=Strict` cookie, not in `sessionStorage`; in production a browser can't use the service key for the management API unless break-glass is open; new deployments start with legacy JWT keys off (`API_LEGACY_KEYS_ENABLED=false`).
+- **Edge Function secrets get their own key** (M1.15, D-15): `FUNCTION_SECRETS_KEY` (generated for new deployments), with `FUNCTION_SECRETS_KEY_PREVIOUS` for rotation and re-sealing on start. Every secret setting can be read from a file (`NAME_FILE`).
+- **CI** (M1.16, D-21): secret scanning (gitleaks) over files and commits, image scanning (Trivy; critical findings with a fix fail), dependency review on pull requests, and every action pinned to a commit. The runtime image no longer contains npm, npx or corepack.
+- **The Auth audit trail is append-only and hash-chained** (M1.17, migration 0081), with `GET /auth/v1/admin/audit/verify`; erasure and retention keep it verifiable.
+
+### Changed (master mandate, phase M1)
+
+- `sql:write` means the restricted SQL role; members who need owner SQL need `sql:owner` (owners and admins have it). Existing deployments need the `bauta_sql` role to give `sql:write` anything ([how](docs/deployment.md#the-sql-role-for-developers)).
+- In production (`NODE_ENV=production`), Studio refuses a service-key sign-in from a browser (`service_key_interactive_disabled`); sign in as a team member. The CLI and server-to-server calls are unchanged.
+- Retention never deletes the newest Auth audit entry.
+
 ### Added
 
 - **Studio navigation** (transformation plan, phase F). The sidebar is now Command · Build · Intelligence · Operations; every page keeps its address. The command menu reaches the new pages (API explorer, index suggestions, capacity, topology, baselines, approvals, custom roles, workflows, organisation), and related pages link to each other (API docs → Try it, Functions and Webhooks → Workflows, Access → Privileged access and Organisation).
