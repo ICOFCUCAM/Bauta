@@ -351,6 +351,8 @@ export interface Config {
     cpuMs: number;
     /** CPU time a function's invocations may use per minute on this server (0 = no budget). */
     cpuMsPerMinute: number;
+    /** The OS sandbox around function processes (M2.8): bubblewrap, a separate user, rlimits. */
+    sandbox: import('./functions/sandbox.js').SandboxConfig;
   };
   sentinel: {
     enabled: boolean;
@@ -1794,6 +1796,18 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       defaultOutbound: functionsOutbound,
       cpuMs: int('FUNCTIONS_CPU_MS', 2000, 10, 150_000),
       cpuMsPerMinute: int('FUNCTIONS_CPU_MS_PER_MINUTE', 0, 0, 3_600_000),
+      sandbox: {
+        mode: (() => {
+          const m = str('FUNCTIONS_SANDBOX', 'auto').toLowerCase();
+          if (m !== 'auto' && m !== 'bubblewrap' && m !== 'off')
+            problems.push('FUNCTIONS_SANDBOX must be auto, bubblewrap or off');
+          return (['auto', 'bubblewrap', 'off'].includes(m) ? m : 'auto') as 'auto' | 'bubblewrap' | 'off';
+        })(),
+        uid: process.env.FUNCTIONS_SANDBOX_UID ? int('FUNCTIONS_SANDBOX_UID', 65534, 1, 4_294_967_294) : null,
+        gid: process.env.FUNCTIONS_SANDBOX_GID ? int('FUNCTIONS_SANDBOX_GID', 65534, 1, 4_294_967_294) : null,
+        maxOpenFiles: int('FUNCTIONS_MAX_OPEN_FILES', 256, 32, 65_536),
+        maxFileSizeMb: int('FUNCTIONS_MAX_FILE_SIZE_MB', 16, 1, 4096),
+      },
     },
     sentinel: {
       enabled: bool('SENTINEL_ENABLED', true),

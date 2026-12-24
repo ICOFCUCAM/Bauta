@@ -1,7 +1,8 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { Sandbox, type SandboxConfig } from './sandbox.js';
 import http from 'node:http';
 import https from 'node:https';
 import { createRequire } from 'node:module';
@@ -193,11 +194,20 @@ export class FunctionRuntime {
       /** Stop keeping a function warm after this long without calls. */
       warmIdleMs: number;
       apiBase: () => string;
+      sandbox?: SandboxConfig;
     },
   ) {
     this.deno = findDeno();
     this.codeDir = path.resolve(opts.dir, 'code');
     this.denoDir = path.resolve(opts.dir, 'deno');
+    this.sandbox = new Sandbox(
+      opts.sandbox ?? { mode: 'off', uid: null, gid: null, maxOpenFiles: 256, maxFileSizeMb: 16 },
+    );
+  }
+
+  /** What a sandboxed process may see, read-only, besides its own file. */
+  private get sandboxBinds() {
+    return [this.denoDir, path.dirname(harnessPath())];
   }
 
   /** Function processes running now (warm instances and requests in progress). */
@@ -206,8 +216,12 @@ export class FunctionRuntime {
   }
 
   get available() {
-    return this.deno !== null;
+    return this.deno !== null && !this.sandboxRefused;
   }
+
+  /** The OS sandbox (M2.8): whether function processes run in it, and why not. */
+  readonly sandbox: Sandbox;
+  private sandboxRefused = false;
 
   /** Empty working directory for invocations (defence in depth; reads are denied anyway). */
   private get sandboxCwd() {
@@ -218,6 +232,18 @@ export class FunctionRuntime {
     await mkdir(this.sandboxCwd, { recursive: true });
     await mkdir(this.codeDir, { recursive: true });
     await mkdir(this.denoDir, { recursive: true });
+    if (this.deno) {
+      try {
+        const st = await this.sandbox.probe(this.deno, [...this.sandboxBinds, this.codeDir]);
+        if (st.active) this.ctx.log.info({ sandbox: st }, 'functions run in the bubblewrap sandbox');
+        else if (st.mode !== 'off')
+          this.ctx.log.warn({ reason: st.reason }, 'functions run without the OS sandbox (Deno permissions only)');
+      } catch (e) {
+        // FUNCTIONS_SANDBOX=bubblewrap and it doesn't work here: no function runs unsandboxed.
+        this.sandboxRefused = true;
+        this.ctx.log.error({ err: e }, 'functions are unavailable');
+      }
+    }
     this.gateway = http.createServer((req, res) => void this.handleEgress(req, res));
     await new Promise<void>((resolve) => this.gateway!.listen(0, '127.0.0.1', () => resolve()));
     this.gatewayPort = (this.gateway.address() as { port: number }).port;
@@ -631,7 +657,14 @@ export class FunctionRuntime {
       harnessPath(),
     ];
     const childEnv = { DENO_DIR: this.denoDir, NO_COLOR: '1', DENO_NO_UPDATE_CHECK: '1', ...env };
-    const inst = new Instance(this.deno!, args, childEnv, this.sandboxCwd, fn, key);
+    let cmd = this.deno!;
+    let argv = args;
+    if (this.sandbox.state.active) {
+      // The sandbox user reads the code file when the server runs as root and switches user.
+      if (this.sandbox.switchesUser) chmodSync(file, 0o644);
+      ({ cmd, args: argv } = this.sandbox.wrap(this.deno!, args, [...this.sandboxBinds, file]));
+    }
+    const inst = new Instance(cmd, argv, childEnv, this.sandboxCwd, fn, key);
     this.instances.add(inst);
     this.active.set(inst.token, inst.inv);
     void inst.exited.then(() => {
@@ -1063,7 +1096,7 @@ class Instance {
   /** Start counting CPU time against `limitMs` (when the request is handed to the function). */
   startMetering(limitMs: number) {
     this.cpuLimit = limitMs;
-    const now = processCpuMs(this.child.pid);
+    const now = treeCpuMs(this.child.pid);
     if (now === null) return;
     this.cpuBase = this.cpuSeen = now;
   }
@@ -1071,7 +1104,7 @@ class Instance {
   /** Take a reading: the CPU time used since the last one, or null when not metered (or gone). */
   readCpu(): number | null {
     if (this.cpuSeen === undefined || this.dead) return null;
-    const now = processCpuMs(this.child.pid);
+    const now = treeCpuMs(this.child.pid);
     if (now === null || now < this.cpuSeen) return null;
     const delta = now - this.cpuSeen;
     this.cpuSeen = now;
@@ -1134,6 +1167,42 @@ function processCpuMs(pid: number | undefined): number | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * CPU time of a process and everything it started, in ms. In the sandbox, Deno runs under
+ * bubblewrap (two levels down), so the process the runtime started isn't the one using the CPU.
+ */
+function treeCpuMs(pid: number | undefined): number | null {
+  const own = processCpuMs(pid);
+  if (own === null || !pid) return own;
+  let total = own;
+  const seen = new Set([pid]);
+  const queue = [pid];
+  while (queue.length) {
+    const p = queue.shift()!;
+    let tids: string[] = [];
+    try {
+      tids = readdirSync(`/proc/${p}/task`);
+    } catch {
+      continue;
+    }
+    for (const t of tids) {
+      let kids: number[] = [];
+      try {
+        kids = readFileSync(`/proc/${p}/task/${t}/children`, 'utf8').trim().split(/\s+/).filter(Boolean).map(Number);
+      } catch {
+        /* gone, or no children file on this kernel */
+      }
+      for (const k of kids) {
+        if (seen.has(k)) continue;
+        seen.add(k);
+        queue.push(k);
+        total += processCpuMs(k) ?? 0;
+      }
+    }
+  }
+  return total;
 }
 
 function stripAnsi(s: string) {

@@ -34,7 +34,7 @@ function egressLabel(f) {
 }
 
 export async function functionsPage() {
-  const [{ available, functions }, secrets] = await Promise.all([
+  const [{ available, functions, sandbox }, secrets] = await Promise.all([
     api.get('/admin/v1/functions'),
     api.get('/admin/v1/function-secrets'),
   ]);
@@ -120,7 +120,22 @@ export async function functionsPage() {
       ? h(
           'div',
           { class: 'callout bad' },
-          'Deno was not found on this server, so functions are disabled. Install the `deno` npm package or set DENO_PATH.',
+          sandbox?.mode === 'bubblewrap' && !sandbox.active
+            ? `FUNCTIONS_SANDBOX=bubblewrap, but the OS sandbox does not work here (${sandbox.reason}), so functions are disabled.`
+            : 'Deno was not found on this server, so functions are disabled. Install the `deno` npm package or set DENO_PATH.',
+        )
+      : sandbox && !sandbox.active && sandbox.mode !== 'off'
+        ? h(
+            'div',
+            { class: 'callout warn' },
+            `Functions run without the OS sandbox (Deno's permissions only): ${sandbox.reason}. See docs/functions.md, "OS sandbox".`,
+          )
+        : null,
+    sandbox?.active
+      ? h(
+          'p',
+          { class: 'fine' },
+          `OS sandbox: on (bubblewrap, user ${sandbox.uid}, at most ${sandbox.rlimits.open_files} open files and ${sandbox.rlimits.file_size_mb} MB files).`,
         )
       : null,
     functions.length === 0

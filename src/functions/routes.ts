@@ -158,6 +158,7 @@ export function functionRoutes(
     const warm = runtime.warmStats();
     return {
       available: runtime.available,
+      sandbox: runtime.sandbox.state,
       functions: rows.map((r) => ({ ...publicFn(r), warm_now: warm[r.name] ?? 0 })),
     };
   });

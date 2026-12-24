@@ -139,6 +139,20 @@ The test suite deploys a function that tries 15 of these escapes and requires ev
 
 **Limits:** CPU time per invocation (see [CPU limits](#cpu-limits)), at most 50 outbound requests and 20 MB of outbound traffic (request and response bodies together) per invocation, request bodies up to 2 MB, response bodies up to 50 MB, and `FUNCTIONS_MAX_CONCURRENCY` (default 8) simultaneous invocations per server, with excess requests queued.
 
+### OS sandbox
+
+Deno's permissions are one wall. Bauta puts a second one around each function process, so a flaw in Deno would not give a function the server:
+
+- **bubblewrap.** Each process gets its own mount, PID, IPC, UTS, cgroup and user namespaces. Its file system holds `/usr`, the Deno binary, the module cache, the harness and its own source file, all read-only, and an empty `/tmp`. The server's files, other functions' code, `/etc` and the server's processes are not there, and `/proc` shows only the sandbox's own processes. The network namespace is shared because the process reaches Bauta's egress gateway on `127.0.0.1`; Deno's `--allow-net` limits it to that address.
+- **Another user.** When the server runs as root, functions run as `FUNCTIONS_SANDBOX_UID` (default `65534`, nobody) with no capabilities. Otherwise they keep the server's user outside their namespace (uid 65534 inside it): the server's files are still out of reach, because they are not in the sandbox.
+- **Limits:** at most `FUNCTIONS_MAX_OPEN_FILES` open files (256), files up to `FUNCTIONS_MAX_FILE_SIZE_MB` (16), no core dumps. Memory is limited by the V8 heap (the function's `memory_mb`), CPU by [CPU limits](#cpu-limits). The number of processes and memory outside the V8 heap are not limited (that needs cgroups).
+
+`FUNCTIONS_SANDBOX` chooses: `auto` (default) uses bubblewrap when it works here, `bubblewrap` requires it (functions are unavailable if it does not work), `off` uses Deno's permissions only. At start, Bauta runs Deno in the sandbox once to check; the result is in `GET /admin/v1/functions` (`sandbox`) and in the log. When functions run without it, the posture audit says so (`functions-unsandboxed`, high in production).
+
+The Docker image includes bubblewrap. It needs user namespaces, which some hosts and container settings refuse (for example a seccomp or AppArmor profile, or `kernel.apparmor_restrict_unprivileged_userns=1` on Ubuntu 24.04 hosts). Check `sandbox.active` after deploying; the `reason` says what failed.
+
+`test/integration/function-sandbox.test.ts` runs a shell in exactly the sandbox a function gets, so it tests this wall by itself: it cannot read the repository, other functions' code or `/etc`, cannot see the server's process, cannot write outside `/tmp`, and has the limits above. It also checks that a real function's process runs as the sandbox user.
+
 ## Outbound policy
 
 Each function has an explicit outbound policy (`egress`), set on deploy, shown and edited in Studio under the function's **Settings**, shown in the functions list, and recorded with every version, so a rollback restores it:

@@ -54,6 +54,8 @@ export class Auditor {
   coordination?: { counters: SharedCounters; coordinator: Coordinator };
   /** Set by the server: the upload checks (virus-scan health). */
   uploads?: UploadInspector;
+  /** Set by the server: whether function processes run in the OS sandbox (M2.8). */
+  functionSandbox?: () => import('../functions/sandbox.js').SandboxState | null;
   /** Set by the server: drift from the approved security settings (design 11). */
   drift?: DriftDetector;
   private timer?: NodeJS.Timeout;
@@ -386,6 +388,17 @@ export class Auditor {
           fix: 'Fix the cause, take a new backup and check that its verification passes.',
         });
       }
+    }
+    // Functions outside the OS sandbox (M2.8): Deno's permissions are then the only wall.
+    const sb = this.functionSandbox?.();
+    if (sb && !sb.active && sb.mode !== 'off') {
+      f.push({
+        id: 'functions-unsandboxed',
+        level: this.cfg.env === 'production' ? 'high' : 'medium',
+        title: 'Edge Functions run without the OS sandbox',
+        detail: `Function processes are held by Deno's permissions only: ${sb.reason}. A flaw in Deno would give a function the server's files and user.`,
+        fix: 'Install bubblewrap (apt-get install bubblewrap) and allow user namespaces where Bauta runs, then restart. See docs/functions.md, "OS sandbox".',
+      });
     }
     // Off-site copies read back and checked (M2.3): the latest finished check.
     if (this.offsiteVerifier?.configured) {

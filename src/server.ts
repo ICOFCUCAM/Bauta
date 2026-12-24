@@ -1034,6 +1034,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     },
   });
   await functions.start();
+  auditor.functionSandbox = () => (functions.deno ? functions.sandbox.state : null);
   const scheduler = functionRoutes(app, ctx, functions, coordinator.nodeId);
   if (cfg.functions.schedulerEnabled && functions.available) scheduler.start();
   const images = new ImageService({ storageDir: cfg.storageDir, ...cfg.images });

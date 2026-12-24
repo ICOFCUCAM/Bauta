@@ -499,6 +499,10 @@
 <tr><td><code>FUNCTIONS_DEFAULT_OUTBOUND</code></td><td><code>none</code> in production or with a non-standard profile, else <code>any</code></td><td>What a function without <code>allowed_hosts</code> may call. <code>none</code>: only this project's own API. <code>any</code> is refused in production with the <code>enterprise</code> and <code>high-risk</code> profiles.</td></tr>
 <tr><td><code>FUNCTIONS_CPU_MS</code></td><td><code>2000</code></td><td>CPU time one invocation may use (10–150000 ms) unless the function sets <code>cpu_ms</code>. Over it, the run is stopped (546). Linux only.</td></tr>
 <tr><td><code>FUNCTIONS_CPU_MS_PER_MINUTE</code></td><td><code>0</code></td><td>CPU time per minute for each function on one server (0 = no budget) unless it sets <code>cpu_ms_per_minute</code>. Over it, calls get 429.</td></tr>
+<tr><td><code>FUNCTIONS_SANDBOX</code></td><td><code>auto</code></td><td>The OS sandbox around function processes: <code>auto</code> (bubblewrap when it works), <code>bubblewrap</code> (required), <code>off</code>. See <a href="/docs/functions#os-sandbox">OS sandbox</a></td></tr>
+<tr><td><code>FUNCTIONS_SANDBOX_UID</code>, <code>FUNCTIONS_SANDBOX_GID</code></td><td><code>65534</code></td><td>The user and group functions run as when the server runs as root</td></tr>
+<tr><td><code>FUNCTIONS_MAX_OPEN_FILES</code></td><td><code>256</code></td><td>Open files per function process</td></tr>
+<tr><td><code>FUNCTIONS_MAX_FILE_SIZE_MB</code></td><td><code>16</code></td><td>Largest file a function process may write</td></tr>
 <tr><td><code>DENO_PATH</code></td><td>bundled</td><td>Use a specific Deno binary instead of the one from the <code>deno</code> npm package</td></tr>
 </tbody>
 </table></div>
