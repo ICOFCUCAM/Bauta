@@ -490,6 +490,89 @@ export async function functionPage(params) {
     }
   };
 
+  // Tabs (M4.7): each part of the function has its own address (?tab=), and switching only shows
+  // and hides, so unsaved code in the editor is kept.
+  const TABS = [
+    ['code', 'Code and test'],
+    ['metrics', 'Metrics'],
+    ['schedules', 'Schedules'],
+    ['versions', 'Versions'],
+    ['previews', 'Previews and tests'],
+    ['dependencies', 'Dependencies'],
+    ['settings', 'Settings'],
+  ];
+  const wanted = new URLSearchParams(location.hash.split('?')[1] ?? '').get('tab') ?? 'code';
+  let current = TABS.some(([id]) => id === wanted) ? wanted : 'code';
+  const base = `#/functions/${encodeURIComponent(name)}`;
+  /** @type {HTMLElement[]} */
+  const panes = [];
+  /** @param {string} id @param {...any} kids */
+  const tab = (id, ...kids) => {
+    const el = h(
+      'section',
+      { class: 'fn-pane stack', 'data-tab': id, role: 'tabpanel', hidden: id !== current },
+      ...kids,
+    );
+    panes.push(el);
+    return el;
+  };
+  const show = (/** @type {string} */ id) => {
+    current = id;
+    for (const p of panes) p.hidden = p.dataset.tab !== id;
+    for (const a of tabBar.querySelectorAll('a'))
+      a.setAttribute('aria-selected', String(a.getAttribute('data-tab') === id));
+    window.history.replaceState(null, '', id === 'code' ? base : `${base}?tab=${id}`);
+  };
+  const tabBar = h(
+    'nav',
+    { class: 'tabs fn-tabs', role: 'tablist', 'aria-label': `${name} sections` },
+    TABS.map(([id, label]) =>
+      h(
+        'a',
+        {
+          href: id === 'code' ? base : `${base}?tab=${id}`,
+          role: 'tab',
+          'data-tab': id,
+          'aria-selected': String(id === current),
+          onclick: (/** @type {MouseEvent} */ ev) => {
+            if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+            ev.preventDefault();
+            show(id);
+          },
+        },
+        label,
+      ),
+    ),
+  );
+  /** The function's configuration, read-only, with the button that edits it. */
+  const settingsCard = () =>
+    h(
+      'section',
+      { class: 'card' },
+      h('h2', null, 'Settings'),
+      h(
+        'dl',
+        { class: 'kv' },
+        h('dt', null, 'Address'),
+        h('dd', null, h('code', null, `${location.origin}/functions/v1/${name}`)),
+        h('dt', null, 'Callers'),
+        h('dd', null, fn.verify_jwt ? 'Need a key or a signed-in user' : 'Public'),
+        h('dt', null, 'Service key'),
+        h('dd', null, fn.service_key ? 'Given to the function' : 'Not given'),
+        h('dt', null, 'Outbound'),
+        h('dd', null, egressLabel(fn)),
+        h('dt', null, 'CPU per run'),
+        h('dd', null, `${fn.effective_cpu_ms} ms`),
+        fn.timeout_ms ? h('dt', null, 'Time limit') : null,
+        fn.timeout_ms ? h('dd', null, `${fn.timeout_ms} ms`) : null,
+        h('dt', null, 'Warm instances'),
+        h('dd', null, String(fn.warm_instances ?? 0)),
+        fn.memory_mb ? h('dt', null, 'Memory') : null,
+        fn.memory_mb ? h('dd', null, `${fn.memory_mb} MB`) : null,
+      ),
+      h('button', { class: 'secondary', onclick: settings }, 'Edit settings'),
+    );
+
   return h(
     'div',
     null,
@@ -531,45 +614,50 @@ export async function functionPage(params) {
           : '',
       ),
     ),
-    h(
-      'div',
-      { class: 'card sql-card' },
-      editor,
+    tabBar,
+    tab(
+      'code',
       h(
         'div',
-        { class: 'toolbar' },
-        h('button', { onclick: deploy }, icon('upload'), 'Deploy'),
-        h('span', { class: 'spacer' }),
-        status,
-      ),
-    ),
-    h(
-      'div',
-      { class: 'grid-2' },
-      h(
-        'div',
-        { class: 'card' },
-        h('h2', null, 'Test'),
+        { class: 'card sql-card' },
+        editor,
         h(
           'div',
-          { class: 'stack' },
-          h(
-            'div',
-            { class: 'toolbar' },
-            method,
-            h('button', { class: 'secondary', onclick: invoke }, icon('play'), 'Invoke'),
-          ),
-          body,
-          result,
+          { class: 'toolbar' },
+          h('button', { onclick: deploy }, icon('upload'), 'Deploy'),
+          h('span', { class: 'spacer' }),
+          status,
         ),
       ),
-      h('div', { class: 'card' }, h('h2', null, 'Invocations'), inv.toolbar, logPanel, inv.more),
+      h(
+        'div',
+        { class: 'grid-2' },
+        h(
+          'div',
+          { class: 'card' },
+          h('h2', null, 'Test'),
+          h(
+            'div',
+            { class: 'stack' },
+            h(
+              'div',
+              { class: 'toolbar' },
+              method,
+              h('button', { class: 'secondary', onclick: invoke }, icon('play'), 'Invoke'),
+            ),
+            body,
+            result,
+          ),
+        ),
+        h('div', { class: 'card' }, h('h2', null, 'Invocations'), inv.toolbar, logPanel, inv.more),
+      ),
     ),
-    metricsCard(name),
-    schedulesCard(name, schedules),
-    previewsCard(name),
-    dependenciesCard(name),
-    versionsCard(name),
+    tab('metrics', metricsCard(name)),
+    tab('schedules', schedulesCard(name, schedules)),
+    tab('versions', versionsCard(name)),
+    tab('previews', previewsCard(name)),
+    tab('dependencies', dependenciesCard(name)),
+    tab('settings', settingsCard()),
   );
 }
 

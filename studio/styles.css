@@ -1881,7 +1881,8 @@ ol.steps {
   text-decoration: none;
   white-space: nowrap;
 }
-.tabs a.active {
+.tabs a.active,
+.tabs a[aria-selected='true'] {
   color: var(--text);
   border-bottom-color: var(--accent);
 }

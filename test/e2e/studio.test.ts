@@ -1889,7 +1889,19 @@ test('edge functions: create, edit, deploy, invoke, see logs', async () => {
   await shot('functions');
   await page.waitForSelector('pre:has-text("[log] greeting Ada")');
 
+  // Each section of a function has its own tab and address; switching keeps the editor's draft.
+  const tabs = page.getByRole('tablist', { name: 'greet sections' });
+  await page.fill('textarea[aria-label="Function source"]', '// kept across tabs');
+  await tabs.getByRole('tab', { name: 'Settings' }).click();
+  await page.locator('[data-tab="settings"] dd', { hasText: '/functions/v1/greet' }).waitFor();
+  assert.match(page.url(), /#\/functions\/greet\?tab=settings$/);
+  await tabs.getByRole('tab', { name: 'Code and test' }).click();
+  assert.equal(await page.inputValue('textarea[aria-label="Function source"]'), '// kept across tabs');
+  await page.reload();
+  await page.waitForSelector('textarea[aria-label="Function source"]');
+
   // Schedules: create, run now, pause.
+  await tabs.getByRole('tab', { name: 'Schedules' }).click();
   await page.getByRole('button', { name: 'New schedule' }).click();
   await fillDialog({ Name: 'nightly', 'JSON body sent with each run (optional)': '{"name": "Cron"}' }, 'Create');
   await page.waitForSelector('td code:has-text("0 2 * * *")');
@@ -1903,6 +1915,7 @@ test('edge functions: create, edit, deploy, invoke, see logs', async () => {
   await shot('function-schedules');
 
   // Invocation history: filter by trigger and status, and search the console output.
+  await tabs.getByRole('tab', { name: 'Code and test' }).click();
   const history = page.locator('.card', { has: page.locator('h2', { hasText: /^Invocations$/ }) });
   await history.getByLabel('Trigger').selectOption('schedule');
   await history.locator('details.log-entry .badge', { hasText: 'scheduled' }).first().waitFor();

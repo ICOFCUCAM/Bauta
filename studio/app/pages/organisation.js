@@ -170,7 +170,7 @@ export async function organisationPage() {
               h(
                 'tr',
                 null,
-                ['Project', 'Who may sign in', 'Last sign-in', ''].map((x) => h('th', null, x)),
+                ['Project', 'Environment', 'Who may sign in', 'Last sign-in', ''].map((x) => h('th', null, x)),
               ),
             ),
             h(
@@ -181,11 +181,51 @@ export async function organisationPage() {
                   'tr',
                   null,
                   h('td', null, h('strong', null, p.name), h('div', { class: 'muted fine' }, p.url)),
+                  h(
+                    'td',
+                    null,
+                    p.environment ? h('span', { class: 'badge' }, p.environment) : h('span', { class: 'muted' }, '—'),
+                  ),
                   h('td', null, p.roles ? p.roles.join(', ') : 'Every active member'),
                   h('td', null, p.last_used_at ? when(p.last_used_at) : 'Never'),
                   h(
                     'td',
                     null,
+                    manage
+                      ? h(
+                          'button',
+                          {
+                            class: 'ghost small',
+                            'aria-label': `Environment of ${p.name}`,
+                            onclick: async () => {
+                              const v = await formDialog(
+                                `Environment of ${p.name}`,
+                                [
+                                  {
+                                    name: 'environment',
+                                    label: 'Environment',
+                                    value: p.environment ?? '',
+                                    placeholder: 'staging',
+                                    hint: 'Lower-case letters, digits and hyphens, for example production, staging or preview. Empty removes it. Studio’s environment selector lists the labelled projects.',
+                                  },
+                                ],
+                                'Save',
+                              );
+                              if (!v) return;
+                              try {
+                                await api.patch(`/admin/v1/org/projects/${p.id}`, {
+                                  environment: v.environment.trim() || null,
+                                });
+                                toast('Saved');
+                                await refresh();
+                              } catch (e) {
+                                reportError(e);
+                              }
+                            },
+                          },
+                          'Environment',
+                        )
+                      : null,
                     manage
                       ? h(
                           'button',
