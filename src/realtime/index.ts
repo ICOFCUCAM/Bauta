@@ -449,10 +449,15 @@ export class Realtime {
   }
 
   /** One Phoenix frame from a Supabase client (design 10). */
+  /** One message may carry the largest broadcast payload allowed (REALTIME_MAX_PAYLOAD_BYTES), plus its envelope. */
+  private get maxMessageBytes() {
+    return Math.max(16_000, this.ctx.cfg.realtime.maxPayloadBytes + 16 * 1024);
+  }
+
   private async onPhoenix(conn: Conn, socket: WebSocket, session: PhoenixSession, raw: Buffer, isBinary: boolean) {
     realtimeStats.messagesIn++;
     conn.messagesIn++;
-    if (raw.length > 64_000) return;
+    if (raw.length > this.maxMessageBytes) return;
     let f: PhoenixFrame | undefined;
     try {
       f = session.codec.decode(raw, isBinary);
@@ -608,7 +613,8 @@ export class Realtime {
   private async onMessage(conn: Conn, raw: string) {
     realtimeStats.messagesIn++;
     conn.messagesIn++;
-    if (raw.length > 16_000) return send(conn.ws, { type: 'error', message: 'message too large' });
+    if (Buffer.byteLength(raw) > this.maxMessageBytes)
+      return send(conn.ws, { type: 'error', message: 'message too large' });
     let msg: Record<string, unknown>;
     try {
       msg = JSON.parse(raw);

@@ -774,7 +774,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     reply.code(404).send({ error: 'not_found', message: 'Not found', request_id: req.id }),
   );
 
-  await app.register(websocket, { options: { maxPayload: 64 * 1024 } });
+  // A frame carries one message: room for the largest broadcast payload allowed, plus its envelope.
+  await app.register(websocket, {
+    options: { maxPayload: Math.max(64 * 1024, cfg.realtime.maxPayloadBytes + 16 * 1024) },
+  });
   const realtime = new Realtime(ctx);
   await realtime.start();
 

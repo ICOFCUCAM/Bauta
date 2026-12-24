@@ -194,3 +194,31 @@ async function waitFor(cond: () => boolean, ms = 5000) {
     await sleep(15);
   }
 }
+
+test('broadcasts larger than NOTIFY allows reach other connections, from a client (32 KiB) and from SQL (64 KiB)', async () => {
+  const before = s.ctx.cfg.realtime.maxPayloadBytes;
+  s.ctx.cfg.realtime.maxPayloadBytes = 200_000;
+  try {
+    const sender = await new Client(anon).ready();
+    const listener = await new Client(anon).ready();
+    for (const c of [sender, listener]) await c.reply(c.send({ type: 'join', topic: 'big' }));
+    const blob = 'x'.repeat(32 * 1024);
+    sender.send({ type: 'broadcast', topic: 'big', event: 'blob', payload: { blob } });
+    await waitFor(() => listener.of('broadcast', 'big').length === 1);
+    assert.deepEqual(sender.of('error'), []);
+    assert.equal(listener.of('broadcast', 'big')[0].payload.blob.length, blob.length);
+
+    await s.ctx.db.query(`SELECT realtime.send(jsonb_build_object('blob', repeat('y', 65536)), 'blob', 'big', false)`);
+    await waitFor(() => listener.of('broadcast', 'big').length === 2);
+    assert.equal(listener.of('broadcast', 'big')[1].payload.blob, 'y'.repeat(65536));
+    // Small messages still go straight through NOTIFY, without a stored row.
+    const stored = (await s.ctx.db.query(`SELECT count(*)::int AS n FROM bauta.realtime_messages`)).rows[0].n;
+    await s.ctx.db.query(`SELECT realtime.send('{"small":true}', 'x', 'big', false)`);
+    await waitFor(() => listener.of('broadcast', 'big').length === 3);
+    assert.equal((await s.ctx.db.query(`SELECT count(*)::int AS n FROM bauta.realtime_messages`)).rows[0].n, stored);
+    sender.close();
+    listener.close();
+  } finally {
+    s.ctx.cfg.realtime.maxPayloadBytes = before;
+  }
+});
