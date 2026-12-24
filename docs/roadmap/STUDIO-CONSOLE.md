@@ -131,7 +131,7 @@ limits and upload configuration (`#/settings/~storage`).
 
 **Edge Functions:** Functions (`#/functions`), Secrets (the functions page's Secrets section,
 given its own address), Templates (the new-function templates), Invocation logs, Metrics,
-Schedules, Versions and Previews (sections of a function's page, given addresses in M4.7),
+Schedules, Versions and Previews (tabs of a function's page with their own addresses, M4.7),
 Runtime configuration (the function's settings), Failures (`#/observability/~errors`
 filtered to functions).
 
@@ -189,19 +189,19 @@ selector lists exactly those. With none defined it shows the current environment
 
 Shown nowhere until built; none of these gets a menu entry first.
 
-| Brief item                       | Status                                                                                          |
-| -------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Billing ("Usage and Billing")    | No billing exists. Usage is shown; billing waits for Stripe (recorded in `AFTER-STRIPE.md`).    |
-| End-user organisations (Auth)    | Bauta Auth has no organisations of end users. Not shown.                                        |
-| Email delivery log               | Mail is sent, with no delivery log of its own. Auth audit and logs show the events. Gap.        |
-| Database audit (pgaudit)         | No database audit extension today. Studio's audit log covers Studio actions. Gap.               |
-| Function "deployments" as a list | Function versions exist and are shown; project deployments are M4.6.                            |
-| Local development for functions  | `bauta dev` and the CLI page cover it; a functions section links there.                         |
-| CDN and delivery (Storage)       | Purges and caching headers exist; there is no CDN of Bauta's own. Labelled as what it is.       |
-| Compute allocation               | Bauta does not size servers; Compute shows the servers' real CPU, memory and disk.              |
-| Environments switch              | M4.6 (section 3).                                                                               |
-| Client libraries page            | The SDKs exist (JS, Python, Dart, Kotlin, Swift, C#); a page listing them is new (M4.C3).       |
-| Connection validation in Connect | New (M4.C4): checks the URL and key with a real request; database reachability from the server. |
+| Brief item                       | Status                                                                                                                                                                             |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Billing ("Usage and Billing")    | No billing exists. Usage is shown; billing waits for Stripe (recorded in `AFTER-STRIPE.md`).                                                                                       |
+| End-user organisations (Auth)    | Bauta Auth has no organisations of end users. Not shown.                                                                                                                           |
+| Email delivery log               | Mail is sent, with no delivery log of its own. Auth audit and logs show the events. Gap.                                                                                           |
+| Database audit (pgaudit)         | No database audit extension today. Studio's audit log covers Studio actions. Gap.                                                                                                  |
+| Function "deployments" as a list | Function versions exist and are shown (a function's Versions tab); project deployments are a page (M4.6, done).                                                                    |
+| Local development for functions  | `bauta dev` and the CLI page cover it; a functions section links there.                                                                                                            |
+| CDN and delivery (Storage)       | Purges and caching headers exist; there is no CDN of Bauta's own. Labelled as what it is.                                                                                          |
+| Compute allocation               | Bauta does not size servers; Compute shows the servers' real CPU, memory and disk.                                                                                                 |
+| Environments switch              | Done (M4.6): linked projects labelled with an environment; the header chip becomes a selector. Nothing is promoted between environments; each project keeps its own data and keys. |
+| Client libraries page            | Done (M4.C3).                                                                                                                                                                      |
+| Connection validation in Connect | Done (M4.C4): checks the URL and key with a real request; database reachability from the server.                                                                                   |
 
 **Generated code under the Bauta name.** One Connect starter (Refine) installs
 `@refinedev/supabase`, Refine's Supabase data provider pointed at Bauta. The brief forbids Supabase

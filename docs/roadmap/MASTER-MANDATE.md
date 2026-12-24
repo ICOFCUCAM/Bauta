@@ -649,6 +649,10 @@ Done: all seven items, each with the test in its right-hand column (`claude/mast
 
 ### M4. Studio redesign
 
+Done: all twelve items, each with the test in its right-hand column (`claude/master-mandate`; see
+the changelog). What the brief asks for that is not built, and why, is in STUDIO-CONSOLE.md,
+"Missing features".
+
 The owner added the brief "Enterprise Modular Console Architecture" to this phase on 2026-12-24.
 Its audit, route map and gap list are in [STUDIO-CONSOLE.md](STUDIO-CONSOLE.md); the C items below
 come from it. Where the brief and 6.2 differ, the brief's grouping wins (rail areas Project,

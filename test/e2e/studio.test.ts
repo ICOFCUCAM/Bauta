@@ -3012,7 +3012,20 @@ test('text contrast is at least 4.5:1 (WCAG AA), in light and dark themes', asyn
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.reload(); // no colour transitions half-way when measuring
-    for (const route of ['overview', 'tables/projects', 'sql', 'auth', 'storage', 'security', 'logs']) {
+    for (const route of [
+      'overview',
+      'tables/projects',
+      'sql',
+      'auth',
+      'storage',
+      'security',
+      'logs',
+      'connect',
+      'topology',
+      'deployments',
+      'observability',
+      'organisation',
+    ]) {
       await go(route);
       const found = (await page.evaluate(CONTRAST_SCRIPT)) as string[];
       low.push(...found.map((f) => `${scheme} ${route}: ${f}`));
@@ -3067,6 +3080,13 @@ test('narrow screens: no page runs past the right edge at 390px', async () => {
     'webhooks',
     'settings/~team',
     'access',
+    'topology',
+    'deployments',
+    'observability',
+    'mcp',
+    'projects',
+    'organisation',
+    'functions/greet?tab=settings',
   ]) {
     await go(route);
     const found = (await page.evaluate(OVERFLOW_SCRIPT)) as string[];

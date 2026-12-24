@@ -93,6 +93,20 @@ test('create a read-only token in Studio, sign in with it, and see only what it 
   assert.equal(r.del, 403);
   assert.match(r.msg, /data:write/);
 
+  // Deployments (M4.6): a read-only token sees the history but cannot record a deployment.
+  await page.goto(`${base}/studio/#/deployments`);
+  await page.waitForSelector('h1:has-text("Deployments")');
+  await page.locator('tr', { hasText: 'Server start' }).first().waitFor();
+  const post = await page.evaluate(async (key) => {
+    const res = await fetch('/admin/v1/deployments', {
+      method: 'POST',
+      headers: { apikey: key, 'content-type': 'application/json' },
+      body: JSON.stringify({ version: '1.0.0', status: 'succeeded' }),
+    });
+    return res.status;
+  }, token);
+  assert.equal(post, 403);
+
   await page.goto(`${base}/studio/#/access`);
   await page.waitForSelector('.error-card:has-text("access:manage")');
   const audit = await s.ctx.db.query(`SELECT actor FROM bauta.audit_log WHERE action = 'token.create'`);

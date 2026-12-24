@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Studio (master mandate, phase M4)
+
+The Studio redesign: one application shell with specialised working areas per module (`docs/roadmap/MASTER-MANDATE.md`, M4; `docs/roadmap/STUDIO-CONSOLE.md`). No page address, API or permission was removed; old addresses still open their pages.
+
+- **Shell and navigation** (M4.1, M4.C2): a header with the project, organisation, environment, branch, search, connection status, notifications, help and profile; a module rail grouped Project, Database, Services, Developer tools, Operations and Platform; a contextual sidebar per module from one navigation definition, which also builds the breadcrumb. Loading and error states per route.
+- **Design tokens** (M4.2): spacing, type, elevation and motion scales, one dark-theme block, reduced motion, distinct icons.
+- **Module workspaces** (M4.C3): Database, Authentication, Storage, Functions, Realtime, Webhooks, Integrations, Monitoring, Security and Settings each keep the shared shell with working areas of their own; a Client libraries page.
+- **Connect centre** (M4.C4): Framework, Server, Direct, ORM and MCP, in guided steps, with commands, environment and files, the package manager of your choice, copy-all, syntax highlighting and a check against this server. An MCP page.
+- **Charts** (M4.3): y-axes with gridlines, legends, multi-series lines, stacked bars and a latency histogram; tooltips on hover and keyboard focus; a table view for each chart.
+- **Overview** (M4.4): grouped into Project, Service health, Infrastructure, Developer activity and Operational status, with service tiles for functions, realtime, events, authentication and the database from `GET /admin/v1/observability/kpis` (measured figures only; what is not measured says so).
+- **Topology** (M4.5): client applications, background jobs and external services as nodes from real data; an inspector with metrics, a 24-hour trend and connections; arrow-key movement, a layer filter, rates on busy links and a 30-second refresh.
+- **Deployments and environments** (M4.6, migration 0091): a deployment history from server starts, `bauta upgrade`, deployers that report in (`POST /admin/v1/deployments`, for DeployPro) and GitHub deploy runs. Linked projects can be labelled with the environment they serve; the header's environment chip then becomes a selector (`GET /admin/v1/environments`).
+- **Function tabs** (M4.7): a function's page has tabs with their own addresses; the editor, test and invocations stay together.
+- **Validation** (M4.C6): browser tests for every rail and sidebar entry, the new pages in both themes and at 390 px, a read-only token's view of Deployments, and the pages that had none (Projects, Organisation, OPALAVA, Security decisions, Compliance).
+
 ### Observability (master mandate, phase M3)
 
 Seven items from the observability and operations register (`docs/roadmap/MASTER-MANDATE.md`, M3).

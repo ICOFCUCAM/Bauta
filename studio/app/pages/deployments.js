@@ -66,48 +66,52 @@ export async function deploymentsPage() {
     ),
     rows.length
       ? h(
-          'table',
-          { class: 'grid deployments' },
+          'div',
+          { class: 'grid-wrap' },
           h(
-            'thead',
-            null,
+            'table',
+            { class: 'grid deployments' },
             h(
-              'tr',
+              'thead',
               null,
-              ['Version', 'Status', 'Source', 'Started', 'Took', 'By', 'Details'].map((x) => h('th', null, x)),
-            ),
-          ),
-          h(
-            'tbody',
-            null,
-            rows.map((r) =>
               h(
                 'tr',
-                { 'data-deployment': r.id },
+                null,
+                ['Version', 'Status', 'Source', 'Started', 'Took', 'By', 'Details'].map((x) => h('th', null, x)),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              rows.map((r) =>
                 h(
-                  'td',
-                  null,
-                  h('code', null, r.version),
-                  r.previous_version && r.previous_version !== r.version
-                    ? h('div', { class: 'muted fine' }, `from ${r.previous_version}`)
-                    : null,
-                ),
-                h('td', null, deploymentBadge(r.status)),
-                h('td', null, SOURCE[r.source] ?? r.source),
-                h('td', null, when(r.started_at)),
-                h('td', null, r.source === 'startup' ? '—' : duration(r.started_at, r.finished_at)),
-                h('td', null, r.actor ?? r.node ?? '—'),
-                h(
-                  'td',
-                  null,
-                  r.detail && Object.keys(r.detail).length
-                    ? h(
-                        'details',
-                        null,
-                        h('summary', null, 'Show'),
-                        highlight(JSON.stringify(r.detail, null, 2), 'json'),
-                      )
-                    : '—',
+                  'tr',
+                  { 'data-deployment': r.id },
+                  h(
+                    'td',
+                    null,
+                    h('code', null, r.version),
+                    r.previous_version && r.previous_version !== r.version
+                      ? h('div', { class: 'muted fine' }, `from ${r.previous_version}`)
+                      : null,
+                  ),
+                  h('td', null, deploymentBadge(r.status)),
+                  h('td', null, SOURCE[r.source] ?? r.source),
+                  h('td', null, when(r.started_at)),
+                  h('td', null, r.source === 'startup' ? '—' : duration(r.started_at, r.finished_at)),
+                  h('td', null, r.actor ?? r.node ?? '—'),
+                  h(
+                    'td',
+                    null,
+                    r.detail && Object.keys(r.detail).length
+                      ? h(
+                          'details',
+                          null,
+                          h('summary', null, 'Show'),
+                          highlight(JSON.stringify(r.detail, null, 2), 'json'),
+                        )
+                      : '—',
+                  ),
                 ),
               ),
             ),
