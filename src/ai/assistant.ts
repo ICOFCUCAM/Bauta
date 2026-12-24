@@ -7,7 +7,7 @@ import { snapshot, type Snapshot } from '../schema/catalog.js';
 import { analyze } from '../schema/advisor.js';
 import { checkStatements, splitStatements, stripComments } from '../schema/risk.js';
 import { planInsights } from '../schema/routes.js';
-import { testPolicies, type PolicyCase } from './policies.js';
+import { redactDbError, testPolicies, type PolicyCase } from './policies.js';
 
 /**
  * AI assistants for the database (design 10). One tool loop on the Claude Messages API, with modes
@@ -38,7 +38,7 @@ export interface Proposal {
 export interface ChatResult {
   reply: string;
   proposals: Proposal[];
-  tools: { name: string; summary: string; is_error: boolean }[];
+  tools: { name: string; summary: string; is_error: boolean; sql?: string }[];
   model: string;
   stop_reason: string | null;
   usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens: number };
@@ -340,12 +340,14 @@ export class Assistant {
           content = await this.runTool(call.name, call.input as Record<string, unknown>, result, opts);
         } catch (e) {
           isError = true;
-          content = (e as Error).message;
+          // A database error can quote row values: when they aren't shared, only its SQLSTATE goes back.
+          content = this.cfg.allowData ? (e as Error).message : redactDbError(e).message;
         }
         result.tools.push({
           name: call.name,
           summary: summarize(call.name, call.input as Record<string, unknown>),
           is_error: isError,
+          ...sqlOf(call.name, call.input as Record<string, unknown>),
         });
         results.push({
           type: 'tool_result',
@@ -478,7 +480,10 @@ export class Assistant {
       case 'test_policies': {
         if (!opts.canTestPolicies) throw new Error('Testing policies is not allowed for this administrator');
         const cases = Array.isArray(input.cases) ? (input.cases as PolicyCase[]) : [];
-        const r = await testPolicies(this.db, typeof input.setup === 'string' ? input.setup : '', cases);
+        const r = await testPolicies(this.db, typeof input.setup === 'string' ? input.setup : '', cases, {
+          fromAi: true,
+          redactErrors: !this.cfg.allowData,
+        });
         return JSON.stringify(r);
       }
       case 'propose_change': {
@@ -541,6 +546,21 @@ function compactPlan(n: PlanNode, depth = 0): string {
   return [`${'  '.repeat(depth)}${parts.join(' ')}`, ...(n.Plans ?? []).map((c) => compactPlan(c, depth + 1))].join(
     '\n',
   );
+}
+
+/** The SQL a tool call ran, for the audit entry (capped). */
+function sqlOf(name: string, input: Record<string, unknown>): { sql?: string } {
+  const cap = (s: string) => s.slice(0, 4000);
+  if ((name === 'run_query' || name === 'explain_query') && typeof input.sql === 'string')
+    return { sql: cap(input.sql) };
+  if (name === 'test_policies') {
+    const cases = Array.isArray(input.cases) ? (input.cases as { sql?: unknown }[]) : [];
+    const text = [typeof input.setup === 'string' ? input.setup : '', ...cases.map((c) => String(c?.sql ?? ''))]
+      .filter(Boolean)
+      .join(';\n');
+    return text ? { sql: cap(text) } : {};
+  }
+  return {};
 }
 
 function summarize(name: string, input: Record<string, unknown>): string {

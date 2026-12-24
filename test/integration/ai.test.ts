@@ -297,3 +297,86 @@ test('permissions, validation, refusals, provider errors, and when AI is off', a
     { enabled: true, model: 'claude-opus-5-5', allow_data: false },
   );
 });
+
+test('policies mode: setup from the assistant may not run code as the owner', async () => {
+  const owner = '00000000-0000-0000-0000-000000000001';
+  const cases = [{ name: 'c', role: 'authenticated', user_id: owner, sql: 'select * from public.notes' }];
+  const bad = [
+    'SELECT pg_terminate_backend(pid) FROM pg_stat_activity',
+    "CREATE FUNCTION public.x() RETURNS int LANGUAGE plpgsql AS $$ BEGIN EXECUTE 'SELECT 1'; RETURN 1; END $$",
+    'INSERT INTO public.notes VALUES (9, gen_random_uuid(), pg_terminate_backend(1)::text)',
+    'INSERT INTO public.notes SELECT 9, owner, body FROM public.notes',
+    'GRANT postgres TO anon',
+    'GRANT EXECUTE ON FUNCTION pg_terminate_backend(int) TO anon',
+    'ALTER TABLE public.notes OWNER TO anon',
+  ];
+  script = [
+    turn(bad.map((setup) => use('test_policies', { setup, cases }))),
+    turn(
+      [
+        use('test_policies', {
+          setup: `ALTER TABLE public.notes ENABLE ROW LEVEL SECURITY;
+CREATE POLICY own ON public.notes FOR SELECT TO authenticated USING (owner = auth.uid());
+GRANT SELECT ON public.notes TO authenticated;
+INSERT INTO public.notes (id, owner, body) VALUES (7, '${owner}', 'x''y'), (8, gen_random_uuid(), 'z')`,
+          cases: [{ ...cases[0], expect: '2 rows' }],
+        }),
+      ],
+      'tool_use',
+    ),
+    turn([text('ok')], 'end_turn'),
+  ];
+  seen.length = 0;
+  const r = await chat({ messages: [{ role: 'user', content: 'Try these' }], mode: 'policies' });
+  assert.equal(r.statusCode, 200, r.body);
+  const refused = (seen[1].body as any).messages.at(-1).content;
+  assert.equal(refused.length, bad.length);
+  for (const [i, t] of refused.entries()) {
+    assert.equal(t.is_error, true, bad[i]);
+    assert.match(t.content, /setup from the assistant/, bad[i]);
+  }
+  const allowed = JSON.parse((seen[2].body as any).messages.at(-1).content[0].content);
+  assert.equal(allowed.setup_ok, true, JSON.stringify(allowed));
+  assert.equal(allowed.cases[0].matched, true);
+  // A person may still use the wider setup on the policy tester endpoint.
+  const human = await s.app.inject({
+    method: 'POST',
+    url: '/admin/v1/database/policies/test',
+    headers: { apikey: service },
+    payload: { setup: 'SELECT 1', cases },
+    remoteAddress: newIp(),
+  });
+  assert.equal(human.statusCode, 200, human.body);
+});
+
+test('when row values are not shared, database errors reach the model without values; the SQL is audited', async () => {
+  script = [
+    turn([
+      use('run_query', { sql: 'select body::int from public.notes' }),
+      use('test_policies', {
+        setup: '',
+        cases: [{ name: 'cast', role: 'service_role', sql: 'select body::int from public.notes' }],
+      }),
+      use('run_query', { sql: 'select nope from public.notes' }),
+    ]),
+    turn([text('ok')], 'end_turn'),
+  ];
+  seen.length = 0;
+  const r = await chat({ messages: [{ role: 'user', content: 'Cast it' }], mode: 'policies' });
+  assert.equal(r.statusCode, 200, r.body);
+  const results = (seen[1].body as any).messages.at(-1).content;
+  const all = JSON.stringify(results);
+  assert.doesNotMatch(all, /secret body/);
+  assert.match(results[0].content, /SQLSTATE 22P02/);
+  assert.match(JSON.parse(results[1].content).cases[0].error.message, /SQLSTATE 22P02/);
+  // Errors that name objects, not data, keep their text.
+  assert.match(results[2].content, /column "nope" does not exist/);
+  const entry = (
+    await s.ctx.db.query(`SELECT detail FROM bauta.audit_log WHERE action = 'ai.chat' ORDER BY id DESC LIMIT 1`)
+  ).rows[0].detail;
+  assert.deepEqual(
+    entry.sql.map((x: { tool: string }) => x.tool),
+    ['run_query', 'test_policies', 'run_query'],
+  );
+  assert.match(entry.sql[0].sql, /body::int/);
+});

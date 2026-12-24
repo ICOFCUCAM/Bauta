@@ -67,6 +67,8 @@ export function aiRoutes(app: FastifyInstance, ctx: Ctx, assistant: Assistant) {
     // What was asked and done is audited; the conversation itself is not stored.
     await audit(ctx, req, admin, 'ai.chat', mode, {
       tools: r.tools.map((t) => t.name),
+      // Every statement the model ran, so the record shows what it did, not only which tools.
+      sql: r.tools.filter((t) => t.sql).map((t) => ({ tool: t.name, sql: t.sql })),
       proposals: r.proposals.map((p) => p.title),
       model: r.model,
       tokens: r.usage.input_tokens + r.usage.output_tokens,
