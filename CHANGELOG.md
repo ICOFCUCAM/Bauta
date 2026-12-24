@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Reliability (master mandate, phase M2)
+
+Nine items from the recovery and reliability register (`docs/roadmap/MASTER-MANDATE.md`, M2).
+
+- **The PITR archive goes off-site** (M2.1): WAL segments and base backups are copied to the backup bucket (`BACKUP_S3_*`) as they are made, and a recovery fetches what the server no longer has.
+- **Recovery drills on a schedule** (M2.2): `PITR_DRILL_SCHEDULE` (weekly by default) recovers into a scratch database and checks it. New alert kinds: `pitr_streaming`, `wal_slot_retained_bytes`, `replica_lag_bytes`, `drill_age_days`.
+- **Off-site copies are read back and checked on a schedule** (M2.3, migration 0083): `BACKUP_OFFSITE_VERIFY_SCHEDULE` (weekly) checks every file against its recorded SHA-256; damage raises a posture finding. `POST /admin/v1/backups/offsite/verify` runs it now.
+- **Disaster recovery plan** (M2.4): `docs/operations/disaster-recovery.md`, with scenarios, what to keep outside the host and a drill cadence. The Backups page shows the recovery objectives measured from real drills.
+- **Queue dead-letter policies** (M2.5, migration 0082): a maximum read count and a dead-letter queue per queue; depth and oldest-message age are sampled.
+- **Migrations use a lock timeout** (M2.6): `MIGRATION_LOCK_TIMEOUT` (10 s), so a migration behind a long transaction fails fast instead of blocking every query.
+- **Retries for scheduled functions and SQL cron** (M2.7, migration 0084): up to 10 retries with backoff, per schedule. Each scheduled run carries an idempotency key (`idempotency-key` header, `bauta.cron_idempotency_key` setting), and so do workflow function and HTTP steps. `GET /admin/v1/schedules` and Studio's "Every schedule" list everything that runs by itself. Delivery guarantees are documented per subsystem (docs/functions.md).
+- **Edge Functions run in an OS sandbox** (M2.8, D-10): bubblewrap namespaces with a read-only file system holding only what the function needs, as another user (65534) when the server runs as root, with limits on open files, file size and core dumps. `FUNCTIONS_SANDBOX=auto` uses it when the host allows user namespaces and says so in the posture audit when it cannot. The Docker image installs bubblewrap.
+- **Audit anchors** (M2.9, D-20, migration 0085): both audit chains' heads, signed, written hourly to a bucket with S3 Object Lock (`AUDIT_ANCHOR_S3_*`) and checked daily against the database. A rebuilt or shortened chain raises a critical finding.
+
+Fixed along the way: scheduled off-site checks (M2.3) never started, because a schedule that had never run was never due.
+
 ### Security (master mandate, phase M1)
 
 Seventeen fixes from the security and correctness audit (`docs/roadmap/MASTER-MANDATE.md`, register M1).

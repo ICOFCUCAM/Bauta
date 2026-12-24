@@ -619,6 +619,8 @@ marked ⏸ wait for a decision in Part 9.
 
 ### M2. Recovery and reliability
 
+Done: all nine items, each with the test in its right-hand column (`claude/master-mandate`; see the changelog).
+
 | #    | Item                                                                                                                                                                             | Done when                                                             |
 | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | M2.1 | WAL segments and base backups copied to the configured off-site target; recovery can fetch them back                                                                             | Test with the fake S3: recover after deleting the local archive       |

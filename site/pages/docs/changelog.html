@@ -179,6 +179,20 @@
 <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>, and the project uses
 <a href="https://semver.org/">Semantic Versioning</a>.</p>
 <h2 id="unreleased">[Unreleased]</h2>
+<h3 id="reliability-master-mandate-phase-m2">Reliability (master mandate, phase M2)</h3>
+<p>Nine items from the recovery and reliability register (<code>docs/roadmap/MASTER-MANDATE.md</code>, M2).</p>
+<ul>
+<li><strong>The PITR archive goes off-site</strong> (M2.1): WAL segments and base backups are copied to the backup bucket (<code>BACKUP_S3_*</code>) as they are made, and a recovery fetches what the server no longer has.</li>
+<li><strong>Recovery drills on a schedule</strong> (M2.2): <code>PITR_DRILL_SCHEDULE</code> (weekly by default) recovers into a scratch database and checks it. New alert kinds: <code>pitr_streaming</code>, <code>wal_slot_retained_bytes</code>, <code>replica_lag_bytes</code>, <code>drill_age_days</code>.</li>
+<li><strong>Off-site copies are read back and checked on a schedule</strong> (M2.3, migration 0083): <code>BACKUP_OFFSITE_VERIFY_SCHEDULE</code> (weekly) checks every file against its recorded SHA-256; damage raises a posture finding. <code>POST /admin/v1/backups/offsite/verify</code> runs it now.</li>
+<li><strong>Disaster recovery plan</strong> (M2.4): <code>docs/operations/disaster-recovery.md</code>, with scenarios, what to keep outside the host and a drill cadence. The Backups page shows the recovery objectives measured from real drills.</li>
+<li><strong>Queue dead-letter policies</strong> (M2.5, migration 0082): a maximum read count and a dead-letter queue per queue; depth and oldest-message age are sampled.</li>
+<li><strong>Migrations use a lock timeout</strong> (M2.6): <code>MIGRATION_LOCK_TIMEOUT</code> (10 s), so a migration behind a long transaction fails fast instead of blocking every query.</li>
+<li><strong>Retries for scheduled functions and SQL cron</strong> (M2.7, migration 0084): up to 10 retries with backoff, per schedule. Each scheduled run carries an idempotency key (<code>idempotency-key</code> header, <code>bauta.cron_idempotency_key</code> setting), and so do workflow function and HTTP steps. <code>GET /admin/v1/schedules</code> and Studio's &quot;Every schedule&quot; list everything that runs by itself. Delivery guarantees are documented per subsystem (docs/functions.md).</li>
+<li><strong>Edge Functions run in an OS sandbox</strong> (M2.8, D-10): bubblewrap namespaces with a read-only file system holding only what the function needs, as another user (65534) when the server runs as root, with limits on open files, file size and core dumps. <code>FUNCTIONS_SANDBOX=auto</code> uses it when the host allows user namespaces and says so in the posture audit when it cannot. The Docker image installs bubblewrap.</li>
+<li><strong>Audit anchors</strong> (M2.9, D-20, migration 0085): both audit chains' heads, signed, written hourly to a bucket with S3 Object Lock (<code>AUDIT_ANCHOR_S3_*</code>) and checked daily against the database. A rebuilt or shortened chain raises a critical finding.</li>
+</ul>
+<p>Fixed along the way: scheduled off-site checks (M2.3) never started, because a schedule that had never run was never due.</p>
 <h3 id="security-master-mandate-phase-m1">Security (master mandate, phase M1)</h3>
 <p>Seventeen fixes from the security and correctness audit (<code>docs/roadmap/MASTER-MANDATE.md</code>, register M1).</p>
 <ul>
