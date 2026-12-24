@@ -559,8 +559,8 @@ export function workflowRoutes(app: FastifyInstance, ctx: Ctx, engine: WorkflowE
   };
   /** SQL steps run as the database owner: only someone who may run any SQL can add or change them. */
   const checkSql = (req: { adminActor?: { permissions: ReadonlySet<string> } }, steps: Step[]) => {
-    if (steps.some((s) => s.type === 'sql') && req.adminActor && !req.adminActor.permissions.has('sql:write'))
-      throw new ApiError(403, 'SQL steps need the sql:write permission', 'forbidden');
+    if (steps.some((s) => s.type === 'sql') && req.adminActor && !req.adminActor.permissions.has('sql:owner'))
+      throw new ApiError(403, 'SQL steps need the sql:owner permission', 'forbidden');
   };
 
   app.get('/admin/v1/workflows', async (req) => {

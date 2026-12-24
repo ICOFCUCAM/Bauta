@@ -258,6 +258,23 @@ export class Auditor {
         fix: 'Create publishable and secret keys (API → API keys), move your apps and servers to them, then set API_LEGACY_KEYS_ENABLED=false.',
       });
     }
+    // Members without sql:owner whose read-only SQL still runs as the owner, and who can't write SQL.
+    if (!this.cfg.databaseSqlUrl) {
+      const devs = await this.db
+        .query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM bauta.admin_members WHERE status = 'active' AND role NOT IN ('owner', 'admin')`,
+        )
+        .then((r) => r.rows[0].n)
+        .catch(() => 0);
+      if (devs > 0)
+        f.push({
+          id: 'sql-role-not-configured',
+          level: this.cfg.env === 'production' ? 'medium' : 'low',
+          title: 'Developers have no restricted SQL role',
+          detail: `${devs} active member(s) without sql:owner: their read-only SQL runs as the database owner (which can read Bauta's own tables), and they can't change data or schema with SQL.`,
+          fix: 'Create a login role for developer SQL (CREATE ROLE bauta_sql LOGIN NOINHERIT PASSWORD …; GRANT anon, authenticated TO bauta_sql; GRANT bauta_sql TO <owner>, as a superuser) and set DATABASE_SQL_URL. See docs/deployment.md#the-sql-role-for-developers.',
+        });
+    }
     // Studio signed in to with the service key: no person is named in the audit log, and no MFA.
     const keySignIns = await this.db
       .query<{ n: number; last: Date | null }>(

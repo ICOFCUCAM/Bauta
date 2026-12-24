@@ -48,7 +48,7 @@ The assistant runs a tool loop on the Claude Messages API. It can call these too
 **Permissions.**
 
 - The assistant needs `sql:read`.
-- The policy builder needs `sql:write`, because its tests run setup SQL inside a transaction that is always rolled back.
+- The policy builder needs `sql:owner`, because its tests run setup SQL as the owner, inside a transaction that is always rolled back.
 
 | Variable             | Default           | Meaning                                                                  |
 | -------------------- | ----------------- | ------------------------------------------------------------------------ |
@@ -64,7 +64,7 @@ API: `POST /admin/v1/ai/chat {messages: [{role, content}], mode, context: {sql, 
 
 ### Testing policies without AI
 
-`POST /admin/v1/database/policies/test` is the tester the policy builder uses, and you can call it directly. It needs `sql:write`. It runs:
+`POST /admin/v1/database/policies/test` is the tester the policy builder uses, and you can call it directly. It needs `sql:owner`. It runs:
 
 - **setup SQL:** policies, RLS, grants, functions and test rows. Only those kinds of statement are allowed; transaction control, `COPY`, extensions and system settings are refused.
 - **cases:** each one statement, run as `anon`, `authenticated` (with a user id and claims) or `service_role`, with the same claims the REST API sets.
@@ -93,19 +93,19 @@ claude mcp add --transport http --scope project bauta https://api.example.com/mc
 
 **Tools**
 
-| Tool                                          | Does                                              | Needs                                                    |
-| --------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------- |
-| `list_tables`, `get_schema`                   | The schema                                        | `project:read`                                           |
-| `execute_sql`                                 | SQL; read-only unless `read_only: false`          | `sql:read` (`sql:write` and `MCP_ALLOW_WRITES` to write) |
-| `check_sql`                                   | The risk of SQL, without running it               | `project:read`                                           |
-| `explain_query`                               | A plan (analyze rolls back)                       | `sql:read`                                               |
-| `list_migrations`                             | Applied migrations                                | `project:read`                                           |
-| `apply_migration`                             | Apply a migration; dangerous ones are refused     | `sql:write`, offered only with `MCP_ALLOW_WRITES`        |
-| `get_advisors`                                | The advisor's open findings                       | `metrics:read`                                           |
-| `get_logs`                                    | Recent logs                                       | `logs:read`                                              |
-| `generate_typescript_types`                   | Types for `@bauta/client`                         | `project:read`                                           |
-| `get_project_config`                          | URL, public key, connection strings (no password) | `project:read`                                           |
-| `list_edge_functions`, `list_storage_buckets` |                                                   | `functions:read`, `storage:read`                         |
+| Tool                                          | Does                                              | Needs                                                                                                            |
+| --------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `list_tables`, `get_schema`                   | The schema                                        | `project:read`                                                                                                   |
+| `execute_sql`                                 | SQL; read-only unless `read_only: false`          | `sql:read` (`sql:write` and `MCP_ALLOW_WRITES` to write; without `sql:owner` it runs as the restricted SQL role) |
+| `check_sql`                                   | The risk of SQL, without running it               | `project:read`                                                                                                   |
+| `explain_query`                               | A plan (analyze rolls back)                       | `sql:read`                                                                                                       |
+| `list_migrations`                             | Applied migrations                                | `project:read`                                                                                                   |
+| `apply_migration`                             | Apply a migration; dangerous ones are refused     | `sql:owner`, offered only with `MCP_ALLOW_WRITES`                                                                |
+| `get_advisors`                                | The advisor's open findings                       | `metrics:read`                                                                                                   |
+| `get_logs`                                    | Recent logs                                       | `logs:read`                                                                                                      |
+| `generate_typescript_types`                   | Types for `@bauta/client`                         | `project:read`                                                                                                   |
+| `get_project_config`                          | URL, public key, connection strings (no password) | `project:read`                                                                                                   |
+| `list_edge_functions`, `list_storage_buckets` |                                                   | `functions:read`, `storage:read`                                                                                 |
 
 **Prompts.** The server also offers four prompts, which are recipes for safe work on Bauta: `add_table`, `secure_tables`, `debug_slow_query` and `write_migration`.
 

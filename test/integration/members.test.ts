@@ -128,11 +128,16 @@ test('disabling a member ends their sessions and tokens at once; a member token 
   });
   assert.equal(t.statusCode, 201, t.body);
   const tok = json(t).token as string;
-  assert.equal((await call('POST', '/admin/v1/sql', tok, { query: 'SELECT 1' })).statusCode, 200);
+  // sql:write passes the access check; with no restricted SQL role configured here, the SQL route
+  // itself refuses (M1.13).
+  const before = await call('POST', '/admin/v1/sql', tok, { query: 'SELECT 1' });
+  assert.equal(json(before).error, 'sql_role_not_configured', before.body);
 
   // Demoted to read_only: the same token can no longer write SQL, though its scopes still list it.
   assert.equal((await call('PATCH', `/admin/v1/members/${m.id}`, owner, { role: 'read_only' })).statusCode, 200);
-  assert.equal((await call('POST', '/admin/v1/sql', tok, { query: 'SELECT 1' })).statusCode, 403);
+  const after = await call('POST', '/admin/v1/sql', tok, { query: 'SELECT 1' });
+  assert.equal(after.statusCode, 403);
+  assert.notEqual(json(after).error, 'sql_role_not_configured', 'refused by the access check this time');
   assert.equal((await call('GET', '/rest/v1/notes', tok)).statusCode, 200);
   assert.equal((await call('GET', '/admin/v1/me', m.session)).statusCode, 401, 'a role change ends sessions');
 

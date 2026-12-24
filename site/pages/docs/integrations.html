@@ -216,7 +216,7 @@ curl -X POST https://api.example.com/admin/v1/wrappers/shop/import \
   -d '{&quot;remote_schema&quot;:&quot;public&quot;,&quot;tables&quot;:[&quot;orders&quot;],&quot;into_schema&quot;:&quot;shop&quot;}'</code></pre>
 <h3 id="who-can-read-the-remote-data">Who can read the remote data</h3>
 <p>Every query through a connection uses its stored login, whoever runs it. So foreign tables start out reachable only from the SQL editor and by the database owner. They are <strong>not</strong> exposed through the REST or GraphQL API until you add their schema to the exposed schemas and grant access, and Studio shows which API roles have been granted each table. When users should see only part of the remote data, grant them a view that filters it rather than the foreign table itself. Use a login on the remote side that can only read what you mean to share.</p>
-<p>Creating a connection for a wrapper whose extension isn't installed yet runs <code>CREATE EXTENSION</code>, which needs a database superuser; when Bauta connects without one, a database administrator installs the extension first. Connections, imports and removals are recorded in the audit log, and need the <code>sql:write</code> permission. Previewing rows needs <code>data:read</code>.</p>
+<p>Creating a connection for a wrapper whose extension isn't installed yet runs <code>CREATE EXTENSION</code>, which needs a database superuser; when Bauta connects without one, a database administrator installs the extension first. Connections, imports and removals are recorded in the audit log, and need the <code>sql:owner</code> permission. Previewing rows needs <code>data:read</code>.</p>
 <h2 id="github">GitHub</h2>
 <p>Connect a GitHub repository and the server does what <code>bauta ci github --preview-branches</code> would do in GitHub Actions, driven by GitHub's webhooks: Studio → <strong>Integrations → GitHub</strong>, or <code>/admin/v1/integrations/github</code>.</p>
 <h3 id="connect">Connect</h3>
@@ -377,7 +377,7 @@ curl -X POST https://api.example.com/admin/v1/wrappers/shop/import \
 <tr><td><code>DELETE /admin/v1/pipelines/:id</code></td><td>Deletes it and drops its replication slot. The destination keeps what it got.</td></tr>
 </tbody>
 </table></div>
-<p>Reading needs <code>project:read</code>; everything else needs <code>sql:write</code> and is recorded in the audit log. Destination passwords and service account keys are sealed with the server's encryption key and never returned.</p>
+<p>Reading needs <code>project:read</code>; everything else needs <code>sql:owner</code> and is recorded in the audit log. Destination passwords and service account keys are sealed with the server's encryption key and never returned.</p>
           </div>
         </article>
       </div>

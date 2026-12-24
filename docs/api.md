@@ -541,7 +541,7 @@ Owners and admins only (the service key, an owner or admin member, or a token be
 | Method & path               | Description                                                                                                                                                                                    |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /admin/v1/migrations`  | Applied migrations (core and app), with checksums (`project:read`)                                                                                                                             |
-| `POST /admin/v1/migrations` | `{migrations: [{name, sql}], dry_run?}`: apply pending app migrations, or check them in a rolled-back transaction (`sql:write`). An edited applied migration gives `409`, a failing one `422`. |
+| `POST /admin/v1/migrations` | `{migrations: [{name, sql}], dry_run?}`: apply pending app migrations, or check them in a rolled-back transaction (`sql:owner`). An edited applied migration gives `409`, a failing one `422`. |
 
 ## Access (`/admin/v1/me`, `/admin/v1/tokens`)
 

@@ -342,7 +342,7 @@ bauta migration up --remote
 bauta functions deploy --remote</code></pre>
 <ul>
 <li><strong>Where the token lives:</strong> in your user config folder (<code>~/.config/bauta/credentials.json</code>, readable only by you), never in the repository. <code>.link.json</code> holds only the URL. <code>bauta unlink</code> removes both.</li>
-<li><strong>Permissions:</strong> commands need the permission of the endpoints they use. For example, <code>migration up</code> needs <code>sql:write</code>, <code>migration diff</code> needs <code>sql:read</code>, and <code>functions deploy</code> needs <code>functions:write</code>. A missing permission is named in the error.</li>
+<li><strong>Permissions:</strong> commands need the permission of the endpoints they use. For example, <code>migration up</code> needs <code>sql:owner</code>, <code>migration diff</code> needs <code>sql:read</code>, and <code>functions deploy</code> needs <code>functions:write</code>. A missing permission is named in the error.</li>
 <li><strong>In CI</strong>, skip <code>link</code> and set <code>BAUTA_URL</code> and <code>BAUTA_TOKEN</code>:</li>
 </ul>
 <pre class="code"><code class="language-yaml">- run: npx bauta migration up --dry-run --remote

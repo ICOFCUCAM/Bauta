@@ -103,6 +103,28 @@ export function bodyDigest(body: unknown): string {
     .digest('hex');
 }
 
+/**
+ * Protected by default in production (D-4), once two members can approve: restores and recovery,
+ * failover and upgrades, member changes, SQL on bauta.*, erasure, releasing the legal hold,
+ * full-access tokens and revoking a signing key. Owners can change the list afterwards.
+ */
+export const DEFAULT_PROTECTED: [method: string, route: string][] = [
+  ['POST', '/admin/v1/backups/:id/restore'],
+  ['POST', '/admin/v1/backups/pitr/restore'],
+  ['POST', '/admin/v1/backups/pitr/recover'],
+  ['DELETE', '/admin/v1/backups/pitr/slot'],
+  ['POST', '/admin/v1/database/failover'],
+  ['POST', '/admin/v1/database/upgrade'],
+  ['PATCH', '/admin/v1/members/:id'],
+  ['DELETE', '/admin/v1/members/:id'],
+  ['POST', '/admin/v1/members/:id/reset-mfa'],
+  ['POST', '/admin/v1/sql'],
+  ['POST', '/admin/v1/auth/users/:id/erase'],
+  ['PUT', '/admin/v1/retention/legal-hold'],
+  ['POST', '/admin/v1/tokens'],
+  ['POST', '/admin/v1/auth/signing-keys/:kid/revoke'],
+];
+
 const entryOf = (method: string, route: string) => CATALOG.find((c) => c.method === method && c.route === route);
 const bodyOf = (b: unknown) => (b && typeof b === 'object' && !Array.isArray(b) ? (b as Record<string, unknown>) : {});
 /** Removing protection is itself protected (decided in setPolicy). */
@@ -124,17 +146,57 @@ export class PrivilegedAccess {
   private protectedOps = new Set<string>();
   private loadedAt = 0;
 
+  /** Production: seed DEFAULT_PROTECTED once two members can approve (checked on each reload). */
+  private seedDefaults = false;
+
   constructor(
     private db: Database,
     private access: AccessService,
     private mailer: () => Mailer | undefined,
     private alert: (message: string, data: Record<string, unknown>) => void,
-  ) {}
+    opts: { production?: boolean } = {},
+  ) {
+    this.seedDefaults = opts.production === true;
+  }
+
+  /**
+   * Seed the defaults, once: only in production, only when no policy was ever recorded, and only
+   * with two active owners or admins (with one, every protected operation would need a
+   * break-glass). A policy set by hand first counts as the decision, and nothing is added to it.
+   */
+  private async maybeSeed() {
+    if (!this.seedDefaults) return;
+    const done = await this.db.query(`SELECT 1 FROM bauta.privileged_defaults`);
+    if (done.rowCount) {
+      this.seedDefaults = false;
+      return;
+    }
+    const existing = await this.db.query<{ n: number }>(`SELECT count(*)::int AS n FROM bauta.protected_operations`);
+    if (existing.rows[0].n > 0) {
+      await this.db.query(`INSERT INTO bauta.privileged_defaults (operations) VALUES ('{}') ON CONFLICT DO NOTHING`);
+      this.seedDefaults = false;
+      return;
+    }
+    if ((await this.approverCount()) < 2) return;
+    const ops = DEFAULT_PROTECTED.filter(([m, r]) => inCatalog(m, r));
+    const r = await this.db.query(
+      `WITH mark AS (INSERT INTO bauta.privileged_defaults (operations) VALUES ($1) ON CONFLICT DO NOTHING RETURNING 1)
+       INSERT INTO bauta.protected_operations (method, route, enabled_by)
+       SELECT m, r, 'default (production)' FROM unnest($2::text[], $3::text[]) AS t(m, r)
+        WHERE EXISTS (SELECT 1 FROM mark)
+       ON CONFLICT DO NOTHING`,
+      [ops.map(([m, r]) => `${m} ${r}`), ops.map(([m]) => m), ops.map(([, r]) => r)],
+    );
+    this.seedDefaults = false;
+    if (r.rowCount)
+      this.alert('Privileged-access protection turned on with the production defaults', { operations: r.rowCount });
+  }
 
   private key = (method: string, route: string) => `${method} ${route}`;
 
   async refresh(force = false) {
     if (!force && Date.now() - this.loadedAt < 15_000) return;
+    await this.maybeSeed();
     const rows = (
       await this.db.query<{ method: string; route: string }>(`SELECT method, route FROM bauta.protected_operations`)
     ).rows;

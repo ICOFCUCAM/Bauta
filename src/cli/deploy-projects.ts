@@ -139,6 +139,7 @@ services:
       POSTGRES_DB: bauta
       BAUTA_DB_PASSWORD: \${BAUTA_DB_PASSWORD:?}
       BAUTA_API_DB_PASSWORD: \${BAUTA_API_DB_PASSWORD:-}
+      BAUTA_SQL_DB_PASSWORD: \${BAUTA_SQL_DB_PASSWORD:-}
       BAUTA_PITR: '${o.pitr ? '1' : ''}'
     # Only this project's Bauta reaches it: the network below is this project's own.
     volumes:
@@ -386,6 +387,7 @@ export async function addProject(io: Io, o: AddProjectOptions) {
   const pitr = Boolean(o.pitr);
   const dbPassword = newSecret(24);
   const apiDbPassword = newSecret(24);
+  const sqlDbPassword = newSecret(24);
   const listed = !o.unlisted;
   await write('docker-compose.yml', projectCompose(name, { pitr, listed }));
   await mkdir(path.join(dir, 'sites'), { recursive: true });
@@ -396,13 +398,17 @@ export async function addProject(io: Io, o: AddProjectOptions) {
   await write('initdb/01-bauta.sh', INITDB, 0o755);
   await write(
     '.env',
-    `${composeEnv({ domain, email: o.email ?? '', version: o.version ?? VERSION, dbPassword, apiDbPassword })}` +
+    `${composeEnv({ domain, email: o.email ?? '', version: o.version ?? VERSION, dbPassword, apiDbPassword, sqlDbPassword })}` +
       `# Memory limits for this project's containers (docker compose up -d after a change).\n` +
       `BAUTA_MEMORY=${o.memory ?? '1g'}\nDB_MEMORY=${o.dbMemory ?? '1g'}\n` +
       (listed ? '' : `# Kept out of the project list the other projects' Studios show.\nBAUTA_PROJECT_LISTED=no\n`),
     0o600,
   );
-  await write('bauta.env', appEnv({ domain, siteUrl, pitr, dbPassword, apiDbPassword, proxySecret }), 0o600);
+  await write(
+    'bauta.env',
+    appEnv({ domain, siteUrl, pitr, dbPassword, apiDbPassword, sqlDbPassword, proxySecret }),
+    0o600,
+  );
   await write('.gitignore', '.env\nbauta.env\n.upgrade.json\n');
   await write('README.md', projectReadme(name, domain));
   created.push(`projects/${name}/ (its own database, Bauta, secrets mode 600, backups)`, `sites/${name}.Caddyfile`);

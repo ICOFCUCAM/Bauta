@@ -62,6 +62,12 @@ export interface Config {
    * and can only become anon or authenticated, so SQL that escapes a request's role gains nothing.
    */
   databaseApiUrl?: string;
+  /**
+   * DATABASE_SQL_URL: the login role SQL from members without sql:owner runs as (developers,
+   * custom roles, scoped tokens). Bauta grants it rights on the app schemas only: no bauta.*, no
+   * auth internals, no sentinel (M1.13, D-4).
+   */
+  databaseSqlUrl?: string;
   dbPoolMax: number;
   /** Auth's own pool on each server (AUTH_DB_POOL_MAX); 0 shares the API pool. */
   authDbPoolMax: number;
@@ -800,6 +806,23 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     }
   }
 
+  const databaseSqlUrl = opt('DATABASE_SQL_URL');
+  if (databaseSqlUrl) {
+    try {
+      const u = new URL(databaseSqlUrl);
+      if (u.protocol !== 'postgres:' && u.protocol !== 'postgresql:')
+        problems.push('DATABASE_SQL_URL must be a postgres:// URL');
+      else if (
+        !u.username ||
+        u.username === new URL(databaseUrl).username ||
+        (databaseApiUrl && u.username === new URL(databaseApiUrl).username)
+      )
+        problems.push('DATABASE_SQL_URL must log in as its own role, not DATABASE_URL’s or DATABASE_API_URL’s');
+    } catch {
+      problems.push('DATABASE_SQL_URL is not a valid URL');
+    }
+  }
+
   const jwtSecretRaw = opt('BAUTA_JWT_SECRET');
   const jwtSecret = jwtSecretRaw ?? randomBytes(48).toString('base64url');
   if (jwtSecretRaw && jwtSecretRaw.length < 32) problems.push('BAUTA_JWT_SECRET must be at least 32 characters');
@@ -1375,6 +1398,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     logLevel: oneOf('LOG_LEVEL', 'info', ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const),
     databaseUrl,
     databaseApiUrl,
+    databaseSqlUrl,
     dbPoolMax: int('DB_POOL_MAX', 20, 1, 1000),
     authDbPoolMax: int('AUTH_DB_POOL_MAX', 0, 0, 1000),
     sqlCronEnabled: bool('SQL_CRON_ENABLED', true),

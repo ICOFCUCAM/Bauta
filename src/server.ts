@@ -11,7 +11,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import websocket from '@fastify/websocket';
 import { vaultSettings, type Config } from './config.js';
-import { apiLoginProblem, authScope, Database } from './db/index.js';
+import { apiLoginProblem, authScope, Database, setupSqlLogin } from './db/index.js';
 import { Jwt } from './auth/jwt.js';
 import { SchemaCache } from './rest/schema.js';
 import { Sentinel } from './sentinel/index.js';
@@ -325,6 +325,17 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   await requireTls();
   const applied = await db.migrate(cfg.migrationsDir);
   for (const m of applied) app.log.info(`applied migration ${m.source}/${m.name}`);
+  if (cfg.databaseSqlUrl) {
+    // SQL from members without sql:owner logs in as this role (M1.13); same server as DATABASE_URL.
+    const u = new URL(cfg.databaseSqlUrl);
+    u.host = new URL(cfg.databaseUrl).host;
+    db.useSqlLogin(u.toString());
+    const problem = await setupSqlLogin(db, ['public', ...cfg.apiSchemas, ...cfg.dataApi.extraSearchPath]);
+    if (problem) {
+      await db.close();
+      throw new Error(`DATABASE_SQL_URL: ${problem}`);
+    }
+  }
   // Settings changed in Studio replace environment variables (gap batch 2): applied before anything reads them.
   const settings = new SettingsStore(db, cfg, (m) => app.log.warn(m));
   await settings.load(true);
@@ -674,6 +685,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     () => auth.mailer,
     (message, data) =>
       telemetry.log({ service: 'security', level: 'error', event: 'security.break_glass', message, data }),
+    { production: cfg.env === 'production' },
   );
   app.addHook('preHandler', async (req) => privileged.enforce(ctx, req));
 

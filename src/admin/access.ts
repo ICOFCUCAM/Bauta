@@ -13,6 +13,7 @@ export const PERMISSIONS = [
   'project:read',
   'sql:read',
   'sql:write',
+  'sql:owner',
   'data:read',
   'data:write',
   'users:read',
@@ -24,6 +25,7 @@ export const PERMISSIONS = [
   'functions:read',
   'functions:write',
   'functions:secrets',
+  'functions:privileged',
   'webhooks:read',
   'webhooks:write',
   'security:read',
@@ -45,7 +47,9 @@ export type Permission = (typeof PERMISSIONS)[number];
 export const PERMISSION_INFO: Record<Permission, string> = {
   'project:read': 'Overview, schema, generated types, the public anon key',
   'sql:read': 'Run read-only SQL',
-  'sql:write': 'Run any SQL as the database owner',
+  'sql:write': 'Run SQL that changes app tables and schemas, as the restricted SQL role (DATABASE_SQL_URL)',
+  'sql:owner':
+    'Run SQL as the database owner: the SQL editor without restrictions, migrations, database objects, cron jobs, branches, wrappers, pipelines and replicas',
   'data:read': 'Read every table through the REST API, bypassing RLS',
   'data:write': 'Change every table through the REST API, bypassing RLS',
   'users:read': 'List and view users',
@@ -57,6 +61,7 @@ export const PERMISSION_INFO: Record<Permission, string> = {
   'functions:read': 'View Edge Functions, settings, logs and schedules',
   'functions:write': 'Deploy, configure, invoke and delete Edge Functions',
   'functions:secrets': 'View names of and change project secrets',
+  'functions:privileged': 'Deploy or change Edge Functions that run with the service key (full access to the project)',
   'webhooks:read': 'View webhooks and deliveries',
   'webhooks:write': 'Create, change and delete webhooks',
   'security:read': 'Threat report, security events, posture audit',
@@ -93,6 +98,7 @@ export const PERMISSION_GROUPS: { id: string; label: string; description: string
     permissions: [
       'sql:read',
       'sql:write',
+      'sql:owner',
       'data:read',
       'data:write',
       'backups:read',
@@ -118,7 +124,14 @@ export const PERMISSION_GROUPS: { id: string; label: string; description: string
     id: 'delivery',
     label: 'Infrastructure and delivery',
     description: 'Edge Functions, their secrets, and webhooks',
-    permissions: ['functions:read', 'functions:write', 'functions:secrets', 'webhooks:read', 'webhooks:write'],
+    permissions: [
+      'functions:read',
+      'functions:write',
+      'functions:secrets',
+      'functions:privileged',
+      'webhooks:read',
+      'webhooks:write',
+    ],
   },
   {
     id: 'account',
@@ -175,9 +188,15 @@ export type RoleName = keyof typeof ROLES;
 
 /**
  * Permissions a custom role may never hold: they would let its members grant themselves more.
- * sql:write runs as the database owner, which can change bauta.admin_members itself.
+ * sql:owner runs as the database owner, which can change bauta.admin_members itself.
  */
-export const CUSTOM_ROLE_EXCLUDED: Permission[] = ['access:manage', 'licence:manage', 'sql:write'];
+export const CUSTOM_ROLE_EXCLUDED: Permission[] = [
+  'access:manage',
+  'licence:manage',
+  'sql:owner',
+  // A function with the service key can do anything the service key can (M1.13, D-4).
+  'functions:privileged',
+];
 /** Custom roles (phase D2), loaded from bauta.custom_roles by AccessService.loadCustomRoles(). */
 const customRoles = new Map<string, Permission[]>();
 export function setCustomRoles(rows: { name: string; permissions: string[] }[]) {
@@ -300,8 +319,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Deployment security gates: the same audience, and they say where the weak spots are.
   if (route === '/admin/v1/gates') return 'security:read';
   // Applying migrations (even a rolled-back dry run) executes SQL as the owner.
-  if (route === '/admin/v1/migrations') return read ? 'project:read' : 'sql:write';
-  if (route === '/admin/v1/migrations/rollback') return 'sql:write';
+  if (route === '/admin/v1/migrations') return read ? 'project:read' : 'sql:owner';
+  if (route === '/admin/v1/migrations/rollback') return 'sql:owner';
   // Database tools (design 08). Reading the schema and its statistics is project:read; who is
   // connected and what they run, sql:read; anything that runs SQL or changes the database, sql:write.
   // Postgres major upgrades (theme 8I): reading the state is backups:read; starting or releasing one, backups:restore.
@@ -318,10 +337,10 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // MCP: each tool call is an internal request checked against the caller's own permissions.
   if (route === '/mcp') return 'open';
   if (route === '/admin/v1/ai/chat')
-    return (body as { mode?: unknown } | undefined)?.mode === 'policies' ? 'sql:write' : 'sql:read';
-  if (route === '/admin/v1/database/policies/test') return 'sql:write';
+    return (body as { mode?: unknown } | undefined)?.mode === 'policies' ? 'sql:owner' : 'sql:read';
+  if (route === '/admin/v1/database/policies/test') return 'sql:owner';
   // Branches: reading them is project:read; creating, merging and deleting change databases.
-  if (route.startsWith('/admin/v1/branches')) return read ? 'project:read' : 'sql:write';
+  if (route.startsWith('/admin/v1/branches')) return read ? 'project:read' : 'sql:owner';
   // Licensing: anyone who can see the project sees its licence status; changing it is separate.
   // The licence and policy files that ship with Bauta: anyone who can see the project.
   if (route === '/admin/v1/documents' || route === '/admin/v1/documents/:id') return read ? 'project:read' : undefined;
@@ -397,21 +416,23 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   // Query performance shows query text, like the performance dashboards; resetting it is a change.
   if (route === '/admin/v1/database/query-performance') return read ? 'metrics:read' : undefined;
   // A new role password is a credential: security staff who may also run SQL.
-  if (route === '/admin/v1/database/roles/:name/password') return 'sql:write';
+  if (route === '/admin/v1/database/roles/:name/password') return 'sql:owner';
   if (route === '/admin/v1/database/explain')
-    return (body as { analyze?: unknown } | undefined)?.analyze === true ? 'sql:write' : 'sql:read';
-  if (route.startsWith('/admin/v1/database/')) return read ? 'project:read' : 'sql:write';
+    return (body as { analyze?: unknown } | undefined)?.analyze === true ? 'sql:owner' : 'sql:read';
+  // The advisor runs Bauta's own lint queries; dismissing a finding changes nothing in the database.
+  if (route.startsWith('/admin/v1/database/advisor')) return read ? 'project:read' : 'sql:write';
+  if (route.startsWith('/admin/v1/database/')) return read ? 'project:read' : 'sql:owner';
   // Foreign data wrappers: reading rows through one reads remote data; everything else is DDL.
   if (route === '/admin/v1/wrappers/:server/tables/:schema/:name/rows') return 'data:read';
   if (route === '/admin/v1/wrappers/:server/remote' || route === '/admin/v1/wrappers/:server/test') return 'sql:read';
-  if (route.startsWith('/admin/v1/wrappers')) return read ? 'sql:read' : 'sql:write';
-  if (route.startsWith('/admin/v1/integrations/stripe-sync')) return read ? 'sql:read' : 'sql:write';
-  if (route === '/admin/v1/integrations/github/webhook-secret') return 'sql:write';
-  if (route.startsWith('/admin/v1/integrations/github')) return read ? 'sql:read' : 'sql:write';
+  if (route.startsWith('/admin/v1/wrappers')) return read ? 'sql:read' : 'sql:owner';
+  if (route.startsWith('/admin/v1/integrations/stripe-sync')) return read ? 'sql:read' : 'sql:owner';
+  if (route === '/admin/v1/integrations/github/webhook-secret') return 'sql:owner';
+  if (route.startsWith('/admin/v1/integrations/github')) return read ? 'sql:read' : 'sql:owner';
   // Pipelines send table contents elsewhere: setting one up is as powerful as writing SQL.
-  if (route.startsWith('/admin/v1/pipelines')) return read ? 'project:read' : 'sql:write';
+  if (route.startsWith('/admin/v1/pipelines')) return read ? 'project:read' : 'sql:owner';
   if (route === '/admin/v1/replicas/:name/check') return 'project:read';
-  if (route.startsWith('/admin/v1/replicas')) return read ? 'project:read' : 'sql:write';
+  if (route.startsWith('/admin/v1/replicas')) return read ? 'project:read' : 'sql:owner';
   // Saved queries: saving runs nothing, so anyone who may read SQL may keep and share them.
   if (route.startsWith('/admin/v1/sql/snippets')) return 'sql:read';
   // Notebooks, likewise: running a cell goes through /admin/v1/sql and its own permission.

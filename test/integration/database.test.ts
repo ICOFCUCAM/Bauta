@@ -389,17 +389,17 @@ test('no-transaction migrations report a failing statement; applyMigrations reco
   assert.match(dry.wouldApply[0], /not tried/);
 });
 
-test('permissions: reading needs project:read, connections sql:read, changes sql:write', async () => {
+test('permissions: reading needs project:read, connections sql:read, changes sql:owner', async () => {
   const { policyFor } = await import('../../src/admin/access.js');
   assert.equal(policyFor('GET', '/admin/v1/database/snapshot'), 'project:read');
   assert.equal(policyFor('GET', '/admin/v1/database/connections'), 'sql:read');
-  assert.equal(policyFor('POST', '/admin/v1/database/connections/:pid/:action'), 'sql:write');
-  assert.equal(policyFor('POST', '/admin/v1/database/preview'), 'sql:write');
+  assert.equal(policyFor('POST', '/admin/v1/database/connections/:pid/:action'), 'sql:owner');
+  assert.equal(policyFor('POST', '/admin/v1/database/preview'), 'sql:owner');
   assert.equal(policyFor('POST', '/admin/v1/database/check'), 'project:read');
   assert.equal(policyFor('POST', '/admin/v1/database/explain', { analyze: false }), 'sql:read');
-  assert.equal(policyFor('POST', '/admin/v1/database/explain', { analyze: true }), 'sql:write');
-  assert.equal(policyFor('PUT', '/admin/v1/database/comment'), 'sql:write');
-  assert.equal(policyFor('POST', '/admin/v1/migrations/rollback'), 'sql:write');
+  assert.equal(policyFor('POST', '/admin/v1/database/explain', { analyze: true }), 'sql:owner');
+  assert.equal(policyFor('PUT', '/admin/v1/database/comment'), 'sql:owner');
+  assert.equal(policyFor('POST', '/admin/v1/migrations/rollback'), 'sql:owner');
   const anon = await s.ctx.jwt.anonKey;
   const r = await s.app.inject({
     method: 'GET',

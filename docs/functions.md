@@ -33,7 +33,7 @@ curl -X PUT http://localhost:8000/admin/v1/functions/hello \
 | `cpu_ms`            | `null`    | CPU time one invocation may use, 10 – 150000 ms. `null` uses `FUNCTIONS_CPU_MS` (default 2000). See [CPU limits](#cpu-limits).                                                                                      |
 | `cpu_ms_per_minute` | `null`    | CPU time all of the function's invocations may use per minute on one server, 0 – 3600000 ms. `null` uses `FUNCTIONS_CPU_MS_PER_MINUTE` (default 0, no budget); `0` turns the budget off for this function.          |
 | `warm_instances`    | `0`       | 0 – 10 processes kept started and loaded while the function is in use. See [Warm instances](#warm-instances).                                                                                                       |
-| `service_key`       | `false`   | Inject `BAUTA_SERVICE_ROLE_KEY`. It bypasses RLS, so enable it only for functions that need admin access.                                                                                                           |
+| `service_key`       | `false`   | Inject `BAUTA_SERVICE_ROLE_KEY`. It bypasses RLS, so enable it only for functions that need admin access. Deploying or changing such a function needs `functions:privileged` (owners and admins).                   |
 
 Dependencies come from `npm:` and `jsr:` specifiers or the allowed registries (`FUNCTIONS_IMPORT_HOSTS`: jsr.io, deno.land, esm.sh and cdn.jsdelivr.net by default). They're **downloaded at deploy time**, and a deploy fails if the code doesn't parse or a dependency can't be fetched.
 
@@ -220,7 +220,7 @@ A workflow ties one trigger to ordered steps, with the history of every run (Stu
 | Step       | Does                                                                                                               |
 | ---------- | ------------------------------------------------------------------------------------------------------------------ |
 | `function` | Calls an Edge Function with the service role and the context as its JSON body; its JSON reply is the step's output |
-| `sql`      | Runs a statement as the database owner (30-second limit), with the context as `$1`; adding one needs `sql:write`   |
+| `sql`      | Runs a statement as the database owner (30-second limit), with the context as `$1`; adding one needs `sql:owner`   |
 | `http`     | POSTs the context to an address outside the server's own network (checked when it connects, too)                   |
 | `queue`    | Sends the context as a message to a queue                                                                          |
 

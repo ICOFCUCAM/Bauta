@@ -335,7 +335,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_customer_idx ON public.orders (cu
 <tr><td><code>DELETE /admin/v1/replicas/:name</code></td><td>Stop using it. The standby keeps running.</td></tr>
 </tbody>
 </table></div>
-<p>Reading needs <code>project:read</code>; changes need <code>sql:write</code> and are recorded in the audit log. <code>READ_REPLICAS_ENABLED=false</code> turns checks and routing off on a server.</p>
+<p>Reading needs <code>project:read</code>; changes need <code>sql:owner</code> and are recorded in the audit log. <code>READ_REPLICAS_ENABLED=false</code> turns checks and routing off on a server.</p>
 <h2 id="failover">Failover</h2>
 <p>A standby is a streaming copy of the database. With one, losing the primary database server doesn't lose the project: a standby takes over and Bauta moves to it.</p>
 <p><strong>Set it up.</strong> On a server made with <code>bauta deploy init</code> (or a project folder from <code>add-project</code>):</p>
@@ -588,7 +588,7 @@ GRANT EXECUTE ON FUNCTION bauta.pooler_auth(text) TO bauta_app;  -- the role in 
 <ul>
 <li><strong>Require TLS</strong> is <code>DATABASE_REQUIRE_TLS</code> as a setting. Turning it on is refused while Bauta's own connection is unencrypted, so a restart can't fail on it.</li>
 <li><strong>Download certificate</strong> gets the certificate chain the database server presents (<code>GET /admin/v1/database/tls/certificate</code>, <code>?format=pem</code> for the file). Use it as <code>sslrootcert</code> with <code>sslmode=verify-full</code> when the chain ends in its own CA (self-signed); a server that leaves its CA out of the chain needs the CA from whoever issued the certificate.</li>
-<li><strong>Reset database password</strong> gives the role Bauta connects as a new password (<code>POST /admin/v1/database/password {&quot;confirm&quot;: &quot;rotate&quot;}</code>, <code>sql:write</code>, shown once). The password is tested on a new connection before it is kept, and put back if that fails. It is written to <code>DATABASE_PASSWORD_FILE</code>, which replaces the password in <code>DATABASE_URL</code> at start-up, so set that variable to a file on a persistent volume first (otherwise the reset is refused). This server uses the new password at once; restart the others, and update anything else that connects as this role.</li>
+<li><strong>Reset database password</strong> gives the role Bauta connects as a new password (<code>POST /admin/v1/database/password {&quot;confirm&quot;: &quot;rotate&quot;}</code>, <code>sql:owner</code>, shown once). The password is tested on a new connection before it is kept, and put back if that fails. It is written to <code>DATABASE_PASSWORD_FILE</code>, which replaces the password in <code>DATABASE_URL</code> at start-up, so set that variable to a file on a persistent volume first (otherwise the reset is refused). This server uses the new password at once; restart the others, and update anything else that connects as this role.</li>
 </ul>
 <h2 id="permissions">Permissions</h2>
 <div class="doc-table" tabindex="0"><table>
@@ -596,9 +596,9 @@ GRANT EXECUTE ON FUNCTION bauta.pooler_auth(text) TO bauta_app;  -- the role in 
 <tbody>
 <tr><td>Snapshot, export, diff, check, object listings, size, statistics</td><td><code>project:read</code></td></tr>
 <tr><td>Connections, explain without analyze</td><td><code>sql:read</code></td></tr>
-<tr><td>Preview, explain analyze, comments, maintenance, cancel/terminate, migrations, rollback</td><td><code>sql:write</code></td></tr>
+<tr><td>Preview, explain analyze, comments, maintenance, cancel/terminate, migrations, rollback</td><td><code>sql:owner</code></td></tr>
 <tr><td>Branches: list and diff</td><td><code>project:read</code></td></tr>
-<tr><td>Branches: create, merge, delete</td><td><code>sql:write</code></td></tr>
+<tr><td>Branches: create, merge, delete</td><td><code>sql:owner</code></td></tr>
 <tr><td>Vault</td><td><code>functions:secrets</code></td></tr>
 <tr><td>Queues: read / change</td><td><code>data:read</code> / <code>data:write</code></td></tr>
 </tbody>

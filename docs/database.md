@@ -201,7 +201,7 @@ Row level security, `auth.uid()` and the API roles work the same on a replica: i
 | `POST /admin/v1/replicas/:name/check` | Check it now.                                                                                                              |
 | `DELETE /admin/v1/replicas/:name`     | Stop using it. The standby keeps running.                                                                                  |
 
-Reading needs `project:read`; changes need `sql:write` and are recorded in the audit log. `READ_REPLICAS_ENABLED=false` turns checks and routing off on a server.
+Reading needs `project:read`; changes need `sql:owner` and are recorded in the audit log. `READ_REPLICAS_ENABLED=false` turns checks and routing off on a server.
 
 ## Failover
 
@@ -503,7 +503,7 @@ Database → Connections shows whether Bauta's own connection is encrypted (prot
 
 - **Require TLS** is `DATABASE_REQUIRE_TLS` as a setting. Turning it on is refused while Bauta's own connection is unencrypted, so a restart can't fail on it.
 - **Download certificate** gets the certificate chain the database server presents (`GET /admin/v1/database/tls/certificate`, `?format=pem` for the file). Use it as `sslrootcert` with `sslmode=verify-full` when the chain ends in its own CA (self-signed); a server that leaves its CA out of the chain needs the CA from whoever issued the certificate.
-- **Reset database password** gives the role Bauta connects as a new password (`POST /admin/v1/database/password {"confirm": "rotate"}`, `sql:write`, shown once). The password is tested on a new connection before it is kept, and put back if that fails. It is written to `DATABASE_PASSWORD_FILE`, which replaces the password in `DATABASE_URL` at start-up, so set that variable to a file on a persistent volume first (otherwise the reset is refused). This server uses the new password at once; restart the others, and update anything else that connects as this role.
+- **Reset database password** gives the role Bauta connects as a new password (`POST /admin/v1/database/password {"confirm": "rotate"}`, `sql:owner`, shown once). The password is tested on a new connection before it is kept, and put back if that fails. It is written to `DATABASE_PASSWORD_FILE`, which replaces the password in `DATABASE_URL` at start-up, so set that variable to a file on a persistent volume first (otherwise the reset is refused). This server uses the new password at once; restart the others, and update anything else that connects as this role.
 
 ## Permissions
 
@@ -511,9 +511,9 @@ Database → Connections shows whether Bauta's own connection is encrypted (prot
 | --------------------------------------------------------------------------------------- | -------------------------- |
 | Snapshot, export, diff, check, object listings, size, statistics                        | `project:read`             |
 | Connections, explain without analyze                                                    | `sql:read`                 |
-| Preview, explain analyze, comments, maintenance, cancel/terminate, migrations, rollback | `sql:write`                |
+| Preview, explain analyze, comments, maintenance, cancel/terminate, migrations, rollback | `sql:owner`                |
 | Branches: list and diff                                                                 | `project:read`             |
-| Branches: create, merge, delete                                                         | `sql:write`                |
+| Branches: create, merge, delete                                                         | `sql:owner`                |
 | Vault                                                                                   | `functions:secrets`        |
 | Queues: read / change                                                                   | `data:read` / `data:write` |
 

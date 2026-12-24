@@ -94,6 +94,21 @@ export function parseFunctionDeploy(name: string, b: Record<string, unknown>, ex
  *   Manage:  /admin/v1/functions, /admin/v1/function-secrets, schedules (service key)
  * Returns the scheduler (not started) so the server can start and stop it.
  */
+/**
+ * Code that runs with the service key can do anything the service key can, so deploying it (a new
+ * deploy, new code for such a function, a rollback, a preview or its promotion) needs
+ * functions:privileged, which only owners and admins have (M1.13, D-4). A raw service_role JWT has
+ * no admin actor: it is the service key itself.
+ */
+function requirePrivileged(req: import('fastify').FastifyRequest, fn: { service_key: boolean }) {
+  if (fn.service_key && req.adminActor && !req.adminActor.permissions.has('functions:privileged'))
+    throw new ApiError(
+      403,
+      'Functions that run with the service key need the functions:privileged permission (owners and admins)',
+      'insufficient_permission',
+    );
+}
+
 export function functionRoutes(
   app: FastifyInstance,
   ctx: Ctx,
@@ -223,6 +238,7 @@ export function functionRoutes(
     const b = (req.body ?? {}) as Record<string, unknown>;
     const existing = await getFn(name);
     const fn = parseFunctionDeploy(name, b, existing);
+    requirePrivileged(req, fn);
     // Fails the deploy on syntax errors, unavailable imports, or dependencies that don't match a lockfile.
     const lockfile = await runtime.prepare(fn);
     const { rows } = await db.query(
@@ -572,6 +588,8 @@ export function functionRoutes(
     if (!existing) throw new ApiError(404, 'Deploy the function once before previewing changes', 'function_not_found');
     const b = (req.body ?? {}) as Record<string, unknown>;
     const fn = parseFunctionDeploy(name, b, existing);
+    // A preview runs new code with the function's settings, the service key included.
+    requirePrivileged(req, fn);
     const hours = b.expires_in_hours === undefined ? 24 : Number(b.expires_in_hours);
     if (!Number.isInteger(hours) || hours < 1 || hours > 168)
       throw new ApiError(400, 'expires_in_hours must be 1 to 168');

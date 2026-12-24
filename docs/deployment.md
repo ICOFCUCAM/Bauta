@@ -159,6 +159,20 @@ GRANT anon, authenticated TO bauta_api;
 
 Then set `DATABASE_API_URL=postgres://bauta_api:…@db:5432/app` (same server and database as `DATABASE_URL`) and restart. Bauta refuses to start if the role can do more than become `anon` or `authenticated`.
 
+### The SQL role for developers
+
+Owners and admins run SQL as the database owner (`sql:owner`). Everyone else who may write SQL (the `developer` role, custom roles, scoped tokens with `sql:write`, MCP agents) runs it as a third role, which has rights on your app schemas only: nothing on Bauta's own tables (`bauta.*`), auth's internals or Sentinel. That's what stops a developer from making themselves an owner. `bauta deploy init` and `bauta deploy add-project` create it as `bauta_sql`. For a deployment made before, run this once as a superuser:
+
+```sql
+CREATE ROLE bauta_sql LOGIN NOINHERIT PASSWORD '<strong password>';
+GRANT anon, authenticated TO bauta_sql;
+GRANT bauta_sql TO bauta;   -- the role DATABASE_URL logs in as
+```
+
+Then set `DATABASE_SQL_URL=postgres://bauta_sql:…@db:5432/app` and restart. At every start Bauta checks the role (no superuser, owner, `service_role` or row-level-security bypass) and grants it, on `public` and the API's schemas, everything on tables and sequences except `TRIGGER`, `CREATE`, and the default privileges for what comes later. It also gets the non-secret columns of `auth.users` and `REFERENCES` on `auth.users(id)`. Without the role, members without `sql:owner` can still run read-only SQL, but not write with SQL (`403 sql_role_not_configured`), and the posture audit says so.
+
+What developers can't do with it: change tables an owner or a migration created (`ALTER`, triggers; data is fine). To hand a table to developers, an owner runs `ALTER TABLE … OWNER TO bauta_sql`. Owner-level work (migrations, database objects, cron jobs, branches, wrappers, pipelines, replicas) needs `sql:owner`.
+
 ## Your own schema
 
 Put your migrations in a directory, named `NNNN_description.sql`, and set `MIGRATIONS_DIR`. They run after Bauta's core migrations, each in a transaction, and are recorded with a checksum:

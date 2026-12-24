@@ -224,7 +224,7 @@ bauta functions deploy --remote
 ```
 
 - **Where the token lives:** in your user config folder (`~/.config/bauta/credentials.json`, readable only by you), never in the repository. `.link.json` holds only the URL. `bauta unlink` removes both.
-- **Permissions:** commands need the permission of the endpoints they use. For example, `migration up` needs `sql:write`, `migration diff` needs `sql:read`, and `functions deploy` needs `functions:write`. A missing permission is named in the error.
+- **Permissions:** commands need the permission of the endpoints they use. For example, `migration up` needs `sql:owner`, `migration diff` needs `sql:read`, and `functions deploy` needs `functions:write`. A missing permission is named in the error.
 - **In CI**, skip `link` and set `BAUTA_URL` and `BAUTA_TOKEN`:
 
 ```yaml

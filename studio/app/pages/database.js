@@ -1774,7 +1774,7 @@ async function explainTab() {
       'div',
       { class: 'toolbar' },
       h('button', { onclick: () => run(false) }, 'Explain'),
-      api.can('sql:write') ? h('button', { class: 'secondary', onclick: () => run(true) }, 'Explain analyze') : null,
+      api.can('sql:owner') ? h('button', { class: 'secondary', onclick: () => run(true) }, 'Explain analyze') : null,
       h(
         'small',
         { class: 'muted' },
@@ -1837,8 +1837,8 @@ async function migrationsTab() {
     h(
       'div',
       { class: 'toolbar' },
-      api.can('sql:write') ? h('button', { onclick: fromFile }, icon('plus'), ' Apply a migration') : null,
-      last && last.has_down && api.can('sql:write')
+      api.can('sql:owner') ? h('button', { onclick: fromFile }, icon('plus'), ' Apply a migration') : null,
+      last && last.has_down && api.can('sql:owner')
         ? h('button', { class: 'secondary', onclick: rollback }, `Roll back ${last.name}`)
         : null,
       h('small', { class: 'muted' }, 'From the CLI: bauta migration up | down | pull | generate'),

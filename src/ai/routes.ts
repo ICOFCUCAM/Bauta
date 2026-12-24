@@ -46,12 +46,12 @@ export function aiRoutes(app: FastifyInstance, ctx: Ctx, assistant: Assistant) {
           sql: typeof c.sql === 'string' ? c.sql : undefined,
           table: typeof c.table === 'string' ? c.table : undefined,
         },
-        // The policies mode needs sql:write (checked by the access policy for this route); it may
+        // The policies mode needs sql:owner (checked by the access policy for this route); it may
         // run setup SQL in a transaction that is always rolled back.
         {
           canTestPolicies: mode === 'policies',
-          // Explain Analyze really runs the query: it needs sql:write, as on /admin/v1/database/explain.
-          canAnalyze: (req.adminActor?.permissions ?? SERVICE_KEY_ACTOR.permissions).has('sql:write'),
+          // Explain Analyze really runs the query as the owner: it needs sql:owner, as on /admin/v1/database/explain.
+          canAnalyze: (req.adminActor?.permissions ?? SERVICE_KEY_ACTOR.permissions).has('sql:owner'),
         },
       );
     } catch (e) {

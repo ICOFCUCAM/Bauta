@@ -59,6 +59,8 @@ export class Database {
   private people?: pg.Pool;
   /** The API login role's pool (DATABASE_API_URL): anon and authenticated requests run on it. */
   private api?: pg.Pool;
+  /** The restricted SQL role's pool (DATABASE_SQL_URL): SQL from members without sql:owner. */
+  private sqlLogin?: pg.Pool;
   /** Auth's own pool (AUTH_DB_POOL_MAX), used inside authScope. */
   private authPool?: pg.Pool;
 
@@ -333,6 +335,27 @@ export class Database {
     this.api.on('error', () => {});
   }
 
+  /** Run SQL from members without sql:owner as the restricted login role at `url` (DATABASE_SQL_URL). */
+  useSqlLogin(url: string) {
+    this.sqlLogin = new pg.Pool({ connectionString: url, max: 4, application_name: 'bauta-sql-restricted' });
+    this.sqlLogin.on('error', () => {});
+  }
+
+  get sqlLoginPool(): pg.Pool | undefined {
+    return this.sqlLogin;
+  }
+
+  /**
+   * A connection as the restricted SQL role, reset when returned; null without DATABASE_SQL_URL
+   * (or on a branch database, which has no such role).
+   */
+  async connectRestricted(): Promise<pg.PoolClient | null> {
+    const b = this.followsBranch ? branchContext.getStore() : undefined;
+    if (b && b.db !== this) return b.db.connectRestricted();
+    if (!this.sqlLogin) return null;
+    return resetOnRelease(await this.sqlLogin.connect());
+  }
+
   /** The API login role's pool, if there is one (for start-up checks). */
   get apiPool(): pg.Pool | undefined {
     return this.api;
@@ -341,6 +364,7 @@ export class Database {
   async close() {
     await this.authPool?.end();
     await this.api?.end();
+    await this.sqlLogin?.end();
     await this.plain?.end();
     await this.people?.end();
     return this.own.end();
@@ -441,4 +465,86 @@ export async function apiLoginProblem(db: Database): Promise<string | null> {
   } finally {
     c.release();
   }
+}
+
+/** Schemas the restricted SQL role never gets rights on (Bauta's own, and auth's internals). */
+const SQL_ROLE_EXCLUDED =
+  /^(bauta|bauta_.*|auth|sentinel|storage|realtime|vault|cron|pgmq|pgsodium|graphql|extensions|supabase_.*|pg_.*|information_schema)$/;
+
+/**
+ * Check the restricted SQL role (DATABASE_SQL_URL) and give it its rights: everything on the tables
+ * and sequences of `schemas` (but not TRIGGER, whose functions would run with the rights of
+ * whoever writes to the table, Bauta's own services included), CREATE in them, read access to the
+ * non-secret columns of auth.users and REFERENCES on auth.users(id). Nothing on bauta.*, auth's
+ * internals, storage or sentinel. Run as the owner at every start; returns a problem, or null.
+ */
+export async function setupSqlLogin(db: Database, schemas: string[]): Promise<string | null> {
+  const pool = db.sqlLoginPool;
+  if (!pool) return null;
+  const owner = (await db.query<{ u: string }>('SELECT current_user AS u')).rows[0].u;
+  let c: pg.PoolClient;
+  try {
+    c = await pool.connect();
+  } catch (e) {
+    return `can't connect (${(e as Error).message})`;
+  }
+  let me: string;
+  try {
+    const r = await c.query<{ me: string; bad: string[] }>(
+      `SELECT current_user AS me,
+              ARRAY(SELECT x.rolname::text FROM pg_roles x
+                     WHERE (x.rolsuper OR x.rolbypassrls OR x.rolcreaterole OR x.rolname IN ('service_role', $1))
+                       AND pg_has_role(current_user, x.oid, 'MEMBER') ORDER BY 1) AS bad`,
+      [owner],
+    );
+    me = r.rows[0].me;
+    if (me === owner) return 'it logs in as the same role as DATABASE_URL';
+    if (r.rows[0].bad.length)
+      return `${me} can become ${r.rows[0].bad.join(', ')}; it must not be a superuser, the owner, service_role or a role that bypasses row level security`;
+  } finally {
+    c.release();
+  }
+  // The owner must be a member of the role, to see and manage what developers create.
+  const member = await db.query<{ ok: boolean }>(`SELECT pg_has_role(current_user, $1, 'USAGE') AS ok`, [me]);
+  if (!member.rows[0].ok) return `${owner} must be a member of ${me} (GRANT ${me} TO ${owner}, as a superuser)`;
+  const r = ident(me);
+  const sql: string[] = [];
+  for (const s of new Set(schemas)) {
+    if (SQL_ROLE_EXCLUDED.test(s)) continue;
+    const exists = await db.query(`SELECT 1 FROM pg_namespace WHERE nspname = $1`, [s]);
+    if (!exists.rowCount) continue;
+    const n = ident(s);
+    sql.push(
+      `GRANT USAGE, CREATE ON SCHEMA ${n} TO ${r}`,
+      `GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES ON ALL TABLES IN SCHEMA ${n} TO ${r}`,
+      `GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA ${n} TO ${r}`,
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA ${n} GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES ON TABLES TO ${r}`,
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA ${n} GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO ${r}`,
+      // What developers create is reachable by service_role requests, as the owner's tables are.
+      `ALTER DEFAULT PRIVILEGES FOR ROLE ${r} IN SCHEMA ${n} GRANT ALL ON TABLES TO service_role`,
+      `ALTER DEFAULT PRIVILEGES FOR ROLE ${r} IN SCHEMA ${n} GRANT ALL ON SEQUENCES TO service_role`,
+    );
+  }
+  const cols = await db.query<{ c: string }>(
+    `SELECT attname AS c FROM pg_attribute
+      WHERE attrelid = 'auth.users'::regclass AND attnum > 0 AND NOT attisdropped
+        AND attname !~ '(password|secret|token|hash|_enc$)' ORDER BY attnum`,
+  );
+  sql.push(
+    `GRANT USAGE ON SCHEMA auth TO ${r}`,
+    `GRANT SELECT (${cols.rows.map((x) => ident(x.c)).join(', ')}) ON auth.users TO ${r}`,
+    `GRANT REFERENCES (id) ON auth.users TO ${r}`,
+  );
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    for (const q of sql) await client.query(q);
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    return `granting its rights failed: ${(e as Error).message}`;
+  } finally {
+    client.release();
+  }
+  return null;
 }

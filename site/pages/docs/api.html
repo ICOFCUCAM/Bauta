@@ -641,7 +641,7 @@ mutation {
 <thead><tr><th>Method &amp; path</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td><code>GET /admin/v1/migrations</code></td><td>Applied migrations (core and app), with checksums (<code>project:read</code>)</td></tr>
-<tr><td><code>POST /admin/v1/migrations</code></td><td><code>{migrations: [{name, sql}], dry_run?}</code>: apply pending app migrations, or check them in a rolled-back transaction (<code>sql:write</code>). An edited applied migration gives <code>409</code>, a failing one <code>422</code>.</td></tr>
+<tr><td><code>POST /admin/v1/migrations</code></td><td><code>{migrations: [{name, sql}], dry_run?}</code>: apply pending app migrations, or check them in a rolled-back transaction (<code>sql:owner</code>). An edited applied migration gives <code>409</code>, a failing one <code>422</code>.</td></tr>
 </tbody>
 </table></div>
 <h2 id="access-adminv1me-adminv1tokens">Access (<code>/admin/v1/me</code>, <code>/admin/v1/tokens</code>)</h2>

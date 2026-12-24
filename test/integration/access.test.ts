@@ -94,7 +94,7 @@ test('permissions are enforced per route: reads, writes, other areas and user-on
   assert.equal((await call('GET', '/admin/v1/overview', t.token)).statusCode, 200);
 });
 
-test('SQL: read-only needs sql:read, anything else sql:write; admin SQL is not blocked by the WAF', async () => {
+test('SQL: read-only needs sql:read, anything else sql:write (and sql:owner without a restricted role); not blocked by the WAF', async () => {
   const ro = await token(['sql:read']);
   const ok = await call('POST', '/admin/v1/sql', ro.token, {
     query: 'SELECT count(*) FROM public.invoices',
@@ -102,10 +102,14 @@ test('SQL: read-only needs sql:read, anything else sql:write; admin SQL is not b
   });
   assert.equal(ok.statusCode, 200, ok.body);
   assert.equal((await call('POST', '/admin/v1/sql', ro.token, { query: 'SELECT 1' })).statusCode, 403);
+  // Without DATABASE_SQL_URL there is no restricted role: writing needs sql:owner (M1.13).
   const rw = await token(['sql:write']);
-  const ddl = await call('POST', '/admin/v1/sql', rw.token, {
-    query: "CREATE TABLE public.tmp_x (id int); DROP TABLE public.tmp_x; SELECT 'x' UNION SELECT 'y'",
-  });
+  const query = "CREATE TABLE public.tmp_x (id int); DROP TABLE public.tmp_x; SELECT 'x' UNION SELECT 'y'";
+  const refused = await call('POST', '/admin/v1/sql', rw.token, { query });
+  assert.equal(refused.statusCode, 403, refused.body);
+  assert.equal(JSON.parse(refused.body).error, 'sql_role_not_configured');
+  const owner = await token(['sql:write', 'sql:owner']);
+  const ddl = await call('POST', '/admin/v1/sql', owner.token, { query });
   assert.equal(ddl.statusCode, 200, ddl.body);
 });
 

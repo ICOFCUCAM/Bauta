@@ -69,6 +69,14 @@ test('deploy init writes a secure deployment; secrets are private and valid prod
   assert.equal(cfg.backups.pitr.enabled, true);
   assert.equal(cfg.adminRequireMfa, true);
   assert.match(await readFile(path.join(dir, 'initdb/01-bauta.sh'), 'utf8'), /CREATE ROLE bauta LOGIN CREATEDB/);
+  // Developer SQL runs as bauta_sql (M1.13), created with its own password.
+  assert.match(await readFile(path.join(dir, 'initdb/01-bauta.sh'), 'utf8'), /CREATE ROLE bauta_sql LOGIN NOINHERIT/);
+  assert.match(
+    app.DATABASE_SQL_URL,
+    new RegExp(`^postgres://bauta_sql:${composeEnv.BAUTA_SQL_DB_PASSWORD}@db:5432/bauta$`),
+  );
+  assert.ok(composeEnv.BAUTA_SQL_DB_PASSWORD.length >= 24);
+  assert.ok(cfg.databaseSqlUrl);
   assert.match(await readFile(path.join(dir, 'Caddyfile'), 'utf8'), /email ops@example\.com/);
   const local = path.join(work, 'local');
   assert.equal(await main(['deploy', 'init', local, '--domain', 'localhost', '--yes'], capture()), 0);

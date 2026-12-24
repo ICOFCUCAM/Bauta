@@ -310,7 +310,8 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   /**
-   * SQL editor. Runs as the database owner (like Supabase's SQL editor), in a
+   * SQL editor. Runs as the database owner for sql:owner (like Supabase's SQL editor), and as the
+   * restricted SQL role for everyone else, in a
    * transaction with a statement timeout; read_only uses a READ ONLY
    * transaction. Every query is recorded in the audit log.
    */
@@ -322,11 +323,23 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
     if (query.length > MAX_SQL_LENGTH) throw new ApiError(413, `query exceeds ${MAX_SQL_LENGTH} characters`);
     const readOnly = body.read_only === true;
 
+    // Without sql:owner (developers, custom roles, scoped tokens), SQL runs as the restricted SQL
+    // role (DATABASE_SQL_URL): rights on the app schemas only, none on bauta.*, auth's internals or
+    // sentinel, so it can't make anyone an owner (M1.13, D-4). Writes need that role; read-only SQL
+    // falls back to the owner in a READ ONLY transaction (Sentinel's posture audit reports it).
+    const asOwner = (req.adminActor?.permissions ?? SERVICE_KEY_ACTOR.permissions).has('sql:owner');
+    const restricted = asOwner ? null : await db.connectRestricted();
+    if (!asOwner && !restricted && !readOnly)
+      throw new ApiError(
+        403,
+        'Changing data or schema with SQL needs the sql:owner permission, or a restricted SQL role for developers (DATABASE_SQL_URL)',
+        'sql_role_not_configured',
+      );
     // Read-only SQL runs on a connection without the vault key, so `sql:read` can't decrypt the
     // vault (whose API needs functions:secrets).
-    // Both come from pools of their own, and are reset when returned: the SQL can't leave a role or
+    // All come from pools of their own, and are reset when returned: the SQL can't leave a role or
     // a setting behind for Bauta's own queries.
-    const client = readOnly ? await db.connectWithoutSecrets() : await db.connectForPeople();
+    const client = restricted ?? (readOnly ? await db.connectWithoutSecrets() : await db.connectForPeople());
     const started = performance.now();
     // CREATE/DROP INDEX CONCURRENTLY, REINDEX CONCURRENTLY, VACUUM...: PostgreSQL refuses them in
     // a transaction block, so each statement runs on its own (statements before a failing one stay done).

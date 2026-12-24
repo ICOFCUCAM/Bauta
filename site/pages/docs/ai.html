@@ -191,7 +191,7 @@
 <p><strong>Permissions.</strong></p>
 <ul>
 <li>The assistant needs <code>sql:read</code>.</li>
-<li>The policy builder needs <code>sql:write</code>, because its tests run setup SQL inside a transaction that is always rolled back.</li>
+<li>The policy builder needs <code>sql:owner</code>, because its tests run setup SQL as the owner, inside a transaction that is always rolled back.</li>
 </ul>
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Variable</th><th>Default</th><th>Meaning</th></tr></thead>
@@ -207,7 +207,7 @@
 </table></div>
 <p>API: <code>POST /admin/v1/ai/chat {messages: [{role, content}], mode, context: {sql, table}}</code> returns <code>{reply, proposals, tools, usage}</code>.</p>
 <h3 id="testing-policies-without-ai">Testing policies without AI</h3>
-<p><code>POST /admin/v1/database/policies/test</code> is the tester the policy builder uses, and you can call it directly. It needs <code>sql:write</code>. It runs:</p>
+<p><code>POST /admin/v1/database/policies/test</code> is the tester the policy builder uses, and you can call it directly. It needs <code>sql:owner</code>. It runs:</p>
 <ul>
 <li><strong>setup SQL:</strong> policies, RLS, grants, functions and test rows. Only those kinds of statement are allowed; transaction control, <code>COPY</code>, extensions and system settings are refused.</li>
 <li><strong>cases:</strong> each one statement, run as <code>anon</code>, <code>authenticated</code> (with a user id and claims) or <code>service_role</code>, with the same claims the REST API sets.</li>
@@ -229,11 +229,11 @@
 <thead><tr><th>Tool</th><th>Does</th><th>Needs</th></tr></thead>
 <tbody>
 <tr><td><code>list_tables</code>, <code>get_schema</code></td><td>The schema</td><td><code>project:read</code></td></tr>
-<tr><td><code>execute_sql</code></td><td>SQL; read-only unless <code>read_only: false</code></td><td><code>sql:read</code> (<code>sql:write</code> and <code>MCP_ALLOW_WRITES</code> to write)</td></tr>
+<tr><td><code>execute_sql</code></td><td>SQL; read-only unless <code>read_only: false</code></td><td><code>sql:read</code> (<code>sql:write</code> and <code>MCP_ALLOW_WRITES</code> to write; without <code>sql:owner</code> it runs as the restricted SQL role)</td></tr>
 <tr><td><code>check_sql</code></td><td>The risk of SQL, without running it</td><td><code>project:read</code></td></tr>
 <tr><td><code>explain_query</code></td><td>A plan (analyze rolls back)</td><td><code>sql:read</code></td></tr>
 <tr><td><code>list_migrations</code></td><td>Applied migrations</td><td><code>project:read</code></td></tr>
-<tr><td><code>apply_migration</code></td><td>Apply a migration; dangerous ones are refused</td><td><code>sql:write</code>, offered only with <code>MCP_ALLOW_WRITES</code></td></tr>
+<tr><td><code>apply_migration</code></td><td>Apply a migration; dangerous ones are refused</td><td><code>sql:owner</code>, offered only with <code>MCP_ALLOW_WRITES</code></td></tr>
 <tr><td><code>get_advisors</code></td><td>The advisor's open findings</td><td><code>metrics:read</code></td></tr>
 <tr><td><code>get_logs</code></td><td>Recent logs</td><td><code>logs:read</code></td></tr>
 <tr><td><code>generate_typescript_types</code></td><td>Types for <code>@bauta/client</code></td><td><code>project:read</code></td></tr>
