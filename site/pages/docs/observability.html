@@ -153,6 +153,7 @@
               <li><a href="#metrics-api">Metrics API</a></li>
               <li><a href="#alerts">Alerts</a></li>
               <li><a href="#slos">SLOs</a></li>
+              <li><a href="#errors">Errors</a></li>
               <li><a href="#log-drains">Log drains</a></li>
               <li><a href="#health">Health</a></li>
               <li><a href="#topology">Topology</a></li>
@@ -283,6 +284,7 @@
 <tr><td><code>cron_failures</code></td><td>Failed SQL cron runs and scheduled function runs</td></tr>
 <tr><td><code>leaked_secret_keys</code></td><td>Secret API keys marked leaked and not yet revoked (<a href="/docs/api-access#leaked-secret-keys">api-access.md</a>)</td></tr>
 <tr><td><code>slo_burn_rate</code> (<code>slo</code>)</td><td>An SLO's error budget burn rate (<a href="#slos">SLOs</a>)</td></tr>
+<tr><td><code>error_groups_new</code> (<code>source</code>)</td><td>Error groups new or regressed in the window (<a href="#errors">Errors</a>)</td></tr>
 </tbody>
 </table></div>
 <p>When a rule fires, an <strong>incident</strong> opens and its <strong>channels</strong> are told; while it keeps firing nothing more is sent; when it comes back, the incident resolves and the channels are told again. Channels:</p>
@@ -318,6 +320,11 @@
 </table></div>
 <p><strong>Burn alerts</strong> adds the two rules the Google SRE workbook recommends: <strong>fast burn</strong>, 14.4× over 1 hour (critical), and <strong>slow burn</strong>, 6× over 6 hours (warning). An <code>slo_burn_rate</code> rule takes the lower of the burn over its window and over a twelfth of it, so a spike that has stopped does not keep paging, and a short blip does not page at all. Pick the rules' channels on the Alerts tab.</p>
 <p>One sample per SLO per hour is kept, for the budget history, in a table split by day (dropped whole when older than <code>METRICS_RETENTION_DAYS</code>). Studio: Observability → SLOs. API: <code>GET/POST /admin/v1/slos</code>, <code>GET/PATCH/DELETE /admin/v1/slos/{id}</code> (id or name; <code>GET</code> returns the hourly samples, <code>?hours=</code>), <code>POST /admin/v1/slos/{id}/burn-alerts</code>. Reading needs <code>metrics:read</code>, changing <code>alerts:write</code>.</p>
+<h2 id="errors">Errors</h2>
+<p>Unhandled server errors (the ones behind a <code>500 internal_error</code>) and functions that throw, fail to load or run out of time are captured with their stack and grouped by <strong>cause</strong>: the error's type and the top stack frames in your code, with line and column numbers, query strings and install paths taken out, so a redeploy keeps the group and two errors thrown at the same place with different ids are one group. Without a stack, the message is used with numbers, ids, quoted values and hex taken out. A function's errors are grouped per function; one that answers 500 by itself is not an error here.</p>
+<p>Each group shows its first and last seen, count, the releases it happened in (the server version, or the function version), and its latest occurrences, each linked to its request's trace. <strong>Resolve</strong> a group when it is fixed: if it happens again it reopens as a <strong>regression</strong> (logged as <code>error.regressed</code>). <strong>Ignore</strong> a group to keep it out of the open list (it is still counted). The <code>error_groups_new</code> alert rule (<code>source</code>: <code>server</code> or <code>function</code>) counts groups that are new or regressed in its window; threshold 0 alerts on any.</p>
+<p>Messages and stacks are scrubbed of credentials (bearer tokens, JWTs, keys, passwords in URLs and JSON) before they are stored. At most 20 occurrences a minute are stored per group; every one is counted. Occurrences are kept in a table split by day and dropped whole after <code>LOG_RETENTION_DAYS</code>; groups not seen in that time are deleted.</p>
+<p>Studio: Observability → Errors. API: <code>GET /admin/v1/errors</code> (<code>status</code>, <code>source</code>, <code>q</code>), <code>GET /admin/v1/errors/{fingerprint}</code>, <code>PATCH /admin/v1/errors/{fingerprint}</code> (<code>status</code>: <code>open</code>, <code>resolved</code> or <code>ignored</code>). Reading needs <code>logs:read</code>, changing <code>alerts:write</code>.</p>
 <h2 id="log-drains">Log drains</h2>
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Kind</th><th>Settings</th><th>Format</th></tr></thead>

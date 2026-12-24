@@ -145,6 +145,8 @@ import { resealFunctionSecrets } from './functions/secret-key.js';
 import { sealAuthAudit } from './auth/audit-chain.js';
 import { queueMinute } from './admin/queue-policies.js';
 import { SloService } from './observability/slos.js';
+import { ErrorTracker } from './observability/errors.js';
+import { errorRoutes } from './observability/error-routes.js';
 import { sloRoutes } from './observability/slo-routes.js';
 import { AuditAnchors } from './sentinel/audit-anchor.js';
 import { anchorRoutes } from './sentinel/anchor-routes.js';
@@ -659,6 +661,21 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   // first, so every request (refused ones included) is logged, and its trace covers every hook.
   const telemetry = new Telemetry(db, cfg.observability, warn);
   ctx.telemetry = telemetry;
+  const errors = new ErrorTracker(db, {
+    retentionDays: () => cfg.observability.logRetentionDays,
+    release: VERSION,
+    node: coordinator.nodeId,
+  });
+  ctx.errors = errors;
+  errors.onRegression = (g) =>
+    telemetry.log({
+      service: 'system',
+      level: 'warn',
+      event: 'error.regressed',
+      message: `An error marked resolved happened again: ${g.title}`,
+      data: { fingerprint: g.fingerprint, source: g.source },
+    });
+  errors.start();
   db.onQuery = (sql, ms, err) => telemetry.query(sql, ms, err);
   app.addHook('onRequest', async (req, reply) => telemetry.beginRequest(req, reply));
   // Network restrictions (NETWORK_ALLOWLIST, changeable in Studio): addresses outside the list
@@ -869,6 +886,16 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       }
       if (err.statusCode && err.statusCode < 500) return send(err.statusCode, err.code ?? 'bad_request', err.message);
       req.log.error({ err }, 'unhandled error');
+      const trace = (req as typeof req & { trace?: { traceId: string } }).trace;
+      errors.capture({
+        source: 'server',
+        message: `${err.name || 'Error'}: ${err.message}`,
+        stack: err.stack,
+        service: req.routeOptions?.url?.split('/')[1] ?? null,
+        route: `${req.method} ${req.routeOptions?.url ?? req.url.split('?')[0]}`,
+        trace_id: trace?.traceId ?? null,
+        request_id: req.id,
+      });
       return send(500, 'internal_error', 'Internal server error');
     },
   );
@@ -1196,14 +1223,18 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   // SLOs and error budgets (M3.1), sampled hourly on one server into a table split by day (M3.7).
   const slos = new SloService(db, () => cfg.observability.metricsRetentionDays);
   sloRoutes(app, ctx, slos);
+  errorRoutes(app, ctx, errors);
   const sloTimer = setInterval(() => {
     if (!leader.isLeader) return;
     void slos.tick().catch((e) => warn(`SLO sampling: ${(e as Error).message}`));
+    void errors.maintain().catch((e) => warn(`error tracking upkeep: ${(e as Error).message}`));
   }, 300_000);
   sloTimer.unref();
   void slos.tick().catch((e) => warn(`SLO sampling: ${(e as Error).message}`));
+  void errors.maintain().catch((e) => warn(`error tracking upkeep: ${(e as Error).message}`));
   const alerts = new AlertEngine(db, cfg.jwtSecret, {
     sloBurnRate: (slo, windowMin) => slos.burnRate(slo, windowMin),
+    newErrorGroups: (minutes, source) => errors.newGroups(minutes, source),
     mailer: auth.mailer,
     fetch: outbound,
     log: (e) => telemetry.log({ service: 'system', ...e }),
@@ -1442,6 +1473,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       await sentinel.stop();
       await coordinator.stop();
       await telemetry.stop();
+      await errors.stop();
       await db.close();
     },
   };

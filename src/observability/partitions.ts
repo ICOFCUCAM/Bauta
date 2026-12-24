@@ -10,7 +10,7 @@ import type { Database } from '../db/index.js';
  * partition, so a row is never refused if a day is missing (a server that was down at midnight);
  * rows that land there are deleted by time like before.
  */
-export const DAY_PARTITIONED = ['slo_samples'] as const;
+export const DAY_PARTITIONED = ['slo_samples', 'error_events'] as const;
 export type DayTable = (typeof DAY_PARTITIONED)[number];
 
 const day = (d: Date) => d.toISOString().slice(0, 10);

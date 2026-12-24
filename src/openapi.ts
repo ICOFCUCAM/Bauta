@@ -1845,6 +1845,37 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(400, 403, 404, 409) },
         }),
       },
+      '/admin/v1/errors': {
+        get: op(
+          'Observability',
+          'Error groups: unhandled server errors and failed functions, grouped by cause',
+          SERVICE,
+          {
+            parameters: [
+              query('status', 'open, resolved or ignored'),
+              query('source', 'server or function'),
+              query('q', 'Search titles and culprits'),
+              query('limit', 'At most 500'),
+            ],
+            responses: { 200: ok('Result'), ...errors(403) },
+          },
+        ),
+      },
+      '/admin/v1/errors/{fingerprint}': {
+        get: op('Observability', 'An error group with its latest occurrences, traces and releases', SERVICE, {
+          parameters: [path('fingerprint', 'Group fingerprint (32 hex characters)')],
+          responses: { 200: ok('Result'), ...errors(400, 403, 404) },
+        }),
+        patch: op('Observability', 'Resolve, ignore or reopen an error group', SERVICE, {
+          parameters: [path('fingerprint', 'Group fingerprint (32 hex characters)')],
+          requestBody: json({
+            type: 'object',
+            required: ['status'],
+            properties: { status: { type: 'string', enum: ['open', 'resolved', 'ignored'] } },
+          }),
+          responses: { 200: ok('Result'), ...errors(400, 403, 404) },
+        }),
+      },
       '/admin/v1/slos': {
         get: op('Observability', 'Service level objectives with their error budgets and burn rates', SERVICE, {
           responses: { 200: ok('Result'), ...errors(403) },

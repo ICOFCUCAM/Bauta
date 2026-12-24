@@ -66,6 +66,8 @@ export interface InvokeOutcome {
   logs: { level: string; msg: string; at: number }[];
   egress: { url: string; status?: number; error?: string }[];
   error?: string;
+  /** The stack of the error the function threw, when it threw one (error tracking). */
+  stack?: string;
   durationMs: number;
   /** Response body bytes streamed. */
   bytes: number;
@@ -552,17 +554,19 @@ export class FunctionRuntime {
             body.once('drain', () => inst.resume());
           }
         } else if (kind === 'E' && headSettled && !ended) {
-          const e = safeJson(payload) as { logs?: InvokeOutcome['logs']; error?: string } | undefined;
+          const e = safeJson(payload) as { logs?: InvokeOutcome['logs']; error?: string; stack?: string } | undefined;
           outcome.logs = Array.isArray(e?.logs) ? e.logs : [];
           if (e?.error) outcome.error = e.error;
+          if (typeof e?.stack === 'string') outcome.stack = e.stack;
           ended = true;
           body.end();
           this.meterCpu(inst); // the last reading, before the process is gone
           inst.kill(); // it exits by itself; this just guarantees nothing lingers
         } else if (kind === 'X' && !headSettled) {
-          const x = safeJson(payload) as { logs?: InvokeOutcome['logs']; error?: string } | undefined;
+          const x = safeJson(payload) as { logs?: InvokeOutcome['logs']; error?: string; stack?: string } | undefined;
           outcome.logs = Array.isArray(x?.logs) ? x.logs : [];
           outcome.error = String(x?.error ?? 'Function failed');
+          if (typeof x?.stack === 'string') outcome.stack = x.stack;
           headSettled = true;
           failStatus = 500;
           resolveHead(null);

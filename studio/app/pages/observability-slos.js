@@ -359,3 +359,155 @@ export async function incidentDialog(/** @type {string | number} */ id) {
     ),
   );
 }
+
+/** Errors: unhandled server errors and failed functions, grouped by cause. */
+export async function errorsSection(/** @type {Node} */ header, /** @type {Node} */ tabsNav) {
+  const q = new URLSearchParams(location.hash.split('?')[1] ?? '');
+  const status = q.get('status') ?? 'open';
+  const groups = await api.get(`/admin/v1/errors?status=${encodeURIComponent(status)}`);
+  const setStatus = async (/** @type {string} */ fp, /** @type {string} */ to) => {
+    try {
+      await api.patch(`/admin/v1/errors/${fp}`, { status: to });
+      refresh();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  return h(
+    'div',
+    null,
+    header,
+    tabsNav,
+    h(
+      'nav',
+      { class: 'segmented', 'aria-label': 'Error status' },
+      ['open', 'resolved', 'ignored'].map((st) =>
+        h('a', { href: `#/observability/errors?status=${st}`, class: st === status ? 'active' : '' }, st),
+      ),
+    ),
+    groups.length
+      ? h(
+          'table',
+          { class: 'grid' },
+          h(
+            'thead',
+            null,
+            h(
+              'tr',
+              null,
+              ['Error', 'Where', 'Count', 'First seen', 'Last seen', ''].map((x) => h('th', null, x)),
+            ),
+          ),
+          h(
+            'tbody',
+            null,
+            groups.map((/** @type {any} */ g) =>
+              h(
+                'tr',
+                null,
+                h(
+                  'td',
+                  null,
+                  h(
+                    'a',
+                    {
+                      href: '#',
+                      onclick: (/** @type {Event} */ e) => (e.preventDefault(), void errorDialog(g.fingerprint)),
+                    },
+                    g.title,
+                  ),
+                  g.regressions
+                    ? h(
+                        'span',
+                        { class: 'badge warn', title: `Came back ${g.regressions} times after being resolved` },
+                        'regressed',
+                      )
+                    : null,
+                ),
+                h(
+                  'td',
+                  null,
+                  h('small', null, `${g.source}${g.service ? ` · ${g.service}` : ''}`),
+                  h('br'),
+                  h('code', null, g.culprit ?? ''),
+                ),
+                h('td', null, String(g.count)),
+                h('td', null, when(g.first_seen)),
+                h('td', null, when(g.last_seen)),
+                h(
+                  'td',
+                  { class: 'actions' },
+                  g.status === 'open'
+                    ? [
+                        h('button', { class: 'ghost', onclick: () => setStatus(g.fingerprint, 'resolved') }, 'Resolve'),
+                        h('button', { class: 'ghost', onclick: () => setStatus(g.fingerprint, 'ignored') }, 'Ignore'),
+                      ]
+                    : h('button', { class: 'ghost', onclick: () => setStatus(g.fingerprint, 'open') }, 'Reopen'),
+                ),
+              ),
+            ),
+          ),
+        )
+      : empty(
+          status === 'open'
+            ? 'No open errors. Unhandled server errors and functions that throw are grouped here by cause.'
+            : `No ${status} errors.`,
+        ),
+  );
+}
+
+async function errorDialog(/** @type {string} */ fp) {
+  let g;
+  try {
+    g = await api.get(`/admin/v1/errors/${fp}`);
+  } catch (e) {
+    reportError(e);
+    return;
+  }
+  const { traceDialog } = await import('./observability.js');
+  await dialog(g.title, () =>
+    h(
+      'div',
+      { class: 'incident' },
+      h(
+        'dl',
+        { class: 'kv' },
+        h('dt', null, 'Status'),
+        h('dd', null, `${g.status}${g.resolved_by ? ` (resolved by ${g.resolved_by})` : ''}`),
+        h('dt', null, 'Seen'),
+        h('dd', null, `${g.count} times, ${when(g.first_seen)} – ${when(g.last_seen)}`),
+        h('dt', null, 'Releases'),
+        h('dd', null, g.releases.map((/** @type {any} */ r) => `${r.release ?? '?'} (${r.n})`).join(', ') || '—'),
+        g.regressed_at
+          ? [h('dt', null, 'Regressed'), h('dd', null, `${when(g.regressed_at)} (${g.regressions}×)`)]
+          : null,
+      ),
+      h('h3', null, 'Stack'),
+      h('pre', { class: 'code' }, g.sample_stack ?? g.events[0]?.stack ?? 'No stack was captured.'),
+      h('h3', null, `Latest occurrences (${g.events.length} kept)`),
+      h(
+        'ul',
+        { class: 'notes' },
+        g.events.slice(0, 20).map((/** @type {any} */ e) =>
+          h(
+            'li',
+            null,
+            h('small', { class: 'muted' }, `${when(e.at)} · ${e.route ?? ''} · ${e.release ?? ''}`),
+            ' ',
+            e.trace_id
+              ? h(
+                  'a',
+                  {
+                    href: '#',
+                    onclick: (/** @type {Event} */ ev) => (ev.preventDefault(), void traceDialog(e.trace_id)),
+                  },
+                  'trace',
+                )
+              : null,
+            h('p', null, e.message),
+          ),
+        ),
+      ),
+    ),
+  );
+}

@@ -137,6 +137,7 @@ A rule measures something over a window and fires when it crosses its threshold 
 | `cron_failures`                                                                | Failed SQL cron runs and scheduled function runs                                                         |
 | `leaked_secret_keys`                                                           | Secret API keys marked leaked and not yet revoked ([api-access.md](api-access.md#leaked-secret-keys))    |
 | `slo_burn_rate` (`slo`)                                                        | An SLO's error budget burn rate ([SLOs](#slos))                                                          |
+| `error_groups_new` (`source`)                                                  | Error groups new or regressed in the window ([Errors](#errors))                                          |
 
 When a rule fires, an **incident** opens and its **channels** are told; while it keeps firing nothing more is sent; when it comes back, the incident resolves and the channels are told again. Channels:
 
@@ -174,6 +175,16 @@ An SLO can cover all requests, one `service` (`rest`, `auth`, `storage`, `functi
 **Burn alerts** adds the two rules the Google SRE workbook recommends: **fast burn**, 14.4× over 1 hour (critical), and **slow burn**, 6× over 6 hours (warning). An `slo_burn_rate` rule takes the lower of the burn over its window and over a twelfth of it, so a spike that has stopped does not keep paging, and a short blip does not page at all. Pick the rules' channels on the Alerts tab.
 
 One sample per SLO per hour is kept, for the budget history, in a table split by day (dropped whole when older than `METRICS_RETENTION_DAYS`). Studio: Observability → SLOs. API: `GET/POST /admin/v1/slos`, `GET/PATCH/DELETE /admin/v1/slos/{id}` (id or name; `GET` returns the hourly samples, `?hours=`), `POST /admin/v1/slos/{id}/burn-alerts`. Reading needs `metrics:read`, changing `alerts:write`.
+
+## Errors
+
+Unhandled server errors (the ones behind a `500 internal_error`) and functions that throw, fail to load or run out of time are captured with their stack and grouped by **cause**: the error's type and the top stack frames in your code, with line and column numbers, query strings and install paths taken out, so a redeploy keeps the group and two errors thrown at the same place with different ids are one group. Without a stack, the message is used with numbers, ids, quoted values and hex taken out. A function's errors are grouped per function; one that answers 500 by itself is not an error here.
+
+Each group shows its first and last seen, count, the releases it happened in (the server version, or the function version), and its latest occurrences, each linked to its request's trace. **Resolve** a group when it is fixed: if it happens again it reopens as a **regression** (logged as `error.regressed`). **Ignore** a group to keep it out of the open list (it is still counted). The `error_groups_new` alert rule (`source`: `server` or `function`) counts groups that are new or regressed in its window; threshold 0 alerts on any.
+
+Messages and stacks are scrubbed of credentials (bearer tokens, JWTs, keys, passwords in URLs and JSON) before they are stored. At most 20 occurrences a minute are stored per group; every one is counted. Occurrences are kept in a table split by day and dropped whole after `LOG_RETENTION_DAYS`; groups not seen in that time are deleted.
+
+Studio: Observability → Errors. API: `GET /admin/v1/errors` (`status`, `source`, `q`), `GET /admin/v1/errors/{fingerprint}`, `PATCH /admin/v1/errors/{fingerprint}` (`status`: `open`, `resolved` or `ignored`). Reading needs `logs:read`, changing `alerts:write`.
 
 ## Log drains
 

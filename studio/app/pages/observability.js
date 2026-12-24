@@ -18,7 +18,7 @@ import {
 } from '../dom.js';
 import { refresh, reportError } from '../main.js';
 import { logQueries, rangeOf, reports } from './observability-more.js';
-import { incidentDialog, slosSection } from './observability-slos.js';
+import { errorsSection, incidentDialog, slosSection } from './observability-slos.js';
 
 /** Observability (design 07): health, logs, traces, dashboards, alerts, drains and usage. */
 
@@ -36,6 +36,7 @@ const TABS = [
   ['infrastructure', 'Servers'],
   ['alerts', 'Alerts'],
   ['slos', 'SLOs'],
+  ['errors', 'Errors'],
   ['drains', 'Log drains'],
   ['usage', 'Usage'],
   ['diagnostics', 'Diagnostics'],
@@ -184,6 +185,7 @@ export async function observabilityPage(/** @type {string[]} */ params) {
     alerts,
     slos: () =>
       slosSection(pageHeader('Observability', [], 'Service level objectives and error budgets'), tabs('slos')),
+    errors: () => errorsSection(pageHeader('Observability', [], 'Errors grouped by cause'), tabs('errors')),
     drains,
     usage,
     diagnostics,

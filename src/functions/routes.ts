@@ -1032,6 +1032,19 @@ export function functionRoutes(
         egress: o.egress.length,
       },
     });
+    // A function that threw (or failed to load, or ran out of time) is tracked as an error; one that
+    // answered 500 by itself is not.
+    if (o.error)
+      ctx.errors?.capture({
+        source: 'function',
+        message: o.error,
+        stack: o.stack ?? null,
+        service: fn.name,
+        route: `${entry.method} ${entry.path.split('?')[0].slice(0, 200)}`,
+        trace_id: entry.trace?.traceId ?? null,
+        request_id: entry.requestId,
+        release: `v${fn.version}`,
+      });
     if (entry.trace)
       ctx.telemetry?.addDetachedSpan(entry.trace.traceId, {
         span_id: entry.trace.spanId,

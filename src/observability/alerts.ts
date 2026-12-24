@@ -75,6 +75,12 @@ export const RULE_KINDS: Record<
     direction: 'above',
     params: ['action', 'actor', 'target'],
   },
+  error_groups_new: {
+    label: 'New or regressed error groups (source: server or function)',
+    unit: 'count',
+    direction: 'above',
+    params: ['source'],
+  },
   slo_burn_rate: {
     label: 'SLO error budget burn rate (the lower of the window and a twelfth of it)',
     unit: 'x',
@@ -139,6 +145,8 @@ export class AlertEngine {
       pitr?: () => { enabled: boolean; streaming: boolean; retainedBytes: number; lastPassedDrillAt: number };
       /** SLO burn rates (M3.1). */
       sloBurnRate?: (slo: string, windowMin: number) => Promise<number>;
+      /** New or regressed error groups (M3.2). */
+      newErrorGroups?: (minutes: number, source?: string) => Promise<number>;
       pagerDutyUrl: string;
       siteUrl: string;
     },
@@ -328,6 +336,8 @@ export class AlertEngine {
              AND ($3::text IS NULL OR actor = $3) AND ($4::text IS NULL OR target = $4)`,
           [w, p.action ? String(p.action) : null, p.actor ? String(p.actor) : null, p.target ? String(p.target) : null],
         );
+      case 'error_groups_new':
+        return this.deps.newErrorGroups ? this.deps.newErrorGroups(w, p.source ? String(p.source) : undefined) : null;
       case 'slo_burn_rate': {
         if (!this.deps.sloBurnRate || !p.slo) return null;
         return this.deps.sloBurnRate(String(p.slo), w);

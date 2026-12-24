@@ -3380,6 +3380,17 @@ pre.code-preview {
   font-size: 13px;
   cursor: pointer;
 }
+.segmented > a {
+  color: var(--muted);
+  padding: 4px 10px;
+  border-radius: calc(var(--radius) - 2px);
+  font-size: 13px;
+  text-decoration: none;
+}
+.segmented > a.active {
+  background: var(--panel);
+  color: var(--text);
+}
 .segmented > button[aria-selected='true'] {
   background: var(--panel);
   color: var(--text);
