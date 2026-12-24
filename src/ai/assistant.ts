@@ -8,6 +8,8 @@ import { analyze } from '../schema/advisor.js';
 import { checkStatements, splitStatements, stripComments } from '../schema/risk.js';
 import { planInsights } from '../schema/routes.js';
 import { redactDbError, testPolicies, type PolicyCase } from './policies.js';
+import { scrub } from '../observability/errors.js';
+import { searchLogs, traceView } from '../observability/explorer.js';
 
 /**
  * AI assistants for the database (design 10). One tool loop on the Claude Messages API, with modes
@@ -195,6 +197,88 @@ const MAX_RESULT = 20_000;
 const clip = (s: string, n = MAX_RESULT) => (s.length > n ? `${s.slice(0, n)}\n… (truncated)` : s);
 
 /** A compact, readable schema description for the model. */
+/**
+ * Operations tools (M3.6): logs, traces, incidents and error groups, read-only and redacted. Only
+ * offered to administrators who may read them (logs:read for logs, traces and errors; metrics:read
+ * for incidents). What goes to the model: no IP addresses, user agents, user ids or log data
+ * fields; secrets scrubbed from messages and paths; and, when row values are not shared, string
+ * and number literals removed from the SQL in traces.
+ */
+const OPS_TOOLS: Anthropic.Beta.BetaTool[] = [
+  {
+    name: 'search_logs',
+    description:
+      'Search the platform’s request and event logs, newest first: time, service, level, event, method, route, status, duration, request and trace ids, message. Use it to find errors, slow requests or what happened around a time.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        service: {
+          type: 'string',
+          description: 'api, auth, storage, realtime, functions, admin, security, webhooks, postgres, system',
+        },
+        level: { type: 'string', enum: ['debug', 'info', 'warn', 'error'], description: 'This level and worse' },
+        status: { type: 'string', description: 'A status code (404) or class (5xx)' },
+        q: { type: 'string', description: 'Text in the path, message or event' },
+        minutes: { type: 'integer', description: 'How far back, 1–10080 (default 60)' },
+        min_duration_ms: { type: 'number' },
+        request_id: { type: 'string' },
+        limit: { type: 'integer', description: '1–100 (default 30)' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_trace',
+    description:
+      'One request’s trace, by trace id or request id: its spans (database queries, function invocations, webhook deliveries, realtime joins) with durations and status, and its log entries.',
+    input_schema: {
+      type: 'object',
+      properties: { id: { type: 'string', description: 'Trace id (32 hex) or request id' } },
+      required: ['id'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'list_error_groups',
+    description:
+      'Errors grouped by fingerprint (server 5xx and Edge Function errors): title, where, count, first and last seen, status (open, resolved, ignored), regressions, the last trace id.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        status: { type: 'string', enum: ['open', 'resolved', 'ignored'] },
+        source: { type: 'string', enum: ['server', 'function'] },
+      },
+      additionalProperties: false,
+    },
+  },
+];
+
+const INCIDENT_TOOLS: Anthropic.Beta.BetaTool[] = [
+  {
+    name: 'list_incidents',
+    description:
+      'Alert incidents, newest first: the rule (name, kind, severity, threshold), when it started and resolved, the value, whether it was silenced, acknowledged, assigned, its runbook and notes.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        state: { type: 'string', enum: ['firing', 'resolved', 'all'], description: 'Default all' },
+        limit: { type: 'integer', description: '1–50 (default 20)' },
+      },
+      additionalProperties: false,
+    },
+  },
+];
+
+const OPS_PROMPT = `You can also read the platform's operations data: \`search_logs\`, \`get_trace\`, \`list_error_groups\` and, when offered, \`list_incidents\`. Use them for questions about errors, slowness, outages and alerts: find the failing requests, follow their trace into the database, and tie them to the schema, queries and indexes. These tools only read. Personal data (addresses, user ids, user agents) and secrets are removed before you see them.`;
+
+/** Remove literals from SQL (values a query was written with) when row values are not shared. */
+export function stripLiterals(sql: string): string {
+  return sql
+    .replace(/'(?:[^']|'')*'/g, "'?'")
+    .replace(/\$([A-Za-z_]*)\$[\s\S]*?\$\1\$/g, "'?'")
+    .replace(/(?<![\w$."])-?\b\d+(?:\.\d+)?\b/g, '?');
+}
+
 export function describeSchema(s: Snapshot, only?: string[]): string {
   const want = only?.length ? new Set(only.map((t) => (t.includes('.') ? t : `public.${t}`))) : undefined;
   const out: string[] = [];
@@ -260,7 +344,7 @@ export class Assistant {
     turns: ChatTurn[],
     mode: Mode,
     context: { sql?: string; table?: string } = {},
-    opts: { canTestPolicies: boolean; canAnalyze?: boolean },
+    opts: { canTestPolicies: boolean; canAnalyze?: boolean; canReadLogs?: boolean; canReadIncidents?: boolean },
   ): Promise<ChatResult> {
     if (!this.client) throw new ApiError(501, 'AI is not configured: set AI_API_KEY', 'ai_disabled');
     if (!MODES.includes(mode)) throw new ApiError(400, `mode must be one of ${MODES.join(', ')}`);
@@ -280,8 +364,13 @@ export class Assistant {
       content: i === turns.length - 1 && ctxText ? `${ctxText}\n\n${t.content}` : t.content,
     }));
 
-    const tools = TOOLS.filter((t) => t.name !== 'test_policies' || opts.canTestPolicies);
-    const system = `${BASE}\n\n${MODE_PROMPTS[mode]}\n\nRow values: ${this.cfg.allowData ? 'run_query returns up to 50 rows of values.' : 'this project does not share row values with you; run_query returns columns and row counts only. Reason from structure, statistics and counts.'}`;
+    const tools = [
+      ...TOOLS.filter((t) => t.name !== 'test_policies' || opts.canTestPolicies),
+      ...(opts.canReadLogs ? OPS_TOOLS : []),
+      ...(opts.canReadIncidents ? INCIDENT_TOOLS : []),
+    ];
+    const ops = opts.canReadLogs || opts.canReadIncidents;
+    const system = `${BASE}${ops ? `\n\n${OPS_PROMPT}` : ''}\n\n${MODE_PROMPTS[mode]}\n\nRow values: ${this.cfg.allowData ? 'run_query returns up to 50 rows of values.' : 'this project does not share row values with you; run_query returns columns and row counts only. Reason from structure, statistics and counts.'}`;
     const fallbacks = this.cfg.fallbacks && FALLBACK_MODELS.has(this.cfg.model);
 
     const result: ChatResult = {
@@ -367,7 +456,7 @@ export class Assistant {
     name: string,
     input: Record<string, unknown>,
     result: ChatResult,
-    opts: { canTestPolicies: boolean; canAnalyze?: boolean },
+    opts: { canTestPolicies: boolean; canAnalyze?: boolean; canReadLogs?: boolean; canReadIncidents?: boolean },
   ): Promise<string> {
     const str = (k: string) => {
       const v = input[k];
@@ -486,6 +575,85 @@ export class Assistant {
         });
         return JSON.stringify(r);
       }
+      case 'search_logs': {
+        if (!opts.canReadLogs) throw new Error('Reading logs is not allowed for this administrator');
+        const minutes = Math.min(Math.max(Math.floor(Number(input.minutes) || 60), 1), 10_080);
+        const s = (k: string) => (typeof input[k] === 'string' && input[k] ? String(input[k]) : undefined);
+        const rows = await searchLogs(this.db, {
+          since: new Date(Date.now() - minutes * 60_000).toISOString(),
+          service: s('service'),
+          level: s('level'),
+          status: s('status'),
+          q: s('q'),
+          request_id: s('request_id'),
+          min_duration_ms: typeof input.min_duration_ms === 'number' ? input.min_duration_ms : undefined,
+          limit: Math.min(Math.max(Math.floor(Number(input.limit) || 30), 1), 100),
+        });
+        return rows.length
+          ? JSON.stringify(rows.map(logForModel))
+          : `No log entries in the last ${minutes} minutes match.`;
+      }
+      case 'get_trace': {
+        if (!opts.canReadLogs) throw new Error('Reading traces is not allowed for this administrator');
+        const t = await traceView(this.db, str('id').slice(0, 100));
+        const sql = (v: unknown) =>
+          typeof v === 'string' ? (this.cfg.allowData ? scrub(v) : stripLiterals(scrub(v))) : v;
+        return JSON.stringify({
+          trace_id: t.trace_id,
+          spans: t.spans.map((x: Record<string, any>) => ({
+            span_id: x.span_id,
+            parent_id: x.parent_id,
+            name: scrub(String(x.name)),
+            service: x.service,
+            start_at: x.start_at,
+            duration_ms: x.duration_ms,
+            status: x.status,
+            attrs: spanAttrs(x.attrs ?? {}, sql),
+          })),
+          logs: t.logs.map(logForModel),
+        });
+      }
+      case 'list_error_groups': {
+        if (!opts.canReadLogs) throw new Error('Reading errors is not allowed for this administrator');
+        const r = await this.db.query(
+          `SELECT fingerprint, source, title, culprit, service, status, count::int, first_seen, last_seen,
+                  last_trace_id, regressed_at, regressions
+             FROM bauta.error_groups WHERE ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR source = $2)
+            ORDER BY last_seen DESC LIMIT 50`,
+          [
+            typeof input.status === 'string' ? input.status : null,
+            typeof input.source === 'string' ? input.source : null,
+          ],
+        );
+        // Titles were scrubbed when captured; scrubbed again in case the rules have grown since.
+        return r.rows.length
+          ? JSON.stringify(
+              r.rows.map((g) => ({ ...g, title: scrub(String(g.title)), culprit: scrub(String(g.culprit ?? '')) })),
+            )
+          : 'No error groups.';
+      }
+      case 'list_incidents': {
+        if (!opts.canReadIncidents) throw new Error('Reading incidents is not allowed for this administrator');
+        const state = input.state === 'firing' || input.state === 'resolved' ? input.state : null;
+        const r = await this.db.query(
+          `SELECT i.id, i.rule_name AS rule, r.kind, i.severity, r.threshold,
+                  CASE WHEN i.resolved_at IS NULL THEN 'firing' ELSE 'resolved' END AS state,
+                  i.started_at, i.resolved_at, i.peak_value, i.last_value, i.message, i.silenced,
+                  i.acknowledged_at, i.acknowledged_by IS NOT NULL AS acknowledged, i.assignee IS NOT NULL AS assigned,
+                  i.runbook_url, (SELECT jsonb_agg(n->'text') FROM jsonb_array_elements(coalesce(i.notes, '[]'::jsonb)) n) AS notes
+             FROM bauta.alert_incidents i LEFT JOIN bauta.alert_rules r ON r.id = i.rule_id
+            WHERE $1::text IS NULL OR ($1 = 'firing') = (i.resolved_at IS NULL) ORDER BY i.started_at DESC LIMIT $2`,
+          [state, Math.min(Math.max(Math.floor(Number(input.limit) || 20), 1), 50)],
+        );
+        return r.rows.length
+          ? JSON.stringify(
+              r.rows.map((i) => ({
+                ...i,
+                notes: (i.notes ?? []).map((n: unknown) => scrub(String(n ?? '')).slice(0, 1000)),
+              })),
+            )
+          : 'No incidents.';
+      }
       case 'propose_change': {
         const p: Proposal = { title: str('title').slice(0, 200), sql: str('sql'), explanation: str('explanation') };
         const risk = checkStatements(p.sql);
@@ -549,6 +717,40 @@ function compactPlan(n: PlanNode, depth = 0): string {
 }
 
 /** The SQL a tool call ran, for the audit entry (capped). */
+/** A log entry as the model sees it: no IP, user agent, user id or data fields; secrets scrubbed. */
+function logForModel(l: Record<string, any>) {
+  return {
+    at: l.at,
+    service: l.service,
+    level: l.level,
+    event: l.event,
+    method: l.method ?? undefined,
+    route: l.route ?? undefined,
+    path: l.path ? scrub(String(l.path)) : undefined,
+    status: l.status ?? undefined,
+    duration_ms: l.duration_ms ?? undefined,
+    request_id: l.request_id ?? undefined,
+    trace_id: l.trace_id ?? undefined,
+    role: l.role ?? undefined,
+    message: l.message ? scrub(String(l.message)).slice(0, 2000) : undefined,
+  };
+}
+
+/** Span attributes for the model: SQL through `sql`, other strings scrubbed, nothing personal. */
+function spanAttrs(a: Record<string, unknown>, sql: (v: unknown) => unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(a)) {
+    if (/^(ip|user_id|user_agent|user|email|phone)$/i.test(k)) continue;
+    if (k === 'sql' || k === 'statement') out[k] = sql(v);
+    else if (k === 'slowest' && Array.isArray(v))
+      out[k] = v.map((q: { sql?: unknown; ms?: unknown }) => ({ sql: sql(q?.sql), ms: q?.ms }));
+    else if (typeof v === 'string') out[k] = scrub(v).slice(0, 1000);
+    else if (Array.isArray(v)) out[k] = v.slice(0, 20).map((x) => (typeof x === 'string' ? scrub(x) : x));
+    else out[k] = v;
+  }
+  return out;
+}
+
 function sqlOf(name: string, input: Record<string, unknown>): { sql?: string } {
   const cap = (s: string) => s.slice(0, 4000);
   if ((name === 'run_query' || name === 'explain_query') && typeof input.sql === 'string')
@@ -580,6 +782,16 @@ function summarize(name: string, input: Record<string, unknown>): string {
       return one(input.title);
     case 'get_table_statistics':
       return one(input.table ?? 'largest tables');
+    case 'search_logs':
+      return one(
+        [input.service, input.level, input.status, input.q, `${input.minutes ?? 60} min`].filter(Boolean).join(' · '),
+      );
+    case 'get_trace':
+      return one(input.id);
+    case 'list_error_groups':
+      return one(input.status ?? 'all');
+    case 'list_incidents':
+      return one(input.state ?? 'all');
     default:
       return '';
   }

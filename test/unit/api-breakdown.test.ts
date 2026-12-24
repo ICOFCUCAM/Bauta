@@ -32,3 +32,16 @@ test('tables, RPC functions and buckets are told apart; other routes have none',
   assert.equal(tableOf('/auth/v1/token', {}), null);
   assert.equal(tableOf('/rest/v1/:table', undefined), null);
 });
+
+test('literals are removed from SQL shown to the assistant when row values are not shared', async () => {
+  const { stripLiterals } = await import('../../src/ai/assistant.js');
+  assert.equal(
+    stripLiterals("select * from t where a = 'it''s' and b = 42 and c = -1.5"),
+    "select * from t where a = '?' and b = ? and c = ?",
+  );
+  assert.equal(
+    stripLiterals('select $1, t2.c3 from t2 where x = $$secret$$'),
+    "select $1, t2.c3 from t2 where x = '?'",
+  );
+  assert.equal(stripLiterals('select "col1" from t limit 10'), 'select "col1" from t limit ?');
+});

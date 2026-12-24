@@ -35,19 +35,23 @@ The assistant runs a tool loop on the Claude Messages API. It can call these too
 - `get_advisor_findings`;
 - `get_table_statistics`;
 - in the policy builder only, `test_policies`;
-- `propose_change`.
+- `propose_change`;
+- for administrators with `logs:read`: `search_logs` (the last 1 minute to 7 days, at most 100 entries), `get_trace` (by trace or request id) and `list_error_groups`;
+- for administrators with `metrics:read`: `list_incidents`.
+
+The operations tools only read. They let it answer "why is the API failing?" from the failing requests, their traces into the database, the error groups and the alerts that fired, and tie those to the schema and indexes. Before anything goes to the model, IP addresses, user agents, user ids, assignees and log data fields are left out, and secrets (tokens, API keys, passwords in URLs) are removed from messages, paths and notes. When row values are not shared, string and number literals are also removed from the SQL in traces (`WHERE email = '?'`).
 
 **Changes are proposals.** Each one shows the SQL with a _Review & run…_ button. That opens the same review as every change in Studio: risk check, preview on a copy or live (rolled back), then run.
 
 **What it can read.** Queries run as `service_role`, so they see app tables (RLS bypassed). They can't reach Bauta's own schema (keys, sessions, tokens) or superuser functions such as `pg_read_file`.
 
-**What it sends to the provider.** It sends your questions and the schema. By default it never sends row values: `run_query` returns the column names and row count only. `AI_ALLOW_DATA=true` lets it see up to 50 rows per query.
+**What it sends to the provider.** It sends your questions and the schema, and what the operations tools return (above). By default it never sends row values: `run_query` returns the column names and row count only. `AI_ALLOW_DATA=true` lets it see up to 50 rows per query.
 
 **Costs and records.** Each person gets at most 60 assistant requests an hour. Each request is recorded in the audit log, as the tools used and the proposals made, not the conversation.
 
 **Permissions.**
 
-- The assistant needs `sql:read`.
+- The assistant needs `sql:read`. It offers the log, trace and error tools only with `logs:read`, and incidents only with `metrics:read`, as in Studio.
 - The policy builder needs `sql:owner`, because its tests run setup SQL as the owner, inside a transaction that is always rolled back.
 
 | Variable             | Default           | Meaning                                                                  |

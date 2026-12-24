@@ -52,6 +52,9 @@ export function aiRoutes(app: FastifyInstance, ctx: Ctx, assistant: Assistant) {
           canTestPolicies: mode === 'policies',
           // Explain Analyze really runs the query as the owner: it needs sql:owner, as on /admin/v1/database/explain.
           canAnalyze: (req.adminActor?.permissions ?? SERVICE_KEY_ACTOR.permissions).has('sql:owner'),
+          // Operations data (M3.6), read-only, for those who may read it in Studio.
+          canReadLogs: (req.adminActor?.permissions ?? SERVICE_KEY_ACTOR.permissions).has('logs:read'),
+          canReadIncidents: (req.adminActor?.permissions ?? SERVICE_KEY_ACTOR.permissions).has('metrics:read'),
         },
       );
     } catch (e) {
