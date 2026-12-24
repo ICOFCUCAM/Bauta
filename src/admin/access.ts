@@ -380,6 +380,8 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route.startsWith('/admin/v1/auth/email-templates'))
     return route.endsWith('/preview') ? 'users:read' : rw('users:read', 'users:write');
   if (route.startsWith('/admin/v1/queues')) return rw('data:read', 'data:write');
+  // Workflows (phase E3) run functions and send messages; SQL steps also need sql:write (checked there).
+  if (route.startsWith('/admin/v1/workflows')) return rw('functions:read', 'functions:write');
   // The advisor shows query text (slow queries, long transactions), like the performance dashboards.
   if (route === '/admin/v1/database/advisor') return read ? 'metrics:read' : undefined;
   // Advisors (gap batch 3): reading like the advisor; changing a rule changes what security reports.

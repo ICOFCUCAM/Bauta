@@ -23,8 +23,8 @@ Statuses: ⬜ Not started · 🔨 Being built · ✅ Done · ⏸ Waiting for app
 | A. Command centre                  | 3     | 3    | `53f1b93`   |
 | B. Privileged access               | 4     | 4    | `53f1b93`   |
 | C. Intelligence                    | 2     | 2    | `1cf08a8`   |
-| D. Organisation layer              | 2     | 2    | (this push) |
-| E. Developer platform              | 3     | 0    |             |
+| D. Organisation layer              | 2     | 2    | `587944e`   |
+| E. Developer platform              | 3     | 3    | (this push) |
 | F. Studio information architecture | 2     | 0    |             |
 | Needs the owner's approval         | 5     | ⏸    |             |
 
@@ -63,11 +63,11 @@ Statuses: ⬜ Not started · 🔨 Being built · ✅ Done · ⏸ Waiting for app
 
 ## Phase E — Developer platform
 
-| #   | Status | Item                       | What it delivers                                                                                           |
-| --- | ------ | -------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| E1  | ⬜     | Declarative project config | `bauta config plan/apply` from a file in the repository: settings, auth providers, buckets, cron, webhooks |
-| E2  | ⬜     | REST API explorer          | "Try it" against the project's own OpenAPI, with the caller's key and role                                 |
-| E3  | ⬜     | Workflows                  | One view tying webhooks, queues, cron and functions into a pipeline with run history                       |
+| #   | Status | Item                       | What it delivers                                                                                                                                                                                                                                                   |
+| --- | ------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| E1  | ✅     | Declarative project config | `bauta config plan/apply/export` with `bauta.config.json`: settings (auth providers included), buckets, cron, webhooks; `src/cli/config.ts`, `test/integration/config-as-code.test.ts`                                                                             |
+| E2  | ✅     | REST API explorer          | Studio → API → Try it: presets for every table and function; as the public, a user (read-only impersonation) or Studio access; status, timing, headers, body, curl; `studio/app/pages/api-explorer.js`                                                             |
+| E3  | ✅     | Workflows                  | Triggers: manual, schedule, table change, queue message; steps: function, SQL, HTTP, queue; run history per step, resume from the failed step; Studio → Workflows; `src/workflows/index.ts`, `migrations/0074_workflows.sql`, `test/integration/workflows.test.ts` |
 
 ## Phase F — Studio information architecture
 

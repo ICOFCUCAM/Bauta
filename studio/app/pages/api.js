@@ -4,6 +4,7 @@
  * the database, a GraphQL explorer, and webhooks for project events.
  */
 import { api } from '../api.js';
+import { explorerPage } from './api-explorer.js';
 import {
   codeEditorKeys,
   confirmDialog,
@@ -25,12 +26,13 @@ import { matches, shortcutLabel } from '../shortcuts.js';
 /** @param {string} text */
 const copy = (text) => void copyText(text);
 
-/** @param {'keys' | 'docs' | 'graphql' | 'events'} active */
+/** @param {'keys' | 'docs' | 'explorer' | 'graphql' | 'events'} active */
 function apiTabs(active) {
   /** @type {[string, string, string, boolean][]} */
   const tabs = [
     ['keys', 'API keys', '#/api', true],
     ['docs', 'API docs', '#/api/~docs', true],
+    ['explorer', 'Try it', '#/api/~explorer', true],
     ['graphql', 'GraphQL', '#/api/~graphql', api.can('data:read')],
     ['events', 'Event webhooks', '#/api/~events', api.can('webhooks:read')],
   ];
@@ -52,6 +54,14 @@ function apiTabs(active) {
 /** @param {string[]} params */
 export async function apiPage(params = []) {
   if (params[0] === 'docs') return docsPage();
+  if (params[0] === 'explorer')
+    return h(
+      'div',
+      null,
+      pageHeader('API', null, 'Send requests to your API as the public, as one of your users, or with full access'),
+      apiTabs('explorer'),
+      await explorerPage(),
+    );
   if (params[0] === 'graphql') return graphqlPage();
   if (params[0] === 'webhooks' && params[1]) return webhookPage(params[1]);
   if (params[0] === 'events' || params[0] === 'webhooks') return eventsPage();

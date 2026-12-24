@@ -68,6 +68,7 @@ import { Mailer } from './auth/mailer.js';
 import { PrivilegedAccess, privilegedRoutes } from './admin/privileged.js';
 import { customRoleRoutes, loadCustomRoles } from './admin/custom-roles.js';
 import { orgRoutes } from './admin/org.js';
+import { WorkflowEngine, workflowRoutes } from './workflows/index.js';
 import { restRoutes } from './rest/routes.js';
 import { storageRoutes } from './storage/routes.js';
 import { securityOperationsRoutes } from './sentinel/operations.js';
@@ -158,6 +159,7 @@ export interface Server {
   images: ImageService;
   realtime: Realtime;
   scheduler: FunctionScheduler;
+  workflows: WorkflowEngine;
   sqlCron: SqlCron;
   backups: BackupService;
   pitr: PitrService;
@@ -878,6 +880,27 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   privilegedRoutes(app, ctx, privileged);
   customRoleRoutes(app, ctx);
   orgRoutes(app, ctx);
+  // Workflows (phase E3): function steps go through the server like any call, with the service role.
+  const workflowService = await ctx.jwt.serviceKey;
+  const workflows = new WorkflowEngine(
+    ctx,
+    async (name, body) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: `/functions/v1/${encodeURIComponent(name)}`,
+        headers: {
+          apikey: workflowService,
+          authorization: `Bearer ${workflowService}`,
+          'user-agent': 'Bauta-Workflows',
+        },
+        payload: body as object,
+      });
+      return { status: r.statusCode, body: r.body };
+    },
+    cfg.webhooks.allowPrivateNetworks,
+  );
+  workflowRoutes(app, ctx, workflows, cfg.webhooks.allowPrivateNetworks);
+  workflows.start();
   await loadCustomRoles(db).catch((e) => warn(`custom roles: ${(e as Error).message}`));
   // Custom roles changed on another server reach this one within 30 seconds.
   const rolesTimer = setInterval(() => void loadCustomRoles(db).catch(() => undefined), 30_000);
@@ -1108,6 +1131,10 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       await db.query(`DELETE FROM bauta.behaviour_anomalies WHERE detected_at < now() - make_interval(days => $1)`, [
         o.metricsRetentionDays,
       ]);
+      await db.query(
+        `DELETE FROM bauta.workflow_runs WHERE status IN ('succeeded', 'failed') AND finished_at < now() - make_interval(days => $1)`,
+        [o.logRetentionDays],
+      );
     })().catch((e) => warn(`observability retention: ${(e as Error).message}`));
   }, 3_600_000);
   housekeeping.unref();
@@ -1177,6 +1204,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     images,
     realtime,
     scheduler,
+    workflows,
     sqlCron,
     functions,
     backups,
@@ -1229,6 +1257,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       await pitr.stop();
       webhooks.stop();
       await scheduler.stop();
+      await workflows.stop();
       await sqlCron.stop();
       await pipelines.stop();
       await replicas.stop();

@@ -1041,6 +1041,65 @@ test('organisation: add a project, get its sign-on settings once, and the approv
   await s.ctx.db.query('DELETE FROM bauta.org_projects');
 });
 
+test('API explorer: send a request as the public and with full access', async () => {
+  await s.ctx.db.query(`CREATE TABLE IF NOT EXISTS public.explorer_notes (id serial PRIMARY KEY, body text);
+    INSERT INTO public.explorer_notes (body) VALUES ('hello');
+    ALTER TABLE public.explorer_notes ENABLE ROW LEVEL SECURITY;
+    GRANT SELECT ON public.explorer_notes TO anon;`);
+  await s.ctx.schema.load();
+  await go('api/~explorer');
+  await page
+    .getByRole('button', { name: /GET\s*Read rows/ })
+    .first()
+    .waitFor();
+  await page.getByLabel('Path').fill('/rest/v1/explorer_notes?select=*');
+  await page.getByRole('button', { name: 'Send' }).click();
+  // Row level security is on with no policy: the public sees nothing.
+  await page.locator('.explorer-status').getByText('200').waitFor();
+  await page.locator('.explorer-body').getByText('[]').waitFor();
+  await page.getByLabel('Send as').selectOption('studio');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await page.locator('.explorer-body').getByText('hello').waitFor();
+  await shot('api-explorer');
+  await s.ctx.db.query('DROP TABLE public.explorer_notes');
+});
+
+test('workflows: create one, run it, and see each step of the run', async () => {
+  await s.ctx.db.query(`CREATE TABLE IF NOT EXISTS public.wf_log (id serial PRIMARY KEY, payload jsonb)`);
+  await go('workflows');
+  await page.getByRole('button', { name: 'New workflow' }).click();
+  await fillDialog(
+    {
+      Name: 'log-it',
+      'Steps (JSON)': JSON.stringify([
+        {
+          name: 'save',
+          type: 'sql',
+          query: "INSERT INTO public.wf_log (payload) VALUES ($1::jsonb -> 'input') RETURNING id",
+        },
+        { name: 'check', type: 'sql', query: 'SELECT count(*) FROM public.wf_log' },
+      ]),
+    },
+    'Create workflow',
+  );
+  await page.locator('.pipeline').getByText('Run by hand or through the API').waitFor();
+  await page.getByRole('button', { name: 'Run' }).first().click();
+  await fillDialog({ 'Input (JSON)': '{"order": 7}' }, 'Run');
+  await s.workflows.tick();
+  for (let i = 0; i < 20; i++) {
+    const { rows } = await s.ctx.db.query(`SELECT status FROM bauta.workflow_runs`);
+    if (rows[0]?.status === 'succeeded') break;
+    await s.workflows.tick();
+    await page.waitForTimeout(200);
+  }
+  await go('workflows/log-it');
+  await page.locator('tbody .badge', { hasText: 'succeeded' }).first().waitFor();
+  await page.locator('tbody tr.clickable').first().click();
+  await page.locator('.run-step pre').first().getByText('"row_count": 1').waitFor();
+  await shot('workflow');
+  await s.ctx.db.query('DELETE FROM bauta.workflows; DROP TABLE public.wf_log');
+});
+
 test('galleries: SQL templates and quickstarts, function starters, connect targets and MCP clients', async () => {
   // A quickstart opens in a new tab and runs.
   await go('sql');

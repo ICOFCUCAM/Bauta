@@ -8,6 +8,7 @@ import { capacityPage, topologyPage } from './pages/command.js';
 import { privilegedPage } from './pages/privileged.js';
 import { baselinesPage } from './pages/baselines.js';
 import { organisationPage, orgSigninPage } from './pages/organisation.js';
+import { workflowPage, workflowsPage } from './pages/workflows.js';
 import { tablesPage } from './pages/tables.js';
 import { SQL_STORAGE_KEYS, sqlPage } from './pages/sql.js';
 import { authPage, userPage } from './pages/auth.js';
@@ -79,6 +80,8 @@ const ROUTES = [
   { pattern: /^storage\/([^/]+)$/, nav: 'storage', render: bucketPage },
   { pattern: /^webhooks$/, nav: 'webhooks', render: webhooksPage },
   { pattern: /^webhooks\/([^/]+)$/, nav: 'webhooks', render: webhookPage },
+  { pattern: /^workflows$/, nav: 'workflows', render: workflowsPage },
+  { pattern: /^workflows\/([a-z0-9_-]+)$/, nav: 'workflows', render: workflowPage },
   { pattern: /^functions$/, nav: 'functions', render: functionsPage },
   { pattern: /^functions\/([^/]+)$/, nav: 'functions', render: functionPage },
   { pattern: /^backups$/, nav: 'backups', render: backupsPage },
@@ -165,6 +168,7 @@ export const NAV_GROUPS = [
       ['auth', 'Authentication', 'users', 'users:read'],
       ['storage', 'Storage', 'folder', 'storage:read'],
       ['functions', 'Edge Functions', 'bolt', 'functions:read'],
+      ['workflows', 'Workflows', 'refresh', 'functions:read'],
       ['webhooks', 'Webhooks', 'hook', 'webhooks:read'],
       ['realtime', 'Realtime', 'radio', 'logs:read'],
       ['integrations', 'Integrations', 'link', 'sql:read'],

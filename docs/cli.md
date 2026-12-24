@@ -236,6 +236,32 @@ bauta functions deploy --remote
     BAUTA_TOKEN: ${{ secrets.BAUTA_TOKEN }}
 ```
 
+## Project as code
+
+`bauta.config.json`, next to `bauta/` in the repository, describes the project: settings (auth providers, email, limits and the rest of Settings), storage buckets, cron jobs and database webhooks. Review it like code, and apply it to each environment.
+
+```bash
+bauta config export -o bauta.config.json --remote   # start from a project as it is
+bauta config plan --remote                          # what would change
+bauta config apply --remote --yes                   # make those changes
+```
+
+```json
+{
+  "settings": { "AUTH_SIGNUP_ENABLED": false, "AUTH_GITHUB_CLIENT_SECRET": "${env:GITHUB_SECRET}" },
+  "buckets": { "avatars": { "public": true, "file_size_limit": 1048576, "allowed_mime_types": ["image/png"] } },
+  "cron": { "nightly": { "schedule": "0 3 * * *", "command": "SELECT cleanup()" } },
+  "webhooks": { "orders": { "table": "orders", "events": ["INSERT"], "url": "https://hooks.example.com/orders" } },
+  "prune": { "cron": true, "webhooks": false }
+}
+```
+
+- `plan` reads only, and lists each change field by field (`+` create, `~` change, `-` delete, `±` replace). `--check` makes it exit 1 when anything would change, so CI can catch drift.
+- `apply` makes the changes through the admin API, the same way Studio does: each change needs the token's permissions, passes the same checks, and is audited. It stops at the first refusal and says how many changes were made before it.
+- Secrets never go in the file. Write `${env:NAME}` and the value is read where the command runs; `export` writes such references for secret settings that are set. A secret, and a webhook's headers, can't be compared with what is stored, so they are sent every time they are in the file.
+- Nothing is deleted unless `prune` asks for it, for cron jobs or webhooks. Buckets are never deleted: they hold files. A webhook whose table changes is removed and made again, with a new signing secret, shown once.
+- Without `--remote` the commands act on the local stack; `-f` reads another file.
+
 ## Operations
 
 | Command                                                                                                                                                                           | Does                                                                                                                                                                                                                                                                                                                                                                                            |

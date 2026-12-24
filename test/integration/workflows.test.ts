@@ -1,0 +1,261 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Server } from '../../src/server.js';
+import { freshServer, newIp } from './helpers.js';
+
+/** Workflows (transformation plan, phase E3). */
+let s: Server;
+let service: string;
+
+before(async () => {
+  s = await freshServer('bauta_test_workflows', { FUNCTIONS_DIR: '/tmp/bauta-test-workflow-functions' });
+  service = await s.ctx.jwt.serviceKey;
+  await s.ctx.db.query(`
+    CREATE TABLE public.orders (id serial PRIMARY KEY, total int);
+    CREATE TABLE public.audit_trail (id serial PRIMARY KEY, note text, payload jsonb);
+    SELECT pgmq.create('fulfilment');`);
+  await s.ctx.schema.load();
+});
+
+after(async () => {
+  await s?.close();
+  delete process.env.FUNCTIONS_DIR;
+});
+
+const call = (method: string, url: string, payload?: object, key = service) =>
+  s.app.inject({ method: method as 'GET', url, payload, headers: { apikey: key }, remoteAddress: newIp() });
+const json = (r: { body: string }) => JSON.parse(r.body);
+
+/** Run the engine until the run has finished (or attempts are spent). */
+async function settle(runId: string, tries = 40) {
+  const engine = (s as unknown as { workflows?: { tick(): Promise<number> } }).workflows;
+  for (let i = 0; i < tries; i++) {
+    await engine?.tick();
+    const r = json(await call('GET', `/admin/v1/workflows/runs/${runId}`));
+    if (r.status === 'succeeded' || r.status === 'failed') return r;
+    // A failed attempt waits before the next one: make it due now.
+    await s.ctx.db.query(`UPDATE bauta.workflow_runs SET available_at = now() WHERE id = $1 AND status = 'pending'`, [
+      runId,
+    ]);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error('run did not finish');
+}
+
+test('a manual workflow runs its steps in order, each with the context, and records every step', async () => {
+  const made = await call('POST', '/admin/v1/workflows', {
+    name: 'ship-order',
+    trigger: { type: 'manual' },
+    steps: [
+      {
+        name: 'record',
+        type: 'sql',
+        query: `INSERT INTO public.audit_trail (note, payload) VALUES ('shipped', $1::jsonb -> 'input') RETURNING id`,
+      },
+      { name: 'notify', type: 'queue', queue: 'fulfilment' },
+    ],
+  });
+  assert.equal(made.statusCode, 201, made.body);
+  const run = json(await call('POST', `/admin/v1/workflows/ship-order/run`, { input: { order: 7 } }));
+  const done = await settle(run.id);
+  assert.equal(done.status, 'succeeded', JSON.stringify(done));
+  assert.deepEqual(
+    done.steps.map((x: { name: string; status: string }) => `${x.name}:${x.status}`),
+    ['record:succeeded', 'notify:succeeded'],
+  );
+  const { rows } = await s.ctx.db.query(`SELECT payload FROM public.audit_trail`);
+  assert.deepEqual(rows[0].payload, { order: 7 });
+  // The queue step got the context: the run's input and the previous step's output.
+  const msg = (await s.ctx.db.query(`SELECT message FROM pgmq.read('fulfilment', 30, 1)`)).rows[0].message;
+  assert.deepEqual(msg.input, { order: 7 });
+  assert.equal(msg.steps.record.row_count, 1);
+  const list = json(await call('GET', '/admin/v1/workflows'));
+  assert.equal(list.workflows[0].last_run.status, 'succeeded');
+});
+
+test('a failing step is tried again from where it failed; a retry after the last attempt resumes too', async () => {
+  await s.ctx.db.query(`CREATE TABLE public.flaky (ok boolean); INSERT INTO public.flaky VALUES (false)`);
+  const made = await call('POST', '/admin/v1/workflows', {
+    name: 'flaky',
+    trigger: { type: 'manual' },
+    max_attempts: 2,
+    steps: [
+      {
+        name: 'count',
+        type: 'sql',
+        query: `INSERT INTO public.audit_trail (note) VALUES ('flaky-first') RETURNING id`,
+      },
+      { name: 'check', type: 'sql', query: `SELECT 1 / (CASE WHEN ok THEN 1 ELSE 0 END) AS v FROM public.flaky` },
+    ],
+  });
+  assert.equal(made.statusCode, 201, made.body);
+  const run = json(await call('POST', `/admin/v1/workflows/flaky/run`, {}));
+  const failed = await settle(run.id);
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.attempt, 2);
+  assert.match(failed.error, /check: division by zero/);
+  // The first step ran once, not once per attempt.
+  const firsts = await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.audit_trail WHERE note = 'flaky-first'`);
+  assert.equal(firsts.rows[0].n, 1);
+
+  await s.ctx.db.query(`UPDATE public.flaky SET ok = true`);
+  assert.equal((await call('POST', `/admin/v1/workflows/runs/${run.id}/retry`)).statusCode, 200);
+  const ok = await settle(run.id);
+  assert.equal(ok.status, 'succeeded');
+  assert.equal(
+    (await s.ctx.db.query(`SELECT count(*)::int AS n FROM public.audit_trail WHERE note = 'flaky-first'`)).rows[0].n,
+    1,
+  );
+  assert.equal((await call('POST', `/admin/v1/workflows/runs/${run.id}/retry`)).statusCode, 409);
+});
+
+test('a database trigger queues a run in the same transaction; a schedule runs at its time', async () => {
+  const made = await call('POST', '/admin/v1/workflows', {
+    name: 'on-order',
+    trigger: { type: 'database', table: 'orders', events: ['INSERT'] },
+    steps: [
+      {
+        name: 'log',
+        type: 'sql',
+        query: `INSERT INTO public.audit_trail (note, payload) VALUES ('order', $1::jsonb -> 'input' -> 'record')`,
+      },
+    ],
+  });
+  assert.equal(made.statusCode, 201, made.body);
+  await s.ctx.db.query(`BEGIN; INSERT INTO public.orders (total) VALUES (1); ROLLBACK`);
+  await s.ctx.db.query(`INSERT INTO public.orders (total) VALUES (42)`);
+  const id = made.json().id;
+  const runs = (await s.ctx.db.query(`SELECT id FROM bauta.workflow_runs WHERE workflow_id = $1`, [id])).rows;
+  assert.equal(runs.length, 1, 'only the committed insert queued a run');
+  assert.equal((await settle(runs[0].id)).status, 'succeeded');
+  const row = (await s.ctx.db.query(`SELECT payload FROM public.audit_trail WHERE note = 'order'`)).rows[0];
+  assert.equal(row.payload.total, 42);
+  // Turning it off removes the trigger.
+  await call('PATCH', `/admin/v1/workflows/${id}`, { enabled: false });
+  await s.ctx.db.query(`INSERT INTO public.orders (total) VALUES (5)`);
+  assert.equal(
+    (await s.ctx.db.query(`SELECT count(*)::int AS n FROM bauta.workflow_runs WHERE workflow_id = $1`, [id])).rows[0].n,
+    1,
+  );
+
+  const sched = await call('POST', '/admin/v1/workflows', {
+    name: 'every-minute',
+    trigger: { type: 'schedule', cron: '* * * * *' },
+    steps: [{ name: 'tick', type: 'sql', query: `SELECT 1 AS one` }],
+  });
+  assert.equal(sched.statusCode, 201, sched.body);
+  const engine = (s as unknown as { workflows: { tick(): Promise<number> } }).workflows;
+  await engine.tick(); // sets the first time, runs nothing
+  const sid = sched.json().id;
+  assert.equal(
+    (await s.ctx.db.query(`SELECT count(*)::int AS n FROM bauta.workflow_runs WHERE workflow_id = $1`, [sid])).rows[0]
+      .n,
+    0,
+  );
+  await s.ctx.db.query(`UPDATE bauta.workflows SET next_run_at = now() - interval '1 second' WHERE id = $1`, [sid]);
+  await engine.tick();
+  const srun = (await s.ctx.db.query(`SELECT id FROM bauta.workflow_runs WHERE workflow_id = $1`, [sid])).rows;
+  assert.equal(srun.length, 1);
+  assert.equal((await settle(srun[0].id)).status, 'succeeded');
+});
+
+test('queue messages each start a run and are deleted once it finishes; checks on what may be added', async () => {
+  await s.ctx.db.query(
+    `SELECT pgmq.create('inbox'); SELECT pgmq.send('inbox', '{"n": 1}'); SELECT pgmq.send('inbox', '{"n": 2}')`,
+  );
+  const made = await call('POST', '/admin/v1/workflows', {
+    name: 'from-inbox',
+    trigger: { type: 'queue', queue: 'inbox' },
+    steps: [
+      {
+        name: 'save',
+        type: 'sql',
+        query: `INSERT INTO public.audit_trail (note, payload) VALUES ('inbox', $1::jsonb -> 'input' -> 'message')`,
+      },
+    ],
+  });
+  assert.equal(made.statusCode, 201, made.body);
+  const engine = (s as unknown as { workflows: { tick(): Promise<number> } }).workflows;
+  await engine.tick();
+  const runs = (await s.ctx.db.query(`SELECT id FROM bauta.workflow_runs WHERE workflow_id = $1`, [made.json().id]))
+    .rows;
+  assert.equal(runs.length, 2);
+  for (const r of runs) assert.equal((await settle(r.id)).status, 'succeeded');
+  const saved = (
+    await s.ctx.db.query(`SELECT payload->>'n' AS n FROM public.audit_trail WHERE note = 'inbox' ORDER BY 1`)
+  ).rows;
+  assert.deepEqual(
+    saved.map((r) => r.n),
+    ['1', '2'],
+  );
+  // Finished messages were deleted: even once hidden ones show again, nothing is left.
+  assert.equal((await s.ctx.db.query(`SELECT * FROM pgmq.read('inbox', 0, 10)`)).rowCount, 0);
+  assert.equal(Number((await s.ctx.db.query(`SELECT * FROM pgmq.metrics('inbox')`)).rows[0].queue_length), 0);
+
+  const bad = [
+    { trigger: { type: 'schedule', cron: 'nope' }, steps: [{ type: 'sql', query: 'SELECT 1' }] },
+    {
+      trigger: { type: 'database', table: 'missing', events: ['INSERT'] },
+      steps: [{ type: 'sql', query: 'SELECT 1' }],
+    },
+    { trigger: { type: 'manual' }, steps: [] },
+    { trigger: { type: 'manual' }, steps: [{ type: 'http', url: 'http://127.0.0.1:9/x' }] },
+    {
+      trigger: { type: 'manual' },
+      steps: [
+        { name: 'a', type: 'sql', query: 'SELECT 1' },
+        { name: 'a', type: 'sql', query: 'SELECT 1' },
+      ],
+    },
+  ];
+  for (const [i, b] of bad.entries())
+    assert.equal(
+      (await call('POST', '/admin/v1/workflows', { name: `bad-${i}`, ...b })).statusCode,
+      400,
+      JSON.stringify(b),
+    );
+
+  // A token that may manage functions but not run SQL can't add an SQL step.
+  const t = await call('POST', '/admin/v1/tokens', { name: 'fn-only', scopes: ['functions:read', 'functions:write'] });
+  assert.equal(t.statusCode, 201, t.body);
+  const token = t.json().token as string;
+  const r = await s.app.inject({
+    method: 'POST',
+    url: '/admin/v1/workflows',
+    payload: {
+      name: 'sneaky',
+      trigger: { type: 'manual' },
+      steps: [{ type: 'sql', query: 'DROP TABLE public.orders' }],
+    },
+    headers: { authorization: `Bearer ${token}` },
+    remoteAddress: newIp(),
+  });
+  assert.ok([403].includes(r.statusCode), `${r.statusCode} ${r.body}`);
+});
+
+test('a function step calls the Edge Function with the context and passes its JSON on', async (t) => {
+  const dep = await call('PUT', '/admin/v1/functions/double', {
+    source: `export default async (req) => { const c = await req.json(); return Response.json({ doubled: c.input.n * 2 }); }`,
+  });
+  if (dep.statusCode >= 500) return t.skip(`functions are not available here: ${dep.body}`);
+  assert.ok(dep.statusCode < 300, dep.body);
+  const made = await call('POST', '/admin/v1/workflows', {
+    name: 'double-it',
+    trigger: { type: 'manual' },
+    steps: [
+      { name: 'double', type: 'function', function: 'double' },
+      {
+        name: 'save',
+        type: 'sql',
+        query: `INSERT INTO public.audit_trail (note, payload) VALUES ('double', $1::jsonb -> 'previous')`,
+      },
+    ],
+  });
+  assert.equal(made.statusCode, 201, made.body);
+  const run = json(await call('POST', '/admin/v1/workflows/double-it/run', { input: { n: 21 } }));
+  const done = await settle(run.id, 100);
+  assert.equal(done.status, 'succeeded', JSON.stringify(done));
+  assert.deepEqual(done.steps[0].output, { doubled: 42 });
+  const row = (await s.ctx.db.query(`SELECT payload FROM public.audit_trail WHERE note = 'double'`)).rows[0];
+  assert.deepEqual(row.payload, { doubled: 42 });
+});

@@ -4044,3 +4044,164 @@ pre.document-text {
   border: 1px solid var(--border);
   border-radius: 4px;
 }
+
+/* API explorer (phase E2) */
+.explorer {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) 1fr;
+  gap: 16px;
+  align-items: start;
+}
+.explorer-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 70vh;
+  overflow: auto;
+}
+.explorer-presets summary {
+  font-weight: 600;
+  padding: 4px 0;
+  cursor: pointer;
+}
+.explorer-presets button {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+}
+.explorer .method {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  min-width: 46px;
+}
+.explorer .m-get {
+  color: var(--good);
+}
+.explorer .m-post {
+  color: var(--accent);
+}
+.explorer .m-patch,
+.explorer .m-put {
+  color: var(--warn);
+}
+.explorer .m-delete {
+  color: var(--bad);
+}
+.explorer-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.explorer-line {
+  display: flex;
+  width: 100%;
+  gap: 8px;
+}
+.explorer-line select {
+  flex: 0 0 auto;
+  width: auto;
+}
+.explorer-line input {
+  flex: 1 1 auto;
+  width: auto;
+  max-width: none;
+  min-width: 0;
+  font-family: var(--mono);
+}
+.explorer-form textarea {
+  width: 100%;
+  font-family: var(--mono);
+}
+.explorer-headers {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+.explorer-headers dt {
+  color: var(--muted);
+}
+.explorer-body {
+  max-height: 420px;
+  overflow: auto;
+}
+.explorer-status {
+  gap: 12px;
+  align-items: center;
+}
+@media (max-width: 800px) {
+  .explorer {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Workflows (phase E3) */
+.workflow-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.workflow-card h2 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+}
+.row.spread {
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.pipeline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 28px;
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+}
+.pipe-node {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  min-width: 140px;
+  background: var(--panel);
+}
+.pipe-node .muted {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.pipe-node.trigger {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.pipe-node + .pipe-node::before {
+  content: '→';
+  position: absolute;
+  left: -21px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+}
+.run-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.run-step pre {
+  max-height: 200px;
+  overflow: auto;
+  margin: 4px 0 12px;
+}
+tr.clickable {
+  cursor: pointer;
+}
