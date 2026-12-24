@@ -385,6 +385,11 @@ kbd {
   width: 100%;
   font-family: var(--mono);
 }
+/* Sign-in forms show everything, the page scrolls if needed: no inner scroll hiding the button. */
+.login-card .form {
+  max-height: none;
+  overflow: visible;
+}
 .error {
   color: var(--bad);
   margin: 0;
@@ -1363,6 +1368,24 @@ textarea.sql-editor {
 }
 code.key {
   font-size: 11px;
+}
+/* Two-factor setup: the QR code keeps its white background and quiet zone in dark mode too. */
+img.mfa-qr {
+  display: block;
+  width: 200px;
+  height: 200px;
+  margin: 10px 0;
+  background: #fff;
+  border-radius: var(--radius);
+  image-rendering: pixelated;
+}
+details.mfa-manual summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+details.mfa-manual code.key {
+  font-size: 14px;
+  letter-spacing: 0.04em;
 }
 ul.plain {
   list-style: none;

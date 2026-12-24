@@ -327,7 +327,7 @@ class MfaApi {
   final HttpCore _http;
   final AuthClient _auth;
 
-  /// Returns {id, totp: {secret, uri}}: show the uri as a QR code, then verify a code.
+  /// Returns {id, totp: {qr_code, secret, uri}}: show qr_code (an SVG image) to scan, then verify a code.
   Future<Json> enroll({String? friendlyName, String? issuer}) async =>
       await _http.requestJson('POST', '/auth/v1/factors',
           json: _auth._clean({'factor_type': 'totp', 'friendly_name': friendlyName, 'issuer': issuer})) as Json;

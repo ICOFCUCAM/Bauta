@@ -78,14 +78,14 @@ Redirect targets must be on `SITE_URL` or listed in `AUTH_REDIRECT_URLS`; anythi
 
 ### Multi-factor authentication (TOTP)
 
-| Method & path                  | Auth | Description                                                                                                              |
-| ------------------------------ | ---- | ------------------------------------------------------------------------------------------------------------------------ |
-| `POST /factors`                | user | `{friendly_name?, issuer?}` → `{id, totp: {secret, uri}}`. Show `uri` as a QR code. Requires `aal2` once MFA is enabled. |
-| `GET /factors`                 | user | List factors                                                                                                             |
-| `GET /factors/aal`             | user | `{current_level, next_level, current_amr}`                                                                               |
-| `POST /factors/{id}/challenge` | user | → `{id, expires_at}` (5 minutes)                                                                                         |
-| `POST /factors/{id}/verify`    | user | `{challenge_id, code}` → a new session at `aal2` (same session id)                                                       |
-| `DELETE /factors/{id}`         | user | Remove a factor (`aal2` required for verified factors)                                                                   |
+| Method & path                  | Auth | Description                                                                                                                                                                                   |
+| ------------------------------ | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /factors`                | user | `{friendly_name?, issuer?}` → `{id, totp: {qr_code, secret, uri}}`. `qr_code` is an SVG `data:` URL to put in an `<img src>`; `secret` is for typing in. Requires `aal2` once MFA is enabled. |
+| `GET /factors`                 | user | List factors                                                                                                                                                                                  |
+| `GET /factors/aal`             | user | `{current_level, next_level, current_amr}`                                                                                                                                                    |
+| `POST /factors/{id}/challenge` | user | → `{id, expires_at}` (5 minutes)                                                                                                                                                              |
+| `POST /factors/{id}/verify`    | user | `{challenge_id, code}` → a new session at `aal2` (same session id)                                                                                                                            |
+| `DELETE /factors/{id}`         | user | Remove a factor (`aal2` required for verified factors)                                                                                                                                        |
 
 Require MFA in RLS policies with `auth.aal() = 'aal2'`. A code from a time step that was already used is rejected (no replay), and a challenge dies after 5 wrong codes.
 

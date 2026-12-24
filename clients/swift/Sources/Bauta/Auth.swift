@@ -327,7 +327,7 @@ public final class MfaApi: @unchecked Sendable {
     weak var auth: AuthClient?
     init(http: Http) { self.http = http }
 
-    /// Returns {id, totp: {secret, uri}}: show the uri as a QR code, then verify a code.
+    /// Returns {id, totp: {qr_code, secret, uri}}: show qr_code (an SVG image) to scan, then verify a code.
     public func enroll(friendlyName: String? = nil, issuer: String? = nil) async throws -> JSONValue {
         try await http.json("POST", "/auth/v1/factors", body: object([("factor_type", "totp"), ("friendly_name", str(friendlyName)), ("issuer", str(issuer))]))
     }

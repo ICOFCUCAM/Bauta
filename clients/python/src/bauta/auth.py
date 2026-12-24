@@ -341,7 +341,7 @@ class MfaApi:
         self._auth = auth
 
     def enroll(self, *, friendly_name: str | None = None, issuer: str | None = None) -> Dict[str, Any]:
-        """Returns {"id", "totp": {"secret", "uri"}}: show the uri as a QR code, then verify a code."""
+        """Returns {"id", "totp": {"qr_code", "secret", "uri"}}: scan the qr_code image, then verify a code."""
         body = {"factor_type": "totp", "friendly_name": friendly_name, "issuer": issuer}
         return self._http.json("POST", "/auth/v1/factors", json={k: v for k, v in body.items() if v is not None})
 

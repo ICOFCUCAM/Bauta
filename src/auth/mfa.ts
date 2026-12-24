@@ -14,6 +14,7 @@ import { ApiError } from '../rest/query.js';
 import type { AmrEntry } from './session.js';
 import { maskPhone, normPhone } from './sms.js';
 import { findUserById, sha256 } from './users.js';
+import { qrDataUrl } from './qr.js';
 
 // ---------------------------------------------------------------------------- TOTP (RFC 6238)
 
@@ -210,7 +211,7 @@ export function mfaRoutes(app: FastifyInstance, ctx: Ctx) {
     const uri =
       `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?` +
       new URLSearchParams({ secret: b32, issuer, algorithm: 'SHA1', digits: String(DIGITS), period: String(STEP_SEC) });
-    return { ...rows[0], type: 'totp', totp: { secret: b32, uri } };
+    return { ...rows[0], type: 'totp', totp: { qr_code: qrDataUrl(uri), secret: b32, uri } };
   });
 
   app.get('/auth/v1/factors', async (req) => {

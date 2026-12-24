@@ -231,7 +231,7 @@
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Method &amp; path</th><th>Auth</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td><code>POST /factors</code></td><td>user</td><td><code>{friendly_name?, issuer?}</code> → <code>{id, totp: {secret, uri}}</code>. Show <code>uri</code> as a QR code. Requires <code>aal2</code> once MFA is enabled.</td></tr>
+<tr><td><code>POST /factors</code></td><td>user</td><td><code>{friendly_name?, issuer?}</code> → <code>{id, totp: {qr_code, secret, uri}}</code>. <code>qr_code</code> is an SVG <code>data:</code> URL to put in an <code>&lt;img src&gt;</code>; <code>secret</code> is for typing in. Requires <code>aal2</code> once MFA is enabled.</td></tr>
 <tr><td><code>GET /factors</code></td><td>user</td><td>List factors</td></tr>
 <tr><td><code>GET /factors/aal</code></td><td>user</td><td><code>{current_level, next_level, current_amr}</code></td></tr>
 <tr><td><code>POST /factors/{id}/challenge</code></td><td>user</td><td>→ <code>{id, expires_at}</code> (5 minutes)</td></tr>
