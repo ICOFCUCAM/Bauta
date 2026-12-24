@@ -134,7 +134,11 @@ There are two ways: step by step with `bauta migrate` (below), which copies the 
 2. Copy `supabase/migrations` into `bauta/migrations` (renamed `NNNN_description.sql`), and `supabase/functions` into `bauta/functions`.
 3. Move the users: Authentication → **Import** in Studio, or `bauta auth import-supabase` (below).
 4. Move the files: Storage → **Imports** → Supabase ([storage.md](storage.md#importing-and-migrating-from-supabase)).
-5. Point `@supabase/supabase-js` at Bauta's URL and anon key, or switch to `@bauta/client`. Supabase's own client is tested against every Bauta release: auth, the query builder, RPC, schemas, storage, auth admin, realtime broadcast and database changes (`test/integration/supabase-compat.test.ts`).
+5. Point `@supabase/supabase-js` at Bauta's URL and anon key, or switch to `@bauta/client`. Supabase's own client is tested against every Bauta release: auth, the query builder, RPC, schemas, storage, auth admin, realtime broadcast and database changes (`test/integration/supabase-compat.test.ts`); `functions.invoke`, Presence, OAuth with PKCE (`signInWithOAuth`, `exchangeCodeForSession`), MFA (`mfa.enroll`, `challengeAndVerify`, assurance levels, `listFactors`), email one-time codes (`signInWithOtp`, `verifyOtp`), resumable uploads as tus-js-client sends them, and image transformations (`getPublicUrl`, `createSignedUrl` and `download` with `transform`) (`test/integration/supabase-compat-more.test.ts`). A Supabase project's `supabase/migrations` folder applies as it is: `bauta migration up --dir supabase/migrations`.
+
+   Known differences the tests record:
+   - `mfa.unenroll` removes the factor, but Bauta answers `204` with no body where Supabase answers `200` with `{"id": …}`, so supabase-js 2.x returns an error from the call. Check with `listFactors`.
+   - For an account with an email that signed up through a provider, `app_metadata.provider` in Bauta's token is `email`; Supabase gives the first sign-in method (for example `github`). Both list every method in `app_metadata.providers`.
 
 ### A guided migration: `bauta migrate`
 

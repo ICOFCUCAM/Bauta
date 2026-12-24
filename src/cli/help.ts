@@ -20,7 +20,7 @@ ${bold('Local development')}
 ${bold('Migrations')}  (local stack, or the linked project with --remote)
   migration new <description>    Create bauta/migrations/NNNN_description.sql
   migration list                 Applied, pending and changed migrations
-  migration up [--dry-run]       Apply pending migrations (--dry-run: check, then roll back)
+  migration up [--dry-run] [--dir d]   Apply pending migrations (--dry-run: check, then roll back; --dir: e.g. supabase/migrations)
                [--allow-danger]  ...including ones that drop data (refused otherwise)
   migration down --yes           Roll back the last migration with its NNNN_name.down.sql
   migration validate             Same as up --dry-run

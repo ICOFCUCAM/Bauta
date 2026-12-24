@@ -1,4 +1,5 @@
-import { join } from 'node:path';
+import { join, resolve as resolvePath } from 'node:path';
+import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { Jwt } from '../auth/jwt.js';
@@ -177,12 +178,21 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         break;
       case 'migration':
       case 'migrations': {
+        // --dir: another migrations folder, such as a Supabase project's supabase/migrations
+        // (its timestamped files apply as they are). Only list, up and validate read it.
+        const migrationProject = async () => {
+          const p = await project();
+          if (!o.dir) return p;
+          const d = resolvePath(o.dir);
+          if (!existsSync(d)) throw new CliError(`No folder ${o.dir}`);
+          return { ...p, migrationsDir: d };
+        };
         if (sub === 'new') await newMigration(io, await project(), rest.join(' '));
         else if (sub === 'list') {
-          const r = await listMigrationStatus(io, await target(), await project());
+          const r = await listMigrationStatus(io, await target(), await migrationProject());
           if (r && r.problems) return 1;
         } else if (sub === 'up')
-          await migrateUp(io, await target(), await project(), {
+          await migrateUp(io, await target(), await migrationProject(), {
             dryRun: o['dry-run'],
             allowDanger: o['allow-danger'],
           });
@@ -196,7 +206,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
           );
         else if (sub === 'generate')
           await generateMigration(io, await project(), required(rest.join(' '), 'migration generate <description>'));
-        else if (sub === 'validate') await migrateUp(io, await target(), await project(), { dryRun: true });
+        else if (sub === 'validate') await migrateUp(io, await target(), await migrationProject(), { dryRun: true });
         else if (sub === 'diff') {
           const d = await diffMigrations(io, await target(), await project());
           if (d.extra.length || d.missing.length) return 1;

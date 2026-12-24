@@ -86,7 +86,9 @@ export async function listMigrationStatus(io: Io, t: Target, p: Project) {
   io.out('');
   io.out(
     problems
-      ? red(`${problems} problem${problems > 1 ? 's' : ''}: the database and ${DIR}/migrations disagree.`)
+      ? red(
+          `${problems} problem${problems > 1 ? 's' : ''}: the database and ${path.relative(p.root, p.migrationsDir) || p.migrationsDir} disagree.`,
+        )
       : pending
         ? yellow(`${pending} pending: apply with \`bauta migration up${t.kind === 'remote' ? ' --remote' : ''}\`.`)
         : green('Up to date.'),
