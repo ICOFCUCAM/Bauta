@@ -1056,6 +1056,42 @@ test('command centre: capacity forecasts, the topology map, overview traffic and
   await shot('command-centre');
 });
 
+test('deployments: the history, the deployer instructions, the Overview list and the environment selector', async () => {
+  // A deployer reports one; the server's own start is already there.
+  const r = await fetch(`${base}/admin/v1/deployments`, {
+    method: 'POST',
+    headers: { apikey: serviceKey, 'content-type': 'application/json' },
+    body: JSON.stringify({ version: '9.9.9-e2e', status: 'failed', detail: { build: 'e2e-build-7' } }),
+  });
+  assert.equal(r.status, 201);
+  await page.locator('.rail a[data-module="infrastructure"]').click();
+  await page.locator('#context a[data-nav="deployments"]').click();
+  await page.waitForSelector('h1:has-text("Deployments")');
+  const row = page.locator('tr', { hasText: '9.9.9-e2e' });
+  await row.getByText('✗ Failed').waitFor();
+  await row.getByText('Deployer').waitFor();
+  await row.locator('summary').click();
+  await row.locator('pre.code', { hasText: 'e2e-build-7' }).waitFor();
+  await page.locator('tr', { hasText: 'Server start' }).first().waitFor();
+  await page.locator('pre.code', { hasText: '/admin/v1/deployments' }).waitFor();
+  await shot('deployments');
+
+  await go('overview');
+  await page.locator('[data-dev="deployments"]').getByText('9.9.9-e2e').waitFor();
+
+  // A linked project labelled "staging" turns the environment chip into a selector.
+  const p = await s.ctx.db.query(
+    `INSERT INTO bauta.org_projects (name, url, client_id, secret_hash, redirect_uri, created_by, environment)
+     VALUES ('Shop staging', 'https://staging.example.com', 'e2e-env', 'x', 'https://staging.example.com/cb', 'e2e', 'staging')
+     RETURNING id`,
+  );
+  await page.reload();
+  const sel = page.getByRole('combobox', { name: 'Environment' });
+  await sel.waitFor();
+  assert.deepEqual(await sel.locator('option').allTextContents(), ['development', 'staging · Shop staging']);
+  await s.ctx.db.query(`DELETE FROM bauta.org_projects WHERE id = $1`, [p.rows[0].id]);
+});
+
 test('privileged access: the protection policy, and a break-glass that starts, shows and ends', async () => {
   await go('privileged');
   await page.getByText('Protection needs at least two').waitFor();

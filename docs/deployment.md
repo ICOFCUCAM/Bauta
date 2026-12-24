@@ -120,6 +120,39 @@ Options for the release check:
 | `--allow-downgrade`        | Install a release older than the highest this deployment accepted (kept in `.release-state.json`). `--rollback` needs no flag                                                                                               |
 | `--allow-unsigned`         | Development deployments only: install an unsigned build (one you built yourself). Refused when `bauta.env` has `NODE_ENV=production`                                                                                        |
 
+## Deployment history
+
+Bauta keeps a record of every deployment of the project (`GET /admin/v1/deployments`, Studio →
+Infrastructure → Deployments, and the latest five on the Overview):
+
+- **Server start:** the first time a server starts on a version (and release) the project has not run
+  before. Several servers starting at once record it once.
+- **`bauta upgrade`:** when an upgrade finishes it records the outcome (succeeded, rolled back,
+  aborted or failed) and the steps it ran. A server that cannot take the record never changes the
+  upgrade's result.
+- **A deployer:** a build system (for example DeployPro) reports its own deployments with an access
+  token that has the `sql:owner` scope:
+
+  ```bash
+  curl -X POST "$BAUTA_URL/admin/v1/deployments" \
+    -H "apikey: $BAUTA_DEPLOY_TOKEN" -H "content-type: application/json" \
+    -d '{"version":"1.2.3","status":"running","detail":{"build":"https://ci.example.com/123"}}'
+  ```
+
+  Send the same request with the returned `id` and the final `status` (`succeeded`, `failed`,
+  `rolled_back` or `aborted`) to finish it; `detail` is merged (at most 16 kB).
+
+- **GitHub:** migrations deployed on merge by the [GitHub connection](integrations.md) are listed
+  with them.
+
+Each record is in the audit log. A server's own starts cannot be rewritten through the API.
+
+**Environments.** When this project is the organisation for other projects, label each with the
+environment it serves (`PATCH /admin/v1/org/projects/{id}` with `{"environment": "staging"}`).
+`GET /admin/v1/environments` lists them; Studio's environment chip becomes a selector that opens
+that project's Studio. Each project keeps its own data, members and keys: nothing is shared or
+promoted between them by this. Branches keep their own switcher.
+
 ## Checklist
 
 - [ ] `NODE_ENV=production`. The server refuses to start without a JWT secret, or with Sentinel disabled.

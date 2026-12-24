@@ -517,13 +517,14 @@ export const AREAS = [
         icon: 'topology',
         perm: MET,
         href: '#/observability/~infrastructure',
-        match: ['observability/~infrastructure', 'topology'],
+        match: ['observability/~infrastructure', 'topology', 'deployments'],
         sections: [
           {
             label: 'Infrastructure',
             items: [
               { label: 'Servers', href: '#/observability/~infrastructure' },
               { label: 'Topology', href: '#/topology', nav: 'topology' },
+              { label: 'Deployments', href: '#/deployments', nav: 'deployments', perm: 'project:read' },
             ],
           },
         ],

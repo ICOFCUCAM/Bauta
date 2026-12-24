@@ -55,6 +55,7 @@ import {
 } from './pages/signin.js';
 import { mcpConsentPage } from './pages/account.js';
 import { loadProjectSwitcher, projectsPage } from './pages/projects.js';
+import { deploymentsPage } from './pages/deployments.js';
 import { AREAS, MODULES, areaOf, itemFor, moduleFor, visible } from './nav.js';
 
 /** @typedef {(params: string[]) => Promise<HTMLElement>} Page */
@@ -63,6 +64,7 @@ import { AREAS, MODULES, areaOf, itemFor, moduleFor, visible } from './nav.js';
 const ROUTES = [
   { pattern: /^overview$/, nav: 'overview', render: overviewPage },
   { pattern: /^topology$/, nav: 'topology', render: topologyPage },
+  { pattern: /^deployments$/, nav: 'deployments', render: deploymentsPage },
   { pattern: /^capacity$/, nav: 'capacity', render: capacityPage },
   { pattern: /^health$/, nav: 'health', render: systemHealthPage },
   { pattern: /^cli$/, nav: 'cli', render: cliPage },
@@ -741,6 +743,7 @@ function shell() {
         if (facts) replace(facts, moduleFacts(facts.getAttribute('data-facts') ?? ''));
         replace(env, h('span', { class: ['env-dot', o.env] }), o.env);
         env.title = `Environment ${o.env} · Bauta v${o.version}`;
+        if (canSee('project:read')) void loadEnvironments(env, o.env).catch(() => {});
         // Maintenance mode: a strip above every page, so nobody forgets the project is paused.
         mainCol.querySelector('[data-part="paused"]')?.remove();
         if (o.paused)
@@ -1271,4 +1274,33 @@ function renderActingBanner() {
     ),
   );
   col.prepend(banner);
+}
+
+/**
+ * The environment selector (M4.6): when the owner has labelled linked projects with the
+ * environment they serve, the chip becomes a list of them. Choosing one opens that project's
+ * Studio, where you sign in there; nothing is shared between them. Branches keep their own switcher.
+ * @param {HTMLElement} chip @param {string} current
+ */
+async function loadEnvironments(chip, current) {
+  const r = await api.get('/admin/v1/environments');
+  const others = (r.environments ?? []).filter((/** @type {any} */ e) => e.kind === 'project' && !e.current);
+  if (!others.length) return;
+  const select = /** @type {HTMLSelectElement} */ (
+    h(
+      'select',
+      {
+        class: 'env-select',
+        'aria-label': 'Environment',
+        onchange: () => {
+          const to = others.find((/** @type {any} */ e) => e.url === select.value);
+          if (to) location.href = new URL('/studio/', to.url).href;
+        },
+      },
+      h('option', { value: '', selected: true }, current),
+      others.map((/** @type {any} */ e) => h('option', { value: e.url }, `${e.name} · ${e.project}`)),
+    )
+  );
+  replace(chip, h('span', { class: ['env-dot', current] }), select);
+  chip.classList.add('has-select');
 }

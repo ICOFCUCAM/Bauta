@@ -151,6 +151,7 @@
               <li><a href="#custom-domain">Custom domain</a></li>
               <li><a href="#diagnostics">Diagnostics</a></li>
               <li><a href="#upgrades">Upgrades</a></li>
+              <li><a href="#deployment-history">Deployment history</a></li>
               <li><a href="#checklist">Checklist</a></li>
               <li><a href="#database-role">Database role</a></li>
               <li><a href="#your-own-schema">Your own schema</a></li>
@@ -254,6 +255,31 @@ bauta upgrade --rollback --restore-data   # ...and restore its safety backup</co
 <tr><td><code>--allow-unsigned</code></td><td>Development deployments only: install an unsigned build (one you built yourself). Refused when <code>bauta.env</code> has <code>NODE_ENV=production</code></td></tr>
 </tbody>
 </table></div>
+<h2 id="deployment-history">Deployment history</h2>
+<p>Bauta keeps a record of every deployment of the project (<code>GET /admin/v1/deployments</code>, Studio →
+Infrastructure → Deployments, and the latest five on the Overview):</p>
+<ul>
+<li><p><strong>Server start:</strong> the first time a server starts on a version (and release) the project has not run
+before. Several servers starting at once record it once.</p></li>
+<li><p><strong><code>bauta upgrade</code>:</strong> when an upgrade finishes it records the outcome (succeeded, rolled back,
+aborted or failed) and the steps it ran. A server that cannot take the record never changes the
+upgrade's result.</p></li>
+<li><p><strong>A deployer:</strong> a build system (for example DeployPro) reports its own deployments with an access
+token that has the <code>sql:owner</code> scope:</p>
+<pre class="code"><code class="language-bash">curl -X POST &quot;$BAUTA_URL/admin/v1/deployments&quot; \
+  -H &quot;apikey: $BAUTA_DEPLOY_TOKEN&quot; -H &quot;content-type: application/json&quot; \
+  -d '{&quot;version&quot;:&quot;1.2.3&quot;,&quot;status&quot;:&quot;running&quot;,&quot;detail&quot;:{&quot;build&quot;:&quot;https://ci.example.com/123&quot;}}'</code></pre>
+<p>Send the same request with the returned <code>id</code> and the final <code>status</code> (<code>succeeded</code>, <code>failed</code>,
+<code>rolled_back</code> or <code>aborted</code>) to finish it; <code>detail</code> is merged (at most 16 kB).</p></li>
+<li><p><strong>GitHub:</strong> migrations deployed on merge by the <a href="/docs/integrations">GitHub connection</a> are listed
+with them.</p></li>
+</ul>
+<p>Each record is in the audit log. A server's own starts cannot be rewritten through the API.</p>
+<p><strong>Environments.</strong> When this project is the organisation for other projects, label each with the
+environment it serves (<code>PATCH /admin/v1/org/projects/{id}</code> with <code>{&quot;environment&quot;: &quot;staging&quot;}</code>).
+<code>GET /admin/v1/environments</code> lists them; Studio's environment chip becomes a selector that opens
+that project's Studio. Each project keeps its own data, members and keys: nothing is shared or
+promoted between them by this. Branches keep their own switcher.</p>
 <h2 id="checklist">Checklist</h2>
 <ul>
 <li class="task"><input type="checkbox" disabled /> <code>NODE_ENV=production</code>. The server refuses to start without a JWT secret, or with Sentinel disabled.</li>

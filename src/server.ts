@@ -68,6 +68,7 @@ import { Mailer } from './auth/mailer.js';
 import { PrivilegedAccess, privilegedRoutes } from './admin/privileged.js';
 import { customRoleRoutes, loadCustomRoles } from './admin/custom-roles.js';
 import { orgRoutes } from './admin/org.js';
+import { deploymentRoutes } from './admin/deployments.js';
 import { WorkflowEngine, workflowRoutes } from './workflows/index.js';
 import { restRoutes } from './rest/routes.js';
 import { storageRoutes } from './storage/routes.js';
@@ -1046,6 +1047,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   privilegedRoutes(app, ctx, privileged);
   customRoleRoutes(app, ctx);
   orgRoutes(app, ctx);
+  deploymentRoutes(app, ctx, coordinator.nodeId);
   // Workflows (phase E3): function steps go through the server like any call, with the service role.
   // With legacy JWT keys turned off, the server's own secret key (the one Edge Functions get).
   const workflowService =

@@ -64,6 +64,10 @@ export function openApiSpec(): Record<string, unknown> {
         name: 'Organisation',
         description: 'One project signs its members in to the organisation’s other projects (OpenID Connect)',
       },
+      {
+        name: 'Deployments',
+        description: 'What was deployed when, by what, and how it went; the environments Studio can switch between',
+      },
       { name: 'Admin' },
       {
         name: 'Access',
@@ -4890,6 +4894,49 @@ export function openApiSpec(): Record<string, unknown> {
         delete: op('Organisation', 'Remove a project: new sign-ins stop at once', SERVICE, {
           responses: { 204: ok('Removed') },
         }),
+        patch: op('Organisation', 'Label a linked project with the environment it serves (null removes it)', SERVICE, {
+          requestBody: body({ type: 'object', properties: { environment: { type: ['string', 'null'] } } }),
+          responses: { 200: ok('Updated'), ...errors(400, 403, 404) },
+        }),
+      },
+      '/admin/v1/deployments': {
+        get: op(
+          'Deployments',
+          'Deployment history: server starts on a new version, upgrades, deployments reported by an external deployer, and GitHub deploy runs',
+          SERVICE,
+          { parameters: [query('limit', '1 to 500, default 50')], responses: { 200: ok('Result'), ...errors(403) } },
+        ),
+        post: op(
+          'Deployments',
+          'Record a deployment (an upgrade or an external deployer such as DeployPro), or finish one reported earlier by passing its id',
+          SERVICE,
+          {
+            requestBody: body({
+              type: 'object',
+              required: ['status'],
+              properties: {
+                id: { type: 'string', description: 'A deployment reported earlier, to update' },
+                version: { type: 'string' },
+                release: { type: 'string' },
+                previous_version: { type: 'string' },
+                source: { type: 'string', enum: ['upgrade', 'external'] },
+                status: { type: 'string', enum: ['running', 'succeeded', 'failed', 'rolled_back', 'aborted'] },
+                detail: { type: 'object', description: 'Up to 16 kB: build link, commit, steps' },
+                started_at: { type: 'string', format: 'date-time' },
+                finished_at: { type: 'string', format: 'date-time' },
+              },
+            }),
+            responses: { 200: ok('Updated'), 201: ok('Recorded'), ...errors(400, 403, 404) },
+          },
+        ),
+      },
+      '/admin/v1/environments': {
+        get: op(
+          'Deployments',
+          'Named environments for the Studio selector: this project, linked projects labelled with an environment, and open branches as previews',
+          SERVICE,
+          { responses: { 200: ok('Result'), ...errors(403) } },
+        ),
       },
       '/admin/v1/workflows': {
         get: op('Workflows', 'Workflows with their last run and the last 24 hours', SERVICE, {

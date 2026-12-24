@@ -3,10 +3,11 @@ import { api } from '../api.js';
 import { barChart } from '../charts.js';
 import { bytes, h, icon, pageHeader, stat, when, copyText } from '../dom.js';
 import { fmtMetric, forecastLine, statusBadge } from './command.js';
+import { deploymentBadge } from './deployments.js';
 
 export async function overviewPage() {
   const metrics = api.can('metrics:read');
-  const [o, health, start, activity, traffic, topo, cap, fns, migrations, branches, kpis] = await Promise.all([
+  const [o, health, start, activity, traffic, topo, cap, fns, migrations, branches, kpis, deploys] = await Promise.all([
     api.get('/admin/v1/overview'),
     metrics ? api.get('/admin/v1/health').catch(() => null) : null,
     api.get('/admin/v1/getting-started').catch(() => null),
@@ -18,6 +19,7 @@ export async function overviewPage() {
     api.get('/admin/v1/migrations').catch(() => null),
     api.get('/admin/v1/branches').catch(() => null),
     metrics ? api.get('/admin/v1/observability/kpis', { range: '24h' }).catch(() => null) : null,
+    api.get('/admin/v1/deployments', { limit: 5 }).catch(() => null),
   ]);
   const f = o.security.findings;
   const postureTone = f.critical || f.high ? 'bad' : f.medium ? 'warn' : 'good';
@@ -109,7 +111,11 @@ export async function overviewPage() {
         stat('Database size', bytes(o.database.size)),
       ),
     ),
-    zone('Developer activity', developerCard(fns, migrations, branches), activity ? activityCard(activity) : null),
+    zone(
+      'Developer activity',
+      developerCard(fns, migrations, branches, deploys),
+      activity ? activityCard(activity) : null,
+    ),
     zone(
       'Operational status',
       h(
@@ -548,8 +554,9 @@ function identityCard(o, branches) {
  * What developers changed lately: function deploys, migrations and branches, each from its own
  * list (none of it is estimated). A section the key may not read is left out.
  * @param {any} fns /admin/v1/functions @param {any[] | null} migrations @param {any[] | null} branches
+ * @param {any} [releases] /admin/v1/deployments
  */
-function developerCard(fns, migrations, branches) {
+function developerCard(fns, migrations, branches, releases) {
   /** @param {string | null | undefined} t */
   const ts = (t) => (t ? new Date(t).getTime() : 0);
   const deploys = (fns?.functions ?? [])
@@ -617,6 +624,20 @@ function developerCard(fns, migrations, branches) {
               h('div', { class: 'muted fine' }, when(b.created_at)),
             ],
             'No branches yet.',
+          )
+        : null,
+      releases
+        ? list(
+            'Deployments',
+            '#/deployments',
+            releases.deployments.slice(0, 5),
+            (d) => [
+              h('code', null, d.version),
+              ' ',
+              deploymentBadge(d.status),
+              h('div', { class: 'muted fine' }, when(d.started_at)),
+            ],
+            'No deployment recorded yet.',
           )
         : null,
     ),

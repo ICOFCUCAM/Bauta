@@ -4832,3 +4832,18 @@ pre.hl .tok-v {
 .chart.lines.single .dot {
   opacity: 1;
 }
+/* The environment chip as a selector (M4.6). */
+.env-chip.has-select {
+  padding-right: 0;
+}
+.env-select {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0 var(--space-2) 0 0;
+  min-height: 0;
+}
+.deploy-report {
+  margin-top: var(--space-6);
+}

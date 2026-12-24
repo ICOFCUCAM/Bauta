@@ -127,6 +127,23 @@ export async function upgrade(rt: UpgradeRuntime, serverApi: Api, o: UpgradeOpti
     state.status = status;
     state.finished_at = new Date().toISOString();
     await save();
+    // The deployment history (M4.6): best effort, so a server that cannot take it (older, or down
+    // after a failed switch) never changes the upgrade's outcome.
+    const result = { completed: 'succeeded', aborted: 'aborted', rolled_back: 'rolled_back', restored: 'rolled_back' }[
+      status as string
+    ];
+    await serverApi
+      .request('POST', '/admin/v1/deployments', {
+        version: status === 'completed' ? state.to : state.from,
+        release: state.release?.version ?? null,
+        previous_version: status === 'completed' ? state.from : undefined,
+        source: 'upgrade',
+        status: result ?? 'failed',
+        started_at: state.started_at,
+        finished_at: state.finished_at,
+        detail: { target: state.to, outcome: status, steps: state.steps.map((x) => ({ step: x.step, ok: x.ok })) },
+      })
+      .catch(() => {});
     return state;
   };
   const waitReady = async (version: string) => {
