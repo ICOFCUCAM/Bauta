@@ -937,8 +937,16 @@ export function openApiSpec(): Record<string, unknown> {
 
       // ------------------------------------------------------------------ rest extras
       '/rest/v1/_types': {
-        get: op('REST', 'TypeScript types for the exposed schema', SERVICE, {
-          responses: { 200: ok('TypeScript source (text/plain)') },
+        get: op('REST', 'Types for the exposed schema, in TypeScript or the language of another client', SERVICE, {
+          parameters: [
+            {
+              name: 'lang',
+              in: 'query',
+              description: 'typescript (default), python, dart, swift, kotlin or csharp',
+              schema: { type: 'string', enum: ['typescript', 'python', 'dart', 'swift', 'kotlin', 'csharp'] },
+            },
+          ],
+          responses: { 200: ok('Source code (text/plain)'), ...errors(400, 403) },
         }),
       },
 

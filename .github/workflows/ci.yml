@@ -128,6 +128,37 @@ jobs:
           name: studio-screenshots
           path: e2e-screenshots
 
+  framework-smoke:
+    # One job per framework family (owner decision D-23): an app made of Studio's Connect files,
+    # with the client installed as the page says, built with the framework's tools and run against
+    # a test server.
+    name: Framework smoke app (${{ matrix.framework }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [next, react, vue, svelte, astro, nuxt, angular]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:smoke
+        env:
+          SMOKE_FRAMEWORKS: ${{ matrix.framework }}
+
   deployment:
     name: Production deployment and upgrade (docker compose)
     runs-on: ubuntu-24.04
@@ -222,6 +253,8 @@ jobs:
       - run: python -m venv .venv && .venv/bin/pip install -e '.[dev]'
       - run: .venv/bin/ruff check src tests && .venv/bin/ruff format --check src tests
       - run: .venv/bin/mypy
+      # The generated Python types (GET /rest/v1/_types?lang=python) type-check strictly.
+      - run: .venv/bin/mypy --strict ../../test/golden/types/database.py
       - run: .venv/bin/pytest -q
 
   dart-client:
@@ -253,6 +286,8 @@ jobs:
       - run: dart analyze --fatal-infos
       - run: dart format --set-exit-if-changed -l 120 lib test
       - run: dart test
+      # The generated Dart types (lang=dart) compile against this SDK.
+      - run: cp ../../test/golden/types/database.dart lib/golden_types.dart && dart analyze --no-fatal-warnings lib/golden_types.dart
 
   kotlin-client:
     name: Kotlin client
@@ -283,6 +318,8 @@ jobs:
           gradle-version: '8.14.3'
       - run: npm ci
         working-directory: .
+      # The generated Kotlin types (lang=kotlin) compile with the tests, with kotlinx.serialization.
+      - run: cp ../../test/golden/types/database.kt src/test/kotlin/GoldenTypes.kt
       - run: gradle test
 
   csharp-client:
@@ -310,6 +347,8 @@ jobs:
           dotnet-version: '8.0.x'
       - run: npm ci
         working-directory: .
+      # The generated C# types (lang=csharp) compile with the tests.
+      - run: cp ../../../../test/golden/types/database.cs GoldenTypes.cs
       - run: dotnet run
       # The .NET Standard 2.1 build is the one Unity loads.
       - run: dotnet run -p:BautaTarget=netstandard2.1
@@ -348,6 +387,8 @@ jobs:
       - run: npm ci
       - run: swift test
         working-directory: clients/swift
+      # The generated Swift types (lang=swift) type-check.
+      - run: swiftc -typecheck test/golden/types/database.swift
 
   docker:
     name: Docker build

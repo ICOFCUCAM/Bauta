@@ -50,6 +50,7 @@ bauta migration new add_profiles     # creates bauta/migrations/0002_add_profile
 bauta migration list                 # applied / pending / changed
 bauta migration up --dry-run         # prove they apply, then roll back
 bauta migration up                   # apply
+bauta migration up --dir supabase/migrations   # a Supabase project's migrations, as they are
 bauta migration diff                 # drift: what the database has that the migrations don't
 bauta migration drift                # the same drift, as changes with their risk
 bauta migration pull add_status      # write changes made in Studio/SQL as a migration (+ .down.sql)
@@ -283,10 +284,10 @@ bauta config apply --remote --yes                   # make those changes
 
 ## Other commands
 
-| Command                               | Does                                                      |
-| ------------------------------------- | --------------------------------------------------------- |
-| `types [--out src/database.types.ts]` | TypeScript types for your tables and functions            |
-| `keys`                                | The local anon and service keys, as environment variables |
-| `version`, `help`                     |                                                           |
+| Command                         | Does                                                                                                                 |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `types [--lang l] [--out file]` | Types for your tables: TypeScript (default, with functions), or `--lang python`, `dart`, `swift`, `kotlin`, `csharp` |
+| `keys`                          | The local anon and service keys, as environment variables                                                            |
+| `version`, `help`               |                                                                                                                      |
 
 Exit codes: `0` success, `1` failure (or drift, or problems in `migration list`), `2` usage error.

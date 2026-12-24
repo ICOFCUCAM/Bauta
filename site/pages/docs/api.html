@@ -386,6 +386,18 @@ GET /rest/v1/orders?select=amount.avg()::int&amp;created_at=gte.2026-01-01</code
 <p><code>select=profile-&gt;&gt;city,site:profile-&gt;links-&gt;&gt;site,meta-&gt;&gt;prio::int</code> and filters like <code>profile-&gt;&gt;city=eq.London</code> or <code>order=profile-&gt;&gt;city.desc</code>. JSON keys may contain letters, digits and <code>_</code>. Allowed casts: <code>text int integer bigint numeric float8 boolean json jsonb date timestamptz uuid</code>.</p>
 <h3 id="generated-types">Generated types</h3>
 <p><code>GET /rest/v1/_types</code> (service key) returns TypeScript types for your schema (<code>Database</code>, <code>Tables&lt;'name'&gt;</code>, <code>TablesInsert</code>, <code>TablesUpdate</code>, <code>Enums</code>), or run <code>npm run gen:types -- src/database.types.ts</code>. Pass the type to the client: <code>createClient&lt;Database&gt;(url, key)</code>.</p>
+<p>For the other clients add <code>?lang=</code> (or <code>bauta types --lang &lt;language&gt;</code>). Each gives a row type per table and view, an insert type per table (columns with a default, or that accept null, may be left out) and the enums. JSON keys are the column names exactly; property names follow the language.</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th><code>lang</code></th><th>What you get</th><th>Needs</th></tr></thead>
+<tbody>
+<tr><td><code>python</code></td><td><code>TypedDict</code> classes (<code>NotRequired</code> for insert-optional keys), <code>Literal</code> enums</td><td>Python 3.11 or later</td></tr>
+<tr><td><code>dart</code></td><td>Classes with <code>fromJson</code> / <code>toJson</code>, enhanced enums</td><td>Dart 3</td></tr>
+<tr><td><code>swift</code></td><td><code>Codable</code> structs with <code>CodingKeys</code>, <code>String</code> enums, an <code>AnyJSON</code> value</td><td>Swift 5.9 or later</td></tr>
+<tr><td><code>kotlin</code></td><td><code>@Serializable</code> data classes and enums</td><td>kotlinx.serialization</td></tr>
+<tr><td><code>csharp</code></td><td>Records with <code>JsonPropertyName</code>, enums with a converter</td><td>.NET 8 (C# 11), System.Text.Json</td></tr>
+</tbody>
+</table></div>
+<p>Dates and times are strings, as the API sends them; <code>numeric</code> is a floating-point number. The generated files are checked against golden files in <code>test/golden/types/</code>, and CI compiles each with its client's toolchain.</p>
 <h2 id="graphql-graphqlv1">GraphQL (<code>/graphql/v1</code>)</h2>
 <p><code>POST /graphql/v1 {query, variables, operationName}</code> with the same keys as REST (<code>apikey</code>, <code>Authorization: Bearer &lt;user token&gt;</code>). Every table and view of the default schema becomes a collection, shaped like pg_graphql (Supabase's GraphQL API), so existing queries work:</p>
 <pre class="code"><code class="language-graphql">query {

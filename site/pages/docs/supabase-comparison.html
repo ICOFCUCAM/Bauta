@@ -287,11 +287,16 @@
 <h2 id="moving-from-supabase">Moving from Supabase</h2>
 <p>There are two ways: step by step with <code>bauta migrate</code> (below), which copies the database itself, or by hand:</p>
 <ol>
-<li>Run <code>npx bauta compat path/to/your-app</code> in your Supabase project. It lists the Supabase features the code and migrations use, and says how each works on Bauta (and what to change).</li>
-<li>Copy <code>supabase/migrations</code> into <code>bauta/migrations</code> (renamed <code>NNNN_description.sql</code>), and <code>supabase/functions</code> into <code>bauta/functions</code>.</li>
-<li>Move the users: Authentication → <strong>Import</strong> in Studio, or <code>bauta auth import-supabase</code> (below).</li>
-<li>Move the files: Storage → <strong>Imports</strong> → Supabase (<a href="/docs/storage#importing-and-migrating-from-supabase">storage.md</a>).</li>
-<li>Point <code>@supabase/supabase-js</code> at Bauta's URL and anon key, or switch to <code>@bauta/client</code>. Supabase's own client is tested against every Bauta release: auth, the query builder, RPC, schemas, storage, auth admin, realtime broadcast and database changes (<code>test/integration/supabase-compat.test.ts</code>).</li>
+<li><p>Run <code>npx bauta compat path/to/your-app</code> in your Supabase project. It lists the Supabase features the code and migrations use, and says how each works on Bauta (and what to change).</p></li>
+<li><p>Copy <code>supabase/migrations</code> into <code>bauta/migrations</code> (renamed <code>NNNN_description.sql</code>), and <code>supabase/functions</code> into <code>bauta/functions</code>.</p></li>
+<li><p>Move the users: Authentication → <strong>Import</strong> in Studio, or <code>bauta auth import-supabase</code> (below).</p></li>
+<li><p>Move the files: Storage → <strong>Imports</strong> → Supabase (<a href="/docs/storage#importing-and-migrating-from-supabase">storage.md</a>).</p></li>
+<li><p>Point <code>@supabase/supabase-js</code> at Bauta's URL and anon key, or switch to <code>@bauta/client</code>. Supabase's own client is tested against every Bauta release: auth, the query builder, RPC, schemas, storage, auth admin, realtime broadcast and database changes (<code>test/integration/supabase-compat.test.ts</code>); <code>functions.invoke</code>, Presence, OAuth with PKCE (<code>signInWithOAuth</code>, <code>exchangeCodeForSession</code>), MFA (<code>mfa.enroll</code>, <code>challengeAndVerify</code>, assurance levels, <code>listFactors</code>), email one-time codes (<code>signInWithOtp</code>, <code>verifyOtp</code>), resumable uploads as tus-js-client sends them, and image transformations (<code>getPublicUrl</code>, <code>createSignedUrl</code> and <code>download</code> with <code>transform</code>) (<code>test/integration/supabase-compat-more.test.ts</code>). A Supabase project's <code>supabase/migrations</code> folder applies as it is: <code>bauta migration up --dir supabase/migrations</code>.</p>
+<p>Known differences the tests record:</p>
+<ul>
+<li><code>mfa.unenroll</code> removes the factor, but Bauta answers <code>204</code> with no body where Supabase answers <code>200</code> with <code>{&quot;id&quot;: …}</code>, so supabase-js 2.x returns an error from the call. Check with <code>listFactors</code>.</li>
+<li>For an account with an email that signed up through a provider, <code>app_metadata.provider</code> in Bauta's token is <code>email</code>; Supabase gives the first sign-in method (for example <code>github</code>). Both list every method in <code>app_metadata.providers</code>.</li>
+</ul></li>
 </ol>
 <h3 id="a-guided-migration-bauta-migrate">A guided migration: <code>bauta migrate</code></h3>
 <p><code>bauta migrate</code> moves a Supabase project in steps, from its Postgres connection string (Supabase → <strong>Connect</strong> → <strong>Session pooler</strong>, in <code>SUPABASE_DB_URL</code> or <code>--source</code>) into a Bauta project's database (<code>--target-db</code>, <code>BAUTA_DATABASE_URL</code>, or the local stack's). Every session it opens on Supabase is read-only, so no step can change the Supabase project. The plan, a state file and the dump are kept in <code>--dir</code> (default <code>supabase-migration/</code>).</p>

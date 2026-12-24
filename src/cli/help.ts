@@ -20,8 +20,9 @@ ${bold('Local development')}
 ${bold('Migrations')}  (local stack, or the linked project with --remote)
   migration new <description>    Create bauta/migrations/NNNN_description.sql
   migration list                 Applied, pending and changed migrations
-  migration up [--dry-run] [--dir d]   Apply pending migrations (--dry-run: check, then roll back; --dir: e.g. supabase/migrations)
+  migration up [--dry-run]       Apply pending migrations (--dry-run: check, then roll back)
                [--allow-danger]  ...including ones that drop data (refused otherwise)
+               [--dir folder]    ...from another folder, e.g. a Supabase project's supabase/migrations
   migration down --yes           Roll back the last migration with its NNNN_name.down.sql
   migration validate             Same as up --dry-run
   migration diff                 Drift: differences between the database and your migrations
@@ -127,7 +128,7 @@ ${bold('Operations')}
   upgrade --rollback [--restore-data] Undo the last upgrade (and restore its safety backup)
 
 ${bold('Other')}
-  types [--out file]             TypeScript types for your database
+  types [--lang l] [--out file]  Types for your database: typescript (default), python, dart, swift, kotlin, csharp
   keys                           The local anon and service keys
 
 ${bold('Project as code')}

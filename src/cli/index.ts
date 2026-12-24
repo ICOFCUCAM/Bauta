@@ -107,6 +107,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         check: { type: 'boolean' },
         to: { type: 'string' },
         dir: { type: 'string' },
+        lang: { type: 'string' },
         rollback: { type: 'boolean' },
         'allow-unsigned': { type: 'boolean' },
         'allow-downgrade': { type: 'boolean' },
@@ -564,7 +565,9 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
       }
       case 'types': {
         const t = await target();
-        const res = await fetch(`${t.url}/rest/v1/_types`, { headers: { apikey: t.key } });
+        const lang = o.lang ? `?lang=${encodeURIComponent(o.lang)}` : '';
+        const res = await fetch(`${t.url}/rest/v1/_types${lang}`, { headers: { apikey: t.key } });
+        if (res.status === 400) throw new CliError((await res.json()).message);
         if (!res.ok) throw new CliError(`Generating types failed (${res.status})`);
         const text = await res.text();
         if (o.out) {

@@ -373,6 +373,12 @@ test('types', async () => {
   const t = await run('types');
   assert.equal(t.code, 0);
   assert.match(t.text, /todos/);
+  const py = await run('types', '--lang', 'python');
+  assert.equal(py.code, 0);
+  assert.match(py.text, /class Todos\(TypedDict\)|Todos = TypedDict/);
+  const bad = await run('types', '--lang', 'cobol');
+  assert.notEqual(bad.code, 0);
+  assert.match(bad.text, /lang must be one of/);
 });
 
 test(

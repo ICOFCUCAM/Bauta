@@ -8,6 +8,7 @@ import type { Claims, Database } from '../db/index.js';
 import { API_TYPES, ApiError, Params, setMaxRows, insertSql, qualified, updateSet, whereClause } from './query.js';
 import { planRead, topLevelQuery } from './embed.js';
 import { generateTypes } from './typegen.js';
+import { generateTypesFor, TYPE_LANGS, type TypeLang } from './typegen-langs.js';
 import type { SchemaCache, Table } from './schema.js';
 
 type Query = Record<string, string | string[]>;
@@ -182,11 +183,16 @@ export function restRoutes(app: FastifyInstance, ctx: Ctx) {
     };
   });
 
-  // TypeScript types for the exposed schema (like `supabase gen types typescript`).
+  // Types for the exposed schema (like `supabase gen types typescript`); ?lang= python, dart,
+  // swift, kotlin or csharp for the other clients (M5.4). TypeScript stays the default.
   app.get('/rest/v1/_types', async (req, reply) => {
     await requireService(ctx, req);
+    const lang = String((req.query as { lang?: string }).lang ?? 'typescript').toLowerCase() as TypeLang;
+    if (!TYPE_LANGS.includes(lang))
+      throw new ApiError(400, `lang must be one of ${TYPE_LANGS.join(', ')}`, 'invalid_lang');
     await schemaNow().load();
-    return reply.type('text/plain; charset=utf-8').send(generateTypes(schemaNow()));
+    const text = lang === 'typescript' ? generateTypes(schemaNow()) : generateTypesFor(lang, schemaNow());
+    return reply.type('text/plain; charset=utf-8').send(text);
   });
 
   app.post('/rest/v1/_reload', async (req) => {

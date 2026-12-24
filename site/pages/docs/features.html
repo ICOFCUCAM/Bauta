@@ -200,7 +200,7 @@
 <li><code>PATCH</code> / <code>DELETE</code>: update or delete rows. <strong>Requests with no filter are refused</strong>, which prevents accidental changes to a whole table.</li>
 <li><code>GET</code> or <code>POST /rest/v1/rpc/{function}</code>: call SQL functions (RPC). Arguments are typed bind parameters. <code>GET</code> calls run in a read-only transaction, as in PostgREST, so a function that writes must be called with <code>POST</code> (<code>405</code> otherwise).</li>
 <li><code>GET /rest/v1/</code> (service key only): lists exposed tables, columns and functions. It is hidden from public keys so attackers don't get a map of the schema.</li>
-<li><code>GET /rest/v1/_types</code> (service key): generated TypeScript types for your schema. <code>npm run gen:types</code> writes them to a file.</li>
+<li><code>GET /rest/v1/_types</code> (service key): generated TypeScript types for your schema. <code>npm run gen:types</code> writes them to a file. <code>?lang=python</code>, <code>dart</code>, <code>swift</code>, <code>kotlin</code> or <code>csharp</code> gives types for the other clients (<code>bauta types --lang</code>).</li>
 </ul>
 <h3 id="query-features">Query features</h3>
 <ul>

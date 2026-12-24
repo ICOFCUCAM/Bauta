@@ -32,7 +32,8 @@
     "test:e2e": "tsx --test --test-concurrency=1 test/e2e/*.test.ts",
     "cli": "tsx src/cli/bin.ts",
     "prepack": "npm run build",
-    "bench:realtime": "tsx scripts/realtime-load.ts"
+    "bench:realtime": "tsx scripts/realtime-load.ts",
+    "test:smoke": "tsx --test --test-concurrency=1 --test-timeout=1800000 test/smoke/*.test.ts"
   },
   "license": "Apache-2.0",
   "repository": {

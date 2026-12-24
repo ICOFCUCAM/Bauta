@@ -263,6 +263,18 @@ The response names the schema in `Content-Profile`. An unexposed schema answers 
 
 `GET /rest/v1/_types` (service key) returns TypeScript types for your schema (`Database`, `Tables<'name'>`, `TablesInsert`, `TablesUpdate`, `Enums`), or run `npm run gen:types -- src/database.types.ts`. Pass the type to the client: `createClient<Database>(url, key)`.
 
+For the other clients add `?lang=` (or `bauta types --lang <language>`). Each gives a row type per table and view, an insert type per table (columns with a default, or that accept null, may be left out) and the enums. JSON keys are the column names exactly; property names follow the language.
+
+| `lang`   | What you get                                                                  | Needs                            |
+| -------- | ----------------------------------------------------------------------------- | -------------------------------- |
+| `python` | `TypedDict` classes (`NotRequired` for insert-optional keys), `Literal` enums | Python 3.11 or later             |
+| `dart`   | Classes with `fromJson` / `toJson`, enhanced enums                            | Dart 3                           |
+| `swift`  | `Codable` structs with `CodingKeys`, `String` enums, an `AnyJSON` value       | Swift 5.9 or later               |
+| `kotlin` | `@Serializable` data classes and enums                                        | kotlinx.serialization            |
+| `csharp` | Records with `JsonPropertyName`, enums with a converter                       | .NET 8 (C# 11), System.Text.Json |
+
+Dates and times are strings, as the API sends them; `numeric` is a floating-point number. The generated files are checked against golden files in `test/golden/types/`, and CI compiles each with its client's toolchain.
+
 ## GraphQL (`/graphql/v1`)
 
 `POST /graphql/v1 {query, variables, operationName}` with the same keys as REST (`apikey`, `Authorization: Bearer <user token>`). Every table and view of the default schema becomes a collection, shaped like pg_graphql (Supabase's GraphQL API), so existing queries work:

@@ -135,14 +135,25 @@ onMounted(async () => {
     envFile: '.env',
     env: (u, k) => `PUBLIC_BAUTA_URL=${u}\nPUBLIC_BAUTA_ANON_KEY=${k}`,
     lang: 'ts',
-    code: `// src/lib/bauta.ts
+    code: `// SvelteKit 3. On SvelteKit 2 leave out src/env.ts and import from '$env/static/public'
+// and '$lib/bauta' instead.
+
+// src/env.ts
+import { defineEnvVars } from '@sveltejs/kit/env';
+
+export const variables = defineEnvVars({
+  PUBLIC_BAUTA_URL: { public: true, static: true },
+  PUBLIC_BAUTA_ANON_KEY: { public: true, static: true },
+});
+
+// src/lib/bauta.ts
 import { createClient } from '@bauta/client';
-import { PUBLIC_BAUTA_URL, PUBLIC_BAUTA_ANON_KEY } from '$env/static/public';
+import { PUBLIC_BAUTA_URL, PUBLIC_BAUTA_ANON_KEY } from '$app/env/public';
 
 export const bauta = createClient(PUBLIC_BAUTA_URL, PUBLIC_BAUTA_ANON_KEY);
 
 // src/routes/+page.ts
-import { bauta } from '$lib/bauta';
+import { bauta } from '#lib/bauta';
 
 export async function load() {
   const { data: todos } = await bauta.from('todos').select('id, title');
@@ -474,6 +485,44 @@ import { bauta } from '../lib/bauta';
 const { data: todos } = await bauta.from('todos').select('id, title');
 ---
 <ul>{todos?.map((t) => <li>{t.title}</li>)}</ul>`,
+  },
+  angular: {
+    label: 'Angular',
+    group: 'Frameworks',
+    install: JS_INSTALL,
+    envFile: 'src/environments/environment.ts',
+    env: (u, k) => `export const environment = {\n  bautaUrl: '${u}',\n  bautaAnonKey: '${k}',\n};`,
+    lang: 'ts',
+    code: `// src/app/bauta.service.ts
+import { Injectable } from '@angular/core';
+import { createClient } from '@bauta/client';
+import { environment } from '../environments/environment';
+
+@Injectable({ providedIn: 'root' })
+export class BautaService {
+  readonly client = createClient(environment.bautaUrl, environment.bautaAnonKey);
+
+  async todos() {
+    const { data } = await this.client.from('todos').select('id, title');
+    return data ?? [];
+  }
+}
+
+// src/app/todos.component.ts
+import { Component, inject, signal, type OnInit } from '@angular/core';
+import { BautaService } from './bauta.service';
+
+@Component({
+  selector: 'app-todos',
+  template: \`<ul>@for (t of todos(); track t.id) {<li>{{ t.title }}</li>}</ul>\`,
+})
+export class TodosComponent implements OnInit {
+  private bauta = inject(BautaService);
+  todos = signal<{ id: number; title: string }[]>([]);
+  async ngOnInit() {
+    this.todos.set(await this.bauta.todos());
+  }
+}`,
   },
   solid: {
     label: 'Solid.js',

@@ -201,6 +201,7 @@ npx bauta start</code></pre>
 bauta migration list                 # applied / pending / changed
 bauta migration up --dry-run         # prove they apply, then roll back
 bauta migration up                   # apply
+bauta migration up --dir supabase/migrations   # a Supabase project's migrations, as they are
 bauta migration diff                 # drift: what the database has that the migrations don't
 bauta migration drift                # the same drift, as changes with their risk
 bauta migration pull add_status      # write changes made in Studio/SQL as a migration (+ .down.sql)
@@ -394,7 +395,7 @@ bauta config apply --remote --yes                   # make those changes</code><
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Command</th><th>Does</th></tr></thead>
 <tbody>
-<tr><td><code>types [--out src/database.types.ts]</code></td><td>TypeScript types for your tables and functions</td></tr>
+<tr><td><code>types [--lang l] [--out file]</code></td><td>Types for your tables: TypeScript (default, with functions), or <code>--lang python</code>, <code>dart</code>, <code>swift</code>, <code>kotlin</code>, <code>csharp</code></td></tr>
 <tr><td><code>keys</code></td><td>The local anon and service keys, as environment variables</td></tr>
 <tr><td><code>version</code>, <code>help</code></td><td></td></tr>
 </tbody>
