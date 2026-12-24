@@ -78,6 +78,30 @@ The service key can do anything, never expires, and the audit log can only call 
 
 Keep the service key for emergencies and server-side code that truly needs everything.
 
+## Privileged access
+
+Studio → **Privileged access** (`#/privileged`). Three controls for the operations that are hard to undo; every step is in the tamper-evident audit log (`privileged.*` actions).
+
+### Protected operations (two-person rule)
+
+Owners and admins choose which operations need a second person: restoring a backup, point-in-time restore and recovery, dropping the PITR slot, database failover, a PostgreSQL major upgrade, changing the database password, re-sealing secrets, activating or revoking a signing key, rotating an API key, changing a member's role or status, removing a member, resetting a member's two-factor, rotating the OPALAVA or evidence key, and purging a queue (`GET /admin/v1/privileged/policy` lists them). Protection needs at least two active owners or admins.
+
+A protected operation is refused with **428** `approval_required` until another owner or admin approves it:
+
+1. The member asks for that operation on that exact path, with a reason: Studio offers this when the operation is refused, or `POST /admin/v1/privileged/requests {"kind":"approval","method":"POST","path":"/admin/v1/backups/<id>/restore","reason":"..."}`.
+2. Another owner or admin who could do the operation themselves approves it (`POST /admin/v1/privileged/requests/:id/approve`, or reject with a note). Nobody decides on their own request.
+3. The requester repeats the action within an hour. Studio adds the approval by itself; over the API, send `X-Bauta-Approval: <request id>`. An approval works once, for that member and that path.
+
+Removing protection is itself protected: it needs an approval of `PUT /admin/v1/privileged/policy` (or a break-glass). Requests wait 24 hours for a decision.
+
+### Roles for a while (just-in-time elevation)
+
+A member asks for a higher role (admin, developer, security, read-only or billing) for up to 8 hours with a reason (`{"kind":"elevation","role":"admin","minutes":60,"reason":"..."}`). Once another owner or admin approves it, the member's Studio sessions have both roles' permissions; it ends by itself, or earlier with **End now** (`POST /admin/v1/privileged/requests/:id/end`). `GET /admin/v1/me` shows `member.elevated` while it lasts. It applies to Studio sessions, not to access tokens.
+
+### Break-glass
+
+In an emergency an owner, or the holder of the service key, opens a break-glass window of up to 60 minutes with a reason (`POST /admin/v1/privileged/break-glass {"reason":"...","minutes":30}`). Until it ends, that person's protected operations need no approval. Every owner is emailed at once, a `security.break_glass` error is written to the logs (alert rules can page on it), and every operation used under it is audited as `privileged.break_glass_used`. With the service key, a protected operation always needs a break-glass: the service key cannot ask for approvals.
+
 ## Create a token
 
 Every member can create tokens for their own scripts, limited to their role, and see and revoke only their own. With `access:manage`, you see and revoke everyone's.

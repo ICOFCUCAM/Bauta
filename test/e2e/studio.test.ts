@@ -916,6 +916,67 @@ test('connect page, getting started checklist and infrastructure, database advis
   await shot('database-advisor');
 });
 
+test('command centre: capacity forecasts, the topology map, overview traffic and parts', async () => {
+  // Two days of disk history falling 1 GB a day from 10 GB free: about 10 days left.
+  await s.ctx.db.query(
+    `INSERT INTO bauta.metric_points (at, node, name, labels, value)
+     SELECT now() - make_interval(hours => h), 'e2e-node', 'disk_free_bytes', '{"dir":"storage"}', 10e9 + (1e9 / 24) * h
+       FROM generate_series(0, 47) h`,
+  );
+  await s.telemetry.flush();
+  await s.telemetry.flushRollups();
+  await s.sampler.sample();
+
+  await go('capacity');
+  const disk = page.locator('.capacity-list .card', { hasText: 'Free disk (storage) on e2e-node' });
+  await disk.getByText(/reaches Disk full in about 1\d days/).waitFor();
+  await disk.getByText('Attention').waitFor();
+  await disk.getByRole('button', { name: 'Show table' }).click();
+  await disk.locator('td', { hasText: '(forecast)' }).waitFor();
+  await page
+    .locator('.capacity-list .card', { hasText: 'Users' })
+    .getByText('Needs at least 24 hours of history')
+    .waitFor();
+  await disk.getByRole('button', { name: 'Hide table' }).click();
+  await shot('capacity');
+
+  await go('topology');
+  await page.waitForSelector('h1:has-text("Infrastructure topology")');
+  await page
+    .locator('.topo-col', { hasText: 'Services' })
+    .locator('.topo-node', { hasText: 'Edge Functions' })
+    .getByText('Idle')
+    .waitFor();
+  await page.locator('.topo-col', { hasText: 'Recovery' }).getByText('Scheduled backups are off').waitFor();
+  // The lines are drawn between the cards once they are laid out.
+  await page.waitForFunction(() => document.querySelectorAll('.topo-links path').length > 5);
+  await shot('topology');
+
+  await page.getByRole('link', { name: 'Overview', exact: true }).click();
+  const centre = page.locator('.command-centre');
+  await centre.getByText('Requests (24 h)').waitFor();
+  await centre.locator('.command-strip .topo-node', { hasText: 'PostgreSQL (primary)' }).getByText('Healthy').waitFor();
+  await centre.getByText(/Free disk \(storage\) on e2e-node/).waitFor();
+  await shot('command-centre');
+});
+
+test('privileged access: the protection policy, and a break-glass that starts, shows and ends', async () => {
+  await go('privileged');
+  await page.getByText('Protection needs at least two').waitFor();
+  await page.getByRole('button', { name: 'Break the glass' }).click();
+  await fillDialog(
+    { 'What is the emergency': 'Studio end-to-end check', 'Minutes (up to 60)': '5' },
+    'Break the glass',
+  );
+  const row = page
+    .locator('section', { hasText: 'In force (1)' })
+    .locator('tr', { hasText: 'Break-glass for 5 minutes' });
+  await row.getByText('active').waitFor();
+  await shot('privileged-access');
+  await row.getByRole('button', { name: 'End now' }).click();
+  await page.locator('section', { hasText: 'History' }).getByText('ended').waitFor();
+});
+
 test('galleries: SQL templates and quickstarts, function starters, connect targets and MCP clients', async () => {
   // A quickstart opens in a new tab and runs.
   await go('sql');

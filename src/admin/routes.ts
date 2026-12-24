@@ -435,7 +435,13 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
       permissions: [...actor.permissions].sort(),
       // Members: role and MFA state (pending: enter the code; setup: MFA must be set up first).
       member: actor.member
-        ? { id: actor.member.id, email: actor.member.email, role: actor.member.role, mfa: actor.member.mfa }
+        ? {
+            id: actor.member.id,
+            email: actor.member.email,
+            role: actor.member.role,
+            mfa: actor.member.mfa,
+            ...(actor.member.elevated ? { elevated: actor.member.elevated } : {}),
+          }
         : null,
       // How long Studio sessions last (Settings → Team access).
       session_policy: { hours: ctx.cfg.adminSessionHours, idle_minutes: ctx.cfg.adminSessionIdleMinutes },

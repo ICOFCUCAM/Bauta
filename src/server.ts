@@ -65,6 +65,7 @@ import { PitrService } from './backup/pitr.js';
 import { passkeyRoutes } from './auth/passkeys.js';
 import { OneTimeTokens } from './auth/otp.js';
 import { Mailer } from './auth/mailer.js';
+import { PrivilegedAccess, privilegedRoutes } from './admin/privileged.js';
 import { restRoutes } from './rest/routes.js';
 import { storageRoutes } from './storage/routes.js';
 import { securityOperationsRoutes } from './sentinel/operations.js';
@@ -619,6 +620,16 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       throw new ApiError(403, `This credential lacks the ${need} permission`, 'insufficient_permission');
   });
 
+  // Privileged access (phase B): protected operations need an approval or a break-glass, whoever calls.
+  const privileged = new PrivilegedAccess(
+    db,
+    access,
+    () => auth.mailer,
+    (message, data) =>
+      telemetry.log({ service: 'security', level: 'error', event: 'security.break_glass', message, data }),
+  );
+  app.addHook('preHandler', async (req) => privileged.enforce(ctx, req));
+
   // Request id, security headers and CORS on every response.
   app.addHook('onRequest', async (req, reply) => {
     reply.header('X-Request-Id', req.id);
@@ -861,6 +872,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const members = new MemberService(db, cfg, access, sentinel);
   members.mailer = auth.mailer;
   memberRoutes(app, ctx, members);
+  privilegedRoutes(app, ctx, privileged);
   secretScanningRoutes(app, ctx);
   memberSsoRoutes(app, ctx, members);
   cliLoginRoutes(app, ctx);
@@ -1047,6 +1059,18 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       }),
       diagnostics: cachedDiagnostics,
       failover: () => failover.health(),
+    },
+    probes: {
+      realtimeListening: () => realtime.listening,
+      poolerEnabled: () => pooler.enabled,
+      backups: () => ({
+        enabled: cfg.backups.enabled && cfg.backups.schedule !== null,
+        lastSuccessAt: auditor.backups?.stats.lastSuccessAt ?? null,
+        lastVerifyStatus: auditor.backups?.stats.lastVerifyStatus ?? null,
+      }),
+      pitr: () => ({ enabled: pitr.enabled, lastWalAt: pitr.stats.lastWalAt, slotActive: pitr.stats.slotActive }),
+      findings: () => auditor.lastFindings,
+      opalava: () => opalava.status(),
     },
   });
   // PostgreSQL's server log in the logs explorer (service "postgres").

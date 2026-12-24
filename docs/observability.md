@@ -166,6 +166,21 @@ A drain can be limited to some services and a minimum level. It starts from the 
 
 The **advisor** compares each service's error rate in the last hour with its previous 24 hours and reports those failing much more than usual, with the failing routes and example requests.
 
+## Topology
+
+`GET /admin/v1/topology` (Studio → Topology, and the parts strip on the Overview): every part of this installation with a status, a sentence saying why, and its numbers.
+
+- **Entry and services**: the API gateway and each service (REST, Auth, Storage, Realtime, Edge Functions, Webhooks, Studio and the admin API, GraphQL and other routes), from the request statistics of the last 15 minutes: requests per minute, the share of 5xx responses (over 1% needs attention, over 5% is failing) and p95 latency. A service with no requests is **Idle**, not healthy. Realtime fails when its server is not listening.
+- **Data**: the connection pooler (clients, transactions, wait timeouts), the primary database (writable or not, connections against `max_connections`, size), each read replica (its last health check and lag), Redis when Sentinel shares counters through it, and the object store (free disk for local storage).
+- **Recovery**: backups (age of the last one and its restore test), point-in-time recovery (WAL streaming and the age of the last WAL) and the off-site copy.
+- **Security and servers**: Sentinel (findings, blocked IPs), OPALAVA (connected or not) and every server that reported in the last hour, with Bauta's CPU and memory on it.
+
+A part Bauta cannot measure says **Not measured** (for example the free space of an S3 bucket); nothing is shown as healthy without a measurement. The links between parts come with the response (`edges`), with requests per minute where Bauta counts them.
+
+## Capacity forecasts
+
+`GET /admin/v1/capacity` (Studio → Capacity, and the Overview): for free disk on each server and folder, database connections (hourly peaks against `max_connections`), database size, stored files, users and realtime connections (the busiest server against `REALTIME_MAX_CONNECTIONS`), a straight line fitted by least squares through hourly averages of the sampled metrics (up to 14 days, within the metrics retention). Each item has the current value, the change per day, the value projected in 30 days, and, where there is a limit, the days until it is reached: under 7 days is failing, under 30 needs attention. With less than 24 hours of history there is no forecast and the item says so. A forecast is a trend, not a promise: a launch, an import or a clean-up changes it.
+
 ## Performance advisor
 
 Observability → Database, or `GET /admin/v1/observability/performance`:

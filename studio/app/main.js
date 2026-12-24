@@ -1,9 +1,11 @@
 // @ts-check
 import { api, ApiError } from './api.js';
-import { append, h, icon, replace, toast } from './dom.js';
+import { append, formDialog, h, icon, replace, toast } from './dom.js';
 import { openPalette, installPalette } from './cmdk.js';
 import { setShortcutChoices, shortcutLabel } from './shortcuts.js';
 import { overviewPage } from './pages/overview.js';
+import { capacityPage, topologyPage } from './pages/command.js';
+import { privilegedPage } from './pages/privileged.js';
 import { tablesPage } from './pages/tables.js';
 import { SQL_STORAGE_KEYS, sqlPage } from './pages/sql.js';
 import { authPage, userPage } from './pages/auth.js';
@@ -54,6 +56,8 @@ import { loadProjectSwitcher, projectsPage } from './pages/projects.js';
 /** @type {{ pattern: RegExp; nav: string; render: Page }[]} */
 const ROUTES = [
   { pattern: /^overview$/, nav: 'overview', render: overviewPage },
+  { pattern: /^topology$/, nav: 'topology', render: topologyPage },
+  { pattern: /^capacity$/, nav: 'capacity', render: capacityPage },
   { pattern: /^projects$/, nav: 'projects', render: projectsPage },
   { pattern: /^tables(?:\/([^/]+))?$/, nav: 'tables', render: tablesPage },
   { pattern: /^sql$/, nav: 'sql', render: sqlPage },
@@ -110,6 +114,7 @@ const ROUTES = [
   { pattern: /^assistant$/, nav: 'assistant', render: assistantPage },
   { pattern: /^assistant\/chat\/([0-9a-f-]{36})$/, nav: 'assistant', render: assistantPage },
   { pattern: /^access$/, nav: 'access', render: accessPage },
+  { pattern: /^privileged$/, nav: 'privileged', render: privilegedPage },
   { pattern: /^settings$/, nav: 'settings', render: projectSettingsPage },
   { pattern: /^settings\/~([a-z]+)$/, nav: 'settings', render: projectSettingsPage },
   { pattern: /^licence$/, nav: 'licence', render: licencePage },
@@ -129,6 +134,8 @@ export const NAV_GROUPS = [
     label: 'Project',
     items: [
       ['overview', 'Overview', 'home', 'project:read'],
+      ['topology', 'Topology', 'topology', 'metrics:read'],
+      ['capacity', 'Capacity', 'gauge', 'metrics:read'],
       ['connect', 'Connect', 'plug', 'project:read'],
       ['projects', 'Projects', 'columns', 'project:read'],
     ],
@@ -178,6 +185,7 @@ export const NAV_GROUPS = [
       ['settings', 'Project settings', 'sliders', 'security:read'],
       ['api', 'API', 'key', 'project:read'],
       ['access', 'Access', 'lock', 'access:manage'],
+      ['privileged', 'Privileged access', 'key', 'project:read'],
       ['licence', 'Licence', 'shield', 'project:read'],
       ['opalava', 'OPALAVA', 'link', 'security:read'],
       // Owners and admins: the only roles with licence:manage.
@@ -797,6 +805,36 @@ export function refresh() {
 /** Report an API error to the user. @param {unknown} e */
 export function reportError(e) {
   const err = /** @type {ApiError} */ (e);
+  // A protected operation: offer to ask another member to approve exactly this (privileged access).
+  if (err.code === 'approval_required' && err.operation && api.me?.member) {
+    const op = err.operation;
+    void formDialog(
+      'Ask for approval',
+      [
+        {
+          name: 'reason',
+          label: 'Why',
+          type: 'textarea',
+          required: true,
+          hint: 'The approver and the audit log read this (at least 10 characters).',
+        },
+      ],
+      'Ask for approval',
+      {
+        intro: `${err.message} Another owner or admin approves it, and you then repeat the action within an hour.`,
+        validate: (v) => (String(v.reason).trim().length < 10 ? 'Give a reason of at least 10 characters.' : undefined),
+      },
+    ).then(async (v) => {
+      if (!v) return;
+      try {
+        await api.post('/admin/v1/privileged/requests', { kind: 'approval', ...op, reason: v.reason });
+        toast('Asked. You can repeat the action once it is approved (Privileged access).');
+      } catch (e2) {
+        toast(/** @type {Error} */ (e2).message, 'error');
+      }
+    });
+    return;
+  }
   toast(err.message ?? String(e), 'error');
 }
 

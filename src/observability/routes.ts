@@ -20,6 +20,7 @@ import {
 import { supportBundle } from './bundle.js';
 import { DRAIN_KINDS, DRAIN_SOURCES, type DrainShipper } from './drains.js';
 import { exportLogs, logHistogram, searchLogs, traceView, type LogFilter } from './explorer.js';
+import { capacity, topology, type TopologyProbes } from './command.js';
 import { healthReport, performanceAdvisor, statusPage, type HealthInputs } from './health.js';
 import { LEVELS } from './telemetry.js';
 
@@ -40,6 +41,8 @@ export interface ObservabilityDeps {
   diagnostics: () => Promise<unknown>;
   nodeId: string;
   allowPrivate: boolean;
+  /** What the topology map asks the running server (command.ts). */
+  probes: TopologyProbes;
 }
 
 export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: ObservabilityDeps) {
@@ -146,6 +149,18 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
   app.get('/admin/v1/health', async (req) => {
     await requireService(ctx, req);
     return healthReport(db, deps.health);
+  });
+
+  /** A live map of this installation: each part with its measured status and traffic. */
+  app.get('/admin/v1/topology', async (req) => {
+    await requireService(ctx, req);
+    return topology(db, cfg, deps.probes);
+  });
+
+  /** Capacity forecasts from the stored metric history. */
+  app.get('/admin/v1/capacity', async (req) => {
+    await requireService(ctx, req);
+    return capacity(db, cfg);
   });
 
   app.get('/admin/v1/usage', async (req) => {

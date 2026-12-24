@@ -195,6 +195,8 @@ export interface AdminActor {
     mfa: 'ok' | 'pending' | 'setup';
     /** The member has a second factor (and this session passed it). */
     twoFactor?: boolean;
+    /** A time-limited role on top of their own, approved by another member (privileged access). */
+    elevated?: { role: RoleName; until: string };
   };
 }
 
@@ -384,6 +386,11 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   }
   // Members manage their own tokens; everyone's needs access:manage (checked in the handlers).
   if (route.startsWith('/admin/v1/tokens')) return 'open';
+  // Privileged access: any member may ask (the handler checks who may decide and break the glass).
+  if (route === '/admin/v1/privileged/policy') return read ? 'project:read' : 'access:manage';
+  if (route === '/admin/v1/privileged/requests/:id/approve' || route === '/admin/v1/privileged/requests/:id/reject')
+    return 'access:manage';
+  if (route.startsWith('/admin/v1/privileged/')) return read ? 'project:read' : 'open';
   if (route.startsWith('/admin/v1/members')) return 'access:manage';
   if (route.startsWith('/admin/v1/backups')) {
     if (read) return 'backups:read';
@@ -447,7 +454,10 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/support-bundle') return 'security:read';
   if (route.startsWith('/admin/v1/alerts') || route.startsWith('/admin/v1/log-drains'))
     return read ? 'metrics:read' : 'alerts:write';
-  if (route.startsWith('/admin/v1/observability') || route === '/admin/v1/health' || route === '/admin/v1/usage')
+  if (
+    route.startsWith('/admin/v1/observability') ||
+    ['/admin/v1/health', '/admin/v1/usage', '/admin/v1/topology', '/admin/v1/capacity'].includes(route)
+  )
     return read ? 'metrics:read' : undefined;
   if (route === '/status' || route === '/status.json') return 'open';
   if (route === '/realtime/v1/api/broadcast') return 'realtime:broadcast';
@@ -899,8 +909,13 @@ export class AccessService {
       } else if (SESSION_RE.test(token)) {
         const r = await this.db.query(
           `SELECT s.id AS session_id, s.mfa_pending, s.aal, s.expires_at, m.id, m.email, m.name, m.role,
-                  (m.totp_secret_enc IS NOT NULL) AS has_mfa
+                  (m.totp_secret_enc IS NOT NULL) AS has_mfa, e.role AS elevated_role, e.expires_at AS elevated_until
              FROM bauta.admin_sessions s JOIN bauta.admin_members m ON m.id = s.member_id
+             -- A time-limited role elevation another member approved (privileged access).
+             LEFT JOIN LATERAL (
+               SELECT role, expires_at FROM bauta.privileged_requests
+                WHERE kind = 'elevation' AND status = 'active' AND expires_at > now() AND requested_member = m.id
+                ORDER BY expires_at DESC LIMIT 1) e ON true
             WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
               AND s.last_seen_at > now() - interval '${sessionIdle(this.settings)}' AND m.status = 'active'`,
           [hash],
@@ -918,7 +933,11 @@ export class AccessService {
             name: m.name ?? m.email,
             label: `member:${m.email}`,
             // Until MFA is done (or set up where required), a session can do nothing but finish it.
-            permissions: new Set(mfa === 'ok' ? ROLES[m.role as RoleName] : []),
+            permissions: new Set(
+              mfa === 'ok'
+                ? [...ROLES[m.role as RoleName], ...(m.elevated_role ? ROLES[m.elevated_role as RoleName] : [])]
+                : [],
+            ),
             member: {
               id: m.id,
               email: m.email,
@@ -926,9 +945,13 @@ export class AccessService {
               sessionId: m.session_id,
               mfa,
               twoFactor: Boolean(m.has_mfa),
+              elevated: m.elevated_role
+                ? { role: m.elevated_role as RoleName, until: new Date(m.elevated_until).toISOString() }
+                : undefined,
             },
           };
           expires = Math.min(expires, new Date(m.expires_at).getTime());
+          if (m.elevated_until) expires = Math.min(expires, new Date(m.elevated_until).getTime());
         } else reason = 'session_ended';
       }
       this.cache.set(hash, { actor, at: now, expires });

@@ -1,4 +1,164 @@
-# Bauta capability audit (read-only, repo at /home/user/stopalava)
+# Bautabase transformation register
+
+The continuous implementation register for the strategy "Bautabase — the architectural transformation strategy". It holds,
+in one place, the register of work (Part 1), the phased plan with its rules (Part 2) and the capability audit the plan is
+built on (Part 3). Work runs phase after phase without stopping until every phase is finished.
+
+# Part 1 — Register
+
+## How it runs
+
+1. **In order.** Phases A to F, items in the order listed. An item that turns out to exist already is marked ✅ with where it is, not rebuilt.
+2. **Definition of done.** Code, automated tests (unit, integration and, for Studio, a browser test), documentation, a changelog entry, and the Studio pages checked in a browser. Every number and status shown comes from a real measurement.
+3. **Push at the end of each phase only.** When the last item of a phase is done and the whole check passes (typecheck, lint, formatting, unit tests, the phase's integration and browser tests), the phase is committed and pushed to the branch `claude/transformation-plan`, and this register records the commit. Nothing is pushed in the middle of a phase.
+4. **No merge or deploy** to `main` or bautabase.no without the owner's go-ahead.
+5. **Approval gate.** Items that bring in a new npm package, Docker image, apt package, outside service or more servers are listed under _Needs the owner's approval_ and are not started until approved.
+
+Statuses: ⬜ Not started · 🔨 Being built · ✅ Done · ⏸ Waiting for approval
+
+## Progress
+
+| Phase                              | Items | Done | Pushed in   |
+| ---------------------------------- | ----- | ---- | ----------- |
+| A. Command centre                  | 3     | 3    | with B      |
+| B. Privileged access               | 4     | 4    | (this push) |
+| C. Intelligence                    | 2     | 0    |             |
+| D. Organisation layer              | 2     | 0    |             |
+| E. Developer platform              | 3     | 0    |             |
+| F. Studio information architecture | 2     | 0    |             |
+| Needs the owner's approval         | 5     | ⏸    |             |
+
+## Phase A — Command centre
+
+| #   | Status | Item                    | What it delivers                                                                                                                                                                                         | Done in                                                                                                  |
+| --- | ------ | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| A1  | ✅     | Overview command centre | Requests, 5xx and 4xx rates, p95 latency over 24 h against the 24 h before; requests per 15 minutes; every part with its measured status; resources heading for a limit                                  | `studio/app/pages/overview.js`, `test/e2e/studio.test.ts`                                                |
+| A2  | ✅     | Infrastructure topology | `GET /admin/v1/topology` and Studio → Topology: gateway, services, pooler, primary, replicas, Redis, object store, backups, PITR, off-site, Sentinel, OPALAVA, servers; "Idle" and "Not measured" states | `src/observability/command.ts`, `studio/app/pages/command.js`, `test/integration/command-centre.test.ts` |
+| A3  | ✅     | Capacity forecasts      | `GET /admin/v1/capacity` and Studio → Capacity: least-squares forecasts from stored metrics, days to a limit, history and forecast chart with a table view                                               | `src/observability/command.ts`, `test/unit/command.test.ts`                                              |
+
+> **Known before this work:** on `main`, the Studio browser suite fails from the "galleries" test onward (25 pass, 24 fail on a clean `main` checkout). Phase A and B tests pass on their own; this is to fix separately.
+
+## Phase B — Privileged access
+
+| #   | Status | Item                               | What it delivers                                                                                                                                                                                                               | Done in                                                                                                   |
+| --- | ------ | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| B1  | ✅     | Approvals for dangerous operations | Owners and admins choose protected operations from a catalogue of 17; each then needs another owner or admin to approve that exact path, used once within an hour (`X-Bauta-Approval`); removing protection is itself approved | `src/admin/privileged.ts`, `migrations/0070_privileged_access.sql`, `test/integration/privileged.test.ts` |
+| B2  | ✅     | Just-in-time elevation             | A member asks for a role for up to 8 hours with a reason; another owner or admin approves; sessions gain that role's permissions until it ends by itself or is ended                                                           | `src/admin/access.ts`, `src/admin/privileged.ts`                                                          |
+| B3  | ✅     | Break-glass access                 | An owner or the service key opens up to 60 minutes; every owner is emailed, a `security.break_glass` error is logged, every use is audited                                                                                     | `src/admin/privileged.ts`                                                                                 |
+| B4  | ✅     | Studio: Privileged access page     | Requests to approve, what is in force, the policy, history; a refused operation offers to ask for approval and Studio retries with it                                                                                          | `studio/app/pages/privileged.js`, `studio/app/api.js`, `test/e2e/studio.test.ts`                          |
+
+## Phase C — Intelligence
+
+| #   | Status | Item                   | What it delivers                                                                                                  |
+| --- | ------ | ---------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| C1  | ⬜     | Workload index advisor | Index suggestions from `pg_stat_statements` and query plans, with the expected gain and the migration to apply it |
+| C2  | ⬜     | Behavioural baselines  | Per-key and per-route norms learned from traffic, and Sentinel alerts on deviation beyond fixed thresholds        |
+
+## Phase D — Organisation layer
+
+| #   | Status | Item                        | What it delivers                                                                             |
+| --- | ------ | --------------------------- | -------------------------------------------------------------------------------------------- |
+| D1  | ⬜     | Organisation above projects | The projects of a deployment as one organisation, with members whose roles apply across them |
+| D2  | ⬜     | Custom roles                | Roles built from Bauta's existing permission list, assigned like the built-in ones           |
+
+## Phase E — Developer platform
+
+| #   | Status | Item                       | What it delivers                                                                                           |
+| --- | ------ | -------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| E1  | ⬜     | Declarative project config | `bauta config plan/apply` from a file in the repository: settings, auth providers, buckets, cron, webhooks |
+| E2  | ⬜     | REST API explorer          | "Try it" against the project's own OpenAPI, with the caller's key and role                                 |
+| E3  | ⬜     | Workflows                  | One view tying webhooks, queues, cron and functions into a pipeline with run history                       |
+
+## Phase F — Studio information architecture
+
+| #   | Status | Item              | What it delivers                                                                       |
+| --- | ------ | ----------------- | -------------------------------------------------------------------------------------- |
+| F1  | ⬜     | New navigation    | Command · Build · Intelligence · Operations groups; every existing route keeps working |
+| F2  | ⬜     | Palette and links | Command palette entries and cross-links for every new page                             |
+
+## Needs the owner's approval
+
+| #   | Status | Item                                   | Why it needs approval                |
+| --- | ------ | -------------------------------------- | ------------------------------------ |
+| N1  | ⏸      | Other Edge Function runtimes than Deno | New runtime images                   |
+| N2  | ⏸      | External key management (OpenBao, KMS) | A new service or Docker image        |
+| N3  | ⏸      | Embedding generation for vector data   | A model provider                     |
+| N4  | ⏸      | Multi-region deployment                | More servers                         |
+| N5  | ⏸      | Terraform provider                     | A new package ecosystem and registry |
+
+# Part 2 — The plan
+
+The strategy's six phases, built only on the gaps the audit in Part 3 found (30 capabilities checked against the code and tests: 14 built, 13 partial, 3 missing).
+
+Based on the strategy "Bautabase — the architectural transformation strategy" and the capability
+audit in the audit below (30 capabilities: 14 built, 13 partial, 3 missing).
+
+Rules for every phase:
+
+- Existing production features are extended, not rewritten to fit the roadmap.
+- Every number, score and status colour in Studio comes from real telemetry. Nothing decorative.
+- No new npm packages, Docker images or apt packages without the owner's approval.
+- OPALAVA stays a separate architecture that Bauta connects to.
+- Each phase ships with tests, docs, release notes, and screenshots checked in a browser.
+
+### Phase A — Command centre (Studio, uses data Bauta already collects)
+
+1. **Overview as a command centre.** Backend health, request volume, error rate and latency (p50/p95)
+   with 24-hour trends; database connections and pooler saturation; auth activity; storage use;
+   function invocations and failures; realtime connections; backup freshness and restore-test result;
+   Sentinel and OPALAVA posture; recent deployments, migrations and settings changes. Sources:
+   `/admin/v1/observability/*`, `/admin/v1/health`, `/admin/v1/usage`, `/admin/v1/database/*`,
+   `/sentinel/v1/*`, the audit log.
+2. **Infrastructure topology.** A live map of this installation: the API gateway, REST, GraphQL, Auth,
+   Storage, Realtime, Functions, the pooler, the primary database and replicas, Redis, backup targets
+   and the servers running Bauta, each with its real health and traffic, and links to its page.
+3. **Capacity forecasts.** Projections from the metric history already stored: days until the disk,
+   the database size limit or `max_connections` is reached, with the trend shown and the method stated.
+
+### Phase B — Privileged access (security, currently missing)
+
+4. **Approvals for dangerous operations** (two-person rule): dropping tables, restoring backups,
+   rotating keys, deleting projects, turning off RLS. One member asks, another approves; both audited.
+5. **Just-in-time elevation**: a member asks for a higher role for a set time, with a reason; it expires by itself.
+6. **Break-glass access**: an emergency path that always works, raises an alert to every owner and is
+   recorded in the tamper-evident audit log.
+
+### Phase C — Intelligence
+
+7. **Workload index advisor**: index suggestions from `pg_stat_statements` and query plans, with the
+   expected gain and the migration to apply it.
+8. **Behavioural baselines** for Sentinel: per-key and per-route norms, with alerts on deviation (beyond fixed thresholds).
+
+### Phase D — Organisation layer
+
+9. **Organisations above projects**, with members and roles that apply across projects.
+10. **Custom roles** built from Bauta's existing permission list.
+
+### Phase E — Developer platform
+
+11. **Declarative project config** (`bauta.config` in the repository): `bauta config plan/apply` for settings,
+    auth providers, buckets, cron jobs and webhooks.
+12. **REST API explorer** with "try it" against the project's own OpenAPI.
+13. **Workflows**: one view tying webhooks, queues, cron and functions into a pipeline with run history.
+
+### Phase F — Studio information architecture
+
+14. **New navigation**: Command (Overview, Topology, Health) · Build (Databases, Auth & IAM, Storage,
+    Functions, Realtime & events, APIs) · Intelligence (Database, Security & OPALAVA, Observability,
+    Assistant) · Operations (Branches, Migrations, Backup & recovery, Settings). Every existing
+    route keeps working. Done after Phase A, so the new Command pages exist.
+
+### Needs the owner's approval before it can start
+
+- Other Edge Function runtimes besides Deno (new runtime images).
+- External key management (OpenBao / a cloud KMS for the root keys).
+- Embedding generation for vector data (a model provider).
+- Multi-region deployment (more servers).
+- A Terraform provider.
+
+# Part 3 — Capability audit
+
+Each capability in the strategy, checked against the code and tests (not the menus) before any work was planned. The audit reflects the code before Phase A; the register in Part 1 records what has been built since.
 
 Status key: BUILT = server code + tests + Studio page or CLI. PARTIAL = some of that exists; the gap is named. MISSING = no real code.
 Paths are relative to the repo root. Studio routes are hash routes (`#/...`).
@@ -36,7 +196,7 @@ Paths are relative to the repo root. Studio routes are hash routes (`#/...`).
 | 29  | GitHub/CI, IaC, preview deployments                | PARTIAL                 | GitHub app-less integration: PR → preview branch `pr-<n>` with migrations, push → deploy, commit statuses (src/integrations/github.ts, test github-connection, Studio `#/integrations/github`); `bauta ci github\|gitlab [--preview-branches]` (src/cli/ci.ts, templates.ts); declarative schema `bauta/schema/*.sql` + `migration generate`; settings file export/diff (`/admin/v1/settings/export`, `/settings/diff`, test project-general); function previews and promote                                                           | Settings-as-code has export and diff but no apply endpoint or CLI. There is no single declarative project file covering auth, storage, functions and settings (bauta/config.json holds only name and ports). No Terraform provider. Previews are database branches and function previews; no frontend app preview hosting. |
 | 30  | Interactive API explorer / OpenAPI                 | PARTIAL                 | `/openapi.json` (src/openapi.ts, test platform.test.ts); per-table generated API docs with curl and JS snippets (`#/api/~docs`, pages/api.js docsPage); GraphQL explorer that runs queries (`#/api/~graphql`)                                                                                                                                                                                                                                                                                                                          | No "try it" request runner for REST and admin endpoints, and no Swagger/Scalar-style UI over openapi.json (the Studio only links to the raw JSON).                                                                                                                                                                         |
 
-## Studio navigation (studio/app/main.js `NAV_GROUPS`)
+### Studio navigation (studio/app/main.js `NAV_GROUPS`)
 
 - **Project**: Overview `#/overview` · Connect `#/connect` · Projects `#/projects`
 - **Database**: Table editor `#/tables` · SQL editor `#/sql` · Notebooks `#/notebooks` · Database `#/database` · Branches `#/branches` · Assistant `#/assistant`
@@ -59,7 +219,7 @@ Sub-tabs:
 - **Security**: rules, incidents, history
 - **Integrations**: wrappers, stripe-sync, github, pipelines
 
-## Studio Overview today (studio/app/pages/overview.js)
+### Studio Overview today (studio/app/pages/overview.js)
 
 Every value comes from real server state. None is mocked.
 
@@ -88,7 +248,7 @@ Every value comes from real server state. None is mocked.
   - Nothing on realtime, functions, pooler, replicas or failover, beyond what the health checks mention.
   - No multi-node view.
 
-## Telemetry / observability endpoints (for a command-centre Overview)
+### Telemetry / observability endpoints (for a command-centre Overview)
 
 All take `?range=`/from/to/step where noted (parseRange, src/observability/analytics.ts). Most need `metrics:read`.
 
@@ -184,7 +344,7 @@ Metrics the sampler records (src/observability/sampler.ts):
 | `GET /admin/v1/opalava`, `/opalava/decisions`                                                | OPALAVA connection state and decisions                                               |
 | `GET /admin/v1/backups`, `/backups/pitr`                                                     | Backup list with verify results; PITR window                                         |
 
-## Genuinely missing or weakest (ranked by impact)
+### Genuinely missing or weakest (ranked by impact)
 
 1. **Privileged access management (#18)**: no break-glass, approval workflow, JIT elevation or two-person rule. This is a large gap for a security-focused product.
 2. **Topology view (#25)** and **capacity forecasting (#23)**: the data is all there (nodes, replicas, failover, pooler, metric_points, usage_daily), but there is no map and no projection.

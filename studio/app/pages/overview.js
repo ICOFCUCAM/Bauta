@@ -1,13 +1,19 @@
 // @ts-check
 import { api } from '../api.js';
+import { barChart } from '../charts.js';
 import { bytes, h, icon, pageHeader, stat, when, copyText } from '../dom.js';
+import { fmtMetric, forecastLine, statusBadge } from './command.js';
 
 export async function overviewPage() {
-  const [o, health, start, activity] = await Promise.all([
+  const metrics = api.can('metrics:read');
+  const [o, health, start, activity, traffic, topo, cap] = await Promise.all([
     api.get('/admin/v1/overview'),
-    api.can('metrics:read') ? api.get('/admin/v1/health').catch(() => null) : null,
+    metrics ? api.get('/admin/v1/health').catch(() => null) : null,
     api.get('/admin/v1/getting-started').catch(() => null),
     api.can('audit:read') ? api.get('/sentinel/v1/audit-log', { limit: 12 }).catch(() => null) : null,
+    metrics ? api.get('/admin/v1/observability/overview', { range: '24h' }).catch(() => null) : null,
+    metrics ? api.get('/admin/v1/topology').catch(() => null) : null,
+    metrics ? api.get('/admin/v1/capacity').catch(() => null) : null,
   ]);
   const f = o.security.findings;
   const postureTone = f.critical || f.high ? 'bad' : f.medium ? 'warn' : 'good';
@@ -24,6 +30,7 @@ export async function overviewPage() {
     null,
     pageHeader('Overview', null, `Bauta ${o.version} · ${o.env} · PostgreSQL ${o.database.version}`),
     quickActions(),
+    traffic || topo ? commandCentre(traffic, topo, cap) : null,
     start && start.done < start.total ? checklist(start) : null,
     start ? infrastructure(start.infrastructure) : null,
     health
@@ -170,6 +177,158 @@ export async function overviewPage() {
     ),
     activity ? activityCard(activity) : null,
   );
+}
+
+/**
+ * The command centre: traffic over 24 hours against the 24 hours before, every part of the
+ * installation with its measured status, and resources heading for a limit. Only measured
+ * numbers; a part without a measurement says so.
+ * @param {any} traffic /admin/v1/observability/overview @param {any} topo @param {any} cap
+ */
+function commandCentre(traffic, topo, cap) {
+  const t = traffic?.totals;
+  const p = traffic?.previous;
+  /** @param {number} now @param {number} before */
+  const delta = (now, before) => {
+    if (!before) return 'no traffic the 24 h before';
+    const d = ((now - before) / before) * 100;
+    return `${d >= 0 ? '+' : '−'}${Math.abs(Math.round(d))}% on the 24 h before`;
+  };
+  const p95 = t?.latency?.p95 ?? null;
+  const parts = topo ? topo.nodes.filter((/** @type {any} */ n) => n.layer !== 'servers') : [];
+  const warnings = cap ? cap.items.filter((/** @type {any} */ i) => i.status === 'warn' || i.status === 'fail') : [];
+  const measured = cap ? cap.items.some((/** @type {any} */ i) => i.per_day !== null) : false;
+  return h(
+    'section',
+    { class: 'card command-centre' },
+    h(
+      'div',
+      { class: 'row-between' },
+      h('h2', null, 'Command centre ', topo ? statusBadge(topo.status) : null),
+      h('span', null, h('a', { href: '#/topology' }, 'Topology →'), ' ', h('a', { href: '#/capacity' }, 'Capacity →')),
+    ),
+    t
+      ? h(
+          'div',
+          { class: 'stats compact' },
+          stat(
+            h(
+              'span',
+              null,
+              'Requests (24 h)',
+              h('br'),
+              h('small', { class: 'muted' }, delta(t.requests, p?.requests ?? 0)),
+            ),
+            t.requests.toLocaleString(),
+          ),
+          stat(
+            h(
+              'span',
+              null,
+              'Server errors',
+              h('br'),
+              h('small', { class: 'muted' }, `${t.errors.toLocaleString()} responses with 5xx`),
+            ),
+            t.requests ? fmtMetric(t.error_rate * 100, 'percent') : '—',
+            t.error_rate > 0.05 ? 'bad' : t.error_rate > 0.01 ? 'warn' : undefined,
+          ),
+          stat(
+            h(
+              'span',
+              null,
+              'Latency p95',
+              h('br'),
+              h(
+                'small',
+                { class: 'muted' },
+                p?.latency?.p95 ? `${Math.round(p.latency.p95)} ms the 24 h before` : 'across all services',
+              ),
+            ),
+            p95 === null ? '—' : fmtMetric(p95, 'ms'),
+          ),
+          stat(
+            h(
+              'span',
+              null,
+              'Client errors',
+              h('br'),
+              h('small', { class: 'muted' }, '4xx: refused or invalid requests'),
+            ),
+            t.requests ? fmtMetric(t.client_error_rate * 100, 'percent') : '—',
+          ),
+        )
+      : null,
+    traffic ? barChart('Requests per 15 minutes', everyStep(traffic), (n) => n.toLocaleString(), 'Time') : null,
+    parts.length
+      ? h(
+          'div',
+          { class: 'command-strip', 'aria-label': 'Parts of this installation' },
+          parts.map((/** @type {any} */ n) =>
+            h(
+              'a',
+              { class: ['topo-node', `is-${n.status}`], href: n.link ?? '#/topology', title: n.detail },
+              h('strong', null, n.label),
+              h('div', null, statusBadge(n.status)),
+              n.metrics[0]
+                ? h(
+                    'small',
+                    { class: 'muted' },
+                    `${n.metrics[0].label}: ${fmtMetric(n.metrics[0].value, n.metrics[0].unit)}`,
+                  )
+                : null,
+            ),
+          ),
+        )
+      : null,
+    cap
+      ? h(
+          'div',
+          { class: 'command-capacity' },
+          h('h3', null, 'Capacity'),
+          warnings.length
+            ? h(
+                'ul',
+                { class: 'checks' },
+                warnings.map((/** @type {any} */ w) =>
+                  h(
+                    'li',
+                    { class: w.status },
+                    statusBadge(w.status),
+                    ' ',
+                    h('a', { href: '#/capacity' }, w.title),
+                    ': ',
+                    forecastLine(w),
+                  ),
+                ),
+              )
+            : h(
+                'p',
+                { class: 'muted' },
+                measured
+                  ? 'No resource is heading for its limit within 30 days.'
+                  : 'Forecasts appear once Bauta has 24 hours of metric history.',
+              ),
+        )
+      : null,
+  );
+}
+
+/**
+ * One bar per step of the range, zero where nothing was counted (the series only has steps with traffic).
+ * @param {any} traffic
+ */
+function everyStep(traffic) {
+  const step = traffic.range.step * 1000;
+  const from = Math.floor(new Date(traffic.range.from).getTime() / step) * step;
+  const to = new Date(traffic.range.to).getTime();
+  const counted = new Map(traffic.series.map((/** @type {any} */ x) => [new Date(x.t).getTime(), x.requests]));
+  const out = [];
+  for (let t = from; t < to; t += step)
+    out.push({
+      label: new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
+      value: Number(counted.get(t) ?? 0),
+    });
+  return out;
 }
 
 /** Shortcuts to what people do first (each needs its own permission). */
