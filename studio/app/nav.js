@@ -48,7 +48,24 @@ export const AREAS = [
           },
         ],
       },
-      { id: 'connect', label: 'Connect', icon: 'plug', perm: 'project:read', href: '#/connect' },
+      {
+        id: 'connect',
+        label: 'Connect',
+        icon: 'plug',
+        perm: 'project:read',
+        href: '#/connect',
+        sections: [
+          {
+            label: 'Connect',
+            items: [
+              { label: 'Framework', href: '#/connect?method=framework' },
+              { label: 'Server', href: '#/connect?method=server' },
+              { label: 'Direct', href: '#/connect?method=direct' },
+              { label: 'ORM', href: '#/connect?method=orm' },
+            ],
+          },
+        ],
+      },
       { id: 'projects', label: 'Projects', icon: 'columns', perm: 'project:read', href: '#/projects' },
     ],
   },
@@ -371,6 +388,7 @@ export const AREAS = [
         perm: 'project:read',
         href: '#/api/~libraries',
       },
+      { id: 'mcp', label: 'MCP', icon: 'agent', perm: 'project:read', href: '#/mcp' },
       {
         id: 'integrations',
         label: 'Integrations',

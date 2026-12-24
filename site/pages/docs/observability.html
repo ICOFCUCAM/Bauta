@@ -247,7 +247,8 @@
 <div class="doc-table" tabindex="0"><table>
 <thead><tr><th>Dashboard</th><th>API</th><th>Shows</th></tr></thead>
 <tbody>
-<tr><td>Overview</td><td><code>/admin/v1/observability/overview</code></td><td>Requests, server and client error rates, p50/p95/p99 latency, data out, per service; the health score and firing alerts</td></tr>
+<tr><td>Overview</td><td><code>/admin/v1/observability/overview</code></td><td>Requests by status class, server and client error rates, p50/p95/p99 latency over time, the latency histogram (<code>totals.histogram</code>: requests per bucket, <code>le_ms</code> its upper bound), data out, per service; the health score and firing alerts</td></tr>
+<tr><td>Service tiles</td><td><code>/admin/v1/observability/kpis</code></td><td>What Studio's Overview shows per service: function invocations, errors and p95; realtime connections now (null when the newest sample is over five minutes old) and at peak; webhook deliveries, a minute, failed and waiting; workflow runs and failures; sign-ins and failed sign-ins; database cache hit, wraparound and replica lag (null with no replica)</td></tr>
 <tr><td>API &amp; services</td><td><code>/admin/v1/observability/services/{name}</code></td><td>Per route: requests, errors, p50/p90/p95/p99, data out; status classes; the <a href="#api-breakdown">breakdown</a> by table, credential and client</td></tr>
 <tr><td>Storage</td><td><code>/admin/v1/observability/storage</code></td><td>Shown on API &amp; services for <code>storage</code>: bytes and objects per bucket, bytes uploaded and downloaded per bucket and over time, the storage error rate, operations with p95, image transformation cache hits (from <code>storage.access_log</code>)</td></tr>
 <tr><td>Auth</td><td><code>/admin/v1/observability/auth</code></td><td>Sign-ups, sign-ins by method (succeeded and failed), refreshes, OAuth, MFA, recoveries, the new-account funnel, DAU/WAU/MAU, users per provider</td></tr>

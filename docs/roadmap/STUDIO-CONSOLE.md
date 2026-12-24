@@ -41,41 +41,41 @@ not shown; it is listed in section 4.
 
 ### Rail (global)
 
-| Area            | Module            | Opens                               | Today                                                            |
-| --------------- | ----------------- | ----------------------------------- | ---------------------------------------------------------------- |
-| Project         | Overview          | `#/overview`                        | Overview, Topology, Capacity, Health                             |
-|                 | Connect           | `#/connect`                         | Connect                                                          |
-|                 | Projects          | `#/projects`                        | Projects                                                         |
-| Database        | Table editor      | `#/tables`                          | Table editor                                                     |
-|                 | SQL editor        | `#/sql`                             | SQL editor, Notebooks                                            |
-|                 | Database          | `#/database`                        | 25 Database tabs                                                 |
-|                 | Branches          | `#/branches`                        | Branches, merge requests                                         |
-|                 | Backups           | `#/backups`                         | Backups, point-in-time recovery                                  |
-|                 | Migrations        | `#/migrations`                      | Database → Migrations                                            |
-| Services        | Authentication    | `#/auth`                            | Users and 10 Auth pages                                          |
-|                 | Storage           | `#/storage`                         | Buckets and 12 Storage pages                                     |
-|                 | Edge Functions    | `#/functions`                       | Functions                                                        |
-|                 | Webhooks          | `#/webhooks`                        | Webhooks                                                         |
-|                 | Realtime          | `#/realtime`                        | Realtime and its 4 tabs                                          |
-|                 | Workflows         | `#/workflows`                       | Workflows (kept: not in the brief's list, but a working service) |
-| Developer tools | API documentation | `#/api/~docs`                       | API: keys, docs, explorer, GraphQL, events                       |
-|                 | Client libraries  | `#/api/~libraries` (new tab, M4.C3) | Today only inside Connect                                        |
-|                 | Integrations      | `#/integrations`                    | Integrations                                                     |
-|                 | MCP               | `#/connect?method=mcp`              | Connect → AI agents (MCP)                                        |
-|                 | Assistant         | `#/assistant`                       | Assistant                                                        |
-|                 | CLI               | `#/cli`                             | CLI (M4.1)                                                       |
-| Operations      | Issues            | `#/issues`                          | Issues                                                           |
-|                 | Logs              | `#/observability/~logs`             | Observability → Logs, Log queries                                |
-|                 | Monitoring        | `#/observability`                   | Observability: reports, alerts, SLOs, errors                     |
-|                 | Advisors          | `#/advisors`                        | Advisors                                                         |
-|                 | Audit logs        | `#/logs`                            | Audit log                                                        |
-|                 | Compliance        | `#/compliance`                      | Compliance (kept)                                                |
-| Platform        | Infrastructure    | `#/observability/~infrastructure`   | Servers, Topology                                                |
-|                 | Compute           | `#/capacity`                        | Capacity: CPU, memory, disk forecasts                            |
-|                 | Network           | `#/settings/~network`               | Network restrictions                                             |
-|                 | Security          | `#/security`                        | Sentinel, Baselines, Decisions, OPALAVA, Privileged access       |
-|                 | Usage             | `#/usage`                           | Usage (no billing: section 4)                                    |
-|                 | Project settings  | `#/settings`                        | Settings, Organisation, Access, Licence                          |
+| Area            | Module            | Opens                                 | Today                                                            |
+| --------------- | ----------------- | ------------------------------------- | ---------------------------------------------------------------- |
+| Project         | Overview          | `#/overview`                          | Overview, Topology, Capacity, Health                             |
+|                 | Connect           | `#/connect`                           | Connect                                                          |
+|                 | Projects          | `#/projects`                          | Projects                                                         |
+| Database        | Table editor      | `#/tables`                            | Table editor                                                     |
+|                 | SQL editor        | `#/sql`                               | SQL editor, Notebooks                                            |
+|                 | Database          | `#/database`                          | 25 Database tabs                                                 |
+|                 | Branches          | `#/branches`                          | Branches, merge requests                                         |
+|                 | Backups           | `#/backups`                           | Backups, point-in-time recovery                                  |
+|                 | Migrations        | `#/migrations`                        | Database → Migrations                                            |
+| Services        | Authentication    | `#/auth`                              | Users and 10 Auth pages                                          |
+|                 | Storage           | `#/storage`                           | Buckets and 12 Storage pages                                     |
+|                 | Edge Functions    | `#/functions`                         | Functions                                                        |
+|                 | Webhooks          | `#/webhooks`                          | Webhooks                                                         |
+|                 | Realtime          | `#/realtime`                          | Realtime and its 4 tabs                                          |
+|                 | Workflows         | `#/workflows`                         | Workflows (kept: not in the brief's list, but a working service) |
+| Developer tools | API documentation | `#/api/~docs`                         | API: keys, docs, explorer, GraphQL, events                       |
+|                 | Client libraries  | `#/api/~libraries` (new tab, M4.C3)   | Today only inside Connect                                        |
+|                 | Integrations      | `#/integrations`                      | Integrations                                                     |
+|                 | MCP               | `#/mcp` (also `#/connect?method=mcp`) | Connect → AI agents (MCP)                                        |
+|                 | Assistant         | `#/assistant`                         | Assistant                                                        |
+|                 | CLI               | `#/cli`                               | CLI (M4.1)                                                       |
+| Operations      | Issues            | `#/issues`                            | Issues                                                           |
+|                 | Logs              | `#/observability/~logs`               | Observability → Logs, Log queries                                |
+|                 | Monitoring        | `#/observability`                     | Observability: reports, alerts, SLOs, errors                     |
+|                 | Advisors          | `#/advisors`                          | Advisors                                                         |
+|                 | Audit logs        | `#/logs`                              | Audit log                                                        |
+|                 | Compliance        | `#/compliance`                        | Compliance (kept)                                                |
+| Platform        | Infrastructure    | `#/observability/~infrastructure`     | Servers, Topology                                                |
+|                 | Compute           | `#/capacity`                          | Capacity: CPU, memory, disk forecasts                            |
+|                 | Network           | `#/settings/~network`                 | Network restrictions                                             |
+|                 | Security          | `#/security`                          | Sentinel, Baselines, Decisions, OPALAVA, Privileged access       |
+|                 | Usage             | `#/usage`                             | Usage (no billing: section 4)                                    |
+|                 | Project settings  | `#/settings`                          | Settings, Organisation, Access, Licence                          |
 
 ### Contextual sidebars (the brief's examples, mapped to what exists)
 

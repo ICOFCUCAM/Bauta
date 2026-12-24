@@ -126,6 +126,7 @@ const ROUTES = [
   { pattern: /^mcp-consent$/, nav: 'account', render: mcpConsentPage },
   { pattern: /^cli-login$/, nav: 'account', render: cliLoginPage },
   { pattern: /^connect$/, nav: 'connect', render: connectPage },
+  { pattern: /^mcp$/, nav: 'mcp', render: connectPage },
   { pattern: /^assistant$/, nav: 'assistant', render: assistantPage },
   { pattern: /^assistant\/chat\/([0-9a-f-]{36})$/, nav: 'assistant', render: assistantPage },
   { pattern: /^access$/, nav: 'access', render: accessPage },

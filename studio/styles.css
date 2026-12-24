@@ -4528,3 +4528,286 @@ tr.clickable {
   margin-top: var(--space-3);
   font-size: var(--fs-sm);
 }
+
+/* Connect centre (M4.C4): the steps beside the generated setup. */
+.connect-flow {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: var(--space-4);
+  align-items: start;
+  margin-bottom: var(--space-4);
+}
+.connect-out {
+  position: sticky;
+  top: calc(var(--topbar) + var(--space-4));
+  max-height: calc(100vh - var(--topbar) - var(--space-8));
+  overflow: auto;
+}
+.out-body {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+.file-name {
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+.connect-steps {
+  list-style: none;
+  counter-reset: step;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-4);
+}
+.connect-steps > li {
+  counter-increment: step;
+  position: relative;
+  padding-left: 36px;
+}
+.connect-steps > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  display: grid;
+  place-items: center;
+  font: 600 var(--fs-xs) / 1 var(--mono);
+  color: var(--muted);
+}
+.connect-steps h3 {
+  margin: 2px 0 var(--space-2);
+  font-size: var(--fs-md);
+}
+.connect-steps p {
+  margin: 0 0 var(--space-2);
+}
+.checklist {
+  margin: 0;
+  padding-left: var(--space-4);
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--fs-sm);
+}
+.segmented > a[aria-current='true'] {
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 600;
+}
+pre.hl .tok-c {
+  color: var(--faint);
+  font-style: italic;
+}
+pre.hl .tok-s {
+  color: var(--good);
+}
+pre.hl .tok-k {
+  color: var(--accent);
+  font-weight: 600;
+}
+pre.hl .tok-n {
+  color: var(--warn);
+}
+pre.hl .tok-v {
+  color: var(--info);
+}
+@media (max-width: 1100px) {
+  .connect-flow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .connect-out {
+    position: static;
+    max-height: none;
+  }
+}
+
+/* Overview zones (M4.C5). */
+.zone {
+  display: grid;
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
+}
+.zone-title {
+  margin: 0;
+  font: 600 var(--fs-xs) / 1 var(--sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+.identity-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+.identity-name {
+  font-size: var(--fs-xl);
+  letter-spacing: -0.01em;
+}
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-5);
+}
+.dev-list h3 {
+  margin: 0;
+  font-size: var(--fs-md);
+}
+.dev-list .timeline {
+  margin-top: var(--space-2);
+}
+
+/* Charts (M4.3): gridlines, tooltip, legend, several series, stacked bars. The three series
+   colours are the first slots of a palette checked for colour-blind separation on both themes;
+   the light orange and aqua sit under 3:1, so every such chart has direct labels and a table. */
+:root {
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+}
+:root[data-theme='dark'] {
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+}
+.chart .gridline {
+  stroke: var(--border);
+  stroke-width: 1;
+  opacity: 0.7;
+}
+.chart .s1 {
+  --c: var(--series-1);
+}
+.chart .s2 {
+  --c: var(--series-2);
+}
+.chart .s3 {
+  --c: var(--series-3);
+}
+.chart.lines .line {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.chart.lines .dot {
+  fill: var(--c);
+  stroke: var(--panel);
+  stroke-width: 2;
+  opacity: 0;
+}
+.chart.lines .crosshair {
+  stroke: var(--border-strong);
+  opacity: 0;
+}
+.chart.lines .point .hit,
+.chart.stacked .bar .hit {
+  fill: transparent;
+}
+.chart.lines .point:hover .dot,
+.chart.lines .point:focus .dot,
+.chart.lines .point:hover .crosshair,
+.chart.lines .point:focus .crosshair {
+  opacity: 1;
+}
+.chart.lines .point:focus,
+.chart.stacked .bar:focus {
+  outline: none;
+}
+.chart.lines .point:focus .crosshair {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.chart .end-label {
+  font-size: 11px;
+  fill: var(--text);
+}
+.chart.stacked .seg {
+  fill: var(--c);
+}
+.chart.stacked .seg.st-ok {
+  fill: var(--chart);
+}
+.chart.stacked .seg.st-warn {
+  fill: var(--warn);
+}
+.chart.stacked .seg.st-bad {
+  fill: var(--bad);
+}
+.chart.stacked .bar:hover .hit,
+.chart.stacked .bar:focus .hit {
+  fill: var(--panel-2);
+}
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.chart-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.chart-legend .swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--c);
+}
+.chart-legend .s1 {
+  --c: var(--series-1);
+}
+.chart-legend .s2 {
+  --c: var(--series-2);
+}
+.chart-legend .s3 {
+  --c: var(--series-3);
+}
+.chart-legend .st-ok {
+  --c: var(--chart);
+}
+.chart-legend .st-warn {
+  --c: var(--warn);
+}
+.chart-legend .st-bad {
+  --c: var(--bad);
+}
+.chart-tip {
+  position: absolute;
+  z-index: 60;
+  pointer-events: none;
+  max-width: 260px;
+  padding: 6px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-2);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+.chart-tip strong {
+  display: block;
+  margin-bottom: 2px;
+}
+@media (forced-colors: active) {
+  .chart.stacked .seg,
+  .chart.lines .line {
+    forced-color-adjust: none;
+  }
+}
+.chart.lines.single .dot {
+  opacity: 1;
+}

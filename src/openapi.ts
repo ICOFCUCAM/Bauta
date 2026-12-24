@@ -1618,6 +1618,21 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(400, 403) },
         }),
       },
+      '/admin/v1/observability/kpis': {
+        get: op(
+          'Observability',
+          'Service tiles for the Overview: function invocations, errors and p95; realtime connections now and at peak; webhook deliveries, queue and workflow runs; sign-ins; database cache hit, wraparound and replica lag',
+          SERVICE,
+          {
+            parameters: [
+              query('range', '15m, 1h, 6h, 24h, 7d, 30d or 90d'),
+              query('from', 'Start (ISO date)'),
+              query('to', 'End (ISO date)'),
+            ],
+            responses: { 200: ok('Result'), ...errors(400, 403) },
+          },
+        ),
+      },
       '/admin/v1/observability/overview': {
         get: op(
           'Observability',

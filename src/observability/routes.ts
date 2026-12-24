@@ -6,6 +6,7 @@ import { ApiError } from '../rest/query.js';
 import { AlertEngine, CHANNEL_KINDS, RULE_KINDS, type AlertRule } from './alerts.js';
 import {
   authDashboard,
+  serviceKpis,
   databaseDashboard,
   functionsDashboard,
   infraDashboard,
@@ -91,6 +92,12 @@ export function observabilityRoutes(app: FastifyInstance, ctx: Ctx, deps: Observ
   app.get('/admin/v1/observability/overview', async (req) => {
     await requireService(ctx, req);
     return overview(db, range(req));
+  });
+
+  // The Overview's service tiles (M4.4): functions, realtime, events, sign-ins, database health.
+  app.get('/admin/v1/observability/kpis', async (req) => {
+    await requireService(ctx, req);
+    return serviceKpis(db, range(req));
   });
 
   app.get('/admin/v1/observability/services/:service', async (req) => {

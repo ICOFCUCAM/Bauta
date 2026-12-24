@@ -749,8 +749,24 @@ test('observability: health, logs with a request’s detail, dashboards, alerts,
 
   await go('observability');
   await page.waitForSelector('h2:has-text("Health")');
-  await page.waitForSelector('svg.chart .bar path');
+  // A drawn bar (an all-zero chart has empty ones).
+  await page.waitForSelector('svg.chart .bar path[d^="M"]');
   await page.waitForSelector('td a:has-text("admin")');
+  // Charts (M4.3): a labelled y-axis with gridlines, stacked status classes with a legend,
+  // latency lines named at their ends, the latency histogram, and a tooltip on keyboard focus.
+  assert.ok((await page.locator('svg.chart').first().locator('.gridline').count()) >= 3);
+  const statusChart = page.locator('figure:has(strong:text-is("Requests by status"))');
+  await statusChart.locator('.chart-legend li', { hasText: '5xx' }).waitFor();
+  assert.ok((await statusChart.locator('svg.stacked .seg').count()) > 0);
+  const lat = page.locator('figure:has(strong:text-is("Latency (ms)"))');
+  // Every line is named at its end (in whatever order the ends fall).
+  assert.deepEqual((await lat.locator('.end-label').allTextContents()).sort(), ['p50', 'p95', 'p99']);
+  assert.equal(await lat.locator('.chart-legend li').count(), 3);
+  await page.locator('figure.histogram:has(strong:text-is("Latency distribution"))').waitFor();
+  await lat.locator('g.point').last().focus();
+  await page.locator('.chart-tip:not([hidden])', { hasText: 'p95' }).waitFor();
+  await lat.getByRole('button', { name: 'Show table' }).click();
+  await lat.locator('table th', { hasText: 'p99' }).waitFor();
   await shot('observability');
 
   await go('observability/~logs');
@@ -895,12 +911,40 @@ test('SQL workspace: tabs, autocomplete, save and share, history search, chart',
 });
 
 test('connect page, getting started checklist and infrastructure, database advisor', async () => {
+  // The Connect centre (M4.C4): five ways to connect, eight steps, Files / Env / Commands.
   await go('connect');
   await page.waitForSelector('pre.code:has-text("NEXT_PUBLIC_BAUTA_URL")');
-  await page.getByRole('link', { name: 'Python', exact: true }).click();
+  assert.equal(await page.locator('.connect-steps > li').count(), 8);
+  await page.locator('[data-file=".env.local"]').waitFor();
+  // The sidebar has the four kinds; MCP is its own module.
+  assert.deepEqual(await page.$$eval('#context a.ctx-link', (as) => as.map((a) => a.textContent)), [
+    'Framework',
+    'Server',
+    'Direct',
+    'ORM',
+  ]);
+  await page.locator('#context a.ctx-link', { hasText: 'Server' }).click();
+  await page.waitForFunction(() => location.hash === '#/connect?method=server');
+  await page.locator('.connect-steps a.chip', { hasText: 'Python' }).first().click();
+  await page.getByRole('tab', { name: 'Commands' }).click();
   await page.waitForSelector('pre.code:has-text("git+https://github.com/ICOFCUCAM/Bauta#subdirectory=clients/python")');
+  // Package managers: pnpm adds the packed client; the build-from-clone steps stay npm.
+  await go('connect?method=framework&target=react&pm=pnpm');
+  await page.getByRole('tab', { name: 'Commands' }).click();
+  await page.waitForSelector('pre.code:has-text("pnpm add ./bauta-client-")');
+  // Checking the connection from the browser: the project accepts the public key.
+  await page.getByRole('button', { name: 'Test the connection' }).click();
+  await page.locator('[data-verify="ok"]').waitFor();
+  // Highlighted, and never a Supabase package except Refine, which says so.
+  assert.ok(await page.locator('pre.hl .tok-k').count());
+  await go('connect?target=refine');
+  await page.locator('[data-part="target-note"]', { hasText: 'not a Bauta SDK' }).waitFor();
+  await go('connect?method=direct');
   await page.waitForSelector('pre.code:has-text("[YOUR-PASSWORD]")');
+  await go('mcp');
+  await page.locator('.rail a.active[data-module="mcp"]').waitFor();
   await page.waitForSelector('pre.code:has-text("Only the anon (public) key goes into client code")');
+  await go('connect');
   await shot('connect');
 
   await go('overview');
@@ -950,8 +994,31 @@ test('command centre: capacity forecasts, the topology map, overview traffic and
   await page.waitForFunction(() => document.querySelectorAll('.topo-links path').length > 5);
   await shot('topology');
 
-  await page.getByRole('link', { name: 'Overview', exact: true }).click();
+  await page.locator('.rail a[data-module="overview"]').click();
   const centre = page.locator('.command-centre');
+  // Five zones (M4.C5), with the project's identity and what developers changed.
+  await page.locator('[data-zone="operational-status"]').waitFor();
+  assert.deepEqual(await page.$$eval('.zone .zone-title', (hs) => hs.map((x) => x.textContent)), [
+    'Project',
+    'Service health',
+    'Infrastructure',
+    'Developer activity',
+    'Operational status',
+  ]);
+  await page.locator('.identity dd code', { hasText: base }).waitFor();
+  await page.locator('[data-dev="migrations"]').waitFor();
+  // Each service in one tile, from /admin/v1/observability/kpis (M4.4).
+  const tiles = page.locator('.service-tiles');
+  await tiles.waitFor();
+  for (const t of [
+    'Edge Functions',
+    'Realtime connections',
+    'Webhook deliveries',
+    'Workflow runs',
+    'Sign-ins',
+    'Database cache hit',
+  ])
+    await tiles.getByText(t).first().waitFor();
   await centre.getByText('Requests (24 h)').waitFor();
   await centre.locator('.command-strip .topo-node', { hasText: 'PostgreSQL (primary)' }).getByText('Healthy').waitFor();
   await centre.getByText(/Free disk \(storage\) on e2e-node/).waitFor();
@@ -1286,11 +1353,14 @@ test('galleries: SQL templates and quickstarts, function starters, connect targe
   await go('connect?target=aspnet');
   await page.waitForSelector('pre.code:has-text("WithAccessToken(token)")');
   await go('connect?target=unity');
+  await page.getByRole('tab', { name: 'Commands' }).click();
   await page.waitForSelector('pre.code:has-text("netstandard2.1")');
   await go('connect?target=expo');
   await page.waitForSelector('pre.code:has-text("EXPO_PUBLIC_BAUTA_URL")');
+  await go('connect?method=direct');
   await page.getByRole('tab', { name: /Session pooler/ }).click();
   await page.waitForSelector('text=DATABASE_POOLER_SESSION_URL');
+  await go('mcp');
   await page.locator('select[aria-label="MCP client"]').selectOption('Codex');
   await page.waitForSelector('pre.code:has-text("bearer_token_env_var")');
   await page.locator('select[aria-label="MCP client"]').selectOption('Kiro');
@@ -1663,7 +1733,7 @@ test('assistant setup, MCP setup, branches, vault and queues', async () => {
   await go('assistant');
   await page.waitForSelector('h2:has-text("The assistant is not set up")');
 
-  await go('connect');
+  await go('mcp');
   await page.waitForSelector('h2:has-text("AI agents (MCP)")');
   await page.locator('select[aria-label="MCP client"]').selectOption('Claude Code');
   await page.waitForSelector('pre.code:has-text("claude mcp add --transport http")');

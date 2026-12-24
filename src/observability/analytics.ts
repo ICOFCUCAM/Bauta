@@ -103,6 +103,8 @@ async function totals(db: Database, r: Range, service?: string) {
     bytes_out: rows.reduce((n, x) => n + Number(x.bytes_out), 0),
     avg_ms: count ? Math.round((rows.reduce((n, x) => n + Number(x.duration_sum), 0) / count) * 10) / 10 : null,
     latency: latency(buckets),
+    // Requests per latency bucket (M4.3): le_ms is the bucket's upper bound; null is "slower".
+    histogram: buckets.map((n, i) => ({ le_ms: LATENCY_BUCKETS[i] ?? null, requests: n })),
   };
 }
 
@@ -126,7 +128,9 @@ async function series(db: Database, r: Range, service?: string, routePrefix?: st
       requests: Number(x.count),
       errors: Number(x.errors ?? 0),
       client_errors: Number(x.client_errors ?? 0),
+      p50: percentile(b, 0.5),
       p95: percentile(b, 0.95),
+      p99: percentile(b, 0.99),
     };
   });
 }
@@ -656,5 +660,81 @@ export async function usageReport(db: Database, month?: string) {
     monthly_active_users: users.monthly_active,
     new_users: users.new_users,
     total_users: users.total,
+  };
+}
+
+/**
+ * The Overview's service tiles (M4.4), each measured, never estimated: Edge Function invocations,
+ * errors and the p95 over every invocation; realtime connections now and at their peak; event
+ * throughput (webhook deliveries, the delivery queue, workflow runs); sign-ins; and the database's
+ * own health read live from PostgreSQL. A figure with nothing to measure is null, not zero.
+ */
+export async function serviceKpis(db: Database, r: Range) {
+  const [fn, rt, hooks, queue, runs, dbh, lag, auth] = await Promise.all([
+    db.query<{ invocations: number; errors: number; p95_ms: number | null }>(
+      `SELECT count(*)::int AS invocations,
+              count(*) FILTER (WHERE status >= 500 OR error IS NOT NULL)::int AS errors,
+              round(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms)::numeric, 1)::float AS p95_ms
+         FROM bauta.function_logs WHERE at >= $1 AND at < $2`,
+      [r.from, r.to],
+    ),
+    metricSeries(db, r, 'realtime_connections', { agg: 'max' }),
+    db.query<{ deliveries: number; delivered: number; dead: number }>(
+      `SELECT count(*)::int AS deliveries, count(*) FILTER (WHERE status = 'delivered')::int AS delivered,
+              count(*) FILTER (WHERE status = 'dead')::int AS dead
+         FROM bauta.webhook_deliveries WHERE created_at >= $1 AND created_at < $2`,
+      [r.from, r.to],
+    ),
+    db.query<{ waiting: number }>(
+      `SELECT count(*)::int AS waiting FROM bauta.webhook_deliveries WHERE status = 'pending'`,
+    ),
+    db.query<{ runs: number; failed: number }>(
+      `SELECT count(*)::int AS runs, count(*) FILTER (WHERE status = 'failed')::int AS failed
+         FROM bauta.workflow_runs WHERE created_at >= $1 AND created_at < $2`,
+      [r.from, r.to],
+    ),
+    db.query<{ cache_hit_percent: number | null; wraparound_percent: number }>(
+      `SELECT round((100.0 * blks_hit / nullif(blks_hit + blks_read, 0))::numeric, 2)::float AS cache_hit_percent,
+              round((100.0 * age(d.datfrozenxid) / 2147483647)::numeric, 2)::float AS wraparound_percent
+         FROM pg_stat_database s JOIN pg_database d ON d.oid = s.datid
+        WHERE s.datname = current_database()`,
+    ),
+    // Streaming replicas only; none (or no right to read them) is null.
+    db
+      .query<{ replicas: number; lag_bytes: string | null }>(
+        `SELECT count(*)::int AS replicas, max(pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn))::bigint AS lag_bytes
+           FROM pg_stat_replication`,
+      )
+      .catch(() => ({ rows: [{ replicas: 0, lag_bytes: null }] })),
+    authDashboard(db, r),
+  ]);
+  const minutes = Math.max(1, (r.to.getTime() - r.from.getTime()) / 60_000);
+  const last = rt.at(-1);
+  // "Now" only when the newest sample is recent; an old sample is not the present.
+  const fresh = last && Date.now() - new Date(last.t).getTime() < 5 * 60_000;
+  const f = fn.rows[0];
+  const signIns = auth.logins.reduce((n: number, l: { succeeded: number }) => n + l.succeeded, 0);
+  return {
+    range: r,
+    functions: { invocations: f.invocations, errors: f.errors, p95_ms: f.invocations ? f.p95_ms : null },
+    realtime: {
+      connections_now: fresh ? last.value : null,
+      connections_peak: rt.length ? Math.max(...rt.map((p) => p.value)) : null,
+    },
+    events: {
+      deliveries: hooks.rows[0].deliveries,
+      deliveries_per_minute: Math.round((hooks.rows[0].deliveries / minutes) * 100) / 100,
+      failed_deliveries: hooks.rows[0].dead,
+      queue_waiting: queue.rows[0].waiting,
+      workflow_runs: runs.rows[0].runs,
+      workflow_failed: runs.rows[0].failed,
+    },
+    auth: { sign_ins: signIns, failed_sign_ins: auth.failed_logins },
+    database: {
+      cache_hit_percent: dbh.rows[0]?.cache_hit_percent ?? null,
+      wraparound_percent: dbh.rows[0]?.wraparound_percent ?? null,
+      replicas: lag.rows[0].replicas,
+      replica_lag_bytes: lag.rows[0].lag_bytes === null ? null : Number(lag.rows[0].lag_bytes),
+    },
   };
 }

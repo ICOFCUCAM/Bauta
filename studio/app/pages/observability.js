@@ -1,6 +1,6 @@
 // @ts-check
 import { api } from '../api.js';
-import { barChart } from '../charts.js';
+import { barChart, histogram as latencyHistogram, multiLineChart, stackedBarChart } from '../charts.js';
 import {
   bytes,
   confirmDialog,
@@ -356,9 +356,17 @@ async function overview() {
     h(
       'div',
       { class: 'chart-grid' },
-      barChart(
-        'Requests',
-        ov.series.map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.requests })),
+      stackedBarChart(
+        'Requests by status',
+        ov.series.map((/** @type {any} */ x) => ({
+          label: time(x.t, range),
+          parts: [Math.max(0, x.requests - x.client_errors - x.errors), x.client_errors, x.errors],
+        })),
+        [
+          { name: '1xx–3xx', cls: 'st-ok' },
+          { name: '4xx', cls: 'st-warn' },
+          { name: '5xx', cls: 'st-bad' },
+        ],
         (n) => n.toLocaleString(),
       ),
       barChart(
@@ -366,11 +374,23 @@ async function overview() {
         ov.series.map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.errors })),
         (n) => n.toLocaleString(),
       ),
-      barChart(
-        'p95 latency (ms)',
-        ov.series.map((/** @type {any} */ x) => ({ label: time(x.t, range), value: x.p95 ?? 0 })),
+      multiLineChart(
+        'Latency (ms)',
+        /** @type {const} */ (['p50', 'p95', 'p99']).map((k) => ({
+          name: k,
+          points: ov.series.map((/** @type {any} */ x) => ({ t: new Date(x.t).getTime(), v: x[k] ?? null })),
+        })),
         (n) => `${n} ms`,
       ),
+      t.histogram && t.requests
+        ? latencyHistogram(
+            'Latency distribution',
+            t.histogram.map((/** @type {any} */ b, /** @type {number} */ i, /** @type {any[]} */ all) => ({
+              label: b.le_ms === null ? `> ${all[i - 1]?.le_ms ?? 0} ms` : `≤ ${b.le_ms} ms`,
+              value: b.requests,
+            })),
+          )
+        : null,
     ),
     h('h2', null, 'By service'),
     serviceTable(ov.services, range),
