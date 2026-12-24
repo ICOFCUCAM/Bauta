@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer as createHttp, type Server as HttpServer } from 'node:http';
-import { signPayload } from '../../src/webhooks/index.js';
+import { sealPlainWebhookSecrets, signPayload } from '../../src/webhooks/index.js';
 import type { Server } from '../../src/server.js';
 import { freshServer, newIp } from './helpers.js';
 
@@ -70,6 +70,11 @@ test('a row change by a user (under RLS) is delivered, signed, with record and o
   hookId = created.json().id;
   secret = created.json().secret;
   assert.equal((await admin('GET', '/webhooks/v1/hooks')).json()[0].secret, undefined); // never listed
+  // Stored sealed, never in plain text.
+  const stored = (await s.ctx.db.query(`SELECT secret, secret_enc FROM bauta.webhooks WHERE id = $1`, [hookId]))
+    .rows[0];
+  assert.equal(stored.secret, null);
+  assert.ok(stored.secret_enc && !stored.secret_enc.includes(secret));
 
   const signup = await s.app.inject({
     method: 'POST',
@@ -365,4 +370,23 @@ test('a receiver that answers with a huge body or trickles bytes never wedges th
     big.close();
     trickle.close();
   }
+});
+
+test('a webhook made before secrets were sealed keeps its secret, sealed at startup', async () => {
+  await s.ctx.db.query(
+    `INSERT INTO bauta.webhooks (name, table_name, events, url, secret) VALUES ('legacy-plain', 'orders', '{INSERT}', $1, 'legacy-plain-secret')`,
+    [receiverUrl],
+  );
+  assert.equal(await sealPlainWebhookSecrets(s.ctx), 1);
+  const row = (await s.ctx.db.query(`SELECT id, secret, secret_enc FROM bauta.webhooks WHERE name = 'legacy-plain'`))
+    .rows[0];
+  assert.equal(row.secret, null);
+  assert.ok(row.secret_enc);
+  assert.equal(await sealPlainWebhookSecrets(s.ctx), 0);
+  // Deliveries are still signed with the same secret.
+  const pv = await admin('GET', `/webhooks/v1/hooks/${row.id}/preview`);
+  assert.equal(pv.statusCode, 200, pv.body);
+  const sig = String(pv.json().headers['x-bauta-signature']).split('v1=')[1];
+  assert.equal(sig, signPayload('legacy-plain-secret', pv.json().body.timestamp, JSON.stringify(pv.json().body)));
+  await admin('DELETE', `/webhooks/v1/hooks/${row.id}`);
 });

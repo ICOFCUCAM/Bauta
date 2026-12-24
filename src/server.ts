@@ -34,7 +34,7 @@ import { ProjectWebhooks, projectWebhookRoutes } from './admin/project-webhooks.
 import { oauthServerRoutes } from './auth/oauth-server.js';
 import { web3Grant } from './auth/web3.js';
 import { ssoRoutes } from './auth/sso.js';
-import { WebhookWorker, webhookRoutes } from './webhooks/index.js';
+import { sealPlainWebhookSecrets, WebhookWorker, webhookRoutes } from './webhooks/index.js';
 import { adminRoutes } from './admin/routes.js';
 import { SettingsStore } from './settings/store.js';
 import { advisorRoutes } from './schema/advisor-routes.js';
@@ -952,6 +952,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   if (!functions.available) app.log.warn('Deno not found: Edge Functions are disabled');
   if (cfg.studioEnabled) studioRoutes(app);
   if (cfg.homepageEnabled) siteRoutes(app, { studio: cfg.studioEnabled, statusPage: cfg.observability.statusPage });
+  // Webhooks made before signing secrets were sealed: seal them now (see migration 0076).
+  const sealed = await sealPlainWebhookSecrets(ctx).catch((e) => {
+    app.log.warn({ err: e }, 'could not seal plain webhook signing secrets');
+    return 0;
+  });
+  if (sealed) app.log.info({ webhooks: sealed }, 'sealed plain webhook signing secrets');
   const webhooks = new WebhookWorker(ctx, cfg.webhooks.allowPrivateNetworks);
   webhooks.start();
   const projectWebhooks = new ProjectWebhooks(ctx, cfg.webhooks.allowPrivateNetworks);

@@ -4,6 +4,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
 import type { FastifyInstance } from 'fastify';
+import { SecretBox } from '../auth/mfa.js';
 import { audit, requireService, type Ctx } from '../context.js';
 import { ident } from '../db/index.js';
 import { ApiError } from '../rest/query.js';
@@ -115,12 +116,36 @@ export interface HookRow {
   id: string;
   name: string;
   url: string;
+  /** The signing secret, opened (see openHook): the row itself holds it sealed in secret_enc. */
   secret: string;
   headers: Record<string, string>;
   max_attempts: number;
   backoff_seconds: number;
   max_backoff_seconds: number;
   timeout_ms: number;
+}
+
+/** Seals and opens webhook signing secrets (bauta.webhooks.secret_enc). */
+export const webhookSecretBox = (ctx: Ctx) => new SecretBox(ctx.cfg.jwtSecret, 'webhook-signing-secret');
+
+/** A row of bauta.webhooks with its signing secret opened (rows from before 0076 hold it plain). */
+export function openHook<T extends Record<string, any>>(box: SecretBox, row: T): T & { secret: string } {
+  const secret = row.secret_enc ? box.open(row.secret_enc).toString('utf8') : String(row.secret ?? '');
+  return { ...row, secret };
+}
+
+/** Seals signing secrets still stored in plain text (webhooks made before 0076), then clears them. */
+export async function sealPlainWebhookSecrets(ctx: Ctx): Promise<number> {
+  const box = webhookSecretBox(ctx);
+  const { rows } = await ctx.db.query<{ id: string; secret: string }>(
+    `SELECT id, secret FROM bauta.webhooks WHERE secret_enc IS NULL AND secret IS NOT NULL`,
+  );
+  for (const r of rows)
+    await ctx.db.query(
+      `UPDATE bauta.webhooks SET secret_enc = $2, secret = NULL WHERE id = $1 AND secret_enc IS NULL AND secret = $3`,
+      [r.id, box.seal(Buffer.from(r.secret)), r.secret],
+    );
+  return rows.length;
 }
 
 /**
@@ -224,10 +249,14 @@ export class WebhookWorker {
   private timer?: NodeJS.Timeout;
   private running = false;
 
+  private box: SecretBox;
+
   constructor(
     private ctx: Ctx,
     private allowPrivate: boolean,
-  ) {}
+  ) {
+    this.box = webhookSecretBox(ctx);
+  }
 
   start(intervalMs = 1000) {
     this.timer = setInterval(() => void this.tick(), intervalMs);
@@ -270,7 +299,14 @@ export class WebhookWorker {
     replays: number;
     hook: HookRow;
   }) {
-    const hook = row.hook;
+    let hook: HookRow;
+    try {
+      hook = openHook(this.box, row.hook);
+    } catch (e) {
+      // A secret that won't open (the JWT secret was replaced without its previous value): retry later.
+      this.ctx.log.warn({ err: e, webhook: row.hook.name }, 'webhook signing secret could not be opened');
+      return;
+    }
     const timestamp = Math.floor(Date.now() / 1000);
     const { body, headers } = deliveryRequest(hook, row.event, Number(row.id), timestamp, { replay: row.replays });
     let status = 0;
@@ -348,7 +384,8 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
   const { db, schema, cfg } = ctx;
   const production = cfg.env === 'production';
 
-  const publicHook = (h: Record<string, unknown>) => ({ ...h, secret: undefined });
+  const box = webhookSecretBox(ctx);
+  const publicHook = (h: Record<string, unknown>) => ({ ...h, secret: undefined, secret_enc: undefined });
 
   async function syncTrigger(h: {
     id: string;
@@ -412,7 +449,7 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
   async function hookById(id: string): Promise<HookRow & Record<string, any>> {
     const { rows } = await db.query(`SELECT * FROM bauta.webhooks WHERE id::text = $1`, [id]);
     if (!rows[0]) throw new ApiError(404, 'Webhook not found');
-    return rows[0];
+    return openHook(box, rows[0]);
   }
 
   /** A realistic event for previews and tests: the table's newest row if it has one, else nulls. */
@@ -457,7 +494,7 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
     };
     const { rows } = await db
       .query(
-        `INSERT INTO bauta.webhooks (name, table_schema, table_name, events, url, secret, headers,
+        `INSERT INTO bauta.webhooks (name, table_schema, table_name, events, url, secret_enc, headers,
                                          max_attempts, backoff_seconds, max_backoff_seconds, timeout_ms)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
         [
@@ -466,7 +503,7 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
           table.name,
           parseEvents(b.events),
           url,
-          secret,
+          box.seal(Buffer.from(secret)),
           parseHeaders(b.headers),
           policy.max_attempts,
           policy.backoff_seconds,
@@ -482,7 +519,7 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
     await syncTrigger(rows[0]);
     await audit(ctx, req, admin, 'webhook.create', rows[0].id, { name: rows[0].name, table: table.name, url });
     // The signing secret is shown once; rotate it if lost.
-    return rows[0];
+    return { ...publicHook(rows[0]), secret };
   });
 
   app.get('/webhooks/v1/hooks', async (req) => {
@@ -534,10 +571,10 @@ export function webhookRoutes(app: FastifyInstance, ctx: Ctx, allowPrivate: bool
     const admin = await requireService(ctx, req);
     const { id } = req.params as { id: string };
     const secret = randomBytes(32).toString('base64url');
-    const r = await db.query(`UPDATE bauta.webhooks SET secret = $2, updated_at = now() WHERE id::text = $1`, [
-      id,
-      secret,
-    ]);
+    const r = await db.query(
+      `UPDATE bauta.webhooks SET secret = NULL, secret_enc = $2, updated_at = now() WHERE id::text = $1`,
+      [id, box.seal(Buffer.from(secret))],
+    );
     if (!r.rowCount) throw new ApiError(404, 'Webhook not found');
     await audit(ctx, req, admin, 'webhook.rotate_secret', id);
     return { secret };

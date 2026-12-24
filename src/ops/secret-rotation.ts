@@ -82,6 +82,14 @@ export const SEALED_STORES: SealedStore[] = [
     label: 'Team SSO sign-ins in progress',
   },
   {
+    table: 'bauta.webhooks',
+    key: ['id'],
+    column: 'secret_enc',
+    purpose: 'webhook-signing-secret',
+    master: 'jwt',
+    label: 'Database webhook signing secrets',
+  },
+  {
     table: 'bauta.project_webhooks',
     key: ['id'],
     column: 'secret_enc',

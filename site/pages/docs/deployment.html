@@ -334,7 +334,7 @@ terminationGracePeriodSeconds: 30 # greater than SHUTDOWN_TIMEOUT (default 20)</
 <li><strong>Sentinel's limits</strong> are shared: <code>SENTINEL_STORE=memory</code> becomes <code>postgres</code> on both servers (<code>redis</code> is kept).</li>
 </ul>
 <p>Then: start the database (<code>docker compose up -d db</code>), run the <code>pg_hba.conf</code> script, start the new server (<code>docker compose up -d</code> in its folder), and reload Caddy (<code>docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile</code>). Run the command again with another <code>--app-ip</code> for a third server. For a project on a shared server (<code>--dir deploy/projects/&lt;name&gt;</code>), its site in <code>sites/&lt;name&gt;.Caddyfile</code> is changed; give each project's app server its own <code>--port</code>.</p>
-<p>Keep port 5432 on the first server and the app port on the second reachable only over the private network: traffic between the servers isn't encrypted, and the second server trusts <code>X-Forwarded-For</code> (<code>TRUST_PROXY=true</code>) because only Caddy should reach it.</p>
+<p>Keep port 5432 on the first server and the app port on the second reachable only over the private network: traffic between the servers isn't encrypted, and the second server believes <code>X-Forwarded-For</code> only from Caddy, which proves itself with <code>TRUST_PROXY_SECRET</code> (both servers' <code>bauta.env</code> have the same value, and <code>add-app-server</code> copies it into Caddy's blocks).</p>
 <p>What already works across servers, with nothing to set:</p>
 <ul>
 <li><strong>Studio sessions, API sessions and keys</strong> are in the database; revocations reach every server at once over <code>LISTEN</code>/<code>NOTIFY</code>.</li>
