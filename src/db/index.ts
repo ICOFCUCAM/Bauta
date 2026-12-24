@@ -55,6 +55,8 @@ export class Database {
   followsBranch = false;
   private connectionString: string;
   private plain?: pg.Pool;
+  /** The SQL editor's own pool (see connectForPeople). */
+  private people?: pg.Pool;
   /** The API login role's pool (DATABASE_API_URL): anon and authenticated requests run on it. */
   private api?: pg.Pool;
   /** Auth's own pool (AUTH_DB_POOL_MAX), used inside authScope. */
@@ -227,6 +229,8 @@ export class Database {
     const opts = (this.own as unknown as { options: pg.PoolConfig }).options;
     if (opts.connectionString !== undefined) opts.connectionString = url;
     if (this.plain) (this.plain as unknown as { options: pg.PoolConfig }).options.connectionString = url;
+    if (this.people && optionsOf(this.people).connectionString !== undefined)
+      optionsOf(this.people).connectionString = url;
     if (this.authPool && optionsOf(this.authPool).connectionString !== undefined)
       optionsOf(this.authPool).connectionString = url;
   }
@@ -238,6 +242,8 @@ export class Database {
   switchTo(url: string) {
     const old = this.own;
     const oldPlain = this.plain;
+    const oldPeople = this.people;
+    this.people = undefined;
     const opts = (old as unknown as { options: pg.PoolConfig }).options;
     this.connectionString = url;
     this.own = new pg.Pool({ ...opts, connectionString: url });
@@ -262,6 +268,7 @@ export class Database {
     }
     void old.end().catch(() => {});
     void oldPlain?.end().catch(() => {});
+    void oldPeople?.end().catch(() => {});
   }
 
   /** Run `fn` as the project owner in a transaction that is always rolled back (to try something out). */
@@ -278,7 +285,7 @@ export class Database {
     }
   }
 
-  connectWithoutSecrets(): Promise<pg.PoolClient> {
+  async connectWithoutSecrets(): Promise<pg.PoolClient> {
     const b = this.followsBranch ? branchContext.getStore() : undefined;
     if (b && b.db !== this) return b.db.connectWithoutSecrets();
     if (!this.plain) {
@@ -289,7 +296,24 @@ export class Database {
       });
       this.plain.on('error', () => {});
     }
-    return this.plain.connect();
+    return resetOnRelease(await this.plain.connect());
+  }
+
+  /**
+   * A connection for SQL that people type (the SQL editor), as the owner with the start-up
+   * settings. It comes from a pool of its own, so whatever the SQL leaves on its session (SET ROLE,
+   * search_path, set_config) can never reach Bauta's own queries, and the session is reset when it
+   * is returned.
+   */
+  async connectForPeople(): Promise<pg.PoolClient> {
+    const b = this.followsBranch ? branchContext.getStore() : undefined;
+    if (b && b.db !== this) return b.db.connectForPeople();
+    if (!this.people) {
+      const opts = optionsOf(this.own);
+      this.people = new pg.Pool({ ...opts, max: 4, application_name: 'bauta-sql' });
+      this.people.on('error', () => {});
+    }
+    return resetOnRelease(await this.people.connect());
   }
 
   private branchActive() {
@@ -318,8 +342,59 @@ export class Database {
     await this.authPool?.end();
     await this.api?.end();
     await this.plain?.end();
+    await this.people?.end();
     return this.own.end();
   }
+}
+
+/**
+ * Run `config` (one or several statements) keeping at most `maxRows + 1` rows of each result in
+ * memory: the rest are read from the server and dropped. `rowCount` still counts every row, so a
+ * caller can say the result was cut. The SQL editor uses it, so a SELECT over a large table can't
+ * fill the server's memory.
+ */
+export function queryCapped(
+  c: pg.PoolClient,
+  config: pg.QueryConfig & { rowMode?: 'array'; queryMode?: 'extended' },
+  maxRows: number,
+): Promise<pg.QueryResult | pg.QueryResult[]> {
+  class Capped extends pg.Query {
+    handleDataRow(msg: unknown) {
+      const r = (this as unknown as { _result: { rows: unknown[] } })._result;
+      if (r.rows.length > maxRows) return;
+      (pg.Query.prototype as unknown as { handleDataRow(m: unknown): void }).handleDataRow.call(this, msg);
+    }
+  }
+  return new Promise((resolve, reject) => {
+    const q = new Capped(config as never) as unknown as NodeJS.EventEmitter;
+    q.on('end', (results: pg.QueryResult | pg.QueryResult[]) => resolve(results));
+    q.on('error', reject);
+    void c.query(q as never);
+  });
+}
+
+/**
+ * Make `release()` put the session back as it started: end any open transaction, then DISCARD ALL
+ * (role, session authorization, settings set with SET or set_config, prepared statements, temporary
+ * tables, LISTENs, advisory locks). Settings given at connection start-up are the session's
+ * defaults, so they survive. If the reset fails the connection is closed instead of reused.
+ */
+export function resetOnRelease(c: pg.PoolClient): pg.PoolClient {
+  const release = c.release.bind(c);
+  let done = false;
+  c.release = ((err?: Error | boolean) => {
+    if (done) return;
+    done = true;
+    if (err) return release(err);
+    c.query('ROLLBACK')
+      .catch(() => undefined)
+      .then(() => c.query('DISCARD ALL'))
+      .then(
+        () => release(),
+        (e: Error) => release(e),
+      );
+  }) as typeof c.release;
+  return c;
 }
 
 /** Quote a SQL identifier. Callers must still validate identifiers against the schema. */

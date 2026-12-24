@@ -1,6 +1,7 @@
 import { branchSchema } from '../branches/scope.js';
 import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
+import { queryCapped } from '../db/index.js';
 import { applyMigrations, checksumOf, MigrationError, MIGRATION_NAME_RE } from '../db/migrate.js';
 import {
   MAX_DAYS,
@@ -322,7 +323,9 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
 
     // Read-only SQL runs on a connection without the vault key, so `sql:read` can't decrypt the
     // vault (whose API needs functions:secrets).
-    const client = readOnly ? await db.connectWithoutSecrets() : await db.pool.connect();
+    // Both come from pools of their own, and are reset when returned: the SQL can't leave a role or
+    // a setting behind for Bauta's own queries.
+    const client = readOnly ? await db.connectWithoutSecrets() : await db.connectForPeople();
     const started = performance.now();
     // CREATE/DROP INDEX CONCURRENTLY, REINDEX CONCURRENTLY, VACUUM...: PostgreSQL refuses them in
     // a transaction block, so each statement runs on its own (statements before a failing one stay done).
@@ -334,7 +337,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
         await client.query(`SET statement_timeout = '10min'`);
         for (const [i, text] of statements.entries()) {
           try {
-            done.push((await client.query({ text, rowMode: 'array' } as never)) as never);
+            done.push((await queryCapped(client, { text, rowMode: 'array' }, MAX_ROWS)) as never);
           } catch (e) {
             const err = e as { message: string; code?: string; position?: string; hint?: string; detail?: string };
             await audit(ctx, req, admin, 'sql.error', null, { query: query.slice(0, 2000), read_only: false });
@@ -367,7 +370,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
             row_count: r.rowCount,
             columns: (r.fields ?? []).map((f) => f.name),
             rows: (r.rows ?? []).slice(0, MAX_ROWS),
-            truncated: (r.rows?.length ?? 0) > MAX_ROWS,
+            truncated: (r.rows?.length ?? 0) > MAX_ROWS || (r.rowCount ?? 0) > MAX_ROWS,
           })),
         };
       } finally {
@@ -384,11 +387,11 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
       try {
         // Read-only mode uses the extended protocol, which accepts a single statement, so
         // "COMMIT; DELETE ..." can't escape the READ ONLY transaction.
-        results = await client.query({
-          text: query,
-          rowMode: 'array',
-          ...(readOnly && { queryMode: 'extended' }),
-        } as never);
+        results = await queryCapped(
+          client,
+          { text: query, rowMode: 'array', ...(readOnly && { queryMode: 'extended' as const }) },
+          MAX_ROWS,
+        );
         await client.query('COMMIT');
       } catch (e) {
         await client.query('ROLLBACK').catch(() => {});
@@ -415,7 +418,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
           row_count: r.rowCount,
           columns: (r.fields ?? []).map((f) => f.name),
           rows: (r.rows ?? []).slice(0, MAX_ROWS),
-          truncated: (r.rows?.length ?? 0) > MAX_ROWS,
+          truncated: (r.rows?.length ?? 0) > MAX_ROWS || (r.rowCount ?? 0) > MAX_ROWS,
         })),
       };
     } finally {

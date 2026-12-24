@@ -142,3 +142,37 @@ test('Studio is off by default in production', () => {
     true,
   );
 });
+
+test('SQL editor: a role or setting left on the session never reaches the next query', async () => {
+  // Fill the editor's pool with sessions that changed their role and a setting, in both modes.
+  for (let i = 0; i < 6; i++) {
+    assert.equal((await sql(`SET ROLE anon`)).statusCode, 200);
+    assert.equal((await sql(`SELECT set_config('bauta_test.leak', 'yes', false)`)).statusCode, 200);
+    const ro = await sql(`SELECT set_config('bauta_test.leak', 'yes', false)`, { read_only: true });
+    assert.equal(ro.statusCode, 200, ro.body);
+  }
+  const owner = (await s.ctx.db.query<{ u: string }>('SELECT current_user AS u')).rows[0].u;
+  for (let i = 0; i < 6; i++) {
+    for (const extra of [{}, { read_only: true }]) {
+      const r = (await sql(`SELECT current_user::text, current_setting('bauta_test.leak', true)`, extra)).json();
+      // Once defined, a custom setting stays known to the session with an empty value after the reset.
+      const [user, leak] = r.results[0].rows[0];
+      assert.equal(user, owner, JSON.stringify(r));
+      assert.ok(leak === null || leak === '', JSON.stringify(r));
+    }
+  }
+  // Bauta's own queries were never on those sessions.
+  assert.equal((await s.ctx.db.query<{ u: string }>('SELECT current_user AS u')).rows[0].u, owner);
+});
+
+test('SQL editor: a large result keeps 1,000 rows and reports the rest as cut', async () => {
+  for (const extra of [{}, { read_only: true }]) {
+    const r = (await sql(`SELECT g FROM generate_series(1, 200000) g`, extra)).json();
+    assert.equal(r.results[0].rows.length, 1000);
+    assert.equal(r.results[0].row_count, 200000);
+    assert.equal(r.results[0].truncated, true);
+  }
+  const small = (await sql(`SELECT g FROM generate_series(1, 5) g`)).json();
+  assert.equal(small.results[0].rows.length, 5);
+  assert.equal(small.results[0].truncated, false);
+});
