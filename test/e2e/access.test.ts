@@ -52,7 +52,8 @@ async function signIn(key: string) {
 
 test('create a read-only token in Studio, sign in with it, and see only what it may do', async () => {
   await signIn(await s.ctx.jwt.serviceKey);
-  await page.click('a[data-nav=access]');
+  await page.click('.rail a[data-module=settings]');
+  await page.click('#context a[data-nav=access]');
   await page.waitForSelector('h1:has-text("Access")');
   await page.getByRole('button', { name: 'Generate new token' }).click();
   const dlg = page.locator('dialog[open]');

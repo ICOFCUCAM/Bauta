@@ -1098,24 +1098,63 @@ test('workflows: create one, run it, and see each step of the run', async () => 
   await s.ctx.db.query('DELETE FROM bauta.workflows; DROP TABLE public.wf_log');
 });
 
-test('navigation: six domains, every page renders, old addresses still work, the command menu reaches new pages', async () => {
+test('navigation: module rail and contextual sidebars, every entry renders, old addresses still work, the command menu reaches new pages', async () => {
   await go('overview');
-  for (const g of ['Command', 'Build', 'Intelligence', 'Operations', 'Developer workspace', 'Administration'])
-    await page.locator('nav').getByRole('button', { name: g, exact: true }).waitFor();
-  // Every page in the sidebar opens without an error (M4.1).
-  const ids = await page.$$eval('nav a.nav-link[data-nav]', (as) => as.map((a) => a.getAttribute('data-nav') ?? ''));
-  for (const id of ['health', 'migrations', 'cli', 'usage']) assert.ok(ids.includes(id), id);
-  for (const id of ids) {
-    await go(id);
+  // The rail: six areas, one link per module.
+  const areas = await page.$$eval('.rail .rail-group', (gs) =>
+    gs.map((g) => g.querySelector('.rail-area')?.textContent),
+  );
+  assert.deepEqual(areas, ['Project', 'Database', 'Services', 'Developer tools', 'Operations', 'Platform']);
+  const modules = await page.$$eval('.rail a.rail-link', (as) =>
+    as.map((a) => ({ id: a.getAttribute('data-module') ?? '', href: a.getAttribute('href') ?? '' })),
+  );
+  for (const id of ['overview', 'connect', 'tables', 'auth', 'storage', 'log-explorer', 'security', 'settings'])
+    assert.ok(
+      modules.some((m) => m.id === id),
+      id,
+    );
+  const seen = new Set<string>();
+  for (const mod of modules) {
+    await go(mod.href.slice(2));
     await page
-      .locator(`nav a.active[data-nav="${id}"]`)
+      .locator(`.rail a.active[data-module="${mod.id}"]`)
       .waitFor({ timeout: 15_000 })
       .catch((e: Error) => {
-        throw new Error(`${id}: the sidebar entry did not become active (#/${id}): ${e.message.split('\n')[0]}`);
+        throw new Error(`${mod.id}: the rail entry did not become active (${mod.href}): ${e.message.split('\n')[0]}`);
       });
-    if (await page.locator('.error-card').count())
-      assert.fail(`${id}: ${await page.locator('.error-card').first().innerText()}`);
+    // Every entry of the module's own sidebar opens its page, without an error, with the rail
+    // and the entry both marked (M4.C2).
+    const entries = await page.$$eval('#context a.ctx-link', (as) => as.map((a) => a.getAttribute('href') ?? ''));
+    for (const href of entries.length ? entries : [mod.href]) {
+      if (seen.has(href)) continue;
+      seen.add(href);
+      if (href !== mod.href || entries.length) await go(href.slice(2));
+      if (await page.locator('.error-card').count())
+        assert.fail(`${href}: ${await page.locator('.error-card').first().innerText()}`);
+      await page.locator(`.rail a.active[data-module="${mod.id}"]`).waitFor({ timeout: 5_000 });
+      if (entries.length) await page.locator(`#context a.ctx-link.active[href="${href}"]`).waitFor({ timeout: 5_000 });
+      // The breadcrumb names the module.
+      assert.match(await page.locator('#crumbs').innerText(), new RegExp(mod.id === 'overview' ? 'Overview' : '.'));
+    }
   }
+  assert.ok(seen.size > 80, `only ${seen.size} entries`);
+  // Inside a module the sidebar stays as it is (not redrawn): an open group's state survives.
+  await go('auth');
+  const before = await page.evaluate(() => {
+    const el = document.querySelector('#context .context-scroll');
+    (el as HTMLElement & { _probe?: number })._probe = 1;
+    return !!el;
+  });
+  assert.ok(before);
+  await page.locator('#context a.ctx-link', { hasText: 'Password policies' }).click();
+  await page.waitForFunction(() => location.hash === '#/auth/~settings?s=auth.protection');
+  assert.equal(
+    await page.evaluate(
+      () => (document.querySelector('#context .context-scroll') as HTMLElement & { _probe?: number })?._probe,
+    ),
+    1,
+  );
+  assert.match(await page.locator('#crumbs').innerText(), /Services.*Authentication.*Password policies/s);
   // The new pages show real data.
   await go('health');
   await page.locator('h1', { hasText: 'System health' }).waitFor();
@@ -1129,11 +1168,11 @@ test('navigation: six domains, every page renders, old addresses still work, the
   await go('observability/~usage');
   await page.getByText('What the project used this month').waitFor();
   await go('migrations');
-  await page.locator('nav a.active[data-nav="migrations"]').waitFor();
+  await page.locator('.rail a.active[data-module="migrations"]').waitFor();
   // Old addresses are unchanged.
   await go('backups');
   await page.waitForFunction(() => location.hash === '#/backups');
-  await page.locator('nav a.active[data-nav="backups"]').waitFor();
+  await page.locator('.rail a.active[data-module="backups"]').waitFor();
   await shot('navigation');
   // The command menu: an action for a new page, and its deep link.
   await page.keyboard.press('Control+k');

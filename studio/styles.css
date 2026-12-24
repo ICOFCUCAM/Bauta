@@ -80,7 +80,7 @@
   --dur: 200ms;
   --sans: 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
-  --topbar: 52px;
+  --topbar: 85px; /* header (48) and breadcrumb row (37) */
   --sidebar-w: 236px;
 }
 
@@ -418,88 +418,88 @@ kbd {
 /* ---------------------------------------------------------------- application shell */
 
 .layout {
+  --header-h: 48px;
+  --crumbs-h: 37px;
+  --rail-w: 56px;
+  --context-w: 236px;
   display: grid;
-  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: var(--header-h) minmax(0, 1fr);
   min-height: 100%;
 }
-.layout.nav-collapsed {
-  --sidebar-w: 60px;
+.layout.rail-wide {
+  --rail-w: 196px;
 }
 
-.sidebar {
-  background: var(--side-bg);
-  color: var(--side-text);
-  border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
+/* Header: identity, where you are (organisation, project, environment, branch), and tools. */
+.app-header {
+  grid-column: 1 / -1;
   position: sticky;
   top: 0;
-  height: 100vh;
-  overflow: hidden;
-  z-index: 30;
-}
-.side-head {
+  z-index: 40;
+  height: var(--header-h);
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  height: var(--topbar);
-  padding: 0 var(--space-3) 0 var(--space-4);
+  gap: var(--space-3);
+  padding: 0 var(--space-4) 0 var(--space-3);
+  background: var(--side-bg);
   border-bottom: 1px solid var(--border);
-  flex: none;
 }
-.sidebar .brand {
+.app-header .brand {
   color: var(--text);
-}
-.brand-tag {
-  font: 600 10px/1 var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--accent);
-  border: 1px solid var(--border-strong);
-  border-radius: 3px;
-  padding: var(--space-1) var(--space-1);
-}
-.side-project {
-  margin: var(--space-3) var(--space-3) var(--space-1);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
-  display: grid;
-  gap: 2px;
   flex: none;
 }
-.side-branch {
-  margin: 0 var(--space-3) var(--space-1);
+.app-header .menu-btn {
+  display: none;
+}
+.hdr-context {
   display: flex;
-  gap: var(--space-2);
   align-items: center;
-  flex: none;
-  color: var(--side-muted);
-}
-.side-branch select {
-  flex: 1;
+  gap: var(--space-2);
   min-width: 0;
-  font: 500 12px/1.3 var(--mono);
-  padding: var(--space-1) var(--space-2);
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--border);
 }
-.side-branch a {
+.hdr-org {
+  color: var(--muted);
   font-size: var(--fs-sm);
+  white-space: nowrap;
 }
-.side-project strong {
+.hdr-org[hidden] + .hdr-sep {
+  display: none;
+}
+.hdr-sep {
+  color: var(--faint);
+}
+.hdr-project {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.hdr-project strong {
   font-size: var(--fs-md);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  max-width: 220px;
 }
-.side-project span {
-  font: 500 11px/1.3 var(--mono);
-  color: var(--side-muted);
-  display: flex;
-  gap: var(--space-2);
+.hdr-project select {
+  max-width: 160px;
+  font-size: var(--fs-sm);
+  padding: 2px var(--space-2);
+}
+.env-chip {
+  display: inline-flex;
   align-items: center;
+  gap: 6px;
+  font: 500 var(--fs-xs) / 1 var(--mono);
+  color: var(--muted);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: var(--space-1) var(--space-2);
+  white-space: nowrap;
 }
 .env-dot {
   width: 7px;
@@ -511,10 +511,231 @@ kbd {
 .env-dot.production {
   background: var(--warn);
 }
-.side-scroll {
+.hdr-branch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.hdr-branch select {
+  font: 500 var(--fs-sm) / var(--lh-tight) var(--mono);
+  padding: 2px var(--space-2);
+  max-width: 160px;
+}
+.conn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.conn-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.conn[data-state='up'] .conn-dot {
+  background: var(--good);
+}
+.conn[data-state='slow'] .conn-dot {
+  background: var(--warn);
+}
+.conn[data-state='down'] .conn-dot {
+  background: var(--bad);
+}
+.conn[data-state='down'] .conn-text {
+  color: var(--bad);
+}
+.hdr-pop {
+  position: relative;
+  flex: none;
+}
+.hdr-pop > .menu {
+  right: 0;
+  top: calc(100% + 6px);
+}
+.bell-btn {
+  position: relative;
+}
+.bell-count {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--bad);
+  color: #fff;
+  font: 600 10px/16px var(--mono);
+  text-align: center;
+  padding: 0 4px;
+}
+.bell-count[hidden] {
+  display: none;
+}
+.bell-panel {
+  width: 340px;
+}
+.bell-panel .bell-item {
+  align-items: flex-start;
+}
+.bell-panel .bell-item .badge {
+  flex: none;
+}
+.app-header .account-btn {
+  width: auto;
+  padding: var(--space-1);
+}
+.app-header .account-text {
+  display: none;
+}
+.app-header .theme-btn,
+.app-header .docs-link {
+  color: var(--muted);
+}
+
+/* Left: the module rail, then the open module's own menu. */
+.sidebar {
+  grid-row: 2;
+  display: flex;
+  position: sticky;
+  top: var(--header-h);
+  height: calc(100vh - var(--header-h));
+  z-index: 30;
+  color: var(--side-text);
+}
+.rail-col {
+  width: var(--rail-w);
+  display: flex;
+  flex-direction: column;
+  background: var(--side-bg);
+  border-right: 1px solid var(--border);
+}
+.rail {
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: var(--space-2) var(--space-2);
+}
+.rail-group + .rail-group {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+.rail-area {
+  display: none;
+  padding: var(--space-1) var(--space-2);
+  font: 600 10.5px/1 var(--sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--side-muted);
+}
+.rail-wide .rail-area {
+  display: block;
+}
+.rail ul,
+.context ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1px;
+}
+.rail-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: 36px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+  color: var(--side-muted);
+  text-decoration: none;
+  position: relative;
+}
+.rail-link:hover {
+  background: var(--side-hover);
+  color: var(--side-text);
+}
+.rail-link.active {
+  background: var(--side-active);
+  color: var(--accent);
+}
+.rail-link.active::before {
+  content: '';
+  position: absolute;
+  left: -8px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+/* Names are for screen readers and the wide rail; the narrow rail shows the icon and a tooltip. */
+.rail-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.rail-wide .rail-label {
+  position: static;
+  width: auto;
+  height: auto;
+  clip-path: none;
+  font-weight: 500;
+  color: var(--side-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rail-wide .rail-link.active .rail-label {
+  color: var(--side-active-text);
+  font-weight: 600;
+}
+.rail-foot {
+  border-top: 1px solid var(--border);
+  padding: var(--space-2);
+  display: flex;
+  justify-content: center;
+}
+.rail-wide .rail-foot {
+  justify-content: flex-end;
+}
+
+.context {
+  width: var(--context-w);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  min-height: 0;
+}
+.no-context .context,
+.context-hidden .context {
+  display: none;
+}
+.context-head {
+  padding: var(--space-4) var(--space-4) var(--space-2);
+  display: grid;
+  gap: 2px;
+}
+.context-area {
+  font: 600 10.5px/1 var(--sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--side-muted);
+}
+.context-head h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+}
+.context-scroll {
   overflow-y: auto;
   flex: 1;
-  padding: var(--space-2) var(--space-2) var(--space-3);
+  padding: 0 var(--space-2) var(--space-4);
   scrollbar-width: thin;
 }
 .side-group {
@@ -553,47 +774,24 @@ kbd {
 .side-group.collapsed ul {
   display: none;
 }
-.sidebar ul {
-  list-style: none;
-  margin: 2px 0 0;
-  padding: 0;
-  display: grid;
-  gap: 1px;
-}
-.sidebar a.nav-link {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-2);
+.ctx-link {
+  display: block;
+  padding: 6px var(--space-2) 6px var(--space-3);
   border-radius: var(--radius);
   color: var(--side-text);
   text-decoration: none;
-  font-weight: 500;
-  position: relative;
+  font-size: var(--fs-md);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.sidebar a.nav-link .icon {
-  color: var(--side-muted);
-}
-.sidebar a.nav-link:hover {
+.ctx-link:hover {
   background: var(--side-hover);
 }
-.sidebar a.nav-link.active {
+.ctx-link.active {
   background: var(--side-active);
   color: var(--side-active-text);
   font-weight: 600;
-}
-.sidebar a.nav-link.active .icon {
-  color: var(--accent);
-}
-.sidebar a.nav-link.active::before {
-  content: '';
-  position: absolute;
-  left: -8px;
-  top: 6px;
-  bottom: 6px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--accent);
 }
 .nav-badge {
   margin-left: auto;
@@ -603,20 +801,12 @@ kbd {
   border-radius: 999px;
   padding: var(--space-1) var(--space-2);
 }
-.side-foot {
-  border-top: 1px solid var(--border);
-  padding: var(--space-2);
-  flex: none;
-  position: relative;
-}
 .account-btn {
   all: unset;
   box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  width: 100%;
-  padding: var(--space-2) var(--space-2);
   border-radius: var(--radius);
   cursor: pointer;
 }
@@ -674,11 +864,6 @@ kbd {
 .menu[hidden] {
   display: none;
 }
-.side-foot .menu {
-  left: 8px;
-  right: 8px;
-  bottom: calc(100% - 4px);
-}
 .menu > a,
 .menu > button {
   all: unset;
@@ -712,39 +897,6 @@ kbd {
   margin: var(--space-1) 0;
 }
 
-/* Collapsed rail: icons only. */
-.expand-btn {
-  display: none;
-}
-.nav-collapsed .expand-btn {
-  display: inline-flex;
-  margin: 0 auto var(--space-2);
-  width: 100%;
-}
-.nav-collapsed .side-head .brand span:not(.logo),
-.nav-collapsed .brand-tag,
-.nav-collapsed .side-project,
-.nav-collapsed .side-branch,
-.nav-collapsed .side-group > button,
-.nav-collapsed a.nav-link > span,
-.nav-collapsed .nav-badge,
-.nav-collapsed .account-text {
-  display: none;
-}
-.nav-collapsed .side-head {
-  padding: 0;
-  justify-content: center;
-}
-.nav-collapsed .side-head .collapse-btn {
-  display: none;
-}
-.nav-collapsed a.nav-link {
-  justify-content: center;
-}
-.nav-collapsed .side-group.collapsed ul {
-  display: grid;
-}
-
 .main-col {
   min-width: 0;
   display: flex;
@@ -760,11 +912,12 @@ kbd {
   gap: var(--space-1) var(--space-2);
   align-items: center;
 }
-.topbar {
+/* Under the header: where you are, and the button that hides the module menu. */
+.subbar {
   position: sticky;
-  top: 0;
+  top: var(--header-h);
   z-index: 20;
-  height: var(--topbar);
+  height: var(--crumbs-h);
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -773,7 +926,14 @@ kbd {
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border);
 }
-.topbar .menu-btn {
+.subbar .context-toggle {
+  margin-left: auto;
+  transform: rotate(180deg);
+}
+.context-hidden .subbar .context-toggle {
+  transform: none;
+}
+.no-context .subbar .context-toggle {
   display: none;
 }
 .crumbs-bar {
@@ -812,10 +972,6 @@ kbd {
 }
 .search-btn kbd {
   margin-left: auto;
-}
-.topbar .theme-btn,
-.topbar .docs-link {
-  color: var(--muted);
 }
 
 .content {
@@ -1550,17 +1706,17 @@ dialog.drawer > header {
 }
 
 @media (max-width: 860px) {
-  .layout,
-  .layout.nav-collapsed {
+  .layout {
     grid-template-columns: minmax(0, 1fr);
-    --sidebar-w: 0px;
   }
+  /* The rail and the module's menu become one drawer, under the header. */
   .sidebar {
     position: fixed;
     left: 0;
-    top: 0;
+    top: var(--header-h);
     bottom: 0;
-    width: min(300px, 86vw);
+    height: auto;
+    max-width: 92vw;
     transform: translateX(-102%);
     transition: transform var(--dur) var(--ease);
     box-shadow: var(--shadow-2);
@@ -1572,32 +1728,51 @@ dialog.drawer > header {
   .layout.nav-open::after {
     content: '';
     position: fixed;
-    inset: 0;
+    inset: var(--header-h) 0 0;
     background: rgb(17 22 19 / 0.4);
     z-index: 65;
   }
-  .side-head .collapse-btn {
+  .no-context .context,
+  .context-hidden .context {
+    display: flex;
+  }
+  .no-context .sidebar .context {
     display: none;
   }
-  /* The drawer always shows labels, whatever the desktop rail state. */
-  .nav-collapsed .side-project,
-  .nav-collapsed .side-group > button,
-  .nav-collapsed a.nav-link > span,
-  .nav-collapsed .account-text {
-    display: revert;
+  .rail-foot,
+  .subbar .context-toggle {
+    display: none;
   }
-  .nav-collapsed a.nav-link {
-    justify-content: flex-start;
-  }
-  .topbar {
-    padding: 0 var(--space-3);
+  .app-header {
+    padding: 0 var(--space-2);
     gap: var(--space-2);
   }
-  .topbar .menu-btn {
+  .app-header .menu-btn {
     display: inline-flex;
   }
-  .topbar .docs-link {
+  .brand-name,
+  .hdr-org,
+  .hdr-sep,
+  .hdr-branch,
+  .env-chip,
+  .conn-text,
+  .search-label,
+  .search-btn kbd,
+  .app-header .docs-link,
+  .app-header .theme-btn {
     display: none;
+  }
+  .hdr-context {
+    padding-left: var(--space-2);
+  }
+  .hdr-project strong {
+    max-width: 120px;
+  }
+  .search-btn {
+    min-width: 0;
+  }
+  .subbar {
+    padding: 0 var(--space-4);
   }
   .content {
     padding: var(--space-4) var(--space-4) var(--space-8);
@@ -4057,7 +4232,7 @@ dialog.dialog:has(.upgrade-form) {
   background: var(--panel);
 }
 /* The project switcher in the sidebar's project block (items 488/503). */
-.side-project select.project-switch {
+.hdr-project select.project-switch {
   margin-top: var(--space-1);
   width: 100%;
   min-width: 0;

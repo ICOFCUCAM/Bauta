@@ -51,7 +51,8 @@ test('invite, accept, sign in by email, set up 2FA, sign in with a code', async 
   await page.getByRole('button', { name: 'Use an access token or the service key' }).click();
   await page.fill('input[name=key]', await s.ctx.jwt.serviceKey);
   await page.click('button[type=submit]');
-  await page.click('a[data-nav=access]');
+  await page.click('.rail a[data-module=settings]');
+  await page.click('#context a[data-nav=access]');
   await page.getByRole('button', { name: 'Invite member' }).click();
   const dlg = page.locator('dialog[open]');
   await dlg.locator('input[name=email]').fill('grace@example.com');
@@ -108,7 +109,8 @@ test('invite, accept, sign in by email, set up 2FA, sign in with a code', async 
   await page.fill('input[name=code]', totp(base32Decode(secret), currentStep() + 1));
   await page.click('button[type=submit]');
   await page.waitForSelector('.account-btn:has-text("Grace"):has-text("owner")');
-  await page.click('a[data-nav=access]');
+  await page.click('.rail a[data-module=settings]');
+  await page.click('#context a[data-nav=access]');
   await page.waitForSelector('td:has-text("Grace")');
   await page.waitForSelector('td .badge.good:has-text("on")');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/members.png` });
@@ -144,7 +146,8 @@ test('team access: own profile and activity, team settings, OAuth apps, and appr
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/settings-team.png`, fullPage: true });
 
   // Register an OAuth app: the secret is shown once.
-  await page.click('a[data-nav=access]');
+  await page.click('.rail a[data-module=settings]');
+  await page.click('#context a[data-nav=access]');
   await page.waitForSelector('[data-section=oauth-apps]');
   await page.getByRole('button', { name: 'Register app' }).click();
   const dlg = page.locator('dialog[open]');

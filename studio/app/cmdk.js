@@ -5,7 +5,7 @@
  */
 import { api } from './api.js';
 import { h, icon, replace } from './dom.js';
-import { NAV_GROUPS, canSee, signOut, toggleTheme } from './main.js';
+import { canSee, signOut, toggleTheme, visibleModules } from './main.js';
 import { matches, shortcutLabel } from './shortcuts.js';
 
 /** @typedef {{ group: string; label: string; hint?: string; icon: Parameters<typeof icon>[0]; run: () => void }} Entry */
@@ -39,9 +39,14 @@ const go = (hash) => () => {
 async function entries() {
   /** @type {Entry[]} */
   const out = [];
-  for (const g of NAV_GROUPS)
-    for (const [id, label, ic, perm] of g.items)
-      if (canSee(perm)) out.push({ group: 'Pages', label, hint: g.label, icon: ic, run: go(`#/${id}`) });
+  // Every module and every entry of its sidebar, from the one navigation definition (nav.js).
+  for (const { m, v } of visibleModules()) {
+    out.push({ group: 'Pages', label: m.label, hint: 'Module', icon: m.icon, run: go(v.href) });
+    for (const s of v.sections)
+      for (const it of s.items)
+        if (it.label !== m.label)
+          out.push({ group: 'Pages', label: it.label, hint: m.label, icon: m.icon, run: go(it.href) });
+  }
   if (canSee('data:read'))
     for (const t of await tables())
       out.push({
