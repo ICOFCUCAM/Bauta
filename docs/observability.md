@@ -181,6 +181,26 @@ A part Bauta cannot measure says **Not measured** (for example the free space of
 
 `GET /admin/v1/capacity` (Studio → Capacity, and the Overview): for free disk on each server and folder, database connections (hourly peaks against `max_connections`), database size, stored files, users and realtime connections (the busiest server against `REALTIME_MAX_CONNECTIONS`), a straight line fitted by least squares through hourly averages of the sampled metrics (up to 14 days, within the metrics retention). Each item has the current value, the change per day, the value projected in 30 days, and, where there is a limit, the days until it is reached: under 7 days is failing, under 30 needs attention. With less than 24 hours of history there is no forecast and the item says so. A forecast is a trend, not a promise: a launch, an import or a clean-up changes it.
 
+## Index advisor
+
+Advisors → **Indexes**, or `GET /admin/v1/advisors/indexes` (the workload) and `POST /admin/v1/advisors/indexes {"query": "SELECT ..."}` (one query; needs `sql:read`).
+
+Bauta plans the 50 statements that take the most time in `pg_stat_statements` (statements with `$1` parameters are planned generically, which needs PostgreSQL 16). Where a plan reads a table of 1,000 rows or more by a full scan with a filter, it proposes an index on the filtered columns: equality columns first, then one range column. Tables whose leading column is already indexed are skipped.
+
+The gain is measured, not guessed: the index is built inside a transaction that is always rolled back, the planner is asked again, and the costs before and after are shown. Suggestions under a 10% gain are left out. The trial build locks writes to that table while it runs (it gives up after 2 seconds of waiting for a lock), so it is skipped on tables over 256 MB, which are proposed without a measured gain. Each suggestion comes with `CREATE INDEX CONCURRENTLY` to run by hand, and **Review and apply** for a plain `CREATE INDEX`. Only `SELECT` statements are analysed; nothing else is planned.
+
+## Behavioural baselines
+
+Studio → **Baselines**, or `GET /sentinel/v1/baselines` (`security:read`).
+
+Bauta counts requests and failed requests per credential every minute: each admin token, member, API key and the service key, and end users by role (`credential_stats`). From the last 7 days in 15-minute windows (quiet windows count as zero), it learns each route's and each credential's usual volume, its spread and its usual error share, and compares the last 15 minutes with them:
+
+- **requests**: at least 4 spreads above the usual volume (the spread is never taken below the square root of the mean), and at least 30 requests and three times the usual; an error from 8 spreads;
+- **errors**: at least 10 failures, and a failing share of at least 20% that is twice the usual share and beyond its noise; an error from 50%;
+- **new**: a token or API key with no history that makes 100 requests in 15 minutes.
+
+A series is judged after 24 hours of history and shows **Learning** until then. Every 5 minutes one server records each new deviation (at most once an hour per series and metric) and logs a `security.behaviour_anomaly` event at `warn` or `error`, which alert rules and log drains can use. These complement Sentinel's fixed thresholds: they never block a request.
+
 ## Performance advisor
 
 Observability → Database, or `GET /admin/v1/observability/performance`:

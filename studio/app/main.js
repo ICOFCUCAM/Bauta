@@ -6,6 +6,7 @@ import { setShortcutChoices, shortcutLabel } from './shortcuts.js';
 import { overviewPage } from './pages/overview.js';
 import { capacityPage, topologyPage } from './pages/command.js';
 import { privilegedPage } from './pages/privileged.js';
+import { baselinesPage } from './pages/baselines.js';
 import { tablesPage } from './pages/tables.js';
 import { SQL_STORAGE_KEYS, sqlPage } from './pages/sql.js';
 import { authPage, userPage } from './pages/auth.js';
@@ -97,6 +98,7 @@ const ROUTES = [
   { pattern: /^integrations\/pipelines\/new$/, nav: 'integrations', render: (p) => pipelinesPage(p, true) },
   { pattern: /^integrations\/pipelines\/([^/]+)$/, nav: 'integrations', render: pipelinePage },
   { pattern: /^security$/, nav: 'security', render: securityPage },
+  { pattern: /^baselines$/, nav: 'baselines', render: baselinesPage },
   { pattern: /^security\/~(rules|incidents|history)(?:\/(\d+))?$/, nav: 'security', render: securityOpsPage },
   { pattern: /^logs$/, nav: 'logs', render: logsPage },
   { pattern: /^advisors$/, nav: 'advisors', render: advisorsPage },
@@ -172,6 +174,7 @@ export const NAV_GROUPS = [
       ['issues', 'Issues', 'bolt', 'security:read'],
       ['advisors', 'Advisors', 'check', 'metrics:read'],
       ['security', 'Sentinel security', 'shield', 'security:read'],
+      ['baselines', 'Baselines', 'gauge', 'security:read'],
       ['decisions', 'Security decisions', 'check', 'security:read'],
       ['observability', 'Observability', 'chart', 'metrics:read'],
       ['backups', 'Backups', 'archive', 'backups:read'],

@@ -91,6 +91,7 @@ import { Importer } from './storage/import.js';
 import { guardedFetch } from './storage/outbound.js';
 import { redact, Telemetry } from './observability/telemetry.js';
 import { MetricsSampler } from './observability/sampler.js';
+import { baselineRoutes, detectAnomalies } from './observability/baselines.js';
 import { AlertEngine } from './observability/alerts.js';
 import { DrainShipper } from './observability/drains.js';
 import { observabilityRoutes } from './observability/routes.js';
@@ -1043,6 +1044,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       diagnosticsCache = { at: Date.now(), value: await diagnose(cfg) };
     return diagnosticsCache.value;
   };
+  baselineRoutes(app, ctx);
   observabilityRoutes(app, ctx, {
     alerts,
     drains,
@@ -1092,9 +1094,28 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       await db.query(`DELETE FROM bauta.metric_points WHERE at < now() - make_interval(days => $1)`, [
         o.metricsRetentionDays,
       ]);
+      await db.query(`DELETE FROM bauta.credential_stats WHERE minute < now() - make_interval(days => $1)`, [
+        o.metricsRetentionDays,
+      ]);
+      await db.query(`DELETE FROM bauta.behaviour_anomalies WHERE detected_at < now() - make_interval(days => $1)`, [
+        o.metricsRetentionDays,
+      ]);
     })().catch((e) => warn(`observability retention: ${(e as Error).message}`));
   }, 3_600_000);
   housekeeping.unref();
+  // Behavioural baselines (phase C2): every 5 minutes, on one server.
+  const baselines = setInterval(() => {
+    if (!leader.isLeader) return;
+    void telemetry
+      .flushRollups()
+      .then(() =>
+        detectAnomalies(db, (level, message, data) =>
+          telemetry.log({ service: 'security', level, event: 'security.behaviour_anomaly', message, data }),
+        ),
+      )
+      .catch((e) => warn(`behavioural baselines: ${(e as Error).message}`));
+  }, 300_000);
+  baselines.unref();
   // With several servers on one database, one of them runs the jobs that must run once.
   const leader = new Leader(
     () => cfg.databaseUrl,
@@ -1171,6 +1192,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     opalava,
     async close() {
       clearInterval(housekeeping);
+      clearInterval(baselines);
       risk.stop();
       await risk.settled();
       await opalava.stop();

@@ -156,6 +156,8 @@
               <li><a href="#health">Health</a></li>
               <li><a href="#topology">Topology</a></li>
               <li><a href="#capacity-forecasts">Capacity forecasts</a></li>
+              <li><a href="#index-advisor">Index advisor</a></li>
+              <li><a href="#behavioural-baselines">Behavioural baselines</a></li>
               <li><a href="#performance-advisor">Performance advisor</a></li>
               <li><a href="#status-page">Status page</a></li>
               <li><a href="#usage">Usage</a></li>
@@ -317,6 +319,19 @@
 <p>A part Bauta cannot measure says <strong>Not measured</strong> (for example the free space of an S3 bucket); nothing is shown as healthy without a measurement. The links between parts come with the response (<code>edges</code>), with requests per minute where Bauta counts them.</p>
 <h2 id="capacity-forecasts">Capacity forecasts</h2>
 <p><code>GET /admin/v1/capacity</code> (Studio → Capacity, and the Overview): for free disk on each server and folder, database connections (hourly peaks against <code>max_connections</code>), database size, stored files, users and realtime connections (the busiest server against <code>REALTIME_MAX_CONNECTIONS</code>), a straight line fitted by least squares through hourly averages of the sampled metrics (up to 14 days, within the metrics retention). Each item has the current value, the change per day, the value projected in 30 days, and, where there is a limit, the days until it is reached: under 7 days is failing, under 30 needs attention. With less than 24 hours of history there is no forecast and the item says so. A forecast is a trend, not a promise: a launch, an import or a clean-up changes it.</p>
+<h2 id="index-advisor">Index advisor</h2>
+<p>Advisors → <strong>Indexes</strong>, or <code>GET /admin/v1/advisors/indexes</code> (the workload) and <code>POST /admin/v1/advisors/indexes {&quot;query&quot;: &quot;SELECT ...&quot;}</code> (one query; needs <code>sql:read</code>).</p>
+<p>Bauta plans the 50 statements that take the most time in <code>pg_stat_statements</code> (statements with <code>$1</code> parameters are planned generically, which needs PostgreSQL 16). Where a plan reads a table of 1,000 rows or more by a full scan with a filter, it proposes an index on the filtered columns: equality columns first, then one range column. Tables whose leading column is already indexed are skipped.</p>
+<p>The gain is measured, not guessed: the index is built inside a transaction that is always rolled back, the planner is asked again, and the costs before and after are shown. Suggestions under a 10% gain are left out. The trial build locks writes to that table while it runs (it gives up after 2 seconds of waiting for a lock), so it is skipped on tables over 256 MB, which are proposed without a measured gain. Each suggestion comes with <code>CREATE INDEX CONCURRENTLY</code> to run by hand, and <strong>Review and apply</strong> for a plain <code>CREATE INDEX</code>. Only <code>SELECT</code> statements are analysed; nothing else is planned.</p>
+<h2 id="behavioural-baselines">Behavioural baselines</h2>
+<p>Studio → <strong>Baselines</strong>, or <code>GET /sentinel/v1/baselines</code> (<code>security:read</code>).</p>
+<p>Bauta counts requests and failed requests per credential every minute: each admin token, member, API key and the service key, and end users by role (<code>credential_stats</code>). From the last 7 days in 15-minute windows (quiet windows count as zero), it learns each route's and each credential's usual volume, its spread and its usual error share, and compares the last 15 minutes with them:</p>
+<ul>
+<li><strong>requests</strong>: at least 4 spreads above the usual volume (the spread is never taken below the square root of the mean), and at least 30 requests and three times the usual; an error from 8 spreads;</li>
+<li><strong>errors</strong>: at least 10 failures, and a failing share of at least 20% that is twice the usual share and beyond its noise; an error from 50%;</li>
+<li><strong>new</strong>: a token or API key with no history that makes 100 requests in 15 minutes.</li>
+</ul>
+<p>A series is judged after 24 hours of history and shows <strong>Learning</strong> until then. Every 5 minutes one server records each new deviation (at most once an hour per series and metric) and logs a <code>security.behaviour_anomaly</code> event at <code>warn</code> or <code>error</code>, which alert rules and log drains can use. These complement Sentinel's fixed thresholds: they never block a request.</p>
 <h2 id="performance-advisor">Performance advisor</h2>
 <p>Observability → Database, or <code>GET /admin/v1/observability/performance</code>:</p>
 <ul>

@@ -977,6 +977,35 @@ test('privileged access: the protection policy, and a break-glass that starts, s
   await page.locator('section', { hasText: 'History' }).getByText('ended').waitFor();
 });
 
+test('index advisor: a query on a large table gets a measured index suggestion', async () => {
+  await s.ctx.db.query(`
+    CREATE TABLE public.readings (id bigserial PRIMARY KEY, sensor int NOT NULL, at timestamptz NOT NULL);
+    INSERT INTO public.readings (sensor, at) SELECT g % 300, now() - g * interval '1 second' FROM generate_series(1, 40000) g;
+    ANALYZE public.readings;`);
+  await go('advisors/~indexes');
+  await page.getByLabel('Query to analyse').fill('SELECT * FROM public.readings WHERE sensor = 12');
+  await page.getByRole('button', { name: 'Analyse', exact: true }).click();
+  const card = page.locator('.index-suggestion', { hasText: 'public.readings' });
+  await card.getByText('lower planner cost').waitFor();
+  await card.getByText('CREATE INDEX CONCURRENTLY IF NOT EXISTS "readings_sensor_idx"').waitFor();
+  await shot('index-advisor');
+  await s.ctx.db.query('DROP TABLE public.readings');
+});
+
+test('behavioural baselines: a route’s norm and a burst that leaves it', async () => {
+  await s.ctx.db.query(`
+    INSERT INTO bauta.request_stats (minute, service, route, method, status_class, count, bytes_in, bytes_out, duration_sum, buckets)
+    SELECT date_trunc('minute', now()) - g * interval '1 minute', 'api', '/rest/v1/e2e_burst', 'GET', 2,
+           CASE WHEN g <= 5 THEN 300 ELSE 10 END, 0, 0, 50, '{}'
+      FROM generate_series(1, 2 * 24 * 60) g;`);
+  await go('baselines');
+  const row = page.locator('tr', { hasText: 'GET /rest/v1/e2e_burst' }).first();
+  await row.getByText('Unusual').waitFor();
+  await row.getByText(/requests in 15 minutes \(usually \d+\)/).waitFor();
+  await shot('baselines');
+  await s.ctx.db.query(`DELETE FROM bauta.request_stats WHERE route = '/rest/v1/e2e_burst'`);
+});
+
 test('galleries: SQL templates and quickstarts, function starters, connect targets and MCP clients', async () => {
   // A quickstart opens in a new tab and runs.
   await go('sql');

@@ -20,9 +20,9 @@ Statuses: ⬜ Not started · 🔨 Being built · ✅ Done · ⏸ Waiting for app
 
 | Phase                              | Items | Done | Pushed in   |
 | ---------------------------------- | ----- | ---- | ----------- |
-| A. Command centre                  | 3     | 3    | with B      |
-| B. Privileged access               | 4     | 4    | (this push) |
-| C. Intelligence                    | 2     | 0    |             |
+| A. Command centre                  | 3     | 3    | `53f1b93`   |
+| B. Privileged access               | 4     | 4    | `53f1b93`   |
+| C. Intelligence                    | 2     | 2    | (this push) |
 | D. Organisation layer              | 2     | 0    |             |
 | E. Developer platform              | 3     | 0    |             |
 | F. Studio information architecture | 2     | 0    |             |
@@ -49,10 +49,10 @@ Statuses: ⬜ Not started · 🔨 Being built · ✅ Done · ⏸ Waiting for app
 
 ## Phase C — Intelligence
 
-| #   | Status | Item                   | What it delivers                                                                                                  |
-| --- | ------ | ---------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| C1  | ⬜     | Workload index advisor | Index suggestions from `pg_stat_statements` and query plans, with the expected gain and the migration to apply it |
-| C2  | ⬜     | Behavioural baselines  | Per-key and per-route norms learned from traffic, and Sentinel alerts on deviation beyond fixed thresholds        |
+| #   | Status | Item                   | What it delivers                                                                                                                                    | Done in                                                                                                                                          |
+| --- | ------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| C1  | ✅     | Workload index advisor | Plans the slowest statements, proposes indexes for filtered full scans, measures the gain in a rolled-back trial; Advisors → Indexes                | `src/observability/indexes.ts`, `test/integration/index-advisor.test.ts`                                                                         |
+| C2  | ✅     | Behavioural baselines  | Per-route and per-credential norms over 7 days; bursts, error spikes and busy new tokens logged as `security.behaviour_anomaly`; Studio → Baselines | `src/observability/baselines.ts`, `migrations/0071_behaviour_baselines.sql`, `test/unit/baselines.test.ts`, `test/integration/baselines.test.ts` |
 
 ## Phase D — Organisation layer
 
