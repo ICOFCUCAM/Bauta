@@ -28,9 +28,19 @@ before(async () => {
     CREATE SCHEMA billing;
     CREATE TABLE billing.invoices (id int PRIMARY KEY, amount int);
     CREATE VIEW public.big_orders AS SELECT * FROM public.orders WHERE total > 50;`);
-  await r.end();
   writeFileSync(CSV, 'code,name\nNG,Nigeria\nGH,Ghana\n');
   chmodSync(CSV, 0o644);
+  // file_fdw reads files on the database server. When that is another machine or a container (as in
+  // CI), the server writes the same file itself.
+  try {
+    const seen = await r.query(`SELECT (pg_stat_file($1, true)).size IS NOT NULL AS ok`, [CSV]);
+    if (!seen.rows[0].ok)
+      await r.query(
+        `COPY (SELECT * FROM (VALUES ('NG', 'Nigeria'), ('GH', 'Ghana')) AS v(code, name)) TO '${CSV}' WITH (FORMAT csv, HEADER)`,
+      );
+  } finally {
+    await r.end();
+  }
   s = await freshServer('bauta_test_wrappers');
   service = await s.ctx.jwt.serviceKey;
 });
@@ -83,7 +93,9 @@ test('a PostgreSQL connection: test, browse, import, query, hidden password, rem
 
   const t = await call('POST', '/admin/v1/wrappers/shop/test');
   assert.equal(t.status, 200, JSON.stringify(t.json));
-  assert.match(t.json.detail, /^PostgreSQL 16/);
+  // The remote is a database on the test server, so it reports the same version.
+  const major = (await s.ctx.db.query(`SELECT current_setting('server_version_num')::int / 10000 AS m`)).rows[0].m;
+  assert.match(t.json.detail, new RegExp(`^PostgreSQL ${major}\\b`));
 
   const remote = await call('GET', '/admin/v1/wrappers/shop/remote');
   assert.equal(remote.status, 200, JSON.stringify(remote.json));

@@ -53,18 +53,34 @@ test('the document has a schema version, every gate, and honest results for a te
   assert.equal(byId(d, 'backups').status, 'fail');
   assert.equal(byId(d, 'api-login-role').status, 'fail');
   assert.equal(d.result, 'fail');
-  // The test cluster listens on localhost only.
+  // A cluster listening on localhost only passes. CI's container listens on every address, and only its
+  // network keeps it private, which Bauta can't see: that is a warning, never a pass.
+  const listen = (await s.ctx.db.query(`SHOW listen_addresses`)).rows[0].listen_addresses as string;
+  const localOnly = listen.split(',').every((a) => ['localhost', '127.0.0.1', '::1', ''].includes(a.trim()));
   assert.equal(
     byId(d, 'database-network-exposure').status,
-    'pass',
+    localOnly ? 'pass' : 'warn',
     byId(d, 'database-network-exposure').evidence.join(' '),
   );
   assert.equal(byId(d, 'audit-log-append-only').status, 'pass');
-  assert.equal(byId(d, 'rls-advisor').status, 'pass', byId(d, 'rls-advisor').evidence.join(' '));
+  // PostgreSQL 14 is past its end of life (November 2026): the advisor reports that, so the gate fails.
+  const major = (await s.ctx.db.query(`SELECT current_setting('server_version_num')::int / 10000 AS m`)).rows[0].m;
+  assert.equal(byId(d, 'rls-advisor').status, major < 15 ? 'fail' : 'pass', byId(d, 'rls-advisor').evidence.join(' '));
+  if (major < 15) assert.match(byId(d, 'rls-advisor').evidence.join(' '), /postgres_major_unsupported/);
   assert.equal(byId(d, 'secrets-in-logs').status, 'pass', byId(d, 'secrets-in-logs').evidence.join(' '));
   assert.equal(byId(d, 'sentinel').status, 'pass', byId(d, 'sentinel').evidence.join(' '));
-  // pg_hba has trust lines for 127.0.0.1 only: not a remote password-less login.
-  assert.equal(byId(d, 'weak-credentials').status, 'pass', byId(d, 'weak-credentials').evidence.join(' '));
+  // Trust lines for 127.0.0.1 only are not a remote password-less login, and pass. CI's container
+  // trusts every address (POSTGRES_HOST_AUTH_METHOD=trust): that is one, and the gate must fail.
+  const open = await s.ctx.db.query(
+    `SELECT count(*)::int AS n FROM pg_hba_file_rules
+      WHERE auth_method = 'trust' AND type <> 'local' AND NOT ('replication' = ANY (database))
+        AND coalesce(address, 'all') NOT IN ('127.0.0.1', '::1', 'localhost')`,
+  );
+  assert.equal(
+    byId(d, 'weak-credentials').status,
+    open.rows[0].n > 0 ? 'fail' : 'pass',
+    byId(d, 'weak-credentials').evidence.join(' '),
+  );
 });
 
 test('gates fail on an exposed table, a logged secret, a disabled audit trigger and a default password', async () => {

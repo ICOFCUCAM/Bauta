@@ -570,7 +570,8 @@ export class BackupService {
         row_counts: rowCounts,
         storage,
       };
-      await writeFile(path.join(folder, 'manifest.json'), JSON.stringify(manifest, null, 2), { mode: 0o600 });
+      // Atomically: a status request reading it mid-write would otherwise fail on half a file.
+      await writeJsonAtomic(path.join(folder, 'manifest.json'), manifest, 0o600);
       status.state = 'completed';
       await this.writeStatus(status);
       this.log.info({ id, kind, ms: Date.now() - started }, 'backup completed');

@@ -3132,6 +3132,17 @@ dialog.dialog:has(.gallery) {
 .template-card.disabled:hover {
   border-color: var(--border);
 }
+.template-card {
+  min-width: 0;
+  /* Buttons centre one line of text; a card holds a description, read from the top. */
+  justify-content: flex-start;
+  white-space: normal;
+}
+.template-card > * {
+  max-width: 100%;
+  /* Long identifiers such as match_documents(query_embedding, …) wrap instead of running into the next card. */
+  overflow-wrap: anywhere;
+}
 .template-card small {
   color: var(--muted);
   line-height: 1.35;

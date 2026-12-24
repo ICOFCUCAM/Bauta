@@ -1,9 +1,11 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import pg from 'pg';
-import { pgEnvFromUrl } from '../backup/service.js';
+import { dropUnsupportedSettings, pgEnvFromUrl } from '../backup/service.js';
 
 /**
  * Moving a Supabase project to Bauta (`bauta migrate`): the database side. The source is a
@@ -160,6 +162,8 @@ export interface TargetFacts {
   missing_users: number;
   storage_policies: PolicyInfo[];
   buckets: string[];
+  /** The target's PostgreSQL major version, when known. */
+  server_major?: number;
 }
 
 export interface PlanStep {
@@ -473,6 +477,9 @@ export async function targetFacts(targetUrl: string, sourceUrl: string, inv: Inv
       missing_users: inv.auth.present ? await missingUsers(sourceUrl, t) : 0,
       storage_policies: await policies(t, ['storage']),
       buckets,
+      server_major: Math.floor(
+        Number((await t.query(`SELECT current_setting('server_version_num') AS v`)).rows[0].v) / 10000,
+      ),
     };
   } finally {
     await t.end().catch(() => {});
@@ -790,9 +797,17 @@ export async function copyDatabase(
   });
   const listFile = path.join(o.dir, 'database.list');
   await writeFile(listFile, kept.join('\n'));
-  const restoreSql = path.join(o.dir, 'database.sql');
-  const r = await exec('pg_restore', ['--no-owner', '--no-acl', '-L', listFile, '-f', restoreSql, dump], process.env);
+  const rawSql = path.join(o.dir, 'database.raw.sql');
+  const r = await exec('pg_restore', ['--no-owner', '--no-acl', '-L', listFile, '-f', rawSql, dump], process.env);
   if (r.code !== 0) return { ...result, error: `pg_restore failed: ${lastLine(r.stderr)}` };
+  // Newer client tools write settings an older target doesn't know (pg_restore 17 starts with
+  // `SET transaction_timeout`, which PostgreSQL 16 and older reject): those header lines are dropped.
+  const restoreSql = path.join(o.dir, 'database.sql');
+  await pipeline(
+    createReadStream(rawSql),
+    dropUnsupportedSettings(facts.server_major ?? 17),
+    createWriteStream(restoreSql),
+  );
 
   const exts = extensionActions(inv, facts).filter((e) => e.action === 'create');
   const roles = new Set(facts.roles);

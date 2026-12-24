@@ -7,9 +7,10 @@
  */
 
 /**
- * `needs` is the label shown on the card; `extensions` (to be available on the server) and
- * `preload` (to be in shared_preload_libraries) are what `templateUnavailable` checks.
- * @typedef {{ id: string; kind: 'template' | 'quickstart'; group: string; title: string; description: string; sql: string; needs?: string; extensions?: string[]; preload?: string[] }} SqlTemplate
+ * `needs` is the label shown on the card; `extensions` (to be available on the server), `preload`
+ * (to be in shared_preload_libraries) and `minVersion` (server_version_num, such as 150000 for
+ * PostgreSQL 15) are what `templateUnavailable` checks.
+ * @typedef {{ id: string; kind: 'template' | 'quickstart'; group: string; title: string; description: string; sql: string; needs?: string; extensions?: string[]; preload?: string[]; minVersion?: number }} SqlTemplate
  */
 
 /** @type {SqlTemplate[]} */
@@ -42,6 +43,8 @@ create policy "Owners can do everything with their projects"
     group: 'Schema',
     title: 'Add view',
     description: 'A view that runs with the caller’s rights (security_invoker), so row level security still applies.',
+    needs: 'PostgreSQL 15 or newer',
+    minVersion: 150000,
     sql: `create view public.recent_projects
 with (security_invoker = true) as
   select id, name, created_at
@@ -1122,12 +1125,15 @@ export const SQL_TEMPLATE_GROUPS = ['Schema', 'Inspect', 'Performance', 'Auth', 
 /**
  * Why a template can't run on this database server, or null when it can. `server` is the answer of
  * GET /admin/v1/database/extensions: an extension must be available (installed or installable),
- * and one listed in `preload` must also be in shared_preload_libraries.
+ * one listed in `preload` must also be in shared_preload_libraries, and the server must be at least
+ * `minVersion`.
  * @param {SqlTemplate} t
- * @param {{ extensions: { name: string }[]; shared_preload_libraries?: string[] }} server
+ * @param {{ extensions: { name: string }[]; shared_preload_libraries?: string[]; server_version?: number }} server
  * @returns {string | null}
  */
 export function templateUnavailable(t, server) {
+  if (t.minVersion && server.server_version && server.server_version < t.minVersion)
+    return `Not available on this database server: it needs PostgreSQL ${Math.floor(t.minVersion / 10000)} or newer, and this server runs PostgreSQL ${Math.floor(server.server_version / 10000)}.`;
   const available = new Set(server.extensions.map((e) => e.name));
   const missing = (t.extensions ?? []).filter((x) => !available.has(x));
   const and = (/** @type {string[]} */ xs) =>

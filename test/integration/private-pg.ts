@@ -1,19 +1,19 @@
 /**
  * A throwaway PostgreSQL cluster for tests that need server settings the shared test server
- * does not have (shared_preload_libraries, a small max_connections). Needs PG_BIN_DIR.
+ * does not have (shared_preload_libraries, a small max_connections). Needs PostgreSQL's server programs.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { chmod, chown, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
 import { loadConfig } from '../../src/config.js';
 import { createServer, type Server } from '../../src/server.js';
+import { pgServerBin } from './pg-server-bin.js';
 
-const BIN = process.env.PG_BIN_DIR ?? '';
+const BIN = pgServerBin();
 /** Why private-cluster tests are skipped here, or false when they can run. */
-export const noPrivateCluster: string | false = (!BIN || !existsSync(path.join(BIN, 'initdb'))) && 'PG_BIN_DIR not set';
+export const noPrivateCluster: string | false = !BIN && 'no PostgreSQL server programs (initdb, pg_ctl) installed';
 
 export interface PrivateCluster {
   url: string;

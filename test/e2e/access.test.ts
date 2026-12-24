@@ -54,12 +54,18 @@ test('create a read-only token in Studio, sign in with it, and see only what it 
   await signIn(await s.ctx.jwt.serviceKey);
   await page.click('a[data-nav=access]');
   await page.waitForSelector('h1:has-text("Access")');
-  await page.getByRole('button', { name: 'New access token' }).click();
+  await page.getByRole('button', { name: 'Generate new token' }).click();
   const dlg = page.locator('dialog[open]');
   await dlg.locator('input[name=name]').fill('auditor-laptop');
-  await dlg.getByRole('button', { name: 'read only' }).click();
-  await dlg.getByRole('button', { name: 'Create token' }).click();
-  const token = (await page.locator('dialog[open] code.key').textContent())!.trim();
+  // Read-only: "read" in every permission group that has it.
+  const reads = dlg.locator('[data-group] [data-level=read]');
+  assert.ok((await reads.count()) > 0);
+  for (const b of await reads.all()) await b.click();
+  await dlg.getByRole('button', { name: 'Review' }).click();
+  await dlg.locator('.review-list').waitFor();
+  assert.doesNotMatch(await dlg.locator('.review-list').innerText(), /: write/);
+  await dlg.getByRole('button', { name: 'Generate token' }).click();
+  const token = (await page.locator('dialog[open] code[data-new-token]').textContent())!.trim();
   assert.match(token, /^stp_pat_/);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/access-new-token.png` });
   await page.locator('dialog[open]').getByRole('button', { name: 'Done' }).click();

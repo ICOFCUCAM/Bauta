@@ -344,6 +344,13 @@
 </ul>
 <h3 id="fixed">Fixed</h3>
 <ul>
+<li><strong><code>bauta upgrade</code>:</strong> when its own server rate-limits it (&quot;429 Too many requests&quot;) while it waits for the safety backup or the rehearsal, it now waits and asks again instead of aborting the upgrade.</li>
+<li><strong>Backups:</strong> a backup's manifest is written atomically. A status request that arrived while it was being written read half a file and answered 500, which made <code>bauta upgrade</code> abort its safety backup.</li>
+<li><strong>Edge Functions WebSockets:</strong> a message a function sent as soon as the connection opened (a &quot;hello&quot;) could be lost, because it arrived before the connection was bridged to the client. Such messages, and an early close, are now held until the bridge is ready.</li>
+<li>On PostgreSQL 14 the advisor's fix for a view that runs with its owner's rights was <code>ALTER VIEW … SET (security_invoker = true)</code>, which PostgreSQL 14 doesn't have (it came in 15): there it now suggests revoking the view from <code>anon</code> and <code>authenticated</code>, or forcing row level security on the tables underneath. The SQL editor's <em>Add view</em> template is marked as needing PostgreSQL 15.</li>
+<li>Migrating from Supabase (<code>bauta migrate database</code>) failed on a PostgreSQL 16 or older server with &quot;unrecognized configuration parameter transaction_timeout&quot; when the tools were version 17: the restore now drops settings the target doesn't know, as backups already did.</li>
+<li>Event webhooks: a delivery run asked for while the background one was still running returned at once and sent nothing; it now waits for that run and then sends what is due.</li>
+<li>Studio's template cards (SQL, functions, integrations) wrap long descriptions again instead of running into the next card.</li>
 <li>The &quot;Most frequently invoked&quot;, &quot;Most time consuming&quot;, &quot;Slowest execution time&quot; and &quot;Reset query statistics&quot; SQL templates failed on a database without <code>pg_stat_statements</code> installed: they now create the extension first, as the report template does.</li>
 <li>The &quot;Stream text with Claude&quot; and &quot;Structured output with Claude&quot; function starters crashed at start: the SDK reads optional environment variables, and a variable the function wasn't given threw instead of reading as unset.</li>
 <li>The advisor's &quot;Users have no second factor&quot; rule ignored phone codes: with an SMS provider and phone MFA on, it is no longer reported.</li>

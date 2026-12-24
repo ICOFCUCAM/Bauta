@@ -1,5 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -85,62 +86,13 @@ test('CORS only allows configured origins', async () => {
 
 test('app migrations run after core migrations and are recorded', async () => {
   const { rows } = await s.ctx.db.query(`SELECT source, name FROM bauta.schema_migrations ORDER BY applied_at, source`);
-  assert.deepEqual(rows, [
-    { source: 'core', name: '0001_init.sql' },
-    { source: 'core', name: '0002_audit_log.sql' },
-    { source: 'core', name: '0003_auth_flows.sql' },
-    { source: 'core', name: '0004_realtime_channels.sql' },
-    { source: 'core', name: '0005_storage_cache_control.sql' },
-    { source: 'core', name: '0006_webhooks.sql' },
-    { source: 'core', name: '0007_edge_functions.sql' },
-    { source: 'core', name: '0008_function_schedules.sql' },
-    { source: 'core', name: '0009_phone_and_passkeys.sql' },
-    { source: 'core', name: '0010_oidc_providers.sql' },
-    { source: 'core', name: '0011_recovery_points.sql' },
-    { source: 'core', name: '0012_access_tokens.sql' },
-    { source: 'core', name: '0013_admin_members.sql' },
-    { source: 'core', name: '0014_sentinel_coordination.sql' },
-    { source: 'core', name: '0015_storage_platform.sql' },
-    { source: 'core', name: '0016_observability.sql' },
-    { source: 'core', name: '0017_database_tools.sql' },
-    { source: 'core', name: '0018_advisor.sql' },
-    { source: 'core', name: '0019_sql_workspace.sql' },
-    { source: 'core', name: '0020_branches.sql' },
-    { source: 'core', name: '0021_vault_queues.sql' },
-    { source: 'core', name: '0022_supabase_compat.sql' },
-    { source: 'core', name: '0023_auth_security.sql' },
-    { source: 'core', name: '0024_function_versions.sql' },
-    { source: 'core', name: '0025_security_baseline.sql' },
-    { source: 'core', name: '0026_webhook_policies.sql' },
-    { source: 'core', name: '0027_sentinel_operations.sql' },
-    { source: 'core', name: '0028_function_operations.sql' },
-    { source: 'core', name: '0029_impersonation.sql' },
-    { source: 'core', name: '0030_token_purpose.sql' },
-    { source: 'core', name: '0031_licensing.sql' },
-    { source: 'core', name: '0032_settings.sql' },
-    { source: 'core', name: '0033_advisor_rules.sql' },
-    { source: 'core', name: '0034_sql_cron.sql' },
-    { source: 'core', name: '0035_logs_reports.sql' },
-    { source: 'core', name: '0036_auth_extensions.sql' },
-    { source: 'core', name: '0037_api_access.sql' },
-    { source: 'core', name: '0038_storage_buckets_keys.sql' },
-    { source: 'core', name: '0039_pipelines.sql' },
-    { source: 'core', name: '0040_read_replicas.sql' },
-    { source: 'core', name: '0041_branch_reviews_notebooks.sql' },
-    { source: 'core', name: '0042_auth_audit_log.sql' },
-    { source: 'core', name: '0043_team_access.sql' },
-    { source: 'core', name: '0044_logs_depth.sql' },
-    { source: 'core', name: '0045_leaked_keys.sql' },
-    { source: 'core', name: '0046_branch_assets.sql' },
-    { source: 'core', name: '0047_stripe_sync.sql' },
-    { source: 'core', name: '0048_github_connection.sql' },
-    { source: 'core', name: '0049_pipeline_warehouses.sql' },
-    { source: 'core', name: '0050_secret_rotation.sql' },
-    { source: 'core', name: '0051_access_token_details.sql' },
-    { source: 'core', name: '0052_recheck_logs.sql' },
-    { source: 'core', name: '0053_secure_email_change.sql' },
-    { source: 'app', name: '0001_notes.sql' },
-  ]);
+  // Every core migration in the folder, in order, then the app's own.
+  const core = readdirSync(coreMigrationsDir())
+    .filter((f) => f.endsWith('.sql'))
+    .sort()
+    .map((name) => ({ source: 'core', name }));
+  assert.ok(core.length > 50, 'the core migrations are found');
+  assert.deepEqual(rows, [...core, { source: 'app', name: '0001_notes.sql' }]);
   const t = await s.ctx.db.query(`SELECT to_regclass('public.notes') IS NOT NULL AS exists`);
   assert.equal(t.rows[0].exists, true);
 });

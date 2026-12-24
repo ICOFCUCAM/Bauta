@@ -46,7 +46,8 @@ export const projectRetryDelay = (attempt: number) => Math.min(6 * 3600, 30 * 2 
 export class ProjectWebhooks {
   private box: SecretBox;
   private timer?: NodeJS.Timeout;
-  private running = false;
+  /** The tick in progress, so that ticks never overlap. */
+  private running: Promise<number> | null = null;
 
   constructor(
     private ctx: Ctx,
@@ -56,7 +57,10 @@ export class ProjectWebhooks {
   }
 
   start(intervalMs = 1000) {
-    this.timer = setInterval(() => void this.tick(), intervalMs);
+    // The timer skips a beat while a tick runs; a tick called directly waits for it instead.
+    this.timer = setInterval(() => {
+      if (!this.running) void this.tick();
+    }, intervalMs);
     this.timer.unref();
   }
 
@@ -85,8 +89,18 @@ export class ProjectWebhooks {
   }
 
   async tick(): Promise<number> {
-    if (this.running) return 0;
-    this.running = true;
+    // A tick asked for while another runs waits for it and then runs, so what was due is sent.
+    while (this.running) await this.running.catch(() => 0);
+    const run = this.runTick();
+    this.running = run;
+    try {
+      return await run;
+    } finally {
+      if (this.running === run) this.running = null;
+    }
+  }
+
+  private async runTick(): Promise<number> {
     try {
       const { rows } = await this.ctx.db.query(
         `UPDATE bauta.project_webhook_deliveries d
@@ -104,8 +118,6 @@ export class ProjectWebhooks {
     } catch (err) {
       this.ctx.log.warn({ err }, 'project webhooks: worker tick failed');
       return 0;
-    } finally {
-      this.running = false;
     }
   }
 
