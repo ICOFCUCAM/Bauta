@@ -8,7 +8,7 @@ export class ApiError extends Error {
     this.status = status;
     this.code = code;
     this.requestId = requestId;
-    /** A protected operation that was refused (privileged access). @type {{ method: string; path: string } | undefined} */
+    /** A protected operation that was refused (privileged access). @type {{ method: string; path: string; body?: unknown } | undefined} */
     this.operation = undefined;
   }
 }
@@ -149,11 +149,12 @@ export const api = {
       : '';
     let res = await fetch(path + (qs === '?' ? '' : qs), { method, headers, body });
     // A protected operation (privileged access): use this member's approval for it, if there is one.
+    // Some are approved for one exact request: try each approval until one fits (a miss uses none up).
     if (res.status === 428 && this.me?.member && !headers['x-bauta-approval']) {
-      const mine = await this.approvalFor(method, path);
-      if (mine) {
+      for (const mine of await this.approvalsFor(method, path)) {
         headers['x-bauta-approval'] = mine;
         res = await fetch(path + (qs === '?' ? '' : qs), { method, headers, body });
+        if (res.status !== 428) break;
       }
     }
     if (opts.as === 'response') return res;
@@ -174,7 +175,9 @@ export const api = {
         p.request_id ?? res.headers.get('x-request-id') ?? undefined,
       );
       // What was refused, so Studio can offer to ask for an approval for exactly this.
-      if (p.error === 'approval_required') err.operation = { method, path };
+      // The body goes with it: some approvals are for one exact request.
+      if (p.error === 'approval_required')
+        err.operation = { method, path, ...(opts.body !== undefined && { body: opts.body }) };
       throw err;
     }
     if (opts.as === 'text') return res.text();
@@ -184,15 +187,16 @@ export const api = {
   },
 
   /**
-   * The id of this member's approval for an operation on a path, still unused and in time.
-   * @param {string} method @param {string} path
+   * The ids of this member's approvals for an operation on a path, still unused and in time.
+   * @param {string} method @param {string} path @returns {Promise<string[]>}
    */
-  async approvalFor(method, path) {
+  async approvalsFor(method, path) {
     const r = await fetch('/admin/v1/privileged/requests?status=approved', { headers: { apikey: this.key ?? '' } });
-    if (!r.ok) return null;
+    if (!r.ok) return [];
     const rows = /** @type {any[]} */ (await r.json());
-    const hit = rows.find((x) => x.method === method && x.path === path && x.requested_member === this.me?.member?.id);
-    return hit ? String(hit.id) : null;
+    return rows
+      .filter((x) => x.method === method && x.path === path && x.requested_member === this.me?.member?.id)
+      .map((x) => String(x.id));
   },
 
   /** @param {string} path @param {any} [query] */

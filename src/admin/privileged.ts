@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
 import type { Database } from '../db/index.js';
@@ -27,8 +28,23 @@ import {
  * Every step is in the tamper-evident audit log.
  */
 
+/** Text that may name Bauta's own schema (bauta.*): the word, or a Unicode-escaped identifier. */
+const NAMES_BAUTA = /\bbauta\b|u&"/i;
+
+export interface CatalogEntry {
+  method: string;
+  route: string;
+  label: string;
+  /**
+   * Only requests whose body matches are protected (others go through), and an approval is for that
+   * exact body: the approver sees `detail`, and the approval can't be used for another request.
+   */
+  when?: (body: Record<string, unknown>) => boolean;
+  detail?: (body: Record<string, unknown>) => string;
+}
+
 /** Operations that can be protected: the dangerous, hard-to-undo ones. */
-export const CATALOG: { method: string; route: string; label: string }[] = [
+export const CATALOG: CatalogEntry[] = [
   { method: 'POST', route: '/admin/v1/backups/:id/restore', label: 'Restore a backup' },
   { method: 'POST', route: '/admin/v1/backups/pitr/restore', label: 'Point-in-time restore' },
   { method: 'POST', route: '/admin/v1/backups/pitr/recover', label: 'Point-in-time recovery' },
@@ -46,7 +62,49 @@ export const CATALOG: { method: string; route: string; label: string }[] = [
   { method: 'POST', route: '/admin/v1/opalava/rotate-key', label: 'Rotate the OPALAVA key' },
   { method: 'POST', route: '/admin/v1/compliance/evidence/rotate-key', label: 'Rotate the evidence signing key' },
   { method: 'POST', route: '/admin/v1/queues/:name/purge', label: 'Purge a queue' },
+  {
+    method: 'POST',
+    route: '/admin/v1/sql',
+    label: "SQL that can change Bauta's own data (bauta.*)",
+    when: (b) => b.read_only !== true && typeof b.query === 'string' && NAMES_BAUTA.test(b.query),
+    detail: (b) => String(b.query),
+  },
+  { method: 'POST', route: '/admin/v1/auth/users/:id/erase', label: "Erase a user's personal data" },
+  {
+    method: 'PUT',
+    route: '/admin/v1/retention/legal-hold',
+    label: 'Release the legal hold',
+    when: (b) => b.active === false,
+    detail: (b) => `Release the legal hold${typeof b.reason === 'string' && b.reason ? `: ${b.reason}` : ''}`,
+  },
+  {
+    method: 'POST',
+    route: '/admin/v1/tokens',
+    label: 'Create a full-access token',
+    when: (b) => b.full_access === true,
+    detail: (b) => `Full-access token "${String(b.name ?? '')}"`,
+  },
 ];
+
+/** A stable digest of a request body: the same JSON gives the same digest whatever the key order. */
+export function bodyDigest(body: unknown): string {
+  const canon = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(canon)
+      : v && typeof v === 'object'
+        ? Object.fromEntries(
+            Object.keys(v as object)
+              .sort()
+              .map((k) => [k, canon((v as Record<string, unknown>)[k])]),
+          )
+        : v;
+  return createHash('sha256')
+    .update(JSON.stringify(canon(body ?? {})))
+    .digest('hex');
+}
+
+const entryOf = (method: string, route: string) => CATALOG.find((c) => c.method === method && c.route === route);
+const bodyOf = (b: unknown) => (b && typeof b === 'object' && !Array.isArray(b) ? (b as Record<string, unknown>) : {});
 /** Removing protection is itself protected (decided in setPolicy). */
 const POLICY_OP = { method: 'PUT', route: '/admin/v1/privileged/policy', label: 'Remove protection' };
 const inCatalog = (method: string, route: string) => CATALOG.some((c) => c.method === method && c.route === route);
@@ -105,11 +163,13 @@ export class PrivilegedAccess {
     const route = req.routeOptions?.url;
     if (!route || !route.startsWith('/admin/v1/')) return;
     if (!(await this.isProtected(req.method, route))) return;
-    await this.permit(ctx, req, req.method, route);
+    const entry = entryOf(req.method, route);
+    if (entry?.when && !entry.when(bodyOf(req.body))) return;
+    await this.permit(ctx, req, req.method, route, entry?.when ? bodyDigest(req.body) : null);
   }
 
   /** Let a protected operation through, or refuse it with 428. */
-  private async permit(ctx: Ctx, req: FastifyRequest, method: string, route: string) {
+  private async permit(ctx: Ctx, req: FastifyRequest, method: string, route: string, digest: string | null) {
     // Who is asking: a member session or token, or the service key (the handler checks the key too).
     if (!req.adminActor) await requireService(ctx, req);
     const actor = req.adminActor ?? SERVICE_KEY_ACTOR;
@@ -139,8 +199,9 @@ export class PrivilegedAccess {
         `UPDATE bauta.privileged_requests SET status = 'used', used_at = now()
           WHERE id = $1 AND kind = 'approval' AND status = 'approved' AND expires_at > now()
             AND method = $2 AND route = $3 AND path = $4 AND requested_member = $5
+            AND body_sha256 IS NOT DISTINCT FROM $6
           RETURNING id, decided_by`,
-        [approvalId, method, route, path, member],
+        [approvalId, method, route, path, member, digest],
       );
       if (used.rowCount) {
         await audit(ctx, req, { role: 'service_role', actor: actor.label }, 'privileged.approval_used', path, {
@@ -154,6 +215,7 @@ export class PrivilegedAccess {
     throw new ApiError(
       428,
       `This operation is protected: it needs another member's approval for ${method} ${path}` +
+        (digest ? ' with exactly this request' : '') +
         (actor.kind === 'service_key'
           ? ', which the service key can’t ask for. Start a break-glass session to use it in an emergency.'
           : '. Ask for one under Access → Privileged access, then retry with the approval.'),
@@ -226,7 +288,7 @@ export class PrivilegedAccess {
 
   /** The same check as enforce(), for an operation decided inside a handler. */
   private async requireTwoPerson(ctx: Ctx, req: FastifyRequest, method: string, route: string) {
-    await this.permit(ctx, req, method, route);
+    await this.permit(ctx, req, method, route, null);
   }
 
   // ------------------------------------------------------------------ requests
@@ -260,17 +322,37 @@ export class PrivilegedAccess {
       if (!inCatalog(method, route) && !(method === 'PUT' && route === '/admin/v1/privileged/policy'))
         throw new ApiError(400, 'Not an operation that can be protected');
       if (!pathMatches(route, path)) throw new ApiError(400, `path must be a concrete path for ${route}`);
+      // An operation protected for some bodies only: the approval is for this body.
+      const entry = entryOf(method, route);
+      let digest: string | null = null;
+      let detail: string | null = null;
+      if (entry?.when) {
+        const body = b.body;
+        if (!body || typeof body !== 'object' || Array.isArray(body))
+          throw new ApiError(400, `body is required: the approval for ${method} ${route} is for one exact request`);
+        if (!entry.when(body as Record<string, unknown>))
+          throw new ApiError(400, 'This request is not protected: it needs no approval');
+        digest = bodyDigest(body);
+        detail = entry.detail?.(body as Record<string, unknown>).slice(0, 4000) ?? null;
+      }
       const need = policyFor(method, route);
       if (typeof need === 'string' && need !== 'open' && need !== 'deny' && !actor.permissions.has(need))
         throw new ApiError(403, `You can’t do this operation yourself (it needs ${need}): ask someone who can`);
       const row = (
         await this.db.query(
-          `INSERT INTO bauta.privileged_requests (kind, method, route, path, reason, requested_by, requested_member, status, expires_at)
-           VALUES ('approval', $1, $2, $3, $4, $5, $6, 'pending', now() + make_interval(hours => $7)) RETURNING *`,
-          [method, route, path, reason, actor.label, actor.member.id, PENDING_HOURS],
+          `INSERT INTO bauta.privileged_requests (kind, method, route, path, reason, requested_by, requested_member, status, expires_at,
+                                                  body_sha256, detail)
+           VALUES ('approval', $1, $2, $3, $4, $5, $6, 'pending', now() + make_interval(hours => $7), $8, $9) RETURNING *`,
+          [method, route, path, reason, actor.label, actor.member.id, PENDING_HOURS, digest, detail],
         )
       ).rows[0];
-      await audit(ctx, req, claims, 'privileged.approval_requested', path, { request: row.id, method, route, reason });
+      await audit(ctx, req, claims, 'privileged.approval_requested', path, {
+        request: row.id,
+        method,
+        route,
+        reason,
+        ...(detail && { detail }),
+      });
       return row;
     }
     if (b.kind === 'elevation') {

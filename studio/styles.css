@@ -3699,6 +3699,17 @@ pre.inline-json {
   font-size: 0.8rem;
 }
 
+/* Privileged access: what an approval for one exact request does (the SQL, the token). */
+pre.privileged-detail {
+  margin: var(--space-1, 0.25rem) 0 0;
+  max-height: 8rem;
+  max-width: 48rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.8rem;
+}
+
 /* Notebooks (gap batch 8) */
 .notebook {
   display: flex;

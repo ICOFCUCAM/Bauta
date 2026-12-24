@@ -12,7 +12,14 @@ const ROLES = ['admin', 'developer', 'security', 'read_only', 'billing'];
 
 /** @param {any} r */
 function describe(r) {
-  if (r.kind === 'approval') return h('span', null, h('code', null, `${r.method} ${r.path}`));
+  if (r.kind === 'approval')
+    return h(
+      'span',
+      null,
+      h('code', null, `${r.method} ${r.path}`),
+      // Approved for one exact request: what it does (the SQL, the token, the release).
+      r.detail ? h('pre', { class: 'privileged-detail' }, String(r.detail)) : null,
+    );
   if (r.kind === 'elevation') return h('span', null, `Role `, h('strong', null, r.role), ` for ${r.minutes} minutes`);
   return h('strong', null, `Break-glass for ${r.minutes} minutes`);
 }
