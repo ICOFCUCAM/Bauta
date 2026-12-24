@@ -160,3 +160,54 @@ test('off-site backups: copied after each backup, listed, fetched back after los
   await s.backups.remove(b.id);
   assert.ok(![...fake.objects.keys()].some((k) => k.startsWith(`project-a/${b.id}/`)));
 });
+
+test('off-site copies are read back and checked; a damaged copy is reported (M2.3)', async () => {
+  const b = await s.backups.create('manual');
+  assert.equal(b.state, 'completed', b.error);
+  const latest = async () => {
+    for (let i = 0; i < 100; i++) {
+      const [v] = (await req('GET', '/admin/v1/backups/offsite/verifications')).json();
+      if (v?.finished_at) return v;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error('the check did not finish');
+  };
+  const first = await req('POST', '/admin/v1/backups/offsite/verify');
+  assert.equal(first.statusCode, 202, first.body);
+  const ok = await latest();
+  assert.equal(ok.ok, true, JSON.stringify(ok));
+  assert.equal(ok.kind, 'manual');
+  assert.ok(ok.checked.backups >= 1 && ok.checked.files >= 2 && ok.checked.bytes > 0, JSON.stringify(ok.checked));
+  const status = (await req('GET', '/admin/v1/backups/offsite')).json();
+  assert.equal(status.verify_schedule, '@weekly');
+  assert.equal(status.verifications[0].id, ok.id);
+
+  // Someone (or something) changes one byte of the off-site dump: same size, different content.
+  const key = `project-a/${b.id}/database.dump`;
+  const o = fake.objects.get(key)!;
+  const body = Buffer.from(o.body);
+  body[Math.floor(body.length / 2)] ^= 0xff;
+  fake.objects.set(key, { ...o, body });
+  await req('POST', '/admin/v1/backups/offsite/verify');
+  const bad = await latest();
+  assert.equal(bad.ok, false);
+  assert.ok(
+    bad.problems.some(
+      (p: { what: string; detail: string }) =>
+        p.what === `backup ${b.id}/database.dump` && /does not match/.test(p.detail),
+    ),
+    JSON.stringify(bad.problems),
+  );
+  // A file gone from the bucket is reported too.
+  fake.objects.delete(`project-a/${b.id}/manifest.json`);
+  await req('POST', '/admin/v1/backups/offsite/verify');
+  const gone = await latest();
+  assert.ok(gone.problems.some((p: { detail: string }) => /manifest\.json is missing/.test(p.detail)));
+  // Sentinel's posture check reports it.
+  const findings = await s.ctx.auditor.audit();
+  const f = findings.find((x: { id: string }) => x.id === 'offsite-copies-damaged');
+  assert.ok(f && f.level === 'high', JSON.stringify(findings.map((x: { id: string }) => x.id)));
+  const logged = await s.ctx.db.query(`SELECT 1 FROM bauta.audit_log WHERE action = 'backup.offsite.verify'`);
+  assert.ok(logged.rowCount! >= 3);
+  await s.backups.remove(b.id);
+});

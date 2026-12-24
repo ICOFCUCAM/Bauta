@@ -642,6 +642,8 @@ export interface BackupConfig {
   pgBinDir?: string;
   /** Copy each completed backup to an S3-compatible bucket (off-site). */
   s3: S3Target | null;
+  /** Cron (UTC) for reading every off-site copy back and checking it (M2.3), or null for never. */
+  offsiteVerifySchedule: string | null;
   pitr: PitrConfig;
 }
 
@@ -1309,6 +1311,10 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     retentionCount: int('BACKUP_RETENTION_COUNT', 7, 1, 10_000),
     retentionDays: int('BACKUP_RETENTION_DAYS', 30, 1, 36_500),
     verify: bool('BACKUP_VERIFY', true),
+    offsiteVerifySchedule: (() => {
+      const v = str('BACKUP_OFFSITE_VERIFY_SCHEDULE', '@weekly').trim();
+      return ['off', 'none', ''].includes(v.toLowerCase()) ? null : v;
+    })(),
     encryptionKey: opt('BACKUP_ENCRYPTION_KEY'),
     pgBinDir: opt('PG_BIN_DIR'),
     s3: s3Target('BACKUP_S3_', 'Off-site backups (BACKUP_S3_BUCKET)'),
@@ -1333,6 +1339,13 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
       parseCron(backups.schedule);
     } catch (e) {
       problems.push(`BACKUP_SCHEDULE: ${(e as Error).message}`);
+    }
+  }
+  if (backups.offsiteVerifySchedule) {
+    try {
+      parseCron(backups.offsiteVerifySchedule);
+    } catch (e) {
+      problems.push(`BACKUP_OFFSITE_VERIFY_SCHEDULE: ${(e as Error).message}`);
     }
   }
   if (backups.encryptionKey !== undefined && backups.encryptionKey.length < 16) {

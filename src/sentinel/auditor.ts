@@ -9,6 +9,7 @@ import type { Config } from '../config.js';
 import type { DriftDetector } from './drift.js';
 import type { Database } from '../db/index.js';
 import type { Sentinel } from './index.js';
+import type { OffsiteVerifier } from '../backup/offsite-verify.js';
 import type { UploadInspector } from './uploads.js';
 
 export type Level = 'critical' | 'high' | 'medium' | 'low' | 'info';
@@ -47,6 +48,8 @@ export class Auditor {
   /** Set by the server; lets the audit check backup health. */
   backups?: BackupService;
   pitr?: PitrService;
+  /** Set by the server: scheduled re-checks of off-site copies (M2.3). */
+  offsiteVerifier?: OffsiteVerifier;
   /** Set by the server: how security counters are shared between servers. */
   coordination?: { counters: SharedCounters; coordinator: Coordinator };
   /** Set by the server: the upload checks (virus-scan health). */
@@ -381,6 +384,22 @@ export class Auditor {
           title: 'The latest backup failed its restore test',
           detail: 'A backup that cannot be restored does not protect you. The Backups page shows what went wrong.',
           fix: 'Fix the cause, take a new backup and check that its verification passes.',
+        });
+      }
+    }
+    // Off-site copies read back and checked (M2.3): the latest finished check.
+    if (this.offsiteVerifier?.configured) {
+      const last = (await this.offsiteVerifier.history(5).catch(() => [])).find((v) => v.finished_at);
+      if (last && last.ok === false) {
+        const n = last.problems.length;
+        f.push({
+          id: 'offsite-copies-damaged',
+          level: n ? 'high' : 'medium',
+          title: n ? 'Off-site backup copies failed their check' : 'The off-site backup check could not finish',
+          detail: n
+            ? `The check on ${new Date(last.started_at).toISOString()} found ${n} problem(s), e.g. ${last.problems[0].what}: ${last.problems[0].detail}.`
+            : `The check on ${new Date(last.started_at).toISOString()} stopped: ${last.error}.`,
+          fix: 'Look at Backups → Off-site in Studio. Copy the affected backups again (POST /admin/v1/backups/{id}/offsite), check the bucket for lifecycle rules or deletions, then run the check again.',
         });
       }
     }

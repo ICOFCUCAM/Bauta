@@ -144,6 +144,7 @@ import { runGates } from './ops/gates.js';
 import { resealFunctionSecrets } from './functions/secret-key.js';
 import { sealAuthAudit } from './auth/audit-chain.js';
 import { queueMinute } from './admin/queue-policies.js';
+import { OffsiteVerifier } from './backup/offsite-verify.js';
 import { VERSION } from './version.js';
 
 export { VERSION };
@@ -971,7 +972,15 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   });
   adminRoutes(app, ctx);
   settingsRoutes(app, ctx, settings, coordinator);
-  backupRoutes(app, ctx, backups, pitr);
+  // Off-site copies read back and checked on BACKUP_OFFSITE_VERIFY_SCHEDULE (M2.3), on one server.
+  const offsiteVerifier = new OffsiteVerifier(db, backups, pitr, () => cfg.backups.offsiteVerifySchedule, app.log);
+  auditor.offsiteVerifier = offsiteVerifier;
+  backupRoutes(app, ctx, backups, pitr, offsiteVerifier);
+  const offsiteTimer = setInterval(() => {
+    if (!leader.isLeader) return;
+    void offsiteVerifier.tick().catch((e) => warn(`off-site backup check: ${(e as Error).message}`));
+  }, 600_000);
+  offsiteTimer.unref();
   const members = new MemberService(db, cfg, access, sentinel);
   members.mailer = auth.mailer;
   memberRoutes(app, ctx, members);
@@ -1352,6 +1361,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
       clearInterval(housekeeping);
       clearInterval(baselines);
       clearInterval(rolesTimer);
+      clearInterval(offsiteTimer);
       clearInterval(queueJob);
       clearInterval(authChainTimer);
       risk.stop();

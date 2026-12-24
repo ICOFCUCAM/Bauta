@@ -2,13 +2,20 @@ import type { FastifyInstance } from 'fastify';
 import { audit, requireService, type Ctx } from '../context.js';
 import { ApiError } from '../rest/query.js';
 import type { PitrService } from './pitr.js';
+import type { OffsiteVerifier } from './offsite-verify.js';
 import { BackupService } from './service.js';
 
 /**
  * Backups API (service key). Long operations run in the background and
  * return 202; poll GET /admin/v1/backups for progress.
  */
-export function backupRoutes(app: FastifyInstance, ctx: Ctx, backups: BackupService, pitr: PitrService) {
+export function backupRoutes(
+  app: FastifyInstance,
+  ctx: Ctx,
+  backups: BackupService,
+  pitr: PitrService,
+  verifier?: OffsiteVerifier,
+) {
   const cfg = ctx.cfg.backups;
   const background = (what: string, p: Promise<unknown>) =>
     void p.catch((e) => {
@@ -54,7 +61,28 @@ export function backupRoutes(app: FastifyInstance, ctx: Ctx, backups: BackupServ
   /** Backups in the off-site bucket (including any no longer on this server). */
   app.get('/admin/v1/backups/offsite', async (req) => {
     await requireService(ctx, req);
-    return { location: backups.offsite?.location ?? null, backups: await backups.listOffsite() };
+    return {
+      location: backups.offsite?.location ?? null,
+      backups: await backups.listOffsite(),
+      verify_schedule: cfg.offsiteVerifySchedule,
+      next_verification_at: (await verifier?.nextAt())?.toISOString() ?? null,
+      verifications: (await verifier?.history(5)) ?? [],
+    };
+  });
+
+  /** Read every off-site copy back and check it now (M2.3); the result is in /offsite/verifications. */
+  app.post('/admin/v1/backups/offsite/verify', async (req, reply) => {
+    const admin = await requireService(ctx, req);
+    if (!verifier?.configured)
+      throw new ApiError(400, 'Off-site backups are not configured (BACKUP_S3_BUCKET)', 'offsite_off');
+    await audit(ctx, req, admin, 'backup.offsite.verify', null);
+    background('off-site check', verifier.run('manual'));
+    return reply.code(202).send({ status: 'started' });
+  });
+
+  app.get('/admin/v1/backups/offsite/verifications', async (req) => {
+    await requireService(ctx, req);
+    return (await verifier?.history(Number((req.query as { limit?: string }).limit) || 20)) ?? [];
   });
 
   /** Copy a backup off-site now (e.g. one taken before off-site copies were set up). */

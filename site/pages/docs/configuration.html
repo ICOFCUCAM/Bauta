@@ -477,6 +477,7 @@
 <tr><td><code>BACKUP_DIR</code></td><td><code>./backups</code></td><td>Where backups go: another disk or a network volume, shared by all servers</td></tr>
 <tr><td><code>BACKUP_RETENTION_COUNT</code> / <code>BACKUP_RETENTION_DAYS</code></td><td><code>7</code> / <code>30</code></td><td>How many backups to keep, and for how long</td></tr>
 <tr><td><code>BACKUP_VERIFY</code></td><td><code>true</code></td><td>Test-restore every backup into a temporary database</td></tr>
+<tr><td><code>BACKUP_OFFSITE_VERIFY_SCHEDULE</code></td><td><code>@weekly</code></td><td>When every off-site copy is read back and checked (cron, UTC; <code>off</code> to stop). See <a href="/docs/backups#checking-off-site-copies">Checking off-site copies</a></td></tr>
 <tr><td><code>BACKUP_ENCRYPTION_KEY</code></td><td>—</td><td>Passphrase (16+ characters) for AES-256-GCM encryption of backups. Keep a copy: without it, backups can’t be restored.</td></tr>
 <tr><td><code>PG_BIN_DIR</code></td><td>on <code>PATH</code></td><td>Folder with <code>pg_dump</code> and <code>pg_restore</code> (at least your server’s version)</td></tr>
 <tr><td><code>PITR_ENABLED</code></td><td><code>false</code></td><td>Point-in-time recovery: stream WAL and take base backups. The role needs <code>REPLICATION</code>. See <a href="/docs/backups#point-in-time-recovery">backups.md</a>.</td></tr>

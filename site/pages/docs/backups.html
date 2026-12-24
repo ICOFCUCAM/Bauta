@@ -346,6 +346,14 @@ BACKUP_ENCRYPTION_KEY=&lt;a long random passphrase&gt;     # strongly recommende
 <li><strong>Set <code>BACKUP_ENCRYPTION_KEY</code></strong>: then copies are encrypted before they leave the server. Diagnostics warn when off-site copies are not encrypted.</li>
 <li><strong>After losing the server's disk</strong>: <code>GET /admin/v1/backups/offsite</code> lists the copies; <code>POST /admin/v1/backups/{id}/fetch</code> downloads one to <code>BACKUP_DIR</code> and checks every file against its manifest; then verify or restore it as usual.</li>
 </ul>
+<h3 id="checking-off-site-copies">Checking off-site copies</h3>
+<p>A copy that was complete when it was uploaded can still be lost or damaged later: a lifecycle rule, a fault at the provider, or someone with the bucket's keys. So every copy is read back in full and checked on <code>BACKUP_OFFSITE_VERIFY_SCHEDULE</code> (cron, UTC; default <code>@weekly</code>; <code>off</code> to stop), on one server:</p>
+<ul>
+<li><strong>Daily backups:</strong> each one's <code>manifest.json</code> is read back, then every file in it is streamed from the bucket and its SHA-256 and size compared with the manifest.</li>
+<li><strong>PITR base backups:</strong> the archive file against the SHA-256 in its <code>status.json</code>.</li>
+<li><strong>PITR WAL files:</strong> against this server's copy, byte for byte, while it still has one (WAL has no recorded checksum). Files only off-site are counted as present but not checked (<code>wal_unchecked</code>).</li>
+</ul>
+<p>Each run is recorded with what it checked and every problem (missing, unreadable, or different from what was recorded): <code>GET /admin/v1/backups/offsite/verifications</code>, and the newest five in <code>GET /admin/v1/backups/offsite</code>. <strong>Check now</strong> is <code>POST /admin/v1/backups/offsite/verify</code> (audited as <code>backup.offsite.verify</code>). Problems are logged as errors and raise the posture finding <em>Off-site backup copies failed their check</em> (high). A check reads every byte off-site, so it counts towards the bucket's egress.</p>
 <h3 id="point-in-time-recovery-off-site">Point-in-time recovery off-site</h3>
 <p>With PITR on, the archive is copied to the same bucket, under <code>&lt;prefix&gt;pitr/</code>: <code>wal/</code> (each archived segment, a few seconds after it completes), <code>base/&lt;id&gt;/</code> (each completed base backup, <code>status.json</code> last) and <code>key.json</code> (the salt the encryption key is derived with; the passphrase never leaves the server).</p>
 <ul>

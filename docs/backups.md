@@ -221,6 +221,16 @@ Set an S3-compatible bucket (AWS S3, Cloudflare R2, Backblaze B2, Wasabi, a self
 - **Set `BACKUP_ENCRYPTION_KEY`**: then copies are encrypted before they leave the server. Diagnostics warn when off-site copies are not encrypted.
 - **After losing the server's disk**: `GET /admin/v1/backups/offsite` lists the copies; `POST /admin/v1/backups/{id}/fetch` downloads one to `BACKUP_DIR` and checks every file against its manifest; then verify or restore it as usual.
 
+### Checking off-site copies
+
+A copy that was complete when it was uploaded can still be lost or damaged later: a lifecycle rule, a fault at the provider, or someone with the bucket's keys. So every copy is read back in full and checked on `BACKUP_OFFSITE_VERIFY_SCHEDULE` (cron, UTC; default `@weekly`; `off` to stop), on one server:
+
+- **Daily backups:** each one's `manifest.json` is read back, then every file in it is streamed from the bucket and its SHA-256 and size compared with the manifest.
+- **PITR base backups:** the archive file against the SHA-256 in its `status.json`.
+- **PITR WAL files:** against this server's copy, byte for byte, while it still has one (WAL has no recorded checksum). Files only off-site are counted as present but not checked (`wal_unchecked`).
+
+Each run is recorded with what it checked and every problem (missing, unreadable, or different from what was recorded): `GET /admin/v1/backups/offsite/verifications`, and the newest five in `GET /admin/v1/backups/offsite`. **Check now** is `POST /admin/v1/backups/offsite/verify` (audited as `backup.offsite.verify`). Problems are logged as errors and raise the posture finding _Off-site backup copies failed their check_ (high). A check reads every byte off-site, so it counts towards the bucket's egress.
+
 ### Point-in-time recovery off-site
 
 With PITR on, the archive is copied to the same bucket, under `<prefix>pitr/`: `wal/` (each archived segment, a few seconds after it completes), `base/<id>/` (each completed base backup, `status.json` last) and `key.json` (the salt the encryption key is derived with; the passphrase never leaves the server).

@@ -535,6 +535,16 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Export'), ...errors(401, 404, 429) },
         }),
       },
+      '/auth/v1/user/identities/authorize': {
+        get: op('Auth', 'Link another sign-in provider to this account (AUTH_MANUAL_LINKING)', USER, {
+          parameters: [
+            query('provider', 'The provider to link'),
+            query('redirect_to', 'Where to go after linking'),
+            query('skip_http_redirect', 'true: return {url} instead of redirecting'),
+          ],
+          responses: { 200: ok('{url}'), 302: ok('To the provider'), ...errors(401, 403, 404, 422) },
+        }),
+      },
       '/auth/v1/user/identities/{id}': {
         delete: op('Auth', 'Unlink an OAuth identity (at least one sign-in method must remain)', USER, {
           parameters: [path('id', 'Identity id')],
@@ -806,6 +816,21 @@ export function openApiSpec(): Record<string, unknown> {
         post: op('Auth', 'Create an MFA challenge', USER, {
           parameters: [path('id', 'Factor id')],
           responses: { 200: ok('Challenge'), ...errors(404) },
+        }),
+      },
+      '/auth/v1/factors/recovery-codes': {
+        post: op('Auth', 'Create 10 one-time recovery codes (shown once; replaces the old ones)', USER, {
+          description: 'Needs a verified factor, and an aal2 session once the user has one.',
+          responses: { 200: ok('{codes}'), ...errors(401, 403, 409) },
+        }),
+        get: op('Auth', 'How many recovery codes the user has, and how many are left', USER, {
+          responses: { 200: ok('{total, remaining}'), ...errors(401) },
+        }),
+      },
+      '/auth/v1/factors/recovery': {
+        post: op('Auth', 'Spend a recovery code: upgrades the session to aal2', USER, {
+          requestBody: body({ type: 'object', required: ['code'], properties: { code: { type: 'string' } } }),
+          responses: { 200: ok('Session', ref('Session')), ...errors(401, 409, 422, 429) },
         }),
       },
       '/auth/v1/factors/{id}/verify': {
@@ -2594,6 +2619,17 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Off-site backups') },
         }),
       },
+      '/admin/v1/backups/offsite/verify': {
+        post: op('Backups', 'Read every off-site copy back and check it now (runs in the background)', SERVICE, {
+          responses: { 202: ok('Started'), ...errors(400) },
+        }),
+      },
+      '/admin/v1/backups/offsite/verifications': {
+        get: op('Backups', 'Off-site checks, newest first: what was checked and every problem found', SERVICE, {
+          parameters: [query('limit', 'Max 200 (default 20)', { type: 'integer' })],
+          responses: { 200: ok('Checks') },
+        }),
+      },
       '/admin/v1/backups/{id}/offsite': {
         post: op('Backups', 'Copy a backup off-site now', SERVICE, {
           parameters: [path('id', 'Backup id')],
@@ -3198,6 +3234,16 @@ export function openApiSpec(): Record<string, unknown> {
               'Schemas the REST API doesn’t expose need sql:read. Bauta’s own schemas are not listed; platform schemas (auth, storage, realtime...) are marked read_only. Studio reads and edits their rows through /rest/v1 with Accept-Profile or Content-Profile, which for those schemas also needs sql:read or sql:write and runs as the database owner.',
             parameters: [query('schema', 'The schema (default: the API’s first schema)')],
             responses: { 200: ok('Schema'), ...errors(403, 404) },
+          },
+        ),
+      },
+      '/admin/v1/me/sign-in': {
+        post: op(
+          'Access',
+          'Record a Studio sign-in with a key (audited; a service-key sign-in is a security event)',
+          SERVICE,
+          {
+            responses: { 200: ok('{recorded: true}'), ...errors(401) },
           },
         ),
       },

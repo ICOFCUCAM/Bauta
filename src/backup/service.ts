@@ -278,6 +278,10 @@ export class BackupService {
   private get dir() {
     return path.resolve(this.cfg.backups.dir);
   }
+  /** BACKUP_DIR, resolved. */
+  get dirPath() {
+    return this.dir;
+  }
 
   // ------------------------------------------------------------------ tools and connection details
 
