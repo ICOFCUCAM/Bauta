@@ -1339,8 +1339,14 @@ test('database depth: a policy from a template, tested as a role, settings, cron
     { Name: 'tick', 'Schedule (cron, UTC)': '*/10 * * * *', 'SQL to run': 'UPDATE public.ticks SET n = n + 1' },
     'Create job',
   );
-  const job = page.locator('tr', { has: page.locator('a', { hasText: /^tick$/ }) });
+  const job = page.locator('tr', { has: page.locator('a', { hasText: /^tick$/ }) }).first();
   await job.waitFor();
+  // Every schedule on the project in one list (M2.7).
+  await page
+    .getByRole('region', { name: 'Every schedule' })
+    .locator('tr', { hasText: 'SQL cron' })
+    .filter({ hasText: 'tick' })
+    .waitFor();
   await page.evaluate(() => document.getElementById('toasts')?.replaceChildren());
   await job.getByRole('button', { name: 'Run now' }).click();
   await page.locator('.toast', { hasText: 'tick: UPDATE 1' }).waitFor();

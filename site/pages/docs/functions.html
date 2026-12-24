@@ -244,6 +244,9 @@
 <li>Each run is a <code>POST</code> (or the <code>method</code> you set) with <code>body</code> as JSON and an <code>x-bauta-schedule: &lt;name&gt;</code> header. The platform sets that header and strips it from outside requests, so a function can trust it. Scheduled runs don't need an API key, even when <code>verify_jwt</code> is on.</li>
 <li><strong>One server runs each job.</strong> When you run several Bauta servers, each due run is claimed in the database (<code>FOR UPDATE SKIP LOCKED</code>), so exactly one of them runs it. Runs missed while every server was down happen once at start-up, not once per missed slot.</li>
 <li>Each run appears in the function's logs, marked as scheduled. The schedule shows its last status and next run time. <strong>Run now</strong> triggers it immediately, and schedules can be paused.</li>
+<li><strong>Retries.</strong> A run that fails (status 400 or above, or an error) is tried again when the schedule has <code>max_retries</code> (0–10, default 0): after <code>retry_backoff_sec</code> (default 30), then twice as long each time, up to a day. Every attempt of one occurrence gets the same <code>idempotency-key: &lt;schedule id&gt;:&lt;scheduled time&gt;</code> header, and <code>x-bauta-attempt: &lt;n&gt;</code>, so a function can skip work an earlier attempt finished. When the next occurrence comes due, it replaces a retry still waiting. Each run records its attempt and whether it was scheduled, a retry or run by hand.</li>
+<li>A run cut short by its server stopping is not run again; the next occurrence runs as usual. See <a href="#delivery-guarantees">Delivery guarantees</a>.</li>
+<li>Every schedule on the project (SQL cron, functions, workflows and Bauta's own) is in one list: <code>GET /admin/v1/schedules</code>, and <strong>Database → Cron → Every schedule</strong> in Studio.</li>
 <li>Set <code>FUNCTIONS_SCHEDULER_ENABLED=false</code> on servers that shouldn't run schedules.</li>
 </ul>
 <h2 id="security-model">Security model</h2>
@@ -353,6 +356,21 @@
   &quot;max_attempts&quot;: 3
 }</code></pre>
 <p>A step that fails ends the attempt; the run is tried again after 10, 20, 40… seconds, from the step that failed (steps that succeeded don't run twice), until <code>max_attempts</code>. A failed run can be tried again from Studio or <code>POST /admin/v1/workflows/runs/&lt;id&gt;/retry</code>. Any number of servers can run workflows: runs are claimed with a lease, and a run whose server stopped is picked up when the lease ends. Reading workflows needs <code>functions:read</code>, changing and running them <code>functions:write</code>. Finished runs are kept as long as logs (<code>LOG_RETENTION_DAYS</code>).</p>
+<h3 id="delivery-guarantees">Delivery guarantees</h3>
+<p>What each part of Bauta promises when something fails or a server stops in the middle:</p>
+<div class="doc-table" tabindex="0"><table>
+<thead><tr><th>What</th><th>Guarantee</th><th>Repeats carry</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>Database webhooks</td><td>At least once</td><td><code>x-bauta-idempotency-key: &lt;webhook id&gt;:&lt;delivery id&gt;</code></td><td>Retried with backoff up to <code>max_attempts</code>, then <code>dead</code>; can be replayed. See <a href="/docs/api">api.md</a>.</td></tr>
+<tr><td>Warehouse replication</td><td>At least once</td><td><code>x-bauta-idempotency-key</code> per batch</td><td>Batches in commit order; see <a href="/docs/integrations">integrations.md</a>.</td></tr>
+<tr><td>Workflow steps</td><td>At least once per step</td><td><code>x-bauta-idempotency-key</code> (HTTP steps), <code>idempotency-key</code> (function steps): <code>&lt;run id&gt;:&lt;step name&gt;</code>; <code>run.attempt</code> in the context</td><td>A run is tried again from the failed step; steps that succeeded are not run again. A run whose server stopped is taken over when its lease runs out. SQL steps are one transaction each.</td></tr>
+<tr><td>Queue messages (pgmq)</td><td>At least once</td><td><code>msg_id</code> and <code>read_ct</code></td><td>A message comes back when its visibility timeout runs out. With a dead-letter setting it moves aside after <code>max_reads</code>. See <a href="/docs/database#dead-letter-queues">database.md</a>.</td></tr>
+<tr><td>Scheduled functions</td><td>At most once per attempt; retried on failure with <code>max_retries</code></td><td><code>idempotency-key: &lt;schedule id&gt;:&lt;scheduled time&gt;</code>, <code>x-bauta-attempt</code></td><td>One server claims each occurrence. A run cut short by its server stopping is not retried.</td></tr>
+<tr><td>SQL cron</td><td>At most once per attempt; retried on failure with <code>max_retries</code></td><td><code>bauta.cron_idempotency_key</code>, <code>bauta.cron_attempt</code> settings</td><td>Each attempt is one transaction: it commits whole or not at all. A run cut short by its server stopping is rolled back and not retried.</td></tr>
+<tr><td>Realtime (Broadcast, Presence, database changes)</td><td>At most once</td><td>—</td><td>A client that is disconnected misses messages sent meanwhile. Read the table again after reconnecting.</td></tr>
+</tbody>
+</table></div>
+<p>&quot;At least once&quot; means a receiver can see the same thing twice. Use the key to recognise a repeat, for example a unique index on it in the table the receiver writes to.</p>
           </div>
         </article>
       </div>

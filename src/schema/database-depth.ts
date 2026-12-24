@@ -7,6 +7,7 @@ import { tlsStatus } from '../db/tls.js';
 import { nextRun, parseCron } from '../functions/cron.js';
 import { topStatements, type StatementSort } from '../observability/analytics.js';
 import { ApiError } from '../rest/query.js';
+import { claimKind, idempotencyKey, retryDelay, retryFields } from '../functions/retry.js';
 import { PLATFORM_SCHEMAS, qi, ql } from './catalog.js';
 
 /**
@@ -74,6 +75,11 @@ export interface CronJob {
   schedule: string;
   command: string;
   timeout_sec: number;
+  max_retries?: number;
+  retry_backoff_sec?: number;
+  /** Set when claimed: which attempt of which occurrence (M2.7). */
+  attempt?: number;
+  occurrence?: Date;
 }
 
 /**
@@ -104,7 +110,7 @@ export class SqlCron {
     try {
       const due = await this.claim();
       const runs = due.map((j) => {
-        const p = this.run(j, 'schedule').finally(() => this.inflight.delete(p));
+        const p = this.run(j, (j.attempt ?? 1) > 1 ? 'retry' : 'schedule').finally(() => this.inflight.delete(p));
         this.inflight.add(p);
         return p;
       });
@@ -122,26 +128,51 @@ export class SqlCron {
     const c = await this.ctx.db.pool.connect();
     try {
       await c.query('BEGIN');
-      const { rows } = await c.query<CronJob>(
-        `SELECT id, name, schedule, command, timeout_sec FROM bauta.cron_jobs
-          WHERE enabled AND next_run_at <= now() ORDER BY next_run_at LIMIT 20 FOR UPDATE SKIP LOCKED`,
+      const { rows } = await c.query<
+        CronJob & { next_run_at: Date; retry_at: Date | null; retry_attempt: number; occurrence_at: Date | null }
+      >(
+        `SELECT id, name, schedule, command, timeout_sec, max_retries, retry_backoff_sec,
+                next_run_at, retry_at, retry_attempt, occurrence_at
+           FROM bauta.cron_jobs
+          WHERE enabled AND (next_run_at <= now() OR retry_at <= now())
+          ORDER BY least(next_run_at, coalesce(retry_at, next_run_at)) LIMIT 20 FOR UPDATE SKIP LOCKED`,
       );
       const now = (await c.query<{ t: Date }>(`SELECT now() AS t`)).rows[0].t;
+      const claimed: CronJob[] = [];
       for (const j of rows) {
+        const k = claimKind({ ...j, now });
+        const job: CronJob = {
+          id: j.id,
+          name: j.name,
+          schedule: j.schedule,
+          command: j.command,
+          timeout_sec: j.timeout_sec,
+          max_retries: j.max_retries,
+          retry_backoff_sec: j.retry_backoff_sec,
+          attempt: k.attempt,
+          occurrence: k.occurrence,
+        };
+        if (k.kind === 'retry') {
+          await c.query(`UPDATE bauta.cron_jobs SET retry_at = NULL WHERE id = $1`, [j.id]);
+          claimed.push(job);
+          continue;
+        }
         let next: Date | null = null;
         try {
           next = nextRun(parseCron(j.schedule), now);
         } catch {
           // Validated on write; only an edit by hand in SQL gets here. Switch the job off.
         }
-        await c.query(`UPDATE bauta.cron_jobs SET next_run_at = $2, enabled = $3 WHERE id = $1`, [
-          j.id,
-          next,
-          next !== null,
-        ]);
+        // A new occurrence replaces a retry of the previous one that is still waiting.
+        await c.query(
+          `UPDATE bauta.cron_jobs SET next_run_at = $2, enabled = $3, occurrence_at = $4, retry_at = NULL, retry_attempt = 0
+            WHERE id = $1`,
+          [j.id, next, next !== null, k.occurrence],
+        );
+        if (next !== null) claimed.push(job);
       }
       await c.query('COMMIT');
-      return rows;
+      return claimed;
     } catch (e) {
       await c.query('ROLLBACK').catch(() => {});
       throw e;
@@ -151,12 +182,15 @@ export class SqlCron {
   }
 
   /** Run a job's SQL in one transaction with its timeout, and record the run. */
-  async run(j: CronJob, trigger: 'schedule' | 'manual') {
+  async run(j: CronJob, trigger: 'schedule' | 'manual' | 'retry') {
     const { db } = this.ctx;
+    const attempt = trigger === 'manual' ? 1 : (j.attempt ?? 1);
+    const occurrence = trigger === 'manual' ? null : (j.occurrence ?? null);
     const runId = (
       await db.query<{ id: string }>(
-        `INSERT INTO bauta.cron_runs (job_id, status, trigger) VALUES ($1, 'running', $2) RETURNING id`,
-        [j.id, trigger],
+        `INSERT INTO bauta.cron_runs (job_id, status, trigger, attempt, occurrence_at)
+         VALUES ($1, 'running', $2, $3, $4) RETURNING id`,
+        [j.id, trigger, attempt, occurrence],
       )
     ).rows[0].id;
     const started = performance.now();
@@ -168,6 +202,12 @@ export class SqlCron {
       await c.query('BEGIN');
       await c.query(`SET LOCAL statement_timeout = ${Math.round(j.timeout_sec * 1000)}`);
       await c.query(`SET LOCAL application_name = ${ql(`bauta cron: ${j.name}`.slice(0, 63))}`);
+      // The job's SQL can read these to skip work an earlier attempt already did (M2.7):
+      // current_setting('bauta.cron_attempt') and current_setting('bauta.cron_idempotency_key').
+      await c.query(
+        `SELECT set_config('bauta.cron_attempt', $1, true), set_config('bauta.cron_idempotency_key', $2, true)`,
+        [String(attempt), occurrence ? idempotencyKey(j.id, occurrence) : `${j.id}:manual:${runId}`],
+      );
       const r = (await c.query(j.command)) as unknown as { rowCount: number | null; command: string } | any[];
       const last = Array.isArray(r) ? r[r.length - 1] : r;
       rows = last?.rowCount ?? null;
@@ -194,7 +234,24 @@ export class SqlCron {
         [j.id],
       )
       .catch(() => {});
-    if (status === 'failed') this.ctx.log.warn({ job: j.name, error: message }, 'SQL cron job failed');
+    // A failed attempt is tried again (max_retries), unless a newer occurrence has started since.
+    const delay =
+      status === 'failed' && occurrence
+        ? retryDelay({ max_retries: j.max_retries ?? 0, retry_backoff_sec: j.retry_backoff_sec ?? 30 }, attempt)
+        : null;
+    if (delay !== null)
+      await db
+        .query(
+          `UPDATE bauta.cron_jobs SET retry_at = now() + make_interval(secs => $2), retry_attempt = $3
+            WHERE id = $1 AND occurrence_at = $4 AND enabled`,
+          [j.id, delay, attempt + 1, occurrence],
+        )
+        .catch(() => {});
+    if (status === 'failed')
+      this.ctx.log.warn(
+        { job: j.name, error: message, attempt, retry_in_sec: delay },
+        delay !== null ? 'SQL cron job failed; it will be tried again' : 'SQL cron job failed',
+      );
     return { id: runId, status, rows, message, duration_ms: duration };
   }
 }
@@ -662,11 +719,13 @@ export function databaseDepthRoutes(app: FastifyInstance, ctx: Ctx, cron: SqlCro
       out.timeout_sec = t;
     }
     if (b.enabled !== undefined) out.enabled = b.enabled === true;
+    retryFields(b, out);
     return out;
   };
   const JOB_COLUMNS = `j.id, j.name, j.schedule, j.command, j.timeout_sec, j.enabled, j.next_run_at, j.last_run_at, j.last_status,
+    j.max_retries, j.retry_backoff_sec, j.retry_at, j.retry_attempt,
     j.created_at, j.created_by, j.updated_at,
-    (SELECT row_to_json(r) FROM (SELECT id, started_at, finished_at, status, trigger, rows, message, duration_ms
+    (SELECT row_to_json(r) FROM (SELECT id, started_at, finished_at, status, trigger, rows, message, duration_ms, attempt
        FROM bauta.cron_runs WHERE job_id = j.id ORDER BY id DESC LIMIT 1) r) AS last_run,
     (SELECT count(*)::int FROM bauta.cron_runs WHERE job_id = j.id AND status = 'failed' AND started_at > now() - interval '1 day') AS failures_24h`;
   const getJob = async (id: string) => {
@@ -693,9 +752,19 @@ export function databaseDepthRoutes(app: FastifyInstance, ctx: Ctx, cron: SqlCro
     try {
       id = (
         await q(
-          `INSERT INTO bauta.cron_jobs (name, schedule, command, timeout_sec, enabled, next_run_at, created_by)
-           VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-          [v.name, v.schedule, v.command, v.timeout_sec ?? 60, v.enabled ?? true, next(v.schedule as string), by],
+          `INSERT INTO bauta.cron_jobs (name, schedule, command, timeout_sec, enabled, next_run_at, created_by, max_retries, retry_backoff_sec)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+          [
+            v.name,
+            v.schedule,
+            v.command,
+            v.timeout_sec ?? 60,
+            v.enabled ?? true,
+            next(v.schedule as string),
+            by,
+            v.max_retries ?? 0,
+            v.retry_backoff_sec ?? 30,
+          ],
         )
       )[0].id as string;
     } catch (e) {
@@ -752,7 +821,7 @@ export function databaseDepthRoutes(app: FastifyInstance, ctx: Ctx, cron: SqlCro
     return {
       job: j,
       runs: await q(
-        `SELECT id, started_at, finished_at, status, trigger, rows, message, duration_ms FROM bauta.cron_runs
+        `SELECT id, started_at, finished_at, status, trigger, rows, message, duration_ms, attempt, occurrence_at FROM bauta.cron_runs
           WHERE job_id = $1 AND ($2::text IS NULL OR status = $2) ORDER BY id DESC LIMIT 200`,
         [j.id, status || null],
       ),

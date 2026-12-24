@@ -214,7 +214,11 @@ export class WorkflowEngine {
   constructor(
     private ctx: Ctx,
     /** Calls an Edge Function with the service role (through the server, so it is logged as usual). */
-    private callFunction: (name: string, body: unknown) => Promise<{ status: number; body: string }>,
+    private callFunction: (
+      name: string,
+      body: unknown,
+      headers?: Record<string, string>,
+    ) => Promise<{ status: number; body: string }>,
     private allowPrivate: boolean,
   ) {}
 
@@ -412,7 +416,9 @@ export class WorkflowEngine {
       };
       const started = performance.now();
       try {
-        const output = clip(await this.step(step, context));
+        // The same key on every attempt of this step in this run (M2.7): the receiver can tell a
+        // retry from new work, so a step that succeeded there but failed here isn't done twice.
+        const output = clip(await this.step(step, context, { key: `${r.id}:${step.name}`, attempt: r.attempt }));
         results.push({
           name: step.name,
           type: step.type,
@@ -492,10 +498,12 @@ export class WorkflowEngine {
     }
   }
 
-  private async step(step: Step, context: unknown): Promise<unknown> {
+  private async step(step: Step, context: unknown, idem: { key: string; attempt: number }): Promise<unknown> {
     switch (step.type) {
       case 'function': {
-        const res = await this.callFunction(step.function, context);
+        // The attempt is in the context (run.attempt); x-bauta-* headers are the platform's own and
+        // are not passed on through the public functions route.
+        const res = await this.callFunction(step.function, context, { 'idempotency-key': idem.key });
         let body: unknown = res.body;
         try {
           body = JSON.parse(res.body);
@@ -527,7 +535,13 @@ export class WorkflowEngine {
         const r = await post(
           step.url,
           JSON.stringify(context),
-          { 'user-agent': 'Bauta-Workflows', ...step.headers },
+          {
+            'user-agent': 'Bauta-Workflows',
+            ...step.headers,
+            // As webhooks and replication send it: the same on every attempt of this step in this run.
+            'x-bauta-idempotency-key': idem.key,
+            'x-bauta-attempt': String(idem.attempt),
+          },
           this.allowPrivate,
           15_000,
         );

@@ -832,12 +832,31 @@ async function cronForm(j) {
         value: j?.command ?? "DELETE FROM public.sessions WHERE expires_at < now() - interval '7 days';",
       },
       { name: 'timeout_sec', label: 'Timeout (seconds)', type: 'number', value: j?.timeout_sec ?? 60 },
+      {
+        name: 'max_retries',
+        label: 'Retries after a failure',
+        type: 'number',
+        value: j?.max_retries ?? 0,
+        hint: "0 to 10. The SQL can read current_setting('bauta.cron_attempt') and current_setting('bauta.cron_idempotency_key').",
+      },
+      {
+        name: 'retry_backoff_sec',
+        label: 'First retry after (seconds)',
+        type: 'number',
+        value: j?.retry_backoff_sec ?? 30,
+        hint: 'Doubles for each retry after that, up to a day',
+      },
       { name: 'enabled', label: 'Enabled', type: 'checkbox', value: j?.enabled ?? true },
     ],
     j ? 'Save' : 'Create job',
   );
   if (!v) return;
-  const body = { ...v, timeout_sec: Number(v.timeout_sec) };
+  const body = {
+    ...v,
+    timeout_sec: Number(v.timeout_sec),
+    max_retries: Number(v.max_retries || 0),
+    retry_backoff_sec: Number(v.retry_backoff_sec || 30),
+  };
   await act(
     () => (j ? api.patch(`/admin/v1/database/cron/${j.id}`, body) : api.post('/admin/v1/database/cron', body)),
     j ? 'Saved' : 'Job created',
@@ -849,7 +868,7 @@ const runBadge = (/** @type {string | null} */ s) =>
 
 export async function cronTab() {
   const jobId = query().get('job');
-  const r = await api.get('/admin/v1/database/cron');
+  const [r, all] = await Promise.all([api.get('/admin/v1/database/cron'), api.get('/admin/v1/schedules')]);
   const history = jobId ? await api.get(`/admin/v1/database/cron/${encodeURIComponent(jobId)}/runs`) : null;
   return h(
     'div',
@@ -936,6 +955,7 @@ export async function cronTab() {
           ]),
         )
       : empty('No cron jobs yet.'),
+    everySchedule(all),
     history
       ? h(
           'section',
@@ -949,10 +969,11 @@ export async function cronTab() {
           ),
           history.runs.length
             ? grid(
-                ['Started', 'Trigger', 'Status', 'Duration', 'Result'],
+                ['Started', 'Trigger', 'Attempt', 'Status', 'Duration', 'Result'],
                 history.runs.map((/** @type {any} */ x) => [
                   new Date(x.started_at).toLocaleString(),
                   x.trigger,
+                  String(x.attempt ?? 1),
                   runBadge(x.status),
                   x.duration_ms === null ? '—' : `${x.duration_ms} ms`,
                   x.status === 'failed' ? h('span', { class: 'error-text' }, x.message) : (x.message ?? ''),
@@ -961,6 +982,38 @@ export async function cronTab() {
             : h('p', { class: 'muted' }, 'It has not run yet.'),
         )
       : null,
+  );
+}
+
+/**
+ * Every schedule on the project in one list (M2.7): SQL cron, scheduled functions, workflows,
+ * and Bauta's own (backups, point-in-time recovery, off-site checks).
+ */
+function everySchedule(/** @type {any} */ all) {
+  const kinds = /** @type {Record<string, string>} */ ({
+    sql_cron: 'SQL cron',
+    function: 'Function',
+    workflow: 'Workflow',
+    system: 'Bauta',
+  });
+  return h(
+    'section',
+    { class: 'card', 'aria-labelledby': 'every-schedule' },
+    h('h2', { id: 'every-schedule' }, 'Every schedule'),
+    all.schedules.length
+      ? grid(
+          ['Kind', 'Name', 'Schedule', 'Next run', 'Last run', 'Retries', 'Failures (24 h)'],
+          all.schedules.map((/** @type {any} */ s) => [
+            kinds[s.kind] ?? s.kind,
+            s.href ? h('a', { href: s.href }, s.name) : s.name,
+            code(s.schedule),
+            s.enabled ? (s.retry_at ? h('span', null, 'retry ', when(s.retry_at)) : when(s.next_run_at)) : 'off',
+            h('span', null, runBadge(s.last_status), ' ', h('small', { class: 'muted' }, when(s.last_run_at))),
+            s.max_retries === null ? '—' : String(s.max_retries),
+            s.failures_24h ? badge(String(s.failures_24h), 'bad') : s.failures_24h === null ? '—' : '0',
+          ]),
+        )
+      : empty('Nothing runs on a schedule.'),
   );
 }
 

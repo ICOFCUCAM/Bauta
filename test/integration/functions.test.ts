@@ -604,6 +604,87 @@ test('shutting down lets in-flight invocations finish', async () => {
   }
 });
 
+test('a failed scheduled run is tried again with backoff and the same idempotency key (M2.7)', async () => {
+  // Fails on its first attempt, succeeds on the second; logs what the scheduler sent.
+  const src = `
+    Deno.serve((req) => {
+      const attempt = Number(req.headers.get('x-bauta-attempt'));
+      console.log('attempt', attempt, req.headers.get('idempotency-key'));
+      return new Response(attempt < 2 ? 'not yet' : 'ok', { status: attempt < 2 ? 503 : 200 });
+    });`;
+  assert.equal((await deploy('flaky-job', src)).status, 200);
+  assert.equal(
+    (await admin('POST', '/admin/v1/functions/flaky-job/schedules', { name: 'x', cron: '@daily', max_retries: -1 }))
+      .status,
+    400,
+  );
+  const created = await admin('POST', '/admin/v1/functions/flaky-job/schedules', {
+    name: 'sync',
+    cron: '@daily',
+    max_retries: 2,
+    retry_backoff_sec: 7,
+  });
+  assert.equal(created.status, 201);
+  const sched = await created.json();
+  assert.equal(sched.max_retries, 2);
+  const row = async () =>
+    (await s.ctx.db.query(`SELECT * FROM bauta.function_schedules WHERE id = $1`, [sched.id])).rows[0];
+  const runsOf = async () =>
+    (await s.ctx.db.query(`SELECT * FROM bauta.function_schedule_runs WHERE schedule_id = $1 ORDER BY id`, [sched.id]))
+      .rows;
+  const settled = async (n: number) => {
+    for (let i = 0; i < 100; i++) {
+      const r = await runsOf();
+      if (r.length >= n && r.every((x) => x.finished_at)) return r;
+      await new Promise((res) => setTimeout(res, 100));
+    }
+    throw new Error('the scheduled run did not finish');
+  };
+
+  await s.ctx.db.query(`UPDATE bauta.function_schedules SET next_run_at = now() - interval '1 minute' WHERE id = $1`, [
+    sched.id,
+  ]);
+  assert.equal(await s.scheduler.tick(), 1);
+  await settled(1);
+  for (let i = 0; i < 50 && !(await row()).retry_at; i++) await new Promise((res) => setTimeout(res, 50));
+  let r = await row();
+  assert.equal(r.retry_attempt, 2);
+  const wait = (r.retry_at.getTime() - Date.now()) / 1000;
+  assert.ok(wait > 5 && wait <= 7.5, `retry after ~7 s, got ${wait}`);
+  const occurrence = r.occurrence_at as Date;
+
+  await s.ctx.db.query(`UPDATE bauta.function_schedules SET retry_at = now() - interval '1 second' WHERE id = $1`, [
+    sched.id,
+  ]);
+  assert.equal(await s.scheduler.tick(), 1);
+  const runs = await settled(2);
+  assert.deepEqual(
+    runs.map((x) => [x.trigger, x.attempt, x.status]),
+    [
+      ['schedule', 1, 503],
+      ['retry', 2, 200],
+    ],
+  );
+  r = await row();
+  assert.equal(r.retry_at, null);
+  assert.equal(r.last_status, 200);
+  const logs = await logsFor('flaky-job', 2);
+  const lines = logs
+    .flatMap((l: { logs: { msg: string }[] }) => l.logs.map((x) => x.msg))
+    .filter((m: string) => m.startsWith('attempt'));
+  const key = `${sched.id}:${occurrence.toISOString()}`;
+  assert.deepEqual(lines.sort(), [`attempt 1 ${key}`, `attempt 2 ${key}`]);
+
+  // The shared view shows it as a function schedule.
+  const all = await (await admin('GET', '/admin/v1/schedules')).json();
+  const v = all.schedules.find((x: { id: string }) => x.id === sched.id);
+  assert.equal(v.kind, 'function');
+  assert.equal(v.name, 'flaky-job/sync');
+  assert.equal(v.last_status, 'succeeded');
+  assert.equal(v.failures_24h, 1);
+  await admin('DELETE', `/admin/v1/function-schedules/${sched.id}`);
+});
+
 test('schedules run once per occurrence even when this server’s clock is behind the database’s', async () => {
   await deploy('ticker', `Deno.serve(() => new Response('ok'))`);
   await s.ctx.db.query(

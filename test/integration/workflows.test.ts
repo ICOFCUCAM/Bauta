@@ -296,6 +296,45 @@ test('a function step calls the Edge Function with the context and passes its JS
   assert.deepEqual(row.payload, { doubled: 42 });
 });
 
+test('a retried function step gets the same idempotency key as its first attempt (M2.7)', async (t) => {
+  const dep = await call('PUT', '/admin/v1/functions/once', {
+    source: `export default async (req) => {
+      const c = await req.json();
+      console.log('key', c.run.attempt, req.headers.get('idempotency-key'));
+      return c.run.attempt < 2 ? new Response('busy', { status: 503 }) : Response.json({ ok: true });
+    }`,
+  });
+  if (dep.statusCode >= 500) return t.skip(`functions are not available here: ${dep.body}`);
+  const made = await call('POST', '/admin/v1/workflows', {
+    name: 'once-only',
+    trigger: { type: 'manual' },
+    max_attempts: 2,
+    steps: [{ name: 'charge', type: 'function', function: 'once' }],
+  });
+  assert.equal(made.statusCode, 201, made.body);
+  const run = json(await call('POST', '/admin/v1/workflows/once-only/run', {}));
+  // The first attempt fails; skip the backoff so the second runs now.
+  for (let i = 0; i < 100; i++) {
+    const r = json(await call('GET', `/admin/v1/workflows/runs/${run.id}`));
+    if (r.status === 'pending' && r.attempt === 1) break;
+    await (s as unknown as { workflows: { tick(): Promise<number> } }).workflows.tick();
+    await new Promise((res) => setTimeout(res, 50));
+  }
+  await s.ctx.db.query(`UPDATE bauta.workflow_runs SET available_at = now() WHERE id = $1`, [run.id]);
+  const done = await settle(run.id, 100);
+  assert.equal(done.status, 'succeeded', JSON.stringify(done));
+  assert.equal(done.attempt, 2);
+  let lines: string[] = [];
+  for (let i = 0; i < 50 && lines.length < 2; i++) {
+    const logs = json(await call('GET', '/admin/v1/functions/once/logs'));
+    lines = logs
+      .flatMap((l: { logs: { msg: string }[] }) => l.logs.map((x) => x.msg))
+      .filter((m: string) => m.startsWith('key'));
+    await new Promise((res) => setTimeout(res, 100));
+  }
+  assert.deepEqual(lines.sort(), [`key 1 ${run.id}:charge`, `key 2 ${run.id}:charge`]);
+});
+
 test('review fixes: a taken-over run is not recorded twice, headers are hidden, a renamed table loses its trigger', async () => {
   // A run whose lease ran out is taken over; the first attempt can no longer change it.
   const made = await call('POST', '/admin/v1/workflows', {

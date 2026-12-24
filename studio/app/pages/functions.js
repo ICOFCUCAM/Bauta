@@ -881,6 +881,20 @@ function schedulesCard(fnName, schedules) {
           type: 'textarea',
           value: s?.body ? JSON.stringify(s.body, null, 2) : '',
         },
+        {
+          name: 'max_retries',
+          label: 'Retries after a failure',
+          type: 'number',
+          value: s?.max_retries ?? 0,
+          hint: '0 to 10. Each retry gets the same idempotency-key header as the first attempt.',
+        },
+        {
+          name: 'retry_backoff_sec',
+          label: 'First retry after (seconds)',
+          type: 'number',
+          value: s?.retry_backoff_sec ?? 30,
+          hint: 'Doubles for each retry after that, up to a day',
+        },
       ],
       s ? 'Save' : 'Create',
     );
@@ -889,6 +903,8 @@ function schedulesCard(fnName, schedules) {
     const out = /** @type {Record<string, any>} */ ({ cron: v.cron.trim() });
     if (v.name) out.name = v.name.trim();
     out.body = v.body?.trim() ? JSON.parse(v.body) : null;
+    out.max_retries = Number(v.max_retries || 0);
+    out.retry_backoff_sec = Number(v.retry_backoff_sec || 30);
     return out;
   };
   const create = async () => {

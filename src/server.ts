@@ -145,6 +145,7 @@ import { resealFunctionSecrets } from './functions/secret-key.js';
 import { sealAuthAudit } from './auth/audit-chain.js';
 import { queueMinute } from './admin/queue-policies.js';
 import { OffsiteVerifier } from './backup/offsite-verify.js';
+import { scheduleRoutes } from './admin/schedules.js';
 import { VERSION } from './version.js';
 
 export { VERSION };
@@ -976,6 +977,7 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   const offsiteVerifier = new OffsiteVerifier(db, backups, pitr, () => cfg.backups.offsiteVerifySchedule, app.log);
   auditor.offsiteVerifier = offsiteVerifier;
   backupRoutes(app, ctx, backups, pitr, offsiteVerifier);
+  scheduleRoutes(app, ctx, { backups, pitr, offsite: offsiteVerifier });
   const offsiteTimer = setInterval(() => {
     if (!leader.isLeader) return;
     void offsiteVerifier.tick().catch((e) => warn(`off-site backup check: ${(e as Error).message}`));
@@ -993,11 +995,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     cfg.apiKeys.legacyEnabled || !ctx.apiKeys ? await ctx.jwt.serviceKey : ctx.apiKeys.internal.secret;
   const workflows = new WorkflowEngine(
     ctx,
-    async (name, body) => {
+    async (name, body, extra) => {
       const r = await app.inject({
         method: 'POST',
         url: `/functions/v1/${encodeURIComponent(name)}`,
         headers: {
+          ...extra,
           apikey: workflowService,
           authorization: `Bearer ${workflowService}`,
           'user-agent': 'Bauta-Workflows',

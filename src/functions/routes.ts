@@ -16,6 +16,7 @@ import {
   type InvokeOutcome,
 } from './runtime.js';
 import { FunctionSecretBox } from './secret-key.js';
+import { retryFields } from './retry.js';
 import { FunctionScheduler, type ScheduleRow } from './scheduler.js';
 
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
@@ -850,6 +851,7 @@ export function functionRoutes(
       out.body = JSON.stringify(b.body);
     }
     if (b.enabled !== undefined) out.enabled = b.enabled !== false;
+    retryFields(b, out);
     return out;
   };
 
@@ -869,9 +871,19 @@ export function functionRoutes(
     const v = scheduleBody((req.body ?? {}) as Record<string, unknown>);
     try {
       const { rows } = await db.query(
-        `INSERT INTO bauta.function_schedules (function, name, cron, method, body, enabled, next_run_at)
-         VALUES ($1, $2, $3, coalesce($4, 'POST'), $5::jsonb, coalesce($6, true), $7) RETURNING *`,
-        [fnName, v.name, v.cron, v.method ?? null, v.body ?? null, v.enabled ?? null, v.next_run_at],
+        `INSERT INTO bauta.function_schedules (function, name, cron, method, body, enabled, next_run_at, max_retries, retry_backoff_sec)
+         VALUES ($1, $2, $3, coalesce($4, 'POST'), $5::jsonb, coalesce($6, true), $7, coalesce($8, 0), coalesce($9, 30)) RETURNING *`,
+        [
+          fnName,
+          v.name,
+          v.cron,
+          v.method ?? null,
+          v.body ?? null,
+          v.enabled ?? null,
+          v.next_run_at,
+          v.max_retries ?? null,
+          v.retry_backoff_sec ?? null,
+        ],
       );
       await audit(ctx, req, admin, 'function.schedule.create', `${fnName}/${String(v.name)}`, { cron: v.cron });
       return reply.code(201).send(rows[0]);
@@ -920,7 +932,7 @@ export function functionRoutes(
     await requireService(ctx, req);
     const s = await getSchedule((req.params as { id: string }).id);
     const { rows } = await db.query(
-      `SELECT id, started_at, finished_at, status, error, duration_ms FROM bauta.function_schedule_runs
+      `SELECT id, started_at, finished_at, status, error, duration_ms, attempt, occurrence_at, trigger FROM bauta.function_schedule_runs
         WHERE schedule_id = $1 ORDER BY id DESC LIMIT 200`,
       [s.id],
     );
@@ -936,8 +948,8 @@ export function functionRoutes(
     const r = await runSchedule(s, req.id);
     await db
       .query(
-        `INSERT INTO bauta.function_schedule_runs (schedule_id, finished_at, status, error, duration_ms)
-         VALUES ($1, now(), $2, $3, $4)`,
+        `INSERT INTO bauta.function_schedule_runs (schedule_id, finished_at, status, error, duration_ms, trigger)
+         VALUES ($1, now(), $2, $3, $4, 'manual')`,
         [s.id, r.status, r.error?.slice(0, 2000) ?? null, Math.round(performance.now() - started)],
       )
       .catch(() => {});
@@ -1075,6 +1087,10 @@ export function functionRoutes(
         headers: [
           ['user-agent', 'Bauta-Scheduler'],
           ['x-bauta-schedule', s.name],
+          // Every attempt of one occurrence carries the same key (M2.7), so a function can skip work
+          // an earlier attempt already did.
+          ['idempotency-key', s.idempotency_key ?? `${s.id}:manual:${requestId}`],
+          ['x-bauta-attempt', String(s.attempt ?? 1)],
           ...(hasBody ? ([['content-type', 'application/json']] as [string, string][]) : []),
         ],
         body: hasBody ? Buffer.from(JSON.stringify(s.body)) : undefined,

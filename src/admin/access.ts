@@ -306,6 +306,7 @@ export function policyFor(method: string, route: string, body?: unknown): Permis
   if (route === '/admin/v1/connect' || route === '/admin/v1/getting-started') return read ? 'project:read' : undefined;
   // Only the public anon key: the service key is never handed out to a token (it would be an escalation).
   if (route === '/admin/v1/keys') return 'project:read';
+  if (route === '/admin/v1/schedules') return 'project:read';
   // Owners only (checked by the route), and never with an access token.
   if (route === '/admin/v1/api-keys/legacy/service-role') return method === 'POST' ? 'access:manage' : 'deny';
   if (route.startsWith('/admin/v1/api-keys')) return rw('project:read', 'access:manage');

@@ -2619,6 +2619,18 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Off-site backups') },
         }),
       },
+      '/admin/v1/schedules': {
+        get: op(
+          'Platform',
+          "Every schedule in one list: SQL cron, scheduled functions, workflows and Bauta's own",
+          SERVICE,
+          {
+            description:
+              'Each row: kind, name, schedule, next run, a waiting retry, the last run and its result, retries, and failures in the last 24 hours.',
+            responses: { 200: ok('{schedules}') },
+          },
+        ),
+      },
       '/admin/v1/backups/offsite/verify': {
         post: op('Backups', 'Read every off-site copy back and check it now (runs in the background)', SERVICE, {
           responses: { 202: ok('Started'), ...errors(400) },
