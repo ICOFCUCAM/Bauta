@@ -10,7 +10,8 @@ import { post, validateWebhookUrl } from '../webhooks/index.js';
  *
  * - triggers: `manual` (Studio, the API or the CLI), `schedule` (a cron expression), `database`
  *   (rows inserted, updated or deleted in a table, queued in the same transaction) and `queue` (each
- *   message of a pgmq queue, deleted once its run has finished);
+ *   message of a pgmq queue, deleted once its run has succeeded; a run that fails for good moves it
+ *   to the trigger's dead-letter queue, `<queue>_dlq` unless set otherwise);
  * - steps: `function` (an Edge Function), `sql` (a statement as the database owner, with the context
  *   as $1), `http` (a POST to an address outside the server's network) and `queue` (send a message).
  *
@@ -23,7 +24,12 @@ export type Trigger =
   | { type: 'manual' }
   | { type: 'schedule'; cron: string }
   | { type: 'database'; table: string; events: string[] }
-  | { type: 'queue'; queue: string };
+  | {
+      type: 'queue';
+      queue: string;
+      /** Where a message goes when its run fails for good; null deletes it. */
+      dead_letter_queue?: string | null;
+    };
 
 export type Step =
   | { name: string; type: 'function'; function: string }
@@ -103,7 +109,24 @@ export async function validateWorkflow(
     case 'queue': {
       const queue = String(tr.queue ?? '');
       if (!/^[a-z_][a-z0-9_]{0,46}$/.test(queue)) throw new ApiError(400, 'trigger.queue must be a queue name');
-      trigger = { type: 'queue', queue };
+      // Failed messages are kept: in <queue>_dlq by default, in another queue, or deleted (false).
+      const given = tr.dead_letter_queue;
+      let dlq: string | null;
+      if (given === false || given === null) dlq = null;
+      else if (given === undefined) {
+        dlq = `${queue}_dlq`;
+        if (dlq.length > 47)
+          throw new ApiError(
+            400,
+            'trigger.queue is too long for the default dead-letter queue: set trigger.dead_letter_queue',
+          );
+      } else {
+        dlq = String(given);
+        if (!/^[a-z_][a-z0-9_]{0,46}$/.test(dlq))
+          throw new ApiError(400, 'trigger.dead_letter_queue must be a queue name, or false to delete failed messages');
+      }
+      if (dlq === queue) throw new ApiError(400, 'trigger.dead_letter_queue must differ from trigger.queue');
+      trigger = { type: 'queue', queue, dead_letter_queue: dlq };
       break;
     }
     default:
@@ -423,7 +446,7 @@ export class WorkflowEngine {
           [JSON.stringify(results), `${step.name}: ${error}`, final ? 'failed' : 'pending', 10 * 2 ** (r.attempt - 1)],
         );
         if (recorded && final) {
-          await this.finishQueueMessage(r);
+          await this.finishQueueMessage(r, `${step.name}: ${error}`);
           this.ctx.log.warn({ workflow: r.name, run: r.id, step: step.name, error }, 'workflow run failed');
         }
         return;
@@ -433,12 +456,40 @@ export class WorkflowEngine {
       await this.finishQueueMessage(r);
   }
 
-  /** A queue message is deleted once its run has finished, succeeded or not (the run keeps it). */
-  private async finishQueueMessage(r: RunRow) {
-    if (!r.queue_msg_id || r.wf_trigger.type !== 'queue') return;
-    await this.ctx.db
-      .query(`SELECT pgmq.delete($1, $2::bigint)`, [r.wf_trigger.queue, r.queue_msg_id])
-      .catch((e) => this.ctx.log.warn({ err: e }, 'workflow could not delete its queue message'));
+  /**
+   * A queue message is deleted once its run has succeeded. When the run failed for good, it moves to
+   * the dead-letter queue with what went wrong (one statement: never lost, never in both queues).
+   * Workflows made before dead-letter queues have none set, and get the default.
+   */
+  private async finishQueueMessage(r: RunRow, failure?: string) {
+    const t = r.wf_trigger;
+    if (!r.queue_msg_id || t.type !== 'queue') return;
+    const dlq =
+      t.dead_letter_queue === undefined
+        ? `${t.queue}_dlq`.length <= 47
+          ? `${t.queue}_dlq`
+          : null
+        : t.dead_letter_queue;
+    try {
+      if (failure && dlq) {
+        await this.ctx.db.query(`SELECT pgmq.create($1)`, [dlq]);
+        const message = (r.input as { message?: unknown } | null)?.message ?? null;
+        await this.ctx.db.query(
+          `SELECT pgmq.send($1, jsonb_build_object('message', $3::jsonb, 'queue', $2::text, 'msg_id', $4::bigint,
+                    'workflow', $5::text, 'run_id', $6::text, 'error', $7::text, 'failed_at', now())),
+                  pgmq.delete($2, $4::bigint)`,
+          [dlq, t.queue, JSON.stringify(message), r.queue_msg_id, r.name, r.id, failure],
+        );
+        return;
+      }
+      await this.ctx.db.query(`SELECT pgmq.delete($1, $2::bigint)`, [t.queue, r.queue_msg_id]);
+    } catch (e) {
+      // Left in its queue, the message isn't run again (one run per message): it stays to be looked at.
+      this.ctx.log.warn(
+        { err: e, queue: t.queue, dead_letter_queue: dlq },
+        'workflow could not finish its queue message',
+      );
+    }
   }
 
   private async step(step: Step, context: unknown): Promise<unknown> {
