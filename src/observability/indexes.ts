@@ -75,7 +75,25 @@ function* walk(n: PlanNode): Generator<PlanNode> {
 const ident = (s: string) => `"${s.replace(/"/g, '""')}"`;
 const indexName = (table: string, cols: string[]) => `${table}_${cols.join('_')}_idx`.slice(0, 63);
 
-async function plan(c: pg.PoolClient, sql: string, generic: boolean) {
+/**
+ * The plan of a statement. One with parameters ($1, $2...) is planned generically, as for any value:
+ * EXPLAIN (GENERIC_PLAN) from PostgreSQL 16, and before that a prepared statement with a forced generic
+ * plan, run with NULLs (a generic plan doesn't depend on the values).
+ */
+async function plan(c: pg.PoolClient, sql: string, generic: boolean, version: number) {
+  if (generic && version < 160000) {
+    const params = Math.max(...[...sql.matchAll(/\$(\d+)/g)].map((m) => Number(m[1])));
+    await c.query(`SET LOCAL plan_cache_mode = force_generic_plan`);
+    await c.query(`PREPARE bauta_index_advisor AS ${sql}`);
+    try {
+      const r = await c.query(
+        `EXPLAIN (FORMAT JSON) EXECUTE bauta_index_advisor(${Array(params).fill('NULL').join(', ')})`,
+      );
+      return (r.rows[0]['QUERY PLAN'] as { Plan: PlanNode }[])[0].Plan;
+    } finally {
+      await c.query(`DEALLOCATE bauta_index_advisor`).catch(() => {});
+    }
+  }
   const r = await c.query(`EXPLAIN (FORMAT JSON${generic ? ', GENERIC_PLAN' : ''}) ${sql}`);
   return (r.rows[0]['QUERY PLAN'] as { Plan: PlanNode }[])[0].Plan;
 }
@@ -151,17 +169,10 @@ export async function indexAdvisor(
         continue;
       }
       const generic = /\$\d/.test(sql);
-      if (generic && version < 160000) {
-        skipped.push({
-          query: sql.slice(0, 300),
-          reason: 'Statements with parameters need PostgreSQL 16 to be planned',
-        });
-        continue;
-      }
       let root: PlanNode;
       try {
         await c.query('SAVEPOINT p');
-        root = await plan(c, sql, generic);
+        root = await plan(c, sql, generic, version);
         await c.query('RELEASE SAVEPOINT p');
       } catch (e) {
         await c.query('ROLLBACK TO SAVEPOINT p');
@@ -246,7 +257,7 @@ export async function indexAdvisor(
         let before = 0;
         let after = 0;
         for (const [i, p] of s.plans.entries()) {
-          const cost = (await plan(c, p.sql, p.generic))['Total Cost'];
+          const cost = (await plan(c, p.sql, p.generic, version))['Total Cost'];
           s.queries[i].cost_after = cost;
           before += s.queries[i].cost_before ?? 0;
           after += cost;

@@ -59,6 +59,9 @@ function suite(store: 'postgres' | 'redis', redisUrl?: string) {
       s.app.inject({ method: 'GET', url, remoteAddress: ip });
 
     test('a rate limit counts requests on every server', async () => {
+      // Counts are kept per minute: a test that ran across a minute boundary would see B start afresh.
+      const left = 60_000 - (Date.now() % 60_000);
+      if (left < 10_000) await sleep(left + 100);
       const ip = newIp();
       for (let i = 0; i < 25; i++) assert.equal((await get(a, ip)).statusCode, 200);
       await sleep(SYNC);

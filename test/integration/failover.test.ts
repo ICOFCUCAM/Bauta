@@ -293,6 +293,11 @@ test(
       async () => (await call(s, 'GET', '/admin/v1/database/failover')).json.primary === `127.0.0.1:${S2}`,
       40_000,
     );
+    // The promotion is recorded as an event just after the primary changes.
+    await waitFor(
+      'the automatic failover event',
+      async () => (await call(s, 'GET', '/admin/v1/database/failover')).json.events[0]?.kind === 'automatic',
+    );
     const st = await call(s, 'GET', '/admin/v1/database/failover');
     assert.equal(st.json.events[0].kind, 'automatic');
     assert.ok(st.json.events[0].detail.down_seconds >= 10);
