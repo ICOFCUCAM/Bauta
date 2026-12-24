@@ -711,6 +711,13 @@ function metricsCard(name) {
       : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   };
   const ms = (/** @type {number | null} */ n) => (n === null || n === undefined ? '–' : `${Math.round(n)} ms`);
+  /** Memory, measured in KB: "–" where it was not measured. */
+  const kb = (/** @type {number | null} */ n) =>
+    n === null || n === undefined
+      ? '–'
+      : n >= 1024
+        ? `${(n / 1024).toFixed(n >= 10240 ? 0 : 1)} MB`
+        : `${Math.round(n)} KB`;
   // With several servers: which one ran the invocations (the self-hosted counterpart of regions).
   const server = /** @type {HTMLSelectElement} */ (
     h('select', { 'aria-label': 'Server', hidden: true }, h('option', { value: '' }, 'All servers'))
@@ -768,6 +775,10 @@ function metricsCard(name) {
           stat('CPU time', ms(t.cpu_ms)),
           stat('CPU, 95th percentile', ms(t.p95_cpu_ms)),
           stat('Stopped at CPU limit', count(t.cpu_limited), t.cpu_limited ? 'bad' : undefined),
+          stat('95th percentile, cold', ms(t.p95_cold_ms)),
+          stat('95th percentile, warm', ms(t.p95_warm_ms)),
+          stat('Memory, average', kb(t.avg_memory_kb)),
+          stat('Memory, peak', kb(t.max_memory_kb)),
         ),
         t.invocations === 0
           ? empty('No invocations in this period.')
@@ -779,6 +790,7 @@ function metricsCard(name) {
               chart('Duration, 95th percentile', 'p95_ms', (n) => `${Math.round(n)} ms`),
               chart('Cold starts', 'cold_starts', count),
               chart('CPU time', 'cpu_ms', (n) => `${Math.round(n)} ms`),
+              chart('Memory, peak', 'max_memory_kb', (n) => kb(n)),
             ),
         r.statuses.length
           ? h(

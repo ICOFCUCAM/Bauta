@@ -147,6 +147,7 @@ import { queueMinute } from './admin/queue-policies.js';
 import { SloService } from './observability/slos.js';
 import { ErrorTracker } from './observability/errors.js';
 import { OtlpTraceExporter } from './observability/otlp-traces.js';
+import { ApiBreakdown } from './observability/breakdown.js';
 import { errorRoutes } from './observability/error-routes.js';
 import { sloRoutes } from './observability/slo-routes.js';
 import { AuditAnchors } from './sentinel/audit-anchor.js';
@@ -664,6 +665,9 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   // first, so every request (refused ones included) is logged, and its trace covers every hook.
   const telemetry = new Telemetry(db, cfg.observability, warn);
   ctx.telemetry = telemetry;
+  // Requests by table, credential and client (M3.5), kept like the request counts.
+  const breakdown = new ApiBreakdown(db, () => cfg.observability.metricsRetentionDays);
+  telemetry.breakdown = breakdown;
   // OTLP trace export (M3.4): the spans stored are also sent to an OpenTelemetry collector.
   const otlp = new OtlpTraceExporter(cfg.observability.otlpTraces, VERSION, fetch, warn);
   if (otlp.enabled) telemetry.exporter = otlp;
@@ -1234,6 +1238,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
   // SLOs and error budgets (M3.1), sampled hourly on one server into a table split by day (M3.7).
   const slos = new SloService(db, () => cfg.observability.metricsRetentionDays);
   sloRoutes(app, ctx, slos);
+  app.get('/admin/v1/observability/breakdown', async (req) => {
+    await requireService(ctx, req);
+    const q = req.query as { by?: string; hours?: string; limit?: string };
+    await telemetry.flushRollups();
+    return breakdown.top(q.by ?? 'table', Number(q.hours) || 24, Number(q.limit) || 50);
+  });
   app.get('/admin/v1/observability/trace-export', async (req) => {
     await requireService(ctx, req);
     return otlp.status();
@@ -1243,10 +1253,12 @@ export async function createServer(cfg: Config, opts: { logger?: boolean } = {})
     if (!leader.isLeader) return;
     void slos.tick().catch((e) => warn(`SLO sampling: ${(e as Error).message}`));
     void errors.maintain().catch((e) => warn(`error tracking upkeep: ${(e as Error).message}`));
+    void breakdown.maintain().catch((e) => warn(`API breakdown upkeep: ${(e as Error).message}`));
   }, 300_000);
   sloTimer.unref();
   void slos.tick().catch((e) => warn(`SLO sampling: ${(e as Error).message}`));
   void errors.maintain().catch((e) => warn(`error tracking upkeep: ${(e as Error).message}`));
+  void breakdown.maintain().catch((e) => warn(`API breakdown upkeep: ${(e as Error).message}`));
   const alerts = new AlertEngine(db, cfg.jwtSecret, {
     sloBurnRate: (slo, windowMin) => slos.burnRate(slo, windowMin),
     newErrorGroups: (minutes, source) => errors.newGroups(minutes, source),

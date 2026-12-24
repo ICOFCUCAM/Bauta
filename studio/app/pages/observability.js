@@ -872,9 +872,12 @@ async function services() {
   const q = query();
   const range = q.get('range') ?? '24h';
   const service = q.get('service') ?? 'api';
-  const [d, st] = await Promise.all([
+  const by = q.get('by') ?? 'table';
+  const hours = Math.max(1, Math.round((RANGE_MS[range] ?? 864e5) / 36e5));
+  const [d, st, bd] = await Promise.all([
     api.get(`/admin/v1/observability/services/${encodeURIComponent(service)}`, { range }),
     service === 'storage' ? api.get('/admin/v1/observability/storage', { range }) : null,
+    api.get('/admin/v1/observability/breakdown', { by, hours, limit: 50 }),
   ]);
   const t = d.totals;
   return h(
@@ -976,6 +979,95 @@ async function services() {
         h('span', { class: 'badge' }, `${s.class}: ${s.requests.toLocaleString()}`),
       ),
     ),
+    breakdownPanel(bd, by, range, service),
+  );
+}
+
+/** Milliseconds in each range of the range picker. */
+const RANGE_MS = /** @type {Record<string, number>} */ ({
+  '10m': 6e5,
+  '30m': 18e5,
+  '1h': 36e5,
+  '3h': 108e5,
+  '6h': 216e5,
+  '24h': 864e5,
+  '7d': 6048e5,
+  '14d': 12096e5,
+  '28d': 24192e5,
+  '30d': 2592e6,
+});
+
+/**
+ * Requests of every service by table, credential or client (M3.5), counted per minute (so a
+ * range shorter than an hour shows the last hour).
+ * @param {any[]} rows @param {string} by @param {string} range @param {string} service
+ */
+function breakdownPanel(rows, by, range, service) {
+  const KINDS = [
+    ['table', 'Table'],
+    ['key', 'Credential'],
+    ['client', 'Client'],
+  ];
+  return h(
+    'section',
+    null,
+    h('h2', null, 'Breakdown, all services'),
+    h(
+      'div',
+      { class: 'segmented', role: 'group', 'aria-label': 'Break down by' },
+      KINDS.map(([k, label]) =>
+        h(
+          'a',
+          { href: tabLink('api', { range, service, by: k }), 'aria-current': k === by ? 'true' : undefined },
+          label,
+        ),
+      ),
+    ),
+    rows.length
+      ? h(
+          'div',
+          { class: 'grid-wrap' },
+          h(
+            'table',
+            { class: 'grid compact' },
+            h(
+              'thead',
+              null,
+              h(
+                'tr',
+                null,
+                [KINDS.find(([k]) => k === by)?.[1] ?? by, 'Requests', 'Server errors', 'Average', 'Data out'].map(
+                  (x) => h('th', null, x),
+                ),
+              ),
+            ),
+            h(
+              'tbody',
+              null,
+              rows.map((/** @type {any} */ r) =>
+                h(
+                  'tr',
+                  null,
+                  h(
+                    'td',
+                    null,
+                    h('code', null, r.value),
+                    r.label ? h('span', { class: 'muted' }, ` ${r.label}`) : null,
+                  ),
+                  h('td', null, r.requests.toLocaleString()),
+                  h(
+                    'td',
+                    null,
+                    r.errors ? h('span', { class: 'badge bad' }, `${r.errors} (${r.error_percent}%)`) : '0',
+                  ),
+                  h('td', null, ms(r.avg_ms)),
+                  h('td', null, bytes(r.bytes_out)),
+                ),
+              ),
+            ),
+          ),
+        )
+      : empty('No requests counted in this period.'),
   );
 }
 
@@ -1250,6 +1342,13 @@ async function database() {
       series('db_lock_waits', 'Queries waiting for locks', (n) => String(Math.round(n))),
       series('db_longest_query_seconds', 'Longest running query (s)', (n) => `${n} s`),
       series('db_size_bytes', 'Database size', bytes),
+      series('db_wal_bytes_per_min', 'WAL written per minute', bytes),
+      series('db_checkpoints_requested_per_min', 'Checkpoints forced by WAL volume per minute', (n) => n.toFixed(2)),
+      series('db_io_read_bytes_per_min', 'Disk reads per minute', bytes),
+      series('db_io_write_bytes_per_min', 'Disk writes per minute', bytes),
+      series('db_temp_bytes_per_min', 'Temporary files per minute (queries spilling to disk)', bytes),
+      series('db_dead_rows_percent', 'Dead rows awaiting vacuum (%)', (n) => `${n}%`),
+      series('db_xid_wraparound_percent', 'Transaction ID age (% of wraparound)', (n) => `${n}%`),
       ...((d.series.pooler_clients ?? []).length
         ? [
             series('pooler_clients', 'Pooler clients', (n) => String(Math.round(n))),

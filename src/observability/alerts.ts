@@ -32,6 +32,13 @@ export const RULE_KINDS: Record<
   db_connections_percent: { label: 'Database connections used', unit: '%', direction: 'above' },
   db_lock_waits: { label: 'Queries waiting for locks', unit: 'count', direction: 'above' },
   db_longest_query_seconds: { label: 'Longest running query', unit: 's', direction: 'above' },
+  db_xid_wraparound_percent: {
+    label: 'Transaction ID age, as a share of the wraparound limit',
+    unit: '%',
+    direction: 'above',
+  },
+  db_dead_rows_percent: { label: 'Dead rows awaiting vacuum', unit: '%', direction: 'above' },
+  db_temp_bytes_per_min: { label: 'Temporary files written per minute', unit: 'bytes', direction: 'above' },
   event_loop_delay: { label: 'Event loop delay (p99)', unit: 'ms', direction: 'above' },
   backup_age_hours: { label: 'Hours since the last successful backup', unit: 'h', direction: 'above' },
   pitr_streaming: {
@@ -290,6 +297,9 @@ export class AlertEngine {
       case 'db_connections_percent':
       case 'db_lock_waits':
       case 'db_longest_query_seconds':
+      case 'db_xid_wraparound_percent':
+      case 'db_dead_rows_percent':
+      case 'db_temp_bytes_per_min':
       case 'db_size_bytes':
       case 'storage_bytes':
         return latestMetric(rule.kind);

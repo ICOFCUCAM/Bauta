@@ -105,6 +105,36 @@ test('ordinary runs record their CPU time; the server default applies without cp
   );
 });
 
+test('each run records the peak memory of its processes; stats split cold from warm and report memory (M3.5)', async () => {
+  // Holds 80 MB of touched memory for 600 ms: long enough for several CPU/memory readings.
+  const src = `Deno.serve(async () => {
+    const b = new Uint8Array(80 * 1024 * 1024); for (let i = 0; i < b.length; i += 4096) b[i] = 1;
+    await new Promise((r) => setTimeout(r, 600));
+    return new Response(String(b[4096]));
+  });`;
+  const d = await deploy('hog', { source: src, memory_mb: 256, timeout_ms: 20_000 });
+  assert.equal(d.statusCode, 200, d.body);
+  assert.equal((await call('hog')).statusCode, 200);
+  const [log] = await logsFor('hog');
+  assert.equal(log.status, 200);
+  assert.equal(typeof log.memory_kb, 'number', JSON.stringify(log));
+  // At least the 80 MB it touched (the runtime itself adds tens of MB).
+  assert.ok(log.memory_kb >= 80 * 1024, `memory_kb ${log.memory_kb}`);
+  assert.ok(log.memory_kb < 256 * 1024 * 2, `memory_kb ${log.memory_kb}`);
+  const light = await logsFor('light');
+  assert.ok(light[0].memory_kb > 0 && light[0].memory_kb < log.memory_kb, `light ${light[0].memory_kb}`);
+
+  const st = (await get('/admin/v1/functions/hog/stats')).json();
+  assert.equal(st.totals.invocations, 1);
+  assert.equal(st.totals.max_memory_kb, log.memory_kb);
+  assert.equal(st.totals.avg_memory_kb, log.memory_kb);
+  // Without warm instances every run starts its process: cold, and no warm figure.
+  assert.equal(log.cold_start, true);
+  assert.equal(typeof st.totals.p95_cold_ms, 'number');
+  assert.equal(st.totals.p95_warm_ms, null);
+  assert.ok(st.series.some((x: { max_memory_kb: number | null }) => x.max_memory_kb === log.memory_kb));
+});
+
 test('a function over its per-minute CPU budget is stopped, then refused with 429 until the minute is over', async () => {
   const d = await deploy('budget', { source: busy(3000), cpu_ms: 10_000, cpu_ms_per_minute: 300, timeout_ms: 20_000 });
   assert.equal(d.statusCode, 200, d.body);

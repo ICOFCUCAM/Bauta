@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { clientOf, tableOf } from './breakdown.js';
 import { randomBytes } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { onMain, type Database } from '../db/index.js';
@@ -166,6 +167,8 @@ export class Telemetry {
   readonly als = new AsyncLocalStorage<TraceContext>();
   /** Called with each new log row (live tail, alerts). */
   private listeners: ((e: LogEntry) => void)[] = [];
+  /** Requests by table, credential and client (M3.5). */
+  breakdown?: import('./breakdown.js').ApiBreakdown;
   /** Stored spans are also handed here (OTLP trace export, M3.4). */
   exporter?: { add(spans: import('./otlp-traces.js').ExportSpan[]): void };
 
@@ -291,6 +294,13 @@ export class Telemetry {
     const bytesOut = req.method === 'HEAD' ? 0 : len(reply.getHeader('content-length'));
     this.count(service, rollupRoute(route, req.url), req.method, status, duration, bytesIn, bytesOut);
     this.countCredential(credentialOf(req), status);
+    if (this.breakdown) {
+      const b = this.breakdown;
+      // A table that was not found is not counted (random names would only fill the table).
+      if (status !== 404) b.add('table', tableOf(route, req.params), status, duration, bytesOut);
+      b.add('key', credentialOf(req), status, duration, bytesOut);
+      b.add('client', clientOf(req.headers['user-agent'] as string | undefined), status, duration, bytesOut);
+    }
     if (this.cfg.logRequests) {
       const uid = claims?.sub && /^[0-9a-f-]{36}$/.test(claims.sub) ? claims.sub : null;
       this.log({
@@ -433,6 +443,9 @@ export class Telemetry {
   }
 
   async flushRollups() {
+    await this.breakdown
+      ?.flush()
+      .catch((e) => this.warn(`telemetry: API breakdown not written: ${(e as Error).message}`));
     if (this.credentials.size) {
       const creds = [...this.credentials.values()];
       this.credentials.clear();

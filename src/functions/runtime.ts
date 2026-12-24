@@ -75,6 +75,8 @@ export interface InvokeOutcome {
   warm: boolean;
   /** CPU time the process used serving the request (null where it can't be measured). */
   cpuMs: number | null;
+  /** Peak resident memory of the function's processes while serving the request, in KB (M3.5). */
+  memoryKb?: number | null;
 }
 
 export interface InvokeResponse {
@@ -461,6 +463,7 @@ export class FunctionRuntime {
       this.release();
       outcome.durationMs = Math.round(performance.now() - started);
       outcome.cpuMs = inst.cpuMs;
+      outcome.memoryKb = inst.memPeakKb || null;
       if (inst.cpuExceeded) outcome.error ??= this.cpuError(fn, inst);
       if (!headSettled) {
         failStatus = inst.cpuExceeded ? CPU_LIMIT_STATUS : timedOut ? 504 : 502;
@@ -1031,6 +1034,8 @@ class Instance {
   dead = false;
   /** CPU time used since the request was sent, and the most it may use. */
   cpuMs = 0;
+  /** The most resident memory seen at a reading during this request, in KB (0 when not measured). */
+  memPeakKb = 0;
   cpuLimit = Infinity;
   cpuExceeded?: 'invocation' | 'minute';
   /** Process CPU time (ms) at the last reading; undefined until metering starts. */
@@ -1112,6 +1117,7 @@ class Instance {
   /** Start counting CPU time against `limitMs` (when the request is handed to the function). */
   startMetering(limitMs: number) {
     this.cpuLimit = limitMs;
+    this.memPeakKb = treeRssKb(this.child.pid);
     const now = treeCpuMs(this.child.pid);
     if (now === null) return;
     this.cpuBase = this.cpuSeen = now;
@@ -1125,6 +1131,9 @@ class Instance {
     const delta = now - this.cpuSeen;
     this.cpuSeen = now;
     this.cpuMs = now - this.cpuBase;
+    // Memory is read with CPU (every CPU_SAMPLE_MS, and once more as the request ends), so a spike
+    // shorter than that can be missed; the figure is the peak of those readings.
+    this.memPeakKb = Math.max(this.memPeakKb, treeRssKb(this.child.pid));
     return delta;
   }
 
@@ -1193,6 +1202,26 @@ function treeCpuMs(pid: number | undefined): number | null {
   const own = processCpuMs(pid);
   if (own === null || !pid) return own;
   let total = own;
+  for (const k of treePids(pid).slice(1)) total += processCpuMs(k) ?? 0;
+  return total;
+}
+
+/** Resident memory of a process and everything it started, in KB (0 where it can't be read). */
+function treeRssKb(pid: number | undefined): number {
+  if (!pid) return 0;
+  let kb = 0;
+  for (const p of treePids(pid)) {
+    try {
+      kb += Number(/^VmRSS:\s+(\d+)\s+kB/m.exec(readFileSync(`/proc/${p}/status`, 'utf8'))?.[1] ?? 0);
+    } catch {
+      /* gone */
+    }
+  }
+  return kb;
+}
+
+/** A process and its descendants (the process first). */
+function treePids(pid: number): number[] {
   const seen = new Set([pid]);
   const queue = [pid];
   while (queue.length) {
@@ -1214,11 +1243,10 @@ function treeCpuMs(pid: number | undefined): number | null {
         if (seen.has(k)) continue;
         seen.add(k);
         queue.push(k);
-        total += processCpuMs(k) ?? 0;
       }
     }
   }
-  return total;
+  return [...seen];
 }
 
 function stripAnsi(s: string) {

@@ -1872,6 +1872,21 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Result'), ...errors(400, 403, 404, 409) },
         }),
       },
+      '/admin/v1/observability/breakdown': {
+        get: op(
+          'Observability',
+          'Requests by table, credential or client: count, server errors, latency and bytes',
+          SERVICE,
+          {
+            parameters: [
+              query('by', 'table, key or client'),
+              query('hours', 'Over the last … hours (default 24)'),
+              query('limit', 'At most 500'),
+            ],
+            responses: { 200: ok('Result'), ...errors(400, 403) },
+          },
+        ),
+      },
       '/admin/v1/observability/trace-export': {
         get: op(
           'Observability',

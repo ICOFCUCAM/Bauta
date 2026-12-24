@@ -313,7 +313,13 @@ export function functionRoutes(
                 max(duration_ms) FILTER (WHERE status <> 101) AS max_ms,
                 coalesce(sum(cpu_ms), 0)::bigint AS cpu_ms,
                 round(percentile_cont(0.95) WITHIN GROUP (ORDER BY cpu_ms) FILTER (WHERE status <> 101)::numeric, 1) AS p95_cpu_ms,
-                count(*) FILTER (WHERE status = ${CPU_LIMIT_STATUS} OR error LIKE 'CPU %')::int AS cpu_limited
+                count(*) FILTER (WHERE status = ${CPU_LIMIT_STATUS} OR error LIKE 'CPU %')::int AS cpu_limited,
+                -- Memory per invocation, and cold against warm (M3.5).
+                round(avg(memory_kb))::int AS avg_memory_kb, max(memory_kb) AS max_memory_kb,
+                round(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) FILTER (WHERE cold_start AND status <> 101)::numeric, 1) AS p95_cold_ms,
+                round(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) FILTER (WHERE NOT cold_start AND status <> 101)::numeric, 1) AS p95_warm_ms,
+                round(avg(duration_ms) FILTER (WHERE cold_start AND status <> 101)::numeric, 1) AS avg_cold_ms,
+                round(avg(duration_ms) FILTER (WHERE NOT cold_start AND status <> 101)::numeric, 1) AS avg_warm_ms
            FROM bauta.function_logs WHERE function = $1 AND at >= $2 AND at < $3 AND ($4::text IS NULL OR node = $4)`,
         [name, r.from, r.to, node],
       ),
@@ -322,7 +328,7 @@ export function functionRoutes(
                 count(*) FILTER (WHERE status >= 500 OR error IS NOT NULL)::int AS errors,
                 count(*) FILTER (WHERE cold_start)::int AS cold_starts,
                 round(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) FILTER (WHERE status <> 101)::numeric, 1) AS p95_ms,
-                coalesce(sum(cpu_ms), 0)::bigint AS cpu_ms
+                coalesce(sum(cpu_ms), 0)::bigint AS cpu_ms, max(memory_kb) AS max_memory_kb
            FROM bauta.function_logs WHERE function = $1 AND at >= $2 AND at < $3 AND ($5::text IS NULL OR node = $5)
           GROUP BY 1 ORDER BY 1`,
         [name, r.from, r.to, r.step, node],
@@ -354,6 +360,7 @@ export function functionRoutes(
         cold_starts: x?.cold_starts ?? 0,
         p95_ms: x?.p95_ms === null || x?.p95_ms === undefined ? null : Number(x.p95_ms),
         cpu_ms: Number(x?.cpu_ms ?? 0),
+        max_memory_kb: x?.max_memory_kb ?? null,
       });
     }
     const t = totals.rows[0];
@@ -365,6 +372,12 @@ export function functionRoutes(
         p95_ms: t.p95_ms === null ? null : Number(t.p95_ms),
         cpu_ms: Number(t.cpu_ms),
         p95_cpu_ms: t.p95_cpu_ms === null ? null : Number(t.p95_cpu_ms),
+        ...Object.fromEntries(
+          ['p95_cold_ms', 'p95_warm_ms', 'avg_cold_ms', 'avg_warm_ms'].map((k) => [
+            k,
+            t[k] === null ? null : Number(t[k]),
+          ]),
+        ),
       },
       series: points,
       statuses: statuses.rows,
@@ -1065,8 +1078,8 @@ export function functionRoutes(
     void db
       .query(
         `INSERT INTO bauta.function_logs
-           (function, version, method, path, status, duration_ms, logs, egress, error, request_id, trigger, cold_start, trace_id, cpu_ms, node)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+           (function, version, method, path, status, duration_ms, logs, egress, error, request_id, trigger, cold_start, trace_id, cpu_ms, node, memory_kb)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
         [
           fn.name,
           fn.version,
@@ -1083,6 +1096,7 @@ export function functionRoutes(
           entry.trace?.traceId ?? null,
           o.cpuMs,
           nodeId ?? null,
+          o.memoryKb ?? null,
         ],
       )
       .catch((e) => ctx.log.warn({ err: e }, 'failed to write function log'));
