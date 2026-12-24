@@ -1,10 +1,12 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@bauta/client';
+import { cookieOptions } from './lib/bauta/server';
 
 // Runs before every page: refreshes the session cookies when the access token is close to expiry.
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
   const bauta = createServerClient(process.env.NEXT_PUBLIC_BAUTA_URL!, process.env.NEXT_PUBLIC_BAUTA_ANON_KEY!, {
+    cookieOptions,
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll: (list) => {

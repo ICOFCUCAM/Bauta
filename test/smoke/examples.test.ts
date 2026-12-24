@@ -148,6 +148,11 @@ test(
     };
     const ada = watch(await (await browser.newContext()).newPage());
     await signUp(ada, base, 'ada');
+    // The session cookies are out of reach of page scripts.
+    const session = (await ada.context().cookies()).filter((c) => c.value.length > 20);
+    assert.ok(session.length > 0, 'a session cookie is set');
+    for (const c of session) assert.equal(c.httpOnly, true, c.name);
+    assert.equal(await ada.evaluate(() => document.cookie), '');
     await ada.getByLabel('New todo').fill('Write the report');
     await ada.getByRole('button', { name: 'Add' }).click();
     await ada.getByText('Write the report').waitFor();
