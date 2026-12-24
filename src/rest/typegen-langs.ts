@@ -12,7 +12,7 @@ export type TypeLang = (typeof TYPE_LANGS)[number];
 
 type Kind =
   | { k: 'int' | 'long' | 'double' | 'bool' | 'string' | 'json' | 'unknown' }
-  | { k: 'enum'; name: string }
+  | { k: 'enum'; type: string }
   | { k: 'array'; of: Kind };
 
 const INT = new Set(['smallint', 'integer', 'int2', 'int4', 'oid']);
@@ -41,13 +41,13 @@ const STRING_PREFIXES = [
   'xml',
 ];
 
-function kindOf(pg: string, enums: Map<string, string[]>): Kind {
+function kindOf(pg: string, enums: Map<string, string>): Kind {
   if (pg.endsWith('[]')) return { k: 'array', of: kindOf(pg.slice(0, -2), enums) };
   const base = pg
     .replace(/\(.*\)$/, '')
     .replace(/^public\./, '')
     .replace(/^"|"$/g, '');
-  if (enums.has(base)) return { k: 'enum', name: base };
+  if (enums.has(base)) return { k: 'enum', type: enums.get(base)! };
   if (INT.has(base)) return { k: 'int' };
   if (LONG.has(base)) return { k: 'long' };
   // numeric is a double here: exact decimals arrive as JSON numbers.
@@ -69,26 +69,68 @@ const camel = (s: string) => {
   const p = pascal(s);
   return p[0].toLowerCase() + p.slice(1);
 };
-const q = (s: string) => JSON.stringify(s);
+/**
+ * A double-quoted string literal: backslash and quote escaped (and $ where the language
+ * interpolates it), every control or non-ASCII character as an escape in the language's syntax.
+ * Names from the schema only ever reach the generated code this way or as sanitised identifiers.
+ */
+function lit(s: string, esc: (cp: number) => string, dollar = false): string {
+  let out = '"';
+  for (const c of s) {
+    const cp = c.codePointAt(0)!;
+    if (c === '\\' || c === '"' || (dollar && c === '$')) out += `\\${c}`;
+    else if (cp < 0x20 || cp >= 0x7f) out += esc(cp);
+    else out += c;
+  }
+  return `${out}"`;
+}
+const hex = (n: number, width: number) => n.toString(16).padStart(width, '0');
+const utf16 = (cp: number) =>
+  String.fromCodePoint(cp)
+    .split('')
+    .map((u) => `\\u${hex(u.charCodeAt(0), 4)}`)
+    .join('');
+const pyStr = (s: string) => lit(s, (cp) => (cp > 0xffff ? `\\U${hex(cp, 8)}` : `\\u${hex(cp, 4)}`));
+const csStr = (s: string) => lit(s, utf16);
+const dq = (s: string) => lit(s, utf16, true); // Dart and Kotlin
+const sq = (s: string) => lit(s, (cp) => `\\u{${hex(cp, 1)}}`); // Swift
+/** The names, made unique by a numeric suffix where two would be the same after conversion. */
+function uniq(names: string[]): string[] {
+  const seen = new Set<string>();
+  return names.map((n) => {
+    let out = n;
+    for (let i = 2; seen.has(out); i++) out = `${n}${i}`;
+    seen.add(out);
+    return out;
+  });
+}
 
 type Field = { name: string; kind: Kind; nullable: boolean; optional: boolean };
 type Rel = { name: string; type: string; fields: Field[] };
 
 function model(schema: SchemaCache) {
   const tables = [...schema.tables.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const enumList = [...schema.enums.entries()].sort(([a], [b]) => a.localeCompare(b));
+  // Type names are unique across enums, rows and inserts ("a_b" and "AB" would both be AB).
+  const names = uniq([
+    ...enumList.map(([n]) => pascal(n)),
+    ...tables.flatMap((t) => (t.kind === 'table' ? [pascal(t.name), `${pascal(t.name)}Insert`] : [pascal(t.name)])),
+  ]);
+  const enumType = new Map(enumList.map(([n], i) => [n, names[i]]));
+  let next = enumList.length;
   const fields = (t: Table, insert: boolean): Field[] =>
     [...t.columns.values()].map((c) => ({
       name: c.name,
-      kind: kindOf(c.type, schema.enums),
+      kind: kindOf(c.type, enumType),
       nullable: c.nullable,
       optional: insert && (c.nullable || c.hasDefault),
     }));
   const rels: Rel[] = [];
   for (const t of tables) {
-    rels.push({ name: t.name, type: pascal(t.name), fields: fields(t, false) });
-    if (t.kind === 'table') rels.push({ name: t.name, type: `${pascal(t.name)}Insert`, fields: fields(t, true) });
+    rels.push({ name: t.name, type: names[next++], fields: fields(t, false) });
+    if (t.kind === 'table') rels.push({ name: t.name, type: names[next++], fields: fields(t, true) });
   }
-  const enums = [...schema.enums.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const enums = enumList.map(([n, labels]) => [n, labels, enumType.get(n)!] as const);
   return { rels, enums };
 }
 
@@ -101,7 +143,7 @@ function python(schema: SchemaCache): string {
     k.k === 'array'
       ? `list[${ty(k.of)}]`
       : k.k === 'enum'
-        ? pascal(k.name)
+        ? k.type
         : { int: 'int', long: 'int', double: 'float', bool: 'bool', string: 'str', json: 'Json', unknown: 'Any' }[k.k];
   const out = [
     HEADER('#'),
@@ -109,7 +151,7 @@ function python(schema: SchemaCache): string {
     'from typing import Any, Literal, NotRequired, TypedDict, Union\n',
     'Json = Union[str, int, float, bool, None, dict[str, "Json"], list["Json"]]\n',
   ];
-  for (const [name, labels] of enums) out.push(`${pascal(name)} = Literal[${labels.map(q).join(', ')}]\n`);
+  for (const [, labels, ET] of enums) out.push(`${ET} = Literal[${labels.map(pyStr).join(', ')}]\n`);
   for (const r of rels) {
     const entries = r.fields.map((f) => {
       let t = ty(f.kind) + (f.nullable ? ' | None' : '');
@@ -121,7 +163,10 @@ function python(schema: SchemaCache): string {
       out.push(
         `\nclass ${r.type}(TypedDict):\n${entries.length ? entries.map(([n, t]) => `    ${n}: ${t}`).join('\n') : '    pass'}\n`,
       );
-    else out.push(`\n${r.type} = TypedDict(${q(r.type)}, {${entries.map(([n, t]) => `${q(n)}: ${t}`).join(', ')}})\n`);
+    else
+      out.push(
+        `\n${r.type} = TypedDict(${pyStr(r.type)}, {${entries.map(([n, t]) => `${pyStr(n)}: ${t}`).join(', ')}})\n`,
+      );
   }
   return out.join('\n').replace(/\n{3,}/g, '\n\n');
 }
@@ -137,7 +182,7 @@ function dart(schema: SchemaCache): string {
     k.k === 'array'
       ? `List<${ty(k.of)}>`
       : k.k === 'enum'
-        ? pascal(k.name)
+        ? k.type
         : {
             int: 'int',
             long: 'int',
@@ -151,7 +196,7 @@ function dart(schema: SchemaCache): string {
     k.k === 'array'
       ? `(${v} as List<dynamic>).map((e) => ${from(k.of, 'e')}).toList()`
       : k.k === 'enum'
-        ? `${pascal(k.name)}.fromJson(${v} as String)`
+        ? `${k.type}.fromJson(${v} as String)`
         : k.k === 'double'
           ? `(${v} as num).toDouble()`
           : k.k === 'json' || k.k === 'unknown'
@@ -160,10 +205,12 @@ function dart(schema: SchemaCache): string {
   const to = (k: Kind, v: string): string =>
     k.k === 'array' ? `${v}.map((e) => ${to(k.of, 'e')}).toList()` : k.k === 'enum' ? `${v}.toJson()` : v;
   const out = [HEADER('//')];
-  for (const [name, labels] of enums) {
-    const E = pascal(name);
+  for (const [, labels, ET] of enums) {
+    const E = ET;
     out.push(`enum ${E} {
-${labels.map((l) => `  ${dartIdent(camel(l))}(${q(l)})`).join(',\n')};
+${uniq(labels.map(camel))
+  .map((m, i) => `  ${dartIdent(m)}(${dq(labels[i])})`)
+  .join(',\n')};
 
   const ${E}(this.value);
   final String value;
@@ -173,9 +220,10 @@ ${labels.map((l) => `  ${dartIdent(camel(l))}(${q(l)})`).join(',\n')};
 `);
   }
   for (const r of rels) {
-    const fs = r.fields.map((f) => ({
+    const props = uniq(r.fields.map((f) => camel(f.name)));
+    const fs = r.fields.map((f, i) => ({
       f,
-      prop: dartIdent(camel(f.name)),
+      prop: dartIdent(props[i]),
       t: ty(f.kind) + (f.nullable || f.optional ? (ty(f.kind).endsWith('?') ? '' : '?') : ''),
     }));
     out.push(`class ${r.type} {
@@ -186,7 +234,7 @@ ${fs.map(({ prop, t }) => `  final ${t} ${prop};`).join('\n')}
   factory ${r.type}.fromJson(Map<String, dynamic> json) => ${r.type}(
 ${fs
   .map(({ f, prop }) => {
-    const v = `json[${q(f.name)}]`;
+    const v = `json[${dq(f.name)}]`;
     return `        ${prop}: ${f.nullable || f.optional ? `${v} == null ? null : ` : ''}${from(f.kind, v)},`;
   })
   .join('\n')}
@@ -196,8 +244,8 @@ ${fs
 ${fs
   .map(({ f, prop }) =>
     f.optional
-      ? `        if (${prop} != null) ${q(f.name)}: ${to(f.kind, `${prop}!`)},`
-      : `        ${q(f.name)}: ${f.nullable ? (f.kind.k === 'enum' || f.kind.k === 'array' ? `${prop} == null ? null : ${to(f.kind, `${prop}!`)}` : prop) : to(f.kind, prop)},`,
+      ? `        if (${prop} != null) ${dq(f.name)}: ${to(f.kind, `${prop}!`)},`
+      : `        ${dq(f.name)}: ${f.nullable ? (f.kind.k === 'enum' || f.kind.k === 'array' ? `${prop} == null ? null : ${to(f.kind, `${prop}!`)}` : prop) : to(f.kind, prop)},`,
   )
   .join('\n')}
       };
@@ -219,7 +267,7 @@ function swift(schema: SchemaCache): string {
     k.k === 'array'
       ? `[${ty(k.of)}]`
       : k.k === 'enum'
-        ? pascal(k.name)
+        ? k.type
         : {
             int: 'Int',
             long: 'Int64',
@@ -261,14 +309,17 @@ public enum AnyJSON: Codable, Hashable, Sendable {
 }
 `,
   ];
-  for (const [name, labels] of enums)
+  for (const [, labels, ET] of enums)
     out.push(
-      `public enum ${pascal(name)}: String, Codable, Hashable, Sendable, CaseIterable {\n${labels.map((l) => `  case ${swiftIdent(camel(l))} = ${q(l)}`).join('\n')}\n}\n`,
+      `public enum ${ET}: String, Codable, Hashable, Sendable, CaseIterable {\n${uniq(labels.map(camel))
+        .map((m, i) => `  case ${swiftIdent(m)} = ${sq(labels[i])}`)
+        .join('\n')}\n}\n`,
     );
   for (const r of rels) {
-    const fs = r.fields.map((f) => ({
+    const props = uniq(r.fields.map((f) => camel(f.name)));
+    const fs = r.fields.map((f, i) => ({
       f,
-      prop: swiftIdent(camel(f.name)),
+      prop: swiftIdent(props[i]),
       t: ty(f.kind) + (f.nullable || f.optional ? '?' : ''),
     }));
     out.push(`public struct ${r.type}: Codable, Hashable, Sendable {
@@ -281,7 +332,7 @@ ${
   fs.length
     ? `
   enum CodingKeys: String, CodingKey {
-${fs.map(({ f, prop }) => `    case ${prop} = ${q(f.name)}`).join('\n')}
+${fs.map(({ f, prop }) => `    case ${prop} = ${sq(f.name)}`).join('\n')}
   }
 `
     : ''
@@ -303,7 +354,7 @@ function kotlin(schema: SchemaCache): string {
     k.k === 'array'
       ? `List<${ty(k.of)}>`
       : k.k === 'enum'
-        ? pascal(k.name)
+        ? k.type
         : {
             int: 'Int',
             long: 'Long',
@@ -322,18 +373,23 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 `,
   ];
-  for (const [name, labels] of enums)
+  for (const [, labels, ET] of enums)
     out.push(
-      `@Serializable\nenum class ${pascal(name)} {\n${labels.map((l) => `    @SerialName(${q(l)}) ${kotlinIdent(pascal(l).toUpperCase() === pascal(l) ? pascal(l) : screaming(l))},`).join('\n')}\n}\n`,
+      `@Serializable\nenum class ${ET} {\n${uniq(
+        labels.map((l) => (pascal(l).toUpperCase() === pascal(l) ? pascal(l) : screaming(l))),
+      )
+        .map((m, i) => `    @SerialName(${dq(labels[i])}) ${kotlinIdent(m)},`)
+        .join('\n')}\n}\n`,
     );
   for (const r of rels) {
-    const fs = r.fields.map((f) => ({
+    const props = uniq(r.fields.map((f) => camel(f.name)));
+    const fs = r.fields.map((f, i) => ({
       f,
-      prop: kotlinIdent(camel(f.name)),
+      prop: kotlinIdent(props[i]),
       t: ty(f.kind) + (f.nullable || f.optional ? '?' : ''),
     }));
     out.push(
-      `@Serializable\ndata class ${r.type}(\n${fs.map(({ f, prop, t }) => `    @SerialName(${q(f.name)}) val ${prop}: ${t}${f.nullable || f.optional ? ' = null' : ''},`).join('\n')}\n)\n`,
+      `@Serializable\ndata class ${r.type}(\n${fs.map(({ f, prop, t }) => `    @SerialName(${dq(f.name)}) val ${prop}: ${t}${f.nullable || f.optional ? ' = null' : ''},`).join('\n')}\n)\n`,
     );
   }
   return out.join('\n');
@@ -357,7 +413,7 @@ function csharp(schema: SchemaCache): string {
     k.k === 'array'
       ? `List<${ty(k.of)}>`
       : k.k === 'enum'
-        ? pascal(k.name)
+        ? k.type
         : {
             int: 'int',
             long: 'long',
@@ -380,9 +436,9 @@ namespace Bauta.Generated;
 `,
   ];
   // A converter per enum, so the JSON values are the Postgres labels on .NET 8 (JsonStringEnumMemberName is .NET 9).
-  for (const [name, labels] of enums) {
-    const E = pascal(name);
-    const members = labels.map((l) => [l, csIdent(pascal(l))] as const);
+  for (const [, labels, ET] of enums) {
+    const E = ET;
+    const members = uniq(labels.map((l) => pascal(l))).map((m, i) => [labels[i], csIdent(m)] as const);
     out.push(`[JsonConverter(typeof(${E}JsonConverter))]
 public enum ${E}
 {
@@ -394,25 +450,27 @@ public sealed class ${E}JsonConverter : JsonConverter<${E}>
     public override ${E} Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
         reader.GetString() switch
         {
-${members.map(([l, m]) => `            ${q(l)} => ${E}.${m},`).join('\n')}
+${members.map(([l, m]) => `            ${csStr(l)} => ${E}.${m},`).join('\n')}
             var other => throw new JsonException($"Unknown ${E} value {other}"),
         };
 
     public override void Write(Utf8JsonWriter writer, ${E} value, JsonSerializerOptions options) =>
         writer.WriteStringValue(value switch
         {
-${members.map(([l, m]) => `            ${E}.${m} => ${q(l)},`).join('\n')}
+${members.map(([l, m]) => `            ${E}.${m} => ${csStr(l)},`).join('\n')}
             _ => throw new JsonException($"Unknown ${E} value {value}"),
         });
 }
 `);
   }
   for (const r of rels) {
-    const props = r.fields.map((f) => {
+    // A property may not share its record's name.
+    const names = uniq(r.fields.map((f) => (pascal(f.name) === r.type ? `${pascal(f.name)}Value` : pascal(f.name))));
+    const props = r.fields.map((f, i) => {
       const t = ty(f.kind) + (f.nullable || f.optional ? '?' : '');
       const req = f.nullable || f.optional ? '' : 'required ';
       const ignore = f.optional ? '\n    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]' : '';
-      return `    [JsonPropertyName(${q(f.name)})]${ignore}\n    public ${req}${t} ${csIdent(pascal(f.name)) === r.type ? `${csIdent(pascal(f.name))}Value` : csIdent(pascal(f.name))} { get; init; }`;
+      return `    [JsonPropertyName(${csStr(f.name)})]${ignore}\n    public ${req}${t} ${csIdent(names[i])} { get; init; }`;
     });
     out.push(`public sealed record ${r.type}\n{\n${props.join('\n\n')}\n}\n`);
   }
