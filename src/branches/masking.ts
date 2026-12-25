@@ -14,7 +14,7 @@ export const STRATEGIES: Record<MaskStrategy, string> = {
   redact: "Replace text with '[redacted]' and JSON with {}",
   email: 'A stable fake address, user_<hash>@example.invalid: distinct values stay distinct',
   phone: 'A stable fake number, +1555 and seven digits',
-  hash: 'The MD5 of the value: distinct values stay distinct, the original is not readable',
+  hash: 'The MD5 of the value: distinct values stay distinct. Short or guessable values (a phone number, a country) can be found by hashing candidates: use null or redact for those',
   zero: 'Numbers become 0',
 };
 
