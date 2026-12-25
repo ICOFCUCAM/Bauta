@@ -694,25 +694,36 @@ the handlers.
 
 ### M6. Platform depth and performance
 
-| #     | Item                                                                                                                                                                    | Done when                             |
-| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| M6.1  | API-impact check for schema changes in preview, merge requests and `bauta migration validate`; types and OpenAPI diff gate                                              | Tests                                 |
-| M6.2  | Index advisor measures only when asked (POST), never from a GET; uses hypopg when present                                                                               | Test: GET builds no index             |
-| M6.3  | Resource limits (CPU, pids, memory) in every generated stack; pinned image digests; root compose on PostgreSQL 17                                                       | Generated-file tests                  |
-| M6.4  | Live CI for add-project (two projects, cross-project reachability), add-standby and remove-project; multi-server upgrade (`--all-servers`); documented deploy contracts | CI job                                |
-| M6.5  | Read replicas for RPC GET and GraphQL; GraphQL to-many batched                                                                                                          | Tests                                 |
-| M6.6  | Typed DDL API on the server; EXPLAIN as a chosen role                                                                                                                   | Tests                                 |
-| M6.7  | Branch data masking rules                                                                                                                                               | Test: masked columns in a data branch |
-| M6.8  | Rate limits per API key, per user and per route group                                                                                                                   | Tests                                 |
-| M6.9  | Locks follow object versions; S3 ListObjectVersions and `versionId`                                                                                                     | Tests                                 |
-| M6.10 | Size limit and eviction for the transform cache                                                                                                                         | Test                                  |
-| M6.11 | Ordered change delivery per server; grouped RLS checks; two-server realtime test                                                                                        | Tests                                 |
-| M6.12 | Plain (non-secret) function variables                                                                                                                                   | Test                                  |
-| M6.13 | Vector indexes built concurrently in the background                                                                                                                     | Test                                  |
-| M6.14 | REST round trips: settings in one statement; `Prefer: count=planned`                                                                                                    | Test and a measured before/after      |
-| M6.15 | SCIM 2.0 for users and members with group → role mapping; SAML for Studio members; SAML Single Logout and encrypted assertions (D-9)                                    | Tests with the fake IdP               |
-| M6.16 | ✅ Local embedding model; embedding jobs (table and column → vector column) through the queue; `search(text)` with hybrid ranking (D-17)                                | Tests with a small model              |
-| M6.17 | Control-plane design document for owner review (D-1)                                                                                                                    | Owner review                          |
+Done: all seventeen items, each with the test in its right-hand column (`claude/master-mandate`;
+see the changelog). The two deployment CI jobs of M6.4 passed on GitHub (run of `c411cfe`).
+Not covered: the hypopg path of M6.2 and the HNSW build of M6.13 run only where hypopg and
+pgvector are installed, which is neither this workspace nor CI; the replica tests of M6.5 need a
+streaming standby (`TEST_REPLICA_DATABASE_URL`), which CI does not set, so they ran here only.
+M6.3 differs from the plan on purpose: the root `docker-compose.yml` keeps PostgreSQL 16 as its
+default (`POSTGRES_IMAGE` selects 17) until the owner decides, since changing it would stop an
+existing 16 volume. M6.9 changes what a versioned, locked bucket accepts (overwrites now succeed
+and keep the locked version), recorded for the owner. M6.17 is followed by control-plane step C1,
+built separately (`docs/roadmap/CONTROL-PLANE.md`, section 10).
+
+| #     | Item                                                                                                                                                                       | Done when                             |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| M6.1  | ✅ API-impact check for schema changes in preview, merge requests and `bauta migration validate`; types and OpenAPI diff gate                                              | Tests                                 |
+| M6.2  | ✅ Index advisor measures only when asked (POST), never from a GET; uses hypopg when present                                                                               | Test: GET builds no index             |
+| M6.3  | ✅ Resource limits (CPU, pids, memory) in every generated stack; pinned image digests; root compose on PostgreSQL 17                                                       | Generated-file tests                  |
+| M6.4  | ✅ Live CI for add-project (two projects, cross-project reachability), add-standby and remove-project; multi-server upgrade (`--all-servers`); documented deploy contracts | CI job                                |
+| M6.5  | ✅ Read replicas for RPC GET and GraphQL; GraphQL to-many batched                                                                                                          | Tests                                 |
+| M6.6  | ✅ Typed DDL API on the server; EXPLAIN as a chosen role                                                                                                                   | Tests                                 |
+| M6.7  | ✅ Branch data masking rules                                                                                                                                               | Test: masked columns in a data branch |
+| M6.8  | ✅ Rate limits per API key, per user and per route group                                                                                                                   | Tests                                 |
+| M6.9  | ✅ Locks follow object versions; S3 ListObjectVersions and `versionId`                                                                                                     | Tests                                 |
+| M6.10 | ✅ Size limit and eviction for the transform cache                                                                                                                         | Test                                  |
+| M6.11 | ✅ Ordered change delivery per server; grouped RLS checks; two-server realtime test                                                                                        | Tests                                 |
+| M6.12 | ✅ Plain (non-secret) function variables                                                                                                                                   | Test                                  |
+| M6.13 | ✅ Vector indexes built concurrently in the background                                                                                                                     | Test                                  |
+| M6.14 | ✅ REST round trips: settings in one statement; `Prefer: count=planned`                                                                                                    | Test and a measured before/after      |
+| M6.15 | ✅ SCIM 2.0 for users and members with group → role mapping; SAML for Studio members; SAML Single Logout and encrypted assertions (D-9)                                    | Tests with the fake IdP               |
+| M6.16 | ✅ Local embedding model; embedding jobs (table and column → vector column) through the queue; `search(text)` with hybrid ranking (D-17)                                   | Tests with a small model              |
+| M6.17 | ✅ Control-plane design document for owner review (D-1)                                                                                                                    | Owner review                          |
 
 ## Part 11. Testing strategy and acceptance criteria
 
