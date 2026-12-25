@@ -18,9 +18,9 @@ test('keys script: the two key lines first, then connection details with the pas
   const lines = out.split('\n');
   assert.match(lines[0], /^BAUTA_ANON_KEY=eyJ/);
   assert.match(lines[1], /^BAUTA_SERVICE_ROLE_KEY=eyJ/);
-  assert.match(out, /Project URL\s+https:\/\/api\.shop\.example\.com\n/);
-  assert.match(out, /Studio\s+https:\/\/api\.shop\.example\.com\/studio\//);
-  assert.match(out, /Database \(owner\)\s+postgres:\/\/bauta:<BAUTA_DB_PASSWORD in \.env>@db:5432\/bauta/);
+  assert.ok(out.includes('Project URL       https://api.shop.example.com\n'));
+  assert.ok(out.includes('Studio            https://api.shop.example.com/studio/\n'));
+  assert.ok(out.includes('Database (owner)  postgres://bauta:<BAUTA_DB_PASSWORD in .env>@db:5432/bauta\n'));
   assert.match(out, /Pooler\s+built in, transaction mode on port 6543/);
   assert.doesNotMatch(out, /s3cret-pw/);
   assert.doesNotMatch(out, /Legacy keys are off/);
