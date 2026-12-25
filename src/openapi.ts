@@ -2229,6 +2229,19 @@ export function openApiSpec(): Record<string, unknown> {
           responses: { 200: ok('Current object and versions') },
         }),
       },
+      '/storage/v1/object/version/{id}/retention': {
+        put: op('Storage', 'Set a previous version’s retention date and legal hold (locks follow versions)', SERVICE, {
+          parameters: [path('id', 'Version id')],
+          requestBody: body({
+            type: 'object',
+            properties: {
+              retain_until: { type: ['string', 'null'], format: 'date-time' },
+              legal_hold: { type: 'boolean' },
+            },
+          }),
+          responses: { 200: ok('Result'), ...errors(400, 403, 404, 423) },
+        }),
+      },
       '/storage/v1/object/version/{id}': {
         get: op('Storage', 'Download a previous version', SERVICE, {
           parameters: [path('id', 'Version id')],

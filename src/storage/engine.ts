@@ -451,6 +451,35 @@ export class StorageEngine {
    * Delete objects as `claims` (RLS decides). `bypassGovernance` lets a service-role caller remove
    * objects under governance retention (never compliance or legal holds).
    */
+  /**
+   * Delete a previous version for good (M6.9): its row, then its stored file. Locks follow
+   * versions, so a legal hold or a retention date refuses it in the database (423); governance
+   * retention can be bypassed by a server-side caller. Returns the deleted row, or null.
+   */
+  async deleteVersion(id: string, opts: { bypassGovernance?: boolean } = {}): Promise<ObjectRow | null> {
+    let row: ObjectRow | undefined;
+    try {
+      const q = await this.db.pool.connect();
+      try {
+        await q.query('BEGIN');
+        if (opts.bypassGovernance) await q.query(`SELECT set_config('storage.bypass_governance', 'on', true)`);
+        row = (await q.query<ObjectRow>(`DELETE FROM storage.object_versions WHERE id = $1 RETURNING *`, [id])).rows[0];
+        await q.query('COMMIT');
+      } catch (e) {
+        await q.query('ROLLBACK').catch(() => {});
+        throw e;
+      } finally {
+        q.release();
+      }
+    } catch (e) {
+      storageError(e);
+    }
+    if (!row) return null;
+    await this.store.delete(row.bucket_id, row.id);
+    await this.emit({ bucket: await this.bucket(row.bucket_id), name: row.name, deleted: row.id });
+    return row;
+  }
+
   async remove(
     claims: Claims,
     bucket: string,

@@ -652,8 +652,12 @@ test('storage: search, bulk actions, versions, signed URLs and a resumable uploa
     .locator('input[type=file]')
     .setInputFiles({ name: 'alpha.txt', mimeType: 'text/plain', buffer: Buffer.from('alpha v2') });
   await page.waitForSelector('td:has-text("alpha.txt") small:has-text("v2")');
+  // Locks follow versions (M6.9): the history shows a held version.
+  await s.ctx.db.query(`UPDATE storage.object_versions SET legal_hold = true WHERE bucket_id = 'library'`);
   await page.getByRole('button', { name: 'History of alpha.txt' }).click();
   await page.waitForSelector('dialog[open] td:has-text("1")');
+  await page.waitForSelector('dialog[open] .badge:has-text("legal hold")');
+  await s.ctx.db.query(`UPDATE storage.object_versions SET legal_hold = false WHERE bucket_id = 'library'`);
   await page.locator('dialog[open]').getByRole('button', { name: 'Restore' }).click();
   await page.waitForSelector('td:has-text("alpha.txt") small:has-text("v3")');
 
