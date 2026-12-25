@@ -15,6 +15,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Notebooks: "Saved" could show while a text cell's change was still waiting to be sent, so leaving the page then lost it. Done now saves at once.
+- The OpenAPI document now lists the SCIM endpoints (`/scim/v2` and `/admin/scim/v2`), with their own SCIM token scheme.
 - Bauta no longer refuses to start, with `DATABASE_SQL_URL` set, when a table belongs to a role it can't grant for: it grants table by table and logs the tables it left out.
 - The standby scripts work on Debian-based PostgreSQL images (`gosu`). `bauta deploy add-standby --refresh-scripts` rewrites an existing standby's scripts with the new version's and changes nothing else.
 

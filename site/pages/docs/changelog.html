@@ -188,6 +188,8 @@
 </ul>
 <h3 id="fixed">Fixed</h3>
 <ul>
+<li>Notebooks: &quot;Saved&quot; could show while a text cell's change was still waiting to be sent, so leaving the page then lost it. Done now saves at once.</li>
+<li>The OpenAPI document now lists the SCIM endpoints (<code>/scim/v2</code> and <code>/admin/scim/v2</code>), with their own SCIM token scheme.</li>
 <li>Bauta no longer refuses to start, with <code>DATABASE_SQL_URL</code> set, when a table belongs to a role it can't grant for: it grants table by table and logs the tables it left out.</li>
 <li>The standby scripts work on Debian-based PostgreSQL images (<code>gosu</code>). <code>bauta deploy add-standby --refresh-scripts</code> rewrites an existing standby's scripts with the new version's and changes nothing else.</li>
 </ul>

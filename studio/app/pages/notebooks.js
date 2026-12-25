@@ -106,14 +106,17 @@ export async function notebookPage(params) {
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
   let saving = Promise.resolve();
+  // Edits not yet sent: an earlier save that finishes meanwhile must not say "Saved".
+  let dirty = false;
 
   const save = () => {
     clearTimeout(timer);
+    dirty = false;
     status.textContent = 'Saving…';
     saving = saving.then(async () => {
       try {
         nb = await api.put(base, { cells: nb.cells, version: nb.updated_at });
-        status.textContent = 'Saved';
+        if (!dirty) status.textContent = 'Saved';
       } catch (e) {
         status.textContent = 'Not saved';
         reportError(e);
@@ -122,6 +125,7 @@ export async function notebookPage(params) {
     return saving;
   };
   const later = () => {
+    dirty = true;
     status.textContent = 'Editing…';
     clearTimeout(timer);
     timer = setTimeout(() => void save(), 800);
@@ -254,7 +258,7 @@ export async function notebookPage(params) {
             ),
           ]
         : editing === c.id
-          ? h('button', { class: 'ghost small', onclick: () => ((editing = null), render()) }, 'Done')
+          ? h('button', { class: 'ghost small', onclick: () => ((editing = null), render(), void save()) }, 'Done')
           : h('button', { class: 'ghost small', onclick: () => ((editing = c.id), render()) }, icon('edit'), 'Edit'),
       h('span', { class: 'spacer' }),
       h(
