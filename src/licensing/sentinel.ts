@@ -154,7 +154,11 @@ export class SentinelLicence {
       if (!next.active) this.log.warn(next.message);
       return next;
     }
-    if (prev.active !== next.active || prev.advanced !== next.advanced || prev.reason !== next.reason) {
+    // Under the test grant the real state does not decide anything, so nothing is recorded.
+    if (
+      !grantedForTests &&
+      (prev.active !== next.active || prev.advanced !== next.advanced || prev.reason !== next.reason)
+    ) {
       await this.record(next, prev);
       this.onChange?.(next);
     }
